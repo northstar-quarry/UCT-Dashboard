@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, useSearchParams, useNavigate } from 'react-router-dom'
+import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
+import PasswordField from './PasswordField'
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams()
@@ -17,11 +19,11 @@ export default function ResetPassword() {
     e.preventDefault()
     setError('')
     if (password.length < 8) {
-      setError('Password must be at least 8 characters')
+      setError('Use at least 8 characters.')
       return
     }
     if (password !== confirm) {
-      setError('Passwords do not match')
+      setError("The two passwords don't match.")
       return
     }
     setLoading(true)
@@ -46,69 +48,55 @@ export default function ResetPassword() {
 
   if (!token) {
     return (
-      <div className={styles.page}>
-        <div className={styles.card}>
-          <Link to="/" className={styles.brand}>UCT</Link>
-          <h1 className={styles.title}>Invalid link</h1>
-          <p className={styles.info}>This password reset link is missing or malformed.</p>
-          <p className={styles.switchText}>
-            <Link to="/forgot-password" className={styles.switchLink}>Request a new link</Link>
-          </p>
-        </div>
-      </div>
+      <AuthShell>
+        <h1 className={styles.title}>This link doesn't work</h1>
+        <p className={styles.info}>The password reset link is missing or incomplete. Ask for a new one and use the newest email.</p>
+        <p className={styles.switchText}>
+          <Link to="/forgot-password" className={styles.switchLink}>Request a new link</Link>
+        </p>
+      </AuthShell>
     )
   }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <Link to="/" className={styles.brand}>UCT</Link>
-        <h1 className={styles.title}>Set new password</h1>
-        <p className={styles.subtitle}>Enter your new password below</p>
+    <AuthShell>
+      <h1 className={styles.title}>Set a new password</h1>
+      <p className={styles.subtitle}>Choose a new password for your account.</p>
 
-        {success ? (
-          <div className={styles.success}>Password reset! Redirecting to login...</div>
-        ) : (
-          <>
-            {error && <div className={styles.error}>{error}</div>}
-            <form onSubmit={handleSubmit} className={styles.form}>
-              <label className={styles.label}>
-                New Password
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={styles.input}
-                  required
-                  minLength={8}
-                  placeholder="Min 8 characters"
-                  autoComplete="new-password"
-                  autoFocus
-                />
-              </label>
-              <label className={styles.label}>
-                Confirm Password
-                <input
-                  type="password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  className={styles.input}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                />
-              </label>
-              <button type="submit" className={styles.submitPro} disabled={loading}>
-                {loading ? 'Resetting...' : 'Reset Password'}
-              </button>
-            </form>
-          </>
-        )}
+      {success ? (
+        <div className={styles.success} role="status">Your password is reset. Taking you to log in…</div>
+      ) : (
+        <>
+          {error && <div className={styles.error} role="alert">{error}</div>}
+          <form onSubmit={handleSubmit} className={styles.form}>
+            <PasswordField
+              id="reset-password"
+              label="New password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              autoFocus
+              minLength={8}
+              lengthHint
+            />
+            <PasswordField
+              id="reset-confirm"
+              label="Confirm new password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              minLength={8}
+            />
+            <button type="submit" className={styles.submit} disabled={loading}>
+              {loading ? <><span className={styles.spin} aria-hidden="true" />Saving…</> : 'Save new password'}
+            </button>
+          </form>
+        </>
+      )}
 
-        <p className={styles.switchText}>
-          <Link to="/login" className={styles.switchLink}>Back to login</Link>
-        </p>
-      </div>
-    </div>
+      <p className={styles.switchText}>
+        <Link to="/login" className={styles.switchLink}>Back to log in</Link>
+      </p>
+    </AuthShell>
   )
 }

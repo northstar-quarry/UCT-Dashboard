@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
 
 export default function VerifyPending() {
@@ -28,36 +29,25 @@ export default function VerifyPending() {
   }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <Link to="/" className={styles.brand}>UCT</Link>
-        <h1 className={styles.title}>Verify your email</h1>
-        <p className={styles.info}>
-          We sent a verification email to<br />
-          <strong style={{ color: 'var(--text-bright)' }}>{user?.email}</strong>
-        </p>
-        <p className={styles.info}>
-          Click the link in the email to activate your account. Check your spam folder if you don't see it.
-        </p>
+    <AuthShell>
+      <h1 className={styles.title}>Verify your email</h1>
+      <p className={styles.info}>
+        We sent a link to <strong>{user?.email}</strong>. Open it to activate your account.
+        If you don't see it, check your spam folder.
+      </p>
 
-        {sent && <div className={styles.success}>Verification email sent!</div>}
-        {error && <div className={styles.error}>{error}</div>}
+      {sent && <div className={styles.success} role="status">Sent. Check your inbox.</div>}
+      {error && <div className={styles.error} role="alert">{error}</div>}
 
-        <div className={styles.form}>
-          <button
-            type="button"
-            className={styles.submitPro}
-            onClick={handleResend}
-            disabled={loading}
-          >
-            {loading ? 'Sending...' : 'Resend Verification Email'}
-          </button>
-        </div>
-
-        <p className={styles.switchText}>
-          <Link to="/" onClick={logout} className={styles.switchLink}>Log out</Link>
-        </p>
+      <div className={styles.form}>
+        <button type="button" className={styles.submit} onClick={handleResend} disabled={loading}>
+          {loading ? <><span className={styles.spin} aria-hidden="true" />Sending…</> : 'Send the email again'}
+        </button>
       </div>
-    </div>
+
+      <p className={styles.switchText}>
+        Wrong account? <Link to="/" onClick={logout} className={styles.switchLink}>Log out</Link>
+      </p>
+    </AuthShell>
   )
 }
