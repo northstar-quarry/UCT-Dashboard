@@ -1460,6 +1460,8 @@ const XO_STAY_END = /^(?:\s+(?:as\s+(?:it|they)\s+(?:is|are)|as\s+is|the\s+same|
 const XO_UNK_SCAN =new RegExp(String.raw`\b(?:(?:the|my|any|all(?:\s+the)?)\s+)?(?:[A-Za-z-]+\s+)?(?:${XO_UNK_HEAD}|${XO_UNK_MOD}[\s-]+(?:${XO_NOUN}|${XO_UNK_HEAD}))\b`, 'i')
 const xoUnk = (charts) => ({ kind: 'unplaced', unk: true, unoffered: charts.map(c => c.ref) })
 const XO_CIRCUM = /\b(leav(?:e|ing)|keep(?:ing)?|let)\s+(?!out\b)/gi
+// W2: the relative clause that sets a chart aside ("the one that is not …", "the chart which isn't …")
+const XO_REL_NOT = new RegExp(String.raw`\b${XO_NOUN}\s+(?:that|which)\s+(?:(?:is|are)\s+not|(?:isn|aren)['’]?t)\s+`, 'gi')
 const XO_NOT = /(?:^|[,;:—–]|\b(?:and|though|just)\b)\s*not\s+(?!(?:just|only|merely|simply|sure|yet|now|too|so|really|quite|very|even|that\s+(?:much|many)|this\s+time|anymore|necessarily|exactly|any)\b)/gi
 const XO_SEP_BUT = /\bbut\s+(?!not\b|leave|keep|skip|ignore|exclude|spare|don|do\b|never|please|also|then|make|set|put|switch|change|add)/gi
 const XO_STAY = new RegExp(String.raw`(?:^|[,;:.!?—–]\s*|\b(?:but|though|while|so|and)\s+)((?:the|my|both|all|those|these)\s+[^,;:.!?—–()]{1,80}?|\$?[A-Z]{1,5}(?:\s*(?:,|\band\b|&)\s*\$?[A-Z]{1,5})*|(?:[A-Za-z-]+\s+)?${XO_UNK_HEAD}|[A-Za-z]{6,14}(?:['’]s)?(?:\s+(?:chart|one))?)\s+(?:(?:can|should|will|may|must|could)\s+)?(?:stay|stays|remain|remains|(?:is|are)\s+(?:just\s+|already\s+)?(?:fine|good|ok(?:ay)?|perfect|alright))\b`, 'gi')
@@ -1792,6 +1794,13 @@ export function readExclusionObjects(text0, charts = [], opts = {}, place = null
   }
   for (const m of s.matchAll(XO_CIRCUM)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'circum' })
   for (const m of s.matchAll(XO_NOT)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'not' })
+  // ⛔ W2 (C1 probe 2026-12-05): a chart described by what it is NOT ("the one that is not NVDA or TSLA", "the chart that isn't
+  // NVDA") sets those charts aside exactly as "not NVDA or TSLA" does — the plan's op on one is never applied
+  // …never inside a STAY clause: "the ones that are not SPY stay as they are" already names the charts kept (the complement)
+  if (!off.has('relNot')) {
+    const stays = [...s.matchAll(XO_STAY)].map(m => [m.index, m.index + m[0].length])
+    for (const m of s.matchAll(XO_REL_NOT)) if (!stays.some(([a, b]) => m.index >= a && m.index < b)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'not' })
+  }
   if (wide) {
     for (const m of s.matchAll(XO_SEP_BUT)) {
       // (pl-exclneg) "… the ones that are anything but daily": a negation inside the object, never a "but X" cue of its own

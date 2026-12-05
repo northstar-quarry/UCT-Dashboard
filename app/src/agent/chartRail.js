@@ -28,8 +28,8 @@ import { tickersIn } from './multiChart'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
 import { matchPosition } from './fastPath'
 import { readCopyIntent } from './copyIntent'
-import { ordinalChart, thingWord, chartishWord, relativeChart, relationMatch } from './deixis'
-import { CLASS as STATE_CLASS } from './stateRail'
+import { ordinalChart, thingWord, chartishWord, relativeChart, relationMatch, N_OF } from './deixis'
+import { CLASS as STATE_CLASS, INDEFINITE } from './stateRail'
 import { excludedCharts, UNPLACED, LOWER_STOP } from './spatialCheck'
 import { widgetTabList } from '../pages/charts/widgetTabs'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
@@ -928,6 +928,18 @@ function removalTargetRefusal(w, host, removed, { selected, subject, picked, kno
   if (one && new Set(all.filter(c => ids.has(c.ref)).map(c => (linked(c.group) ? `g:${c.group}` : `c:${c.ref}`))).size > 1) {
     const fits = all.filter(c => ids.has(c.ref)).map(where)
     return `Which chart should I close? “${one[0]}” fits ${fits.length} charts (${listOf(fits)}), so nothing was changed — say which one.`
+  }
+  // ⛔ W1 (C1 probe 2026-12-05): an INDEFINITE removal object — every object of a removal verb (removalObjects) opens with an
+  // indefinite determiner (stateRail INDEFINITE) or a count of one (deixis N_OF): "close one", "get rid of a chart", "remove one of
+  // the charts" — names no chart, so on a board of two or more chart objects the plan's pick is no answer: asked, nothing closed.
+  // A DEFINITE object ("close the charts", "close my charts") names the set and runs as before; a plan that closes every chart
+  // object is no choice between them (as before)
+  const objOf = (c) => (linked(c.group) ? `g:${c.group}` : `c:${c.ref}`)
+  const objects = new Set(all.map(objOf))
+  const closing = new Set(removed.map(e => all.find(c => c.ref === e.ref)).filter(Boolean).map(objOf))
+  const indefinite = (o) => INDEFINITE.test(o.np) || N_OF[String(o.np.toLowerCase().match(/^\S+/)?.[0])] === 1
+  if (!ids.size && !excluded.size && !SET_REMOVAL.test(w) && objs.length && objs.every(indefinite) && objects.size >= 2 && closing.size < objects.size) {
+    return `Which chart should I close? Your words don’t say which one, so nothing was changed — pick one: ${listOf(all.map(where))}.`
   }
   const bad = removed.filter(e => excluded.has(e.ref) || (ids.size && !ids.has(e.ref)))
   if (!bad.length) return null
