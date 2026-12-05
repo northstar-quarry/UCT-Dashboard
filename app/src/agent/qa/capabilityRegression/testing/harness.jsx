@@ -992,6 +992,10 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
   try { if (seed.nlm1Inplan) localStorage.setItem('uct.agent.nlm1.inplan', '1'); else localStorage.removeItem('uct.agent.nlm1.inplan') } catch { /* */ }
   const srv = stepScript ? installStepServer(p, stepScript, { planner: 'v2' }) : null
   const st = { log: [], replay: null, views: {}, deletedScreens: seed.deletedScreens || [], screenHeads: {}, screens: seed.screens || [{ id: 7, name: 'Momentum Screen', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } }], prefs: { theme: 'dark', default_chart_tf: 'D', alert_sound: 'on', alert_sound_type: 'chime', ...(seed.prefs || {}) }, builderCalls: [], defs: new Map(), ialerts: (seed.indicatorAlerts || []).map(a => ({ user_id: 1, active: true, state: 'armed', created_at: 1, scope: null, ...a })), alerts: (seed.alerts || []).map(a => ({ user_id: 'me', is_active: 1, triggered_at: null, created_at: '2026-11-03T13:00:00Z', alert_type: 'price', drawing_id: null, ...a })) }
+  // OPT-IN (SC-5, agentScanCreateNL): catalog fields a case adds (`seed.fields`) and their made-up values per universe row
+  // (`seed.rowValues(i)`); with neither, the catalog and the universe are exactly the module's own
+  const FX = seed.fields ? [...FIELDS, ...seed.fields] : FIELDS
+  const U = seed.rowValues ? UNIVERSE.map((r, i) => ({ ...r, ...seed.rowValues(i) })) : UNIVERSE
   const base = globalThis.fetch
   // the faithful engine's `list` universe (the Screener's "My Lists": wl:<id>): membership in the board's own watchlist
   const scopedMatch = (r, f) => {
@@ -1058,8 +1062,8 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     // the Compare panel's group reads (api/routers/compare.py shapes): one theme, for chartSetup.compareGroup
     if (u.startsWith('/api/compare/groups?')) return json({ groups: u.endsWith('type=theme') ? [{ name: 'AI Chips', count: 3 }] : [] })
     if (u.startsWith('/api/compare/group-members?')) return json(u.includes('name=AI%20Chips') ? { name: 'AI Chips', symbols: ['NVDA', 'AMD', 'AVGO'], total: 3, truncated: false } : { name: '', symbols: [], total: 0, truncated: false })
-    if (u === '/api/screener/fields?options=1') return json({ fields: FIELDS, options: FIELD_OPTIONS })
-    if (u === '/api/screener/fields' || u.startsWith('/api/screener/fields?')) return json({ fields: FIELDS })
+    if (u === '/api/screener/fields?options=1') return json({ fields: FX, options: FIELD_OPTIONS })
+    if (u === '/api/screener/fields' || u.startsWith('/api/screener/fields?')) return json({ fields: FX })
     // Recently deleted (recentlyDeleted.*): the artifact-versions routes as api/routers/artifact_versions.py answers them —
     // seed.deletedScreens are the member's deleted saved screens (tombstones); undelete is compare-and-set on the head and
     // recreates the screen under its old id; a recreated screen's versions answer its new head (the Undo's check)
@@ -1088,7 +1092,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (ssm && method === 'DELETE') { st.screens = st.screens.filter(x => String(x.id) !== ssm[1]); return json({ ok: true }) }
     if (u === '/api/screener/scan') {
       const ok = seed.sortRows ? scopedMatch : rowMatches
-      const rows = sortedRows(UNIVERSE.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
+      const rows = sortedRows(U.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
       return json({ total: rows.length, rows: rows.slice(0, body.page_size || 25), snapshot_date: '2026-10-07' })
     }
     // SC-8: the past-day scan (asof_scan.run's shape): the requested day's session (a weekend day → the Friday before,
@@ -1129,7 +1133,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     // asserts WHICH read ran and what the Agent did with a screen, never a figure
     if (u === '/api/agent/data' && (body?.kind === 'screen.run' || body?.kind === 'screen.count')) {
       // SG-1: the engine's semantics — only rows meeting every wire filter come back (a saved id carries no spec: all rows)
-      const rows = sortedRows(UNIVERSE.filter(r => (body.params?.spec?.filters || []).every(f => (seed.sortRows ? scopedMatch : rowMatches)(r, f))), seed.sortRows ? body.params?.spec?.sort : null).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
+      const rows = sortedRows(U.filter(r => (body.params?.spec?.filters || []).every(f => (seed.sortRows ? scopedMatch : rowMatches)(r, f))), seed.sortRows ? body.params?.spec?.sort : null).map(r => ({ ...r, symbol: r.ticker, company: r.ticker, chg_pct_1d: r.chg_pct }))
       st.screenRows = rows
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'eod', as_of: '2026-11-03', stale: false, notes: [], coverage: null,
         data: { rows: rows.slice(0, body.params?.limit || 25), total_matches: rows.length, count: rows.length } })
