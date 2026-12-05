@@ -10,6 +10,7 @@
 // nor) and symbolsNearExclusion (the backstop: asked, never guessed). WHICH args carry a symbol comes from the manifest (below).
 // Member-facing only: the "Left out …" line and the ask are pushed to the member; the model-bound records never name the symbol.
 import { getCapability, SYMBOLS } from './capabilities'
+import { excludedCharts } from './spatialCheck'
 import { symbolsSetAside, symbolsNearExclusion, exclusionTails, symbolToken } from './chartRail'
 
 const up = (s) => String(s || '').trim().toUpperCase()
@@ -52,13 +53,23 @@ export function writtenSymbols(ops) {
   return out
 }
 
-// ⛔ BACKSTOP, whatever the reader made of the words: a symbol the plan writes, named ANYWHERE after an exclusion cue — the cue's WHOLE
-// tail, to the end of the message, in any case, past any break or filler ("except the big old ZQF chart", "except um... ZQF") — and not
-// set aside by the reader, is ASKED, never written silently. The cost is an extra question only ("neither ZQD nor ZQF, chart NOR and
-// ZQA" asks about NOR and ZQA). Any mark right after a word is spaced off first, so "except;" / "not!" / "except.ZQ" are read as the
-// cue; a dotted ticker spaced apart ("BRK .B") is read whole again.
-const namedInExclusion = (t, plan) => exclusionTails(t.replace(/(\w)(?=[^\w\s$'’])/g, '$1 '), plan).flatMap(tail =>
-  [...tail.matchAll(/\$?[A-Za-z][A-Za-z0-9]*(?: ?\.[A-Za-z0-9]{1,2}(?![A-Za-z0-9]))?/g)].map(w => symbolToken(w[0].replace(' ', ''), plan)))
+// ⛔ BACKSTOP, whatever the reader made of the words: for a cue the precise readers resolved NOTHING for — no symbol set aside, no chart
+// excluded — a symbol the plan writes, named ANYWHERE in the cue's WHOLE tail (to the end of the message, in any case, past any break
+// or filler: "except the big old ZQF chart", "except um... ZQF"), is ASKED, never written silently. A cue a reader resolved keeps its
+// reading: "replace every chart except the top-right one with AMD" excludes a chart, and AMD is the replacement, never asked about.
+// (A chart left out of a quantified set — chartRail's `charts` — resolves the cue too. A symbol set aside counts when the plan writes it or it is typed as a ticker — capitals or "$" — never a filler the list read, as in
+// "except um; ZQF". A chart excluded: #988's reader places the cue's object on a stand-in 3×3 board of blank charts — a position or
+// an order, never a symbol.) Any mark right after a word, bar a hyphen, is spaced off first, so "except;" / "not!" / "except.ZQ" are
+// read as the cue; "BRK .B" is read whole again.
+const GRID = Array.from({ length: 9 }, (_, i) => ({ ref: `cell:${i}`, label: `Chart (c${i})`, symbol: '', tf: '', cell: { x: (i % 3) * 4, y: Math.floor(i / 3) * 4, w: 4, h: 4 } }))
+// (the object as said, and its head before a replacement or an aside — "the top-right chart| with AMD - like, now")
+const chartExcluded = (object) => [object, object.split(/\s+(?:with|to|into|for)\s|\s*[,–—]|\s-\s/i)[0]].some(o =>
+  [...(readSafely(() => excludedCharts(`except ${o}`, GRID)) || [])].some(r => String(r).startsWith('cell:')))
+const namedInExclusion = (t, plan) => {
+  const ticker = (S, tail) => plan.includes(S) || new RegExp(`(?:^|[^\\w.$])\\$?${S.replace(/\./g, '\\.')}(?![\\w.])`).test(tail)
+  return exclusionTails(t.replace(/(\w)(?=[^\w\s$'’-])/g, '$1 '), plan).filter(({ tail, object, aside, charts }) => !aside.some(S => ticker(S, tail)) && !charts.length && !chartExcluded(object))
+    .flatMap(({ tail }) => [...tail.matchAll(/\$?[A-Za-z][A-Za-z0-9]*(?: ?\.[A-Za-z0-9]{1,2}(?![A-Za-z0-9]))?/g)].map(w => symbolToken(w[0].replace(' ', ''), plan)))
+}
 
 /**
  * The plan with every symbol the words set aside taken out. `words`: the words the gate reads (a string or the turn's / a card's

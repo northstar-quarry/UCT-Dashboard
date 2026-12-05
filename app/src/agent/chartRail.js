@@ -1185,8 +1185,10 @@ const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?!
 //  and ZQA" — while a lowercase "nor" stays a cue whatever the plan writes: "neither ZQD nor ZQF", "chart NOR, nor ZQF")
 const ownOf = (plan) => plan ? new Set([...plan].map(up)) : null
 const capCue = (m, own) => m[0].trim() === up(m[0]) && !!own?.has(up(m[0]))
-const symTails = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => s.slice(m.index + m[0].length)) }
-const symObjects = (words, own) => symTails(words, own).map(t => t.split(/[.;!?](?=\s|$)|\n/)[0])
+const symCues = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => ({ before: s.slice(0, m.index), tail: s.slice(m.index + m[0].length) })) }
+const symTails = (words, own) => symCues(words, own).map(c => c.tail)
+const symCut = (t) => t.split(/[.;!?](?=\s|$)|\n/)[0]
+const symObjects = (words, own) => symTails(words, own).map(symCut)
 // (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
 const SYM_NOUNS = String.raw`(?:ones?|charts?|panels?|graphs?)`
 const SYM_CHART = new RegExp(String.raw`^(?:['’]s\b|\s+${SYM_NOUNS}\b)`, 'i')
@@ -1220,16 +1222,29 @@ function symParts(o, own, chained) {
     if (!byChart || own?.has(S)) res.items.push(S)
   }
   const next = byChart && SYM_CHAIN.exec(rest + byChart.rest)
-  if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask) }
+  // (a link to something that is NOT a chart named by symbol — "the ZQF chart and zqd" — puts its first words near: asked, never guessed)
+  if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask, ...(n.items.length ? [] : [...next[1].matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3).map(w => symToken(w[0], own)).filter(Boolean))) }
   return res
 }
-// (the gate's BACKSTOP reads every cue's WHOLE tail itself, to the end of the message — symbolExclusion.js)
-export const exclusionTails = (words, plan) => symTails(words, ownOf(plan))
+// A cue right after a QUANTIFIED chart set ("…with the 9 ema on every chart except the AMD one") excludes a CHART from that set when
+// the symbol it names is one the words already ask for before it ("open NVDA and AMD charts …"): the AMD chart is wanted, and only
+// left out of the set — #988's reader keeps it. Such a symbol is never set aside; it is the cue's `charts`. ("open all of them except
+// ZQF's chart", ZQF asked for nowhere before, still sets ZQF aside.)
+const SYM_QUANT = /\b(?:(?:every|each|all(?:\s+(?:the|my|of\s+the|of\s+my))?)\s+(?:charts?|panels?|graphs?)|all\s+of\s+them|everything)\s*$/i
+function symRead({ before, tail }, own) {
+  const { items } = symParts(symCut(tail), own), q = SYM_QUANT.exec(before)
+  if (!q) return { items, charts: [] }
+  const asked = new Set([...before.slice(0, q.index).matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].map(w => symToken(w[0].replace(/\.$/, ''), own)).filter(Boolean))
+  return { items: items.filter(S => !asked.has(S)), charts: items.filter(S => asked.has(S)) }
+}
+// (the gate's BACKSTOP reads a cue's WHOLE tail itself, to the end of the message — symbolExclusion.js; `aside`: this reader set a
+//  symbol aside for that cue; `charts`: a chart it left out of a quantified set; `object`: the cue's own sentence)
+export const exclusionTails = (words, plan) => { const own = ownOf(plan); return symCues(words, own).map(c => { const r = symRead(c, own); return { tail: c.tail, object: symCut(c.tail), aside: r.items, charts: r.charts } }) }
 export const symbolToken = (raw, plan) => symToken(raw, ownOf(plan))
 /** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
 export function symbolsSetAside(words, plan) {
   const own = ownOf(plan)
-  return new Set(symObjects(words, own).flatMap(o => symParts(o, own).items))
+  return new Set(symCues(words, own).flatMap(c => symRead(c, own).items))
 }
 /** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only — and
  *  a capitalised separator the plan writes, anywhere in the list, and a lowercase stop word the plan writes, in item position. */
