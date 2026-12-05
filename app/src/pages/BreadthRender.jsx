@@ -76,6 +76,26 @@ const sentence = (t) => {
   const l = String(t || '').toLowerCase()
   return (l.charAt(0).toUpperCase() + l.slice(1)).replace(/\bma\b/gi, 'MA')
 }
+// "2026-12-04" -> "Fri 12/04". Built from the y/m/d parts as a LOCAL calendar date
+// (never `new Date('2026-12-04')`, which is UTC midnight and reads as Thursday
+// anywhere west of Greenwich). The weekday makes a holiday gap visible (Wed 11/25
+// -> Fri 11/27). Anything that is not a plain ISO date is shown as given.
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+export function sessionLabel(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? '').trim())
+  if (!m) return iso
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  if (dt.getFullYear() !== Number(m[1]) || dt.getMonth() !== Number(m[2]) - 1 || dt.getDate() !== Number(m[3])) return iso
+  return `${WD[dt.getDay()]} ${m[2]}/${m[3]}`
+}
+// A part with ONE column group whose name only repeats the panel title
+// ("Primary breadth" over "Primary breadth · last 10 sessions") gets no group row.
+export function showGroupRow(groups, title) {
+  if (groups.length !== 1) return true
+  const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  return norm(groups[0].name) !== norm(title)
+}
+
 function isBlank(col, row) {
   const v = row[col.key]
   return v == null || v === '' || (typeof v === 'number' && !Number.isFinite(v))
@@ -93,10 +113,12 @@ function SignatureBreadth({ rows, columns, groups, part, days }) {
         <div className="uts-card">
           <table className="uts-table">
             <thead>
-              <tr className="uts-grp">
-                <th></th>
-                {groups.map((g, i) => <th key={i} colSpan={g.span}>{sentence(g.name)}</th>)}
-              </tr>
+              {showGroupRow(groups, title) && (
+                <tr className="uts-grp">
+                  <th></th>
+                  {groups.map((g, i) => <th key={i} colSpan={g.span}>{sentence(g.name)}</th>)}
+                </tr>
+              )}
               <tr className="uts-cols">
                 <th className="uts-date">Date</th>
                 {columns.map((c) => <th key={c.key}>{c.label}</th>)}
@@ -105,7 +127,7 @@ function SignatureBreadth({ rows, columns, groups, part, days }) {
             <tbody>
               {rows.map((row, ri) => (
                 <tr key={ri} className={ri === 0 ? 'uts-newest' : ''}>
-                  <td className="uts-date">{row.date}</td>
+                  <td className="uts-date">{sessionLabel(row.date)}</td>
                   {columns.map((c) => {
                     const blank = isBlank(c, row)
                     return (
