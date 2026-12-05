@@ -61,7 +61,8 @@ NOTE_AS_OF = ("`as_of` is the close of the reference session ({day}); it is neve
 NOTE_RULE = "where the forward returns start, as the held answer states it: {rule}"
 NOTE_RULE_UNSTATED = ("the held answer does not state where its forward returns start; they are shown as held, and no "
                       "starting session is claimed for them")
-NOTE_NOT_YET = "{n} of the returned forward returns are not yet: fewer trading days have passed since that session (never 0)"
+NOTE_NOT_YET = ("{n} of the returned forward returns are not yet: an N-day window is counted from the close of the session "
+                "after the match, so it needs N+1 trading days after the match, and fewer have passed (never 0)")
 NOTE_SAMPLE = "{n} sessions is a small sample; every count here is counted from this list"
 NOTE_FEWER = "{held} matches are held and {asked} were asked for: only {held} are returned"
 NOTE_CUT = "{held} matches are held and the closest {shown} are returned: the list is cut from the LEAST similar end"
