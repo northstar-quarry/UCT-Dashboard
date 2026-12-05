@@ -47,6 +47,15 @@
       "to": "    for alt in ():\n",
       "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_A1351_a_name_the_catalogue_also_calls_a_read_is_data"
+    },
+    {
+      "id": "F3-R28",
+      "mutant": "a breadth library read no longer says what its number counts (A1974 'Up-Volume Issues' read as volume)",
+      "file": "api/services/formula_data_reads_uct.py",
+      "from": "                              + (f\"; the number: {_metric_meaning(row['metric'])}\" if _metric_meaning(row['metric'])\n",
+      "to": "                              + (f\"\" if _metric_meaning(row['metric'])\n",
+      "rail": "python -m pytest tests/test_breadth_library_words_say_the_number.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_up_volume_issues_says_it_counts_advancing_stocks"
     }
   ]
 }
