@@ -130,3 +130,30 @@ def test_CONTROL_a_claim_about_another_series_stands(unserved):
     said = "UCT has no order-book data, and nothing more was built."
     r = dc.with_unserved_said({"ok": False, "gate": sjs.DECLINED_GATE, "reason": said}, ASK)
     assert r["reason"] == f"{OPENS}, so nothing here can read it. {said}"
+
+
+# ── (2026-12-05, sealed half: 5) "over NASDAQ" in a catalogue name is the universe, never an index to draw it against ──
+NASDAQ_ASK = "can you draw Stocks Within 5% of 52W High over NASDAQ"
+
+
+def test_THE_RULE_over_an_exchange_is_the_universe_never_an_index():
+    assert dc.UNIVERSE_IN_NAME_RULE in dc.UNSERVED_NAMED_RULE
+    for word in ("ratio to", "overlay of", "colouring by", "INDEX:NDX", "QQQ"):
+        assert word in dc.UNIVERSE_IN_NAME_RULE
+
+
+@pytest.mark.parametrize("lane", ["js", "pine"])
+def test_THE_CASE_a_script_lane_is_told_the_series_is_not_served_and_the_universe_rule(unserved, lane):
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    text = (sjs._request_text(NASDAQ_ASK, SPY) if lane == "js" else sc._request_text(NASDAQ_ASK, SPY))
+    assert "NASDAQ:NRH" in text and "not served right now" in text and dc.UNIVERSE_IN_NAME_RULE in text
+
+
+@pytest.mark.parametrize("lane", ["js", "pine"])
+def test_CONTROL_a_script_lane_asked_for_a_served_series_is_told_nothing(unserved, lane):
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    ask = "show New 20-Day Highs"
+    text = (sjs._request_text(ask, SPY) if lane == "js" else sc._request_text(ask, SPY))
+    assert dc.UNIVERSE_IN_NAME_RULE not in text and dc.unserved_named_script_facts(ask) == ""

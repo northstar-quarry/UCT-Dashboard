@@ -922,6 +922,7 @@ def _request_text(message: str, chart: Any) -> str:
     # ⭐⭐ (2026-12-03, frontier F046) and what UCT's data catalogue says of THIS request's data: data nobody holds, and
     # data served on some charts only (pre-market bars), the facts the formula turn is given (`data_catalogue`)
     data += data_catalogue.script_lane_facts(message)
+    data += dconv.unserved_named_script_facts(message)        # (2026-12-05) a named series not served now
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
             f"Write the indicator with the {TOOL_NAME} tool.")
 

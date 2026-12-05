@@ -16220,10 +16220,28 @@ def unserved_named(message: Any) -> List[Dict[str, str]]:
 
 
 #: what the formula turn is told when the words name a read that is not served right now (`unserved_named`)
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 5; dev A1905, A1884, D0057, D0136) "New 52-Week Lows over NASDAQ" was
+#: built as the Nasdaq-100 index with a marker, as a ratio of the count to INDEX:NDX, or coloured by it: "over NASDAQ" in
+#: a catalogue name is the universe the series counts, never an index to draw it against.
+UNIVERSE_IN_NAME_RULE = (
+    "'over US', 'over NYSE' and 'over NASDAQ' in a catalogue name are the universe the series counts (all US-listed, "
+    "NYSE-listed or Nasdaq-listed stocks), part of its name: never a ratio to, an overlay of, a comparison with or a "
+    "colouring by an index the member did not name (the Nasdaq-100, INDEX:NDX, QQQ, the S&P 500, SPY)")
+
 UNSERVED_NAMED_RULE = (
     "the member named, by its catalogue name, a series that is NOT served right now (listed). Say so by that name in "
     "`reply`. Stand in only with a served series that counts the SAME thing, and say what it is instead (its own name "
-    "and universe); never call the stand-in by the name the member used")
+    "and universe); never call the stand-in by the name the member used. " + UNIVERSE_IN_NAME_RULE)
+
+
+def unserved_named_script_facts(message: Any) -> str:
+    """What a SCRIPT lane (Pine, JavaScript) is told when the words name a catalogue read that is not served right now:
+    the same fact and rule the formula turn is given (`unserved_named`, `UNSERVED_NAMED_RULE`). '' for any other."""
+    named = unserved_named(message)
+    if not named:
+        return ""
+    return (" UCT DATA FOR THIS REQUEST (a fact): " + "; ".join(f"{n['name']} ({n['ticker']}): {n['why']}" for n in named)
+            + ". Rule: " + UNSERVED_NAMED_RULE + ".")
 
 _SAYS_NOT_SERVED = re.compile(r"\bnot (?:served|published|available|offered)\b|\bisn['\u2019]t (?:served|published|"
                               r"available)\b", re.I)

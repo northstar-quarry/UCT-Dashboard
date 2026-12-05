@@ -82,6 +82,33 @@
       "to": "    return False\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
       "expectRed": "formula_turn_answering_unsupported"
+    },
+    {
+      "id": "UNS-6",
+      "mutant": "the JavaScript lane is no longer told a named series is not served",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    data += dconv.unserved_named_script_facts(message)",
+      "to": "    data += \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "script_lane_is_told"
+    },
+    {
+      "id": "UNS-7",
+      "mutant": "the Pine lane is no longer told a named series is not served",
+      "file": "api/services/script_conversation.py",
+      "from": "    facts += dconv.unserved_named_script_facts(message)",
+      "to": "    facts += \"\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "script_lane_is_told"
+    },
+    {
+      "id": "UNS-8",
+      "mutant": "the universe rule leaves the unserved rule",
+      "file": "api/services/definition_conversation.py",
+      "from": "never call the stand-in by the name the member used. \" + UNIVERSE_IN_NAME_RULE)",
+      "to": "never call the stand-in by the name the member used. \")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_unserved_named_said.py",
+      "expectRed": "over_an_exchange_is_the_universe"
     }
   ]
 }
