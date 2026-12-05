@@ -1,0 +1,90 @@
+"""A SERIES NAMED BUT NOT SERVED RIGHT NOW IS SAID BY NAME (2026-12-04, capability matrix dev slice 1, local rig).
+
+"can you draw New 20-Day Highs over US" (US:NH20, US Breadth V2, not published to members) was built as UCT's own New
+20-Day Highs (UCTNH20) with a reply that never said the series named is not served; so were "5-Day Up/Down Ratio over
+US", "% of Stocks Above 40-Day MA over US" and "Stocks Within 5% of 52W High over NASDAQ" (A2700, A2729, A2609, A1913),
+each in ONE call: the model saw the read was not served and stood a neighbour in silently, past the prompt rule. Held:
+the formula turn is told which named series are not served, and whatever lane answers, the door's sentence opens a
+reply that neither reads the series nor says so. The served status moves with the clock: it is stubbed here.
+"""
+from __future__ import annotations
+
+import pytest
+
+from api.services import definition_conversation as dc
+from api.services import formula_data_reads_uct as fu
+from tests.test_p2_truth_server import _B, conv, emits, env, empty_view, model  # noqa: F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+
+ASK = "can you draw New 20-Day Highs over US"
+WHY = "US:NH20 (New 20-Day Highs, US) is not published to members right now, so a formula does not read it"
+SPY = {"sym": "SPY", "tf": "D"}
+SENTENCE = "New 20-Day Highs over US is not served right now"
+
+
+@pytest.fixture
+def unserved(monkeypatch):
+    """US:NH20 and NASDAQ:NRH not served; every other read served (the gates' own stubs follow the same answer)."""
+    off = {"US:NH20": WHY, "NASDAQ:NRH": "NASDAQ:NRH is not served right now"}
+    monkeypatch.setattr(fu, "unserved_now", lambda t: off.get(str(t or "").upper()))
+    monkeypatch.setattr(fu, "stale_feed", lambda t, *a, **k: None)
+    return off
+
+
+def uctnh20_build(reply):
+    read = {"type": "sym", "value": "UCTNH20", "args": [{"type": "series", "name": "close"}]}
+    return env(0, [{"op": "create", "name": "New 20-Day Highs", "placement": "pane", "primary": "h",
+                    "outputs": [{"key": "h", "tree": read}]}], reply=reply, assumptions=[])
+
+
+def test_THE_DETECTOR_names_the_unserved_series_and_nothing_served(unserved):
+    assert [n["ticker"] for n in dc.unserved_named(ASK)] == ["US:NH20"]
+    assert [n["ticker"] for n in dc.unserved_named("can you draw Stocks Within 5% of 52W High over NASDAQ")] == ["NASDAQ:NRH"]
+    for served in ("show New 20-Day Highs", "plot the 50 SMA", "show AAII Bearish", "", None):
+        assert dc.unserved_named(served) == [], served
+
+
+def test_THE_DETECTOR_a_name_two_reads_share_names_neither(unserved, monkeypatch):
+    # "High-Volume Closes (52W Vol Hi)" is NYSE's, Nasdaq's and UCT's own: never said "not served" by that bare name
+    monkeypatch.setattr(fu, "unserved_now", lambda t: "not served" if str(t).endswith(":HVC") else None)
+    assert dc.unserved_named("plot High-Volume Closes (52W Vol Hi)") == []
+
+
+def test_THE_CASE_a_silent_stand_in_gets_the_doors_sentence(conv, clean_env, model, unserved):
+    model([emits(uctnh20_build("This draws UCT's New 20-Day Highs breadth series in its own pane."))])
+    r = conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True)
+    assert r["ok"] is True and r["turn"] == "patch", (r.get("gate"), r.get("reason"))
+    assert r["reply"].startswith(SENTENCE), r["reply"]
+    assert "This draws UCT's New 20-Day Highs" in r["reply"]
+
+
+def test_THE_CASE_the_formula_turn_is_told_the_series_is_not_served(unserved):
+    named = dc.unserved_named(ASK)
+    assert named and named[0]["why"] == WHY
+    assert "never call the stand-in by the name the member used" in dc.UNSERVED_NAMED_RULE
+
+
+def test_CONTROL_a_reply_that_already_says_so_is_unchanged(unserved):
+    said = "New 20-Day Highs over US is not published right now, so this is UCT's own New 20-Day Highs."
+    r = dc.with_unserved_said({"ok": True, "turn": "patch", "disposition": "change", "reply": said,
+                               "envelope": uctnh20_build(said)}, ASK)
+    assert r["reply"] == said
+
+
+def test_CONTROL_a_question_or_a_refusal_is_unchanged(unserved):
+    for res in ({"ok": True, "turn": "patch", "disposition": "clarify", "reply": "Which one?"},
+                {"ok": False, "gate": "envelope:data-read-unserved", "reason": WHY}):
+        assert dc.with_unserved_said(res, ASK) == res
+
+
+def test_CONTROL_a_request_naming_a_served_series_is_unchanged(unserved):
+    res = {"ok": True, "turn": "patch", "disposition": "change", "reply": "Built it.",
+           "envelope": uctnh20_build("Built it.")}
+    assert dc.with_unserved_said(res, "show New 20-Day Highs")["reply"] == "Built it."
+
+
+def test_THE_CASE_the_fact_reaches_the_formula_turn(conv, clean_env, model, unserved):
+    client = model([emits(uctnh20_build("This draws UCT's New 20-Day Highs."))])
+    conv.converse(ASK, user_id="u1", view=empty_view(0), chart=SPY, admin=True)
+    sent = str(client.calls[0])
+    assert "not_served_named" in sent and "US:NH20" in sent and dc.UNSERVED_NAMED_RULE[:60] in sent

@@ -362,7 +362,10 @@ def test_AT_THE_DOOR_the_script_lane_build_says_it_too(conv, clean_env, model, m
 
 # ── (door follow-ups 2026-12-03) the ONE "This does not:" line, however the lane laid it out ───────────────────────
 
-TEXT_REAL = next(f["real"] for f in cat.actions_asked("text me"))
+def _text_real():
+    """The text family's own words. Read when a test runs, never at import: a mutant that stops reading "text me"
+    must fail the named tests, not the collection of this module (2026-12-04, mutant AS-8)."""
+    return next((f["real"] for f in cat.actions_asked("text me")), "<text me is no longer read>")
 
 
 NL = chr(10)
@@ -377,14 +380,14 @@ NL = chr(10)
 def test_FOLLOWUP_an_action_joins_the_lanes_line_wherever_it_sits(reply):
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
     assert got.count("This does not:") == 1, got
-    assert got.endswith("tick data" + (" (e.g. bid and ask)" if "e.g." in reply else "") + "; " + TEXT_REAL + "."), got
+    assert got.endswith("tick data" + (" (e.g. bid and ask)" if "e.g." in reply else "") + "; " + _text_real() + "."), got
     assert got.startswith("Built a bar-based estimate.")
 
 
 def test_FOLLOWUP_a_line_written_as_a_list_gets_one_more_item():
     reply = NL.join(["Built it.", "This does not:", "- tick data", "- the order book"])
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
-    assert got == reply + NL + "- " + TEXT_REAL, got
+    assert got == reply + NL + "- " + _text_real(), got
 
 
 @pytest.mark.parametrize("head,items,after,want", [
@@ -396,17 +399,17 @@ def test_FOLLOWUP_REVIEW_a_numbered_list_or_a_list_before_a_paragraph_gets_one_m
     reply = NL.join([head, "This does not:"] + items + after)
     got = cat.with_actions_line(reply, cat.actions_asked("alert me and text me"))
     assert got.count("This does not:") == 1, got
-    assert got == NL.join([head, "This does not:"] + items + [want + TEXT_REAL] + after), got
+    assert got == NL.join([head, "This does not:"] + items + [want + _text_real()] + after), got
 
 
 def test_FOLLOWUP_a_reply_laid_out_in_lines_gets_the_line_on_a_line_of_its_own():
     got = cat.with_actions_line("Built it." + NL + "It marks each cross.", cat.actions_asked("text me"))
-    assert got == "Built it." + NL + "It marks each cross." + NL + "This does not: " + TEXT_REAL + ".", got
+    assert got == "Built it." + NL + "It marks each cross." + NL + "This does not: " + _text_real() + ".", got
     # CONTROL: a one-line reply keeps the line after a space, as before
-    assert cat.with_actions_line("Built it.", cat.actions_asked("text me")) == "Built it. This does not: " + TEXT_REAL + "."
+    assert cat.with_actions_line("Built it.", cat.actions_asked("text me")) == "Built it. This does not: " + _text_real() + "."
 
 
 def test_FOLLOWUP_CONTROL_a_this_does_not_sentence_with_more_after_it_is_not_joined():
     reply = "Built. This does not: tick data. It marks each cross."
     got = cat.with_actions_line(reply, cat.actions_asked("text me"))
-    assert got == reply + " This does not: " + TEXT_REAL + ".", got
+    assert got == reply + " This does not: " + _text_real() + ".", got

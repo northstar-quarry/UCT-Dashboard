@@ -15,8 +15,8 @@
       "id": "AS-2",
       "mutant": "only the formula lane says it: a script or js build is silent",
       "file": "api/services/definition_conversation.py",
-      "from": "(\"patch\", \"script\", \"js\"):\n            return out\n        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
-      "to": "(\"patch\",):\n            return out\n        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
+      "from": "(\"patch\", \"script\", \"js\") and not question):\n            return out\n        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
+      "to": "(\"patch\",) and not question):\n            return out\n        if out.get(\"turn\") == \"patch\" and out.get(\"disposition\") != \"change\":\n            return out\n        families = data_catalogue.actions_asked(message)\n",
       "rail": "python -m pytest tests/test_door_unsupported_actions_said.py -q -p no:cacheprovider -k \"test_THE_RAIL_every_lane or script_lane_build\"",
       "expectRed": "test_THE_RAIL_every_lane_that_builds"
     },

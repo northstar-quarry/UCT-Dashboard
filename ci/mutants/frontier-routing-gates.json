@@ -6,8 +6,8 @@
    "id": "FRG-1",
    "mutant": "a size refusal is no longer handed to the script lanes",
    "file": "api/services/definition_conversation.py",
-   "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE})",
-   "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE})",
+   "from": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, EXPANSION_SIZE_GATE, RELEASE_AVERAGE_GATE})",
+   "to": "SCRIPT_LANE_GATES = frozenset({RUNNING_VALUE_GATE, STOP_VARIANT_GATE, RELEASE_AVERAGE_GATE})",
    "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_A_THE_FINDING_a_size_refusal\"",
    "expectRed": "test_A_THE_FINDING_a_size_refusal"
   },

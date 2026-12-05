@@ -150,8 +150,8 @@
    "id": "FRR-17",
    "mutant": "a second indicator handed on from the bench is not written",
    "file": "api/services/definition_conversation.py",
-   "from": "        return with_second_indicator(formula_turn(), script_open=True,",
-   "to": "        return formula_turn() or with_second_indicator(formula_turn(), script_open=True,",
+   "from": "        return with_second_indicator(on_bench_result, script_open=True,",
+   "to": "        return on_bench_result or with_second_indicator(on_bench_result, script_open=True,",
    "rail": "python -m pytest tests/test_door_frontier_routing_gates.py -q -p no:cacheprovider -k \"test_D_THE_FINDING\"",
    "expectRed": "test_D_THE_FINDING"
   },
