@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import { registerBuiltins } from './builtins'
 import { getCapability, shapeError, manifestFor, buildContext } from './capabilities'
 import { makeBoard } from './__fixtures__/board'
-import { _resetScreenerCache, loadMeta, loadSaved, lastScreenNow, runDateProblem, asOfSpecProblem } from './capabilities/screener'
+import { _resetScreenerCache, loadMeta, loadSaved, lastScreenNow, runDateProblem, asOfSpecProblem, registerScreenMeasures } from './capabilities/screener'
 
 registerBuiltins()
 const NOW = '2026-12-04T17:00:00Z'                           // Fri Dec 4 2026, 12:00 ET
@@ -120,6 +120,18 @@ describe('(c) refusals: the date words, a watchlist universe, a latest-session c
     expect(asOfSpecProblem({ filters: [], post: [{ key: 'dollar_volume_1d', op: 'gt', min: 1e7 }] })).toMatch(/latest session's data, which is today's/)
     expect(asOfSpecProblem({ filters: [{ key: 'rs_rank', op: 'gte', min: 90 }] })).toBeTruthy()
     expect(asOfSpecProblem({ filters: [{ key: 'price', op: 'gt', min: 10 }] })).toBeNull()
+  })
+  it('a latest-session measure in the screen\'s own words, as of a past day: refused at the card check, the answer and Apply; nothing read', async () => {
+    const off = registerScreenMeasures({ id: 'zq_latest', measures: [{ key: 'zq_dollar_vol', label: 'ZQ Dollar Volume', unit: '$' }], resolve: async () => ({ asOf: null, values: {} }) })
+    try {
+      const over = { date: 'nov 20', filters: [F('price', 'gt', 10), F('zq_dollar_vol', 'gt', 5)] }
+      expect(cap().validateProduce(ARGS(over))).toMatch(/latest session's data, which is today's/)
+      const a = await answer(over)
+      expect(a.text).toMatch(/^I didn't run your screen as of Fri, Nov 20: it uses the latest session's data, which is today's/)
+      await expect(cap().produce(ARGS({ ...over, as: 's1' }))).rejects.toThrow(/latest session's data, which is today's/)
+      expect(calls()).toEqual([])
+      expect(cap().validateProduce(ARGS({ ...over, date: null }))).toBeNull()   // control: today's screen with it runs as before
+    } finally { off() }
   })
   it('the server\'s refusal of a criterion is said by its name, never "no stocks matched"', async () => {
     asof.body = (b) => ({ state: 'done', result: { ...RESULT({ requested: b.date, session: b.date }), refused: [{ key: 'adr_pct', label: 'ADR %', reason: "we hold no history of it yet, so it can't be measured on a past day" }], rows: [], total: 0 } })
