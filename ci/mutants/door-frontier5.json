@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Frontier run 5 (2026-12-04 night, value oracle at the final head): the JavaScript lane averages a release read over its releases, quarterly filings included (A0202 / A0584). Every rule, broken once, must turn its rail red.",
+  "about": "Frontier run 5 (2026-12-04 night, value oracle at the final head): the JavaScript lane averages a release read over its releases, quarterly filings included (A0202 / A0584). Every rule, broken once, must turn its rail red. The bench written again as a JavaScript indicator is the working script from then on (Set H HD033 / HD040): the door carries it over the formula on the bench, and the browser sends it (F5-R3..R5).",
   "mutants": [
     {
       "id": "F5-R1",
@@ -19,6 +19,42 @@
       "to": "        else:\n            pass\n",
       "rail": "python -m pytest tests/test_js_lane_averages_releases.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_script_turn_carries_it_for_a_company_filing_read"
+    },
+    {
+      "id": "F5-R3",
+      "mutant": "the door ignores a carried script that replaces the bench (the formula on the bench wins again)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    replaces_bench = isinstance(carried, Mapping) and carried.get(\"replaces_bench\") is True\n",
+      "to": "    replaces_bench = False\n",
+      "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_HD033_an_edit_after_the_rewrite_changes_the_rewrite"
+    },
+    {
+      "id": "F5-R4",
+      "mutant": "a bench rewrite is no longer marked replaces_bench",
+      "file": "api/services/definition_conversation.py",
+      "from": "            \"script\": {**written[\"script\"], \"replaces_bench\": True}}\n",
+      "to": "            \"script\": dict(written[\"script\"])}\n",
+      "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_first_rewrite_is_marked_too"
+    },
+    {
+      "id": "F5-R5",
+      "mutant": "the browser sends no working script while a formula is on the bench, whatever the script is",
+      "file": "app/src/components/chart/builder/authoring/converseClient.js",
+      "from": "(!(state && state.working) || !!(script && script.replacesBench))",
+      "to": "!(state && state.working)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.replacesBench.test.js",
+      "expectRed": "THE CASE"
+    },
+    {
+      "id": "F5-R6",
+      "mutant": "something new in its own pane, asked of a JavaScript script, is an edit of that script again (HD026)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if js_open and _ANOTHER_PANE.search(words) and another_call_fits():\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_script_another_pane_is_a_second_indicator.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_vix_is_written_as_an_indicator_of_its_own"
     }
   ]
 }

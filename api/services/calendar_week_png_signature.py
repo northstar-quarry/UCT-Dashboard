@@ -52,8 +52,28 @@ def _header(img, dr, title: str, subtitle: str) -> None:
     dr.text((46, 132), subtitle, font=font(REG, 20), fill=DIM)
 
 
-def _footer(dr, h: int) -> None:
+def _footer(dr, h: int, notable: bool = False) -> None:
     dr.text((44, h - 40), SITE, font=font(REG, 15), fill=FAINT)
+    if notable:
+        # The key to the gold dot drawn under marquee names -- only on a card
+        # that actually carries one, so the legend never explains nothing.
+        lf = font(REG, 15)
+        t = "notable"
+        tw = dr.textlength(t, font=lf)
+        tx = W - 44 - tw
+        dr.text((tx, h - 40), t, font=lf, fill=FAINT)
+        cx, cy = tx - 10, h - 40 + 10
+        dr.ellipse([cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5], fill=GOLD)
+
+
+def _hidden_note(n: int) -> str:
+    """What a session prints when it has reporters but draws none of them.
+
+    `build_payloads` draws only names that clear its floor (>= $1B cap or
+    watched by >= MIN_DRAW_EW); the rest stay in the session count and in the
+    day's `+N more`. A bare "-" under "Before open 1" contradicted the count,
+    so the card says what the missing name is instead."""
+    return f"{n} smaller name" + ("" if n == 1 else "s")
 
 
 def _card(dr, x: int, y: int, h: int) -> None:
@@ -174,6 +194,13 @@ def render_earnings_week_png(week_label: str, days: list[dict],
         _footer(dr, H)
         return _png(img)
 
+    # Only names actually DRAWN can carry the dot, so only they earn the legend.
+    notable = any(e.get("marquee")
+                  for d in shown
+                  for e in ((d.get("bmo") or [])[:MAX_PER_SESSION]
+                            + (d.get("amc") or [])[:MAX_PER_SESSION]
+                            + ((d.get("tbd") or [])[:MAX_TBD] if has_tbd else [])))
+
     for i, day in enumerate(shown):
         x = _panel_x(i)
         _card(dr, x, _GRID_TOP, panel_h)
@@ -191,7 +218,9 @@ def render_earnings_week_png(week_label: str, days: list[dict],
                 n_true = len(day.get(key) or [])
             y = _session_head(dr, x, y, text, n_true)
             if not entries:
-                dr.text((x + _PAD, y + 4), "—", font=font(REG, 15), fill=FAINT)
+                dr.text((x + _PAD, y + 4),
+                        _hidden_note(n_true) if n_true else "—",
+                        font=font(REG, 13 if n_true else 15), fill=FAINT)
             for idx, e in enumerate(entries):
                 _logo_cell(img, dr, x + _PAD + (idx % GRID_COLS) * _CELL_W,
                            y + (idx // GRID_COLS) * _CELL_H, e)
@@ -207,7 +236,9 @@ def render_earnings_week_png(week_label: str, days: list[dict],
                       else "Time to be confirmed")
             y = _session_head(dr, x, y, t_text, n_tbd)
             if not tbd:
-                dr.text((x + _PAD, y + 4), "—", font=font(REG, 15), fill=FAINT)
+                dr.text((x + _PAD, y + 4),
+                        _hidden_note(n_tbd) if n_tbd else "—",
+                        font=font(REG, 13 if n_tbd else 15), fill=FAINT)
             for idx, e in enumerate(tbd):
                 _logo_cell(img, dr, x + _PAD + idx * _CELL_W, y, e)
             y += _CELL_H
@@ -216,7 +247,7 @@ def render_earnings_week_png(week_label: str, days: list[dict],
         if overflow > 0:
             _more(dr, x, y, overflow)
 
-    _footer(dr, H)
+    _footer(dr, H, notable)
     return _png(img)
 
 

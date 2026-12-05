@@ -1,0 +1,29 @@
+//@version=5
+indicator("Fair value gaps until filled", overlay=true)
+lookback = input.int(100, "Bars to look back", minval=5, maxval=300)
+maxZones = input.int(10, "Most open gaps drawn", minval=1, maxval=30)
+var box[] zones = array.new_box(0)
+float runMin = low
+int shown = 0
+float newestBot = na
+for j = 2 to lookback
+    runMin := math.min(runMin, low[j - 1])
+    gapTop = low[j]
+    gapBot = high[j + 2]
+    if shown < maxZones and not na(gapBot) and gapTop > gapBot and runMin > gapBot
+        if array.size(zones) <= shown
+            array.push(zones, box.new(bar_index, high, bar_index, low, bgcolor=color.new(color.green, 80), border_color=color.green))
+        b = array.get(zones, shown)
+        box.set_lefttop(b, bar_index - j - 2, gapTop)
+        box.set_rightbottom(b, bar_index, gapBot)
+        box.set_bgcolor(b, color.new(color.green, 80))
+        box.set_border_color(b, color.green)
+        if na(newestBot)
+            newestBot := gapBot
+        shown += 1
+if array.size(zones) > shown
+    for i = shown to array.size(zones) - 1
+        b = array.get(zones, i)
+        box.set_bgcolor(b, color.new(color.green, 100))
+        box.set_border_color(b, color.new(color.green, 100))
+plot(newestBot, "Newest open gap bottom", color=color.new(color.green, 50))

@@ -78,6 +78,12 @@ import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
 // chart's right-click "Add widget" submenu never drifts from it.
 /** (lane C, PR 1.5) How long a chart rests on a symbol and timeframe before its bar's other timeframes are warmed. */
 export const TF_DWELL_MS = 300
+/** ⭐ (2026-12-05) How long the chart rests on a symbol before the OTHER INTRADAY timeframes' whole histories are primed.
+ *  Measured on production (random rows clicked 120-320 ms apart, and a harness count): the primes at TF_DWELL_MS were
+ *  33-61 /api/hist requests for every symbol the member rested on for 300 ms, most of them for symbols already left,
+ *  on the connection the next click's own bars need. D / W / M and the intraday TAIL pages (what a timeframe press's
+ *  first frame reads) still go at TF_DWELL_MS; only the intraday DEPTH waits for a member who stays. */
+export const TF_DEPTH_DWELL_MS = 1000
 /** ⭐ (2026-12-01, the 40 ms scoreboard: a first 1m press from D waited 437 ms on the network) once the chart has settled, in
  *  idle time, the SHOWN symbol's intraday timeframes on its bar get their TAIL page (a few KB, the edge's tail cache), so a
  *  first press of any of them paints from the device; at most this many symbols a page load (each once). */
@@ -478,6 +484,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     // kept), so its histories would go out at the shown charts' rank. Its dwell runs once the board is shown.
     let offShown = null
     let timer = null
+    let depthTimer = null
     const dwell = () => {
       timer = null
       if (boardHiddenNow(layerBoard)) {
@@ -502,7 +509,12 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           // neighbour rows, and a timeframe press no longer aborts the history the press itself is about to need
           // ⚡ (2026-12-02, rig 46990435020) ...and its intraday histories on the same signal (prefetch.js `keep`), at the
           // normal lane: a 5m -> 15m -> 30m -> 1h walk no longer drops 1h's lake prime at each press
-          if (bases.length) prefetchAllTimeframes(sym, { tfs: bases, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal, ownSignal: symCtl()?.signal })
+          const warm = (tfs) => { if (tfs.length) prefetchAllTimeframes(sym, { tfs, showExtended: !!paneExtRef.current, edge: true, signal: ctl?.signal, ownSignal: symCtl()?.signal }) }
+          const isDwm = (b) => ['D', 'W', 'M'].includes(b)
+          warm(bases.filter(isDwm))
+          // the intraday histories (their whole depth) only for a member who stays: TF_DEPTH_DWELL_MS
+          const deep = bases.filter((b) => !isDwm(b))
+          if (deep.length) depthTimer = setTimeout(() => { depthTimer = null; if (alive && !ctl?.signal?.aborted && !boardHiddenNow(layerBoard)) { try { warm(deep) } catch { /* a warm only */ } } }, Math.max(0, TF_DEPTH_DWELL_MS - TF_DWELL_MS))
         } catch { /* a warm never breaks the chart */ }
         // ⭐ (2026-12-01) ...and, in idle time, the intraday timeframes' TAILS (the edge's lake prime above gives their depth,
         // not today's rows): a first press of 1m from D finds its rows on the device. Never at a date; each symbol once a
@@ -525,7 +537,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     }
     timer = setTimeout(dwell, TF_DWELL_MS)
     return () => {
-      alive = false; clearTimeout(timer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ }
+      alive = false; clearTimeout(timer); clearTimeout(depthTimer); cancelPaintWait?.(); try { ctl?.abort() } catch { /* gone */ }
       try { offShown?.() } catch { /* gone */ } offShown = null
       if (idleH) { try { if (idleH.i != null) cancelIdleCallback(idleH.i); else clearTimeout(idleH.t) } catch { /* gone */ } idleH = null }
     }

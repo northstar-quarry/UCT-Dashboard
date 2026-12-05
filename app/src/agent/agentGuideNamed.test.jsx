@@ -187,7 +187,7 @@ describe('Multi Chart rows (#860 follow-ups)', () => {
     expect(['exit', 'cellStyle']).not.toContain(row(q))
   })
   it('the style card says which option follows the main chart', () => {
-    expect(JSON.stringify(stepsFor(guideFeature('gridAction'), 'how do I set one cell to candles in the grid'))).toMatch(/The option called Style follows your main chart/)
+    expect(JSON.stringify(stepsFor(guideFeature('gridAction'), 'how do I set one cell to candles in the grid'))).toMatch(/Every chart in the grid follows your main chart/)
   })
 })
 

@@ -26,8 +26,11 @@ export function finalStateSuite(slice, { dark = false } = {}) {
       }
       if (intent.undo && !clockExpectations.intents[intent.id]?.[CLOCK]) {      // nothing to undo where this instant refuses the change
         const first = phrasingsOf(intent).find(ph => !ph.gaps?.c) || phrasingsOf(intent)[0]      // the undo runs on a phrasing that works
-        it(`undo: "${first.text}" then "${intent.undo.say}" puts it back`, async () => {
-          await replay({ board: intent.board, seed: intent.seed, kinds: intent.kinds, steps: [...(intent.before || []), { say: first.text, model: intent.model, expect: intent.expect }, intent.undo] }, `${intent.id} undo`)
+        const { run: undoRun, tag: undoTag } = gapIt(intent.undo.gap)      // C5: a MEASURED Undo failure is recorded, never weakened
+        undoRun(`undo: "${first.text}" then "${intent.undo.say}" puts it back${undoTag}`, async () => {
+          // C5: `undo.applyFirst` — a change that goes through a card is APPLIED (approve + afterApprove) before the Undo
+          const apply = intent.undo.applyFirst ? { approve: intent.approve, afterApprove: intent.afterApprove } : {}
+          await replay({ board: intent.board, seed: intent.seed, kinds: intent.kinds, steps: [...(intent.before || []), { say: first.text, model: intent.model, expect: intent.expect, ...apply }, intent.undo] }, `${intent.id} undo`)
         }, 40000)
       }
     })

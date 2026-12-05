@@ -183,7 +183,8 @@ export function gridTemplateLayout(state) {
     kind: 'multichart',
     widgets: [],
     layout: state.layout,
-    cells: (state.cells || []).map(c => ({ sym: c.sym, tf: c.tf, chartType: c.chartType || null, ...(c.settings ? { settings: c.settings } : {}) })),
+    // Tickers and timeframes only: every cell draws the member's main chart (owner 2026-12-05, 1a).
+    cells: (state.cells || []).map(c => ({ sym: c.sym, tf: c.tf })),
     group: state.group || null,
   }
 }

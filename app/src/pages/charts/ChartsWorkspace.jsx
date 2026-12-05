@@ -72,6 +72,7 @@ import MultiChartGrid from './grid/MultiChartGrid'
 import MultiChartMenu from './grid/MultiChartMenu'
 import GridGlyph from './grid/GridGlyph'
 import { parseLayoutId } from './grid/gridLayouts'
+import { locateOwnChartSettings, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
 import useMultiChartState from './grid/useMultiChartState'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
@@ -2410,6 +2411,31 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       return next
     })
   }, [scheduleSave])
+
+  // Multi chart cells draw the member's MAIN chart (owner 2026-12-05, 1a), so a settings edit made from
+  // the grid is written WHERE the main chart keeps its settings (ownChartSettings.locateOwnChartSettings:
+  // the same resolution the cells read) and saved with the board like any widget edit. A board with no
+  // chart widget has no main chart: the chart_settings seed is what the cells draw, so it is written there.
+  const defaultChartWidgetRef = useRef(null)
+  defaultChartWidgetRef.current = prefs?.charts_default_chart_widget ?? null
+  const writeMainChartSettings = useCallback((next) => {
+    if (!locateOwnChartSettings(layoutRef.current, defaultChartWidgetRef.current)) {
+      setPref('chart_settings', next)
+      return
+    }
+    setLayout(prev => {
+      const out = withOwnChartSettings(prev, defaultChartWidgetRef.current, next)
+      if (!out) return prev
+      scheduleSave(out)
+      return out
+    })
+  }, [scheduleSave, setPref])
+  // What the cells draw, from the board IN MEMORY: the saved pref lags the autosave, and a cell edit read
+  // back from it would snap back. The same object the widget holds (identity-stable for StockChart).
+  const mainChartSource = useMemo(
+    () => resolveOwnChartSettingsSource(layout, prefs?.charts_default_chart_widget ?? null),
+    [layout, prefs?.charts_default_chart_widget],
+  )
 
   // Custom-Period Sort → Timeframe selector: force EVERY chart (base widget + any
   // chart wtab) to the chosen TF (D/W/M). ChartWidget derives its tf from opts.tf,
@@ -4928,6 +4954,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       raiseBound: (sentence) => setBoardRefusal(sentence),
       groupSyms: () => groupSymsStore.get(),
       persist: (opts) => agentWidgetOpsRef.current.persist(opts),
+      // a board autosave is armed (e.g. a grid cell's settings edit wrote the main chart) and not yet sent
+      savePending: () => !!saveTimerRef.current,
       grid: () => agentWidgetOpsRef.current.grid(),
       minOf: (w) => agentWidgetOpsRef.current.minOf(w),
       repack: (ws, id, rect) => agentWidgetOpsRef.current.repack(ws, id, rect),
@@ -5048,7 +5076,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
               >Exit Multi Chart</button>
             </div>
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-              <MultiChartGrid mc={mc} />
+              <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} />
             </div>
           </div>
         ) : (
@@ -5749,7 +5777,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         <div className={styles.workspaceMainCol}>
         <main className={`${styles.workspaceBody} ${merged ? styles.workspaceBodyMerged : ''}`} ref={bodyRef}>
           {gridMode ? (
-            <MultiChartGrid mc={mc} />
+            <MultiChartGrid mc={mc} writeMainChart={writeMainChartSettings} mainChartSource={mainChartSource} />
           ) : renderMainBoards()}
           {/* Owner 11-16: a blank workspace (new members start here) says what to do. */}
           {!gridMode && layout.widgets.length === 0 && !pendingAdd && (

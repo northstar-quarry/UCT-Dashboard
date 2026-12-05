@@ -24,7 +24,7 @@ function scoreColor(s) {
 const scoreInk = (c) => (c === 'var(--gain)' ? 'var(--success-ink)' : c === 'var(--loss)' ? 'var(--danger-ink)' : c)
 
 // ─── Horizontal Exposure Bar ─────────────────────────────────────────────────
-function ExposureBar({ value, label = 'UCT EXPOSURE RATING', delta = null, bonus = false }) {
+function ExposureBar({ value, label = 'UCT EXPOSURE RATING', delta = null, bonus = false, showLabel = true }) {
   const isLeveraged = value != null && value > 100
   const barPct = value == null ? null : Math.min(100, Math.max(0, value))
   const color  = scoreColor(Math.min(value ?? 0, 100))
@@ -44,8 +44,11 @@ function ExposureBar({ value, label = 'UCT EXPOSURE RATING', delta = null, bonus
           </span>
         )}
       </div>
+      {/* showLabel=false (newsletter render only) drops the under-number caption that
+          repeats the tile title; the empty div keeps the caption's spacing. The
+          leveraged caption carries information, so it always shows. */}
       <div className={styles.expLabel}>
-        {isLeveraged ? 'UCT EXPOSURE — LEVERAGED' : label}
+        {isLeveraged ? 'UCT EXPOSURE — LEVERAGED' : showLabel ? label : null}
       </div>
       <div className={styles.expTrack} style={isLeveraged ? { boxShadow: '0 0 8px 2px gold' } : undefined}>
         {barPct != null && barPct > 0 && (
@@ -60,7 +63,7 @@ function ExposureBar({ value, label = 'UCT EXPOSURE RATING', delta = null, bonus
 }
 
 // ─── Main component ──────────────────────────────────────────────────────────
-export default function MarketBreadth({ data: propData, priceOverride = null }) {
+export default function MarketBreadth({ data: propData, priceOverride = null, showExposureLabel = true }) {
   const { data: fetched } = useMobileSWR(propData !== undefined ? null : '/api/breadth', fetcher, { refreshInterval: 60000, marketHoursOnly: true })
   const data = propData !== undefined ? propData : fetched
   // The exposure rating this tile leads with is pushed by the morning wire and
@@ -98,6 +101,7 @@ export default function MarketBreadth({ data: propData, priceOverride = null }) 
         label="UCT EXPOSURE RATING"
         delta={expDelta}
         bonus={expBonus > 0}
+        showLabel={showExposureLabel}
       />
 
       {phase && (

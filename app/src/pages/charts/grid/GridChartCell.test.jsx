@@ -15,9 +15,11 @@ import { vi } from 'vitest'
 // its referential identity across a re-render (toBe) — the settingsOverride
 // contract StockChart depends on as a memo dep.
 const stockChartCalls = []
+const stockChartProps = []
 vi.mock('../../../components/StockChart', () => ({
   default: (props) => {
     stockChartCalls.push(props.settingsOverride)
+    stockChartProps.push(props)
     return <div data-testid="chart-sym">{props.sym}</div>
   },
 }))
@@ -37,6 +39,15 @@ vi.mock('../../../hooks/useFlagged', () => ({ useFlagged: () => ({ isFlagged: ()
 vi.mock('../../../hooks/useWatchlistAlerts', () => ({ default: () => ({ alerts: [], createAlert: () => {}, deleteAlert: () => {} }) }))
 vi.mock('../../../hooks/useFundamentalSnapshot', () => ({ default: () => ({ data: null, isLoading: false }) }))
 vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
+// The member's header stats (ChartPane's own hook): records what each cell asks for, answers one stat.
+const statCalls = []
+vi.mock('../../../components/chart/pane/useHeaderStatItems', () => ({
+  default: (args) => {
+    statCalls.push(args)
+    return { metaItems: args.enabled ? [{ key: 'mcap', label: 'Market Cap', short: 'MC', value: '2.5T' }] : [], shownCustomStats: null, onHeaderCustomStats: () => {}, nextEarningsHintDate: null }
+  },
+}))
+vi.mock('../../../hooks/useEtfSymbols', () => ({ default: () => ({ isEtf: (t) => t === 'SPY' }) }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPremarket: false, isExtended: false }) }))
 // Mutable so tests can shape `prefs` (in particular `charts_workspace_layout`,
 // read by useChartSurfaceSettings inside GridChartCell) without re-mocking.
@@ -49,6 +60,8 @@ import GridChartCell from './GridChartCell'
 beforeEach(() => {
   mockPrefs = {}
   stockChartCalls.length = 0
+  stockChartProps.length = 0
+  statCalls.length = 0
 })
 
 const baseCell = { id: 'c1', sym: 'SPY', tf: 'D', chartType: null }
@@ -151,51 +164,79 @@ test('a bare letter bound to a drawing tool still opens ticker search', () => {
   expect(openWithSpy).toHaveBeenCalledWith('t')
 })
 
-// ── Fix (default-profile) — settingsOverride merges resolved own-chart
-// settings UNDER the per-cell chartType ─────────────────────────────────────
-describe('settingsOverride — resolved user settings merged under the per-cell chartType', () => {
-  test('carries the resolved user settings merged under chartType, and chartType still wins', () => {
-    mockPrefs = {
-      charts_workspace_layout: {
-        widgets: [{
-          id: 'w-chart',
-          type: 'chart',
-          // Own-chart settings deliberately include a DIFFERENT chartType so
-          // this proves precedence, not just presence: the per-cell picker
-          // must win over whatever the user's own chart is set to.
-          opts: { settings: { chartType: 'candles', background: '#111abc' } },
-        }],
-      },
-    }
-    const cell = { id: 'c1', sym: 'SPY', tf: 'D', chartType: 'line' }
-    renderCell(cell)
+// ── Owner 2026-12-05 (1a): a cell draws the MAIN chart. settingsOverride is the main chart's own
+// blob as-is; a stored per-cell Style (`cell.chartType`) or fork (`cell.settings`) is not read.
+describe('settingsOverride — the main chart, nothing per cell', () => {
+  const MAIN = { chartType: 'candles', background: '#111abc' }
+  const withMain = () => { mockPrefs = { charts_workspace_layout: { widgets: [{ id: 'w-chart', type: 'chart', opts: { settings: MAIN } }] } } }
+
+  test("is the main chart's blob, whatever the cell stored", () => {
+    withMain()
+    renderCell({ id: 'c1', sym: 'SPY', tf: 'D', chartType: 'line', settings: { background: '#000000' } })
     expect(stockChartCalls).toHaveLength(1)
-    expect(stockChartCalls[0]).toEqual({ chartType: 'line', background: '#111abc' })
+    expect(stockChartCalls[0]).toEqual(MAIN)
   })
 
-  // Identity-stability: settingsOverride must keep the SAME object reference
-  // across a re-render with unchanged inputs (StockChart consumes it as a
-  // memo dep). Forces a real re-render (via an unrelated `rationale` prop
-  // change — React.memo would otherwise skip re-rendering entirely on
-  // fully-identical props) while `cell` stays the exact same reference, so
-  // `ownChartSource` and `cell.chartType` are unchanged inputs to the
-  // settingsOverride useMemo. Uses a cell WITH a chartType set so the merge
-  // branch (which spreads into a new object absent a cache) is exercised —
-  // this is what makes dropping the useMemo actually fail the test.
+  // Identity-stability: StockChart consumes settingsOverride as a memo dep. A real re-render (an
+  // unrelated `rationale` change; React.memo skips identical props) must hand the SAME object.
   test('keeps referential identity across a re-render with unchanged inputs', () => {
-    mockPrefs = {
-      charts_workspace_layout: {
-        widgets: [{ id: 'w-chart', type: 'chart', opts: { settings: { background: '#abc123' } } }],
-      },
-    }
+    withMain()
     const cell = { id: 'c1', sym: 'SPY', tf: 'D', chartType: 'line' }
     const { rerender } = renderCell(cell, { rationale: 'r1' })
-    expect(stockChartCalls).toHaveLength(1)
     const first = stockChartCalls[0]
-    expect(first).toEqual({ background: '#abc123', chartType: 'line' })
-
     rerender(cellElement(cell, { rationale: 'r2' }))
     expect(stockChartCalls).toHaveLength(2)
     expect(stockChartCalls[1]).toBe(first)
+  })
+})
+
+// ── The member's chart LOOK comes from paneLookProps (the authority ChartPane uses), sized for the cell.
+describe("the cell draws with the main chart's look", () => {
+  test('canvas, legend, watermark and volume follow the member, not a grid copy', () => {
+    renderCell(baseCell, { canvasTheme: 'sunrise' })
+    const p = stockChartProps.at(-1)
+    expect(p.canvasTheme).toBe('sunrise')
+    expect(p.userCanvas).toBe(true)
+    expect(p.alwaysShowLegend).toBe(true)
+    expect(p.centerWatermarkOnPlot).toBe(true)
+    expect(p.volumePaneByDefault).toBe(true)
+    expect(p.volumeSeparatePane).toBeUndefined()
+    expect(p.hideWatermark).toBe(true)   // sized for a cell: the header names the stock
+  })
+
+  test("the volume pane is the member's height, capped at 9% on a dense grid", () => {
+    mockPrefs = { charts_vol_pane_pct: '20' }
+    renderCell(baseCell, { dense: false })
+    expect(stockChartProps.at(-1).volumePaneHeightPct).toBe(20)
+    renderCell({ ...baseCell, id: 'c2' }, { dense: true })
+    expect(stockChartProps.at(-1).volumePaneHeightPct).toBe(9)
+  })
+})
+
+describe("the cell's header shows the member's header stats, abbreviated (owner 2a)", () => {
+  const MAIN = { chartType: 'bars', header: { fields: ['mcap'] } }
+  it("a member whose header shows MARKET CAP sees its short label and value in the cell", () => {
+    renderCell(baseCell, { mainChartSource: MAIN })
+    expect(screen.getByText('MC')).toBeTruthy()
+    expect(screen.getByText('2.5T')).toBeTruthy()
+    expect(screen.queryByText('UCT Rating')).toBeNull()
+    const last = statCalls.at(-1)
+    expect(last.sym).toBe('SPY')
+    expect(last.enabled).toBe(true)
+    expect(last.cs.header.fields).toEqual(['mcap'])
+  })
+  it('an ETF or index is fund-like, as the main chart reads it (Market Cap shows "—")', () => {
+    renderCell(baseCell, { mainChartSource: MAIN })
+    expect(statCalls.at(-1).isFundLike).toBe(true)
+    statCalls.length = 0
+    renderCell({ ...baseCell, id: 'c2', sym: 'NVDA' }, { mainChartSource: MAIN })
+    expect(statCalls.at(-1).isFundLike).toBe(false)
+    renderCell({ ...baseCell, id: 'c3', sym: '^VIX' }, { mainChartSource: MAIN })
+    expect(statCalls.at(-1).isFundLike).toBe(true)
+  })
+  it('an empty cell asks for no stats', () => {
+    renderCell({ ...baseCell, sym: null }, { mainChartSource: MAIN })
+    expect(statCalls.every((c) => c.enabled === false)).toBe(true)
+    expect(screen.queryByText('MC')).toBeNull()
   })
 })

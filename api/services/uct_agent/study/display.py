@@ -445,8 +445,79 @@ def asked_words(dates, anchors=None) -> Optional[str]:
     return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
-def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE) -> list:
-    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30)."""
+# ── analog studies: the similarity criteria (trader-grade analogs, 2026-12-04) ────────────────────────────────
+
+#: the most criteria lines an analog answer states (measures may run onto a second line, the reference readings too)
+MAX_CRITERIA_LINES = 6
+_LINE_BUDGET = 590
+
+
+def _packed(head: str, cont: str, items: list) -> list:
+    """`items` joined after `head`, running onto `cont` lines so that no line passes the card's length; never cut."""
+    lines, cur = [], head
+    for i, it in enumerate(items):
+        sep = "" if cur in (head, cont) else "; "
+        if cur not in (head, cont) and len(cur) + len(sep) + len(it) + 1 > _LINE_BUDGET:
+            lines.append(cur + ".")
+            cur, sep = cont, ""
+        cur += sep + it
+    lines.append(cur + ".")
+    return lines
+
+
+#: ⛔ (AUDIT-2 NO-GO on #3878, 2026-12-04) said on the card whenever criteria lines are moved to Details to keep the
+#: criteria within MAX_CRITERIA_LINES: nothing is ever cut silently
+CRITERIA_MOVED = "are under Details"
+
+
+def criteria_parts(c: Optional[dict]) -> tuple:
+    """(card lines, Details lines) of an analog study's member-facing similarity criteria (ops/similar.py
+    meta["analogs"]), in UCT's fixed words: what was compared and with what weight, how closeness is measured, over
+    which sessions, the gap and missing-data rules, and (profile) the reference session's own readings.
+
+    RUNTIME GUARANTEE: the card lines are NEVER more than MAX_CRITERIA_LINES, whatever the labels' or values' length.
+    When the reference readings would pass it they move to Details and a card line says so; past that (labels far
+    longer than the catalog's) the measures' continuation lines move too. ([], []) when there is no analog table."""
+    if not isinstance(c, dict) or not c.get("measures"):
+        return [], []
+    ref, ms = fmt_date(c.get("ref")), c["measures"]
+    items = [f"{m['label']} (weight {m['weight']:g})" for m in ms]
+    measures = _packed(f"Similarity: the {c.get('returned', 0)} sessions most like {ref}, across {len(ms)} measures: ",
+                       "Measures compared (continued): ", items)
+    if c.get("preset"):
+        tail = ["The similar sessions are as UCT holds them for the analogue deck (the Breadth Monitor's weighted "
+                "measures); this study does not search again."]
+    else:
+        tail = [f"Closeness is the weighted distance between the measures' scaled readings (0 = identical): each "
+                f"measure is scaled to its average and spread over the {c['sessions']:,} sessions compared "
+                f"({fmt_date(c['window_from'])} to {fmt_date(c['window_to'])}). Each similar session is at least "
+                f"{c['min_gap']} sessions before {ref} and from the others; a session missing more than 40% of the "
+                "measures is left out."]
+    readings = _packed(f"On {ref}: ", f"On {ref} (continued): ",
+                       [f"{r['label']} {r['value']}" for r in c["reference"]]) if c.get("reference") else []
+    if len(measures) + len(tail) + len(readings) <= MAX_CRITERIA_LINES:
+        return measures + tail + readings, []
+    if len(measures) + len(tail) + 1 <= MAX_CRITERIA_LINES:
+        return measures + tail + [f"The readings on {ref}, one per measure, {CRITERIA_MOVED}."], readings
+    room = MAX_CRITERIA_LINES - len(tail) - 1
+    return (measures[:room] + tail + [f"The rest of the measures compared and the readings on {ref} {CRITERIA_MOVED}."],
+            measures[room:] + readings)
+
+
+def criteria_lines(c: Optional[dict]) -> list:
+    """The card lines of criteria_parts: never more than MAX_CRITERIA_LINES."""
+    return criteria_parts(c)[0]
+
+
+#: AUDIT-2 on #3864 (12-04): events kept or dropped by what happened AFTER them (a filter / exclude over an outcome)
+SELECTED_ON_OUTCOME = ("These events were selected by what happened after them, so the figures describe that "
+                       "selected group only, not every event that met the condition.")
+
+
+def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE,
+            selected_on_outcome: bool = False) -> list:
+    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30).
+    `selected_on_outcome`: a filter / exclude that ran kept or dropped events by an outcome column (stated once)."""
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
     if ns and min(ns) < small_below:
@@ -461,6 +532,8 @@ def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, smal
     if left and not any(k in (cov or {}) for k in ("too_recent", "before_history", "missing")):
         out.append(f"{left} event(s) have no complete window for at least one measure (too recent, or a session "
                    "missing from the stored history) and are left out of its figures.")
+    if selected_on_outcome:
+        out.append(SELECTED_ON_OUTCOME)
     out.append("Descriptive, not predictive: what followed these events in UCT's stored history.")
     return out
 

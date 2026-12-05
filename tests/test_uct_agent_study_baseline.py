@@ -45,8 +45,10 @@ def _closes():
     return {r["date"]: r["close"] for r in _read(SPY).rows if isinstance(r.get("close"), (int, float))}
 
 
-def _hand_baseline(lo=None, hi=None, h=H):
-    """Every session where breadth (US) and SPY are both held, inside [lo, hi]: SPY's h-session return from its close."""
+def _hand_baseline(lo=None, hi=None, h=H, off=1):
+    """Every session where breadth (US) and SPY are both held, inside [lo, hi]: SPY's h-session return measured the way
+    the step's events are (LIKE FOR LIKE, 2026-12-05): a breadth event enters at the next session's close (off 1), so
+    each baseline session does too. Keyed by the session (the span is labelled by session)."""
     px = _closes()
     cal = T.calendar_through(T.latest_completed_session())
     start = max(FIRST["us"], min(px))
@@ -55,10 +57,11 @@ def _hand_baseline(lo=None, hi=None, h=H):
     for i, d in enumerate(cal):
         if d < start or d > end or (lo and d < lo) or (hi and d > hi):
             continue
-        if i + h >= len(cal) or cal[i + h] > max(px):
+        if i + off + h >= len(cal) or cal[i + off + h] > max(px):
             continue
-        if d in px and cal[i + h] in px:
-            out[d] = (px[cal[i + h]] / px[d] - 1) * 100
+        e, ex = cal[i + off], cal[i + off + h]
+        if e in px and ex in px:
+            out[d] = (px[ex] / px[e] - 1) * 100
     return out
 
 

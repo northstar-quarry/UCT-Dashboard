@@ -107,3 +107,35 @@ def test_CONTROL_a_change_that_samples_each_week_stands():
     assert not dc.bench_needs_a_script(weekly, {}, ask, view_)
     assert not dc.bench_needs_a_script(daily, {}, ask, own)
     assert not dc.bench_needs_a_script(daily, {}, "make it 150", view_)
+
+
+# ── (2026-12-04, Set H HD033 / HD040) the rewrite is the indicator the member changes from then on ──────────────────────
+PRIOR_JS = "// the rewrite before this edit" + chr(10) + RANGE_JS
+REWRITE = {"lane": "js", "source": PRIOR_JS, "name": "Stress index and its release average", "replaces_bench": True}
+
+
+def test_THE_CASE_HD033_an_edit_after_the_rewrite_changes_the_rewrite(conv, clean_env, model, lane):
+    """"make the average 55" after the bench was written again as a JavaScript indicator: the member was told to set it
+    in that indicator's settings. The JavaScript lane edits the rewrite, and the answer stays marked as the bench's."""
+    client = model([js_writes()])
+    r = conv.converse("make the average 55", user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS,
+                      script=REWRITE)
+    assert tools_called(client) == [sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == "js" and r["script"].get("replaces_bench") is True
+    assert dc.BENCH_REWRITTEN_LINE in r["reply"]
+    assert "the rewrite before this edit" in str(client.calls[0]["messages"])     # the rewrite is the script edited
+
+
+def test_CONTROL_a_script_that_does_not_replace_the_bench_is_not_carried_over_it(conv, clean_env, model, lane):
+    client = model([emits(env(1, [add_average()], reply="Added it."))])
+    plain = {k: v for k, v in REWRITE.items() if k != "replaces_bench"}
+    conv.converse("add a 30-bar simple moving average of it in the same pane", user_id="u1", view=bench(), chart=DAILY,
+                  admin=True, accepts=ACCEPTS_JS, script=plain)
+    assert tools_called(client)[0] == dc.TOOL_NAME                       # the formula on the bench is the artifact
+
+
+def test_THE_CASE_the_first_rewrite_is_marked_too(conv, clean_env, model, lane):
+    declined = env(1, [], disposition="unsupported", reply="It averages the last 30 releases; written as a script.")
+    model([emits(env(1, [add_average()], reply="Added it.")), emits(declined), js_writes()])
+    r = conv.converse(ASK, user_id="u1", view=bench(), chart=DAILY, admin=True, accepts=ACCEPTS_JS)
+    assert r["turn"] == "js" and r["script"].get("replaces_bench") is True

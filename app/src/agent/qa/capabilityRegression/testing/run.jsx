@@ -8,7 +8,7 @@ import * as nativeRegistry from '../../../../components/chart/engine/nativeRegis
 import { volumeProfileOf } from '../../../../components/chart/builder/agentMutations'
 import { expect } from 'vitest'
 import { waitFor, fireEvent, screen } from '@testing-library/react'
-import { mountCase, faithful, boardState, chartsOf, refusals, receiptsNow, proposalsNow, nlm1Of } from './harness'
+import { mountCase, loadGeometry, faithful, boardState, exactState, chartsOf, refusals, receiptsNow, proposalsNow, nlm1Of } from './harness'
 import { routedNames } from './route'
 import { tilingProblems, sizesOf } from './tiling'
 import { kindsFor } from './registry'
@@ -65,6 +65,15 @@ export function checkExpect(ctx, e, label) {
     }
   }
   if (e.restored) expect(fullState(ctx), `${label}: the board is back as it started`).toBe(start)
+  // C5 (charts sweep 12-05): an Undo that is BYTE-exact — the stored widgets + link-group symbols identical to the board just
+  // before the step it undoes (no default written back where nothing was stored, no orphan key left behind)
+  if (e.restoredExact) expect(exactState(board), `${label}: the stored board is byte-identical to before the undone step`).toBe(ctx.undone)
+  // C5: one widget's stored fields by dotted path ({ "c1": { "w": 16, "opts.chartTabs.0.color": "B" } }), each exactly
+  if (e.widgetPaths) for (const [id, fields] of Object.entries(e.widgetPaths)) {
+    const w = board.state.widgets.find(x => x.id === id)
+    expect(w, `${label}: a widget ${id}`).toBeTruthy()
+    for (const [k, want] of Object.entries(fields)) expect(k.split('.').reduce((a, x) => a?.[x], w), `${label}: widget ${id} ${k}`).toEqual(want)
+  }
   // #1030: the Multi Chart grid's own state (the GRID board's host.gridControl), each named field exactly
   if (e.grid) for (const [k, want] of Object.entries(e.grid)) {
     const g = h.gridControl
@@ -115,6 +124,11 @@ export function checkExpect(ctx, e, label) {
     const lib = board.state.layouts
     if (e.layout.active) expect(lib?.entries.find(x => x.id === lib.activeId)?.name, `${label}: the open layout`).toBe(e.layout.active)
     for (const n of e.layout.names || []) expect((lib?.entries || []).map(x => x.name), `${label}: a layout named ${n}`).toContain(n)
+    // C5: the named layout's SAVED copy is the board as it is now (Layouts ▾ "Save current arrangement")
+    if (e.layout.savedIsBoard) {
+      const id = lib?.entries.find(x => x.name === e.layout.savedIsBoard)?.id
+      expect(JSON.stringify(lib?.boards?.[id]), `${label}: the saved copy of ${e.layout.savedIsBoard} is the board`).toBe(JSON.stringify(board.state.widgets))
+    }
   }
   if (e.watchlist) {
     const wl = (board.state.server?.lists || []).find(l => l.name === e.watchlist.name)
@@ -303,6 +317,7 @@ export function checkExpect(ctx, e, label) {
  */
 export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds = null }, label) {
   _resetScreenerCache()                               // before the panel mounts (it reads the saved screens on open)
+  if (/_GEOM$/.test(boardName)) await loadGeometry()  // C5: a board on the product's own geometry (testing/harness.jsx)
   const m = mountCase(boardName, { seed, kinds: kindsFor({ kinds }) })
   const { p, board, say } = m
   _resetScreenerCache()                               // module-level: each case reads its own saved screens
@@ -310,8 +325,10 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
   // a member's panel has read their indicator alerts long before they ask (the cache is module-level: start clean)
   if (m.h.indicatorAlerts) { _resetIndicatorAlertCache(); await loadIndicatorAlerts(m.h, { force: true }) }
   const start = fullState(m)
+  let undone = null                                   // the stored board before the PREVIOUS step (what an Undo restores)
   for (const [i, s] of steps.entries()) {
     const before = fullState(m)
+    const beforeExact = exactState(board)
     const since = { calls: p.st.calls.length, turns: turnCount(p), receipts: receiptsNow().length, refusals: refusals().length }
     p.st.envelopes.length = 0
     if (s.routes) {
@@ -320,7 +337,8 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
     }
     if (s.model) p.st.envelopes.push(faithful(p, s.model))
     await say(s.say)
-    const ctx = { ...m, start, before, since }
+    const ctx = { ...m, start, before, since, undone }
+    undone = beforeExact
     const l = `${label} · step ${i + 1} "${s.say}"`
     if (s.expect) await waitFor(() => checkExpect(ctx, s.expect, l), { timeout: 6000 })
     if (s.dismiss) {

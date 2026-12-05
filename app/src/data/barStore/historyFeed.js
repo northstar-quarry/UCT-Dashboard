@@ -106,7 +106,10 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
   async function olderBars(key, beforeT, { bars: want = 2000, signal, yieldTask } = {}) {
     const ls = lakeSeriesOfKey(key)
     if (!ls || !ls.series || !Number.isFinite(beforeT)) return { bars: [], exhausted: true }
-    const index = await source.loadIndex(ls.sym, { signal })
+    // (2026-12-04) the index promise is shared with every reader of the symbol (windowBars' rule, below): now that a
+    // chart leaving a symbol aborts its own reads (network `_payShown`, the switch's prepare), an abort handed to the
+    // index request would fail another chart's read of the same symbol. The pieces still take it (`barsBefore`).
+    const index = await source.loadIndex(ls.sym)
     if (!index) return { bars: [], exhausted: true }
     return barsBefore(ls, index, beforeT, want, signal, yieldTask)
   }

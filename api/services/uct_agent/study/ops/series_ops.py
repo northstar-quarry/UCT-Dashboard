@@ -269,7 +269,10 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
     cond_srcs = sorted({tuple(c["source"]) for k in names for c in inputs[k].columns
                         if c["key"] == fields[k] and c.get("source")})
     run_src = min(cond_srcs, key=lambda x: policy.LEVELS.index(policy.level_of(x))) if cond_srcs else None
-    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count", **({"source": run_src} if run_src else {})}]
+    # KNOWABILITY (K2, 2026-12-05): run_len counts sessions FROM the event on while the condition holds, so it is a
+    # measure taken after the event: a filter on it states the selected-on-outcome caveat, a split on it is refused
+    cols = [{"key": "date", "type": "date"},
+            {"key": "run_len", "type": "count", **({"source": run_src} if run_src else {}), **AFTER_EVENT}]
     used = set()
     for k in names:
         f = fields[k]
@@ -329,6 +332,26 @@ def _snap(cal: list, known: dict, d: str, max_gap: int, first: str):
     return None, "gap"
 
 
+def read_before_close(s: Table, at: Table) -> list:
+    """KNOWABILITY (2026-12-05, the knowability audit's K1 / K3): the member-facing names of `s`'s datasets published
+    AFTER the close when `at`'s events come only from data known AT the close ([] otherwise). A value of `s` read at
+    such an event is then the one published BY the event's close: the previous session's (read_day). Events from data
+    published after the close themselves (a breadth event reading breadth) keep the event session: both are known
+    together, and an outcome after them enters at the next close (entry_rule)."""
+    from api.services.uct_agent.study import catalog
+    late = catalog.after_close_sources(list((s.meta.get("datasets") or {}).keys()))
+    if not late or catalog.after_close_sources(list((at.meta.get("datasets") or {}).keys())):
+        return []
+    return late
+
+
+def read_day(full: list, d: str) -> Optional[str]:
+    """The NYSE session before the one holding `d` on `full` (an NYSE calendar through at least `d`), else None."""
+    s0 = T.on_or_before(full, d)
+    i = full.index(s0) if s0 is not None else 0
+    return full[i - 1] if i > 0 else None
+
+
 def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
     info = _today(s)
@@ -336,18 +359,23 @@ def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
     gap_n = int(a.get("max_gap", "3S")[:-1])
     cols = [{"key": "date", "type": "date"}]
     rows = [{"date": r["date"]} for r in at.rows if r.get("date")]
+    late = read_before_close(s, at)
+    full = list(T.calendar_through(max([info["today"]] + [r["date"] for r in rows]))) if late else []
+    asked = {r["date"]: (read_day(full, r["date"]) or "") if late else r["date"] for r in rows}
     before = missing = after = 0
     for f in _field(s):
         known, _p = _aligned(s, f, cal)
         src = next(c for c in s.columns if c["key"] == f)
         cols += [dict(src), {"key": f"{f}.date", "type": "date", "label": f"{src.get('label') or f}: date of the value"}]
         for r in rows:
-            v, why = _snap(cal, known, r["date"], gap_n, info["first"])
+            v, why = _snap(cal, known, asked[r["date"]], gap_n, info["first"])
             r[f], r[f"{f}.date"] = (v, why) if v is not None else (None, None)
             before += why == "before"
             missing += why == "gap"
             after += why == "after"
     counts = {"rows": len(rows), "before_history": before, "missing": missing, "after_history": after}
+    if late:
+        counts["read_before_close"] = late            # the answer states it (present: the session line)
     notes = []
     if after:
         notes.append(f"{after} date(s) are after this dataset's latest session ({info['today']}); no value is shown for them")
@@ -606,21 +634,24 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     base_values, base_span = {}, {}
     if a.get("baseline") and kind == "return":
         # EVENTS vs ALL SESSIONS (2026-12-05): every session where the events' data AND the outcome series are held
-        # (event_study's span rule), inside the plan's dates, measured over each horizon from its own close
+        # (event_study's span rule), inside the plan's dates, measured over each horizon LIKE FOR LIKE: entered the way
+        # the step's events are (the next session's close after data published after the close; event_study's entry_of)
         infos = list((at.meta.get("datasets") or {}).values()) + list((s.meta.get("datasets") or {}).values())
         ws, we = max(i["first"] for i in infos), min(i["today"] for i in infos)
+        nxt = a.get("entry", "event_close") == "next_close"
         for h in hs:
             key, vals, used = f"{fields[0]}.{_hl(h)[0]}", [], []
-            for e in cal:
-                if e < ws or e > we or not B.inside(e, ctx.get("bound")):   # the plan's dates: the baseline's too
+            for d in cal:
+                if d < ws or d > we or not B.inside(d, ctx.get("bound")):   # the plan's dates: the baseline's too
                     continue
-                ex = _exit(cal, idx, e, h)
+                e = (cal[idx[d] + 1] if idx[d] + 1 < len(cal) else None) if nxt else d
+                ex = _exit(cal, idx, e, h) if e is not None else None
                 if ex is None or ex > last[fields[0]]:
                     break
                 v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
                 if v is not None:
                     vals.append(v)
-                    used.append(e)
+                    used.append(d)                  # labelled by the session it was drawn for (as event_study's)
             base_values[key] = vals
             if used:
                 base_span[key] = {"from": used[0], "to": used[-1]}

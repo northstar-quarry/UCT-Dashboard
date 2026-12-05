@@ -19,6 +19,8 @@
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
 import { loadSaved, savedScreensNow, lastScreenNow, screenerExpressible } from './screener'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
+import { createWithReadBack } from './savedScreenWrite'
+import { screenFailedThisTurn, specWordsOf } from './screener'   // SC-5 (a line of its own: #3786 edits the one above)
 
 const ROUTE = '/api/screener/saved-screens'
 const MAX_NAME = 80
@@ -82,9 +84,9 @@ export const savedScreensKind = {
     const taken = (n, except = null) => mine.some(s => s.id !== except && norm(s.name) === norm(n))
     if (patch.create) {
       if (taken(patch.create.name)) throw new Error(`you already have a saved screen named ${quote(patch.create.name)}`)
-      const row = await json(await req(ROUTE, send('POST', { name: patch.create.name, spec: patch.create.spec })), 'Saving the screen')
-      await loadSaved({ force: true })
-      return { created: { [`#${patch.create.name}`]: String(row.id) } }
+      // SC-5: POSTed, then READ BACK: the new row must hold exactly the definition sent (savedScreenWrite.js)
+      const id = await createWithReadBack(patch.create)
+      return { created: { [`#${patch.create.name}`]: id } }
     }
     const cur = mine.find(s => s.id === String(patch.id))
     if (!cur) throw new Error(`${quote(patch.fromName || 'that screen')} is already gone`)
@@ -164,13 +166,17 @@ export function registerSavedScreenCapabilities() {
     check(st, { name }) {
       if (!st.loaded) return "I couldn't read your saved screens, so I won't save — try again in a moment."
       if (!st.last) return 'Run a screen here first (e.g. “find stocks with ADR above 5%”), then ask me to save it.'
+      // ⛔ SC-5: a screen this request tried to run did NOT run (refused, a question asked back): the last screen is an
+      // EARLIER one, and saving it under the new name would be a silent wrong write
+      if (screenFailedThisTurn()) return "The screen in this request didn't run, so I won't save the earlier one under that name. Once the screen runs, ask me to save it."
       // ⛔ never a saved screen BROADER than the one shown: the Screener page can't hold a
       // latest-session condition yet (docs/agent/PHASE2.md, Screener parity handoff)
       if (!screenerExpressible(st.last)) return 'That screen uses the latest session’s dollar volume or close, which a saved Screener screen can’t hold yet — saving it would drop that condition. Put the results in a watchlist instead (“make a watchlist of them”).'
       return oneAtATime(st) || nameProblem(st, name)
     },
     apply: (st, { name }) => ({ ...st, op: { create: { name: String(name).trim(), spec: storable(st.last), from: 'last' } } }),
-    describe: (b, a) => (a.op?.create ? `Saved the last screen (${(a.op.create.spec.filters || []).length} filters) as a new screen ${quote(a.op.create.name)}` : null),
+    // SC-5: the card names the definition it will store, in the Screener's own words (never only a count)
+    describe: (b, a) => (a.op?.create ? `Saved the last screen (${(a.op.create.spec.filters || []).length} filters) as a new screen ${quote(a.op.create.name)}: ${specWordsOf(a.op.create.spec)}` : null),
   })
 
   registerCapability({
