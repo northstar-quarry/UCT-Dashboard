@@ -29,6 +29,7 @@ import { BY_CODE, FUNCTIONS, exampleFor, variantFor } from '../functions'
 import { TICKER_INSTEAD, marketWideNote } from '../grammar'
 import { resolvePanel } from '../TerminalShell'
 import { PANEL_IMPORTERS } from '../panels'
+import { __resetFirstSliceForTests } from '../../charts/widgets/tradeExchangeNewsFirstSlice'
 import UctNewsPanel, { UCT_NEWS_CODE, UCT_NEWS_SOURCE, scrollParentOf } from './UctNewsPanel'
 import { ViewHost, savedView } from '../__tests__/panelViewHarness'
 import { colourLiteralsIn } from '../__tests__/themeScope'
@@ -114,8 +115,11 @@ beforeEach(() => {
   Object.assign(server, { archive: ARCHIVE.slice(), recentStatus: 200, recentGate: null, dayStatus: 200, dayGate: null,
     dayCalls: [], daysCalls: 0, coverage: { complete: true, gaps: [] }, firstDayPartial: false })
   pool._resetForTests()
+  // the news hook keeps each view's first slice in memory (tradeExchangeNewsFirstSlice): an earlier test's
+  // headlines must never stand in for this test's read
+  __resetFirstSliceForTests()
 })
-afterEach(() => { cleanup(); pool._resetForTests() })
+afterEach(() => { cleanup(); pool._resetForTests(); __resetFirstSliceForTests() })
 
 function renderPanel(props = {}, { run = vi.fn(), setFreshness = vi.fn(), code = null, scroll = true, saved = null } = {}) {
   const panel = <UctNewsPanel {...props} />
