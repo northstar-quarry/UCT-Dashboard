@@ -99,7 +99,12 @@ def resolve(params: dict, user_id: Any) -> tuple[dict, dict]:
         rec = read_saved(user_id, sid)
         if not rec:
             raise scan_spec.SpecError("you have no saved screen with that id")
-        return scan_spec.validate(rec.get("spec")), {"source": "saved", "id": rec.get("id"), "name": rec.get("name")}
+        spec = rec.get("spec")
+        # the columns the caller asks for (the screen's own condition columns, from the Agent), as the text source takes
+        # them; the screen's conditions, order and rank are the stored ones, never the caller's. Validated like any spec.
+        if params.get("columns") is not None and isinstance(spec, dict):
+            spec = {**spec, "columns": params["columns"]}
+        return scan_spec.validate(spec), {"source": "saved", "id": rec.get("id"), "name": rec.get("name")}
 
     text = params["text"]
     if not isinstance(text, str) or not text.strip():
