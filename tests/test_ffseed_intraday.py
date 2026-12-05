@@ -148,9 +148,16 @@ class FakeStore:
     def seal_checked(self, sym, tf):
         return None                                  # nothing seals this store (the real store's: a test there)
 
+    def stored_bar(self, sym, tf, ts):
+        held = self.rows.get((sym, tf), {})
+        ts_ = sorted(t for t in held if t <= ts)[-intraday.SEAM_BARS:]
+        return [{"t": t, "o": held[t]["o"]} for t in ts_] or None
+
     def kw(self, fetch, **more):
+        more.setdefault("daily_ymd", lambda sym: None)
         return dict(fetch=fetch, derive=self.derive, store=self.put, rev=self.rev, last_ts=self.last_ts,
-                    day_tail=self.day_tail, seal_checked=self.seal_checked, n_workers=1, now=AFTER, **more)
+                    day_tail=self.day_tail, seal_checked=self.seal_checked, stored_bar=self.stored_bar,
+                    n_workers=1, now=AFTER, **more)
 
 
 def forming(d: date, at_h: int, at_m: int) -> dict:
@@ -1391,7 +1398,8 @@ def test_a_quiet_session_is_proven_when_the_answer_starts_on_the_stored_tails_da
     assert stats["tfs"]["5"]["empty"] == 4 and stats["tfs"]["15"]["empty"] == 2
     assert stats["tfs"]["15"]["failed"] == 1
     # which day a proven-quiet symbol last traded; None for a symbol that traded, or is not proven
-    day = intraday.quiet_day(FRI, complete=proven, last_ts=st.last_ts)
+    day = intraday.quiet_day(FRI, complete=proven, last_ts=st.last_ts, daily_ymd=lambda s: 20261119)
+    assert intraday.quiet_day(FRI, complete=proven, last_ts=st.last_ts, daily_ymd=lambda s: 20261120)("QUIET") is None
     assert day("QUIET") == THU and day("quiet") == THU
     assert day("SPLIT") is None and day("MIN1") is None and day("NOTHING") is None
     # the second run costs nothing and keeps the proof
@@ -1422,3 +1430,56 @@ def test_the_builder_packs_a_proven_quiet_symbol_and_no_other_symbol_that_stops_
     table1 = {("QUIET", "1"): day_bars(THU, 1, first=9 * 60 + 30, last=16 * 60)}
     data, st = ffseed.build_tf("1", ["QUIET"], FRI, "B", read=_read(table1), quiet=quiet)
     assert (st["symbols"], st["stale"], st["quiet"]) == (0, 1, 0)
+
+
+# ---- review of #3948 / #3950 ---------------------------------------------------------------------
+
+def test_an_answer_on_another_price_basis_is_never_joined_to_the_rows_stored_before_it():
+    # the stored tail is two months back; since then the provider applied a 1-for-10 reverse split: its answer for
+    # those same buckets opens ten times higher. Joined, the series would hold a tenfold cliff and be "complete".
+    st, calls = FakeStore(), []
+    old = date(2026, 9, 21)
+    for sym in ("SPLIT", "SAME", "ONEFIX"):
+        _held_through(st, sym, old)
+    held5 = dict(st.rows[("ONEFIX", "5")])
+    last = max(held5)
+    st.rows[("ONEFIX", "5")][last] = dict(held5[last], o=held5[last]["o"] * 1.2)   # one bucket the provider corrected
+    fetch = provider(calls)
+
+    def answer(sym, tf, frm, to):
+        rows = fetch(sym, tf, frm, to)
+        return [dict(b, **{k: b[k] * 10 for k in "ohlc"}) for b in rows] if sym == "SPLIT" else rows
+    before = dict(st.rows[("SPLIT", "5")])
+    stats = intraday.complete_session(FRI, ["SPLIT", "SAME", "ONEFIX"], **st.kw(answer))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert ("SPLIT", "5", old, FRI) in calls                          # asked from the tail's day (within the reach)
+    assert not any(proven("SPLIT", tf) for tf in ffseed.GATED_TFS)
+    assert st.rows[("SPLIT", "5")] == before                          # nothing of the other basis was written
+    assert stats["tfs"]["5"]["basis"] == 1 and stats["tfs"]["15"]["basis"] == 1
+    assert all(proven(s, tf) for s in ("SAME", "ONEFIX") for tf in ffseed.GATED_TFS)   # one moved bucket is not a basis
+    # the rule itself
+    tail = [{"t": 10, "o": 5.0}, {"t": 20, "o": 5.0}]
+    assert intraday.same_basis(tail, [{"t": 20, "o": 5.02}]) is True
+    assert intraday.same_basis(tail, [{"t": 10, "o": 50.0}, {"t": 20, "o": 50.0}]) is False
+    assert intraday.same_basis(tail, [{"t": 30, "o": 50.0}]) is None and intraday.same_basis(None, []) is None
+
+
+def test_a_daily_bar_of_the_asof_day_or_an_empty_answer_is_never_a_quiet_session():
+    st, calls = FakeStore(), []
+    for sym in ("DAILY", "HALF", "QUIET"):
+        _held_through(st, sym, THU)
+    del st.rows[("HALF", "5")]                        # no stored 5m: its 5m request is for Friday alone, answered EMPTY
+    fetch = provider(calls, quiet={"DAILY", "HALF", "QUIET"})
+    daily = {"DAILY": 20261120, "QUIET": 20261119}.get            # DAILY: the stored daily HAS a bar of the as-of day
+    stats = intraday.complete_session(FRI, ["DAILY", "HALF", "QUIET"], **st.kw(fetch, daily_ymd=daily))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert all(proven("QUIET", tf) for tf in ffseed.GATED_TFS)
+    assert not any(proven(s, tf) for s in ("DAILY", "HALF") for tf in ffseed.GATED_TFS)
+    assert ("HALF", "5", FRI, FRI) in calls and stats["tfs"]["15"]["quiet"] == 1
+
+    def broken(sym):
+        raise RuntimeError("store down")
+    st2 = FakeStore()
+    _held_through(st2, "QUIET", THU)
+    intraday.complete_session(FRI, ["QUIET"], **st2.kw(provider([], quiet={"QUIET"}), daily_ymd=broken))
+    assert not any(intraday.known_complete(FRI, rev=st2.rev)("QUIET", tf) for tf in ffseed.GATED_TFS)
