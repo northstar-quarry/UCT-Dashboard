@@ -66,35 +66,55 @@ def clause_report_mode() -> str:
         return "log"
     return v if v in ("log", "show") else "off"
 
+# AUDIT F1 (#3979): `change` is asked for ONLY with UCT_AGENT_ITEMS_REPORT on. With it off, the ledger=on admin path asks for
+# master's items, byte for byte (ITEMS_RULE and the schema below are master's; tests pin their sha).
+_CHANGE_RULE = ("`change` (true when the member asked you to CHANGE something in UCT: a chart, an indicator, a list, a "
+                "layout, an alert, a setting; false when they asked a question or to see or list something), ")
 ITEMS_RULE = (
     "ITEMS. With every plan, return `items`: one item per step of the member's request, in the order they asked. "
     "Each item: `id` (\"s1\", \"s2\" ...), `quote` (the member's OWN words for that step, copied verbatim, at most 120 "
-    "characters), `kind` (new | correction | undo | question | unsupported), `change` (true when the member asked you "
-    "to CHANGE something in UCT: a chart, an indicator, a list, a layout, an alert, a setting; false when they asked "
-    "a question or to see or list something), `ops` (the indexes into `ops` that do that "
+    "characters), `kind` (new | correction | undo | question | unsupported), `ops` (the indexes into `ops` that do that "
     "step; every op belongs to exactly one item), `targets` (for each chart the quote names: the words that name it, "
     "copied verbatim, and the context ref you read them as, or null), `depends_on` (ids of EARLIER items this one needs). "
     "UCT checks every item against the member's words; never invent a quote."
 )
 
 
-def items_schema() -> dict:
+def items_rule() -> str:
+    """Master's ITEMS rule; with UCT_AGENT_ITEMS_REPORT on, `change` is asked for too (right after `kind`)."""
+    if not items_report_on():
+        return ITEMS_RULE
+    at = ITEMS_RULE.index("`ops` (")
+    return ITEMS_RULE[:at] + _CHANGE_RULE + ITEMS_RULE[at:]
+
+
+def _master_items_schema() -> dict:
     return {"type": "array", "items": {
         "type": "object",
         "properties": {
             "id": {"type": "string"},
             "quote": {"type": "string"},
             "kind": {"type": "string", "enum": list(KINDS)},
-            "change": {"type": "boolean"},
             "ops": {"type": "array", "items": {"type": "integer"}},
             "targets": {"type": "array", "items": {
                 "type": "object", "properties": {"quote": {"type": "string"}, "ref": {"type": ["string", "null"]}},
                 "required": ["quote", "ref"], "additionalProperties": False}},
             "depends_on": {"type": "array", "items": {"type": "string"}},
         },
-        "required": ["id", "quote", "kind", "change", "ops", "targets", "depends_on"],
+        "required": ["id", "quote", "kind", "ops", "targets", "depends_on"],
         "additionalProperties": False,
     }}
+
+
+def items_schema() -> dict:
+    """Master's items schema; with UCT_AGENT_ITEMS_REPORT on, each item also REQUIRES `change` (a boolean)."""
+    s = _master_items_schema()
+    if items_report_on():
+        it = s["items"]
+        it["properties"] = {**{k: v for k, v in it["properties"].items() if k != "ops"}, "change": {"type": "boolean"},
+                            "ops": it["properties"]["ops"], **{k: v for k, v in it["properties"].items() if k in ("targets", "depends_on")}}
+        it["required"] = ["id", "quote", "kind", "change", "ops", "targets", "depends_on"]
+    return s
 
 
 def with_items(schema: dict) -> dict:

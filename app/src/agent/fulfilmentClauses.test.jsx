@@ -143,3 +143,17 @@ describe('log plumbing: every uncovered clause carries a reason code', () => {
     expect(got.map(g => [g.clause, g.reason])).toEqual([['MACD to QQQ', 'object-missing'], ['AMD too', 'target-missing']])
   })
 })
+
+// AUDIT C6 (#3979): the soft "and" rule — split only when BOTH sides carry content words
+describe('softSplit: "and" splits only between two sides with content words', () => {
+  it('one side without content words: the clause stays WHOLE ("…buy and hold")', () => {
+    expect(requestClauses('set SPY to buy and hold', VOCAB).map(c => c.text)).toEqual(['set SPY to buy and hold'])
+  })
+  it('both sides with content words: two clauses', () => {
+    expect(requestClauses('add RSI to SPY and MACD to QQQ', VOCAB).map(c => c.text)).toEqual(['add RSI to SPY', 'MACD to QQQ'])
+  })
+  it('"&" follows the same rule', () => {
+    expect(requestClauses('add RSI to SPY & MACD to QQQ', VOCAB).map(c => c.text)).toEqual(['add RSI to SPY', 'MACD to QQQ'])
+    expect(requestClauses('set SPY to buy & hold', VOCAB).map(c => c.text)).toEqual(['set SPY to buy & hold'])
+  })
+})

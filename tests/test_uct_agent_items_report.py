@@ -15,6 +15,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.test_uct_agent_ledger_pr2b import BASE_KWARGS_SHA, MEMBER, OWNER, _run, _sha
+import json as _jsonmod
+
+
+def _json_dumps(o):
+    return _jsonmod.dumps(o, ensure_ascii=False, default=str)
 
 turn = importlib.import_module("api.services.uct_agent.turn")
 li = importlib.import_module("api.services.uct_agent.ledger_items")
@@ -60,10 +65,34 @@ def test_flag_off_the_turn_is_byte_for_byte_master():
     assert "items" not in out["envelope"]
 
 
-def test_items_declare_change_as_a_required_boolean():
+def test_items_declare_change_as_a_required_boolean_only_with_the_flag(monkeypatch):
+    monkeypatch.setenv(li.ITEMS_REPORT_ENV, "1")
     s = li.items_schema()["items"]
     assert s["properties"]["change"] == {"type": "boolean"} and "change" in s["required"]
-    assert "`change`" in li.ITEMS_RULE
+    assert "`change`" in li.items_rule()
+
+
+# AUDIT F1 (#3979 T3 compare): with BOTH new flags off, the ledger=on admin path asks for master's items, byte for byte:
+# the rule text and the items schema hash to master's (66e2c0759b0, computed from that commit's ledger_items.py)
+MASTER_ITEMS_RULE_SHA = "e049dcdda94c8c851ea7aaf820feb31a44b7d36e1a7a061876bb97d2dc0f4062"
+MASTER_ITEMS_SCHEMA_SHA = "0e6950ee643bf25305ac73d1999394d28f5a6a3ea8d8b7fa6eb26ab3c9c0f730"
+
+
+def test_both_flags_off_the_items_rule_and_schema_are_masters(monkeypatch):
+    import hashlib
+    import json as _json
+    monkeypatch.delenv(li.ITEMS_REPORT_ENV, raising=False)
+    monkeypatch.delenv(li.CLAUSE_REPORT_ENV, raising=False)
+    assert hashlib.sha256(li.items_rule().encode()).hexdigest() == MASTER_ITEMS_RULE_SHA
+    assert hashlib.sha256(_json.dumps(li.items_schema(), sort_keys=True).encode()).hexdigest() == MASTER_ITEMS_SCHEMA_SHA
+    assert "change" not in _json.dumps(li.with_items({"properties": {}, "required": []}))
+
+
+def test_both_flags_off_a_ledger_on_turn_sends_masters_items_rule(monkeypatch):
+    """The admin ledger=on path, end to end through run_turn: the system text carries master's rule, never `change`."""
+    out, sent = _run(True)
+    blob = _json_dumps(sent)
+    assert "`change`" not in blob and '"change"' not in blob
 
 
 def test_flag_on_a_turn_reaches_run_turn_with_items_for_a_member(monkeypatch):

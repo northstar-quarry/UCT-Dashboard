@@ -2965,7 +2965,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     else:
         parts = system_parts(caps, unselected, compact)
     if items:
-        parts = parts + [ledger_items.ITEMS_RULE]
+        parts = parts + [ledger_items.items_rule()]
     if headline is not None:
         from api.services.uct_agent import news as agent_news
         parts = parts + [agent_news.RULES + (agent_news.ANSWER_ONLY if answer_only else "")]

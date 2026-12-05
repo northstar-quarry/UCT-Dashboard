@@ -9,9 +9,14 @@ import { cleanup } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
-import { unfulfilledLines, SKIPPED, READ_ONLY, REFUSED } from './fulfilment'
+import { unfulfilledLines, uncoveredClauses, contextCharts, SKIPPED, READ_ONLY, REFUSED } from './fulfilment'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// C7: spies on the fulfilment compute (the real functions underneath), so a flags-off turn can be shown to never reach it
+vi.mock('./fulfilment', async (orig) => {
+  const m = await orig()
+  return { ...m, unfulfilledLines: vi.fn(m.unfulfilledLines), uncoveredClauses: vi.fn(m.uncoveredClauses), contextCharts: vi.fn(m.contextCharts) }
+})
 let itemsReport = false
 let clauseReport = 'off'
 vi.mock('./agentClient', async (orig) => ({ ...(await orig()), serverItemsReport: () => itemsReport, serverClauseReport: () => clauseReport }))
@@ -281,5 +286,26 @@ describe('already in place: read the state, never "Not done"', () => {
     const out = await say(ASK_W)
     expect(out).toContain(SKIPPED('Change SPY to weekly'))
     expect(out.match(/Not done/g)).toHaveLength(1)
+  })
+})
+
+// AUDIT C7 (#3979): with BOTH flags off nothing is tapped and nothing is computed — the compute is never called
+describe('both flags off: no fulfilment compute at all', () => {
+  const computed = () => unfulfilledLines.mock.calls.length + uncoveredClauses.mock.calls.length + contextCharts.mock.calls.length
+  it('a model turn with items in the envelope never reaches unfulfilledLines / uncoveredClauses / contextCharts', async () => {
+    itemsReport = false; clauseReport = 'off'
+    unfulfilledLines.mockClear(); uncoveredClauses.mockClear(); contextCharts.mockClear()
+    const { say } = p.mount(...BOARD())
+    p.st.envelopes.push(withItems('apply', H_OPS, ITEMS()))
+    await say(ASK)
+    expect(computed()).toBe(0)
+  })
+  it('control: with a flag on, the same turn DOES reach the compute (the spies are live)', async () => {
+    itemsReport = false; clauseReport = 'log'
+    unfulfilledLines.mockClear(); uncoveredClauses.mockClear(); contextCharts.mockClear()
+    const { say } = p.mount(...BOARD())
+    p.st.envelopes.push(withItems('apply', H_OPS, ITEMS()))
+    await say(ASK)
+    expect(uncoveredClauses).toHaveBeenCalled()
   })
 })
