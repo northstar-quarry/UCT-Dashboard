@@ -429,6 +429,12 @@ def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
         if sym not in PAIRS and _is_site_ticker(sym):
             continue
         hits.append((tier, sym, name))
+    # ⭐ (2026-12-05) a coin that only SHARES the typed word as its symbol steps back when another
+    # coin is named by it: "bitcoin" is Bitcoin (BTCUSD); BITCOINUSD ("HarryPotterObamaSonic10Inu")
+    # follows the live tickers. The whole pair symbol typed ("BITCOINUSD") still leads.
+    if qn and any(t == 0 and qn == " ".join(_words(n)) for t, _s, n in hits):
+        hits = [(1 if t == 0 and text != s and f" {qn} " not in f" {' '.join(_words(n))} " else t, s, n)
+                for t, s, n in hits]
     if not hits:
         return []                                 # no pair matched: the market lists are not read
     ranks, hidden, logos = _market_view()
