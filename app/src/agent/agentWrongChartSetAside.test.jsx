@@ -256,3 +256,16 @@ describe('planner v2: W1 / W2 through v2 steps (grouped and split) — the same 
     expect(r.changed).toEqual([1])
   }, 60000)
 })
+
+// ── W2 pin (resolver worker, #4006 agentReferentFollowUp it.fails): "put the one that isn't NVDA on a log scale" ─────────
+describe('W2 pin: "put the one that isn\'t NVDA on a log scale" — NVDA is set aside, never written', () => {
+  const scale = (i) => (b) => [{ action: 'chart.setScale', target: nth(b.context.charts, i), args: { scale: 'log' } }]
+  it.each([[['NVDA', 'AMD'], 0], [THREE, 0]])('on %j, the plan on NVDA (chart %i) → NVDA never written', async (syms, at) => {
+    const r = await runOps(syms, "put the one that isn't NVDA on a log scale", scale(at))
+    expect(r.changed.includes(at), r.out).toBe(false)
+  }, 60000)
+  it('control: on NVDA + AMD, the plan on AMD (the one that is not NVDA) → AMD on a log scale', async () => {
+    const r = await runOps(['NVDA', 'AMD'], "put the one that isn't NVDA on a log scale", scale(1))
+    expect(r.changed).toEqual([1])
+  }, 60000)
+})
