@@ -97,6 +97,20 @@ describe('family 1: a follow-up on the chart just changed runs there (no "Which 
   }, 40000)
 })
 
+describe('family 1: the receipt SAYS which chart an implicit follow-up used', () => {
+  it('a bare follow-up on the instant path states the chart it chose: "the chart you just changed"', async () => {
+    const { b } = await run({ prior: NVDA_W, text: 'now log scale', ops: [LOG('NVDA')] })
+    expect(isLog(b, 'NVDA')).toBe(true)
+    const t = screen.getByTestId('agent-transcript').textContent
+    expect(t).toMatch(/Chart BL[^.]*the chart you just changed/)
+  }, 40000)
+  it('control: a follow-up that NAMES its chart gets no such line (the words already said which)', async () => {
+    const { b } = await run({ prior: NVDA_W, text: 'now TSLA on a log scale', ops: [LOG('TSLA')] })
+    expect(isLog(b, 'TSLA')).toBe(true)
+    expect(screen.getByTestId('agent-transcript').textContent).not.toMatch(/the chart you just changed/)
+  }, 40000)
+})
+
 describe('family 1 SAFETY: the referent never decides these (the referent chart is not written; asked / carded as before)', () => {
   it('an unrelated message in between → asked (and R4: the model targeting the old subject is still asked)', async () => {
     const { b, n0 } = await run({ prior: [...NVDA_W, ['what does RSI measure?', null]], text: 'now log scale', ops: [LOG('NVDA')] })
