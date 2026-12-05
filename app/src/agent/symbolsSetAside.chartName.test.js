@@ -373,6 +373,14 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['open ZQA and ZQD charts with the 9 ema on every chart except the ZQD one'])).toMatchObject({ dropped: [], unread: [] })
     expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD', 'ZQF']), ['open ZQA and ZQD on every chart except ZQF']).dropped).toEqual(['ZQF'])
   })
+  // (AUDIT survivor on a600ebbea4: only the occurrence IN the cue's own object is accounted for — the same symbol named again past
+  //  the object, in the same tail, is ASKED)
+  it.each([
+    'open ZQA and ZQD with the 9 ema on every chart except the ZQD one. Actually the ZQD chart I don\'t want at all',
+    'open ZQA and ZQD with the 9 ema on every chart except the ZQD one; and ZQD itself, leave it out',
+  ])('a quantified-set chart named AGAIN past the cue\'s object is asked: %j', (t) => {
+    expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), [t]).unread).toEqual(['ZQD'])
+  })
   it('the resolved-reference gate asks too', () => {
     const sx = excludedFromResolved(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except the big old ZQF chart'], () => true)
     expect(sx.unread).toEqual(['ZQF'])
