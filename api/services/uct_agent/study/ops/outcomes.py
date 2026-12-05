@@ -411,6 +411,8 @@ def _span_years(h: dict) -> float:
 
 def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
+    mode, rule = SO.entry_rule(a, s, at)              # KNOWABILITY: data published after the close enters next close
+    a = {**a, "entry": mode}
     _cap(s)
     _cap(at)
     fields = SO._field(s)
@@ -563,6 +565,9 @@ def _event_study(inputs: dict, a: dict, ctx: dict) -> Result:
         if k in counts:
             notes.append(counts[k])
     meta = SO._merge_meta(s, at)
+    if rule is not None:
+        meta["entry_rule"] = rule
+        counts["entry_after_close"] = rule["after_close"]      # the node record too (a plan may show only its stats)
     meta["baseline_values"] = baseline_values
     # #3819's field: the coverage counts of the first horizon, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": h0["inc"] + excluded["entry_after_price_history"],

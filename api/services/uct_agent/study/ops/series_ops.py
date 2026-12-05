@@ -488,6 +488,35 @@ def _measure(kind: str, p0, p1) -> Optional[float]:
     return p1 - p0
 
 
+def entry_rule(a: dict, s: Table, at: Table) -> tuple:
+    """KNOWABILITY (2026-12-05): (entry mode, meta["entry_rule"] or None). Events from data published AFTER the close
+    (catalog known_after_close: UCT breadth) measured on a series known AT the close (price) enter at the NEXT
+    session's close: the default, and an explicit event_close is refused with the reason (no look-ahead). Anything
+    else keeps the asked entry (default the event day's close)."""
+    from api.services.uct_agent.study import catalog
+    late = catalog.after_close_sources(list((at.meta.get("datasets") or {}).keys()))
+    out_late = catalog.after_close_sources(list((s.meta.get("datasets") or {}).keys()))
+    asked = a.get("entry")
+    if not late or out_late:
+        return asked or "event_close", None
+    if asked == "event_close":
+        raise OpRefused("entry_after_close", f"{' and '.join(late)} {'is' if len(late) == 1 else 'are'} published after "
+                        "the close, so an outcome can't start at the event session's close; it starts at the next "
+                        "session's close (entry next_close)", "refused", "rail")
+    return "next_close", {"after_close": late, "entry": "next_close"}
+
+
+def _forward_step(inputs: dict, a: dict, ctx: dict) -> Result:
+    """The `forward` STEP: the knowability rule (entry_rule), then S2b's forward. (similar's fwd columns call _forward
+    itself and keep their own entry: not changed here.)"""
+    mode, rule = entry_rule(a, inputs["s"], inputs["at"])
+    res = _forward(inputs, {**a, "entry": mode}, ctx)
+    if rule is not None:
+        res.table.meta["entry_rule"] = rule
+        res.counts["entry_after_close"] = rule["after_close"]   # the node record too (a plan may show only its stats)
+    return res
+
+
 def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
     info = _today(s)
@@ -606,5 +635,5 @@ register_op(OpSpec("values_at", {"s": SERIES_IN, "at": ("events", "table")}, "ta
                    reads=reads_nothing))
 register_op(OpSpec("compare", {"b": SERIES_IN}, "table", _compare, _compare_args, arg_refs=_compare_refs,
                    reads=reads_nothing))
-register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward, _forward_args,
+register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward_step, _forward_args,
                    reads=reads_nothing))

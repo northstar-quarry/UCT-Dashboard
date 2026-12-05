@@ -149,6 +149,10 @@ def window_view(plan: dict, nodes: list, tables: dict, window: Optional[dict], s
 #: plan reads two or more datasets. Rules only, never a value.
 ALIGN_SESSION = ("Daily series are matched session by session on the NYSE trading calendar; a session where any of "
                  "them has no stored value is unknown, never filled, and is never an event.")
+#: KNOWABILITY (2026-12-05): appended to ALIGN_SESSION (never a line of its own, so the card bound holds) when an
+#: outcome step entered at the next close because its events come from data published after the close
+ALIGN_AFTER_CLOSE = (" {src} is published after the close, so an outcome measured after one of its events starts at "
+                     "the next session's close, never the event session's own.")
 ALIGN_AS_OF = ("{src} values count from the first session on or after their release, never before, and become unknown "
                "once older than their staleness limit.")
 ALIGN_FILING = ("Company results are placed in time by the day their SEC filing became public, never by the period end; "
@@ -332,6 +336,11 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
     align = alignment_lines(plan)
+    late = list(dict.fromkeys(x for n in nodes if n.get("status") == "ok"
+                              for x in ((n.get("counts") or {}).get("entry_after_close") or ())))
+    if late:
+        add = ALIGN_AFTER_CLOSE.format(src=" and ".join(late))
+        align = [x + add if x == ALIGN_SESSION else x for x in align] if ALIGN_SESSION in align else align + [add.strip()]
     th = _thrust(nodes, tables)
     if th is not None:
         align = align + thrust_lines(th, (window or {}).get("asked"))

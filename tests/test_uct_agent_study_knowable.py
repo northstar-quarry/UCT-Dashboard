@@ -149,10 +149,19 @@ def test_the_session_line_states_the_next_close_entry(tw):
 def test_no_after_close_sentence_for_a_price_event(tw):
     p = _plan(ev={"x": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "day_pct"}},
               cond={"s": "x", "op": "lte", "v": -1})
-    p["nodes"].insert(0, {"id": "n0", "op": "read", "in": {"s": US50}, "args": {}})
+    p["nodes"].append({"id": "n9", "op": "read", "in": {"s": US50}, "args": {}})
     norm, res = _run(p)
     al = _research(norm, res)["alignment"]
     assert present.ALIGN_SESSION in al and not any("published after the close" in x for x in al)
+
+
+def test_the_sentence_is_stated_when_only_the_stats_are_shown(tw):
+    p = _plan()
+    p["nodes"].append({"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": f"close.{H}s"}})
+    p["show"] = {"tables": ["$n3"], "summary": "stats.v1"}
+    norm, res = _run(p)
+    al = _research(norm, res)["alignment"]
+    assert present.ALIGN_SESSION + present.ALIGN_AFTER_CLOSE.format(src="UCT breadth") in al
 
 
 def test_the_longest_session_line_fits_the_card():

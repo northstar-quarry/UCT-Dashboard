@@ -28,7 +28,7 @@ EXAMPLES = (
           "args": {"cond": {"s": "x", "op": "lte", "v": -3}, "episodes": "all"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": ["pct_above_50sma"]},
                                              "at": "$n1"},
-          "args": {"horizons": [{"sessions": 20}], "kind": "change", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 20}], "kind": "change"}},
          {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "pct_above_50sma.20s"}}],
       "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
     ("a series' value on each event day, and a stock's return after it",
@@ -38,7 +38,7 @@ EXAMPLES = (
          {"id": "n2", "op": "values_at", "in": {"s": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": ["pct_above_50sma"]},
                                                "at": "$n1"}, "args": {}},
          {"id": "n3", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
-          "args": {"horizons": [{"sessions": 30}], "kind": "return", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 30}], "kind": "return"}},
          {"id": "n4", "op": "stats", "in": {"t": "$n3"}, "args": {"of": "close.30s"}}],
       "show": {"tables": ["$n2", "$n3", "$n4"], "summary": "stats.v1"}}),
     ("a company's results over its last periods, with year-over-year change",
@@ -54,7 +54,7 @@ EXAMPLES = (
                                           "b": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "net_new_high_low"}},
           "args": {"cond": {"all": [{"s": "x", "op": "lte", "v": -2}, {"s": "b", "op": "gt", "v": 0}]}, "episodes": "all"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
-          "args": {"horizons": [{"sessions": 20}], "kind": "return", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 20}], "kind": "return"}},
          {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s"}}],
       "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
     ("what a stock did after its company results turned (a fundamentals condition, a price outcome)",
@@ -64,7 +64,7 @@ EXAMPLES = (
          {"id": "n2", "op": "period_events", "in": {"t": "$n1"},
           "args": {"when": {"s": "sec.eps_growth_yoy_q", "op": "lt", "v": 0}, "turned": True}},
          {"id": "n3", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "NVDA"}, "field": "close"}, "at": "$n2"},
-          "args": {"horizons": [{"sessions": 60}], "kind": "return", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 60}], "kind": "return"}},
          {"id": "n4", "op": "stats", "in": {"t": "$n3"}, "args": {"of": "close.60s"}}],
       "show": {"tables": ["$n2", "$n3", "$n4"], "summary": "stats.v1"}}),
     ("outcomes after an event, compared between two regimes read from another series on each event day",
@@ -72,7 +72,7 @@ EXAMPLES = (
          {"id": "n1", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}},
           "args": {"cond": {"s": "b", "op": "cross_above", "v": 80}, "episodes": "first", "cooldown": "20S"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
-          "args": {"horizons": [{"sessions": 20}], "kind": "return", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 20}], "kind": "return"}},
          {"id": "n3", "op": "values_at", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "pct_from_sma",
                                                      "params": {"n": 200}}, "at": "$n1"}, "args": {}},
          {"id": "n4", "op": "join", "in": {"a": "$n2", "b": "$n3"}, "args": {"on": "date"}},
@@ -92,7 +92,7 @@ EXAMPLES = (
          {"id": "n1", "op": "calendar_events", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}},
           "args": {"rule": "weekday", "weekday": "mon"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
-          "args": {"horizons": [{"sessions": 1}], "kind": "return", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 1}], "kind": "return"}},
          {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.1s"}}],
       "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
     # ── breadth thrust (P3, 2026-12-04): a fast swing in breadth, and what SPY did after it ──
@@ -102,7 +102,7 @@ EXAMPLES = (
                                                 "params": {"n": 10}}},
           "args": {"name": "zweig", "episodes": "all"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
-          "args": {"horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return", "entry": "event_close"}},
+          "args": {"horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return"}},
          {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s"}}],
       "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
 )
@@ -140,7 +140,8 @@ JOIN_RULE = (
     "dated by the day the filing became public (known_on / filed), never the period end, and starting the session "
     "after it (financial-statement fields have no filing date and are refused there); to compare outcomes between "
     "two regimes, values_at the regime series at the same events, join on date, and stats {of, split: <condition>}. "
-    "UCT states these alignment rules in the answer.")
+    "Leave forward / event_study entry out: UCT picks it (events from data published after the close, like breadth, "
+    "enter at the next session's close; event_close is refused there). UCT states these alignment rules in the answer.")
 
 #: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound
 DATES_RULE = (
