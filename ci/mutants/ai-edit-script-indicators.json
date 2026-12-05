@@ -78,8 +78,8 @@
    "id": "AE-9",
    "mutant": "a Pine carrier goes to the JavaScript lane where the browser runs one (dev case: the zigzag follow-up)",
    "file": "api/services/definition_conversation.py",
-   "from": "        if js_prior is not None:\n            return js() if js_open else _script_lane_closed()\n",
-   "to": "        if js_open:\n            return js()\n",
+   "from": "            return js() if js_open else _script_lane_closed()\n        return script()\n",
+   "to": "            return js() if js_open else _script_lane_closed()\n        return js() if js_open else script()\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "zigzag_a_percent_follow_up"
   },
@@ -87,7 +87,7 @@
    "id": "AE-10",
    "mutant": "the JavaScript lane is not given the working program (dev case: the band follow-up)",
    "file": "api/services/definition_conversation.py",
-   "from": "turns=turns, prior=js_prior, kept=keep)",
+   "from": "turns=turns, prior=prior, kept=keep)",
    "to": "turns=turns, prior=None, kept=keep)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "band_follow_up_edits_that_program"

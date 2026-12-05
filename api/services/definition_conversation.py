@@ -15480,6 +15480,15 @@ def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = Non
     return bool(gates & BENCH_SCRIPT_GATES)
 
 
+#: Something NEW asked for in a pane of its own ("also add the VIX in its own pane", "plot the MACD in a separate pane"),
+#: never the indicator itself moved there ("move it to its own pane", "put this in its own pane").
+_ANOTHER_PANE = re.compile(
+    r"\b(?:add|plot|show|draw|chart|put|include)\b(?!\s+(?:it|this|that|them|the indicator)\b)[^.?!]{0,80}?"
+    r"\b(?:in|on|into)\s+(?:its|their|a|an)\s+own\s+(?:pane|panel|window)\b|"
+    r"\b(?:add|plot|show|draw|chart|put|include)\b(?!\s+(?:it|this|that|them|the indicator)\b)[^.?!]{0,80}?"
+    r"\b(?:in|on|into)\s+a\s+(?:separate|new|second|different)\s+(?:pane|panel|window)\b", re.I)
+
+
 def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
     """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
     script marked `replaces_bench`, so the browser carries it as the working script over the formula on the bench."""
@@ -15659,10 +15668,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     from api.services import script_js_conversation as sjs
     js_open = sjs.accepts_js(accepts)
 
-    def js(refused_js=None, keep=None, words=words):
+    def js(refused_js=None, keep=None, words=words, prior=js_prior):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=js_prior, kept=keep)
+                           turns=turns, prior=prior, kept=keep)
 
     def carried_follow_up() -> Optional[Dict[str, Any]]:
         """A follow-up about the working script answered with no writer call: "undo that" (the writer would rewrite
@@ -15739,6 +15748,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if answered is not None:
             return answered
         if js_prior is not None:
+            if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
+                # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A
+                # SECOND INDICATOR: "also add the VIX in its own pane" on a JavaScript indicator was answered "an
+                # indicator draws everything in one pane" with two ways forward and neither taken. One indicator draws
+                # in one pane, so the door writes the new one as an indicator of its own, as the formula lane does.
+                trace["carried"]["another_pane"] = True
+                written = js(prior=None)
+                if written.get("ok") and isinstance(written.get("script"), Mapping):
+                    return {**written, "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)}
             return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script

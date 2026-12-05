@@ -46,6 +46,15 @@
       "to": "!(state && state.working)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.replacesBench.test.js",
       "expectRed": "THE CASE"
+    },
+    {
+      "id": "F5-R6",
+      "mutant": "something new in its own pane, asked of a JavaScript script, is an edit of that script again (HD026)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if js_open and _ANOTHER_PANE.search(words) and another_call_fits():\n",
+      "to": "            if False:\n",
+      "rail": "python -m pytest tests/test_script_another_pane_is_a_second_indicator.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_vix_is_written_as_an_indicator_of_its_own"
     }
   ]
 }
