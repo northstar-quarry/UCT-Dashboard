@@ -3,7 +3,7 @@
 // figures, a period, rows, headlines or prose — with the full answer one tap away under "Details".
 // Sized by the PANEL (container queries in AgentResult.module.css), never by the window: a narrow
 // panel stacks a table into one card per row; nothing scrolls sideways.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import styles from './AgentResult.module.css'
 import { chartTarget } from './present'
@@ -161,29 +161,78 @@ const METRIC = new Set(['value', 'comparison', 'metrics', 'range'])
 // short prose stay as compact as their content
 const FULL = new Set(['comparison', 'metrics', 'range', 'table', 'headlines', 'research', 'study'])
 
-// A UCT study (2026-12-03): the answer first (the TAKEAWAY, a trader's reading of the summary, 2026-12-05; then the
-// interpretation of the computed summary), the summary table, then the
-// window, proxies and caveats. Everything here is visible; the full table and the methodology sit under Details.
-function Study({ view }) {
+// A disclosure: a real button (aria-expanded, aria-controls) over a region that stays in the card while closed (hidden),
+// so nothing is dropped and the card's copy handler can still copy it.
+function Disclosure({ label, testId, children }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
   return (
-    <div className={styles.research} data-testid="agent-result-study">
-      {view.title && <div className={styles.title}>{view.title}</div>}
-      {view.takeaway?.length > 0 && (
+    <div className={styles.disclosure} data-testid={testId}>
+      <button type="button" className={styles.disclose} aria-expanded={open} aria-controls={id} onClick={() => setOpen(o => !o)}>{label}</button>
+      <div id={id} className={styles.disclosed} hidden={!open}>{children}</div>
+    </div>
+  )
+}
+
+// COPY: a selection over the card copies the disclosures' closed content too, in card order (a paragraph, a list item or
+// a table row per line; a row's cells tab-separated)
+function copyAll(e) {
+  const root = e.currentTarget
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null
+  if (!sel || !sel.rangeCount || !e.clipboardData) return
+  const range = sel.getRangeAt(0)
+  if (!root.querySelector('[hidden]')) return
+  const opener = (el) => { const r = el.closest('[hidden]'); return r ? root.querySelector(`[aria-controls="${r.id}"]`) : null }
+  const lines = []
+  for (const el of root.querySelectorAll('[data-copy], p, li, tr')) {
+    const btn = opener(el)
+    if (!(btn ? range.intersectsNode(btn) : range.intersectsNode(el))) continue
+    lines.push(el.tagName === 'TR' ? [...el.children].map(c => c.textContent.trim()).join('\t') : el.textContent.trim())
+  }
+  if (!lines.length) return
+  e.clipboardData.setData('text/plain', lines.join('\n'))
+  e.preventDefault()
+}
+
+// A UCT study (2026-12-03; COMPACT 2026-12-05): the takeaway's first line and the summary table, then the window, every
+// proxy and the caveats, all visible. Under two disclosures, nothing dropped: "What this means" (the rest of the takeaway
+// and the interpretation) and "How this was measured" (alignment rules, similarity criteria: facts from methodFrom). A
+// study without a takeaway (an older stored view, too few thrusts) shows its interpretation as before.
+function Study({ view }) {
+  const take = view.takeaway || []
+  const interp = view.interpretation?.length > 0 && (
+    <section className={styles.section} data-testid="agent-study-interpretation">
+      {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+    </section>
+  )
+  const facts = view.facts || []
+  const cut = Number.isInteger(view.methodFrom) && view.methodFrom >= 0 && view.methodFrom < facts.length ? view.methodFrom : facts.length
+  return (
+    <div className={styles.research} data-testid="agent-result-study" onCopy={copyAll}>
+      {view.title && <div className={styles.title} data-copy="">{view.title}</div>}
+      {take.length > 0 && (
         <section className={styles.section} data-testid="agent-study-takeaway">
-          {view.takeaway.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+          <p className={styles.prose}>{take[0]}</p>
         </section>
       )}
-      {view.interpretation?.length > 0 && (
-        <section className={styles.section} data-testid="agent-study-interpretation">
-          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
-        </section>
-      )}
+      {take.length === 0 && interp}
       {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} label="Summary" />}
-      {view.facts?.length > 0 && (
-        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      {take.length > 0 && (take.length > 1 || interp) && (
+        <Disclosure label="What this means" testId="agent-study-meaning">
+          {take.length > 1 && <section className={styles.section}>{take.slice(1).map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}</section>}
+          {interp}
+        </Disclosure>
+      )}
+      {cut > 0 && (
+        <ul className={styles.sectionList} data-testid="agent-study-facts">{facts.slice(0, cut).map((s, i) => <li key={i}>{s}</li>)}</ul>
       )}
       {view.caveats?.length > 0 && (
         <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      )}
+      {cut < facts.length && (
+        <Disclosure label="How this was measured" testId="agent-study-method">
+          <ul className={styles.sectionList}>{facts.slice(cut).map((s, i) => <li key={i}>{s}</li>)}</ul>
+        </Disclosure>
       )}
     </div>
   )
