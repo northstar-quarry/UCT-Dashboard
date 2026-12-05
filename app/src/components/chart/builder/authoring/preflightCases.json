@@ -131,6 +131,24 @@
       "gate": null
     },
     {
+      "message": "I've been trading for years and mostly use daily charts. anyway, plot the 14 RSI",
+      "chart": {
+        "sym": "SPY",
+        "tf": "W"
+      },
+      "gate": null,
+      "dec5": "what the member usually does is context, never the timeframe asked (tfContextHabit)"
+    },
+    {
+      "message": "I want to use daily bars for the RSI",
+      "chart": {
+        "sym": "SPY",
+        "tf": "W"
+      },
+      "gate": "unsupported:other-timeframe",
+      "dec5": "a timeframe the member asks for is still the ask"
+    },
+    {
       "message": "on the 5 minute timeframe",
       "chart": {
         "sym": "AAPL",
