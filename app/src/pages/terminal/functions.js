@@ -1235,7 +1235,7 @@ const FUNCTION_WORDS = {
     note: 'One name: LEH DLST. Search the list by symbol, company or sector.' },
   ECOS: { example: 'ECOS USUNRATE', keywords: ['economic series', 'economic chart', 'chart an economic series', 'macro chart', 'economic history'],
     note: "Each series from its agency's own release, with the agency's notice. Spans: 1Y, 2Y, 5Y, 10Y, 20Y, HISTORY." },
-  COINS: { example: 'COINS', keywords: ['crypto', 'crypto board', 'cryptocurrency', 'coins', 'crypto market', 'bitcoin', 'altcoins', 'crypto movers'],
+  COINS: { example: 'COINS', keywords: ['crypto', 'crypto board', 'cryptocurrency', 'coins', 'crypto market', 'altcoins', 'crypto movers'],
     note: 'Sort by any column; click a coin for its chart. Today is the move since 00:00 UTC.' },
 }
 for (const [code, w] of Object.entries(FUNCTION_WORDS)) {
