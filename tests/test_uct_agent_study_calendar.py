@@ -422,6 +422,27 @@ def test_weekday_events_are_sessions_and_closed_weekdays_are_counted(world):
                                                                            what="events")
 
 
+@pytest.mark.parametrize("years,keep", [("election", lambda y: y % 4 == 0),
+                                        ("midterm", lambda y: y % 2 == 0 and y % 4 != 0)])
+def test_closed_weekdays_count_only_the_years_the_rule_keeps(world, years, keep):
+    # AUDIT-2 (12-04): the stated closed_weekdays follows the year rule; a closure in any other year is never counted
+    norm, res = _run(_plan({"rule": "weekday", "weekday": "mon", "years": years}))
+    mondays = [d for d in _closed() if FIRST <= d <= TODAY and date.fromisoformat(d).weekday() == 0]
+    want = sum(1 for d in mondays if keep(int(d[:4])))
+    assert 0 < want < len(mondays)                     # the rule really drops some closures here
+    assert _rec(res)["counts"]["closed_weekdays"] == want
+
+
+def test_a_before_holiday_window_with_fewer_than_n_sessions_before_it_has_no_window(monkeypatch):
+    # the calendar's first sessions: a holiday 2 sessions in has fewer than n = 3 sessions before it, so no window
+    from api.services.uct_agent.study.ops import calendar as CAL
+    monkeypatch.setattr(CAL, "holiday_dates", lambda key: [("2030-01-31", "Washington's Birthday"),
+                                                           ("2030-02-18", "Washington's Birthday")])
+    cal = tuple(d for d in _edge_cal() if d != "2030-01-31")
+    got = CAL.windows({"rule": "before_holiday", "holiday": "presidents", "n": 3, "years": "all"}, cal)
+    assert [w["sessions"] for w in got] == [["2030-02-13", "2030-02-14", "2030-02-15"]]
+
+
 # ── 5. the quality bar: dates, coverage, labels, summary, proxy ────────────────────────────────────────────────
 
 def test_the_plans_dates_bound_the_windows(world):
