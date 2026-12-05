@@ -32,7 +32,7 @@ import { forwardWhileShown, useLayerBoard, boardHiddenNow } from './boardVisibil
 import { useLatestCallback } from './latestCallback'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars, legacyDevelopingOf, newestBarIsFormingOf } from '../../data/barStore/adapter'
-import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled } from '../../data/barStore/prefetch'
+import { prefetch as storePrefetch, viewKeyFor, LAKE_JOIN_WAIT_MS, deviceRefusalOf, devWrittenStale, edgeSettled, lakeForView } from '../../data/barStore/prefetch'
 import { fullBarsFor } from '../../utils/barsBackfill'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { serverNow } from '../../lib/serverClock'
@@ -847,7 +847,12 @@ export function useBarSnapshotBars({
       // background lake join now leaves the decoder's task and waits for input-quiet (network.lakeSeed), 220 ms to 2 s late.
       // ...on a board that is SHOWN (the chart in front, a double buffer's shadow under it: the next flip paints it). A
       // chart on a board that is itself hidden (a kept board, the workspace behind another page) keeps the quiet join.
-      } else store.lakeSeed?.(_askDeepKey, _boardOffNow(_askBoard) ? undefined : { awaited: true })?.catch?.(() => {})
+      // ⭐ (2026-12-04, production: 38-46 /api/hist requests a click) ...AND A FIRST PAINT ASKS ONLY THE PIECES ITS VIEW
+      // DRAWS (prefetch lakeForView: then the whole depth if they leave it short). The double buffer's shadow, moved to
+      // a row at its press, painted that row's page (468 of the 600 rows a 5m regular-hours view draws) and asked the
+      // WHOLE depth here, awaited and never cancelled, for a row the member was passing through. A timeframe press and a
+      // custom timeframe (its rows are a resample of the key's) ask the whole depth, as before.
+      } else lakeForView(_askDeepKey, { showExtended: !!showExtended, need: _shortPressRef.current?.press || _isCustomTf ? 0 : _askCover, awaited: !_boardOffNow(_askBoard) })?.catch?.(() => {})
     } catch { /* an ask never breaks the chart */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per key shown short while due
   }, [_askDeepKey])

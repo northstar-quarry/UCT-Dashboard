@@ -403,4 +403,43 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(states.at(-1), 'the rejected lake left a silent short chart').toBe('unavailable')
     expect(seen.find((x) => x.st === 'unavailable').at, 'the unavailable note waited').toBeLessThan(600 + 200)
   })
+
+  // ⭐ (2026-12-04, production: 38-46 /api/hist requests a click) the double buffer's shadow, moved to a row at its press,
+  // paints that row's page short of the view and asks the lake itself: the pieces its view draws (prefetch lakeForView),
+  // never the whole depth for a row the member may be passing through. A timeframe press asks the whole depth, as before.
+  const lakeAsks = () => {
+    const asks = []
+    const real = S.store.lakeSeed
+    S.store.lakeSeed = (key, opts) => { asks.push({ key, awaited: opts?.awaited === true, bars: opts?.bars ?? 0 }); return real(key, opts) }
+    return asks
+  }
+  it('F10 the first paint of a shadow slot short of its view asks the pieces its view draws, not the whole depth', async () => {
+    const { lakeTargetBars } = await import('../../utils/historyPrepend')
+    world({ lakeDelayMs: 500, restDelayMs: 80 })
+    const asks = lakeAsks()
+    const board = createBoardVisibility({ layer: true })
+    const slot = createBoardVisibility({ layer: true, parent: board })
+    slot.set('hidden')
+    const wrapper = ({ children }) => <BoardVisibilityContext.Provider value={slot}>{children}</BoardVisibilityContext.Provider>
+    const p = params({ _chartRef: chartShowing(300) })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p, wrapper })
+    for (let t = 0; t < 400; t += 20) { await act(async () => { await vi.advanceTimersByTimeAsync(20) }); h.rerender(p) }
+    expect(h.result.current.bars?.length, 'NON-VACUITY: the shadow painted its page').toBeGreaterThan(0)
+    expect(asks.length, 'NON-VACUITY: the chart short of its view asked the lake').toBeGreaterThan(0)
+    for (const a of asks) {
+      expect(a.awaited, 'the shadow of a shown board asks awaited (#3710)').toBe(true)
+      expect(a.bars, 'a first paint asked the whole depth').toBeGreaterThan(0)
+      expect(a.bars, 'a first paint asked the whole depth').toBeLessThan(lakeTargetBars('5') / 4)
+    }
+  })
+  it('F11 CONTROL a timeframe press short of its view asks the whole depth, as before', async () => {
+    world({ lakeDelayMs: 500, restDelayMs: 80 })
+    const asks = lakeAsks()
+    const p = params({ resolvedTf: 'D', _barsTf: 'D', isIntraday: false })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const q = await pressFromDaily(h, { ...p, isIntraday: true }, '5', 300)
+    await watch(h, q, 300, [])
+    expect(asks.length, 'NON-VACUITY: the press asked the lake').toBeGreaterThan(0)
+    expect(asks.filter((a) => a.bars > 0), 'a timeframe press was bounded to a first frame').toEqual([])
+  })
 })

@@ -357,6 +357,7 @@ export function createNetwork({
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
+  const lakeBounded = new Set()    // keys whose load in flight is a BOUNDED one (lakeSeed `bars`: a first frame's pieces)
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
   /** key -> the wake of its running load's input-quiet wait (`lakeSeed`): a caller that WAITS on the load ends the wait */
@@ -2070,10 +2071,19 @@ export function createNetwork({
     // switch's prepare, prefetch `_lakeLoad`), not a typed text's. The signal cancels it under the same rules (never once a
     // strong caller joined), but its rows join exactly as an unsignalled load's do: at once for an awaited caller, else in
     // a task of its own once presses AND input are quiet.
-    lakeSeed(key, { awaited = false, signal = null, own = false } = {}) {
+    // ⭐⭐ (2026-12-04, production: 38-46 /api/hist requests a click remained after #3918) `bars`: A BOUNDED LOAD, the newest
+    // pieces holding that many bars and no more (a first frame's rows: prefetch `_frameBars`), where the whole depth is
+    // every piece back to lakeTargetBars (5m: each quarter back to 20,000 bars, 5 - 15 requests for a symbol the member may
+    // be passing through). It joins exactly as a whole load does, but SETTLES NOTHING unless the lake proved it holds
+    // nothing older (`complete`): the depth stays DUE (`lakePending`), so the shown chart's own load reads the rest once
+    // the member stays (`_payShown`), and scroll-back, the neighbour hold and a subscribe load it as if never asked. A
+    // caller that wants the whole depth while a bounded load is in flight gets its own load after that one.
+    lakeSeed(key, { awaited = false, signal = null, own = false, bars = 0 } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
-      const target = lakeTargetBars(parseKey(key)?.tf)
+      const depth = lakeTargetBars(parseKey(key)?.tf)
+      const bounded = bars > 0 && Math.ceil(bars) < depth
+      const target = bounded ? Math.ceil(bars) : depth
       const held0 = registry.peek(key)
       if ((held0?.bars.length ?? 0) >= target) return Promise.resolve(false)
       let running = lakeSeeds.get(key)
@@ -2087,6 +2097,12 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
+      if (running && !bounded && lakeBounded.has(key)) {
+        // the load in flight is a first frame's: this caller's whole depth is asked once it has landed (still due then)
+        try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ }
+        const opts = { awaited, signal, own }
+        return running.then(() => api.lakeSeed(key, opts), () => api.lakeSeed(key, opts))
+      }
       if (running) {
         // (review of #3254, F1) a joiner that waits on it, or carries no signal of its own, keeps the typed load alive
         const t = lakeTyped.get(key)
@@ -2168,7 +2184,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key); lakeBounded.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
@@ -2184,6 +2200,8 @@ export function createNetwork({
             return
           }
           lakeFailed.delete(key)
+          // (`bars`) a first frame's pieces are not the depth: still due, unless the lake holds nothing older than them
+          if (bounded && !complete) return
           const cur = registry.peek(key)
           const held = cur?.bars.length
           if (held == null) return          // nothing to join into: still due when the key is built
@@ -2207,6 +2225,7 @@ export function createNetwork({
         })
       lakeFailed.delete(key)   // a load is out again: due, not unavailable
       lakeSeeds.set(key, p)
+      if (bounded) lakeBounded.add(key); else lakeBounded.delete(key)
       return p
     },
     /** `cb` on each settle of `key`'s depth (its history join, its lake load), whatever it added; returns the unsubscribe. */
