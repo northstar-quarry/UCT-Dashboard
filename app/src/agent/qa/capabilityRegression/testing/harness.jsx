@@ -97,6 +97,8 @@ export const BOARDS = {
     { instanceId: 'inst:rsi:1', defId: 'rsi', inputs: { period: 14 } }] } } }], { 'N:c1': 'NVDA' }, { indicatorAlerts: true }],
   // + the TIME NAVIGATOR over the synthetic history (view, go-to-date, Replay Mode) and the chart's drawings
   TIMED: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { timeNav: true, drawings: true }],
+  // research-to-execution: room for new charts beside one, with the Time Navigator (study.openCharts jumps each to a date)
+  TIMED_HALF: () => [[chart('c1', 0, 0, 12, 20)], { 'N:c1': 'NVDA' }, { timeNav: true }],
   // D2 (copy a drawing to another chart): two charts, NVDA left and AMD right, with drawings and the time navigator
   TIMED_TWO: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }, { timeNav: true, drawings: true }],
   // family C (C1-061): a chart whose watermark was dragged by hand (ChartWidget endWatermarkAdjust's opts.watermarkPos)
@@ -1191,6 +1193,15 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     if (u === '/api/agent/data' && body?.kind === 'catalog.describe') {
       return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, stale: false, notes: [], coverage: null,
         data: { datasets: [{ id: 'fundamentals.quarterly', title: 'Quarterly financial statements', fields: [{ key: 'revenue', label: 'Revenue', model: 'values' }] }] } })
+    }
+    // research-to-execution (dark): a study whose first node is `zqevents` shows a SYNTHETIC table of made-up event days of a
+    // made-up symbol (no market value), so a kept result can feed study.openCharts (capabilities/studyResults.js)
+    if (u === '/api/agent/data' && body?.kind === 'study.run' && body?.params?.nodes?.[0]?.id === 'zqevents') {
+      const iso = (o) => ({ ...o, isolated: true })
+      return json({ contract: 'MD-1.0', kind: body.kind, params_echo: body.params, status: 'ok', freshness: 'periodic', as_of: null, stale: false, notes: [], coverage: null, isolated: true,
+        data: iso({ nodes: [iso({ id: 'zqevents', status: 'ok', handle: iso({ type: 'table', ref: 'rs:capreg_turn:zqevents' }) })],
+          answer: iso({ header: 'Synthetic fixture study.', text: 'Synthetic study: 2 event days.', notes: [],
+            tables: [iso({ columns: [{ key: 'date' }, { key: 'chg' }], rows: [iso({ date: '2025-03-04', chg: 'fixture' }), iso({ date: '2025-08-12', chg: 'fixture' })] })] }), outputs: iso({}) }) })
     }
     if (u === '/api/agent/data' && body?.kind === 'study.run') {
       const iso = (o) => ({ ...o, isolated: true })

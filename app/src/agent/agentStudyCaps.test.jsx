@@ -16,7 +16,8 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 import AgentPanel from './AgentPanel'
 registerBuiltins()
 
-const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+// study.openCharts: research-to-execution's OWN server gate (study.js EXEC_KIND, default off), armed here with the study kinds
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve', 'study.openCharts']
 const MEMBER_ONLY = '987654.32'
 const REF = 'rs:t_e2e:n1'
 
@@ -43,9 +44,12 @@ describe('registered only when /config says study, with both kinds served', () =
     expect(studyServed()).toBe(false)
   })
   it('on: study.catalog (not local) and study.run (localOnly)', async () => {
-    expect(await withConfig({ stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true })).toEqual(['study.catalog', 'study.run'])
+    expect(await withConfig({ stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true })).toEqual(['study.catalog', 'study.openCharts', 'study.run'])
     expect(getCapability('study.run').localOnly).toBe(true)
     expect(getCapability('study.catalog').localOnly).toBeFalsy()
+    // research-to-execution: study.openCharts (a WRITE fed only by a kept study result's reference) registers with them
+    expect(getCapability('study.openCharts').query).toBeFalsy()
+    expect(getCapability('study.openCharts').inputs).toEqual({ rows: 'studyRows' })
     for (const n of ['study.catalog', 'study.run']) {
       expect(getCapability(n).fast, n).toBeFalsy()                        // no fast path: the model chooses it
       expect(getCapability(n).query, n).toBe(true)
@@ -97,8 +101,8 @@ describe('end to end: catalog, then a study; the member sees it, the model never
     await waitFor(() => expect(records.some(r => r.outcomeData?.kind === 'answered')).toBe(true), { timeout: 6000 })
     // option B: the v1 request offers study.* to this armed admin, appended at its END (after the budgeted routing)
     const sent = JSON.parse(turnBodies[0]).capabilities.map(c => c.name)
-    expect(sent.slice(-2)).toEqual(['study.catalog', 'study.run'])
-    expect(sent.filter(n => n.startsWith('study.'))).toHaveLength(2)
+    expect(sent.slice(-3)).toEqual(['study.catalog', 'study.run', 'study.openCharts'])
+    expect(sent.filter(n => n.startsWith('study.'))).toHaveLength(3)
     const row = records.find(r => r.outcomeData?.kind === 'answered')
     expect(row.outcomeData).toMatchObject({ actions: ['study.catalog', 'study.run'], local: true, study_refs: [REF] })
     expect(JSON.stringify(row.outcomeData.study_refs)).not.toContain(MEMBER_ONLY)

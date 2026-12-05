@@ -1850,6 +1850,69 @@
           }
         }
       ]
+    },
+    {
+      "id": "GW-R2X.study-then-charts-at-dates",
+      "source": "Research-to-execution (owner Jan-1 beta priority, 12-01; branch agent/pl/research-to-exec): an armed admin asks for the days an event happened and charts at those dates; the model plans study.run (as: events) + study.openCharts referencing it; the member sees the study at once and approves a card naming no symbol or date; Apply opens one chart per kept row at its date, with no model call",
+      "kinds": "ALL",
+      "capabilities": [
+        "study.run",
+        "study.openCharts"
+      ],
+      "board": "TIMED_HALF",
+      "steps": [
+        {
+          "say": "find the days ZQX fell hard and open ZQX charts at those dates",
+          "model": {
+            "ops": [
+              {
+                "action": "study.run",
+                "target": "$stockData",
+                "args": {
+                  "plan": "{\"v\":1,\"nodes\":[{\"id\":\"zqevents\",\"op\":\"find\",\"in\":{},\"args\":{\"symbol\":\"ZQX\"}}],\"show\":{\"tables\":[\"$zqevents\"]}}",
+                  "as": "events"
+                }
+              },
+              {
+                "action": "study.openCharts",
+                "target": "$workspace",
+                "args": {
+                  "rows": {
+                    "from": "events",
+                    "top": 2
+                  },
+                  "symbol": null,
+                  "timeframe": null
+                }
+              }
+            ]
+          },
+          "expect": {
+            "reads": [
+              "^POST /api/agent/data .*study.run.*zqevents"
+            ],
+            "says": [
+              "Synthetic study: 2 event days"
+            ],
+            "proposal": true,
+            "proposalSays": [
+              "one per row of your study's results"
+            ],
+            "modelTurns": 1
+          },
+          "approve": true,
+          "afterApprove": {
+            "charts": {
+              "count": 3,
+              "symbols": [
+                "NVDA",
+                "ZQX",
+                "ZQX"
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }

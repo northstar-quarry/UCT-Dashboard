@@ -746,8 +746,11 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           // normalizeDock), written the way setDock writes it; null = the Undo of a dock never written (the key is dropped)
           const hasDock = 'dock' in patch
           if (hasDock && patch.dock != null) widgetPatch.dock = patch.dock
+          // research-to-execution (AUDIT-2 L1): the provenance of a chart the Agent made from a model-isolated study, saved
+          // with the widget (agent/studyLedger.js), so every load and every device keeps it out of the model's context
+          if (patch.studyTag && typeof patch.studyTag === 'object') widgetPatch.studyTag = patch.studyTag
           const widgetOnly = !Object.keys(tabPatch).length
-          if (!widgetOnly || 'watermarkPos' in patch || hasDock) {
+          if (!widgetOnly || 'watermarkPos' in patch || hasDock || 'studyTag' in widgetPatch) {
             const o = r.opts || {}
             let next
             if (r.isMainTab || widgetOnly) next = { ...o, ...(r.isMainTab ? tabPatch : {}), ...widgetPatch }

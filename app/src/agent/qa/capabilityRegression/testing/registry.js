@@ -64,6 +64,8 @@ export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'rese
   'options.volatility', 'filings.search', 'filings.blackline', 'fundamentals.history',
   // Research S4-3 (dark; /config `study` for a listed admin only): the study catalog and the isolated study run
   'catalog.describe', 'study.run',
+  // research-to-execution (dark): its OWN server gate (capabilities/study.js EXEC_KIND), so the census sees study.openCharts
+  'study.openCharts',
   // SC-3 (dark): one stock against a screen's conditions (model-isolated; screener.explain is local-only)
   'screen.explain'])]
 

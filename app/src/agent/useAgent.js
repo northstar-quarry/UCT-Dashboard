@@ -17,7 +17,7 @@
 
 import { protectionRefusal, undoProtectionRefusal, protectedOpenLayout, isProtected, protectedRenameRefusal } from './protectedLayouts'
 import { compareSubjectElsewhere } from './capabilities/comparePhrases'
-import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers } from './chartRail'
+import { chartRailRefusal, RAIL_MARK, chartEffects, chartPickStale, keepTickers, createdTickers, namedInExclusion, unreadExclusions } from './chartRail'
 import { screenChartReuse, REUSE_NOTE } from './chartReuse'
 import { stateRailDecision, noteApplied, noteBeforeRows, STATE_RAIL_MARK, notDoneAdds, notDoneLine, subjectIdsOf, nextTurnSubjects, objectIdsOf, createdSince } from './stateRail'
 import { lastTouchedDrawing } from './capabilities/drawings'
@@ -49,7 +49,8 @@ import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
-import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
+import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs, emptyRefs, expandMixes, persistRefusals, studySetAsidePreview, emptyRefText } from './compose'
+import { studyBoardBefore, noteStudyWrites } from './studyProvenance'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
@@ -638,6 +639,18 @@ function aliasNames(ops) {
 // charts the same request just added (the adds fit in empty space, so nothing was gridded).
 // ⛔ THE HONEST PARTIAL RECEIPT (11-14, BUG B): a follow-up step runs only after the step before it LANDED (its receipt is
 // above), so its refusal never opens with "I didn't change anything" — it says the change above stands and this part didn't run
+// (merge 12-02) research-to-execution × exclusions: does the request set this ticker aside ("chart them all except X")? Read
+// on every string of the request's words; used only for writes fed by a study result (compose.resolveRefs / studySetAsidePreview)
+const setAsideBy = (words) => { const ws = (words || []).filter(t => typeof t === 'string' && t); return (sym) => ws.some(t => namedInExclusion(t, sym)) }
+// (#3779 backstop) tickers the member typed after a negation that the set-aside reading does not read — from the WORDS alone
+const unreadIn = (words) => [...new Set((words || []).filter(t => typeof t === 'string' && t).flatMap(t => unreadExclusions(t)))]
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+// what the member sees whenever symbols are set aside — on the card and in the receipt (never model-bound)
+export const leftOutLine = (syms) => `Left out ${andList(syms)}, as you asked.`
+// …and the ASK when part of an exclusion can't be read (it names only the member's own words: nothing about the result)
+export const exclusionAsk = (ts) => `I didn't change anything: I couldn't tell whether you want ${andList(ts)} left out of your study's results. Say it as “except ${andList(ts)}” and I'll leave ${ts.length > 1 ? 'them' : 'it'} out.`
+// the "mixed" rail's sentence when part of the request needs a card (said at validate AND at Apply: AUDIT-1 Q2)
+export const MIXED_NEEDS_APPROVAL = 'adding new widgets and changing existing ones in one request only works when both parts can run straight away, and part of this one needs your approval first. Ask in two steps: the new widgets first, then the change to the ones you already have.'
 export const PARTIAL_LEAD = 'The change above went through, but I didn’t do the next part:'
 // …and a follow-up the rails HOLD (a card to approve, a question to answer — #1247's state rail) is said as waiting, after
 // the change above that went through: never as nothing changed, never as done
@@ -1245,7 +1258,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const timeout = new Promise((resolve) => { t = setTimeout(() => resolve(false), NAME_SEARCH_MS) })
     try { return await Promise.race([lookup, timeout]) } finally { clearTimeout(t) }
   }
-  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null }) => {
+  const executeInner = useCallback(async (opsIn, { path, mode: suggested, member, voice, approval = null, card = null, note = null, onTarget = null, lead = null, binding = null, subset = false, namePart = false, afterCommit = null, more = false, holdNoop = null, refWords = null }) => {
     L().onPath(path, opsIn)
     // A follow-up step's refusal says what the earlier steps already did (`note`). `lead` (OWNER
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
@@ -1379,6 +1392,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // actual symbols replace the references, and the rest commits as usual.
     const composing = refsOf(allOps).length > 0
     let composed = null
+    let asideCard = null                  // (merge 12-02) the card's member-only set-aside line
     if (composing) {
       const bad = checkRefs(allOps, host)
       if (bad) { refuse(bad); return }
@@ -1410,7 +1424,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           }
         }
         mark('gate:capacity')
-        const r = await resolveRefs(allOps, host)
+        // (merge 12-02) the words a study-fed write's set-aside tickers are read from: an approved card's PROPOSED words (#988's)
+        const refSaid = Array.isArray(refWords) ? refWords : turnWords(member)
+        const r = await resolveRefs(allOps, host, { setAside: setAsideBy(refSaid) })
         mark('sources:resolved')
         if (!r.ok) {
           const text = `I didn't change anything: ${r.reason}.`
@@ -1418,9 +1434,18 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           record({ member, outcome: text, outcomeData: { kind: 'refused', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
           return
         }
+        // (#3779 (c)) the backstop at Apply too (fail closed): a study-fed write whose words name an exclusion it can't read is asked
+        const unreadNow = r.provenance?.length ? unreadIn(refSaid) : []
+        if (unreadNow.length) {
+          const text = exclusionAsk(unreadNow)
+          push({ role: 'agent', text })
+          record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
+          return
+        }
         if (r.empty) {
           const text = `${r.lines.join(' · ')}, so I didn't create or change anything.`
-          push({ role: 'outcome', text })
+          // (merge 12-02) the member is told what was set aside; the model-bound record below is the same text as any empty result
+          push({ role: 'outcome', text: r.setAside?.length ? `${leftOutLine(r.setAside)} ${text}` : text })
           record({ member, outcome: text, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
           return
         }
@@ -1430,7 +1455,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (!x.ok) { refuse(`${x.reason}.`); return }
         allOps = x.ops
         if (x.expanded) expansion = x
-        composed = { lines: r.lines }
+        composed = { lines: r.lines, provenance: r.provenance || [], setAside: r.setAside || [] }
       }
     }
     const producers = composing && !composed ? consumedProducers(allOps) : []
@@ -1480,6 +1505,42 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const studyRefs = studyRefsOf(queries.flatMap((o, i) => (getCapability(o.action)?.localOnly ? (answers[i]?.studyRefs || []) : [])))
       const localData = local.length ? { local: true, requests: local.map(o => o.args || {}), ...(studyRefs.length ? { study_refs: studyRefs } : {}) } : {}
       record({ member, outcome: text || 'Answered.', outcomeData: { kind: 'answered', actions: queries.map(o => o.action), ...localData, ...(knowledgeLed ? { knowledge: true } : {}), ...(saved.length ? { views: saved } : {}) }, telemetry: { path, disposition: 'answer', actions: queries.map(o => o.action), voice } })
+    }
+    // Research-to-execution: a reference to a standing result that came back EMPTY (a study that found nothing, answered
+    // just above) proposes nothing — said plainly; nothing is created or changed (compose.emptyRefs)
+    if (composing && !composed) {
+      // AUDIT-2 L1(b): a study result that may not be SAVED where the model reads (a watchlist from a `none` result): refused
+      const keep = persistRefusals(allOps)
+      if (keep) {
+        refusalPush(keep)
+        record({ member, outcome: keep, outcomeData: { kind: 'refused', actions: allOps.map(o => o.action) }, telemetry: { path, refused: true, voice } })
+        return
+      }
+      // ⛔ (merge 12-02) the member's set-aside tickers ("chart them all except X"), read on the KEPT rows now: every row set aside →
+      // no card, said plainly; some → the card says which and how many remain. Member-facing only: the model-bound record of an
+      // all-set-aside request is EXACTLY an empty result's (emptyRefText), and a card's record never carries the line
+      const aside = await studySetAsidePreview(allOps, host, setAsideBy(turnWords(member)))
+      // (#3779 (c)) the BACKSTOP: a ticker named after a negation that the reading above can't place → asked, never charted
+      const unread = aside ? unreadIn(turnWords(member)) : []
+      if (unread.length) {
+        const text = exclusionAsk(unread)
+        push({ role: 'agent', text })
+        record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'clarify', voice } })
+        return
+      }
+      if (aside?.left.length && !aside.kept) {
+        const generic = emptyRefText(aside.emptyText)
+        push({ role: 'outcome', text: `${leftOutLine(aside.left)} That leaves nothing from your study to use, so I didn't create or change anything.` })
+        record({ member, outcome: generic, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
+        return
+      }
+      if (aside?.left.length) asideCard = `${leftOutLine(aside.left)} That leaves ${aside.kept} of the ${aside.total}.`
+      const none = emptyRefs(allOps)
+      if (none) {
+        push({ role: 'outcome', text: none })
+        record({ member, outcome: none, outcomeData: { kind: 'noop', actions: allOps.map(o => o.action) }, telemetry: { path, disposition: 'apply', voice } })
+        return
+      }
     }
     const ops = allOps.filter(o => !getCapability(o?.action)?.query)
     if (!ops.length) return
@@ -1575,9 +1636,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           mark('split', why.parts.map(p => p.side).join('+'))
           return { split: why.parts }
         }
-        const text = why?.text || `I didn't change anything: ${why === 'needs-approval'
-          ? 'adding new widgets and changing existing ones in one request only works when both parts can run straight away, and part of this one needs your approval first. Ask in two steps: the new widgets first, then the change to the ones you already have.'
-          : plan.refusals[0].reason}`
+        const text = why?.text || `I didn't change anything: ${why === 'needs-approval' ? MIXED_NEEDS_APPROVAL : plan.refusals[0].reason}`
         refusalPush(text)
         record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
         return
@@ -1636,13 +1695,21 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
     }
     if (composing && !composed) {
+      // ⛔ AUDIT-1 Q2: never a card Apply must refuse — a macro that will CREATE widgets once its reference resolves
+      // (widget.addCharts, study.openCharts) beside a change to an existing target is the "mixed" rail's case at Apply
+      if (expandMixes(plan, allOps)) {
+        const text = `I didn't change anything: ${MIXED_NEEDS_APPROVAL}`
+        refusalPush(text)
+        record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
+        return
+      }
       const pid = nid()
       pendingRef.current = { kind: 'proposal', id: pid, ops: [...allOps, ...deferred], epoch: boardEpoch(host, [...allOps, ...deferred]),
         binding: approvalBinding(plan, host), expiresAt: Date.now() + PROPOSAL_TTL_MS, words: turnWords(member) }
       // a proposal says what WILL happen (proposalWording.js), never a success not yet written
       const lines = pendingWording([...pendingLines(allOps, host), ...plan.lines, ...deferredLines])
       if (path === 'followup') push({ role: 'outcome', text: FOLLOWUP_WAITS_CARD })
-      push({ id: pid, role: 'proposal', lines, status: 'pending' })
+      push({ id: pid, role: 'proposal', lines: asideCard ? [...lines, asideCard] : lines, status: 'pending' })   // (the record below: `lines` only)
       record({ member, outcome: `Proposed: ${lines.join(' · ')}`, outcomeData: { kind: 'proposed', actions }, telemetry: { path, disposition: 'propose', actions, voice } })
       return
     }
@@ -1689,16 +1756,22 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (boardEpoch(host, ops) != null) {
       writeLocal(AGENT_INFLIGHT_KEY, JSON.stringify({ sig, lines: (wholly ? expansion.lines : plan.lines).slice(0, 4), at: Date.now() }))
     }
+    // ⛔ AUDIT-1 Q1: a write fed by a model-isolated STUDY result is tagged once it lands (studyProvenance.js: redacted from
+    // every model-bound context) and its records are LOCAL (the server's history door never replays them to a model)
+    const studyBefore = composed?.provenance?.length ? studyBoardBefore(host) : null
+    const studyLocal = studyBefore ? { local: true } : {}
     mark('commit:start')
     let res, saved
     let saying = null                      // the receipt already on screen, while its save is out (id)
     const commitStartedAt = Date.now()
-    const receiptNotes = (after = null) => [...(onTarget ? [onTarget] : []), ...(after ? [after] : []), ...(wholly ? [] : plan.noops), ...undoNotesFor(plan, res)]
+    // (merge 12-02) the set-aside line is a receipt NOTE: shown to the member, never in the record's outcome (its `lines`)
+    const receiptNotes = (after = null) => [...(onTarget ? [onTarget] : []), ...(after ? [after] : []), ...(wholly ? [] : plan.noops), ...undoNotesFor(plan, res), ...(composed?.setAside?.length ? [leftOutLine(composed.setAside)] : [])]
     try {
       // (D19) the rows as they stand before this change: "do the same" next finds what the changed one WAS
       noteBeforeRows(memoryRef.current, plan)
       res = await commitPlan(host, plan, { env, ctx: capCtx, ...L().commitHooks() })
       mark('commit:end')
+      if (studyBefore) noteStudyWrites(host, studyBefore, ops, composed.provenance)
       if (res.ok && wholly) {
         res.lines = expansion.lines
         if (res.undo) res.undo.lines = expansion.lines
@@ -1759,11 +1832,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             }
             patchItem(id, s.ok ? { saving: false, undoId: res.undo?.id || null, notes: receiptNotes() } : unsaved(s.reason))
             // this request's own conversation, and past record(): that feeds the tap of whatever step is running by now
-            agentRecord({ conversationId, member: null, outcome: s.ok ? `Saved after a wait: ${lines.join(' · ')}` : `${lines.join(' · ')} · NOT SAVED (${s.reason})`, outcomeData: { kind: 'save-late', ok: !!s.ok, actions, ...(s.ok ? {} : { reason: s.reason }) }, telemetry: { path, actions, voice, ...(s.ok ? {} : { refused: true }) } })
+            agentRecord({ conversationId, member: null, outcome: s.ok ? `Saved after a wait: ${lines.join(' · ')}` : `${lines.join(' · ')} · NOT SAVED (${s.reason})`, outcomeData: { kind: 'save-late', ok: !!s.ok, actions, ...(s.ok ? {} : { reason: s.reason }), ...studyLocal }, telemetry: { path, actions, voice, ...(s.ok ? {} : { refused: true }) } })
           }
         } else if (saying) patchItem(saying, unsaved(saved.reason))
         else push({ role: 'receipt', lines, ...unsaved(saved.reason) })
-        const row = record({ member, outcome: `${lines.join(' · ')} · NOT SAVED (${saved.reason})`, outcomeData: { kind: 'applied-unsaved', actions, lines, reason: saved.reason }, telemetry: { path, disposition: 'apply', actions, voice, refused: true } })
+        const row = record({ member, outcome: `${lines.join(' · ')} · NOT SAVED (${saved.reason})`, outcomeData: { kind: 'applied-unsaved', actions, lines, reason: saved.reason, ...studyLocal }, telemetry: { path, disposition: 'apply', actions, voice, refused: true } })
         // (the row above names a new chat: read after it, so the late row joins that conversation whatever is open by then)
         if (settleLate) Promise.all([saved.late, row.catch(() => {}).then(() => conversationRef.current)]).then(([s, c]) => settleLate(s, c))
         // it landed on this screen, so it IS the last change — with no Undo of its own (F1)
@@ -1784,7 +1857,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       watchChartFaults(plannedChartRefs(plan, res), { receiptId, undoId: res.undo?.id || null, startedAt: commitStartedAt, label: shown?.length === 1 ? shown[0].label : null, actions })
       if (saying) patchItem(saying, { undoId: res.undo?.id || null })
       else if (!holdForAdd) push({ id: receiptId, role: 'receipt', lines, undoId: res.undo?.id || null, charts: shown, ...(namePart ? { namePart: true } : {}), notes: receiptNotes(afterNote) })
-      record({ member, outcome: lines.join(' · '), outcomeData: { kind: 'applied', actions, lines }, telemetry: { path, disposition: 'apply', actions, voice } })
+      record({ member, outcome: lines.join(' · '), outcomeData: { kind: 'applied', actions, lines, ...studyLocal }, telemetry: { path, disposition: 'apply', actions, voice } })
       // ⭐ GATE C session memory: what was ACTUALLY committed (targets as chart refs) — "do the same on the
       // right one", "put a 20 EMA on it" resolve from here (agent/references.js), re-validated on use
       // with ITS Undo entry (pushed above only when the save was confirmed): a correction reverses
@@ -1801,7 +1874,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const onScreen = res.failed.some(f => f.onScreen)
       refusalPush(text, { onScreen })
       const gates = res.failed.map(f => f.gate).filter(Boolean)            // diagnostics only, never shown
-      record({ member, outcome: [res.lines.join(' · '), text].filter(Boolean).join(' · '), outcomeData: { kind: onScreen ? 'applied-unsaved' : 'failed', actions, ...(onScreen ? { reason: 'not-saved' } : {}), ...(gates.length ? { gates } : {}) }, telemetry: { path, refused: true, actions, voice } })
+      record({ member, outcome: [res.lines.join(' · '), text].filter(Boolean).join(' · '), outcomeData: { kind: onScreen ? 'applied-unsaved' : 'failed', actions, ...(onScreen ? { reason: 'not-saved' } : {}), ...(gates.length ? { gates } : {}), ...studyLocal }, telemetry: { path, refused: true, actions, voice } })
     }
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
@@ -2013,7 +2086,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     const idsBefore = undoRef.current.map(e => e.id)
     let out
     try {
-      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
+      out = await executeInner(opsIn, { path, mode: suggested, member, voice, approval, card, onTarget, binding, subset, more, holdNoop, refWords: gateWords, afterCommit: gridMode ? watchGridSync(opsIn, host) : null })
     } finally { traceEnd('done') }
     // ⭐ MISSION 3: an add + change-existing request, run as its parts in the member's order — each part the SAME
     // executeInner (planning, protection, policy, board check, commit, persistence, receipt and its own Undo entry). A part

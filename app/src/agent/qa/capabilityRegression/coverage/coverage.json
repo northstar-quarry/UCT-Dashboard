@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 304,
+  "all": 305,
   "withProductionKinds": 267,
-  "darkGated": 37
+  "darkGated": 38
  },
  "totals": {
-  "capabilities": 304,
-  "withAnyRegressionCase": 258,
+  "capabilities": 305,
+  "withAnyRegressionCase": 259,
   "perProtection": {
    "nl": {
-    "covered": 255,
-    "applicable": 304
+    "covered": 256,
+    "applicable": 305
    },
    "routing": {
     "covered": 250,
-    "applicable": 304
+    "applicable": 305
    },
    "args": {
-    "covered": 258,
-    "applicable": 304
+    "covered": 259,
+    "applicable": 305
    },
    "execution": {
-    "covered": 255,
-    "applicable": 304
+    "covered": 256,
+    "applicable": 305
    },
    "receipt": {
-    "covered": 225,
-    "applicable": 304
+    "covered": 226,
+    "applicable": 305
    },
    "refusal": {
     "covered": 35,
-    "applicable": 304
+    "applicable": 305
    },
    "permission": {
-    "covered": 296,
-    "applicable": 304
+    "covered": 297,
+    "applicable": 305
    },
    "undo": {
     "covered": 91,
-    "applicable": 147
+    "applicable": 148
    },
    "multiStep": {
-    "covered": 47,
-    "applicable": 304
+    "covered": 48,
+    "applicable": 305
    },
    "phrasings": {
     "covered": 245,
-    "applicable": 304
+    "applicable": 305
    }
   }
  },
@@ -14252,6 +14252,54 @@
     "phrasings": []
    }
   },
+  "study.openCharts": {
+   "domain": "study",
+   "group": null,
+   "target": "workspace",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": false,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": false,
+    "multiStep": true,
+    "phrasings": false
+   },
+   "phrasings": 0,
+   "evidence": {
+    "nl": [
+     "GW-R2X.study-then-charts-at-dates"
+    ],
+    "routing": [],
+    "args": [
+     "GW-R2X.study-then-charts-at-dates"
+    ],
+    "execution": [
+     "GW-R2X.study-then-charts-at-dates"
+    ],
+    "receipt": [
+     "GW-R2X.study-then-charts-at-dates"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [
+     "GW-R2X.study-then-charts-at-dates"
+    ],
+    "phrasings": []
+   }
+  },
   "study.run": {
    "domain": "study",
    "group": null,
@@ -14280,23 +14328,28 @@
    "phrasings": 0,
    "evidence": {
     "nl": [
-     "GW-S4.study-catalog-then-run"
+     "GW-S4.study-catalog-then-run",
+     "GW-R2X.study-then-charts-at-dates"
     ],
     "routing": [],
     "args": [
-     "GW-S4.study-catalog-then-run"
+     "GW-S4.study-catalog-then-run",
+     "GW-R2X.study-then-charts-at-dates"
     ],
     "execution": [
-     "GW-S4.study-catalog-then-run"
+     "GW-S4.study-catalog-then-run",
+     "GW-R2X.study-then-charts-at-dates"
     ],
     "receipt": [
-     "GW-S4.study-catalog-then-run"
+     "GW-S4.study-catalog-then-run",
+     "GW-R2X.study-then-charts-at-dates"
     ],
     "refusal": [],
     "permission": [],
     "undo": [],
     "multiStep": [
-     "GW-S4.study-catalog-then-run"
+     "GW-S4.study-catalog-then-run",
+     "GW-R2X.study-then-charts-at-dates"
     ],
     "phrasings": []
    }

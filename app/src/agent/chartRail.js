@@ -30,7 +30,7 @@ import { matchPosition } from './fastPath'
 import { readCopyIntent } from './copyIntent'
 import { ordinalChart, thingWord, chartishWord, relativeChart, relationMatch } from './deixis'
 import { CLASS as STATE_CLASS } from './stateRail'
-import { excludedCharts, UNPLACED, LOWER_STOP } from './spatialCheck'
+import { excludedCharts, UNPLACED, LOWER_STOP, XO_PREFIX } from './spatialCheck'
 import { widgetTabList } from '../pages/charts/widgetTabs'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 
@@ -312,6 +312,26 @@ export function tickerSetAside(words, ticker) {
 // (is this ticker the OBJECT OF A CHANGE? — the CHANGE_* sets above, by position; every per-ticker pattern ESCAPED: "BRK.B" never
 // makes "." a wildcard; no lookbehind: the iOS 16 floor. Read by the final-board rule, tickerSetAside and spatialCheck excludedCharts)
 const reEsc = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// ⛔ research-to-execution (#3779): a study-fed write's EXCLUSIONS. The model never sees a study's rows, so it can't drop what the
+// member excluded, and the card is value-free — UCT holds the exclusion, in two layers:
+//   (b) namedInExclusion: a result symbol the member set aside — tickerSetAside's reading, or NAMED (any case) in the object of one of
+//       spatialCheck's exclusion cues (XO_PREFIX) up to the end of its sentence: "except ZQC, ZQD and ZQE", "all but ZQC & ZQD".
+//       Matched against the result's own symbols, so no new ticker reader: dropped, and the member is told which (useAgent).
+//   (c) unreadExclusions, the BACKSTOP: from the words ALONE (never the result: nothing about it is revealed by asking), the tickers
+//       typed after ANY negation — NEGATOR, an XO_PREFIX cue, "neither … nor" — that (b) does not read as set aside. Any → ASK,
+//       nothing written: a shape (b) misses is never charted.
+const SENTENCE_END = /[.;!?\n]/
+const objectsAfter = (words, re) => { const s = String(words || ''); return [...s.matchAll(re)].map(m => s.slice(m.index + m[0].length).split(SENTENCE_END)[0]) }
+export function namedInExclusion(words, sym) {
+  if (tickerSetAside(words, sym)) return true
+  const re = new RegExp(String.raw`(?:^|[^A-Za-z0-9])\$?${reEsc(up(sym))}(?![A-Za-z0-9])`, 'i')
+  return objectsAfter(words, XO_PREFIX).some(o => re.test(o))
+}
+const ANY_NEGATION = new RegExp(String.raw`\b(?:${NEGATOR}|neither|nor)\s+`, 'gi')
+export function unreadExclusions(words) {
+  const named = new Set([XO_PREFIX, ANY_NEGATION].flatMap(re => objectsAfter(words, re)).flatMap(o => tickersIn(o)))
+  return [...named].filter(t => !namedInExclusion(words, t))
+}
 // (tight: the other ticker is ALREADY on the board — it is the new symbol only as the relation's DIRECT complement: "QQQ instead
 //  of SPY", "SPY to QQQ", "replace SPY with QQQ"; "make QQQ weekly rather than SPY" changes no ticker)
 export function tickerChanged(words, ticker, others = [], { tight = false } = {}) {
@@ -1123,7 +1143,17 @@ export function createdTickers(ops) {
 /** The symbols a final board would show once too often: per symbol, created > (displayed-compatible ? 0 : 1) + copies. */
 export function duplicatesIn(fin, words, host) {
   const by = new Map()
-  for (const c of fin.createdTf) { const k = `${c.symbol}`; by.set(k, [...(by.get(k) || []), c]) }
+  // research-to-execution (study.openCharts "open SPY charts at those dates"; AUDIT-1 Q4): the NEW charts of one symbol
+  // are different views — not counted here — ONLY when there are at least two, EVERY one of them jumps to a date (a missing
+  // date never makes two charts different), the dates are all DIFFERENT (the same symbol at the same date is a duplicate),
+  // and no chart already on the board shows that symbol (its date is unknown). Anything else is counted exactly as before.
+  const exempt = new Set()
+  for (const S of new Set(fin.createdTf.map(c => c.symbol))) {
+    const cs = fin.createdTf.filter(c => c.symbol === S)
+    const ds = cs.map(c => c.at)
+    if (cs.length > 1 && ds.every(d => d != null) && new Set(ds).size === ds.length && !fin.kept.some(k => k.symbol === S)) exempt.add(S)
+  }
+  for (const c of fin.createdTf) { if (exempt.has(c.symbol)) continue; const k = `${c.symbol}`; by.set(k, [...(by.get(k) || []), c]) }
   const shownCount = Object.fromEntries([...by.keys()].map(S => [S, displayedAs(host, S, by.get(S)[0].tf).length]))
   const copies = readCopyIntent(words, [...by.keys()], shownCount)
   const kept = keptCharts(words, host)
@@ -1144,7 +1174,8 @@ export function finalBoard(plan, host) {
   let unknown = false
   for (const p of plans) {
     if (p.kind === 'board' && p.after?.grid && !p.after.grid.dup) for (const a of p.after.grid.add || []) if (!a.type || a.type === 'chart') created.push({ symbol: up(a.symbol) || null, tf: a.tf || null })
-    if (p.kind === 'chart' && p.virtual) created.push({ symbol: up(p.after?.symbol) || null, tf: p.after?.tf !== p.before?.tf ? p.after?.tf || null : null })
+    // (research-to-execution: a NEW chart this plan also jumps to a past date carries it — `at`, chart.goToDate's view)
+    if (p.kind === 'chart' && p.virtual) created.push({ symbol: up(p.after?.symbol) || null, tf: p.after?.tf !== p.before?.tf ? p.after?.tf || null : null, ...(p.after?.goto != null ? { at: p.after.goto } : {}) })
     if (p.kind === 'workspace') {
       for (const pc of p.after?.pendingCharts || []) {
         if (Array.isArray(pc.symbols)) created.push(...pc.symbols.map(s0 => ({ symbol: up(s0) || null, tf: pc.timeframe || null })))
