@@ -51,6 +51,8 @@
 # benchmark and value rails (pine heavy's union job named both).
 # 2026-12-02 (sweep lane "patterns", T165): + ast/postEarningsAdrRecipe.test.js, which reads
 # tests/fixtures/authoring/post_earnings_adr_recipe.json (the post-earnings ADR recipe's formula, its read stood in).
+# 2026-12-04 (B0060): + jsLaneMarkerShape.test.js, which reads api/data/script_lane_contract.md and
+# tests/fixtures/js_drawings_parity.json (the marker shapes the lane is told, run in the sandbox).
 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js
 src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
@@ -117,6 +119,7 @@ src/components/chart/engine/heldWithholds.savedCopies.test.js
 src/components/chart/engine/hostKnownDivergence.test.js
 src/components/chart/engine/inputActive.test.js
 src/components/chart/engine/jsLaneDrawings.test.js
+src/components/chart/engine/jsLaneMarkerShape.test.js
 src/components/chart/engine/jsLaneTimeParity.test.js
 src/components/chart/engine/nativeRegistry.test.js
 src/components/chart/engine/paneLayout.test.js

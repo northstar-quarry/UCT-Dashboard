@@ -2477,6 +2477,31 @@
     }
    }
   },
+  "screener.createFromWords": {
+   "digest": "be36eddb579bfe02",
+   "phrasings": {
+    "build me a screen for stocks with ADR over 4% and price over $10, call it Swing": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "create a screen named Swing: ADR > 4%, price > $10": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "set up a saved screen Swing for stocks over $10 with ADR above 4%": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "watchlist.reorder": {
    "digest": "b13a556047bbcef6",
    "phrasings": {
@@ -7866,7 +7891,7 @@
    "mode": null
   },
   "refuse.history.breadth-thrust": {
-   "digest": "0e87da9de073a809",
+   "digest": "569b781c2999816f",
    "gap": false,
    "mode": null
   },
@@ -8048,7 +8073,7 @@
    "mode": null
   },
   "GW-26.history-questions": {
-   "digest": "59120172a53f60a1",
+   "digest": "101cd6b955a12351",
    "gap": false,
    "mode": null
   },

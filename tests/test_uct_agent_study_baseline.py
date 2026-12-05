@@ -45,8 +45,10 @@ def _closes():
     return {r["date"]: r["close"] for r in _read(SPY).rows if isinstance(r.get("close"), (int, float))}
 
 
-def _hand_baseline(lo=None, hi=None, h=H):
-    """Every session where breadth (US) and SPY are both held, inside [lo, hi]: SPY's h-session return from its close."""
+def _hand_baseline(lo=None, hi=None, h=H, off=1):
+    """Every session where breadth (US) and SPY are both held, inside [lo, hi]: SPY's h-session return measured the way
+    the step's events are (LIKE FOR LIKE, 2026-12-05): a breadth event enters at the next session's close (off 1), so
+    each baseline session does too. Keyed by the session (the span is labelled by session)."""
     px = _closes()
     cal = T.calendar_through(T.latest_completed_session())
     start = max(FIRST["us"], min(px))
@@ -55,10 +57,11 @@ def _hand_baseline(lo=None, hi=None, h=H):
     for i, d in enumerate(cal):
         if d < start or d > end or (lo and d < lo) or (hi and d > hi):
             continue
-        if i + h >= len(cal) or cal[i + h] > max(px):
+        if i + off + h >= len(cal) or cal[i + off + h] > max(px):
             continue
-        if d in px and cal[i + h] in px:
-            out[d] = (px[cal[i + h]] / px[d] - 1) * 100
+        e, ex = cal[i + off], cal[i + off + h]
+        if e in px and ex in px:
+            out[d] = (px[ex] / px[e] - 1) * 100
     return out
 
 
@@ -228,3 +231,43 @@ def test_each_horizon_has_its_own_baseline(tw):
         assert base["measure"].startswith(f"All sessions, {D.fmt_date(min(want))} to {D.fmt_date(max(want))}: "), h
         got[h] = (base["n"], base["median"])
     assert got[5][0] != got[20][0] and got[5][1] != got[20][1]       # the two horizons really differ in this world
+
+
+# ── AUDIT-2 B7 (12-05): the interpretation keeps a line only when every number in it is a bound figure ──────────
+
+def test_grounded_line_rejects_a_number_in_neither_figures_nor_names():
+    figs = [{"what": "median", "value": "+1.25%"}, {"what": "n", "value": "41"}]
+    assert D.grounded_line("The median was +1.25% (n = 41).", figs, ["10 sessions"])
+    assert not D.grounded_line("The median was +1.25% (n = 41), 7 above.", figs, ["10 sessions"])
+    assert not D.grounded_line("The median was +1.35% (n = 41).", figs, ["10 sessions"])
+
+
+def test_a_named_date_never_licenses_a_stray_number_elsewhere_in_the_line():
+    figs = [{"what": "median", "value": "+1.25%"}]
+    name = D.fmt_date("2015-03-02")
+    assert D.grounded_line(f"From {name} the median was +1.25%.", figs, [name])
+    assert not D.grounded_line(f"From {name} the median was +1.25%, the best since 2015.", figs, [name])
+    assert not D.grounded_line("From 2015-03-02 the median was +1.25%, the best since 2015.", figs, ["2015-03-02"])
+
+
+def test_a_comparison_line_with_an_altered_figure_is_dropped(tw, monkeypatch):
+    norm, res = _run(_plan())
+    real = D.baseline_lines
+    good = {}
+
+    def altered(summ, rows, base):
+        out = real(summ, rows, base)
+        assert out, "the world must give a comparison line for this pin"
+        x = out[0]
+        good["text"] = x["text"]
+        b_med = next(f["value"] for f in x["figures"] if f["what"] == "baseline_median")
+        bad = x["text"].replace(f"median of {b_med}", "median of +9.87%")
+        assert bad != x["text"]
+        good["bad"] = bad
+        return [{**x, "text": bad}]
+
+    monkeypatch.setattr(D, "baseline_lines", altered)
+    interp = _research(norm, res)["interpretation"]
+    assert good["bad"] not in interp and not any("over all sessions" in s for s in interp)
+    monkeypatch.setattr(D, "baseline_lines", real)
+    assert good["text"] in _research(norm, res)["interpretation"]          # the true line is kept
