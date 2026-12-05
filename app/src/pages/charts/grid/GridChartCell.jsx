@@ -381,7 +381,7 @@ function GridChartCell({
           <button
             key={code}
             type="button"
-            className={`${wsStyles.tfBtn} ${cell.tf === code ? wsStyles.tfBtnActive : ''}`}
+            className={`${wsStyles.tfBtn} ${styles.cellTf} ${cell.tf === code ? wsStyles.tfBtnActive : ''}`}
             onClick={() => handleTfChange(code)}
           >{label}</button>
         ))}
@@ -439,7 +439,7 @@ function GridChartCell({
                 >Extended Hours</button>
               </div>
             )}
-            <ChartMarketClock />
+            <span className={styles.gridClock}><ChartMarketClock /></span>
           </div>
         )}
       </div>

@@ -122,10 +122,31 @@
   overflow: hidden;
   white-space: nowrap;
 }
-/* Header collapse for narrow/dense cells (queried against the CELL width via the container-type above). Only the
-   session toggle + clock collapse: they're the widest, least-essential controls. */
-@container (max-width: 700px) {
+/* The stats row drops WHOLE stats that do not fit (they wrap onto a clipped second line): a value is shown in full or
+   not at all, never cut mid-number (4x4 at 1600 px cut "MC $3.35T" to "$3.3"). */
+.gridMeta > div:first-child {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
+  max-height: 22px;
+  overflow: hidden;
+}
+.gridMeta > div:first-child > * { flex-shrink: 0; }
+/* A zero-width lead item, so even the FIRST stat can wrap away when it does not fit (16px = .chartMeta's gap). */
+.gridMeta > div:first-child::before { content: ''; width: 0; margin-right: -16px; }
+/* Header collapse for narrow/dense cells (queried against the CELL width via the container-type above). The member's
+   header stats keep their room: the clock goes first, then the session toggle (the widest, least-essential controls).
+   Measured 2026-12-05: a 2x2 cell at 1600 px (769 px wide) left the stats 69 px, cutting Market Cap and dropping NE. */
+.gridClock { display: contents; }
+@container (max-width: 1000px) {
+  .gridClock { display: none; }
+}
+@container (max-width: 900px) {
   .gridSession { display: none; }
+}
+/* Narrow cells (3x3, 4x4): tighter timeframe buttons, so the member's first stat keeps its room. */
+@container (max-width: 520px) {
+  .cellTf { padding: 2px 5px; letter-spacing: 0.2px; }
 }
 
 .cellError {
