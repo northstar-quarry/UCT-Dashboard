@@ -269,7 +269,10 @@ def _find(inputs: dict, a: dict, ctx: dict) -> Result:
     cond_srcs = sorted({tuple(c["source"]) for k in names for c in inputs[k].columns
                         if c["key"] == fields[k] and c.get("source")})
     run_src = min(cond_srcs, key=lambda x: policy.LEVELS.index(policy.level_of(x))) if cond_srcs else None
-    cols = [{"key": "date", "type": "date"}, {"key": "run_len", "type": "count", **({"source": run_src} if run_src else {})}]
+    # KNOWABILITY (K2, 2026-12-05): run_len counts sessions FROM the event on while the condition holds, so it is a
+    # measure taken after the event: a filter on it states the selected-on-outcome caveat, a split on it is refused
+    cols = [{"key": "date", "type": "date"},
+            {"key": "run_len", "type": "count", **({"source": run_src} if run_src else {}), **AFTER_EVENT}]
     used = set()
     for k in names:
         f = fields[k]
