@@ -1060,5 +1060,14 @@
     "momentum": "\"momentum\" has no published cut-off at UCT: there are one-day, one-week and one-month change figures with no threshold on any of them. Say the change and the level you mean, for example \"up more than 10% over a month\".",
     "small cap": "\"small cap\" has no published upper bound at UCT: its only market-cap preset in that direction is a floor (above $300M). Say the market-cap range you mean, for example \"market cap under $2B\".",
     "undervalued": "\"undervalued\" is a claim about fair value, and UCT does not compute one; a P/E rule would not be the same thing. Say the valuation rule you mean, for example \"forward P/E under 15\"."
+  },
+  "_refused_elsewhere_why": "A REFUSED WORD CAN MEAN SOMETHING ELSE IN A NAMED CONTEXT, and there it is no refusal: \"strong\" alone could be relative strength, momentum or quality, but a TREND that is strong or weak is trend strength (ADX, an average's slope), which the model builds and names (2026-12-04, capability matrix Set F F0084). Each entry is a list of case-insensitive regular expressions over the request; any match takes the word out of the refusal for that request only.",
+  "_refused_elsewhere": {
+    "strong": [
+      "\\btrend(?:ing)?\\s+(?:is\\s+|was\\s+|looks\\s+)?(?:strong|weak)\\b",
+      "\\bstrong(?:ly)?\\s+(?:up|down)?trend",
+      "\\btrend\\s+strength\\b",
+      "\\btrending\\s+strongly\\b"
+    ]
   }
 }

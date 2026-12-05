@@ -3606,18 +3606,26 @@ def script_release_rule(tickers: Any) -> Optional[str]:
     reads hold no monthly or weekly release."""
     cadences = _release_cadences()
     by: Dict[str, List[str]] = {}
+    others: List[str] = []                       # a quarter's, a year's or one report's figure: no chart period
     for t in tickers or ():
-        code, word = cadences.get(t, (None, ""))
+        if t not in cadences:
+            continue
+        code, word = cadences[t]
         if code in _SCRIPT_PERIOD_KEYS:
             by.setdefault(code, []).append(t)
-    if not by:
+        else:
+            others.append(word or "report")
+    if not by and not others:
         return None
-    # one sentence for every cadence, naming the reads by the words their meanings already carry ("each month's"):
-    # it rides on every script turn whose chart serves a release series, so it never lists them
-    which = " and ".join(f"each {'month' if code == 'M' else 'week'}'s" for code in by)
-    keys = "; ".join(f"a {'month' if code == 'M' else 'week'}'s key is {_SCRIPT_PERIOD_KEYS[code]}" for code in by)
-    # ⭐⭐ (review of 2026-12-02, M5 / M6) counted once, the newest as soon as it is out, a week by its key
-    return (f"RELEASES (a read whose meaning says {which} figure): it is released about once a period and held on "
+    parts = []
+    if by:
+        # one sentence for every cadence, naming the reads by the words their meanings already carry ("each month's"):
+        # it rides on every script turn whose chart serves a release series, so it never lists them
+        which = " and ".join(f"each {'month' if code == 'M' else 'week'}'s" for code in by)
+        keys = "; ".join(f"a {'month' if code == 'M' else 'week'}'s key is {_SCRIPT_PERIOD_KEYS[code]}" for code in by)
+        # ⭐⭐ (review of 2026-12-02, M5 / M6) counted once, the newest as soon as it is out, a week by its key
+        parts.append(
+            f"RELEASES (a read whose meaning says {which} figure): it is released about once a period and held on "
             "every bar between. Count each release ONCE: on the bar its value changes (the newest counts on the bar "
             "it is out, never at its period's end), and, when a whole period passed with no change, once for that "
             "period with the value it held (its release repeated the figure before), counted BEFORE a release out on "
@@ -3626,6 +3634,23 @@ def script_release_rule(tickers: Any) -> Optional[str]:
             "only where the value changes, and never count one period twice. The last N releases are the last N "
             "values so counted. A period in which no release came out at all cannot be told from one that repeated "
             "the figure before, and is counted as a repeat: say so in the reply.")
+    if others:
+        # ⭐⭐ (2026-12-04, capability matrix value oracle, A0202 / A0584) a quarter's figure (a company filing's, a
+        # quarterly report's) was averaged over chart BARS by this lane, though the formula lane hands an average of
+        # more than RELEASE_TERMS_MAX of its releases here precisely so that the releases are averaged
+        kinds = " and ".join(sorted({f"each {w}'s" if w in ("quarter", "year") else "one report's" for w in others}))
+        parts.append(
+            f"RELEASES WITH NO CHART PERIOD (a read whose figure is {kinds}: a filing's or a report's, held on every bar "
+            "until the next): count each release ONCE, on the bar its value changes (it is out when its filing or "
+            "report is public).")
+    # ⭐⭐ (2026-12-04) THE DOOR'S RULE, the same one the formula lane keeps (`check_release_averages`): a window the
+    # request sizes in bars over a release read is a window over its releases
+    parts.append(
+        "AN N-BAR WINDOW OF A RELEASE READ (an N-bar average, an N-bar high or low, \"its N-bar average\") is taken over "
+        "its LAST N RELEASES counted as above, never over N chart bars (N bars of a held figure mostly repeat one "
+        "value); say in the reply that it is the average (or high, low) of the last N releases and how often one comes "
+        "out.")
+    return " ".join(parts)
 
 
 def _is_a_bar_count(source: Any) -> bool:

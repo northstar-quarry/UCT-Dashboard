@@ -2949,10 +2949,6 @@ def _named_output_line(phrase: str, text: str) -> bool:
 _COURTESY_WORDS = frozenset({"thanks", "thank", "thx", "ty", "cheers", "please", "pls", "plz", "appreciated"})
 
 
-#: "strong" describing a TREND: "the trend is strong", "a strong (up)trend", "trend strength", "trending strongly".
-_TREND_STRENGTH = re.compile(r"\btrend(?:ing)?\s+(?:is\s+|was\s+|looks\s+)?(?:strong|weak)|\bstrong(?:ly)?\s+(?:up|down)?trend|\btrend\s+strength|\btrending\s+strongly\b", re.I)
-
-
 def _named_phrases(prompt: str, already_found: List[dict],
                    strict_lexicon: Optional[Mapping[str, Any]] = None) -> List[dict]:
     """Runs of two-or-more proper-noun-shaped words `prompt` contains that no
@@ -3356,7 +3352,7 @@ def plan(prompt: str, kind: str = INDICATOR_KIND, *,
             # ⭐⭐ (2026-12-04, capability matrix A2552) a vocabulary word INSIDE a catalogue read's name the member wrote
             # whole is that read: "put Small-Cap vs Nasdaq" (UCTSC, IWM/QQQ) was refused as the concept "small cap"
             continue
-        if strict_names and match["key"] == "strong" and _TREND_STRENGTH.search(text):
+        if strict_names and concept_vocabulary.refused_elsewhere(match["key"], text, vocab):
             # ⭐⭐ (2026-12-04, capability matrix Set F F0084) "show me if the trend is strong or weak" asks for trend
             # strength (ADX, the slope of an average), never RS, momentum or quality: the model builds it and says which
             continue
