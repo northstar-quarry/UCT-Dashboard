@@ -83,6 +83,15 @@
       "to": "                                   or _opposite_labels([x for _k, x in before])):\n",
       "rail": "python -m pytest tests/test_named_lines_set_equal_by_the_member.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_C0226_the_rule_lets_the_members_equal_lengths_stand"
+    },
+    {
+      "id": "F3-R32",
+      "mutant": "a catalogue name past its first comma is an unknown name again (A1449 'All Private')",
+      "file": "api/services/data_catalogue.py",
+      "from": "    for prefix in _name_comma_prefixes():\n",
+      "to": "    for prefix in ():\n",
+      "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k A1449",
+      "expectRed": "test_THE_CASE_A1449_a_name_past_its_first_comma_written_whole_is_data"
     }
   ]
 }

@@ -112,3 +112,15 @@ def test_THE_CASE_A1351_a_name_the_catalogue_also_calls_a_read_is_data():
 
 def test_CONTROL_an_alternate_name_holds_only_whole():
     assert not cat.holds_name("Credit Rate", "show the Credit Rate Spread Oscillator")
+
+
+def test_THE_CASE_A1449_a_name_past_its_first_comma_written_whole_is_data():
+    """(A1449) "All Private" in "Average Weekly Hours, All Private" was an unknown name, and the condition became a clarify."""
+    ask = "colour the background green when Average Weekly Hours, All Private is above its 50-bar average"
+    assert cat.holds_name("All Private", ask)
+    assert _not_understood(ask) == []
+
+
+def test_CONTROL_a_name_past_a_comma_holds_only_with_the_whole_prefix():
+    assert not cat.holds_name("All Private", "plot the All Private Index")
+    assert not cat.holds_name("All Private", "colour it when Weekly Hours, All Private rises")

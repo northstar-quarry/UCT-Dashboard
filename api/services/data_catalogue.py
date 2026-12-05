@@ -281,6 +281,23 @@ def _name_segments() -> frozenset:
     return frozenset(out)
 
 
+@functools.lru_cache(maxsize=1)
+def _name_comma_prefixes() -> frozenset:
+    """⭐⭐ (2026-12-04, capability matrix A1449) every read's own name cut at each of its commas, past the first:
+    "average weekly hours, all private, hours" -> "average weekly hours, all private" and the whole name. A segment
+    stops at the first comma, so "All Private" in "Average Weekly Hours, All Private" was read as an unknown indicator
+    and the condition after it was lost to a clarify. Held only when the member's words hold the whole prefix."""
+    out = set()
+    for name in _read_names():
+        for seg in _NAME_SEGMENT_BREAK.split(name):
+            parts = [x.strip() for x in seg.split(",")]
+            for k in range(2, len(parts) + 1):
+                prefix = re.sub(r"^the\s+", "", ", ".join(parts[:k]))
+                if prefix:
+                    out.add(prefix)
+    return frozenset(out)
+
+
 def _plain(text: Any) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\s*·\s*", " · ", str(text or ""))).strip().lower()
 
@@ -316,6 +333,9 @@ def holds_name(phrase: Any, text: Any = None) -> bool:
         if p in label and re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", words):
             return True
     rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+    for prefix in _name_comma_prefixes():
+        if len(prefix) > len(p) and rx.search(prefix) and re.search(r"(?<![a-z0-9])" + re.escape(prefix) + r"(?![a-z0-9])", words):
+            return True
     for seg in segs:
         if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
             return True
