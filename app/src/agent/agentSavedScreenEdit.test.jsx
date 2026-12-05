@@ -22,7 +22,7 @@ import { getCapability, getTargetKind, normalizeArgs, shapeError, manifestFor } 
 import { planOps, collectTargets, prepareOps } from './executor'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry } from './runtime'
-import { _resetScreenerCache, loadSaved, loadMeta, savedSpecFrom } from './capabilities/screener'
+import { _resetScreenerCache, loadSaved, loadMeta, savedSpecFrom, lastScreenNow } from './capabilities/screener'
 import { canonSpec, STALE_EDIT, UNDO_STALE } from './capabilities/savedScreens'
 import { makeBoard } from './__fixtures__/board'
 import { _resetAgentConfig } from './agentClient'
@@ -202,6 +202,26 @@ describe('what the member is told when the screen moved or the save did not land
     expect(stored(m).columns).toEqual(['ticker'])
   }, 40000)
 
+  // AUDIT-1 surviving mutant (savedScreens.fingerprintFor: the respec fingerprint made name-only). The commit's own
+  // compare-and-set re-reads the server and refuses with the same sentence, so outcome-only assertions cannot see the
+  // mutant; what tells them apart is WHERE the refusal comes from: Undo's own guard (the definition is in the fingerprint)
+  // refuses on what the member's list already shows, before UCT is asked anything. Name-only → the guard passes and the
+  // refusal needs a server round trip.
+  it('the member changed its FILTERS (same name) after the Agent saved it: "undo" is refused by Undo’s own guard, nothing asked of UCT, their definition byte-identical', async () => {
+    const m = await proposed()
+    await apply(m)
+    await waitFor(() => expect(puts(m)).toHaveLength(1))
+    const theirs = { ...clone(stored(m)), filters: [{ key: 'price', op: 'gt', min: 99 }] }
+    m.st.screens = m.st.screens.map(x => (x.id === 7 ? { ...x, spec: clone(theirs) } : x))
+    await loadSaved({ force: true })                          // the member's Screener edit, as the Agent's list now holds it
+    const from = m.p.st.calls.length
+    await sayUndo(m)
+    await waitFor(() => expect(transcript()).toMatch(/“Momentum Scan” changed after I saved it, so Undo won't overwrite it\. Nothing was undone\./))
+    expect(JSON.stringify(stored(m))).toBe(JSON.stringify(theirs))
+    expect(puts(m)).toHaveLength(1)
+    expect(m.p.st.calls.slice(from).filter(c => String(c[1]).startsWith('/api/screener/saved-screens')).map(c => `${c[0]} ${c[1]}`)).toEqual([])
+  }, 40000)
+
   it('the server stored something other than what was sent: told it did not save as proposed; Undo is not offered blindly', async () => {
     const m = await proposed()
     const real = globalThis.fetch
@@ -237,6 +257,8 @@ describe('screener.saveAs over, at the capability level', () => {
       calls.push([m, u, body])
       if (u.startsWith('/api/screener/fields')) return json({ fields: [{ key: 'adr_pct', label: 'ADR %', type: 'range', unit: '%' }, { key: 'price', label: 'Price', type: 'range', unit: '$' }, { key: 'chg_pct_1m', label: 'Change 1M', type: 'range', unit: '%' }] })
       if (u === '/api/screener/scan') return json({ total: 3, rows: [{ ticker: 'AAA' }], snapshot_date: '2026-10-07' })
+      // the latest-session measures (sessionMeasures.js) — made-up values
+      if (u === '/api/agent/session-stats') return json({ session: '2026-10-07', rows: { AAA: { dollar_volume: 20000000, volume: 1000000, close: 20 } } })
       if (u === '/api/screener/saved-screens' && m === 'GET') return json({ saved: server.saved, starters: server.starters })
       if (u === '/api/screener/saved-screens' && m === 'POST') { const row = { id: 100 + server.saved.length, name: body.name, spec: body.spec }; server.saved.push(row); return json(row) }
       const mm = /^\/api\/screener\/saved-screens\/(\d+)$/.exec(u)
@@ -363,6 +385,44 @@ describe('screener.saveAs over, at the capability level', () => {
     expect(res.failed[0].say).toMatch(/^“Momentum Scan” didn't save as proposed: the Screener now holds a different definition than the one I sent, so I won't offer Undo for it/)
     expect(res.failed[0].say).toMatch(/could not be reversed/)                    // the write that landed is said to stay
   })
+  // AUDIT-1 surviving mutant (screener.withoutConditions: the `post` list not filtered). A measure condition (checked after
+  // the Screener's own filters) taken out must leave the spec that RUNS and the one SAVED — not only the engine filters.
+  it('"take the latest-session dollar volume out": a measure-only condition leaves the spec that runs, the reply and the saved spec', async () => {
+    // screen 8 (no Price condition: a Price beside a latest-session measure is re-checked as Close (latest session) — a
+    // separate finding, reported, not pinned here)
+    await run('8', [F('dollar_volume_1d', 'gt', 10000000)])
+    expect((lastScreenNow().spec.post || []).map(f => f.key)).toContain('dollar_volume_1d')
+    const reply = await getCapability('screener.run').answer(null, { filters: [], sort_field: null, sort_dir: null, mode: 'refine', show: 5, as: null, within: null, logic: null, rank: null, base: null, remove: ['dollar_volume_1d'] })
+    const said = typeof reply === 'string' ? reply : reply?.text
+    expect(lastScreenNow().spec.post || []).toEqual([])
+    expect(JSON.stringify(lastScreenNow().spec)).not.toMatch(/dollar_volume_1d/)
+    expect(said).not.toMatch(/Dollar Volume/i)
+    const { host, env, p } = await plan([op('8')])
+    const res = await commitPlan(host, p, { env })
+    expect(res.ok).toBe(true)
+    expect(JSON.stringify(server.saved[1].spec)).not.toMatch(/dollar_volume_1d/)
+    expect(server.saved[1].spec).toEqual(SCREENS()[1].spec)
+  })
+
+  // AUDIT-1 surviving mutant (savedSpecFrom: the stored `sort` deleted instead of set to null). Every reader treats the two
+  // alike (api scan/spec.py drops a None key; query.py `spec.get("sort") or {}`; useScreenSpec loads a sort only when one is
+  // set), so the shape is the contract pinned: a stored screen keeps its key, and the screen then runs unordered.
+  it('saving over a screen that HAD a sort from a run with none stores sort: null (the key kept), and the screen then runs unordered', async () => {
+    const { spec, changes } = savedSpecFrom(clone(MOMENTUM), { filters: clone(MOMENTUM.filters), sort: null })
+    expect('sort' in spec).toBe(true)
+    expect(spec.sort).toBe(null)
+    expect(changes.order).toBe('no order')
+    expect(spec).toEqual({ ...clone(MOMENTUM), sort: null })
+    server.saved[0].spec = spec
+    await loadMeta(); await loadSaved({ force: true })
+    calls.length = 0
+    await getCapability('screener.runSaved').answer(null, { screen: '7', show: 5, as: null, compare: null, date: null })
+    const scan = calls.find(c => c[1] === '/api/screener/scan')
+    expect(scan, 'the screen ran').toBeTruthy()
+    expect(scan[2].sort).not.toEqual(MOMENTUM.sort)                    // the old order is gone: the Agent's own unordered default
+    expect(scan[2].sort).toEqual({ key: 'market_cap', dir: 'desc' })
+  })
+
   it('Undo is refused once the screen was changed again elsewhere (the newer edit is never overwritten)', async () => {
     await run('7', [F('price', 'gt', 50)])
     const { host, env, p } = await plan([op('7')])
