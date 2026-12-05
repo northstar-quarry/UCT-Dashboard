@@ -364,6 +364,7 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     # on some charts only), the facts the formula turn is given
     from api.services import data_catalogue
     facts = data_catalogue.script_lane_facts(message)
+    facts += dconv.unserved_named_script_facts(message)      # (2026-12-05) a named series not served now
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
             "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)

@@ -16266,10 +16266,52 @@ def unserved_named(message: Any) -> List[Dict[str, str]]:
 
 
 #: what the formula turn is told when the words name a read that is not served right now (`unserved_named`)
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 5; dev A1905, A1884, D0057, D0136) "New 52-Week Lows over NASDAQ" was
+#: built as the Nasdaq-100 index with a marker, as a ratio of the count to INDEX:NDX, or coloured by it: "over NASDAQ" in
+#: a catalogue name is the universe the series counts, never an index to draw it against.
+UNIVERSE_IN_NAME_RULE = (
+    "'over US', 'over NYSE' and 'over NASDAQ' in a catalogue name are the universe the series counts (all US-listed, "
+    "NYSE-listed or Nasdaq-listed stocks), part of its name: never a ratio to, an overlay of, a comparison with or a "
+    "colouring by an index the member did not name (the Nasdaq-100, INDEX:NDX, QQQ, the S&P 500, SPY)")
+
+#: ⭐⭐ (2026-12-05, stability slice A2634: one run declined, two built NYSE + Nasdaq) THE RULING: a US-wide COUNT that is
+#: not served is stood in by the sum of the same count over NYSE and over NASDAQ, named as that sum; a percent, a ratio
+#: or an average is never summed.
+US_COUNT_STAND_IN_RULE = (
+    "a COUNT over US that is not served is stood in by the SUM of the same count over NYSE and over NASDAQ when both are "
+    "served: build that sum, name it 'NYSE + Nasdaq <count>' and say it leaves out other exchanges. A percent, a ratio "
+    "or an average over US is never summed: it has no stand-in, say so")
+
 UNSERVED_NAMED_RULE = (
     "the member named, by its catalogue name, a series that is NOT served right now (listed). Say so by that name in "
     "`reply`. Stand in only with a served series that counts the SAME thing, and say what it is instead (its own name "
-    "and universe); never call the stand-in by the name the member used")
+    "and universe); never call the stand-in by the name the member used. " + UNIVERSE_IN_NAME_RULE + ". "
+    + US_COUNT_STAND_IN_RULE)
+
+#: ⭐⭐ (2026-12-05, stability slice F0025: "show the gap low as support" was a gap over the prior close in one run, over
+#: the prior high in another, three runs three builds) THE RULING: a gap is UCT's own opening gap, the open against the
+#: prior session's close (`gap_pct`, the 'gapping up' concept), unless the member defines it otherwise.
+GAP_RULE = (
+    "a 'gap' the member does not define is UCT's opening gap: the session's open against the prior session's close "
+    "(the `gap_pct` series); a gap up opens above the prior close, a gap down below it. Use that and say so in one "
+    "clause; a member who defines it otherwise (over the prior high, a full gap) is followed")
+_GAP_WORD = re.compile(r"\bgap(?:s|ped|ping)?\b", re.I)
+
+
+def gap_notes(message: Any) -> Dict[str, str]:
+    """``{"gap_definition": GAP_RULE}`` when the words say gap, {} otherwise. Never raises."""
+    return {"gap_definition": GAP_RULE} if isinstance(message, str) and _GAP_WORD.search(message) else {}
+
+
+def unserved_named_script_facts(message: Any) -> str:
+    """What a SCRIPT lane (Pine, JavaScript) is told when the words name a catalogue read that is not served right now:
+    the same fact and rule the formula turn is given (`unserved_named`, `UNSERVED_NAMED_RULE`). '' for any other."""
+    gap = f" A RULE FOR THIS REQUEST: {GAP_RULE}." if gap_notes(message) else ""
+    named = unserved_named(message)
+    if not named:
+        return gap
+    return (" UCT DATA FOR THIS REQUEST (a fact): " + "; ".join(f"{n['name']} ({n['ticker']}): {n['why']}" for n in named)
+            + ". Rule: " + UNSERVED_NAMED_RULE + "." + gap)
 
 _SAYS_NOT_SERVED = re.compile(r"\bnot (?:served|published|available|offered)\b|\bisn['\u2019]t (?:served|published|"
                               r"available)\b", re.I)
@@ -16282,6 +16324,8 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
     never a cut. Anything else is unchanged. Returns a NEW result."""
     out = dict(result)
     try:
+        if _is_a_decline(out):
+            return _decline_with_unserved_said(out, message)
         if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
             return out
         if out.get("turn") == "patch" and out.get("disposition") != "change":
@@ -16304,6 +16348,61 @@ def with_unserved_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any
     except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
         logger.exception("[converse] the unserved-named line failed")
         return dict(result)
+    return out
+
+
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 6 declines; dev A1808, A1971, A2092, A2634, A2767, ID052) a sentence of
+#: a model's decline that says UCT HAS NO such series: false when the series named is in the catalogue, not served now.
+_SAYS_NOT_HELD = re.compile(r"\b(?:does\s+not|doesn['’]t)\s+(?:hold|have|carry|keep)\b|\bhas\s+no\b|\bholds\s+no\b|"
+                            r"\bno\s+(?:such\s+)?series\s+(?:called|named|by|for|that)\b|\bthere\s+is\s+no\b", re.I)
+#: words of a catalogue name that say nothing of WHICH series it is
+_CATALOGUE_NAME_STOP = frozenset({"over", "the", "of", "a", "an", "and", "in", "on", "to", "us", "day", "bar"})
+
+
+def _catalogue_name_words(name: Any) -> set:
+    return {w for w in re.findall(r"[a-z0-9%]+", str(name).lower().replace("-", " ")) if w not in _CATALOGUE_NAME_STOP}
+
+
+def _is_a_decline(out: Mapping[str, Any]) -> bool:
+    """A model's own decline: a script lane's declined gate, or a formula turn answering `unsupported`."""
+    from api.services import script_conversation as sc
+    from api.services import script_js_conversation as sjs
+    if out.get("ok") is not True:
+        return out.get("gate") in (sjs.DECLINED_GATE, sc.DECLINED_GATE)
+    return out.get("disposition") == "unsupported"
+
+
+def _decline_with_unserved_said(out: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-05) A DECLINE OF A REQUEST NAMING A SERIES THAT IS NOT SERVED RIGHT NOW SAYS SO, AND NEVER SAYS UCT HAS
+    NO SUCH SERIES. Told the series is listed and not served (`UNSERVED_NAMED_RULE`), the lanes still wrote "UCT does not
+    hold a series called Universe Count" and "UCT has no advancing-issues count for the whole US market": false, it is in
+    the catalogue. Each sentence that says UCT has none AND names the series (two of its words) is dropped, and the
+    door's sentence opens the text unless the text already says the series is not served and claims nothing false. The
+    rest (what IS served, an offer) stands. Returns a NEW result."""
+    out = dict(out)
+    named = unserved_named(message)
+    if not named:
+        return out
+    key = "reason" if out.get("ok") is not True else "reply"
+    text = str(out.get(key) or "").strip()
+    sentences = re.split(r"(?<=[.!?])\s+", text) if text else []
+
+    def false_claim(sentence: str) -> bool:
+        words = set(re.findall(r"[a-z0-9%]+", sentence.lower().replace("-", " ")))
+        return bool(_SAYS_NOT_HELD.search(sentence)) and any(
+            len(_catalogue_name_words(n["name"]) & words) >= min(2, len(_catalogue_name_words(n["name"]))) for n in named)
+
+    kept = [x for x in sentences if not false_claim(x)]
+    if len(kept) == len(sentences) and _SAYS_NOT_SERVED.search(text):
+        return out
+    names = " and ".join(n["name"] for n in named)
+    many = len(named) > 1
+    head = (f"{names} {'are' if many else 'is'} in UCT's data catalogue but not served right now, so nothing here can "
+            f"read {'them' if many else 'it'}.")
+    said = f"{head} {' '.join(kept)}".strip()
+    out[key] = said
+    if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
+        out["envelope"] = {**out["envelope"], "reply": said}
     return out
 
 
@@ -16559,6 +16658,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     served_where = _catalogue.served_where_notes(message)          # ⭐⭐ (2026-12-03, F046) data served on some charts only
     if served_where:
         notes = {**notes, "served_only_where": served_where}
+    notes = {**notes, **gap_notes(message)}                         # ⭐⭐ (2026-12-05) a gap is UCT's opening gap
     named_unserved = unserved_named(message)                       # ⭐⭐ (2026-12-04, matrix slice 1) not served now
     if named_unserved:
         notes = {**notes, "not_served_named": {"series": [f"{n['name']} ({n['ticker']}): {n['why']}"

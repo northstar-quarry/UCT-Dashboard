@@ -23,7 +23,10 @@ railed): never a second list of what UCT holds.
 from __future__ import annotations
 
 import functools
+import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 #: A quarter-by-quarter (or report-by-report) variant of a base read: said once, as a rule, never listed.
@@ -716,7 +719,9 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      r"spreads?\b|\bspreads?\s+(?:between|of)\s+(?:the\s+)?bid\b|\bnbbo\b",
      "quotes: the bid, the ask and the spread between them (UCT holds no quote data; the close-location estimate "
      "of order flow measures none of them)",
-     "a spread estimate from each bar's high and low (the Corwin-Schultz high-low estimator), named as an estimate"),
+     "a spread estimate from each bar's high and low with the close before it (the Abdi-Ranaldo estimator), in "
+     "percent of price, named as an estimate: a formula copies the note's `tree` exactly as the output's tree, a "
+     "script writes `formula` exactly (its 21 is the averaging length, a setting); never another estimator"),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -729,8 +734,8 @@ STAND_IN_RULE = (
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
     "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
     "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
-    "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Corwin-Schultz "
-    "high-low estimator), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
+    "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Abdi-Ranaldo "
+    "estimator, written exactly as its note gives it), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
     "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
     "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
     "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
@@ -754,8 +759,26 @@ def impossible_notes(text: Any) -> List[Dict[str, str]]:
     """The ``impossible_data`` note every lane is handed for a request asking for data nobody holds here (one entry per
     family: ``{family, not_held, stand_in}``), [] for any other. ONE construction: the formula turn's notes and the
     script lanes' request text (`script_lane_facts`) both read it."""
-    return [{"family": f["id"], "not_held": f["real"], "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
-            for f in impossible_asked(text)]
+    out: List[Dict[str, Any]] = []
+    for f in impossible_asked(text):
+        note: Dict[str, Any] = {"family": f["id"], "not_held": f["real"],
+                                "stand_in": f["stand_in"] or "none: build nothing, say so by name"}
+        if f["id"] == "quote_spread":
+            # (2026-12-05) the ONE checked estimator, handed whole: copied, never derived
+            est = spread_estimate()
+            note.update({"formula": est["formula"], "tree": est["tree"], "name": est["name"]})
+        out.append(note)
+    return out
+
+
+#: The bid-ask spread's stand-in, ONE checked formula (`api/data/spread_estimate.json`).
+SPREAD_ESTIMATE_PATH = Path(__file__).resolve().parents[1] / "data" / "spread_estimate.json"
+
+
+@lru_cache(maxsize=1)
+def spread_estimate() -> Dict[str, Any]:
+    """``{name, length, formula, tree}``: the bid-ask spread estimate every lane writes (Abdi-Ranaldo, 2017)."""
+    return json.loads(SPREAD_ESTIMATE_PATH.read_text(encoding="utf-8"))
 
 
 # ── DATA UCT SERVES ONLY ON SOME CHARTS (2026-12-03, frontier F046) ──────────────────────────────────────────────────
@@ -875,7 +898,9 @@ def script_lane_facts(text: Any) -> str:
     parts: List[str] = []
     for n in impossible_notes(text):
         parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
-                     "rule says how one is named)")
+                     "rule says how one is named)" + (f"; `formula`, in UCT's formula notation (x[1] is one bar back, "
+                                                       f"ln the natural log, sma the average): {n['formula']}"
+                                                       if n.get("formula") else ""))
     parts += served_where_notes(text)
     # (T265 / T277; review of #3869, B3) a market UCT serves no bars for, named: a FACT with its rule, never a refusal
     named = markets_not_served(text)

@@ -42,6 +42,10 @@ the chart draws: a triangle is drawn as an arrow, and the reply says so; with no
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
 `{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
 finite number is treated as `null`. Return only the declared keys. An output's name never contains `__`.
+A CHANGE IS BETWEEN TWO KNOWN VALUES: asked to mark or label each change (a new value, a flip, a revision), the first
+known value of the history has nothing before it, so it is never marked or labelled as a change. A marker's text is
+the number as returned: a series whose unit is millions or billions (its unit in `data`) is scaled to the unit the
+label names (`* 1e6` for millions to dollars) before it is a marker's text, so $1.5T never reads as 1.5K.
 
 Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
 teal. Never a colour name (`'red'`), never `rgba(...)`.
