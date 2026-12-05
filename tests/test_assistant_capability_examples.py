@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from api.services import pine_authoring, strategy_authoring as sa
+from api.services import pine_authoring
 
 NEW = ("simulated-backtest", "volume-profile", "gaps-until-filled")
 EXAMPLES = Path(pine_authoring.REFERENCE_PATH).parent / "assistantExamples"
@@ -58,18 +58,6 @@ def test_the_volume_profile_says_how_it_spreads_volume():
     assert "say so in reply" in shows
 
 
-def test_a_strategy_needing_an_unconfirmed_rule_is_simulated_not_declined():
-    brief = sa.strategy_brief()
-    after = brief.split("NOT yet confirmed", 1)[1]
-    assert sa.SIMULATION_FALLBACK in after
-    assert "answer `unsupported`" not in brief
-    for must in ("`simulated-backtest`", "indicator(...)", "stop is taken first", "no commissions or slippage"):
-        assert must in sa.SIMULATION_FALLBACK, must
-    # the example the brief names is one the assistant is actually shown
+def test_the_example_the_strategy_brief_names_is_one_the_assistant_is_shown():
+    # the brief (`strategy_authoring.SIMULATION_FALLBACK`, tested in test_strategy_authoring.py) names this id
     assert "simulated-backtest" in {e["id"] for e in pine_authoring.worked_examples(_ref())}
-
-
-def test_the_member_told_of_an_unconfirmed_rule_is_offered_the_simulation():
-    rid = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
-    said = sa.unpinned_reply(rid)
-    assert rid in said and "simulated backtest" in said and "stats table" in said
