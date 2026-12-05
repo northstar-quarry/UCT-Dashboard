@@ -111,3 +111,18 @@ def test_a_study_not_selected_by_its_outcome_has_no_such_caveat(fworld):
 def test_the_caveat_is_value_free_and_fits_the_card():
     assert not any(ch.isdigit() for ch in D.SELECTED_ON_OUTCOME)
     assert len(D.SELECTED_ON_OUTCOME) <= present.STUDY_MAX_FACT_CHARS
+
+
+# ── master's small_below and the selected-on-outcome flag, one caveats() (rebuilt on master, 2026-12-05) ──
+
+def _summ(n):
+    return [{"stats": {"n": n, "median": 1.0}, "col": {"key": "close.20s"}, "total": n}]
+
+
+def test_a_calendar_sized_small_sample_and_an_outcome_selection_are_both_stated_once():
+    cav = D.caveats(_summ(20), None, None, small_below=D.MODEST_SAMPLE, selected_on_outcome=True)
+    assert sum(x.startswith("Small sample") for x in cav) == 1
+    assert cav.count(D.SELECTED_ON_OUTCOME) == 1
+    assert cav[-1].startswith("Descriptive, not predictive")
+    assert D.SELECTED_ON_OUTCOME not in D.caveats(_summ(20), None, None, small_below=D.MODEST_SAMPLE)
+    assert not any(x.startswith("Small sample") for x in D.caveats(_summ(20), None, None, selected_on_outcome=True))
