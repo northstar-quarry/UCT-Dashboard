@@ -314,7 +314,10 @@ def test_iv_the_anonymously_read_reference_data_stays_ANONYMOUS(app, monkeypatch
 #: A CEILING, not a count to match: TERM-026 measured 158 open reads on
 #: 2026-09-27 and this change leaves 7, each with a written BLOCKED reason.
 #: Raising it is a visible sentence in a diff: "an anonymous read was added".
-OPEN_CEILING = 7
+#: 2026-12-05: 7 -> 8, an anonymous read was added: `/api/calendar/cross-check`, at the
+#: same posture as the `/api/calendar` week it checks (the Sunday Scan reads both with no
+#: session). It carries no member data; it moves with `/api/calendar` when that is gated.
+OPEN_CEILING = 8
 
 
 def test_v_the_census_reflects_the_gating(app):

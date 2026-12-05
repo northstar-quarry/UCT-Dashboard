@@ -194,6 +194,14 @@ def _figure(v, unit=None) -> str | None:
 # "Non Farm Payrolls" already share one), plus "unemployment claims", which must not
 # be taken for the unemployment rate.
 _SAME_RELEASE = (
+    # ⛔ Continuing claims and the 4-week average are NOT the initial-claims print,
+    # though they share its words. Until 2026-12-05 "Continuing Jobless Claims" made
+    # ForexFactory's "Unemployment Claims" (initial claims) read as held, so a day
+    # where FMP lacked the initial row stayed without it (W49, CPI Thursday). Each
+    # gets an identity word of its own, BEFORE the initial-claims pair below.
+    ("continuing jobless claims", "continuingclaims"),
+    ("continuing claims", "continuingclaims"),
+    ("jobless claims 4 week average", "claimsfourweekaverage"),
     ("unemployment claims", "jobless claims"),
     ("federal funds rate", "interest rate decision"),
     ("fomc statement", "interest rate decision"),
@@ -379,6 +387,8 @@ def _fetch_us_econ_week_impl(
     # the calendar's OWN _KEY_TERMS/_is_key_event means the Discord card and the
     # website agree on what counts as a marquee release.
     from api.routers.calendar import _is_fed_speaker, _is_key_event
+    from api.services.econ_release_schedule import release_family
+    from api.services.calendar_week_poster import _is_cpi_index_level
 
     out: dict[str, list[tuple]] = {}
     cover: dict[str, list[str]] = {}
@@ -411,24 +421,45 @@ def _fetch_us_econ_week_impl(
             continue
         if _is_noise(title) and not is_fed:
             continue
-        rank = (_KEY_RANK if (is_fed or _is_key_event(title))
-                else _IMPACT_RANK.get(impact, 3))
+        entry = {"time": _fmt_time(dt), "event": title,
+                 "estimate": _figure(row.get("estimate"), row.get("unit")),
+                 "prior": _figure(row.get("previous"), row.get("unit")),
+                 # The released figure, once the provider has it; `None` before the release.
+                 "actual": _figure(row.get("actual"), row.get("unit")),
+                 "is_fed": is_fed,
+                 "is_key": bool(_is_key_event(title)) and not is_fed}
+        # Selection rank (2026-12-05, W49 CPI Thursday). `_is_key_event` matches
+        # "cpi", so FMP's CPI INDEX LEVELS ("CPI (Nov)", "CPI s.a", "Core CPI" at
+        # ~337) took key rank while the rates a trader reads ("Inflation Rate YoY",
+        # "Core Inflation Rate MoM") and Initial Jobless Claims competed in the
+        # impact tier, and the 8-a-day cap cut whichever came later in FMP's feed:
+        # the served day lost Initial Jobless Claims and Core CPI YoY while FMP held
+        # both. Now a headline-release row (`release_family`) ranks with the key
+        # rows, and an index-level row ranks last (the card drops it anyway when
+        # rates are present). `is_key`, which draws the bold, is unchanged.
+        family = None if is_fed else release_family(title)
+        if family == "cpi" and _is_cpi_index_level(entry):
+            family, rank = None, 9
+        elif is_fed or _is_key_event(title) or family:
+            rank = _KEY_RANK
+        else:
+            rank = _IMPACT_RANK.get(impact, 3)
 
-        out.setdefault(ds, []).append((
-            rank, dt,
-            {"time": _fmt_time(dt), "event": title,
-             "estimate": _figure(row.get("estimate"), row.get("unit")),
-             "prior": _figure(row.get("previous"), row.get("unit")),
-             # The released figure, once the provider has it; `None` before the release.
-             "actual": _figure(row.get("actual"), row.get("unit")),
-             "is_fed": is_fed,
-             "is_key": rank == _KEY_RANK and not is_fed},
-        ))
+        out.setdefault(ds, []).append((rank, dt, entry, family))
 
     result: dict[str, list[dict]] = {}
     for ds, items in out.items():
         # Pick by importance…
-        keep = sorted(items, key=lambda t: (t[0], t[1]))[:max(1, limit_per_day)]
+        ranked = sorted(items, key=lambda t: (t[0], t[1]))
+        keep = ranked[:max(1, limit_per_day)]
+        # …and never let the cap remove a headline release FMP holds: a family
+        # with no row inside the cap gets its best row back (the cap can be
+        # exceeded by at most one row per family).
+        kept = {t[3] for t in keep if t[3]}
+        for t in ranked[len(keep):]:
+            if t[3] and t[3] not in kept:
+                keep.append(t)
+                kept.add(t[3])
         # …then present chronologically, the way a calendar reads.
-        result[ds] = [e for _, _, e in sorted(keep, key=lambda t: t[1])]
+        result[ds] = [t[2] for t in sorted(keep, key=lambda t: t[1])]
     return result, meta, cover
