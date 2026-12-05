@@ -26,7 +26,10 @@ shapes the comparison.
 
 FORWARD COLUMNS (optional `fwd` input + `horizons`): S2b's `forward` over the analog dates, its definitions unchanged
 (exit / entry - 1; a window ending after the last STORED value is INCOMPLETE, "too recent to measure"; a missing value
-MISSING; both excluded and counted, never filled).
+MISSING; both excluded and counted, never filled). KNOWABILITY (2026-12-05, #3933's rule): every dataset this op
+reads is published after the close, so on a fwd series known AT the close (price) the entry is the NEXT session's
+close (series_ops.entry_rule); an explicit event_close is refused there; a fwd series published after the close too
+keeps the session's own close.
 
 SESSIONS, NOT STORED ROWS (AUDIT S7): `min_gap` and `lookback` count NYSE sessions, the engine counts stored rows; the
 two differ only where the store lacks sessions, and then the dates line says "N sessions missing from the store in
@@ -241,7 +244,8 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
     if len(fields) != 1:
         raise OpRefused("one_outcome", "fwd names one series", "refused", "rail")
     fa = {k: a[k] for k in FWD_ARGS if k in a}
-    res = SO._forward({"s": fwd, "at": table}, fa, {})
+    mode, rule = SO.entry_rule(fa, fwd, table)          # KNOWABILITY: a session is "similar" only once its data is out
+    res = SO._forward({"s": fwd, "at": table}, {**fa, "entry": mode}, {})
     src = next((c.get("source") for c in fwd.columns if c["key"] == fields[0]), None)
     by_date = {r["date"]: r for r in res.table.rows}
     extra = [dict(c, **({"source": src} if src else {})) for c in res.table.columns if c["key"] != "date"]
@@ -256,6 +260,9 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
     meta.update({k: v for k, v in table.meta.items() if k not in meta})
     if isinstance(res.table.meta.get("coverage"), dict):     # #3819's coverage, from forward's own counting
         meta["coverage"] = dict(res.table.meta["coverage"])
+    if rule:                                                 # the answer states it (present: the session line)
+        meta["entry_rule"] = rule
+        counts["entry_after_close"] = rule["after_close"]
     return Table(type="table", columns=list(table.columns) + extra, rows=rows, ordered=True,
                  sources=table.sources | fwd.sources, meta=meta)
 
