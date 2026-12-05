@@ -76,8 +76,16 @@ def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock, role
     from api.services.uct_agent.marketdata import gateway
     from api.services.uct_agent.study import bounds as B
     from api.services.uct_agent.study import series as S
+    from api.services.uct_agent.study import anchors as A
     start = clock()
-    bound = B.resolve(plan.get("dates"))
+    dates, anchor_recs = plan.get("dates"), []
+    if A.anchors_of(dates):
+        # EVENT ANCHORS (2026-12-04): placed from the data ONCE, before any step; unresolved = nothing runs
+        try:
+            dates, anchor_recs = A.resolve(dates)
+        except A.Unresolved as e:
+            return _unresolved(plan, e)
+    bound = B.resolve(dates)
     nodes: list = []
     tables: dict = {}                      # what later steps read (a series whole)
     shown: dict = {}                       # what the member and the store get (cut to the dates)
@@ -136,7 +144,25 @@ def _run(plan: dict, user_id: Any, turn_id: str, store: ResultStore, clock, role
         log.info("uct_agent.study op=%s status=%s ms=%d", n["op"], rec["status"], int((clock() - t0) * 1000))
     show = [r[1:] for r in (plan.get("show") or {}).get("tables") or [] if isinstance(r, str)]
     window = {"asked": bound, "used": B.used(nodes, shown, show)}
+    if anchor_recs:
+        window["anchors"] = anchor_recs
     return {"status": "ok", "nodes": nodes, "tables": shown, "window": window, "provider_calls": 0}
+
+
+def _unresolved(plan: dict, e) -> dict:
+    """An anchor that can't be placed: an AMBIGUOUS one asks (its first step carries the question and value-free
+    choices); anything else FAILS CLOSED. Either way no step runs on a guessed date."""
+    nodes = []
+    for i, n in enumerate(plan["nodes"]):
+        if i:
+            rec = _node(n, "refused", "refused", "dependency", "anchor")
+        elif e.kind == "ask":
+            rec = _node(n, "asked", "asked", "pick", "anchor_ambiguous", detail=e.detail, ask={"candidates": e.choices})
+        else:
+            rec = _node(n, "refused", "refused", "data-unavailable", "anchor_unavailable", detail=e.detail)
+        nodes.append(rec)
+        log.info("uct_agent.study op=%s status=%s ms=0", n["op"], rec["status"])
+    return {"status": "ok", "nodes": nodes, "tables": {}, "window": None, "provider_calls": 0}
 
 
 #: M1 outcome -> the node's status (an `asked` step waits for the member: a question or a pick)

@@ -252,7 +252,7 @@ def _tendency(share: float) -> str:
     return "showed no consistent direction"
 
 
-def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
+def interpret(summ: list, rows: list, window: Optional[dict], noun: Optional[str] = None) -> list:
     """Plain-language lines, each BOUND to the figures it states: [{"text", "figures": [{what, value}], "names"}].
     Every count is the summary's own n (completed cases); when the window reported more events, one clause says how
     many of them had a complete window. `figures` are the summary's values as displayed (and the window's event
@@ -286,6 +286,18 @@ def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
         text = (f"{span}, {what} {_tendency(share_word)}{clause}: up in {hit:,d} of {n:,d} cases ({share}), with a median "
                 f"of {r['median']} and a mean of {r['mean']}; the middle half of outcomes ran from {q25} to {q75}.")
         names = [what] + ([h] if h else [])
+        if noun is not None:
+            # CALENDAR STUDIES (P3, 2026-12-04): n first and prominent, and no tendency word: a count of years is a
+            # description, never a claim that the calendar matters
+            left = ""
+            if gap:
+                k = events - n
+                left = f"; {k:,d} more without a complete window {'is' if k == 1 else 'are'} left out"
+                figs.append({"what": "left", "value": f"{k:,d}"})
+            lead = f"Over the next {h} after each of" if h else "Across"
+            text = (f"{lead} {n:,d} {noun} (n = {n:,d}){left}: {what} was up in {hit:,d} of {n:,d} ({share}), with a "
+                    f"median of {r['median']} and a mean of {r['mean']}; the middle half ran from {q25} to {q75}.")
+            names = [what, noun] + ([h] if h else [])
         lines.append({"text": text, "figures": figs, "names": names})
         if _finite(s["mean"]) and _finite(s["median"]) and s["mean"] * s["median"] < 0:
             lines.append({"text": f"For {what}, the mean and the median point in opposite directions, so a few large "
@@ -330,21 +342,41 @@ def _date_words(v: str) -> Optional[str]:
     return None
 
 
-def asked_words(dates) -> Optional[str]:
+def _anchor_words(a: dict, rec: Optional[dict]) -> Optional[str]:
+    """An EVENT ANCHOR as resolved (study/anchors.py): "the 2020 low on Mar 23, 2020 (SPY)". None when unresolved."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("on"), str):
+        return None
+    from api.services.uct_agent.study import anchors as A
+    sym, on = rec.get("symbol"), fmt_date(rec["on"])
+    if a.get("anchor") == "correction" and rec.get("ongoing"):
+        # still open (owner 2026-12-04): "the current N% correction, ongoing since <peak>"
+        cur = f"the current {a['depth']}% correction, ongoing since {fmt_date(rec.get('peak'))}"
+        return (f"the low so far of {cur}, on {on} ({sym})" if a.get("point") == "low" else f"the peak of {cur} ({sym})")
+    if rec.get("tied"):
+        return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''}, first reached {on} ({sym})"
+    return f"the {A.label(a)}{' so far' if rec.get('so_far') else ''} on {on} ({sym})"
+
+
+def asked_words(dates, anchors=None) -> Optional[str]:
     """The member's own date bound (plan["dates"], study/bounds.py grammar) in their terms: "Since 2015",
-    "After Mar 2020", "From Aug 24, 2015 through 2020", "Over the last 5 years". None when nothing was asked."""
+    "After Mar 2020", "From Aug 24, 2015 through 2020", "Over the last 5 years", "Since the 2020 low on Mar 23, 2020
+    (SPY)" (an anchor, with exec's resolved `anchors` records). None when nothing was asked."""
     if not isinstance(dates, dict) or not dates:
         return None
-    start_k = next((k for k in ("from", "after") if isinstance(dates.get(k), str)), None)
-    end_k = next((k for k in ("to", "before") if isinstance(dates.get(k), str)), None)
+    recs = {r.get("side"): r for r in anchors or () if isinstance(r, dict)}
+    start_k = next((k for k in ("from", "after") if isinstance(dates.get(k), (str, dict))), None)
+    end_k = next((k for k in ("to", "before") if isinstance(dates.get(k), (str, dict))), None)
     start, end = (dates[start_k] if start_k else None), (dates[end_k] if end_k else None)
     if end == "today":
         end = None
-    if start and _REL.match(start) and end is None:
+    if isinstance(start, str) and _REL.match(start) and end is None:
         n, u = int(_REL.match(start).group(1)), _REL.match(start).group(2)
         return f"Over the last {_REL_WORDS[u]}" if n == 1 else f"Over the last {n} {_REL_WORDS[u]}s"
-    sw = _date_words(start) if start else None
-    ew = _date_words(end) if end else None
+
+    def words(v, k):
+        return _anchor_words(v, recs.get(k)) if isinstance(v, dict) else _date_words(v)
+    sw = words(start, start_k) if start else None
+    ew = words(end, end_k) if end else None
     if start and sw is None or end and ew is None:
         return None
     if sw and ew:
@@ -354,10 +386,11 @@ def asked_words(dates) -> Optional[str]:
     return f"Through {ew}" if end_k == "to" else f"Before {ew}"
 
 
-def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None) -> list:
+def caveats(summ: list, window: Optional[dict], cov: Optional[dict] = None, small_below: int = SMALL_SAMPLE) -> list:
+    """`small_below`: the n under which the sample is called SMALL (a calendar study passes MODEST_SAMPLE, 30)."""
     out = []
     ns = [x["stats"]["n"] for x in summ if x["stats"]["n"]]
-    if ns and min(ns) < SMALL_SAMPLE:
+    if ns and min(ns) < small_below:
         out.append(f"Small sample: only {min(ns)} completed cases for at least one measure. Read it as a description "
                    "of those episodes, not a dependable tendency.")
     elif ns and min(ns) < MODEST_SAMPLE:

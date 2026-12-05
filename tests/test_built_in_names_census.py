@@ -402,7 +402,8 @@ def test_a_drawing_word_does_not_take_a_built_ins_name_away_from_the_door(conv, 
     is only a built-in's name is still the door's: no assistant call, the one-tap offer."""
     from api.services import script_conversation as sc
     monkeypatch.setenv(sc.SCRIPT_ENABLED_ENV, "all")
-    assert sc.wants_script(words)
+    # (2026-12-04, A1546) the verb "draw" is no longer a script word; "label" still is: either way the name is the door's
+    assert sc.wants_script(words) is words.startswith("label"), words
     understood = conv.understand_turn(words, CHART)
     if understood.get("built_in") is None:
         pytest.skip(f"the door does not read {words!r} as a built-in's name alone")
@@ -468,7 +469,8 @@ def test_a_drawing_word_does_not_take_a_held_name_past_its_refusal(conv, clean_e
                       f"plot the {e['name']} and draw a line at zero"):
             # ⭐ E105 (2026-11-28): "table" takes the formula turn first now (a formula holds a chart table), so it is no
             # script word; the held name is refused by name on that turn too, which is what this rail holds
-            assert sc.wants_script(words) is ("table" not in words), words
+            # (2026-12-04, A1546) the verb "draw" left the script words too: only the "label" asks still name one
+            assert sc.wants_script(words) is ("label" in words), words
             assert conv.door_answers_by_name(words, CHART) is True, words
             client = model([])
             r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART, accepts=OFFERS + ["script"])

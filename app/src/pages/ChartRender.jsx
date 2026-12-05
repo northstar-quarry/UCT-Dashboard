@@ -79,6 +79,7 @@ import { applyHouseLook } from '../components/chart/houseLook'
 import { currentPaneManifest } from '../components/chart/engine/paneLayout'
 import { paneHeightAlerts } from '../components/chart/engine/binder'
 import { installUserDefinitions } from '../components/chart/engine/nativeRegistry'
+import { keepRthBars } from '../components/chart/barTime'
 import uctLogo from '../components/intro/assets/compass-mark.webp'
 
 
@@ -672,10 +673,15 @@ export default function ChartRender() {
       want.company ? Promise.resolve(null) : fetch(`/api/ticker-meta/${encodeURIComponent(sym)}`).then((r) => (r.ok ? r.json() : null)),
       (want.price != null && want.chg != null)
         ? Promise.resolve(null)
-        : fetch(`/api/bars/${encodeURIComponent(sym)}?tf=${encodeURIComponent(tf)}&bars=2`).then((r) => (r.ok ? r.json() : null)),
+        : fetch(`/api/bars/${encodeURIComponent(sym)}?tf=${encodeURIComponent(tf)}&bars=${forceExt === false ? 40 : 2}`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([m, b]) => {
       if (!alive) return
-      const bars = b?.value?.bars || b?.value || []
+      const rawBars = b?.value?.bars || b?.value || []
+      // ⛔ ?ext=0 (extended hours hidden): the header price/change come from the last REGULAR-session
+      // bar only. 2026-12-04 the QQQ hourly showed $647.61 (an after-hours bar) over a chart whose
+      // last visible bar / price tag read 654.56 and whose daily close was 654.41. D/W/M bars carry
+      // no unix `t` and pass through keepRthBars untouched.
+      const bars = forceExt === false && Array.isArray(rawBars) ? keepRthBars(rawBars) : rawBars
       const last = Array.isArray(bars) && bars.length ? bars[bars.length - 1] : null
       const prev = Array.isArray(bars) && bars.length > 1 ? bars[bars.length - 2] : null
       const c = last?.c ?? last?.close
@@ -689,7 +695,7 @@ export default function ChartRender() {
       window.__chartHeaderReady = true
     })
     return () => { alive = false }
-  }, [sym, tf, company, price, chg, fixedBars, fixtureSettled, fixtureBars, breadthFetch, breadthSettled, breadthBars, toParam])
+  }, [sym, tf, company, price, chg, fixedBars, fixtureSettled, fixtureBars, breadthFetch, breadthSettled, breadthBars, toParam, forceExt])
 
   // ── Signal readiness — PIXEL STABILITY, not a stopwatch ────────────────────
   //

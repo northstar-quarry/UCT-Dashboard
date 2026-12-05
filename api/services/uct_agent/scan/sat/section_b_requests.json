@@ -392,6 +392,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -405,7 +411,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -494,7 +501,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -536,13 +543,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -1612,6 +1626,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -1625,7 +1645,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -1714,7 +1735,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -1756,13 +1777,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -3061,6 +3089,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -3074,7 +3108,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -3163,7 +3198,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -3205,13 +3240,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -5142,6 +5184,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -5155,7 +5203,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -5244,7 +5293,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -5286,13 +5335,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -6340,6 +6396,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -6353,7 +6415,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -6442,7 +6505,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -6484,13 +6547,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -7879,6 +7949,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -7892,7 +7968,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -7981,7 +8058,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -8023,13 +8100,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -9007,6 +9091,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -9020,7 +9110,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -9109,7 +9200,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -9151,13 +9242,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -9794,6 +9892,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -9807,7 +9911,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -9896,7 +10001,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -9938,13 +10043,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -10504,6 +10616,12 @@
        "items": {
         "type": "string"
        }
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -10517,7 +10635,8 @@
       "logic",
       "rank",
       "base",
-      "remove"
+      "remove",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -10606,7 +10725,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -10648,13 +10767,20 @@
         "keep"
        ],
        "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
       "as",
-      "compare"
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -11437,7 +11563,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -12078,7 +12204,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -12456,7 +12582,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -12840,7 +12966,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -13217,7 +13343,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -13595,7 +13721,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -13973,7 +14099,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -14357,7 +14483,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -14997,7 +15123,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -15374,7 +15500,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -15751,7 +15877,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -16390,7 +16516,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -16774,7 +16900,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -17413,7 +17539,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -18052,7 +18178,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -18691,7 +18817,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -19075,7 +19201,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -19714,7 +19840,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -20098,7 +20224,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -20482,7 +20608,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -20866,7 +20992,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -21244,7 +21370,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -21622,7 +21748,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -21999,7 +22125,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -22377,7 +22503,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -22754,7 +22880,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -23394,7 +23520,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -24033,7 +24159,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -24672,7 +24798,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -25310,7 +25436,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],

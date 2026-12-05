@@ -100,6 +100,12 @@ export async function answerStudy(args) {
     return `${why}. No figure is stated.`
   }
   const a = env.data.answer
+  // a study that ASKS (an ambiguous event anchor, a screen name): the question is the answer, and its choices are
+  // offered as next messages. The server keeps the choices value-free (words, never a date or a price), because a
+  // tapped choice is the member's own next message to the model.
+  if (a.ask && typeof a.ask.text === 'string' && a.ask.text) {
+    return { text: a.ask.text, next: strs(a.ask.candidates, 3), studyRefs: [] }
+  }
   const studied = symbolsStudied(plan)
   // (the server's template lines are a LIST: present.summary; a string is kept for an older answer)
   const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), ...(Array.isArray(a.text) ? a.text : [a.text]), ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)

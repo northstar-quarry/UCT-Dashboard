@@ -141,7 +141,7 @@ def test_every_door_says_the_same_line_as_an_error(conv, clean_env, monkeypatch,
     else:
         monkeypatch.setenv(sc.SCRIPT_ENABLED_ENV, "all")
         from tests.test_p2_truth_server import empty_view
-        r = conv.converse("draw a table with the ATR in the corner", user_id="u1", view=empty_view(0), accepts=["script"])
+        r = conv.converse("draw a box around the last 5 bars", user_id="u1", view=empty_view(0), accepts=["script"])
     assert r["ok"] is False and r["gate"] == "model:unavailable", r
     errors = [line for level, line in seen.lines if level == "ERROR"]
     assert errors == [f"[{door}] the provider refused the account: APIStatusError (status 400, credit balance)"], seen.lines
@@ -151,6 +151,6 @@ def test_every_door_says_the_same_line_as_an_error(conv, clean_env, monkeypatch,
     if door == "converse":
         r = conv.converse("make it 80", user_id="u1", view=view(1, [out("value", RSI_GT_70)]))
     else:
-        r = conv.converse("draw a table with the ATR in the corner", user_id="u1", view=empty_view(0), accepts=["script"])
+        r = conv.converse("draw a box around the last 5 bars", user_id="u1", view=empty_view(0), accepts=["script"])
     assert r["gate"] == "model:transport"
     assert [level for level, _l in seen.lines if level in ("ERROR", "WARNING")] == ["WARNING"]
