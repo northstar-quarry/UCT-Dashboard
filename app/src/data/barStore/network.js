@@ -1844,20 +1844,35 @@ export function createNetwork({
     const owed = r.owed
     r.owed = null
     if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
-    if (owed.has('prime') && history?.prime && _lakeCarries(r)) { try { history.prime(r.key) } catch { /* a warm only */ } }
     // (SHOWN_DEPTH_QUIET_MS) the flip's show is a press: the depth waits until presses are quiet, as a shown key's does
+    // (2026-12-04) ...the lake's prime too: it downloads the same whole depth, and a member passing through never reads it
+    if (owed.has('prime')) _deferShown(r, 'prime')
     if (owed.has('lake')) _deferShown(r, 'lake')
     if (owed.has('depth')) _deferShown(r, 'depth')
   }
   // ── (SHOWN_DEPTH_QUIET_MS) a shown key's depth, once the page has been free of presses that long, then in idle time ──
+  // ⭐ (2026-12-04, production: ~80-95 /api/hist requests a click on a 5m + 60m board, for symbols the member had left)
+  // WHAT IT STARTS IS THE KEY'S OWN, ENDED WHEN THE LAST CHART LEAVES THE KEY (`_leaveSignal`, aborted in `stop`): the
+  // pieces still out are aborted, a decode still queued is dropped and a join not yet landed is not applied (lakeSeed
+  // `own`), unless another caller that must not lose the load has joined it (lakeSeed `strong`).
   function _payShown(r, what) {
-    if (what.has('lake')) { try { api.lakeSeed(r.key).catch(() => false) } catch { /* a join only */ } }
+    const signal = _leaveSignal(r)
+    const seed = () => api.lakeSeed(r.key, signal ? { signal, own: true } : undefined)
+    if (what.has('prime') && history?.prime && _lakeCarries(r)) { try { if (signal) history.prime(r.key, { signal }); else history.prime(r.key) } catch { /* a warm only */ } }
+    if (what.has('lake')) { try { seed().catch(() => false) } catch { /* a join only */ } }
     if (what.has('depth') && history && _lakeCarries(r) && registry.getSnapshot(r.key).bars.length) {
       const window = () => api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
       if (lakeSettled.has(r.key) && api.lakePending(r.key)) {   // a load left it deeper than it is now
-        Promise.resolve().then(() => api.lakeSeed(r.key)).catch(() => false).then((joined) => { if (!joined) return window() })
+        Promise.resolve().then(seed).catch(() => false).then((joined) => { if (!joined) return window() })
       } else window()
     }
+  }
+  /** The signal of `r`'s subscribed life: aborted when its last subscriber leaves (`stop`). Null where the platform has
+   *  no AbortController. */
+  function _leaveSignal(r) {
+    if (typeof AbortController !== 'function') return null
+    if (!r.leaveCtl) r.leaveCtl = new AbortController()
+    return r.leaveCtl.signal
   }
   function _deferShown(r, what) {
     if (!r.shownOwed) r.shownOwed = new Set()
@@ -1933,8 +1948,14 @@ export function createNetwork({
         _onHold(key)
         _schedule(r, 0)
         // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`); a hidden-only key owes it
+        // ⭐ (2026-12-04) ...ONLY FOR A KEY WITH NO ROWS, whose first paint may come from the lake (index._start asks that
+        // load `awaited` beside this). A shown key that already paints rows downloads the lake's whole depth for
+        // scroll-back only (20,000 - 50,000 bars: up to 24 pieces on 60m), so its prime waits with the rest of its depth
+        // (`_deferShown`: SHOWN_DEPTH_QUIET_MS free of presses, then idle) and is never asked for a symbol the member
+        // passes through (`stop` cancels the wait).
         if (history?.prime && _lakeCarries(r)) {
           if (_hiddenOnly(r)) _owe(r, 'prime')
+          else if (registry.peek(key)?.bars?.length) _deferShown(r, 'prime')
           else { try { history.prime(key) } catch { /* a warm only */ } }
         }
       } else if (!hid) _payOwed(r)
@@ -1965,6 +1986,8 @@ export function createNetwork({
       if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
       r.owed = null
       if (r.shownDepth) { try { r.shownDepth() } catch { /* gone */ } }
+      // (2026-12-04) ...and the depth reads it had already started (`_payShown`): cancelled, never applied
+      if (r.leaveCtl) { try { r.leaveCtl.abort() } catch { /* gone */ } r.leaveCtl = null }
       if (r.timer != null) { clearTimer(r.timer); r.timer = null }
       if (r.inflight) { r.inflight.ac?.abort(); r.inflight = null }
       if (r.side) { r.side.ac?.abort(); r.side = null }
@@ -2043,7 +2066,11 @@ export function createNetwork({
       if (r && r.refs > 0 && !opts.awaited && registry.peek(key)?.bars?.length) { _deferShown(r, 'lake'); return Promise.resolve(false) }
       return api.lakeSeed(key, opts)
     },
-    lakeSeed(key, { awaited = false, signal = null } = {}) {
+    // (2026-12-04) `own` (with `signal`): the load of a caller that LEAVES (a shown chart's own depth, `_payShown`; the
+    // switch's prepare, prefetch `_lakeLoad`), not a typed text's. The signal cancels it under the same rules (never once a
+    // strong caller joined), but its rows join exactly as an unsignalled load's do: at once for an awaited caller, else in
+    // a task of its own once presses AND input are quiet.
+    lakeSeed(key, { awaited = false, signal = null, own = false } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
       const target = lakeTargetBars(parseKey(key)?.tf)
@@ -2113,7 +2140,7 @@ export function createNetwork({
       let joined = false
       const p = Promise.resolve()
         .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
-        .then((got) => (typedLoad ? quiet().then(() => got)
+        .then((got) => (typedLoad && !own ? quiet().then(() => got)
           : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {

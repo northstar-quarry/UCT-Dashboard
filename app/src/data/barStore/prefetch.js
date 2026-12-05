@@ -62,9 +62,9 @@ import { getBarStore } from './index'
 import { COVER_ROWS } from './coverRows'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
-import { DAILY_POLL_MS } from './network'
+import { DAILY_POLL_MS, barsCountFor } from './network'
 import { legacyBars } from './adapter'
-import { fullBarsFor, firstPaintBarsFor } from '../../utils/barsBackfill'
+import { fullBarsFor, firstPaintBarsFor, RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../../utils/historyPrepend'
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended } from '../../utils/viewSession'
@@ -214,6 +214,10 @@ export const INTENT_HYDRATE_RACE_MS = 60
  *  `deep`). Past the chart's own DEEP_ARM_MS (250) and its first window, so the visible chart's
  *  deep history always goes first. */
 export const NEIGHBOR_DEEP_MS = 500
+/** How long a switch's prepare must still be waiting before it starts a lake load its view does not need (`_lakeDue`: the
+ *  slow-answer race). The chart's own rule for its older history, useBarSnapshotBars DEEP_ARM_MS ("how long a chart must
+ *  rest on (symbol, timeframe) before its older history starts loading"); prefetch.passThrough.test.js holds them equal. */
+export const LAKE_REST_MS = 250
 /** The most server windows the hold asks per row ahead, deepening it to the page's widest view (pageViewNeed). */
 export const NEIGHBOR_DEEP_MAX_WINDOWS = 6
 /** D/W/M: how long a list selection must rest before the hold fetches the next rows' deep sealed
@@ -1230,6 +1234,8 @@ export function createPrefetch(o = {}) {
     // reports) and then handed to the hold that lasts until the chart subscribes (finally, below)
     const reg = S().registry
     try { reg?.acquire?.(key, { display: true }) } catch { /* no registry: nothing to pin */ }
+    let due = null
+    let short = () => false
     try {
       const date = isDateTf(normTf(tf) ?? fetchTf(String(tf)))
       // ⭐ THE CACHE READ IS RACED, NOT AWAITED (2026-11-16). The IDB read can take 400-900 ms
@@ -1245,7 +1251,20 @@ export function createPrefetch(o = {}) {
       _deviceNow(key)
       // The lake's whole depth loads from here, in parallel with the server (after the saved-copy
       // read: a saved copy is never overtaken). See _lakeAlone / _joined.
-      const lake = date ? Promise.resolve(false) : _lakeLoad(key, hyd)
+      // ⭐⭐ (2026-12-04, production: a click on a 5m + 60m board made ~80-95 /api/hist requests, most for symbols the
+      // member had already left) ...ONLY WHERE THE FIRST FRAME NEEDS IT. A view its first tail page covers with room to
+      // spare (`_depthOnly`: a 60m regular-hours view draws 600 rows, its page holds 1,138) is committed on that page
+      // (hooks/useSymbolHandoff paintsWholeNow: rows >= need), and the lake's 20,000 - 50,000 bars are scroll-back the
+      // shown chart reads once the member stays (network `_deferShown`). Its load here starts only when the rows that
+      // land are SHORT of the view after all (`join`: a young listing, where only the lake's settle says nothing more
+      // is coming) or while this prepare still waits LAKE_REST_MS on (`_lakeDue`). A view that needs more rows than its
+      // page holds, and a caller naming no need, load it from here exactly as before.
+      // (`signal`: a prepare LEFT before it committed gives its lake load up too, network.lakeSeed `own`)
+      short = () => need > 0 && _viewRows(S().peek(key), key, extOf(showExtended), need) < need
+      due = !date && _depthOnly(key, showExtended, need) ? _lakeDue(key, hyd, signal) : null
+      const lake = date ? Promise.resolve(false) : due ? due.promise : _lakeLoad(key, hyd, signal)
+      /** the lake load a report waits for (bounded, `_joined`): none for a depth-only view whose rows cover it */
+      const join = due ? () => (short() ? due.start() : null) : () => lake
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
       if (s0 === undefined) {
         const req = ensure(key, { until: date ? DAILY_PREPARED : PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: S().peek(key) || {}, session: session(showExtended), own: true })
@@ -1256,10 +1275,10 @@ export function createPrefetch(o = {}) {
           return new Promise((resolve) => setTimer(() => resolve(LOCAL_PAINTS), ROLL_HOLD_MAX_MS))
         })
         let won = await Promise.race([req, localFirst, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
-        if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _joined(lake); return _paintedOutcome(key) }
+        if (won === LOCAL_PAINTS) { _markShort(key, showExtended); await _joined(join()); return _paintedOutcome(key) }
         if (won === LAKE_PAINTS) return 'lake'
         if (!date) won = await _wholeUntilClosed(key, won, { signal, showExtended })
-        return _whole(_outcome(won, { aborted: !!signal?.aborted, date }), lake)
+        return _whole(_outcome(won, { aborted: !!signal?.aborted, date }), join)
       }
       // A SERVER answer is already held and the chart paints it (see HANDOFF_PAINTS): commit,
       // the chart's own request catches the tail up. A LOCAL-only copy is judged by the legacy
@@ -1271,10 +1290,10 @@ export function createPrefetch(o = {}) {
         // answer (its answer still behind with no grace: one more ask, in full: _askOwn); the roll hold (_untilClosed) is at
         // most ROLL_HOLD_MAX_MS, its push stream racing the ask, and what paints after it says UPDATING while it lacks a bar.
         await _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended })
-        await _joined(lake)
+        await _joined(join())
         return _paintedOutcome(key)
       }
-      if (heldPaints) { await _joined(lake); return 'current' }
+      if (heldPaints) { await _joined(join()); return 'current' }
       if (localPaints) {
         // ⛔⛔ (2026-11-28, B9: the cold-coverage run, a 1m + 15m board zoomed out, CRAI typed: the 15m chart held the
         // previous symbol to the 4 s hang guard) A LOCAL COPY SHORT OF THE VIEW IS ASKED FOR, AT ONCE. The device's copy
@@ -1283,11 +1302,10 @@ export function createPrefetch(o = {}) {
         // of the view the handoff waits to cover (`need`, useSymbolHandoff viewNeed), and no request was ever made for
         // the rows that would. Short, the switch's own ask leaves beside the lake's join, and the report waits for its
         // answer when the join leaves the copy short. A copy that covers the view, or a caller naming no need: no request.
-        const short = () => need > 0 && _viewRows(S().peek(key), key, extOf(showExtended), need) < need
         const ask = short()
           ? ensure(key, { until: PREPARED, priority: 'visible', signal, warm: false, local: false, _s0: s0, session: session(showExtended), own: true })
           : null
-        await _joined(lake)
+        await _joined(join())
         if (ask && short()) return _outcome(await ask, { aborted: !!signal?.aborted })
         return 'current'   // legacy: no request
       }
@@ -1303,10 +1321,11 @@ export function createPrefetch(o = {}) {
       let s = await Promise.race([req, _lakeAlone(lake, t0, key, fetchTf(String(tf)), showExtended)])
       if (s === LAKE_PAINTS) return 'lake'
       if (!date) s = await _wholeUntilClosed(key, s, { signal, showExtended })
-      return _whole(_outcome(s, { aborted: !!signal?.aborted, date }), lake)
+      return _whole(_outcome(s, { aborted: !!signal?.aborted, date }), join)
     } catch {
       return 'error'
     } finally {
+      due?.end()
       _release(key)
       // ⭐ (review of #2935, D-1) the target stays pinned from this report until its chart subscribes (registry
       // holdUntilShown: bounded in time and count), so no other key's landing can drop it between prepare and commit;
@@ -1341,7 +1360,7 @@ export function createPrefetch(o = {}) {
   //     session in view);
   //   * a saved copy that paints: the same bounded join before it commits.
   // A key the lake does not carry resolves the load false at once and nothing waits.
-  function _lakeLoad(key, after = null) {
+  function _lakeLoad(key, after = null, signal = null) {
     // a key the lake cannot carry (no lake, D/W/M, a replay window, found exhausted) answers at once:
     // nothing waits on the cache read for it
     if (!S().lakeCarries?.(key)) return Promise.resolve(false)
@@ -1356,8 +1375,50 @@ export function createPrefetch(o = {}) {
       new Promise((resolve) => setTimer(resolve, HYDRATE_WAIT_MS)),
     ])
     return bounded
-      .then(() => S().lakeSeed?.(key, { awaited: true }) ?? false)   // a paint waits on it: its pieces never yield
+      // a paint waits on it: its pieces never yield. (2026-12-04) `signal`: the prepare was left before it committed (a
+      // newer symbol): the pieces still out are aborted and the join is not applied (network.lakeSeed `own`)
+      .then(() => (signal?.aborted ? false : (signal ? S().lakeSeed?.(key, { awaited: true, signal, own: true }) : S().lakeSeed?.(key, { awaited: true })) ?? false))
       .catch(() => false)
+  }
+
+  /** The rows of `key`'s first tail page a view draws, when the series holds that many: the page the network asks
+   *  (barsCountFor), of which a regular-hours view of a key both sessions share draws only the regular-session share
+   *  (`_viewRows`). 0 for a key the lake does not paint (D/W/M, a window). */
+  function _tailViewRows(key, showExtended) {
+    const p = key ? parseKey(key) : null
+    if (!p || p.window || !isIntradayTf(p.tf)) return 0
+    const page = barsCountFor(key, { session: session(showExtended) })
+    return extOf(showExtended) || p.session != null ? page : Math.floor(page * RTH_VISIBLE_FRACTION)
+  }
+  /** Is the lake's depth of `key` only scroll-back for a view that draws `need` rows: its first tail page covers the
+   *  view with room to spare (strictly more: a page of exactly `need` rows is one short the moment a bar is missing)?
+   *  Never for a caller that names no need. */
+  function _depthOnly(key, showExtended, need) {
+    return need > 0 && _tailViewRows(key, showExtended) > need
+  }
+  /**
+   * The lake load of a prepare whose view does not need it (`_depthOnly`). `start()` loads it now (the rows that landed
+   * are short of the view); otherwise it starts by itself LAKE_REST_MS on, if the prepare is still waiting then (its
+   * answer is slow: the lake is a contestant, `_lakeAlone`) and was not left (`signal`). `end()` (the prepare reported):
+   * a load not started never is. `promise`: the load's result, false when it never started.
+   */
+  function _lakeDue(key, after, signal) {
+    let resolve = null
+    let started = false
+    let ended = false
+    const promise = new Promise((r) => { resolve = r })
+    const start = () => {
+      if (!started && !ended) { started = true; resolve(_lakeLoad(key, after, signal)) }
+      return promise
+    }
+    const timer = setTimer(start, LAKE_REST_MS)   // (a left prepare: `_lakeLoad` asks nothing for it)
+    const end = () => {
+      if (ended) return
+      ended = true
+      clearTimer(timer)
+      if (!started) resolve(false)
+    }
+    return { promise, start, end }
   }
 
   /** A warm's best-effort join of the lake's whole depth (store.lakeSeed). Never rejects. */
@@ -1595,12 +1656,13 @@ export function createPrefetch(o = {}) {
 
   /** The lake load, or LAKE_JOIN_WAIT_MS, whichever comes first. Never rejects. */
   function _joined(lake) {
+    if (!lake) return Promise.resolve()   // (2026-12-04) no load to wait for: a depth-only view whose rows cover it
     return Promise.race([lake, new Promise((resolve) => setTimer(resolve, LAKE_JOIN_WAIT_MS))]).catch(() => {})
   }
 
   /** A server outcome the chart paints waits for the lake's depth to join it (bounded). */
   async function _whole(outcome, lake) {
-    if (outcome === 'current' || outcome === 'authoritative') await _joined(lake)
+    if (outcome === 'current' || outcome === 'authoritative') await _joined(typeof lake === 'function' ? lake() : lake)
     return outcome
   }
 
@@ -1817,6 +1879,9 @@ export function createPrefetch(o = {}) {
   const _keptOut = new Map()
   function _warmFromEdge(tickers, tf, showExtended, { network = true, tail = false, signal = null, own = false, keep = false } = {}) {
     let n = 0
+    // (2026-12-04) a LIST's rows (no signal: a chart's own dwell carries one): their lake primes wait for the rest
+    const listRows = network && !tail && !signal
+    const rested = []
     for (const sym of [...new Set(tickers)]) {
       const k = keyFor(sym, tf, { showExtended })
       const p = k ? parseKey(k) : null
@@ -1826,6 +1891,8 @@ export function createPrefetch(o = {}) {
       if (held?.restSeen && HANDOFF_PAINTS.includes(held.status) && !_behindClock(k, held)
         && !(date ? S().deepPending?.(k) : S().lakePending?.(k))) continue
       const kept = keep && !!signal && !date && !tail && network
+      const rest = listRows && !date
+      if (rest) rested.push(k)
       if (kept) {
         const out = _keptOut.get(k)
         if (out?.has(signal)) continue
@@ -1852,6 +1919,7 @@ export function createPrefetch(o = {}) {
           try { await S().deepPrime?.(k, { priority: urgent ? 'urgent' : 'grid', ...(own ? {} : { skipFetched: true }), ...(signal ? { signal } : {}) }) } finally { if (urgent) ownUrgentOut-- }
           return
         }
+        if (rest) return                                                     // a list's row: `_primeRested`, below
         // the edge's lake pieces; a kept prime on the symbol's signal (leaving the symbol stops its pieces, and forgets it)
         try { if (kept && signal) S().primeLake?.(k, { signal }); else S().primeLake?.(k) } catch { /* a warm only */ }
       }).catch(() => {}).finally(() => {
@@ -1861,7 +1929,31 @@ export function createPrefetch(o = {}) {
       })
       tickerMeta(sym)
     }
+    if (listRows && isIntradayTf(normTf(tf) ?? String(tf))) _primeRested(String(tf), rested)
     return n
+  }
+  // ⭐⭐ (2026-12-04, production, a watchlist + 5m + 60m board clicked at random 120-320 ms apart: ~1,700-1,950 /api/hist
+  // requests in 20 clicks, and the click's own /api/bars at p50 78-92 ms behind them) A LIST'S ROWS PRIME THE LAKE ONLY
+  // ONCE THE LIST RESTS. Every press primed the 8 rows around the selection at every linked timeframe, and a prime is
+  // the lake's WHOLE depth (historyFeed `prime`: the pieces holding 20,000 bars, 50,000 on 60m: up to 24 pieces a key),
+  // downloaded, never aborted, for rows the member was only passing. The primes of a press now wait NEIGHBOR_DEEP_MS
+  // (the hold's own rule for "the member rests here": its `deepen` of the next rows waits the same) and the next press
+  // of that timeframe drops them unasked; the same rows named again (a list refresh) keep the wait already running.
+  // A row's device read, its D/W/M edge history and the next rows' urgent tail are unchanged.
+  const _restPrimes = new Map()   // timeframe -> { id, timer }: the primes waiting for the list to rest
+  function _primeRested(fam, rowKeys) {
+    const id = rowKeys.join(' ')
+    const prev = _restPrimes.get(fam)
+    if (prev && prev.id === id) return
+    if (prev) clearTimer(prev.timer)
+    _restPrimes.delete(fam)
+    if (!rowKeys.length) return
+    const rec = { id, timer: null }
+    rec.timer = setTimer(() => {
+      if (_restPrimes.get(fam) === rec) _restPrimes.delete(fam)
+      for (const k of rowKeys) { try { S().primeLake?.(k) } catch { /* a warm only */ } }
+    }, NEIGHBOR_DEEP_MS)
+    _restPrimes.set(fam, rec)
   }
 
   /** The dwell's warm of every timeframe of `sym` (the watchlist, SCAN_DWELL_MS after a press; the chart's own dwell,
@@ -2456,6 +2548,10 @@ export function createPrefetch(o = {}) {
       tellSymbolWarmers([sym], tf, { priority: true })
       // the pointer rests on the row: its deep history from now too (a no-op off the lake), and its
       // whole depth joins the answer, so the click paints the whole chart at once
+      // (2026-12-04) ...where the page's view of this timeframe NEEDS it (`_depthOnly`, the switch's own rule): depth
+      // that is only scroll-back is read by the chart the member stays on, never for a row the pointer crossed
+      const depthOnly = _depthOnly(key, undefined, pageViewNeed(parseKey(key)?.tf))
+      if (depthOnly) { if (!held) Promise.resolve(prefetch([key], { priority: 'urgent' })).catch(() => {}); return }
       try { S().primeLake?.(key) } catch { /* a warm only */ }
       // D/W/M: its deep sealed history joins now too (2026-11-19: a click onto a daily row not opened
       // before waited for it, ~100 ms, or painted the pack's rows first when the tail stalled)
