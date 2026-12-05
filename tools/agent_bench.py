@@ -168,6 +168,62 @@ def arm_model_guard(turn, engine) -> list[str]:
     return done
 
 
+# Paid-vendor credentials the product reads from the environment (grep of api/ for os.environ / getenv names, 12-05),
+# plus a NAME PATTERN that catches any other key, secret or token (a vendor added later, a shell's own credentials)
+VENDOR_KEY_NAMES = (
+    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PERPLEXITY_API_KEY", "MASSIVE_API_KEY", "MASSIVE_ACCESS_KEY", "MASSIVE_SECRET_KEY",
+    "MASSIVE_S3_ACCESS_KEY", "MASSIVE_S3_SECRET", "POLYGON_API_KEY", "FMP_API_KEY", "FINNHUB_API_KEY", "ALPHAVANTAGE_API_KEY",
+    "CATALYST_AV_NEWS_KEY", "UW_API_KEY", "BULLFLOW_API_KEY", "THEFLY_API_KEY", "FINVIZ_API_KEY", "FINVIZ_TOKEN",
+    "TWITTERAPI_IO_API_KEY", "EARNINGS_AUDIO_API_KEY", "LOGODEV_TOKEN", "RESEND_API_KEY", "STRIPE_SECRET_KEY",
+    "SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY", "REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "DISCORD_BOT_TOKEN",
+    "YT_OAUTH_CLIENT_ID", "YT_OAUTH_CLIENT_SECRET", "YT_OAUTH_REFRESH_TOKEN", "ZOOM_S2S_CLIENT_ID", "ZOOM_S2S_CLIENT_SECRET",
+    "DATA_SYNC_ACCESS_KEY", "DATA_SYNC_SECRET_KEY", "TXN_JOURNAL_ACCESS_KEY_ID", "TXN_JOURNAL_SECRET_ACCESS_KEY",
+    "PINE_SEEDS_GITHUB_TOKEN", "EVERNOTE_CLIENT_ID")
+VENDOR_PREFIXES = ("OPENAI", "PERPLEXITY", "MASSIVE", "POLYGON", "FMP", "SCHWAB", "FINNHUB", "ALPHAVANTAGE", "UW_", "BULLFLOW",
+                   "THEFLY", "FINVIZ", "TWITTERAPI", "SNAPTRADE", "STRIPE", "RESEND", "BENZINGA", "TIINGO", "IEX", "QUANDL",
+                   "NASDAQ_DATA", "INTRINIO", "ALPACA", "TRADIER", "UNUSUAL", "COHERE", "MISTRAL", "GEMINI", "GOOGLE_API",
+                   "GROQ", "TOGETHER", "XAI", "DEEPSEEK", "AWS_", "AZURE_OPENAI")
+VENDOR_KEY_RE = re.compile(r"(_KEY|API_?KEY|ACCESS_?KEY(_ID)?|SECRET(_?KEY|_ACCESS_KEY)?|_TOKEN|CLIENT_SECRET|CLIENT_ID|CONSUMER_KEY|"
+                           r"PASSWORD|CREDENTIALS?|BEARER)$")
+
+
+def _is_vendor_key(name: str) -> bool:
+    n = name.upper()
+    return n in VENDOR_KEY_NAMES or n.startswith(VENDOR_PREFIXES) and bool(re.search(r"KEY|SECRET|TOKEN|CLIENT|PASSWORD|CRED", n)) \
+        or bool(VENDOR_KEY_RE.search(n))
+
+
+def pop_vendor_keys(keep: str) -> list[str]:
+    """Removes every paid-vendor credential from this process's environment except `keep` (the eval Anthropic key).
+    Returns the NAMES removed (never a value)."""
+    gone = sorted(k for k in list(os.environ) if k.upper() != keep.upper() and _is_vendor_key(k))
+    for k in gone:
+        os.environ.pop(k, None)
+    return gone
+
+
+def vendor_key_control(keep: str) -> dict:
+    """Before any api.* import: (1) no credential-shaped variable but `keep` remains; (2) an OpenAI client cannot be
+    built for lack of a key (the SDK raises at construction; nothing is sent). Anything else refuses the run."""
+    left = sorted(k for k in os.environ if k.upper() != keep.upper() and _is_vendor_key(k))
+    if left:
+        raise Refused(f"vendor-key control failed: still set: {left}")
+    out = {"credential_vars_left": 0}
+    try:
+        import openai
+    except ImportError:
+        out["openai"] = "SDK not installed: no OpenAI client can be built"
+        return out
+    try:
+        openai.OpenAI(max_retries=0)
+        raise Refused("vendor-key control failed: an OpenAI client was built (a key is reachable)")
+    except Refused:
+        raise
+    except openai.OpenAIError:
+        out["openai"] = "client construction raised OpenAIError (no key)"
+    return out
+
+
 def model_guard_control(turn, engine, model_id: str) -> dict:
     """Runs BEFORE the first item: each unmetered path must raise Unmetered (never reach the network). Any path that does
     not = the run is refused. The direct-client probes use a made-up key, so even a failed guard sends nothing billable."""
@@ -1077,6 +1133,9 @@ def cmd_run(a) -> int:
         os.environ.pop(k, None)
     os.environ.update(arm_env(a, catalog))
     from tools import agent_eval_ledger as ledger
+    # AUDIT 12-05: no paid vendor but the metered Anthropic eval key. Every vendor key / secret / token is removed from
+    # this process (and so from the vitest child) BEFORE any api.* import, in every mode; the manifest records the NAMES
+    vendor_keys_popped = pop_vendor_keys(keep=ledger.EVAL_KEY_ENV)
     if a.mode == "live":
         from tools.agent_scan_eval import load_key_into_env
         load_key_into_env()
@@ -1084,6 +1143,7 @@ def cmd_run(a) -> int:
         # control: no key at all in a stub / replay run
         os.environ.pop(ledger.EVAL_KEY_ENV, None)
         os.environ.pop(ledger.PROD_KEY_ENV, None)
+    vendor_control = vendor_key_control(keep=ledger.EVAL_KEY_ENV)
     import conftest  # noqa: F401 -- the census + tripwire: every *_DB_PATH into a sandbox, before any api.* import
     from api.services.uct_agent import turn
     ledger.stub_research(turn)
@@ -1226,6 +1286,7 @@ def cmd_run(a) -> int:
                           "data reads served by capreg stand-ins: data-reading items are INCONCLUSIVE_DATA_OFF",
                           "single sample, no variance estimate" if a.k == 1 else f"k={a.k}"],
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
+                "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
