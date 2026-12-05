@@ -88,6 +88,12 @@ const CASES = [
   { k: 'E2', say: 'chart ZQD and ZQF but not, like, ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
   { k: 'E3', say: 'chart ZQD and ZQF except - you know - ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
   { k: 'E4', say: 'chart ZQD and ZQF except — honestly — ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  // AUDIT-2 NO-GO on 4cab50315e: an empty object at ANY break (sentence-ending marks too) reads to the end of the message
+  { k: 'E6', say: 'chart ZQD and ZQF except; ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E7', say: 'chart ZQD and ZQF except... ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E8', say: 'chart ZQD and ZQF but not!ZQF', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E9', say: 'chart ZQD and ZQF except?\nthe ZQF chart', plan: ['ZQD', 'ZQF'], charted: [], out: ['ZQD', 'ZQF'], ask: true },
+  { k: 'E10', say: 'chart ZQD and ZQG except... ZQF', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
   { k: 'E5', say: 'chart ZQD and ZQG except, honestly, the ZQF chart', plan: ['ZQD', 'ZQG'], charted: ['ZQD', 'ZQG'], out: [], line: null },
 ]
 const chartRef = (b, s) => b.context.charts.find(c => c.label === `Chart (${s})`).ref

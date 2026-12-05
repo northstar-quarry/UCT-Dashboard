@@ -338,5 +338,25 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
   })
   it('B keeps its own object before the break: "neither ZQD nor ZQF, chart NOR and ZQA" still asks nothing', () => {
     expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA']), ['neither ZQD nor ZQF, chart NOR and ZQA'])).toMatchObject({ unread: [], dropped: [] })
+    expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA']), ['neither ZQD nor ZQF. chart NOR and ZQA'])).toMatchObject({ unread: [], dropped: [] })
+  })
+  // AUDIT-2 NO-GO on 4cab50315e: BREAK-INDEPENDENT — a cue whose object is empty at ANY break reads on to the end of the message
+  const BREAKS = [';', '.', '...', '!', '?', '\n', ',', ':', ' -', '—', ')']
+  const AT_BREAK = BREAKS.flatMap(b => ['except', 'but not'].flatMap(c => [`${c}${b} ZQF`, `${c} ${b} ZQF`, `${c}${b}ZQF`, `${c}${b} the ZQF chart`]))
+    .map(o => `chart ZQD and ZQF ${o}`)
+  it(`${AT_BREAK.length} empty objects at every break, spaced and unspaced: ZQF set aside or asked, never written`, () => {
+    const bad = AT_BREAK.filter(t => { const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), [t]); return !sx.unread.includes('ZQF') && !sx.dropped.includes('ZQF') })
+    expect(bad).toEqual([])
+  })
+  it(`the same ${AT_BREAK.length} on a plan that does not write ZQF, and without a plan: nothing asked, nothing set aside`, () => {
+    // (no plan: only "except<newline>ZQF" names ZQF as the cue's own item — whitespace, not a break — and sets it aside, as "except ZQF")
+    const bad = AT_BREAK.filter(t => { const sx = excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), [t]); return sx.unread.length || sx.dropped.length || (aside(t).includes('ZQF') && !/(?:except|not)\s+ZQF/.test(t)) })
+    expect(bad).toEqual([])
+  })
+  it('an empty object reads to the END OF THE MESSAGE, past every later break', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except. Well. Hmm; ok!\nthe ZQF one']).unread).toEqual(['ZQF'])
+  })
+  it('a dotted ticker is not a break: "except BRK.B" still sets BRK.B aside', () => {
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'BRK.B']), ['chart ZQD and BRK.B except BRK.B'])).toMatchObject({ unread: [], dropped: ['BRK.B'] })
   })
 })
