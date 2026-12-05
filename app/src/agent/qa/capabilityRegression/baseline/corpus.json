@@ -5412,6 +5412,89 @@
       ]
     },
     {
+      "id": "screener.createFromWords",
+      "source": "SC-5 (12-04): scan inventory S8, a NEW saved screen from the member's words in ONE request: screener.run (catalog fields) then screener.saveAs; the card names the definition, written only at Apply, read back",
+      "capabilities": [
+        "screener.run",
+        "screener.saveAs"
+      ],
+      "board": "ONE",
+      "needs": [
+        "screener.run",
+        "screener.saveAs"
+      ],
+      "model": {
+        "disposition": "propose",
+        "ops": [
+          {
+            "action": "screener.run",
+            "target": "$screener",
+            "args": {
+              "filters": [
+                {
+                  "field": "adr_pct",
+                  "op": "gt",
+                  "value": 4,
+                  "max": null,
+                  "values": null
+                },
+                {
+                  "field": "price",
+                  "op": "gt",
+                  "value": 10,
+                  "max": null,
+                  "values": null
+                }
+              ],
+              "sort_field": null,
+              "sort_dir": null,
+              "mode": "new",
+              "show": null,
+              "as": null,
+              "within": null
+            }
+          },
+          {
+            "action": "screener.saveAs",
+            "target": "$savedScreenLibrary",
+            "args": {
+              "name": "Swing"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "proposal": true,
+        "proposalSays": [
+          "“Swing”",
+          "ADR % > 4%"
+        ],
+        "screens": {
+          "exclude": [
+            "Swing"
+          ]
+        }
+      },
+      "approve": true,
+      "afterApprove": {
+        "writes": [
+          "^POST /api/screener/saved-screens .*\"name\":\"Swing\".*\"key\":\"adr_pct\",\"op\":\"gt\",\"min\":4.*\"key\":\"price\",\"op\":\"gt\",\"min\":10"
+        ],
+        "screens": {
+          "include": [
+            "Swing"
+          ]
+        },
+        "receipt": true
+      },
+      "phrasings": [
+        "build me a screen for stocks with ADR over 4% and price over $10, call it Swing",
+        "make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars",
+        "create a screen named Swing: ADR > 4%, price > $10",
+        "set up a saved screen Swing for stocks over $10 with ADR above 4%"
+      ]
+    },
+    {
       "id": "watchlist.reorder",
       "source": "Batch E2 (11-04): watchlist management on the real-routes fixture (reorder, rename, clear, delete, note, list)",
       "capabilities": [
