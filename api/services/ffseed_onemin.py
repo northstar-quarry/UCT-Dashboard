@@ -186,6 +186,95 @@ def _store(sym: str, rows: list, checked_at: float) -> int:
         return bars_sqlite.put_bars(sym, "1", rows)
 
 
+# --------------------------------------------------------------------------------------------
+# the proof: which symbols' 1m THIS pass read whole for one as-of session
+# --------------------------------------------------------------------------------------------
+#
+# WHY (2026-12-05). A device hands out a 1m copy as complete only when its last row is the session's closing minute
+# (engine `_shortOfClose`): anything else may be a row the store caught while its minute was forming. A thin symbol's
+# last trade is seldom in the closing minute: on build 20261205T0442Z 3,996 of the 1m ext pack's 8,224 symbols (and 99
+# of the main pack's 3,536) ended before it, every one read `seed-short` on the device, and a visit waited on the
+# network. Yet the pass below had asked the provider for exactly those symbols after the close (`plan` selects a
+# symbol whose stored 1m does not reach the last regular minute) and stored the answer.
+# THE PROOF (`known_complete`): this pass asked the provider for the symbol's as-of session at least `SETTLE_S` after
+# its regular close, the answer held bars of that day and reached the store, the series has not been written since
+# (the store's revision, as ffseed_intraday's ledger), and the stored 5m of that day shows no trade in a later
+# bucket (another provider read: the two check each other). `ffseed.build_tf` packs a 1m symbol that does not end on
+# the closing minute only on this proof, so every symbol of the pack is whole and the manifest can say `proven`.
+
+_COMPLETE_FILE = "ffseed_1m_complete.json"
+#: Seconds after the regular close before an answer proves the session's regular minutes (the bar contract's seal lag is 45 s).
+SETTLE_S = 60
+
+
+def rth_close_ts(d: date) -> int:
+    """The instant `d`'s regular session ends (16:00 ET, 13:00 on an early close)."""
+    return last_rth_minute_ts(d) + 60
+
+
+def _complete_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), _COMPLETE_FILE)
+
+
+def load_complete(asof: date) -> dict:
+    """The proof ledger for `asof`: {symbol: [store revision after the pass's write, check instant]}. One for another
+    session, a missing or an unreadable one is EMPTY."""
+    try:
+        with open(_complete_path(), encoding="ascii") as f:
+            led = json.load(f)
+        if (isinstance(led, dict) and led.get("v") == 1 and led.get("asof") == asof.isoformat()
+                and isinstance(led.get("symbols"), dict)):
+            return led
+    except Exception:  # noqa: BLE001
+        pass
+    return {"v": 1, "asof": asof.isoformat(), "symbols": {}}
+
+
+def save_complete(led: dict) -> None:
+    try:
+        tmp = _complete_path() + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            json.dump(led, f, sort_keys=True, separators=(",", ":"))
+        os.replace(tmp, _complete_path())
+    except Exception:  # noqa: BLE001
+        log.warning("[ffseed-1m] could not write the completeness ledger")
+
+
+def _store_rev(sym: str) -> int:
+    from api.services import bars_sqlite
+    return int(bars_sqlite.series_meta(sym, "1").get("rev") or 0)
+
+
+def _day_tail(sym: str, tf: str, d: date) -> Optional[int]:
+    from api.services import ffseed_intraday
+    return ffseed_intraday._stored_day_tail(sym, tf, d)
+
+
+def known_complete(asof: date, *, rev: Callable[[str], int] = None, ledger: Optional[dict] = None,
+                   day_tail: Callable[[str, str, date], Optional[int]] = None) -> Callable[[str], bool]:
+    """`symbol -> bool`: this pass proved the symbol's 1m whole for `asof` (see THE PROOF above). Anything it cannot
+    read answers False."""
+    led = ledger if ledger is not None else load_complete(asof)
+    rev = rev or _store_rev
+    day_tail = day_tail or _day_tail
+
+    def complete(sym: str) -> bool:
+        try:
+            s = str(sym).upper()
+            e = led["symbols"].get(s)
+            if not (isinstance(e, list) and len(e) == 2 and int(e[0]) == int(rev(s))):
+                return False
+            t1 = day_tail(s, "1", asof)
+            if t1 is None:
+                return False
+            t5 = day_tail(s, "5", asof)
+            return t5 is None or int(t5) <= int(t1)      # a 5m bucket that starts after the last minute holds a later trade
+        except Exception:  # noqa: BLE001 - unknown is not complete
+            return False
+
+    return complete
+
+
 def plan(asof: date, symbols: Iterable[str],
          last_ts: Callable[[str], Optional[int]] = _stored_last_ts) -> List[Tuple[str, date]]:
     """(symbol, first day to fetch) for every symbol whose stored 1m does not reach `asof`'s last
@@ -208,7 +297,8 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
              store: Callable[[str, list, float], int] = None,
              last_ts: Callable[[str], Optional[int]] = None,
              n_workers: Optional[int] = None, deadline: Optional[float] = None,
-             clock: Callable[[], float] = time.monotonic) -> dict:
+             clock: Callable[[], float] = time.monotonic,
+             rev: Callable[[str], int] = None) -> dict:
     """Fetch and store 1m for every universe symbol the store lacks for `asof`. Never raises for a
     symbol (each failure is counted); returns the pass's stats."""
     fetch = fetch or _fetch
@@ -225,6 +315,10 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
              "not_reached": 0, "secs": 0.0}
     lock = threading.Lock()
     fills: dict = {}
+    rev = rev or _store_rev
+    proved: dict = {}
+    settled = rth_close_ts(asof) + SETTLE_S
+    day_lo = int(datetime(asof.year, asof.month, asof.day, tzinfo=ffseed.ET).timestamp())
 
     def one(item):
         sym, frm = item
@@ -243,6 +337,14 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     stats["empty"] += 1
                 elif n:
                     fills[sym] = frm
+            # the proof (see THE PROOF): asked after the regular close had settled, the answer holds the as-of day
+            if n and checked >= settled and any(int(b["t"]) >= day_lo for b in rows):
+                try:
+                    r = int(rev(sym))
+                    with lock:
+                        proved[str(sym).upper()] = [r, float(checked)]
+                except Exception:  # noqa: BLE001 - a revision that cannot be read proves nothing
+                    pass
         except Exception as e:  # noqa: BLE001 - one symbol never stops the pass
             log.info("[ffseed-1m] %s failed: %s", sym, type(e).__name__)
             with lock:
@@ -250,6 +352,11 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
 
     with ThreadPoolExecutor(max_workers=n_workers or workers(), thread_name_prefix="ffseed-1m") as ex:
         list(ex.map(one, todo))
+    if proved:
+        done = load_complete(asof)
+        done["symbols"].update(proved)
+        save_complete(done)
+    stats["proved"] = len(proved)
     led = load_ledger()
     note_filled(led, fills)
     act = protected_symbols()

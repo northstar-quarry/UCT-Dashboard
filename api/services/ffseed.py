@@ -773,7 +773,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              depth: Optional[int] = None, read=store_read,
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
              wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None,
-             quiet: Optional[Callable[[str], Optional[date]]] = None) -> Tuple[bytes, dict]:
+             quiet: Optional[Callable[[str], Optional[date]]] = None,
+             complete_1m: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -786,7 +787,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     used) is packed although its newest bar is older than the as-of session, where every other such symbol is
     `stale`: a gated timeframe's when its rows end on or before that day, the daily's when its newest bar IS that
     day (a daily that is merely behind stays out). Counted (`quiet`), and left out of `tail_share`: the share
-    measures answers cut short, and a quiet symbol has no bucket of the session to reach. 1m, W and M: never."""
+    measures answers cut short, and a quiet symbol has no bucket of the session to reach. 1m, W and M: never.
+
+    1m WITH `complete_1m` (the build passes `ffseed_onemin.known_complete`): a symbol whose last bar is not the
+    session's last regular minute is packed only when `complete_1m(symbol)` says the 1m pass read its session whole
+    (the others: `incomplete`), so every symbol of the pack is whole and `stats["proven"]` is True."""
     n = depth if depth is not None else depth_for(tf)
     asof_ymd = int(asof.strftime("%Y%m%d"))
     wm = tf in WM_TFS
@@ -858,6 +863,14 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             if not is_quiet:
                 stats["stale"] += 1
                 continue
+        if (tf == "1" and complete_1m is not None and last_bucket is not None and int(bars[-1]["t"]) != last_bucket):
+            try:
+                ok_1m = bool(complete_1m(sym))
+            except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                ok_1m = False
+            if not ok_1m:
+                stats["incomplete"] += 1
+                continue
         try:
             facts = pb.add_served(sym, bars)
         except fmt.SeedError as exc:
@@ -874,6 +887,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["quiet"] += 1
         if last_bucket is not None and int(bars[-1]["t"]) == last_bucket:
             stats["reach_last"] += 1
+    if tf == "1" and complete_1m is not None:
+        stats["proven"] = True
     stats["symbols"] = len(pb)
     stats["depth"] = n
     stats["last_bucket"] = last_bucket
@@ -890,7 +905,8 @@ def completeness_of(tf: str, stats: dict) -> Optional[dict]:
         return None
     return {"last_bucket": stats["last_bucket"], "reach_last": stats["reach_last"],
             "share": round(stats["tail_share"], 4),
-            "floor": complete_floor(tf) if tf in GATED_TFS else None, "proven": tf in GATED_TFS}
+            "floor": complete_floor(tf) if tf in GATED_TFS else None,
+            "proven": tf in GATED_TFS or bool(stats.get("proven"))}
 
 
 def unfit(tf: str, stats: dict, floor: int) -> Optional[str]:
@@ -965,6 +981,11 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     sp = (splits or next_session_splits)(asof, symbols)
     if sp is not None:
         manifest["splits"] = sp
+    # the 1m proof (ffseed_onemin THE PROOF): with the default proofs only, as `quiet` in build_tf
+    one_min = None
+    if complete is None:
+        from api.services import ffseed_onemin
+        one_min = ffseed_onemin.known_complete(asof)
     refused: Dict[str, dict] = {}
     # ⛔ (review of #3716) THE W / M SPLIT LIST IS READ ONCE, HERE, BEFORE ANY PACK IS BUILT OR UPLOADED, and shared by W
     # and M: a read that fails or times out (None) costs the W / M packs their cold symbols, never the build.
@@ -1015,7 +1036,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                 log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
                 refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
             continue
-        data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete)
+        data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
+                                complete_1m=one_min if tf == "1" else None)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -1047,7 +1069,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
-            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete)
+            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete,
+                                      complete_1m=one_min if tf == "1" else None)
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))

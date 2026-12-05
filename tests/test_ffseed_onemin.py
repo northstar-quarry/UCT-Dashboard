@@ -330,3 +330,46 @@ def test_before_the_close_no_pass_for_today_runs(seq):
     onemin._write_pass_marker("2026-11-19")
     assert ffseed.tick(datetime(2026, 11, 20, 14, 0, tzinfo=ET)) is None
     assert seq == []
+
+
+# ---- the proof: the pass read the symbol's as-of session whole -----------------------------------
+# (2026-12-05) 3,996 of the 1m ext pack's 8,224 symbols ended before the closing minute on build 20261205T0442Z; a
+# device handed none of them out as complete, although this pass had asked the provider for each after the close.
+
+def _min_bars(d, h, m, n=3):
+    return [{"t": et(d, h, m + i), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(n)]
+
+
+def test_the_pass_proves_a_symbol_it_read_after_the_close_and_only_with_bars_of_the_asof_day(monkeypatch):
+    stored = {"THIN": et(FRI, 11, 0), "YONLY": None, "EMPTY": None, "NOREV": et(FRI, 11, 0)}
+    answers = {"THIN": _min_bars(FRI, 11, 0), "YONLY": _min_bars(THU, 11, 0), "EMPTY": [], "NOREV": _min_bars(FRI, 11, 0)}
+    revs = {"THIN": 4, "YONLY": 5, "EMPTY": 6}                       # NOREV: its revision cannot be read
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 16, 20)))
+    st = onemin.backfill(FRI, list(stored), fetch=lambda s, f, t: answers[s], store=lambda s, r, c: len(r),
+                         last_ts=stored.get, n_workers=1, rev=lambda s: revs[s])
+    led = onemin.load_complete(FRI)
+    assert led["symbols"] == {"THIN": [4, float(et(FRI, 16, 20))]} and st["proved"] == 1
+    assert onemin.load_complete(THU)["symbols"] == {}               # another session's ledger is empty
+    # asked BEFORE the regular close had settled: the answer may hold a forming minute, nothing is proven
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 16, 0)) + 30)
+    st = onemin.backfill(FRI, ["EARLY"], fetch=lambda s, f, t: _min_bars(FRI, 15, 50), store=lambda s, r, c: len(r),
+                         last_ts=lambda s: None, n_workers=1, rev=lambda s: 9)
+    assert st["proved"] == 0 and "EARLY" not in onemin.load_complete(FRI)["symbols"]
+    assert onemin.load_complete(FRI)["symbols"] == {"THIN": [4, float(et(FRI, 16, 20))]}   # ...and what was proven stays
+
+
+def test_the_proof_holds_until_the_series_is_written_again_and_only_when_no_5m_bucket_shows_a_later_trade():
+    led = {"v": 1, "asof": FRI.isoformat(), "symbols": {"THIN": [4, 1.0], "MOVED": [4, 1.0], "LATER": [4, 1.0],
+                                                         "GONE": [4, 1.0], "SAMEBKT": [4, 1.0]}}
+    revs = {"THIN": 4, "MOVED": 5, "LATER": 4, "GONE": 4, "SAMEBKT": 4}
+    tails = {("THIN", "1"): et(FRI, 11, 2), ("THIN", "5"): et(FRI, 11, 0),
+             ("MOVED", "1"): et(FRI, 11, 2),
+             ("LATER", "1"): et(FRI, 11, 2), ("LATER", "5"): et(FRI, 11, 5),      # a 5m bucket after the last minute
+             ("SAMEBKT", "1"): et(FRI, 11, 0), ("SAMEBKT", "5"): et(FRI, 11, 0)}  # GONE: no 1m bar of the day held
+    ok = onemin.known_complete(FRI, rev=revs.get, ledger=led, day_tail=lambda s, tf, d: tails.get((s, tf)))
+    assert ok("THIN") and ok("thin") and ok("SAMEBKT")
+    assert not ok("MOVED") and not ok("LATER") and not ok("GONE") and not ok("NEVER")
+
+    def broken(sym):
+        raise RuntimeError("store down")
+    assert not onemin.known_complete(FRI, rev=broken, ledger=led, day_tail=lambda s, tf, d: 1)("THIN")
