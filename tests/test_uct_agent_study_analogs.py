@@ -253,6 +253,23 @@ def test_the_card_bound_covers_criteria_too():
     plan = _worst_case_plan()
     worst = 1 + len(present.proxy_lines(plan)) + len(present.alignment_lines(plan)) + D.MAX_CRITERIA_LINES
     assert worst <= present.STUDY_MAX_FACTS
+    # after the master merge (#3910, #3912): the criteria beside a calendar rule's or a thrust's own lines would not
+    # fit, so an analog step shares no plan with either (plan.validate one_event_rule, pinned below)
+
+
+@pytest.mark.parametrize("second", [
+    {"id": "n2", "op": "calendar_events", "in": {"s": SPY_CLOSE}, "args": {"rule": "month", "month": 12}},
+    {"id": "n2", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}},
+     "args": {"cond": {"s": "b", "op": "thrust", "v": [20, 80], "within": 10}, "episodes": "all"}},
+    {"id": "n2", "op": "similar", "in": {"a": US}, "args": {"top_n": 5}}])
+def test_an_analog_step_shares_no_plan_with_another_event_rule(world, second):
+    # (#3878 master merge, 12-05) an analog's criteria (up to MAX_CRITERIA_LINES) beside a calendar rule's or a thrust's
+    # lines could pass STUDY_MAX_FACTS: one analog search, calendar rule or breadth thrust per plan (one_event_rule)
+    p = analog_plan()
+    p["nodes"].append(second)
+    _norm, why = P.validate(p)
+    assert why is not None and why["code"] == "one_event_rule", why
+    assert P.validate(analog_plan())[1] is None
 
 
 # ── the guide ───────────────────────────────────────────────────────────────────────────────────────────────────
