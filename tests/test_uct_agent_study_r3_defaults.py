@@ -1,0 +1,164 @@
+"""R3 (2026-12-05 live research defects), family fixes, not phrases:
+  * the PLAN VOCABULARY accepts the natural synonyms of its closed tokens that the guide itself uses (calendar `of`:
+    each / every / per month, monthly; similar `ref`: latest / now = today, each dataset's latest final session);
+  * a KNOWN summary template whose steps the plan lacks is replaced when exactly one template fits (similar + stats.v1
+    -> similar.v1); anything else is refused naming what fits;
+  * stats over a calendar WINDOW step that names a forward-horizon column (close.5s) is refused before it runs, naming
+    close.window; at run time an unknown column names the table's number columns;
+  * forward keeps the all-sessions baseline BY DEFAULT for a return from events (`baseline: false` opts out), and an
+    analog study's forward return keeps one too;
+  * the answer states the EVENT DEFINITION of a level / crossing find (crossing vs every session below, cooldown);
+  * the guide says what crossing vs level, episodes, cooldown and non_overlapping mean.
+Invented thresholds only; validate reads no data.
+"""
+from __future__ import annotations
+
+import pytest
+
+from api.services.uct_agent.study import catalog
+from api.services.uct_agent.study import guide
+from api.services.uct_agent.study import plan as P
+from api.services.uct_agent.study import present
+from api.services.uct_agent.study.ops import series_ops as SO
+from tests.test_uct_agent_study_series import world  # noqa: F401 — fixture used by name
+
+from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+pytestmark = pytest.mark.usefixtures("study_datasets_listed")
+
+SPY = {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}
+BR = {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}
+BR3 = {**BR, "field": ["pct_above_50sma", "pct_above_200sma", "net_new_high_low"]}
+
+
+@pytest.fixture(autouse=True)
+def _gates_open(monkeypatch):
+    monkeypatch.setattr(catalog, "gate_open", lambda token: True)
+
+
+def _cal(of, stats_of="close.window", rule="first_sessions"):
+    args = {"rule": rule, "n": 5, "of": of} if rule != "weekday" else {"rule": "weekday", "weekday": "mon"}
+    return {"v": 1, "nodes": [{"id": "n1", "op": "calendar_events", "in": {"s": SPY}, "args": args},
+                              {"id": "n2", "op": "stats", "in": {"t": "$n1"}, "args": {"of": stats_of}}],
+            "show": {"tables": ["$n2"], "summary": "stats.v1"}}
+
+
+def _analog(ref="today", summary="similar.v1"):
+    return {"v": 1, "nodes": [{"id": "n1", "op": "similar", "in": {"a": BR3, "fwd": SPY},
+                               "args": {"ref": ref, "top_n": 10, "horizons": [{"sessions": 5}]}}],
+            "show": {"tables": ["$n1"], "summary": summary}}
+
+
+# ── the plan vocabulary's synonyms ───────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("word,token", [("each month", "month"), ("Every Month", "month"), ("monthly", "month"),
+                                        ("months", "month"), ("per quarter", "quarter"), ("quarterly", "quarter"),
+                                        ("annually", "year"), ("each year", "year")])
+def test_calendar_of_synonyms_become_the_token(word, token):
+    norm, why = P.validate(_cal(word))
+    assert why is None and norm["nodes"][0]["args"]["of"] == token
+
+
+@pytest.mark.parametrize("word", ["latest", "latest_available", "Now", "most recent", "current"])
+def test_similar_ref_synonyms_become_today(word):
+    norm, why = P.validate(_analog(word))
+    assert why is None and norm["nodes"][0]["args"]["ref"] == "today"
+
+
+def test_the_input_plan_is_never_changed_and_other_words_are_checked_as_written():
+    plan = _cal("each month")
+    P.validate(plan)
+    assert plan["nodes"][0]["args"]["of"] == "each month"
+    _n, why = P.validate(_cal("fortnight"))
+    assert why["code"] == "bad_args" and "(not 'fortnight')" in why["detail"]
+
+
+# ── the summary template ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_known_template_the_steps_lack_becomes_the_one_that_fits():
+    norm, why = P.validate(_analog(summary="stats.v1"))
+    assert why is None and norm["show"]["summary"] == "similar.v1"
+
+
+def test_an_unknown_template_is_refused_naming_what_fits():
+    _n, why = P.validate(_analog(summary="analogs"))
+    assert why["code"] == "bad_template" and "similar.v1" in why["detail"]
+
+
+# ── calendar window columns ──────────────────────────────────────────────────────────────────────────────────
+
+def test_stats_of_a_horizon_column_on_a_window_rule_names_close_window():
+    _n, why = P.validate(_cal("month", stats_of="close.5s"))
+    assert why["code"] == "bad_args" and "close.window" in why["detail"] and "'close.5s'" in why["detail"]
+
+
+def test_a_weekday_rule_is_not_a_window():
+    _n, why = P.validate(_cal("month", stats_of="close.5s", rule="weekday"))
+    assert why is None or "close.window" not in why["detail"]
+
+
+# ── the baseline default ─────────────────────────────────────────────────────────────────────────────────────
+
+class _T:
+    def __init__(self, type_):
+        self.type = type_
+
+
+@pytest.mark.parametrize("args,at,want", [
+    ({}, "events", True), ({"kind": "return"}, "events", True), ({"kind": "change"}, "events", False),
+    ({}, "table", False), ({"baseline": False}, "events", False), ({"baseline": True}, "table", True)])
+def test_forward_keeps_a_baseline_by_default_for_a_return_from_events(args, at, want):
+    assert SO.baseline_on(args, _T(at)) is want
+
+
+# ── the event definition ─────────────────────────────────────────────────────────────────────────────────────
+
+def _find_nodes(args):
+    plan = {"v": 1, "nodes": [{"id": "n1", "op": "find", "in": {"b": BR}, "args": args}]}
+    return [{"id": "n1", "op": "find", "args": args, "status": "ok"}], plan
+
+
+def test_a_crossing_is_stated_as_the_session_it_crossed_with_its_spacing():
+    line = present.event_line(*_find_nodes({"cond": {"s": "b", "op": "cross_below", "v": 20}, "cooldown": "10S"}))
+    assert line.startswith("Events: US ") and "crossed below 20 (the session it went from at or above 20 to below)" in line
+    assert "at least 10 sessions apart" in line and "stretch" not in line
+
+
+@pytest.mark.parametrize("episodes,words", [("all", present.EV_ALL), ("first", present.EV_FIRST), (None, present.EV_FIRST)])
+def test_a_level_states_which_sessions_of_a_stretch_count(episodes, words):
+    args = {"cond": {"s": "b", "op": "lt", "v": 20}, **({"episodes": episodes} if episodes else {})}
+    line = present.event_line(*_find_nodes(args))
+    assert "below 20" in line and words in line
+
+
+def test_no_event_line_for_a_named_thrust_or_a_step_that_did_not_run():
+    nodes, plan = _find_nodes({"name": "zweig", "episodes": "all"})
+    assert present.event_line(nodes, plan) is None
+    nodes, plan = _find_nodes({"cond": {"s": "b", "op": "lt", "v": 20}})
+    nodes[0]["status"] = "refused"
+    assert present.event_line(nodes, plan) is None
+
+
+# ── the guide ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_guide_says_crossing_vs_level_and_lists_every_summary_template_a_plan_uses(monkeypatch):
+    text = " ".join([guide.EVENTS_RULE, guide.ANALOG_RULE, guide.CALENDAR_RULE])
+    for words in ("cross_below", "episodes first", "episodes all", "cooldown", "non_overlapping", "baseline",
+                  "LATEST available", "close.window", "first_sessions {n: 5, of: month}"):
+        assert words in text, words
+    monkeypatch.setenv("UCT_AGENT_STUDY", "1")
+    fmt = next(x for x in guide.guide_lines() if x.startswith("STUDY PLAN FORMAT"))
+    for t in ("stats.v1", "period_change.v1", "similar.v1", "event_study.v1", "tables.v1"):
+        assert t in fmt
+
+
+# ── an analog study's forward return keeps the all-sessions baseline ─────────────────────────────────────────
+
+def test_an_analog_forward_return_keeps_a_baseline_and_a_change_does_not(world):
+    from tests.test_uct_agent_study_analogs import _run as run_analog, analog_plan
+    _n, res, ans = run_analog(analog_plan())
+    meta = res["tables"]["n1"].meta
+    assert meta.get("baseline_values") and meta.get("baseline_span")
+    rows = (ans.get("research") or {}).get("summary", {}).get("rows") or []
+    assert any(str(r.get("measure", "")).startswith("All sessions") for r in rows)
+    _n, res, _a = run_analog(analog_plan({"kind": "change"}))
+    assert not res["tables"]["n1"].meta.get("baseline_values")

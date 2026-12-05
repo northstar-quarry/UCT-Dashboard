@@ -248,7 +248,10 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
         raise OpRefused("one_outcome", "fwd names one series", "refused", "rail")
     fa = {k: a[k] for k in FWD_ARGS if k in a}
     mode, rule = SO.entry_rule(fa, fwd, table)          # KNOWABILITY: a session is "similar" only once its data is out
-    res = SO._forward({"s": fwd, "at": table}, {**fa, "entry": mode}, {})
+    # R3 2026-12-05: a return after the analogs is shown against ALL sessions (forward's baseline, the same rule as
+    # forward's own default for events); a change has none
+    res = SO._forward({"s": fwd, "at": table}, {**fa, "entry": mode, "baseline": fa.get("kind", "return") == "return"},
+                      {})
     src = next((c.get("source") for c in fwd.columns if c["key"] == fields[0]), None)
     by_date = {r["date"]: r for r in res.table.rows}
     extra = [dict(c, **({"source": src} if src else {})) for c in res.table.columns if c["key"] != "date"]
@@ -261,6 +264,9 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
             notes.append(f"{res.counts[k]} (after the similar sessions)" if k == "incomplete_note" else res.counts[k])
     meta = SO._merge_meta(table, fwd)
     meta.update({k: v for k, v in table.meta.items() if k not in meta})
+    for k in ("baseline_values", "baseline_span"):           # EVENTS vs ALL SESSIONS: present.research shows it
+        if res.table.meta.get(k):
+            meta[k] = res.table.meta[k]
     if isinstance(res.table.meta.get("coverage"), dict):     # #3819's coverage, from forward's own counting
         meta["coverage"] = dict(res.table.meta["coverage"])
     if rule:                                                 # the answer states it (present: the session line)

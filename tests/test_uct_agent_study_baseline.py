@@ -31,7 +31,8 @@ H = 10
 def _plan(op="forward", cond=None, dates=None, baseline=True, h=H, show_stats=False):
     args = {"horizons": [{"sessions": h}]}
     if op == "forward":
-        args.update(kind="return", **({"baseline": True} if baseline else {}))
+        # R3 2026-12-05: forward keeps the baseline BY DEFAULT for a return from events; None leaves the key out
+        args.update(kind="return", **({"baseline": baseline} if baseline is not None else {}))
     nodes = [{"id": "n1", "op": "find", "in": {"b": US50},
               "args": {"cond": cond or {"s": "b", "op": "cross_below", "v": 40}, "episodes": "all"}},
              {"id": "n2", "op": op, "in": {"s": SPY, "at": "$n1"}, "args": args}]
@@ -99,10 +100,17 @@ def test_the_baseline_keeps_inside_the_plans_dates(tw):
     assert base["measure"].startswith(f"All sessions, {D.fmt_date(min(want))} to {D.fmt_date(max(want))}: ")
 
 
-def test_no_baseline_row_without_a_baseline(tw):
+def test_no_baseline_row_when_the_plan_opts_out(tw):
     norm, res = _run(_plan(baseline=False))
     rows = _rows(_research(norm, res))
     assert len(rows) == 1 and not rows[0]["measure"].startswith("All sessions")
+
+
+def test_a_return_from_events_keeps_its_baseline_by_default(tw):
+    """R3 2026-12-05 (live: a plan without baseline: true showed no comparison): no key = the all-sessions row."""
+    norm, res = _run(_plan(baseline=None))
+    rows = _rows(_research(norm, res))
+    assert len(rows) == 2 and rows[1]["measure"].startswith("All sessions, ")
 
 
 # ── event_study keeps one by default ─────────────────────────────────────────────────────────────────────────
