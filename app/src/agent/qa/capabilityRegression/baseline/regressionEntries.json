@@ -32,11 +32,6 @@
    "since": "2026-11-04",
    "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
   },
-  "chart.linkTab": {
-   "owner": "agent-qa (capreg) — group charts",
-   "since": "2026-11-04",
-   "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
-  },
   "chart.resetDefaults": {
    "owner": "agent-qa (capreg) — group charts",
    "since": "2026-11-04",
@@ -137,17 +132,7 @@
    "since": "2026-11-04",
    "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
   },
-  "layout.saveCurrent": {
-   "owner": "agent-qa (capreg) — group layouts",
-   "since": "2026-11-04",
-   "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
-  },
   "pane.move": {
-   "owner": "agent-qa (capreg) — group indicatorSetup",
-   "since": "2026-11-04",
-   "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
-  },
-  "pane.resize": {
    "owner": "agent-qa (capreg) — group indicatorSetup",
    "since": "2026-11-04",
    "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
@@ -222,17 +207,7 @@
    "since": "2026-11-04",
    "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
   },
-  "widget.move": {
-   "owner": "agent-qa (capreg) — group workspace",
-   "since": "2026-11-04",
-   "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
-  },
   "widget.renameTab": {
-   "owner": "agent-qa (capreg) — group workspace",
-   "since": "2026-11-04",
-   "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"
-  },
-  "widget.resize": {
    "owner": "agent-qa (capreg) — group workspace",
    "since": "2026-11-04",
    "status": "inventory-only: approval/undo contract pinned; no NL / execution case yet"

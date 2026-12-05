@@ -40,6 +40,16 @@ import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
 import { terminalStandIn } from './terminalStandIn'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
+// C5: the product's board geometry (ChartsWorkspace's resolveResize + repackAroundMoved), imported ONLY when a *_GEOM board
+// runs (the page is large: every other case stays off its import graph). null until loadGeometry() resolves.
+let GEOMETRY = null
+export async function loadGeometry() {
+  if (!GEOMETRY) {
+    const ws = await import('../../../../pages/charts/ChartsWorkspace')
+    GEOMETRY = { repack: (w, id, rect) => ws.repackAroundMoved(w, id, rect), resize: (w, id, rect, handle) => ws.resolveResize(w, { i: id, ...rect }, handle) }
+  }
+  return GEOMETRY
+}
 /** Named fixture boards. Charts are bare (the default 9/20/50/200 overlays removed, as a member's removal leaves them). */
 export const BOARDS = {
   // gap audit N-A1: the UCT TERMINAL page (surface 'terminal'): the panel mounts as the Terminal's, with the Terminal's page
@@ -58,6 +68,13 @@ export const BOARDS = {
   // a saved-layout library (the Layout Dock's semantics: __fixtures__/board.js) — Swing open, Momentum a 2-chart board
   LAYOUTS: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA', 'N:m1': 'SPY', 'N:m2': 'QQQ' }, { layouts: { entries: [{ id: 1, name: 'Swing' }, { id: 2, name: 'Momentum' }],
     boards: { 1: [chart('c1', 0, 0, 24, 20)], 2: [chart('m1', 0, 0, 12, 20), chart('m2', 12, 0, 12, 20)] }, active: 1 } }],
+  // C5 (widget.resize / widget.move): TWO on the PRODUCT's own geometry (an edge drag and a drop: resolveResize /
+  // repackAroundMoved), loaded by replay() through loadGeometry() — a bare fixture board refuses every resize and move
+  TWO_GEOM: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD' }, { geometry: GEOMETRY }],
+  // C5 (layout.saveCurrent): the same library with Swing open and EDITED since its save — a second chart (AMD) the saved copy lacks
+  LAYOUTS_EDITED: () => [[chart('c1', 0, 0, 12, 20), chart('c2', 12, 0, 12, 20)], { 'N:c1': 'NVDA', 'N:c2': 'AMD', 'N:m1': 'SPY', 'N:m2': 'QQQ' },
+    { layouts: { entries: [{ id: 1, name: 'Swing' }, { id: 2, name: 'Momentum' }],
+      boards: { 1: [chart('c1', 0, 0, 24, 20)], 2: [chart('m1', 0, 0, 12, 20), chart('m2', 12, 0, 12, 20)] }, active: 1, unsaved: true } }],
   // C3-037..039: the Layout Dock's BAR over a three-layout library (`layoutDock`: the bar's pins, by layout id) — Breadth off the bar
   LAYOUT_BAR: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { layouts: { entries: [{ id: 1, name: 'Main Trading' }, { id: 2, name: 'Breadth' }, { id: 3, name: 'Day Trading' }],
     boards: { 1: [chart('c1', 0, 0, 24, 20)] }, active: 1 }, layoutDock: [1, 3] }],
