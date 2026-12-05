@@ -290,6 +290,10 @@ describe('symbolsSetAside: a chain of charts named by symbol sets each aside', (
   it('the reader\'s own near window (not the backstop): a ticker named CHART that the plan writes is near, never a window end', () => {
     expect(near('chart ZQD and CHART but not maybe CHART', ['ZQD', 'CHART'])).toContain('CHART')
   })
+  it('the reader\'s own near window stays narrow: past its first words only a plan-written STOP word is near (the backstop asks the rest)', () => {
+    expect(near('chart ZQD and ZQF except maybe later today zqf', ['ZQD', 'ZQF'])).not.toContain('ZQF')
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF']), ['chart ZQD and ZQF except maybe later today zqf']).unread).toEqual(['ZQF'])
+  })
   it('a capitalised determiner is still a determiner: "except The ZQF chart", "but not THE ZQF one" set ZQF aside', () => {
     for (const t of ['chart ZQD and ZQF except The ZQF chart', 'CHART ZQD AND ZQF BUT NOT THE ZQF ONE']) expect([...symbolsSetAside(t, ['ZQD', 'ZQF'])], t).toEqual(['ZQF'])
   })
