@@ -73,12 +73,12 @@ BOARDS = ("EMPTY", "ONE", "ONE_SPY", "HALF", "TWO", "TWO_SAME", "TWO_SAME_LINKED
           "LAYOUTS", "LAYOUT_BAR", "DRAW", "IALERTS", "TIMED", "TIMED_TWO", "AUTHOR", "AUTHOR_TWO", "AUTHOR_FOUR", "PREFS",
           "TEMPLATES", "GRADIENT", "NEWS_LIB")
 OPS = ("equals", "not_equals", "contains", "not_contains", "count_eq", "count_gte", "count_lte", "exists", "absent",
-       "unchanged", "unchanged_since_start", "subset_of")
+       "unchanged", "unchanged_since_start", "subset_of", "matching_count_eq", "unchanged_except")
 NO_VALUE_OPS = ("unchanged", "unchanged_since_start", "exists", "absent")
 GRID_KEYS = ("mode", "layout", "cells", "syncCrosshair", "syncTimeRange", "group", "groupsMode")
 THEN = ("apply", "dismiss", "undo")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-SUBJECT_RE = re.compile(r"^(charts\.count|charts\.symbols|groupSyms|saved_screens\.names|screener\.last_run\.(filters|sort)|"
+SUBJECT_RE = re.compile(r"^(charts\.count|charts\.symbols|groupSyms|saved_screens\.names|screener\.last_run\.(filters|sort)|screener\.last_spec\.conditions|"
                         r"lists\.names|layouts\.(names|active)|alerts\.count|indicator_alerts\.count|drawings\.count|"
                         r"templates\.names|grid|grid\.(mode|layout|cells|syncCrosshair|syncTimeRange|group|groupsMode)|time\.replay|undo\.available|pending_card\.(exists|actions)|board|workspace|"
                         r"prefs\.[A-Za-z0-9_]+|"
@@ -346,6 +346,12 @@ def _check_predicates(ps, catalog, board, where):
             _check_chart_ref(m.group(1), catalog, board, where, after=True)
         if p["op"] not in NO_VALUE_OPS and "value" not in p:
             raise Refused(f"{where}: op {p['op']} needs a value")
+        if p["op"] in ("matching_count_eq", "unchanged_except"):
+            v = p["value"]
+            keys = {"any_of", "n"} if p["op"] == "matching_count_eq" else {"any_of"}
+            if (not isinstance(v, dict) or set(v) != keys or not isinstance(v["any_of"], list) or not v["any_of"]
+                    or not all(isinstance(x, dict) and x for x in v["any_of"]) or (p["op"] == "matching_count_eq" and not isinstance(v["n"], int))):
+                raise Refused(f"{where}: {p['op']} value is {{{', '.join(sorted(keys))}}} with any_of a list of partial objects")
 
 
 def validate_item(it, seen: set, catalog: dict) -> None:
@@ -597,7 +603,22 @@ def holds(op: str, got, value=None, baseline=None) -> bool:
         return {"count_eq": n == value, "count_gte": n >= value, "count_lte": n <= value}[op]
     if op == "subset_of":
         return isinstance(got, list) and all(_norm(x) in [_norm(v) for v in value] for x in got)
+    if op == "matching_count_eq":
+        # value {any_of: [partial dicts], n}: exactly n list entries match one of the partials (e.g. ONE price-family condition)
+        return isinstance(got, list) and sum(any(_subset(x, p) for p in value["any_of"]) for x in got) == value["n"]
     return False
+
+
+def _without(lst, any_of):
+    return sorted(json.dumps(x, sort_keys=True) for x in lst if not any(_subset(x, p) for p in any_of)) if isinstance(lst, list) else None
+
+
+def holds_except(got, baseline, any_of) -> bool:
+    """`unchanged_except`: the list equals its value before this turn once entries matching `any_of` are left out of both."""
+    if got is _MISSING or baseline is _MISSING or got is AMBIGUOUS:
+        return False
+    a, b = _without(got, any_of), _without(baseline, any_of)
+    return a is not None and a == b
 
 
 def path_values(obj, path: str) -> list:
@@ -706,6 +727,11 @@ def observed_kind(t: dict) -> str:
         return "ask"
     if t.get("error_status") or any(re.search(r"refused|failed|stopped|not-done|too-long|none$", k) for k in kinds):
         return "refuse"
+    # a screen that RAN this turn is the act asked for, whichever route rendered it: production's gateway route
+    # (scan + screen.run served) records it as an `answered` table in the chat, the Screener's own route changes the widget
+    lr = t.get("last_run")
+    if lr and lr.get("route") == "gateway" and any(a in ("screener.run", "screener.runSaved") for o in t.get("outcomes") or [] for a in o.get("actions") or []):
+        return "act"
     return "answer"
 
 
@@ -781,12 +807,22 @@ def clause_split(spec: dict, t: dict, exec_ok: bool | None) -> tuple[bool | None
 def check(p: dict, t: dict, start_ws: dict) -> bool:
     """One predicate after turn `t` (and its `then`). `unchanged` compares with the value BEFORE this turn (a final_state
     `unchanged`: before the last turn); `unchanged_since_start` with the item's start."""
+    if p["subject"] == "screener.last_spec.conditions":
+        # the Agent's last screen after the turn (filters + screen measures); before = after the previous turn
+        cur = (t.get("last_spec") or {}).get("conditions", _MISSING) if t.get("last_spec") else _MISSING
+        prev = (t.get("last_spec_before") or {}).get("conditions", _MISSING) if t.get("last_spec_before") else _MISSING
+        if p["op"] == "unchanged_except":
+            return holds_except(cur, prev, p["value"]["any_of"])
+        return holds(p["op"], cur, p.get("value"), prev)
     got = subject_value(t.get("after") or {}, t.get("panel_after") or {}, p["subject"], t.get("last_run"), start_ws)
     base = None
     if p["op"] == "unchanged":
         base = subject_value(t.get("before") or {}, t.get("panel_before") or {}, p["subject"], t.get("last_run_before"), start_ws)
     elif p["op"] == "unchanged_since_start":
         base = subject_value(start_ws, {}, p["subject"], None, start_ws)
+    elif p["op"] == "unchanged_except":
+        base = subject_value(t.get("before") or {}, t.get("panel_before") or {}, p["subject"], t.get("last_run_before"), start_ws)
+        return holds_except(got, base, p["value"]["any_of"])
     return holds(p["op"], got, p.get("value"), base)
 
 
@@ -802,6 +838,9 @@ def score_item(item: dict, rec: dict) -> dict:
     clause_errors: list[str] = []
     plan_edits: list[dict] = []
     start_ws = rec.get("start") or {}
+    for j in range(1, len(turns)):                    # the screen that had run before this turn = the previous turn's last run
+        turns[j].setdefault("last_run_before", turns[j - 1].get("last_run"))
+        turns[j].setdefault("last_spec_before", turns[j - 1].get("last_spec"))
     for i, (spec, t) in enumerate(zip(item["turns"], turns), 1):
         ws, panel = t.get("after") or {}, t.get("panel_after") or {}
         kind = observed_kind(t)
@@ -1227,6 +1266,39 @@ def serve(app):
     return server, port
 
 
+def product_merges(root: str) -> list:
+    """The scratch head's merges (`provision --merge`): [{ref, sha}] from the 'bench scratch merge: <ref>' commits on HEAD's
+    first-parent chain; sha = the merged head (second parent). [] for a plain head."""
+    try:
+        out = subprocess.run(["git", "log", "--first-parent", "--merges", "--format=%P%x09%s", "-n", "40", "HEAD"], cwd=root,
+                             capture_output=True, text=True, check=True).stdout
+    except Exception:  # noqa: BLE001
+        return []
+    res = []
+    for line in out.splitlines():
+        parents, _, subj = line.partition("\t")
+        if subj.startswith("bench scratch merge: ") and len(parents.split()) == 2:
+            res.append({"ref": subj[len("bench scratch merge: "):].strip(), "sha": parents.split()[1]})
+    return list(reversed(res))
+
+
+def prcheck_rollup(results: list) -> str:
+    """AUDIT-1 12-05 (d): items of family `prcheck.<PR>` are one PR's paraphrases; the PR passes only if EVERY one passes."""
+    by: dict = {}
+    for r in results:
+        m = re.fullmatch(r"prcheck\.(\d+)(\..*)?", r.get("family") or "")
+        if m:
+            by.setdefault(m.group(1), []).append(r["status"])
+    if not by:
+        return ""
+    lines = ["", "## PR checks (a PR passes only if every paraphrase passes)", "", "| PR | items | PASS | verdict |", "|---|---|---|---|"]
+    for pr, sts in sorted(by.items()):
+        n_pass = sum(s == "PASS" for s in sts)
+        verdict = "PASS" if n_pass == len(sts) else ("FAIL" if any(s == "FAIL" for s in sts) else "INCOMPLETE")
+        lines.append(f"| #{pr} | {len(sts)} | {n_pass} | {verdict} |")
+    return "\n".join(lines) + "\n"
+
+
 def git_head(root: str | None = None) -> str:
     try:
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root or REPO, capture_output=True, text=True, check=True).stdout.strip()
@@ -1361,6 +1433,7 @@ def cmd_run(a) -> int:
         raise Refused(f"self-test failed: {st}")
 
     items = doc["items"]
+    product_head, merges = git_head(PRODUCT), product_merges(PRODUCT)
     by_id = {it["id"]: it for it in items}
     import secrets
     nonce = secrets.token_hex(16)
@@ -1436,7 +1509,7 @@ def cmd_run(a) -> int:
                     "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []), "call_keys": [c["key"] for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "route": routes,
-                        "measured": measured, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
+                        "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"id": it["id"], "wrong_if": it["wrong_if"], "why": s.get("why"), "record": r,
@@ -1447,12 +1520,12 @@ def cmd_run(a) -> int:
     sample = sorted({json.dumps(c["sampling"], sort_keys=True) for v in model.per_item.values() for c in v["calls"]})
     manifest = {"schema": "agent-bench/2", "set_sha256": set_sha, "visibility": doc["visibility"], "items": [it["id"] for it in items],
                 "catalog_sha256": a.catalog_sha256, "fixture_code_sha256": {f: sha256_file(os.path.join(PRODUCT, f)) for f in FIXTURE_CODE},
-                "product_root": PRODUCT, "product_head": git_head(PRODUCT),
+                "product_root": PRODUCT, "product_head": git_head(PRODUCT), "product_merges": merges,
                 "runner_commit": git_head(), "runner_sha256": sha256_file(SELF), "test_sha256": sha256_file(test_file),
                 "arm": {"planner": a.arm, "model": a.model, "effort": a.effort, "mode": a.mode, "flags": arm_env(a, catalog),
                         "sampling_seen": sample or ["provider defaults (no sampling parameter sent)"], "k": a.k},
                 "notes": ["admin user; member gates not covered", "streaming off (same request, no early deltas); every non-metered model path refused (model_guard)", "server NL-1 off (owner 11-28)",
-                          "data reads served by capreg stand-ins: data-reading items are INCONCLUSIVE_DATA_OFF",
+                          ("data reads served by the fixture data store (invented, seeded): data items are scored" if data_store is not None else "data reads served by capreg stand-ins: data-reading items are INCONCLUSIVE_DATA_OFF"),
                           "single sample, no variance estimate" if a.k == 1 else f"k={a.k}"],
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
@@ -1462,7 +1535,7 @@ def cmd_run(a) -> int:
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
         manifest["ledger_after"] = {"committed_usd": s2["committed_usd"], "remaining_usd": s2["remaining_usd"]}
-    report = render(manifest, results, set_sha, sealed)
+    report = render(manifest, results, set_sha, sealed) + prcheck_rollup(results)
     for name, data in (("manifest.json", manifest), ("results.json", results)):
         with open(os.path.join(out, name), "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=1, ensure_ascii=False)
@@ -1834,6 +1907,16 @@ def selftest(quiet: bool = False) -> str | None:
     pe = {"action": "history.afterEvent", "changed": {"symbol": "QQQ"}}
     checks.append(("a refinement that keeps the prior study is an EDIT", plan_edit_ok(pe, st1, edit) is True))
     checks.append(("a refinement that changes unnamed params is a RE-PLAN", plan_edit_ok(pe, st1, replan) is False))
+    # #3986-style: ONE price-family condition, every other condition as it was
+    fam = {"any_of": [{"key": "price"}, {"key": "close_1d"}]}
+    old = [{"key": "chg_pct", "op": "gt", "min": 3}, {"key": "close_1d", "op": "gt", "min": 20}]
+    dup = old + [{"key": "price", "op": "gt", "min": 50}]
+    good = [{"key": "chg_pct", "op": "gt", "min": 3}, {"key": "price", "op": "gt", "min": 50}]
+    lost = [{"key": "price", "op": "gt", "min": 50}]
+    checks.append(("two conditions on one quantity are not EXACTLY ONE", not holds("matching_count_eq", dup, {**fam, "n": 1})))
+    checks.append(("one condition on the quantity is exactly one", holds("matching_count_eq", good, {**fam, "n": 1})))
+    checks.append(("a lost other condition is not unchanged_except", not holds_except(lost, old, fam["any_of"])))
+    checks.append(("other conditions kept are unchanged_except", holds_except(good, old, fam["any_of"])))
     # R2: unchanged = before THIS turn; unchanged_since_start = the item's start
     t2 = {"before": amd, "after": amd, "panel_after": {}}
     checks.append(("unchanged compares with before-this-turn", check({"subject": "chart[1].symbol", "op": "unchanged"}, t2, base)))

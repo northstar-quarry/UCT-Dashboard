@@ -13,7 +13,7 @@ import crypto from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { mountCase, BOARDS, chartsOf, resolveOps } from '../capabilityRegression/testing/harness'
-import { _resetScreenerCache } from '../../capabilities/screener'
+import { _resetScreenerCache, lastScreenNow } from '../../capabilities/screener'
 import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
@@ -66,6 +66,9 @@ const counts = () => ({ questions: screen.queryAllByTestId('agent-question').len
   cards: screen.queryAllByTestId('agent-proposal').filter(e => e.getAttribute('data-status') === 'pending').length })
 const undoable = () => screen.queryAllByTestId('agent-receipt').some(e => e.getAttribute('data-undoable') === 'true')
 const canon = (f) => ({ key: f.key ?? f.field ?? null, op: f.op ?? null, min: f.min ?? null, max: f.max ?? null, value: f.value ?? null, values: f.values ?? null })
+// the screen the Agent holds as "the last screen" after the turn: the Screener's own filters AND the screen measures
+// checked after them (`post`, e.g. the latest-session ones), as one list of conditions
+const specOf =(last) => (last && last.spec ? { conditions: [...(last.spec.filters || []), ...(last.spec.post || [])].map(canon), name: last.name || null } : null)
 const parseArgs = (s) => { try { return s ? JSON.parse(s) : null } catch { return null } }
 let stopped = null
 
@@ -107,6 +110,12 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         const u = String(url)
         const body = init.body ? JSON.parse(init.body) : null
         if (log && u === '/api/agent/data') log.data_reads += 1
+        // the gateway route of a screen (production's, with scan + screen.run served): the screen that ran, as on the
+        // Screener's own route (filters), or the saved screen it ran (saved_id)
+        if (log && u === '/api/agent/data' && body?.kind === 'screen.run') {
+          const p = body.params || {}
+          log.last_run = { filters: ((p.spec || {}).filters || []).map(canon), sort: (p.spec || {}).sort || null, ...(p.saved_id != null ? { saved_id: p.saved_id } : {}), route: 'gateway' }
+        }
         if (log && u === '/api/screener/scan' && body) log.last_run = { filters: (body.filters || []).map(canon), sort: body.sort || null }
         // the arm's planner and (with the fixture data store) the server's data switches: the harness's config stand-in,
         // with `planner`, and `data` / `scan` / `data_kinds` / `study` exactly as the bench server READS them
@@ -209,7 +218,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             panel_after: { ...panelOf(), undo_available: undoable(), pending_cards: c2.cards, pending_cards_added: Math.max(0, c1.cards - c0.cards), pending_actions: c2.cards ? pendingActions : [] },
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,
             outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action),
-            reply_text: log.reply_text, shown, last_run: log.last_run, error_status: log.error_status, then_missing: log.then_missing || null,
+            reply_text: log.reply_text, shown, last_run: log.last_run, last_spec: specOf(lastScreenNow()), error_status: log.error_status, then_missing: log.then_missing || null,
             ...(log.contexts ? { contexts: log.contexts } : {}), ...(log.v2_rounds ? { v2_step_rounds: log.v2_rounds } : {}),
           })
         }
