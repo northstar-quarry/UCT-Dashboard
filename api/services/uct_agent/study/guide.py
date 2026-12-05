@@ -102,8 +102,18 @@ EXAMPLES = (
                                                 "params": {"n": 10}}},
           "args": {"name": "zweig", "episodes": "all"}},
          {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
-          "args": {"horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return"}},
+          "args": {"horizons": [{"sessions": 20}, {"sessions": 60}], "kind": "return", "baseline": True}},
          {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.20s"}}],
+      "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
+    # ── event -> outcome (research slice, 2026-12-05): a breadth STATE as the event, price as the outcome ──
+    ("what SPY did in the N sessions after a breadth reading crossed a level (e.g. US % above the 50-day SMA fell "
+     "below 20), against all sessions",
+     {"v": 1, "nodes": [
+         {"id": "n1", "op": "find", "in": {"b": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "pct_above_50sma"}},
+          "args": {"cond": {"s": "b", "op": "cross_below", "v": 20}, "episodes": "first", "cooldown": "10S"}},
+         {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "SPY"}, "field": "close"}, "at": "$n1"},
+          "args": {"horizons": [{"sessions": 10}], "kind": "return", "baseline": True}},
+         {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": "close.10s"}}],
       "show": {"tables": ["$n2", "$n3"], "summary": "stats.v1"}}),
 )
 
@@ -141,7 +151,9 @@ JOIN_RULE = (
     "after it (financial-statement fields have no filing date and are refused there); to compare outcomes between "
     "two regimes, values_at the regime series at the same events, join on date, and stats {of, split: <condition>}. "
     "Leave forward / event_study entry out: UCT picks it (events from data published after the close, like breadth, "
-    "enter at the next session's close; event_close is refused there). UCT states these alignment rules in the answer.")
+    "enter at the next session's close; event_close is refused there). For \"what happened after X\", add forward "
+    "baseline: true (event_study keeps one itself): UCT shows all sessions beside the events. UCT states these "
+    "alignment rules in the answer.")
 
 #: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound
 DATES_RULE = (

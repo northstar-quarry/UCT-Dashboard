@@ -166,3 +166,18 @@ def test_the_summary_never_passes_its_row_bound(tw):
     rows = _rows(_research(norm, res))
     assert len(rows) <= D.MAX_SUMMARY_ROWS
     assert [r["measure"].startswith("All sessions") for r in rows] == [False, True] * (len(rows) // 2)
+
+
+def test_the_guides_event_to_outcome_example_runs_with_its_baseline_and_the_next_close(tw):
+    import copy
+    from api.services.uct_agent.study import guide
+    (plan,) = [p for w, p in guide.EXAMPLES if w.startswith("what SPY did in the N sessions after a breadth reading")]
+    plan = copy.deepcopy(plan)
+    plan["nodes"][0]["args"]["cond"]["v"] = 40          # its threshold inside the invented breadth range
+    norm, res = _run(plan)
+    assert all(n["status"] == "ok" for n in res["nodes"]), [(n["id"], n.get("code")) for n in res["nodes"]]
+    t = res["tables"]["n2"]
+    assert t.rows and all(r["entry"] != r["date"] for r in t.rows)             # breadth: the next session's close
+    rs = _research(norm, res)
+    assert [r["measure"].startswith("All sessions") for r in _rows(rs)] == [False, True]
+    assert any(x.endswith(present.ALIGN_AFTER_CLOSE.format(src="UCT breadth")) for x in rs["alignment"])
