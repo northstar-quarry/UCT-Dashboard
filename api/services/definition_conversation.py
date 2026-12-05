@@ -15361,6 +15361,56 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
             **({"envelope": {**envelope, "reply": said}} if isinstance(envelope, Mapping) else {})}
 
 
+#: (2026-12-04, Set H HD022) said when the JavaScript lane wrote a formula on the bench again WITH the member's edit.
+BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
+                        "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
+#: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
+BENCH_SCRIPT_GATES = frozenset({"envelope:release-average"})
+
+
+def bench_needs_a_script(result: Any, trace: Mapping[str, Any]) -> bool:
+    """Did the formula lane decline an edit on the bench because only a script can hold it (`BENCH_SCRIPT_GATES`, read
+    from the refusal or from the repair that led to the decline)?"""
+    if not isinstance(result, Mapping) or result.get("disposition") == "change":
+        return False
+    gates = {result.get("gate"), (trace or {}).get("repair_gate")}
+    gates |= {r.get("gate") for r in (trace or {}).get("refusals") or () if isinstance(r, Mapping)}
+    gates |= {r.get("gate") for r in result.get("refused_attempts") or () if isinstance(r, Mapping)}
+    return bool(gates & BENCH_SCRIPT_GATES)
+
+
+def _bench_lines(view: Any) -> List[str]:
+    """The bench indicator's lines, as "label = formula", for the JavaScript turn that writes it again."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    out = []
+    for o in (d or {}).get("outputs") or []:
+        if not isinstance(o, Mapping):
+            continue
+        label = o.get("label")
+        label = label.get("untrusted_text") if isinstance(label, Mapping) else label
+        if o.get("formula"):
+            out.append(f"{str(label or o.get('key'))[:80]} = {str(o['formula'])[:400]}")
+    return out[:8]
+
+
+def js_rewrite_of_bench(js: Any, words: str, view: Any) -> Dict[str, Any]:
+    """The JavaScript turn asked for the bench indicator WITH the member's edit: its lines are named in the request."""
+    lines = _bench_lines(view)
+    if not lines:
+        return {"ok": False}
+    ask = (f"{words}\n\nThe indicator this is about draws: " + "; ".join(lines)
+           + ". Write that whole indicator with this change in it.")
+    return js_with_words(js, ask)
+
+
+def js_with_words(js: Any, ask: str) -> Dict[str, Any]:
+    """`js` (a closure over the member's words) called on other words, when it takes them; else on its own words."""
+    try:
+        return js(words=ask)
+    except TypeError:
+        return js()
+
+
 def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id: Any = None, chart: Any = None,
                           cap_usd: float = 0.0, calls: Optional[List[Dict[str, Any]]] = None, revision: int = 0,
                           trace: Optional[Dict[str, Any]] = None, cancelled: Optional[threading.Event] = None,
@@ -15496,7 +15546,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     from api.services import script_js_conversation as sjs
     js_open = sjs.accepts_js(accepts)
 
-    def js(refused_js=None, keep=None):
+    def js(refused_js=None, keep=None, words=words):
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=js_prior, kept=keep)
@@ -15518,7 +15568,20 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return second_indicator_script(ask, refused=refused, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                            calls=calls, revision=revision, trace=trace, cancelled=cancelled,
                                            turns=turns)
-        return with_second_indicator(formula_turn(), script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
+        on_bench_result = formula_turn()
+        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace)
+                and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
+            # ⭐⭐ (2026-12-04, capability matrix Set H HD022..HD028) AN EDIT ONLY A SCRIPT CAN HOLD, ON A FORMULA ON THE
+            # BENCH: "add a 30-bar simple moving average of it" on a weekly release is an average of 30 releases, past
+            # what a formula can write out (`check_release_averages`), and the member was told no where an empty bench
+            # hands the same answer to the JavaScript lane. Here the JavaScript lane writes the indicator WITH the edit,
+            # from the lines on the bench, as an indicator of its own (the window offers it; the bench is not touched).
+            trace["bench_to_js"] = True
+            written = js_rewrite_of_bench(js, words, bounded_view)
+            if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                said = sc.said_with_line(written.get("reply"), BENCH_REWRITTEN_LINE)
+                return {**written, "reply": said}
+        return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
