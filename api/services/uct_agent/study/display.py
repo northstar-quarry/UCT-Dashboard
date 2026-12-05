@@ -252,7 +252,7 @@ def _tendency(share: float) -> str:
     return "showed no consistent direction"
 
 
-def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
+def interpret(summ: list, rows: list, window: Optional[dict], noun: Optional[str] = None) -> list:
     """Plain-language lines, each BOUND to the figures it states: [{"text", "figures": [{what, value}], "names"}].
     Every count is the summary's own n (completed cases); when the window reported more events, one clause says how
     many of them had a complete window. `figures` are the summary's values as displayed (and the window's event
@@ -286,6 +286,18 @@ def interpret(summ: list, rows: list, window: Optional[dict]) -> list:
         text = (f"{span}, {what} {_tendency(share_word)}{clause}: up in {hit:,d} of {n:,d} cases ({share}), with a median "
                 f"of {r['median']} and a mean of {r['mean']}; the middle half of outcomes ran from {q25} to {q75}.")
         names = [what] + ([h] if h else [])
+        if noun is not None:
+            # CALENDAR STUDIES (P3, 2026-12-04): n first and prominent, and no tendency word: a count of years is a
+            # description, never a claim that the calendar matters
+            left = ""
+            if gap:
+                k = events - n
+                left = f"; {k:,d} more without a complete window {'is' if k == 1 else 'are'} left out"
+                figs.append({"what": "left", "value": f"{k:,d}"})
+            lead = f"Over the next {h} after each of" if h else "Across"
+            text = (f"{lead} {n:,d} {noun} (n = {n:,d}){left}: {what} was up in {hit:,d} of {n:,d} ({share}), with a "
+                    f"median of {r['median']} and a mean of {r['mean']}; the middle half ran from {q25} to {q75}.")
+            names = [what, noun] + ([h] if h else [])
         lines.append({"text": text, "figures": figs, "names": names})
         if _finite(s["mean"]) and _finite(s["median"]) and s["mean"] * s["median"] < 0:
             lines.append({"text": f"For {what}, the mean and the median point in opposite directions, so a few large "
