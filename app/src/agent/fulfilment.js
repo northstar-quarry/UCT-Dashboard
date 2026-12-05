@@ -18,7 +18,7 @@
 // templates with the member's quoted words; nothing is stored and nothing leaves the browser. Pure.
 
 import { checkItems, normalize } from './ledger/items.js'
-import { requestClauses, contentWords, indicatorIdsIn, timeframeOf } from './requestClauses.js'
+import { requestClauses, contentWords, indicatorIdsIn, timeframeOf, scanBounded, ALNUM, ALNUM_DOT, ALNUM_DOLLAR_DOT } from './requestClauses.js'
 
 /** Record kinds that ran (or wait on the member: a card, a question) — an action in one of these is not "not done". */
 const RAN_OR_WAITS = (kind) => !DID_NOT_RUN(kind)
@@ -78,8 +78,8 @@ export function unfulfilledLines(message, { items, ops, refs = [], outcomes = []
 // and each is one the member's board or this plan knows (`isSymbol`); a position alone cannot be checked and is never said.
 // Positive evidence only (AUDIT-2 A6): an uncovered word, never a missing one guessed.
 
-const TICKER = /(?<![A-Za-z0-9$.])\$?([A-Z]{1,5}(?:\.[A-Z])?)(?![A-Za-z0-9])/g
-const TF_TEXT = /(?<![A-Za-z0-9])(?:\d{1,4}\s*-?\s*(?:minutes?|mins?|hours?|hrs?|hr|days?|weeks?|wks?|months?|mo|m|h|d|w)|hourly|daily|weekly|monthly)(?![A-Za-z0-9])/gi
+const TICKER = /\$?([A-Z]{1,5}(?:\.[A-Z])?)(?![A-Za-z0-9])/g
+const TF_TEXT = /(?:\d{1,4}\s*-?\s*(?:minutes?|mins?|hours?|hrs?|hr|days?|weeks?|wks?|months?|mo|m|h|d|w)|hourly|daily|weekly|monthly)(?![A-Za-z0-9])/gi
 const TF_VALUES = new Set(['1', '2', '3', '5', '10', '15', '30', '45', '60', '120', '180', '240', 'D', 'W', 'M'])
 
 /** What a turn produced, as canonical words: { ind, tf, sym, num } sets. */
@@ -88,9 +88,9 @@ export function coveragePool({ ops = [], outcomes = [], refDesc = {}, vocab = []
   const text = (s) => {
     const str = String(s)
     for (const id of indicatorIdsIn(str, vocab)) pool.ind.add(id)
-    for (const m of str.matchAll(TF_TEXT)) { const c = timeframeOf(m[0]); if (c) pool.tf.add(c) }
-    for (const m of str.matchAll(TICKER)) pool.sym.add(m[1])
-    for (const m of str.matchAll(/(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?![A-Za-z0-9])/g)) pool.num.add(String(Number(m[0])))
+    for (const m of scanBounded(TF_TEXT, str, ALNUM)) { const c = timeframeOf(m[0]); if (c) pool.tf.add(c) }
+    for (const m of scanBounded(TICKER, str, ALNUM_DOLLAR_DOT)) pool.sym.add(m[1])
+    for (const m of scanBounded(/\d+(?:\.\d+)?(?![A-Za-z0-9])/g, str, ALNUM_DOT)) pool.num.add(String(Number(m[0])))
   }
   const value = (v, depth = 0) => {
     if (depth > 6 || v == null) return

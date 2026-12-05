@@ -28,6 +28,26 @@ const LEAD = /^(?:\s|and\b|&|but\b|so\b|then\b|also\b|plus\b|next\b|after that\b
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// ⛔ NO REGEX LOOKBEHIND (iOS 16 floor: Safari < 16.4 throws on any lookbehind group, agentNoLookbehindStrings). "Not preceded by" is
+// checked BY HAND: a match whose start follows a `bad` character is rejected and the scan resumes ONE character later,
+// exactly where the engine would try next with the lookbehind — the same matches, in the same places.
+export const ALNUM = /[A-Za-z0-9]/
+export const ALNUM_DOT = /[A-Za-z0-9.]/
+export const ALNUM_DOLLAR_DOT = /[A-Za-z0-9$.]/
+/** Every match of the GLOBAL regex `re` in `s` whose start is not right after a character `bad` matches. */
+export function scanBounded(re, s, bad) {
+  const out = []
+  const str = String(s ?? '')
+  re.lastIndex = 0
+  for (let m; (m = re.exec(str)); ) {
+    if (m.index > 0 && bad.test(str[m.index - 1])) { re.lastIndex = m.index + 1; continue }
+    out.push(m)
+    if (m[0] === '') re.lastIndex++
+  }
+  re.lastIndex = 0
+  return out
+}
+
 /**
  * The vocabulary: [{ id, names: string[] }] — names matched case-insensitively on word boundaries, longest first.
  * `fromCatalogRows` builds it from the indicator catalog's rows ({ id, name, shortName, inputs[{ options[{ value, label }] }] }):
@@ -63,7 +83,7 @@ function compileVocab(vocab) {
   const pairs = [...byName.values()].sort((a, b) => b.n.length - a.n.length)
   return pairs.map(p => {
     const anyCase = /\s/.test(p.n.trim()) || !/[a-z]/.test(p.n) || /[^A-Za-z]/.test(p.n) || p.n === p.n.toLowerCase()
-    return { ids: p.ids, re: new RegExp(`(?<![A-Za-z0-9])${esc(p.n)}(?![A-Za-z0-9])`, anyCase ? 'gi' : 'g') }
+    return { ids: p.ids, re: new RegExp(`${esc(p.n)}(?![A-Za-z0-9])`, anyCase ? 'gi' : 'g') }   // start boundary: scanBounded(…, ALNUM)
   })
 }
 const compiled = new WeakMap()
@@ -84,8 +104,7 @@ export function indicatorIdsIn(text, vocab) {
   const ids = new Set()
   const taken = []
   for (const { ids: all, re } of vocabRes(vocab)) {
-    re.lastIndex = 0
-    for (let m; (m = re.exec(String(text || ''))); ) if (take(taken, m.index, m.index + m[0].length)) for (const id of all) ids.add(id)
+    for (const m of scanBounded(re, String(text || ''), ALNUM)) if (take(taken, m.index, m.index + m[0].length)) for (const id of all) ids.add(id)
   }
   return ids
 }
@@ -94,7 +113,7 @@ export function indicatorIdsIn(text, vocab) {
 export function timeframeOf(s) {
   return parseTimeframe(String(s || '').replace(/^(\d+)\s*-\s*/, '$1 '), TF_ENUM)
 }
-const TF_RE = /(?<![A-Za-z0-9])(?:(\d{1,4})\s*-?\s*(minutes?|mins?|hours?|hrs?|hr|days?|weeks?|wks?|months?|mo|m|h|d|w)|(hourly|daily|weekly|monthly))(?![A-Za-z0-9])/gi
+const TF_RE = /(?:(\d{1,4})\s*-?\s*(minutes?|mins?|hours?|hrs?|hr|days?|weeks?|wks?|months?|mo|m|h|d|w)|(hourly|daily|weekly|monthly))(?![A-Za-z0-9])/gi
 
 /** The content words of one clause: [{ word, type: 'object'|'target', kind, canon }]. */
 export function contentWords(text, vocab) {
@@ -103,8 +122,7 @@ export function contentWords(text, vocab) {
   const words = []
   // indicators, with an adjacent number ("RSI 14", "SMA 200", "200-day SMA", "rsi(7)") absorbed
   for (const { ids, re } of vocabRes(vocab)) {
-    re.lastIndex = 0
-    for (let m; (m = re.exec(s)); ) {
+    for (const m of scanBounded(re, s, ALNUM)) {
       let a = m.index, b = m.index + m[0].length
       const after = /^\s*\(?\s*\d{1,4}\s*\)?/.exec(s.slice(b))
       if (after) b += after[0].length
@@ -113,8 +131,7 @@ export function contentWords(text, vocab) {
       if (take(taken, a, b)) words.push({ word: m[0], type: 'object', kind: 'indicator', canon: ids[0], ids, at: m.index })
     }
   }
-  TF_RE.lastIndex = 0
-  for (let m; (m = TF_RE.exec(s)); ) {
+  for (const m of scanBounded(TF_RE, s, ALNUM)) {
     const canon = timeframeOf(m[0])
     if (canon && take(taken, m.index, m.index + m[0].length)) words.push({ word: m[0], type: 'object', kind: 'timeframe', canon, at: m.index })
   }
@@ -127,12 +144,12 @@ export function contentWords(text, vocab) {
     if (before) a -= before[0].length
     if (take(taken, a, b)) words.push({ word: m[0], type: 'target', kind: 'position', canon: m[0].toLowerCase(), at: m.index })
   }
-  for (const m of s.matchAll(/(?<![A-Za-z0-9$.])\$?([A-Z]{1,5}(?:\.[A-Z])?)(?![A-Za-z0-9])/g)) {
+  for (const m of scanBounded(/\$?([A-Z]{1,5}(?:\.[A-Z])?)(?![A-Za-z0-9])/g, s, ALNUM_DOLLAR_DOT)) {
     const sym = m[1]
     if (sym.length < 2 && !m[0].startsWith('$')) continue           // "I", "A": a word, not a ticker
     if (take(taken, m.index, m.index + m[0].length)) words.push({ word: m[0], type: 'target', kind: 'symbol', canon: sym, at: m.index })
   }
-  for (const m of s.matchAll(/(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?![A-Za-z0-9])/g)) {
+  for (const m of scanBounded(/\d+(?:\.\d+)?(?![A-Za-z0-9])/g, s, ALNUM_DOT)) {
     if (take(taken, m.index, m.index + m[0].length)) words.push({ word: m[0], type: 'object', kind: 'number', canon: String(Number(m[0])), at: m.index })
   }
   return words.sort((x, y) => x.at - y.at).map(w => { const { at, ...rest } = w; void at; return rest })
