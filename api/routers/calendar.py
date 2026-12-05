@@ -2207,6 +2207,20 @@ def get_calendar(week: str | None = None, full_impact: bool = False):
     return payload
 
 
+@router.get("/api/calendar/cross-check")
+def get_calendar_cross_check(week: str | None = None):
+    """Second-source accuracy check of one week (`?week=YYYY-MM-DD`, any day of it;
+    default the current week): earnings against FMP (dates, presence, big names)
+    and Finnhub (session), econ headline releases against the official schedule.
+    `{week_start, checked_at, earnings: {checked, findings}, econ: {checked,
+    findings}, sources, unreachable}`; every finding carries `kind`, `sym` or
+    `release`, `day` and a plain-English `text`. Never raises; cached 45 min.
+    Same public posture as `/api/calendar` (the Sunday Scan reads both with no
+    session). See `api/services/calendar_cross_check.py`."""
+    from api.services.calendar_cross_check import cross_check
+    return cross_check(week)
+
+
 def _get_calendar_payload(week: str | None = None):
     """Weekly calendar. Optional ?week=YYYY-MM-DD pages to any week within
     ±52 weeks (snapped to that date's Monday). The current week keeps the
@@ -2966,6 +2980,7 @@ def _curate_econ_events(week_start: str, week_end: str, days: dict) -> dict | No
         filled = _fill_econ_gaps(days, ff, cover)
         _logger.info("Calendar: econ loaded from FMP, %d events; %d filled from the backup",
                      placed, filled)
+        _backfill_from_official_schedule(week_start, week_end, days, cover)
         return econ_meta
 
     # FMP gave nothing for this week: the backup supplies it whole.
@@ -2977,7 +2992,23 @@ def _curate_econ_events(week_start: str, week_end: str, days: dict) -> dict | No
             ff_total += len(buckets["econ"]) + len(buckets["fed"])
     _logger.info("Calendar: econ, FMP gave no rows; ForexFactory backup %s, %d events",
                  "read" if ff_eligible else "not read (outside its two weeks)", ff_total)
+    _backfill_from_official_schedule(week_start, week_end, days, cover)
     return None if ff_total else econ_meta
+
+
+def _backfill_from_official_schedule(week_start: str, week_end: str, days: dict, cover: dict) -> None:
+    """LAST step of the econ merge: a headline release (CPI, PPI, payrolls, retail
+    sales, GDP, PCE, initial claims, JOLTS, an FOMC decision) that the official
+    schedule puts on a day of this week, and that neither FMP (any row, any
+    impact: `cover`) nor the ForexFactory backup holds anywhere in the week, gets a
+    row marked with its `source` and no figures
+    (`econ_release_schedule.backfill_rows`). Flag `CALENDAR_ECON_SCHEDULE_BACKFILL`
+    (default on). Never raises."""
+    try:
+        from api.services.econ_release_schedule import backfill_rows
+        backfill_rows(days, week_start, week_end, cover=cover)
+    except Exception as exc:  # noqa: BLE001
+        _logger.warning("Calendar: official-schedule backfill failed: %s", type(exc).__name__)
 
 
 # ── IPO calendar endpoint ──────────────────────────────────────────────────────
@@ -3272,6 +3303,24 @@ _FV_EXPORT_COLS = "1,6,63,65,67"
 _FV_AVG_VOL_UNIT = 1000
 
 
+def _parse_finviz_mc(s):
+    """A Finviz export "Market Cap" cell -> billions, or None. ONE parser for
+    `build_day_metrics` and the cross-check's cap lookup."""
+    if not s or s == "-":
+        return None
+    s = s.strip()
+    try:
+        if s.endswith("T"): return float(s[:-1]) * 1000
+        if s.endswith("B"): return float(s[:-1])
+        if s.endswith("M"): return float(s[:-1]) / 1000
+        # Finviz export returns suffix-less caps in raw
+        # MILLIONS (the UCT20 raw-millions incident class) —
+        # dividing by 1e9 rendered every cap as "$0M".
+        return float(s) / 1000
+    except ValueError:
+        return None
+
+
 @router.get("/api/calendar/day-metrics")
 def get_day_metrics(date_str: str | None = Query(None, alias="date")):
     """Return price, avg_vol, mc_b for every ticker on a given date.
@@ -3374,18 +3423,7 @@ def build_day_metrics(target: str) -> tuple[dict, bool]:
                     try: return int(float(s) * _FV_AVG_VOL_UNIT)
                     except ValueError: return None
 
-                def _parse_mc(s):
-                    if not s or s == "-": return None
-                    s = s.strip()
-                    try:
-                        if s.endswith("T"): return float(s[:-1]) * 1000
-                        if s.endswith("B"): return float(s[:-1])
-                        if s.endswith("M"): return float(s[:-1]) / 1000
-                        # Finviz export returns suffix-less caps in raw
-                        # MILLIONS (the UCT20 raw-millions incident class) —
-                        # dividing by 1e9 rendered every cap as "$0M".
-                        return float(s) / 1000
-                    except ValueError: return None
+                _parse_mc = _parse_finviz_mc
 
                 for row in rows:
                     sym = _gcol(row, "Ticker")
