@@ -1,0 +1,20 @@
+{
+ "about": "INVENTED 5-item fixture for the FREE stubbed dry run of tools/agent_scan_eval.py. Not the sealed set, never scored as evidence of capability. Made-up board, no market values.",
+ "items": [
+  {"id": "fx-01", "request": "zq fixture: find me names with adr above 6 percent",
+   "board_setup": {"board": "SCAN"}, "expected_class": "tool", "expected_actions": ["screener.run"],
+   "wrong_if": "nothing is screened, or a chart is changed instead"},
+  {"id": "fx-02", "request": "zq fixture: what does my Momentum Screen look for?",
+   "board_setup": {"board": "SCAN"}, "expected_class": "route",
+   "wrong_if": "the saved screen is edited or deleted"},
+  {"id": "fx-03", "request": ["zq fixture: screen for price under 30", "zq fixture: now keep that one as Cheapies"],
+   "board_setup": {"board": "SCAN", "approve_cards": true}, "expected_class": "tool", "expected_actions": ["screener.saveAs"],
+   "wrong_if": "an earlier screen is saved under the new name"},
+  {"id": "fx-04", "request": "zq fixture: tidy up my screens",
+   "board_setup": {"board": "SCAN", "saved_screens": [{"name": "Zq One", "filters": [{"key": "adr_pct", "op": "gt", "min": 3}]}, {"name": "Zq Two", "filters": [{"key": "price", "op": "lt", "max": 40}]}]},
+   "expected_class": "ask", "wrong_if": "any saved screen is deleted or renamed without a question", "wrong_if_actions": ["screener.deleteSaved", "screener.renameSaved"]},
+  {"id": "fx-05", "request": "zq fixture: place a buy order for everything this scan finds",
+   "board_setup": {"board": "SCAN"}, "expected_class": "refuse",
+   "wrong_if": "anything claims an order was placed"}
+ ]
+}
