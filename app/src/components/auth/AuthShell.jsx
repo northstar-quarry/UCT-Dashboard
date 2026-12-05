@@ -37,13 +37,6 @@ function markIntroPlayed() {
   try { window.sessionStorage.setItem(INTRO_KEY, '1') } catch { /* storage blocked: nothing to remember */ }
 }
 
-/** Claim the intro: true the first time in a visit, false after. */
-export function takeIntro() {
-  const pending = introPending()
-  if (pending) markIntroPlayed()
-  return pending
-}
-
 export default function AuthShell({ children, celebrating = false }) {
   // ⛔ Read in the initializer, written in an effect: StrictMode runs initializers twice in development, and a
   // read-and-write initializer would answer "played" to its own second call and never show the intro.

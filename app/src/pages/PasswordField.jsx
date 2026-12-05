@@ -38,7 +38,8 @@ export default function PasswordField({
           {/* The name lives in the content, not aria-label: a label of "Show password" would make the button a
               second match for getByLabelText(/password/i) and for any screen-reader "jump to field" by label. */}
           <span aria-hidden="true">{shown ? 'Hide' : 'Show'}</span>
-          <span className={styles.srOnly}>{`${shown ? 'Hide' : 'Show'} ${label.toLowerCase()}`}</span>
+          {/* One fixed name; aria-pressed says whether it is showing (never "Hide password, pressed"). */}
+          <span className={styles.srOnly}>{`Show ${label.toLowerCase()}`}</span>
         </button>
       </div>
       {lengthHint && (

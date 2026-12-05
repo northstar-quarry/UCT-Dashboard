@@ -75,7 +75,7 @@ export default function Signup() {
           minLength={8}
           lengthHint
         />
-        <button type="submit" className={styles.submit} disabled={loading}>
+        <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading}>
           {loading ? <><span className={styles.spin} aria-hidden="true" />Creating your account…</> : 'Create account'}
         </button>
         <p className={styles.legal}>

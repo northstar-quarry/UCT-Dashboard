@@ -158,6 +158,12 @@
   -webkit-text-fill-color: var(--sig-bright);
   caret-color: var(--sig-bright);
 }
+/* Autofilled AND focused: keep the focus ring alongside the dark fill. */
+.input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--sig-well) inset, 0 0 0 3px rgba(248, 247, 243, 0.07);
+}
+/* Firefox tints autofilled fields with a filter. */
+.input:autofill { filter: none; }
 .inputWithReveal { padding-right: 64px; }
 .code {
   height: 52px;
@@ -243,6 +249,8 @@
 }
 .submit:hover:not(:disabled) { background: #ffffff; color: var(--sig-ink); }
 .submit:disabled { opacity: 1; cursor: progress; background: var(--sig-bright); color: var(--sig-ink); }
+/* Unavailable but not working (e.g. Verify before a code is typed): visibly not ready. Still 5.4:1. */
+.submit:disabled:not([aria-busy="true"]) { background: var(--sig-selected); color: var(--sig-dim); cursor: not-allowed; }
 .submit:focus-visible { outline: 2px solid var(--sig-bright); outline-offset: 2px; }
 
 /* Kept for pages that still name it (Subscribe, VerifyPending, ResetPassword): the same white primary. */

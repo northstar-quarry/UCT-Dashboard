@@ -40,7 +40,7 @@ export default function VerifyPending() {
       {error && <div className={styles.error} role="alert">{error}</div>}
 
       <div className={styles.form}>
-        <button type="button" className={styles.submit} onClick={handleResend} disabled={loading}>
+        <button type="button" className={styles.submit} onClick={handleResend} disabled={loading} aria-busy={loading}>
           {loading ? <><span className={styles.spin} aria-hidden="true" />Sending…</> : 'Send the email again'}
         </button>
       </div>

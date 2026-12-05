@@ -54,13 +54,14 @@ export default function Subscribe() {
           ))}
         </ul>
 
-        {error && <div className={styles.error}>{error}</div>}
+        {error && <div className={styles.error} role="alert">{error}</div>}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 20 }}>
           <button
             className={styles.submitPro}
             onClick={handleSubscribe}
             disabled={loading}
+            aria-busy={loading}
             style={{ fontSize: 14 }}
           >
             {loading

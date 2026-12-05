@@ -87,7 +87,7 @@ export default function ResetPassword() {
               autoComplete="new-password"
               minLength={8}
             />
-            <button type="submit" className={styles.submit} disabled={loading}>
+            <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading}>
               {loading ? <><span className={styles.spin} aria-hidden="true" />Saving…</> : 'Save new password'}
             </button>
           </form>

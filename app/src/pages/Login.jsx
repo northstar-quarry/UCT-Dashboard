@@ -142,7 +142,7 @@ export default function Login() {
               placeholder="000000"
             />
           </div>
-          <button type="submit" className={styles.submit} disabled={loading || celebrating || !code.trim()}>
+          <button type="submit" className={styles.submit} disabled={loading || celebrating || !code.trim()} aria-busy={loading || celebrating}>
             {loading ? busy('Checking') : 'Verify'}
           </button>
         </form>
@@ -190,7 +190,7 @@ export default function Login() {
           autoComplete="current-password"
           aside={<Link to="/forgot-password" className={styles.forgotLink}>Forgot password?</Link>}
         />
-        <button type="submit" className={styles.submit} disabled={loading || celebrating}>
+        <button type="submit" className={styles.submit} disabled={loading || celebrating} aria-busy={loading || celebrating}>
           {loading ? busy('Logging in') : 'Log in'}
         </button>
       </form>

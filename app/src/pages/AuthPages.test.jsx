@@ -33,7 +33,25 @@ describe('Show / Hide on a password', () => {
     expect(btn).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(btn)
     expect(input).toHaveAttribute('type', 'text')
-    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true')
+    // One fixed name plus the pressed state: never "Hide password, pressed" (review minor #6).
+    expect(screen.getByRole('button', { name: 'Show password' })).toHaveAttribute('aria-pressed', 'true')
+    expect(btn).toHaveTextContent('Hide')
+  })
+})
+
+describe('busy versus unavailable buttons (review minor #4)', () => {
+  it('a button that is only unavailable is not marked busy; a working one is', async () => {
+    let finish
+    login.mockReturnValue(new Promise((r) => { finish = r }))
+    at(<Login />, '/login')
+    expect(screen.getByRole('button', { name: 'Log in' })).not.toHaveAttribute('aria-busy', 'true')
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /logging in/i })).toHaveAttribute('aria-busy', 'true'))
+    finish({ requires_totp: true, challenge_token: 'c' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Verify' })).toHaveAttribute('aria-busy', 'false')
   })
 })
 

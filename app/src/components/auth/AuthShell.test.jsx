@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import AuthShell, { takeIntro, prefersReducedMotion } from './AuthShell'
+import * as Shell from './AuthShell'
+const { default: AuthShell, prefersReducedMotion } = Shell
 
 const shell = (props = {}) => render(
   <MemoryRouter><AuthShell {...props}><p>form here</p></AuthShell></MemoryRouter>,
@@ -11,9 +12,8 @@ describe('the intro plays once per visit', () => {
   beforeEach(() => sessionStorage.clear())
   afterEach(() => vi.restoreAllMocks())
 
-  it('takeIntro is true the first time in a session, then false', () => {
-    expect(takeIntro()).toBe(true)
-    expect(takeIntro()).toBe(false)
+  it('the shell is the ONE way to claim the intro (no second exported claimer)', () => {
+    expect(Shell.takeIntro).toBeUndefined()
   })
 
   it('a second sign-in screen in the same visit shows the mark without its intro', () => {
@@ -26,8 +26,9 @@ describe('the intro plays once per visit', () => {
 
   it('blocked storage (Safari private mode) never breaks the page: no intro, no throw', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('SecurityError') })
-    expect(() => takeIntro()).not.toThrow()
-    expect(takeIntro()).toBe(false)
+    let r
+    expect(() => { r = shell() }).not.toThrow()
+    expect(r.container.querySelector('[data-auth-mark]').getAttribute('data-intro')).toBe('false')
   })
 })
 
@@ -43,7 +44,7 @@ describe('reduced motion', () => {
   it('reduced motion: no intro, even on the first screen of a visit', () => {
     window.matchMedia = (q) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {} })
     expect(prefersReducedMotion()).toBe(true)
-    expect(takeIntro()).toBe(false)
+    expect(shell().container.querySelector('[data-auth-mark]').getAttribute('data-intro')).toBe('false')
   })
 })
 

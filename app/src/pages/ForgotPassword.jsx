@@ -62,7 +62,7 @@ export default function ForgotPassword() {
                 placeholder="you@example.com"
               />
             </div>
-            <button type="submit" className={styles.submit} disabled={loading}>
+            <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading}>
               {loading ? <><span className={styles.spin} aria-hidden="true" />Sending…</> : 'Send reset link'}
             </button>
           </form>
