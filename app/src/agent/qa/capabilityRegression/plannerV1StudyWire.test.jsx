@@ -24,10 +24,11 @@ registerBuiltins()
 
 pinClock()                   // one fixed instant (testing/clock.js): the market clock never depends on when CI runs
 
-const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve']
+// study.openCharts: research-to-execution's OWN server gate (study.js EXEC_KIND, default off), armed here with the study kinds
+const KINDS = ['catalog.describe', 'study.run', 'instrument.resolve', 'study.openCharts']
 const ARMED = { stream: false, data: true, data_kinds: KINDS, planner: 'v1', study: true }
 const { study: _s, ...UNARMED } = ARMED                       // every other key the same: only the gate reads off
-const STUDY = ['study.catalog', 'study.run']
+const STUDY = ['study.catalog', 'study.run', 'study.openCharts']   // registration order (research-to-execution adds openCharts)
 const isStudy = (n) => String(n).split('.')[0] === 'study'
 const names = (body) => body.capabilities.map(c => c.name)
 
@@ -88,7 +89,7 @@ describe('planner v1 on the wire: the REROUTE request keeps study.* outside the 
   it('need_groups → the second (reroute) request still carries study.* contiguous and LAST', async () => {
     await loadConfig(ARMED)
     expect(studyArmed()).toBe(true)
-    expect([...allCapabilityNames()].filter(isStudy).sort()).toEqual(STUDY)
+    expect([...allCapabilityNames()].filter(isStudy).sort()).toEqual([...STUDY].sort())
     const say = mount()
     let need = null
     script = (body, k) => {
@@ -117,10 +118,10 @@ describe('NL-1 on the wire: the interpreter request is UNARMED unless the gate i
 
   it('study registered, /config without `study`: the NL-1 request carries no study.* and no armed field', async () => {
     await nl1On(ARMED)                                       // registers study.catalog + study.run
-    expect([...allCapabilityNames()].filter(isStudy).sort()).toEqual(STUDY)
+    expect([...allCapabilityNames()].filter(isStudy).sort()).toEqual([...STUDY].sort())
     await nl1On(UNARMED)                                     // the gate reads off; the capabilities stay registered
     expect(studyArmed()).toBe(false)
-    expect([...allCapabilityNames()].filter(isStudy).sort()).toEqual(STUDY)
+    expect([...allCapabilityNames()].filter(isStudy).sort()).toEqual([...STUDY].sort())
     const say = mount()
     await say('Rename my Momentum watchlist to Leaders')
     await waitFor(() => expect(turns.length).toBe(1), { timeout: 8000 })

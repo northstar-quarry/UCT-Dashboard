@@ -20,7 +20,7 @@
 // the references, and the plan is re-planned and committed like any other — no model
 // call, and nothing is written if a producer fails or a reference comes back empty.
 
-import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames } from './capabilities'
+import { getCapability, getOutputSource, getTargetKind, isRef, allCapabilityNames, givesType, isFixedOutputSource, outputSourceClash } from './capabilities'
 import { mark } from './trace'
 import { inheritStep } from './ledger/inherit'   // M1 PR2a: a built op keeps its step (identity when off)
 
@@ -45,6 +45,17 @@ export function refsOf(ops) {
 export function consumedProducers(ops) {
   const wanted = new Set(refsOf(ops).map(r => r.ref.from))
   return (ops || []).filter(op => getCapability(op?.action)?.produces && op.args?.as && wanted.has(String(op.args.as)))
+}
+
+/**
+ * KEPT answers (research-to-execution): a QUERY whose capability declares `keeps` (a type, or a list) is ANSWERED when
+ * the request is proposed — the member sees it — and keeps its result under its `as` name, a standing source
+ * (registerOutputSourceFamily). A later op references it like a producer; at APPLY the reference is resolved from what
+ * was KEPT (exactly what the member saw), never by asking again, and the kept op is not answered a second time.
+ */
+export function keptAnswers(ops) {
+  const wanted = new Set(refsOf(ops).map(r => r.ref.from))
+  return (ops || []).filter(op => getCapability(op?.action)?.keeps && typeof op.args?.as === 'string' && wanted.has(op.args.as))
 }
 
 /**
@@ -135,13 +146,17 @@ export function bindSourceRefs(opsIn, refMap, { host = null, message = '' } = {}
 }
 
 /** A sentence if any reference is malformed or points at nothing it may use. */
+export const nameClash = (name) => `“${name}” could mean one of UCT's own results or your study's result, so I didn't change anything. Ask again and say which one you mean.`
+
 export function checkRefs(ops, host = null) {
   // Producers count wherever they sit in the plan (they always run before any
   // consumer at apply) — the model sometimes lists the consumer first.
-  const seen = new Map()                                // alias → produced type
+  const seen = new Map()                                // alias → produced type (or types: a kept answer)
+  const keptNames = new Set()
   for (const op of ops || []) {
     const cap = getCapability(op?.action)
     if (cap?.produces && op.args?.as) seen.set(String(op.args.as), cap.produces)
+    else if (cap?.keeps && typeof op.args?.as === 'string') { seen.set(op.args.as, cap.keeps); keptNames.add(op.args.as) }
   }
   for (const op of ops || []) {
     const cap = getCapability(op?.action)
@@ -149,11 +164,14 @@ export function checkRefs(ops, host = null) {
       const v = op.args?.[arg]
       if (!isRef(v)) continue
       const inPlan = seen.get(v.from)
+      // ⛔ (merge 12-02) a name that is BOTH one of UCT's fixed results (lastScreen) and a kept result (a study kept under it, in this
+      // plan or earlier) is ambiguous: asked, never resolved to the fixed source behind the member's back
+      if ((keptNames.has(v.from) && isFixedOutputSource(v.from)) || outputSourceClash(v.from)) return nameClash(v.from)
       const src = getOutputSource(v.from)
-      if (inPlan == null && !(src && src.type === type && src.available())) {
+      if (inPlan == null && !(src && givesType(src.type, type) && src.available())) {
         return `“${v.from}” isn't a result I can use here.`
       }
-      if (inPlan != null && inPlan !== type) return `“${v.from}” doesn't produce ${type}.`
+      if (inPlan != null && !givesType(inPlan, type)) return `“${v.from}” doesn't produce ${type}.`
       if (v.top !== null && (v.top < 1 || v.top > MAX_TOP)) return `“top” must be between 1 and ${MAX_TOP}.`
     }
   }
@@ -161,6 +179,53 @@ export function checkRefs(ops, host = null) {
   // with an unknown field never reaches a proposal, let alone a write).
   for (const p of consumedProducers(ops)) {
     const why = getCapability(p.action).validateProduce?.(p.args, p.target, host)
+    if (why) return why
+  }
+  return null
+}
+
+/**
+ * A sentence when a referenced STANDING result (a source or a kept answer, never a producer that has not run yet) is
+ * available but EMPTY (its `empty()`): there is nothing to propose — said plainly, and nothing runs. null otherwise.
+ */
+// the one sentence for a standing result with nothing to use (an empty study, or one whose every row the member set aside: the
+// model-bound record of both is THIS text, so it never tells them apart)
+export const emptyRefText = (emptyText) => `${emptyText || 'That result is empty'}, so I didn't create or change anything.`
+
+export function emptyRefs(ops) {
+  const producers = new Set(consumedProducers(ops).map(p => String(p.args.as)))
+  for (const r of refsOf(ops)) {
+    if (producers.has(r.ref.from)) continue
+    const src = getOutputSource(r.ref.from)
+    if (src && typeof src.empty === 'function' && src.available() && src.empty()) return emptyRefText(src.emptyText)
+  }
+  return null
+}
+
+/**
+ * AUDIT-1 Q2: would this pending plan hit executor.js's "mixed" rail at APPLY? A consumer that EXPANDS once its reference
+ * resolves (it will create widgets: widget.addCharts, study.openCharts) beside a change to another EXISTING target is
+ * refused there — so it is said now, and no card is offered for it.
+ */
+export function expandMixes(plan, ops) {
+  const expanders = new Set((ops || []).filter((o) => {
+    const c = getCapability(o?.action)
+    return !!c?.expand && Object.keys(c.inputs || {}).some(a => isRef(o.args?.[a]))
+  }).map(o => String(o.target)))
+  if (!expanders.size) return false
+  return (plan?.plans || []).some(p => !p.virtual && !expanders.has(String(p.ref)))
+}
+
+/**
+ * AUDIT-2 L1(b): a reference whose source refuses this consumer (a source's `refuseFor`: a kept study result whose model
+ * level is not `values`, feeding a write that persists without provenance — watchlist.add) → that source's sentence.
+ * A consumer that persists its own provenance declares `carriesProvenance` (widget.addCharts, study.openCharts). null = ok.
+ */
+export function persistRefusals(ops) {
+  for (const r of refsOf(ops)) {
+    const src = getOutputSource(r.ref.from)
+    if (!src || typeof src.refuseFor !== 'function' || !src.available()) continue
+    const why = src.refuseFor(r.op.action, getCapability(r.op.action)?.carriesProvenance === true)
     if (why) return why
   }
   return null
@@ -190,11 +255,47 @@ const noteLines = (res) => (Array.isArray(res?.notes) ? res.notes.filter(n => ty
  * `ops` no longer contains the producers; substituted ops carry `trusted: true`
  * (their symbols came from UCT, not from model text).
  */
-export async function resolveRefs(ops, host) {
+// `setAside(symbol)` (optional): does the member's request set this ticker aside ("chart them all except X")? See below.
+const symbolOf = (it) => (typeof it === 'string' ? it : it?.symbol) || null
+
+/**
+ * (merge 12-02) BEFORE the card: what the member's set-aside tickers take out of the study results this request uses — read from
+ * the KEPT rows exactly as resolveRefs will at Apply (after `top`). → null (no study result feeds it) | { left: [tickers], total, kept,
+ * emptyText }. Member-facing only: the caller never puts `left` or the counts into anything model-bound (records, history).
+ */
+export async function studySetAsidePreview(ops, host, setAside) {
+  if (typeof setAside !== 'function') return null
+  const left = new Set()
+  let total = 0
+  let kept = 0
+  let emptyText = null
+  let fed = false                                     // a study result feeds this request (null otherwise)
+  for (const r of refsOf(ops)) {
+    const src = getOutputSource(r.ref.from)
+    if (!src || !givesType(src.type, r.type) || !src.available()) continue
+    let res
+    try { res = await src.resolve(host, r.type) } catch { continue }
+    if (!res?.provenance) continue
+    fed = true
+    emptyText = emptyText || src.emptyText || null
+    const list = Array.isArray(res.items) ? res.items : (res.symbols || [])
+    for (const it of list.slice(0, r.ref.top ?? MAX_TOP)) {
+      total += 1
+      const s = symbolOf(it)
+      if (s && setAside(s)) left.add(s)
+      else kept += 1
+    }
+  }
+  return fed ? { left: [...left], total, kept, emptyText } : null
+}
+
+export async function resolveRefs(ops, host, { setAside = null } = {}) {
   const bad = checkRefs(ops, host)
   if (bad) return { ok: false, reason: bad }
   const producers = consumedProducers(ops)
+  const kept = keptAnswers(ops)                         // answered when proposed: resolved below from what they kept
   const outputs = new Map()
+  const srcKey = (from, type) => `${from}|${type}`
   const lines = []
   for (const p of producers) {
     const cap = getCapability(p.action)
@@ -207,47 +308,64 @@ export async function resolveRefs(ops, host) {
     lines.push(res.summary, ...noteLines(res))
   }
   for (const r of refsOf(ops)) {
-    if (outputs.has(r.ref.from)) continue
+    if (outputs.has(r.ref.from) || outputs.has(srcKey(r.ref.from, r.type))) continue
     const src = getOutputSource(r.ref.from)
+    // a kept answer's result is gone (or a source stopped being available) between the proposal and its Apply: nothing runs
+    if (!src || !givesType(src.type, r.type) || !src.available()) return { ok: false, reason: `“${r.ref.from}” isn't a result I can use any more — ask again` }
+    // AUDIT-2 L1(b), at Apply too (fail closed): a consumer this source refuses gets nothing
+    const refused = typeof src.refuseFor === 'function' ? src.refuseFor(r.op.action, getCapability(r.op.action)?.carriesProvenance === true) : null
+    if (refused) return { ok: false, reason: refused.replace(/\.? Nothing was changed\.$/, '') }
     let res
     mark(`resolve:${r.ref.from}`)
-    try { res = await src.resolve(host) } catch (e) { return { ok: false, reason: e?.message || 'that result is not available' } }
-    mark(`resolved:${r.ref.from}`, (res?.symbols || []).length)
-    outputs.set(r.ref.from, res)
-    lines.push(res.summary)
+    try { res = await src.resolve(host, r.type) } catch (e) { return { ok: false, reason: e?.message || 'that result is not available' } }
+    mark(`resolved:${r.ref.from}`, (res?.items || res?.symbols || []).length)
+    outputs.set(srcKey(r.ref.from, r.type), res)
+    if (res?.summary && !lines.includes(res.summary)) lines.push(res.summary)
   }
   let empty = false
+  const provenance = []
+  const leftOut = new Set()                             // (merge 12-02) the set-aside tickers that WERE in the result: member-only
   const out = []
   for (const op of ops) {
-    if (producers.includes(op)) continue
+    // a kept answer (any `keeps` query) was answered when the request was proposed: never answered again at Apply
+    if (producers.includes(op) || kept.includes(op) || getCapability(op?.action)?.keeps) continue
     const cap = getCapability(op?.action)
     let args = op.args
     let trusted = false
+    let tag = null                                      // AUDIT-1 Q1: the model-isolated result this op's values came from
     const asked = {}                                    // arg → the `top` the member asked for
-    for (const [arg] of Object.entries(cap?.inputs || {})) {
+    for (const [arg, type] of Object.entries(cap?.inputs || {})) {
       const v = args?.[arg]
       if (!isRef(v)) continue
-      const res = outputs.get(v.from)
+      const res = outputs.get(v.from) || outputs.get(srcKey(v.from, type))
+      // a typed source may hand over `items` (e.g. study rows: {symbol, date}); a ticker list is `symbols`
+      const list = Array.isArray(res?.items) ? res.items : (res?.symbols || [])
       // "All of them" (top null) must be ALL of them: a producer that holds more than it could
       // hand over says so, and nothing is written — never a silent first-N.
-      if (v.top == null && Number(res?.count) > (res?.symbols || []).length) {
+      if (v.top == null && Number(res?.count) > list.length) {
         const n = Number(res.count).toLocaleString()
-        return { ok: false, reason: `that's ${n} stocks — more than the ${(res.symbols || []).length.toLocaleString()} I put in one request. Narrow it (add a condition) or say how many (e.g. the top 200)` }
+        return { ok: false, reason: `that's ${n} stocks — more than the ${list.length.toLocaleString()} I put in one request. Narrow it (add a condition) or say how many (e.g. the top 200)` }
       }
       // ⛔ "The top 10" of a ranking whose field has no values would be an arbitrary 10: refused.
       if (v.top != null && res?.unranked) {
         const { label, dir } = res.unranked
         return { ok: false, reason: `${label} data is unavailable for those results, so the ${dir === 'asc' ? 'lowest' : 'highest'} ${v.top} by ${label} can't be established from the available data — nothing was added` }
       }
-      const picked = (res?.symbols || []).slice(0, v.top ?? MAX_TOP)
+      let picked = list.slice(0, v.top ?? MAX_TOP)
+      // ⛔ (merge 12-02) a ticker the member's OWN words set aside ("chart them all except X": chartRail.tickerSetAside) is never
+      // written from a model-isolated result: the model cannot drop it (it never sees the result) and the card names no symbol.
+      // Applied after `top` (never a row past the N approved); everything set aside → empty, and nothing runs.
+      if (res?.provenance && typeof setAside === 'function') picked = picked.filter(it => { const s = symbolOf(it); if (s && setAside(s)) { leftOut.add(s); return false } return true })
       if (!picked.length) empty = true
       args = { ...args, [arg]: picked }
+      // a source that says its values are PROVENANCE-tracked (a kept study result): the op and what it used are tagged
+      if (res?.provenance) { tag = v.from; provenance.push({ alias: v.from, items: picked }) }
       asked[arg] = v.top
       trusted = true
     }
-    out.push(trusted ? { ...op, args, trusted: true, asked } : op)
+    out.push(trusted ? { ...op, args, trusted: true, asked, ...(tag ? { provenance: tag } : {}) } : op)
   }
-  return { ok: true, empty, ops: out, lines, outputs }
+  return { ok: true, empty, ops: out, lines, outputs, provenance, setAside: [...leftOut] }
 }
 
 /**
@@ -270,7 +388,7 @@ export function expandOps(ops) {
     // `fromExpand` groups the ops one request stands for (the planner's op budget
     // counts the REQUEST, not its expansion); `trusted` carries over (symbols that
     // came from UCT's own Screener / saved list are not looked up again).
-    out.push(...r.ops.map(o => inheritStep({ ...o, fromExpand: k, ...(op.trusted ? { trusted: true } : {}) }, [op])))
+    out.push(...r.ops.map(o => inheritStep({ ...o, fromExpand: k, ...(op.trusted ? { trusted: true } : {}), ...(op.provenance ? { provenance: op.provenance } : {}) }, [op])))
     if (r.line) lines.push(r.line)
     if (r.proposal) proposal.push(r.proposal)
   }

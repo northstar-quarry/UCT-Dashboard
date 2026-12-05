@@ -33,6 +33,7 @@ const PROVIDERS = new Map()
 // same numbers; tests/test_uct_agent_contract.py and agentContracts.test.js hold both to it).
 import { isTimeframeEnum, parseTimeframe } from './capabilities/timeframeWords'
 import MANIFEST_CONTRACT from './contract/manifest.contract.json'
+import { redactStudyContext, studyContextHost } from './studyProvenance'
 export { MANIFEST_CONTRACT }
 export const MANIFEST_VERSION = MANIFEST_CONTRACT.manifestVersion
 
@@ -361,7 +362,26 @@ export function registerContextProvider(p) {
 export const SYMBOLS = 'symbols'
 const SOURCES = new Map()
 export function registerOutputSource(src) { SOURCES.set(src.ref, src); return () => SOURCES.delete(src.ref) }
-export const getOutputSource = (ref) => SOURCES.get(ref) || null
+// A FAMILY of standing results named at run time (research-to-execution: each study result the member was shown, kept
+// under the name its study.run op gave it — capabilities/studyResults.js). `lookup(ref)` → a source ({ ref, type,
+// available(), summary(), resolve(host, type) }; `type` one type or a list of them) or null. A fixed source of that ref wins.
+const FAMILIES = new Set()
+export function registerOutputSourceFamily(lookup) { FAMILIES.add(lookup); return () => FAMILIES.delete(lookup) }
+export const getOutputSource = (ref) => {
+  const fixed = SOURCES.get(ref)
+  if (fixed) return fixed
+  for (const lookup of FAMILIES) { try { const s = lookup(ref); if (s) return s } catch { /* a family never breaks a lookup */ } }
+  return null
+}
+// (merge 12-02) a name BOTH a fixed source (lastScreen) and a kept family result answer: ambiguous — the caller asks, never picks
+export const isFixedOutputSource = (ref) => SOURCES.has(ref)
+export const outputSourceClash = (ref) => {
+  if (!SOURCES.has(ref)) return false
+  for (const lookup of FAMILIES) { try { if (lookup(ref)) return true } catch { /* a family never breaks a lookup */ } }
+  return false
+}
+/** Does a producer / source declaring `declared` (one type, or a list of types) give `type`? */
+export const givesType = (declared, type) => (Array.isArray(declared) ? declared.includes(type) : declared === type)
 
 /** A reference value: exactly { from: string, top: integer|null } — nothing else. */
 export function isRef(v) {
@@ -485,7 +505,9 @@ export async function refreshContext(budgetMs = 1500, { groups = null, host = nu
 }
 
 /** Build every registered provider's context section. Short refs ("c1") map to real refs. */
-export function buildContext(host, ctx = {}) {
+export function buildContext(host0, ctx = {}) {
+  // ⛔ AUDIT-2 L2: a chart a model-isolated study made is read without its view (the window around the study day)
+  const host = studyContextHost(host0)
   const refMap = {}
   const counters = {}
   const refFor = (kind, realRef) => {
@@ -508,7 +530,9 @@ export function buildContext(host, ctx = {}) {
     if (typeof p.compact !== 'function' || sections[p.key] === undefined) continue
     try { sections[p.key] = p.compact(sections[p.key]) } catch { /* keep the full section */ }
   }
-  return { context: sections, refMap }
+  // ⛔ AUDIT-1 Q1 (research-to-execution): what a model-isolated STUDY put on the board (tagged charts / list entries, the
+  // dates it gave) never reaches a model through any section — every model-bound context is built here (studyProvenance.js)
+  return { context: redactStudyContext(sections, host0), refMap }
 }
 
 /** The client's context budget, under the server's hard cap (MAX_CONTEXT_BYTES = 24000). */

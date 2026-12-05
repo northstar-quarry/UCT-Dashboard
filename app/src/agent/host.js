@@ -153,6 +153,9 @@ export function buildChartSource({ chartApiById, getWidgets, selectedChart = nul
           alertScope: e.r.tabId ? `${e.r.chartId}:${e.r.tabId}` : e.r.chartId,
           // the chart's hand-placed watermark (opts.watermarkPos), which beats cs.watermark.x/y; null = centred
           watermarkPos: e.r.watermarkPos ?? null,
+          // research-to-execution (AUDIT-2 L1): the SAVED provenance of a chart a model-isolated study made (the widget's own
+          // opts.studyTag, restored from the layout's ledger on load: agent/studyLedger.js); null for every other chart
+          studyTag: e.w?.opts?.studyTag ?? null,
           // the workspace chart theme this chart draws with ('sunrise' overrides the member's canvas colors)
           canvasTheme: e.r.canvasTheme ?? null,
           linkedCount, group: e.r.groupKey,

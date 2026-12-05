@@ -34,6 +34,9 @@ for (const r of corpus.refusals || []) for (const s of r.steps || []) if (s.say)
 for (const w of golden.workflows) for (const s of w.steps || []) if (s.say) TEXTS.push({ src: `golden:${w.id}`, text: s.say, board: w.board, recent: [] })
 
 const isStudy = (n) => String(n).split('.')[0] === 'study'
+// The study.* a request on this message's surface carries, in registration order: study.openCharts (research-to-execution)
+// is a CHARTS write, so a terminal-board message carries study.catalog + study.run only (capability.surfaces, as always).
+const onSurface = (names, all) => all.filter(n => names.includes(n))
 // one pass over every message: the names, the routing and the budget cut, plus the request's manifest bytes
 const route = (o = {}) => TEXTS.map(t => {
   const r = routedNames(t.text, { host: panelHost(t.board || 'ONE'), recentActions: t.recent, ...o })
@@ -73,7 +76,7 @@ describe('planner v1: study.* only for an armed admin, only OUTSIDE the routing 
     expect(TEXTS.length).toBeGreaterThanOrEqual(1344)
     expect(OUTSIDE_BUDGET_DOMAINS).toEqual(['study'])
     expect(ARMED_AT_LOAD).toBe(true)
-    expect(STUDY.map(c => c.name).sort()).toEqual(['study.catalog', 'study.run'])
+    expect(STUDY.map(c => c.name).sort()).toEqual(['study.catalog', 'study.openCharts', 'study.run'])
   })
 
   it('the budgeted pool never holds a study.* capability; the extras are study.* only, and only when armed', () => {
@@ -104,7 +107,8 @@ describe('planner v1: study.* only for an armed admin, only OUTSIDE the routing 
 
   it('armed: the request is the budgeted selection with study.* appended at its END (routing and budget cut unchanged)', () => {
     const bad = TEXTS.map((t, k) => {
-      const want = [...off.req[k].names, ...STUDY.map(c => c.name)]
+      const want = [...off.req[k].names, ...onSurface(on.req[k].names, STUDY.map(c => c.name))]
+      if (!['study.catalog', 'study.run'].every(n => want.includes(n))) return `${t.src} "${t.text}" (no study.catalog / study.run)`
       const ok = JSON.stringify(on.req[k].names) === JSON.stringify(want)
         && JSON.stringify(on.req[k].routing) === JSON.stringify(off.req[k].routing) && JSON.stringify(on.req[k].over) === JSON.stringify(off.req[k].over)
       return ok ? null : `${t.src} "${t.text}"`
@@ -126,18 +130,18 @@ describe('planner v1: study.* only for an armed admin, only OUTSIDE the routing 
     expect(withZz.full.map(c => c.name)).toContain('study.zz')
     const diffs = TEXTS.map((t, k) => (sig(withZz.sel[k]) === sig(off.req[k]) ? null : t.src)).filter(Boolean)
     expect(diffs).toEqual([])
-    const bad = withZz.req.map((r, k) => (JSON.stringify(r.names) === JSON.stringify([...withZz.sel[k].names, ...withZz.full.filter(c => isStudy(c.name)).map(c => c.name)]) ? null : `${TEXTS[k].src}: ${r.names.slice(-4).join(',')}`)).filter(Boolean)
+    const bad = withZz.req.map((r, k) => (JSON.stringify(r.names) === JSON.stringify([...withZz.sel[k].names, ...onSurface(r.names, withZz.full.filter(c => isStudy(c.name)).map(c => c.name))]) && r.names.includes('study.zz') ? null : `${TEXTS[k].src}: ${r.names.slice(-4).join(',')}`)).filter(Boolean)
     expect(bad).toEqual([])
   })
 
   it('the extras never take a slot: past the per-request limit they are left out whole', () => {
     const mk = (n) => Array.from({ length: n }, (_, i) => ({ name: `x.a${i}`, domain: 'x' }))
     const limit = MANIFEST_CONTRACT.limits.maxCapabilities
-    const routed = { manifest: mk(limit - 1), routing: null }
+    const routed = { manifest: mk(limit - STUDY.length + 1), routing: null }
     expect(withOutsideBudget(routed, STUDY)).toBe(routed)
-    const fits = withOutsideBudget({ manifest: mk(limit - 2), routing: { selected: [] } }, STUDY)
+    const fits = withOutsideBudget({ manifest: mk(limit - STUDY.length), routing: { selected: [] } }, STUDY)
     expect(fits.manifest.length).toBe(limit)
-    expect(fits.manifest.slice(0, limit - 2).map(c => c.name)).toEqual(mk(limit - 2).map(c => c.name))
+    expect(fits.manifest.slice(0, limit - STUDY.length).map(c => c.name)).toEqual(mk(limit - STUDY.length).map(c => c.name))
     expect(withOutsideBudget(routed, [])).toBe(routed)
   })
 

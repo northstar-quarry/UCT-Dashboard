@@ -81,7 +81,27 @@ def page(table, node_id: str, ref: str) -> dict:
                          "label": D.label(c), "fmt": D.fmt_kind(c)} for c in table.columns],
             "rows": [{c["key"]: r.get(c["key"]) for c in table.columns} for r in rows],
             "cells": D.cells(table, table.columns, rows),
-            "page": {"rows": len(rows), "of": len(table.rows)}}
+            "page": {"rows": len(rows), "of": len(table.rows)},
+            # research-to-execution (AUDIT-2 L3): the result's MODEL LEVEL (exec.model_level: the min over every source that
+            # shaped it, default-deny) and its source lineage, value-free, so the browser decides what a write made FROM
+            # it may do (a watchlist entry from a `none` result is refused: it would persist where the model reads)
+            "model": _model_level(table), "lineage": _lineage(table)}
+
+
+def _model_level(table) -> str:
+    try:
+        from api.services.uct_agent.study.exec import model_level   # lazy: exec imports the store, not this module
+        lvl = model_level(table)
+    except Exception:  # noqa: BLE001 -- unreadable lineage is `none` (default-deny)
+        return "none"
+    return lvl if lvl in ("none", "shape", "values") else "none"
+
+
+def _lineage(table) -> list:
+    out = set()
+    for s in getattr(table, "sources", ()) or ():
+        out.add("/".join(str(x) for x in s) if isinstance(s, tuple) else str(s))
+    return sorted(out)[:12]
 
 
 def proxy_lines(plan: dict) -> list:

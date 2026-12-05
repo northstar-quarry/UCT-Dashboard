@@ -33,6 +33,7 @@ import { isAppVisible } from '../../lib/deskVisibility'
 import { useAgentAccess, AGENT_OPEN_EVENT, AGENT_OPEN_KEY, readLocal, writeLocal } from '../../agent/agentFlag'
 import AgentDock from '../../agent/AgentDock'
 import { buildWorkspaceHost } from '../../agent/host'
+import { stampStudyLedger } from '../../agent/studyLedger'
 import { useInRouterContext } from 'react-router-dom'
 import AgentNavBridge from '../../agent/AgentNavBridge'
 import { useAgentPageHost } from '../../agent/agentApp'
@@ -453,7 +454,8 @@ const HEADER_LABELS = labelMap('header')   // shown on the smart-placement ghost
 // because killing one copy leaves five. One function, and a rail asserting no site
 // bypasses it, is the whole guard.
 export function serializeLayout(layout) {
-  return JSON.stringify({ ...(layout || {}), version: LAYOUT_SCHEMA_VERSION })
+  // AUDIT-2 L1: a chart the Agent made from a model-isolated study is SAVED flagged (agent/studyLedger.js; a no-op otherwise)
+  return JSON.stringify({ ...(stampStudyLedger(layout) || {}), version: LAYOUT_SCHEMA_VERSION })
 }
 
 export function parseLayout(raw) {
@@ -501,7 +503,8 @@ export function parseLayout(raw) {
         // coordinates on a guess; keep them and let clampWidgetsToRows bound them.
         cols = GRID_COLS
       }
-      return { ...parsed, widgets: clampWidgetsToRows(widgets), cols, version: LAYOUT_SCHEMA_VERSION }
+      // AUDIT-2 L1: a study-made chart whose flag was lost comes back flagged from the blob's ledger (fail closed)
+      return stampStudyLedger({ ...parsed, widgets: clampWidgetsToRows(widgets), cols, version: LAYOUT_SCHEMA_VERSION })
     }
   } catch {}
   return null
