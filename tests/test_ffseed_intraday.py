@@ -199,14 +199,18 @@ def test_first_day_keeps_a_series_contiguous_or_leaves_it_alone():
     assert intraday.first_day(FRI, et(THU, 10, 15), 5) == THU            # stops yesterday: from there
     assert intraday.first_day(FRI, et(date(2026, 11, 13), 15, 55), 5) is None  # 7 days back, reach 5: alone
     assert intraday.first_day(FRI, et(date(2026, 11, 13), 15, 55), 14) == date(2026, 11, 13)
-    assert intraday.reach_days() == 30
+    # the long tail's 5m as the worker's store held it on 2026-12-04: two and eleven months back are joined
+    assert intraday.first_day(FRI, et(date(2026, 9, 25), 15, 55), intraday.reach_days()) == date(2026, 9, 25)
+    assert intraday.first_day(FRI, et(date(2025, 12, 29), 15, 55), intraday.reach_days()) == date(2025, 12, 29)
+    assert intraday.first_day(FRI, et(date(2025, 6, 20), 15, 55), intraday.reach_days()) is None
+    assert intraday.reach_days() == 400            # 13 months: the long tail's 5m sat 31 to 365 days back
 
 
 # ---- the pass ------------------------------------------------------------------------------------
 
 def test_the_pass_fetches_5m_and_15m_and_derives_30m_and_60m_from_the_stored_15m():
     st, calls = FakeStore(), []
-    month_back = [bar(et(date(2026, 10, 20), 10, 0))]
+    month_back = [bar(et(date(2025, 6, 20), 10, 0))]      # 17 months back: beyond the reach (400 days)
     for tf, rows in forming(FRI, 10, 16).items():
         st.put("CUR", tf, rows)                      # holds part of the session, a forming bucket last
         st.put("BAD", tf, rows)

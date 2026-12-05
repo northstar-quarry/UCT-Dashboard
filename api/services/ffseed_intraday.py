@@ -299,8 +299,14 @@ def _seal_checked(sym: str, tf: str) -> Optional[float]:
 
 def reach_days() -> int:
     """How far back (calendar days) a stored tail may be for the pass to join it. The serve path's tail
-    repair fetches from the stored tail's day however old; this bounds one symbol's request."""
-    return max(1, _int_env("FFSEED_INTRADAY_REACH_DAYS", 30))
+    repair fetches from the stored tail's day however old; this bounds one symbol's request.
+
+    400 since 2026-12-05 (was 30). Measured on the worker's store for the 2026-12-04 build (13,413 symbols):
+    2,611 symbols' 5m were left out as `behind` every night, their stored tail 31 to 90 days back (2,549) or
+    91 to 365 (41), because the long tail's 5m is written once by the crawler and nothing joins it again
+    (15m: 203). A year and a month reaches every one of them; a tail the pass has joined is the session's
+    from then on, so the long request is made once per symbol."""
+    return max(1, _int_env("FFSEED_INTRADAY_REACH_DAYS", 400))
 
 
 def _stored_day_tail(sym: str, tf: str, d: date) -> Optional[int]:
