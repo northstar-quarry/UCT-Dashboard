@@ -244,12 +244,14 @@ def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: 
         return env.refused(kind, params, f"unknown kind {kind!r}")
     if not kind_enabled(kind):
         return env.refused(kind, params, f"{kind} is not switched on for UCT Agent ({KINDS_ENV})")
+    # a scan kind says its own switch first (screen.explain is a scan kind AND model-isolated: with scans off, the
+    # member's sentence names the scan switch, as for every other scan kind); every check below still has to pass
+    if k.category == "scan" and not scan_enabled():
+        return env.refused(kind, params, "Agent scans are off (UCT_AGENT_SCAN)")
     if k.model_isolated and not isolated_enabled(kind):
         return env.refused(kind, params, "this data is not available to UCT Agent yet")
     if k.model_isolated and purpose != "answer":
         return env.refused(kind, params, "this data is shown to the member only and is never used for research")
-    if k.category == "scan" and not scan_enabled():
-        return env.refused(kind, params, "Agent scans are off (UCT_AGENT_SCAN)")
     if _symbols_in(params) > k.max_symbols:
         return env.refused(kind, params, f"at most {k.max_symbols} symbols per read")
     if k.validate is not None:

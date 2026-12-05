@@ -117,9 +117,13 @@ def _is_effectively_blank(logo: Image.Image) -> bool:
         return False
 
 
-def logo_tile(sym: str, size: int, logo_path: str | None) -> Image.Image:
+def logo_tile(sym: str, size: int, logo_path: str | None,
+              monogram: dict | None = None) -> Image.Image:
     """A rounded logo tile; gold-ringed monogram when the logo is a miss --
-    or when the cached art is effectively blank (`_is_effectively_blank`)."""
+    or when the cached art is effectively blank (`_is_effectively_blank`).
+
+    `monogram` re-dresses ONLY that fallback tile (keys: font, fill, ring, ink,
+    ring_w); None = the gold-ringed DejaVu monogram, byte-for-byte as before."""
     radius = int(size * 0.24)
     if logo_path and os.path.exists(logo_path):
         try:
@@ -150,6 +154,17 @@ def logo_tile(sym: str, size: int, logo_path: str | None) -> Image.Image:
     # Monogram fallback
     tile = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     dr = ImageDraw.Draw(tile)
+    if monogram is not None:
+        dr.rounded_rectangle([0, 0, size - 1, size - 1], radius=radius,
+                             fill=monogram["fill"], outline=monogram["ring"],
+                             width=monogram.get("ring_w", 1))
+        letter = (sym or "?")[:1].upper()
+        f = font(monogram["font"], int(size * 0.46))
+        w = dr.textlength(letter, font=f)
+        bb = dr.textbbox((0, 0), letter, font=f)
+        dr.text(((size - w) / 2, (size - (bb[3] - bb[1])) / 2 - bb[1]), letter,
+                font=f, fill=monogram["ink"])
+        return tile
     dr.rounded_rectangle([0, 0, size - 1, size - 1], radius=radius,
                          fill=(38, 41, 52, 255), outline=GOLD + (255,), width=2)
     letter = (sym or "?")[:1].upper()

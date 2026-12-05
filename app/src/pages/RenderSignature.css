@@ -1,30 +1,36 @@
 /* UCT Signature skin for the headless newsletter render pages (/r/breadth, /r/internals).
    Only active under ?skin=signature (class .uts-skin). See docs/uct-signature-style.md. */
-.uts-page { background: #111214; min-height: 100vh; font-family: var(--font-sans, 'Instrument Sans', -apple-system, 'Segoe UI', sans-serif); }
-.uts-skin { --uts-up: 63, 191, 154; --uts-down: 232, 102, 90; background: #111214; color: #ededed; display: inline-block; min-width: 700px; padding: 18px 18px 12px; box-sizing: border-box; }
-.uts-skin .uts-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 14px; }
-.uts-skin .uts-title { color: #f8f7f3; font-size: 17px; font-weight: 700; }
-.uts-skin .uts-sub { color: #93939a; font-weight: 500; font-size: 13px; }
-.uts-skin .uts-brand { display: flex; align-items: center; gap: 7px; color: #a9a59b; font-size: 12px; font-weight: 600; }
+.uts-page { background: #111214; min-height: 100vh; font-family: 'Instrument Sans', var(--font-sans, -apple-system, 'Segoe UI', sans-serif); }
+/* One face for everything, numbers and dates included: the app sans with tabular
+   figures (Instrument Sans ships `tnum`), so columns line up without a monospace. */
+.uts-skin { --uts-up: 63, 191, 154; --uts-down: 232, 102, 90; background: #111214; color: #ededed; display: inline-block; min-width: 700px; padding: 22px 22px 14px; box-sizing: border-box; font-family: 'Instrument Sans', var(--font-sans, -apple-system, 'Segoe UI', sans-serif); font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }
+.uts-skin .uts-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px 16px; }
+.uts-skin .uts-title { color: #f8f7f3; font-size: 18px; font-weight: 700; }
+.uts-skin .uts-sub { color: #93939a; font-weight: 500; font-size: 13.5px; }
+.uts-skin .uts-brand { display: flex; align-items: center; gap: 7px; color: #a9a59b; font-size: 12px; font-weight: 600; align-self: center; }
 .uts-skin .uts-brand img { height: 16px; opacity: .6; filter: grayscale(1); }
-.uts-skin .uts-card { background: #1a1b1f; border-radius: 9px; padding: 6px 4px; overflow: hidden; }
-.uts-skin .uts-table { border-collapse: collapse; width: 100%; }
-.uts-skin th { color: #93939a; font-weight: 600; text-align: center; white-space: nowrap; padding: 6px 12px; font-size: 13px; }
-.uts-skin .uts-grp th { font-size: 12px; color: #a9a59b; padding-top: 10px; }
-.uts-skin .uts-cols th { border-bottom: 1px solid #26282c; padding-bottom: 9px; }
-.uts-skin td { font-family: 'IBM Plex Mono', monospace; font-size: 16px; text-align: center; white-space: nowrap; padding: 9px 12px; color: #ededed; }
-.uts-skin tbody tr + tr td { border-top: 1px solid #26282c; }
-.uts-skin .uts-date { text-align: left; padding-left: 16px; font-family: inherit; font-weight: 600; color: #a9a59b; }
-.uts-skin td.uts-date { font-family: 'IBM Plex Mono', monospace; font-size: 15px; }
-.uts-skin .uts-newest td.uts-date { color: #f8f7f3; box-shadow: inset 2px 0 0 var(--ut-gold, #dcbb5e); }
+.uts-skin .uts-card { background: #1a1b1f; border-radius: 12px; padding: 8px 10px; overflow: hidden; }
+/* breadth tables: hairlines between rows only; no vertical lines, no column blocks */
+.uts-skin .uts-table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.uts-skin th { color: #93939a; font-weight: 600; text-align: center; white-space: nowrap; padding: 8px 6px; font-size: 12.5px; }
+.uts-skin .uts-grp th { padding: 10px 6px 0; font-size: 12px; font-weight: 600; color: #93939a; }
+.uts-skin .uts-grp th span { display: block; padding-bottom: 7px; margin: 0 8px; border-bottom: 1px solid #2a2c31; }
+.uts-skin .uts-grp th:empty { padding: 0; }
+.uts-skin .uts-cols th { padding-top: 10px; padding-bottom: 10px; }
+.uts-skin td { font-size: 15.5px; font-weight: 500; text-align: center; white-space: nowrap; padding: 5px 6px; color: #ededed; }
+.uts-skin tbody tr td { border-top: 1px solid #26282c; }
+.uts-skin .uts-date { text-align: left; padding-left: 14px; padding-right: 14px; }
+.uts-skin td.uts-date { font-size: 14px; font-weight: 500; color: #a9a59b; }
+.uts-skin .uts-newest td.uts-date { color: #f8f7f3; font-weight: 600; box-shadow: inset 2px 0 0 var(--ut-gold, #dcbb5e); }
 .uts-skin td.uts-blank { color: #93939a; }
-.uts-skin .uts-t-g3 { background: rgba(var(--uts-up), .30); }
-.uts-skin .uts-t-g2 { background: rgba(var(--uts-up), .19); }
-.uts-skin .uts-t-g1 { background: rgba(var(--uts-up), .09); }
-.uts-skin .uts-t-a  { background: rgba(248, 247, 243, .05); }
-.uts-skin .uts-t-r1 { background: rgba(var(--uts-down), .09); }
-.uts-skin .uts-t-r2 { background: rgba(var(--uts-down), .19); }
-.uts-skin .uts-t-r3 { background: rgba(var(--uts-down), .30); }
+/* the value chip: a soft rounded tint inset in its cell, alpha by strength */
+.uts-skin .uts-v { display: inline-block; min-width: 3.9em; padding: 5px 10px; border-radius: 6px; line-height: 1.25; box-sizing: border-box; }
+.uts-skin .uts-up.uts-s1 { background: rgba(var(--uts-up), .07); }
+.uts-skin .uts-up.uts-s2 { background: rgba(var(--uts-up), .14); }
+.uts-skin .uts-up.uts-s3 { background: rgba(var(--uts-up), .24); color: #7fd9bd; font-weight: 600; }
+.uts-skin .uts-dn.uts-s1 { background: rgba(var(--uts-down), .07); }
+.uts-skin .uts-dn.uts-s2 { background: rgba(var(--uts-down), .14); }
+.uts-skin .uts-dn.uts-s3 { background: rgba(var(--uts-down), .24); color: #f3a097; font-weight: 600; }
 .uts-skin .uts-foot { display: flex; justify-content: space-between; color: #93939a; font-size: 11px; padding: 12px 4px 0; }
 .uts-skin.uts-internals { padding-bottom: 12px; }
 .uts-skin .uts-body { padding: 14px; }
@@ -33,7 +39,7 @@
 .uts-skin.uts-internals * { text-transform: none !important; letter-spacing: 0 !important; }
 .uts-skin.uts-internals [class*="tileCard" i]::before, .uts-skin.uts-internals [class*="_tile_"]::before { display: none !important; }
 .uts-skin.uts-internals [class*="chip" i] { border-color: #26282c !important; background: rgba(248, 247, 243, .04) !important; }
-.uts-skin.uts-internals canvas { filter: saturate(.55) brightness(.92); border-radius: 7px; }
+.uts-skin.uts-internals canvas { filter: saturate(.5) brightness(.9) contrast(.9); border-radius: 7px; }
 .uts-skin .uts-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: #93939a; font-size: 11px; padding: 10px 4px 0; }
 .uts-skin .uts-legend span { display: inline-flex; align-items: center; gap: 4px; }
-.uts-skin .uts-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; filter: saturate(.55) brightness(.92); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, .08); }
+.uts-skin .uts-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; filter: saturate(.5) brightness(.9) contrast(.9); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, .08); }

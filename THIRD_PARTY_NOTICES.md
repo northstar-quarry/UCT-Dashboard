@@ -9,7 +9,13 @@ Policy: [`docs/pine/LICENSING.md`](docs/pine/LICENSING.md).
 
 ## Vendored source
 
-*Nothing yet.*
+- **Instrument Sans** (font), The Instrument Sans Project Authors,
+  https://github.com/Instrument/instrument-sans, SIL Open Font License 1.1. The web app
+  self-hosts Google Fonts' v4 woff2 files (`app/public/fonts/`); the Signature calendar
+  cards use static TTF instances of them (`api/services/desk_assets/InstrumentSans*.ttf`,
+  made by `tools/build_instrument_sans_ttf.py`: wght pinned at 400/500/600/700, latin and
+  latin-ext merged, the tabular-figure cut kept as `InstrumentSansTab-*`). Unchanged
+  glyphs. Licence text: `api/services/desk_assets/InstrumentSans-OFL.txt`.
 
 This heading exists before the first entry on purpose. The moment a file is copied in is
 exactly when attribution is easiest to skip and hardest to reconstruct later, so the

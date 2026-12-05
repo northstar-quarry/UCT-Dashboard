@@ -20,8 +20,8 @@ figures below are Basic's. Two spenders share the plan, each with its own HARD d
   REST (`DAILY_CALL_CAP` = 1,500 calls a UTC day): one `/simple/price` call prices every coin in
       `COIN_IDS` at once and is held `QUOTE_TTL_S` (60 s): at most 1,440 calls a day, plus the
       four `/coins/markets` pages `crypto_live` reads about once a day to name pairs' coins, and
-      the one page `crypto_markets` reads about once a day for the top-150 list (retried at
-      most every 3 hours after a miss).
+      the two pages `crypto_markets` reads about once a day for the top list (500 coins, so 150
+      of them have an FMP pair; retried at most every 3 hours after a miss).
       `quote(asset)` answers from the live stream instead whenever it holds a fresh price.
   STREAM (`STREAM_DAILY_CREDIT_CAP` = 1,700 credits = 17,000 updates a UTC day): the live chart
       prices (`api/services/crypto_live.py`). Worst case one coin streamed all day at CoinGecko's
