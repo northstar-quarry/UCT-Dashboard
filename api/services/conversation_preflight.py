@@ -203,7 +203,11 @@ def is_advisory(message: Any) -> bool:
 @functools.lru_cache(maxsize=1)
 def _naming() -> Tuple["re.Pattern[str]", "re.Pattern[str]"]:
     n = rules()["naming"]
-    return re.compile(n["cue"], re.I), re.compile(n["stop"], re.I)
+    # ⭐⭐ (2026-12-04, capability matrix HD001) the STOP is case-sensitive: a lowercase connective ends a name ("call it
+    # Swing Line and colour it red"), a Title-Case one inside it does not ("rename it to My On Balance Volume" was cut to
+    # "My", and "On Balance Volume" read as a request for that indicator, so the rename was answered as already built).
+    # The browser reads the same rule (`derivedName.NAMING_STOP`).
+    return re.compile(n["cue"], re.I), re.compile(n["stop"])
 
 
 def _cue_name(raw: str) -> str:

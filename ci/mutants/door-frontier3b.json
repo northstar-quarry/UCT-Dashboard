@@ -92,6 +92,15 @@
       "to": "    for prefix in ():\n",
       "rail": "python -m pytest tests/test_door_catalogue_names_are_data.py -q -p no:cacheprovider -k A1449",
       "expectRed": "test_THE_CASE_A1449_a_name_past_its_first_comma_written_whole_is_data"
+    },
+    {
+      "id": "F3-R33",
+      "mutant": "the naming stop is case-insensitive again: 'rename it to My On Balance Volume' is cut to 'My' (HD001)",
+      "file": "api/services/conversation_preflight.py",
+      "from": "    return re.compile(n[\"cue\"], re.I), re.compile(n[\"stop\"])\n",
+      "to": "    return re.compile(n[\"cue\"], re.I), re.compile(n[\"stop\"], re.I)\n",
+      "rail": "python -m pytest tests/test_rename_to_a_title_case_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_whole_title_case_name_is_the_name"
     }
   ]
 }
