@@ -101,6 +101,15 @@
       "to": "    return re.compile(n[\"cue\"], re.I), re.compile(n[\"stop\"], re.I)\n",
       "rail": "python -m pytest tests/test_rename_to_a_title_case_name.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_whole_title_case_name_is_the_name"
+    },
+    {
+      "id": "F3-R34",
+      "mutant": "a second indicator that is the whole answer is written in Pine again, never JavaScript (Set H HD022)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if (script_open and js_open and result.get(\"disposition\") != \"change\" and another_call_fits()\n",
+      "to": "    if (False and script_open and js_open and result.get(\"disposition\") != \"change\" and another_call_fits()\n",
+      "rail": "python -m pytest tests/test_second_indicator_is_javascript_first.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_second_indicator_is_written_in_javascript"
     }
   ]
 }

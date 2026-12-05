@@ -15364,7 +15364,7 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id: Any = None, chart: Any = None,
                           cap_usd: float = 0.0, calls: Optional[List[Dict[str, Any]]] = None, revision: int = 0,
                           trace: Optional[Dict[str, Any]] = None, cancelled: Optional[threading.Event] = None,
-                          turns: Any = None, bench_empty: bool = False) -> Dict[str, Any]:
+                          turns: Any = None, bench_empty: bool = False, js_open: bool = False) -> Dict[str, Any]:
     """The formula turn's answer, and, when it handed on a second indicator (`second_indicator_ask`), that indicator
     written as a script of its own (the window draws it in one tap; the indicator on the bench is not touched):
       * after an `unsupported` answer, the script IS the answer;
@@ -15376,6 +15376,24 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
     if ask is None:
         return result
     written: Optional[Dict[str, Any]] = None
+    # ⭐⭐ (2026-12-04, capability matrix Set H HD022 / HD025) A SECOND INDICATOR THAT IS THE WHOLE ANSWER IS THE
+    # JAVASCRIPT LANE'S FIRST, as every script answer is (`_with_script_lane`): "also add the 10-year Treasury yield in its
+    # own pane" was written in Pine, which cannot read a UCT series, and the member was told to save and start again,
+    # while "also add the VIX" (a read Pine has) was drawn. The browser offers a JavaScript answer as an indicator of its
+    # own and never touches the one on the bench. Beside a CHANGE it stays Pine (`second_indicator`, the window's own).
+    if (script_open and js_open and result.get("disposition") != "change" and another_call_fits()
+            and not (cancelled is not None and cancelled.is_set())):
+        from api.services import script_js_conversation as sjs
+        if trace is not None:
+            trace["second_indicator_js"] = True
+        js_written = sjs.js_turn(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
+                                 calls=calls if calls is not None else [], revision=revision,
+                                 contract_id=PATCH_CONTRACT, trace=trace if trace is not None else {},
+                                 cancelled=cancelled, turns=turns)
+        if js_written.get("ok") and isinstance(js_written.get("script"), Mapping) and not says_formula_only(js_written):
+            from api.services import script_conversation as sc
+            said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
+            return {**js_written, "reply": said}
     if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
         written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                           calls=calls if calls is not None else [], revision=revision,
@@ -15484,6 +15502,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                            turns=turns, prior=js_prior, kept=keep)
 
     if on_bench:
+        # ⭐⭐ (2026-12-04, Set H HD022) the sandbox refused the JavaScript second indicator: repaired by its own lane
+        if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
+            return js({"round": script_refusal.get("round"),
+                       "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
+                       "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
         # ⭐⭐ (2026-12-03, frontier F089) the engine refused the second indicator this door wrote beside the one on the
         # bench: the assistant repairs it, as any script it offered
         refused = sc.script_refusal(script_refusal)
@@ -15496,7 +15519,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                                            calls=calls, revision=revision, trace=trace, cancelled=cancelled,
                                            turns=turns)
         return with_second_indicator(formula_turn(), script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
-                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns)
+                                     calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
+                                     js_open=js_open)
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
         return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
