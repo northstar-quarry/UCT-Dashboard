@@ -275,7 +275,10 @@ def _ledger_config(user: dict) -> dict:
     from api.services.uct_agent import ledger_items, ledger_stats
     mode = ledger_stats.ledger_mode(user)
     # (2026-12-05) `items_report`: the browser reports declared changes that did not happen (absent while the flag is off)
-    return {**({} if mode == "off" else {"ledger": mode}), **({"items_report": True} if ledger_items.items_report_on() else {})}
+    clauses = ledger_items.clause_report_mode()
+    # (2026-12-05) `clause_report`: request clauses the turn never acted on, plan-independent (absent while off)
+    return {**({} if mode == "off" else {"ledger": mode}), **({"items_report": True} if ledger_items.items_report_on() else {}),
+            **({} if clauses == "off" else {"clause_report": clauses})}
 
 
 # ── COACH (Wave 3, UCT_AGENT_COACH, default off): the curated concept knowledge base the browser explains from ──

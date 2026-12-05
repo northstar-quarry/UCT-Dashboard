@@ -25,7 +25,7 @@ rx = importlib.import_module("api.routers.uct_agent")
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     monkeypatch.setattr(turn, "_record_cost", lambda resp: 0.001)
-    for k in (ls.LEDGER_ENV, ls.LEDGER_USERS_ENV, rx.MEMBERS_ENV, li.ITEMS_REPORT_ENV):
+    for k in (ls.LEDGER_ENV, ls.LEDGER_USERS_ENV, rx.MEMBERS_ENV, li.ITEMS_REPORT_ENV, li.CLAUSE_REPORT_ENV):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -89,3 +89,28 @@ def test_flag_on_a_turn_reaches_run_turn_with_items_for_a_member(monkeypatch):
     r = client.post("/api/agent/turn", json={"message": "hi", "capabilities": []})
     assert r.status_code == 200, r.text
     assert seen.get("items") is True
+
+
+# ── request coverage, plan-independent (owner 2026-12-05): UCT_AGENT_CLAUSE_REPORT off | log | show, default off ──
+@pytest.mark.parametrize("value,want", [(None, "off"), ("", "off"), ("1", "off"), ("on", "off"), ("shadow", "off"),
+                                        ("log", "log"), ("LOG", "log"), ("show", "show"), (" show ", "show")])
+def test_the_clause_flag_is_off_unless_log_or_show(monkeypatch, value, want):
+    if value is not None:
+        monkeypatch.setenv(li.CLAUSE_REPORT_ENV, value)
+    assert li.clause_report_mode() == want
+
+
+def test_the_config_says_clause_report_only_with_its_flag(monkeypatch):
+    assert rx._ledger_config(MEMBER) == {}                                  # off: the key is ABSENT (master's body)
+    monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "log")
+    assert rx._ledger_config(MEMBER) == {"clause_report": "log"}
+    monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "show")
+    monkeypatch.setenv(li.ITEMS_REPORT_ENV, "1")
+    assert rx._ledger_config(MEMBER) == {"items_report": True, "clause_report": "show"}
+
+
+@pytest.mark.parametrize("who", ["owner", "member"])
+def test_the_clause_flag_alone_asks_the_model_for_nothing(monkeypatch, who):
+    """The clause check reads the member's words and what ran; it never changes the prompt (no items asked for)."""
+    monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "show")
+    assert rx._ledger_items(OWNER if who == "owner" else MEMBER, None) is False

@@ -37,6 +37,16 @@ def items_report_on() -> bool:
     """UCT_AGENT_ITEMS_REPORT is '1' / 'on' / 'true' (read on every call, never at import)."""
     return str(os.environ.get(ITEMS_REPORT_ENV) or "").strip().lower() in ("1", "on", "true")
 
+
+CLAUSE_REPORT_ENV = "UCT_AGENT_CLAUSE_REPORT"
+
+
+def clause_report_mode() -> str:
+    """UCT_AGENT_CLAUSE_REPORT: 'log' (the browser counts request clauses the turn never acted on, says nothing) or 'show'
+    (it says them). Anything else, or unset, is 'off' (owner directive 2026-12-05; shown only on the owner's decision)."""
+    v = str(os.environ.get(CLAUSE_REPORT_ENV) or "").strip().lower()
+    return v if v in ("log", "show") else "off"
+
 ITEMS_RULE = (
     "ITEMS. With every plan, return `items`: one item per step of the member's request, in the order they asked. "
     "Each item: `id` (\"s1\", \"s2\" ...), `quote` (the member's OWN words for that step, copied verbatim, at most 120 "

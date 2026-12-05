@@ -1,0 +1,17 @@
+{
+  "note": "A SMALL LOCAL fixture for building the A7 scorer only (hand-labelled by the implementer). The A7 error rate that counts is measured against the bench worker's INDEPENDENT clause-span corpus (CLAUSE_CORPUS), never this file.",
+  "turns": [
+    { "text": "add RSI to the top chart, remove the SMA 200 from QQQ and make the bottom two weekly", "clauses": ["add RSI to the top chart", "remove the SMA 200 from QQQ", "make the bottom two weekly"] },
+    { "text": "Change SPY to weekly, add RSI 14 to NVDA and TSLA, and remove the 200-day SMA from QQQ", "clauses": ["Change SPY to weekly", "add RSI 14 to NVDA", "TSLA", "remove the 200-day SMA from QQQ"] },
+    { "text": "add RSI and MACD on AAPL", "clauses": ["add RSI", "MACD on AAPL"] },
+    { "text": "RSI 14 on AAPL", "clauses": ["RSI 14 on AAPL"] },
+    { "text": "buy and hold", "clauses": [] },
+    { "text": "thanks, that looks great!", "clauses": [] },
+    { "text": "put NVDA on the left chart then make it daily", "clauses": ["put NVDA on the left chart", "make it daily"] },
+    { "text": "switch the top left to AMD and the top right to TSLA", "clauses": ["switch the top left to AMD", "the top right to TSLA"] },
+    { "text": "set all charts to 15 min", "clauses": ["set all charts to 15 min"] },
+    { "text": "add ATR to NVDA, also add MACD to QQQ", "clauses": ["add ATR to NVDA", "add MACD to QQQ"] },
+    { "text": "what is the RSI on AAPL and add MACD to it", "clauses": ["add MACD to it"] },
+    { "text": "make SPY a 1-hour chart and add the 20 EMA", "clauses": ["make SPY a 1-hour chart", "add the 20 EMA"] }
+  ]
+}

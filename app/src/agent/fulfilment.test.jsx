@@ -13,12 +13,13 @@ import { unfulfilledLines, SKIPPED, READ_ONLY, REFUSED } from './fulfilment'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 let itemsReport = false
-vi.mock('./agentClient', async (orig) => ({ ...(await orig()), serverItemsReport: () => itemsReport }))
+let clauseReport = 'off'
+vi.mock('./agentClient', async (orig) => ({ ...(await orig()), serverItemsReport: () => itemsReport, serverClauseReport: () => clauseReport }))
 registerBuiltins()
 
 let p
 beforeEach(() => { p = setupPanel(); itemsReport = true })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); itemsReport = false })
+afterEach(() => { vi.restoreAllMocks(); cleanup(); itemsReport = false; clauseReport = 'off' })
 
 // SPY, QQQ, NVDA, TSLA; QQQ keeps the product's default overlays (its SMA 200 is on the chart), the others are bare
 const chart = (id, x, y, settings) => ({ id, type: 'chart', x, y, w: 12, h: 10, color: 'N', opts: { settings } })
@@ -143,5 +144,137 @@ describe('unfulfilledLines (pure)', () => {
   })
   it('no items (the flag off on the server) → nothing', () => {
     expect(unfulfilledLines(msg, { items: undefined, ops, outcomes: [], isQuery })).toEqual([])
+  })
+})
+
+// ⭐ REQUEST COVERAGE, PLAN-INDEPENDENT (owner 2026-12-05: "A model that silently omits a requested action is still failing"):
+// the member's clauses against what the turn produced, through the REAL panel, whatever the model declared.
+describe('request coverage (UCT_AGENT_CLAUSE_REPORT): a clause the plan silently dropped is said', () => {
+  const OWNER = 'add RSI to the top chart, remove the SMA 200 from QQQ and make the bottom two weekly'
+  // Through the panel the owner's exact words with the QQQ step dropped meet the symbol rail first ("You named QQQ, but …":
+  // pinned below); the same shape with the chart named by position reaches execution, which is what this check is about.
+  const SHAPE = 'add RSI to the top chart, remove the SMA 200 from the bottom left chart and make the bottom two weekly'
+  // NVDA across the top; QQQ (its default overlays, SMA 200 among them) and TSLA are the bottom two
+  const OWNER_BOARD = () => [[chart('c1', 0, 0, bareSettings()), chart('c2', 0, 10, mergeChartSettings(null)), chart('c3', 12, 10, bareSettings())].map((c, i) => (i ? c : { ...c, w: 24 })),
+    { 'N:c1': 'NVDA', 'N:c2': 'QQQ', 'N:c3': 'TSLA' }]
+  const DROPPED = [
+    { action: 'indicator.add', target: 'ixe:c1', args: { defId: 'rsi', inputs: [] } },
+    { action: 'chart.setTimeframe', target: 'c2', args: { timeframe: 'W' } },
+    { action: 'chart.setTimeframe', target: 'c3', args: { timeframe: 'W' } },
+  ]
+  const TWO = [item('s1', 'add RSI to the top chart', [0]), item('s2', 'make the bottom two weekly', [1, 2])]
+
+  it('FAILING-FIRST (the owner\'s shape): the plan drops the remove and declares two items → the declared check alone is silent', async () => {
+    const { say } = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(withItems('apply', DROPPED, TWO))
+    const out = await say(SHAPE)
+    expect(out).toMatch(/Weekly/)                                       // the two declared parts were planned (here: on a card)
+    expect(out).not.toMatch(/Not done/)
+  })
+
+  it('show: the same turn says exactly the clause that was not done, and nothing else', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(withItems('apply', DROPPED, TWO))
+    const out = await say(SHAPE)
+    expect(out).toContain(SKIPPED('remove the SMA 200 from the bottom left chart'))
+    expect(out.match(/Not done/g)).toHaveLength(1)
+  })
+
+  it('show, items flag OFF and no items at all: the dropped clause is still said', async () => {
+    clauseReport = 'show'; itemsReport = false
+    const { say } = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(p.env('apply', DROPPED))
+    const out = await say(SHAPE)
+    expect(out).toContain(SKIPPED('remove the SMA 200 from the bottom left chart'))
+  })
+
+  it('the owner’s exact words with the QQQ step dropped: the symbol rail asks first, and nothing runs or is said twice', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(withItems('apply', DROPPED, TWO))
+    const out = await say(OWNER)
+    expect(out).toMatch(/You named QQQ, but .* Which chart do you mean\? Nothing has changed yet\./)
+    expect(out).not.toMatch(/Not done/)
+  })
+
+  it('show, "RSI and MACD" with only RSI added → the MACD clause is said', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount(...BOARD())
+    p.st.envelopes.push(withItems('apply', [{ action: 'indicator.add', target: 'ixe:c2', args: rsi }], [item('s1', 'add RSI 14 and MACD to NVDA', [0])]))
+    const out = await say('add RSI 14 and MACD to NVDA')
+    expect(out).toContain(SKIPPED('MACD to NVDA'))
+  })
+
+  it('A6 control, show: the member\'s 4-part request fully planned (the remove on its approval card) → no line', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount(...BOARD())
+    const ops = [...H_OPS.slice(0, 3), { action: 'indicator.remove', target: 'ixe:c1', args: { instance: 'SMA 200' } }]
+    p.st.envelopes.push(withItems('apply', ops, ITEMS()))
+    const out = await say(ASK)
+    expect(out).not.toMatch(/Not done/)
+  })
+
+  it('A6 control, show: "RSI 14 on NVDA" done; chit-chat around it says nothing', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount(...BOARD())
+    p.st.envelopes.push(p.env('apply', [{ action: 'indicator.add', target: 'ixe:c2', args: rsi }]))
+    const out = await say('thanks! add RSI 14 to NVDA, buy and hold')
+    expect(out).not.toMatch(/Not done/)
+  })
+
+  it('log: counted, never said — the transcript is the flag-off transcript', async () => {
+    clauseReport = 'log'
+    const a = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(withItems('apply', DROPPED, TWO))
+    await a.say(SHAPE)
+    const logged = plain(p.transcript())
+    cleanup(); p = setupPanel(); clauseReport = 'off'
+    const b = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(withItems('apply', DROPPED, TWO))
+    await b.say(SHAPE)
+    expect(logged).toEqual(plain(p.transcript()))
+  })
+
+  it('flag OFF (both): byte for byte master, transcript and records', async () => {
+    itemsReport = false; clauseReport = 'off'
+    const a = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(withItems('apply', DROPPED, TWO))
+    await a.say(SHAPE)
+    const withIt = { t: plain(p.transcript()), r: p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => JSON.stringify(c[2]?.outcomeData)) }
+    cleanup(); p = setupPanel(); itemsReport = false
+    const b = p.mount(...OWNER_BOARD())
+    p.st.envelopes.push(p.env('apply', DROPPED))
+    await b.say(SHAPE)
+    const without = { t: plain(p.transcript()), r: p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => JSON.stringify(c[2]?.outcomeData)) }
+    expect(withIt).toEqual(without)
+    expect(withIt.t).not.toMatch(/Not done/)
+  })
+})
+
+// AUDIT (A6, #3979 review): a change the member asked for that ALREADY holds needs no op — it is done, never "Not done"
+describe('already in place: read the state, never "Not done"', () => {
+  const weekly = (id, x, y) => ({ id, type: 'chart', x, y, w: 12, h: 10, color: 'N', opts: { settings: bareSettings(), tf: 'W' } })
+  const BOARD_W = () => [[weekly('c0', 0, 0), chart('c2', 12, 0, bareSettings())], { 'N:c0': 'SPY', 'N:c2': 'NVDA' }]
+  const ASK_W = 'Change SPY to weekly, and add RSI 14 to NVDA'
+  const ITEMS_W = [item('s1', 'Change SPY to weekly', []), item('s2', 'add RSI 14 to NVDA', [0])]
+  const OPS_W = [{ action: 'indicator.add', target: 'ixe:c2', args: rsi }]
+
+  it('a declared change with no op whose state already holds → no line (items and clauses both)', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount(...BOARD_W())
+    p.st.envelopes.push(withItems('apply', OPS_W, ITEMS_W))
+    const out = await say(ASK_W)
+    expect(out).toMatch(/Added RSI/)
+    expect(out).not.toMatch(/Not done/)
+  })
+
+  it('control: the same turn when SPY is NOT weekly → the skipped change is said once', async () => {
+    clauseReport = 'show'
+    const { say } = p.mount([chart('c0', 0, 0, bareSettings()), chart('c2', 12, 0, bareSettings())], { 'N:c0': 'SPY', 'N:c2': 'NVDA' })
+    p.st.envelopes.push(withItems('apply', OPS_W, ITEMS_W))
+    const out = await say(ASK_W)
+    expect(out).toContain(SKIPPED('Change SPY to weekly'))
+    expect(out.match(/Not done/g)).toHaveLength(1)
   })
 })
