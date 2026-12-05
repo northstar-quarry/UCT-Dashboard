@@ -157,6 +157,23 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(exact.details?.facts).toBeUndefined()
   })
 
+  // AUDIT-1 J7 (2026-12-05): a study whose Details hold ONLY the overflow facts AND that carries a chart target renders
+  // the foot (Details + Open chart). hasDetails must count details.facts, or the foot shows an empty span and the card
+  // says "N more ... under Details" with nothing to open
+  it('overflow facts stay openable under Details when the card also has a chart to open', () => {
+    const facts = Array.from({ length: STUDY_MAX_FACTS + 5 }, (_, i) => `Disclosure ${i + 1}: a fixed sentence about the study.`)
+    const view = presentOf({ text: '', chart: { symbol: 'SPY', label: 'SPY' }, present: { kind: 'study', facts } })
+    expect(Object.keys(view.details)).toEqual(['facts'])
+    expect(view.chart).toBeTruthy()
+    expect(view.facts[STUDY_MAX_FACTS - 1]).toBe(moreFactsLine(6))
+    render(<AgentResult view={view} onOpenChart={vi.fn()} />)
+    expect(screen.getByTestId('agent-result-foot')).toBeTruthy()
+    const det = screen.getByTestId('agent-result-details')
+    det.querySelector('summary').click()
+    const moved = within(det).getByTestId('agent-details-facts')
+    expect([...moved.querySelectorAll('li')].map(li => li.textContent)).toEqual(facts.slice(STUDY_MAX_FACTS - 1))
+  })
+
   it('a study answer past the bound keeps every fact, and moved criteria readings land under Details', async () => {
     const env = JSON.parse(JSON.stringify(ENV))
     const r = env.data.answer.research
