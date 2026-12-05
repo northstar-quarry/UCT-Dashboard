@@ -14,8 +14,12 @@
 // series. The build's library edit (scripts/chartLibraryPatch.mjs) applies it: the next draw re-conflates the updated rows,
 // as after any update (conflationSwitch.test.js C4). Ticks on the newest bar stay plain update() calls.
 //
-// THE SWITCH. Build time: VITE_CHART_CONFLATION=1. Per browser: localStorage 'uct.conflation' = '1' / '0' wins over the
-// build. Read once, at module load.
+// THE SWITCH. ⚡ (2026-12-04, owner: "you decide it all") ON BY DEFAULT: measured on the owner's board during market
+// hours, a flipped press with the 1h chart zoomed out took 104-248 ms with ~7,500 candles drawn per repaint (22,500
+// rectangles); with conflation one candle per pixel column is drawn (3,322 rectangles at 2,222 candles) and the same flips
+// took 72-168 ms; #3624's live A/B: zoomed-out tick receive->paint p50 21 ms on vs 85 off. It acts only below one CSS
+// pixel per bar, so a normal zoom draws exactly as before (C3). Build time: VITE_CHART_CONFLATION=0 turns it off. Per
+// browser: localStorage 'uct.conflation' = '1' / '0' wins over the build. Read once, at module load.
 export const CONFLATION_STORAGE_KEY = 'uct.conflation'
 
 /** Pure: the switch from a build constant and a storage reader. */
@@ -24,7 +28,8 @@ export function resolveConflationSwitch({ buildConst, read } = {}) {
   try { v = read ? read(CONFLATION_STORAGE_KEY) : null } catch { v = null }
   if (v === '1') return true
   if (v === '0') return false
-  return buildConst === '1' || buildConst === 1 || buildConst === true
+  // (2026-12-04) on unless the build says off
+  return !(buildConst === '0' || buildConst === 0 || buildConst === false)
 }
 
 let _build

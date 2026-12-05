@@ -89,35 +89,91 @@ describe('BROWSER-QA-1 #1 · a full board never takes a new chart off-screen', (
     expect(onBoardAndFree({ x: 0, y: 0, w: 4, h: 4 }, [])).toBe(true)
     expect(onBoardAndFree({ x: 0, y: 17, w: 4, h: 4 }, [])).toBe(false)  // below the visible rows
   })
-  it('QA #3/#30: UCT Default → a 2×2 grid → "open AMD on a new chart and switch it to the weekly" is said honestly; nothing changes; Undo takes back the grid', async () => {
+  // ⭐ BEHAVIOUR REVERSED (grid-2, coordinator-approved 12-04): a single chart added to a FULL board was refused here ("no empty
+  // space for a Chart … nothing changes"). It is now RE-TILED beside the board's charts exactly as two or more are (chartGrid.set,
+  // new charts). The rule this describe pins STILL HOLDS: nothing is ever placed off-screen or overlapping. And the re-tile only
+  // moves / resizes the chart cells: every widget keeps its opts (settings, indicators) byte for byte, non-chart widgets keep
+  // their place, the drawings store is untouched, and ONE Undo restores the exact prior layout.
+  const optsOf = (board) => JSON.stringify(board.state.widgets.map(w => [w.id, w.opts]).sort())
+  const nonCharts = (board) => JSON.stringify(board.state.widgets.filter(w => w.type !== 'chart'))
+  const DRAWINGS = 'uct-chart-drawings'
+  const seedDrawings = () => localStorage.setItem(DRAWINGS, JSON.stringify({ SPY: [{ id: 'd1', type: 'trendline', points: [{ t: 1, p: 1 }, { t: 2, p: 2 }] }], NVDA: [{ id: 'd2', type: 'hline', price: 3 }] }))
+  it('QA #3/#30: UCT Default → a 2×2 grid → "open AMD on a new chart" is RE-TILED beside them (nothing off-screen, every widget\'s settings and the drawings kept); one Undo restores the exact grid', async () => {
     const { board, say } = mount(...UCTD())
     const raw0 = raw(board)
     await say('Put SPY, QQQ, NVDA, and TSLA on four charts, all the same size.')
     await waitFor(() => expect(chartsOf(board)).toHaveLength(4), { timeout: 8000 })
     const grid = raw(board)
-    await say('open AMD on a new chart and switch it to the weekly')
-    await waitFor(() => expect(transcript()).toMatch(/no empty space for a Chart without resizing other widgets/))
-    expect(raw(board)).toBe(grid)
-    expect(receipts()).toHaveLength(1)
-    expect(board.state.widgets.every(onBoard)).toBe(true)
+    const opts0 = optsOf(board), others0 = nonCharts(board)
+    seedDrawings()
+    const drawings0 = localStorage.getItem(DRAWINGS)
     await say('open AMD on a new chart')
-    await waitFor(() => expect(transcript().match(/no empty space for a Chart/g)).toHaveLength(2))
-    expect(raw(board)).toBe(grid)
+    await waitFor(() => expect(chartsOf(board)).toHaveLength(5), { timeout: 8000 })
+    expect(chartsOf(board).map(w => board.host.charts.read(w.id).symbol).sort()).toEqual(['AMD', 'NVDA', 'QQQ', 'SPY', 'TSLA'])
+    expect(transcript()).not.toMatch(/no empty space/)
+    expect(board.state.widgets.every(onBoard)).toBe(true)
+    for (const w of chartsOf(board)) for (const v of chartsOf(board)) if (w !== v) expect(onBoardAndFree(w, [v]), `${w.id} overlaps ${v.id}`).toBe(true)
+    expect(nonCharts(board)).toBe(others0)                                               // non-chart widgets untouched
+    expect(JSON.parse(optsOf(board)).filter(([id]) => JSON.parse(opts0).some(([i]) => i === id))).toEqual(JSON.parse(opts0))   // every prior widget's opts, byte for byte
+    expect(localStorage.getItem(DRAWINGS)).toBe(drawings0)                                // drawings untouched
+    expect(receipts()).toHaveLength(2)
+    await say('undo')
+    await waitFor(() => expect(raw(board)).toBe(grid), { timeout: 8000 })              // the exact prior layout
+    expect(localStorage.getItem(DRAWINGS)).toBe(drawings0)
     await say('undo')
     await waitFor(() => expect(raw(board)).toBe(raw0), { timeout: 8000 })
   }, 40000)
-  it('the model\'s plan is refused by the same check (no chart created, no receipt claiming one)', async () => {
+  it('QA #3 compound: "open AMD on a new chart and switch it to the weekly" on the full 2×2 → AMD added (re-tiled) AND weekly, on the new chart only; Undo restores the exact grid', async () => {
+    const { board, say } = mount(...UCTD())
+    await say('Put SPY, QQQ, NVDA, and TSLA on four charts, all the same size.')
+    await waitFor(() => expect(chartsOf(board)).toHaveLength(4), { timeout: 8000 })
+    const grid = raw(board)
+    await say('open AMD on a new chart and switch it to the weekly')
+    const amd = chartsOf(board).find(w => board.host.charts.read(w.id).symbol === 'AMD')
+    expect(amd, 'AMD added').toBeTruthy()
+    expect(board.host.charts.read(amd.id).tf).toBe('W')                                      // both parts landed…
+    expect(chartsOf(board).filter(w => w.id !== amd.id).every(w => board.host.charts.read(w.id).tf !== 'W')).toBe(true)   // …the weekly on the new chart only
+    expect(board.state.widgets.every(onBoard)).toBe(true)
+    await say('undo')
+    await waitFor(() => expect(raw(board)).toBe(grid), { timeout: 8000 })
+  }, 40000)
+  it('the model\'s plan for one more chart on a full board is re-tiled the same way (charts kept with their settings); one Undo restores the exact board', async () => {
     const { board, say } = mount(...FOUR())
     const raw0 = raw(board)
+    seedDrawings()
+    const drawings0 = localStorage.getItem(DRAWINGS)
     envelopes.push(b => env('apply', [
       { action: 'widget.add', target: b.context.workspace[0].ref, args: { type: 'chart', as: 'new1' } },
       { action: 'chart.setSymbol', target: 'new1', args: { symbol: 'AMD' } },
     ]))
     await say('could you squeeze one more chart in for AMD')
-    await waitFor(() => expect(transcript()).toMatch(/no empty space for a Chart/))
-    expect(raw(board)).toBe(raw0)
-    expect(receipts()).toHaveLength(0)
+    await waitFor(() => expect(chartsOf(board)).toHaveLength(5), { timeout: 8000 })
+    expect(transcript()).not.toMatch(/no empty space/)
+    expect(board.state.widgets.every(onBoard)).toBe(true)
+    for (const id of ['c1', 'c2', 'c3', 'c4']) {
+      expect(JSON.stringify(board.state.widgets.find(w => w.id === id).opts)).toBe(JSON.stringify(JSON.parse(raw0).find(w => w.id === id).opts))
+    }
+    expect(chartsOf(board).map(w => board.host.charts.read(w.id).symbol).sort()).toEqual(['AMD', 'NVDA', 'QQQ', 'SPY', 'TSLA'])
+    expect(localStorage.getItem(DRAWINGS)).toBe(drawings0)
+    expect(receipts()).toHaveLength(1)
+    await say('undo')
+    await waitFor(() => expect(raw(board)).toBe(raw0), { timeout: 8000 })
   }, 30000)
+  it('grid-2: the model\'s ADD plan for "add 4 charts for SPY QQQ IWM DIA" on a full board is ASKED (add beside / replace) — nothing changes until a choice; "Add" adds beside', async () => {
+    const { board, say } = mount(...FOUR())
+    const raw0 = raw(board)
+    envelopes.push(env('apply', [{ action: 'widget.addCharts', target: 'workspace', args: { symbols: ['AMD', 'META', 'AMZN', 'GOOG'], timeframe: null, chart_type: null, exact: null } }]))
+    await say('add 4 charts for AMD META AMZN GOOG')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Add 4 (more|new) charts?/ }).length).toBeGreaterThan(0), { timeout: 8000 })
+    expect(screen.getAllByRole('button', { name: /^Replace my 4 charts with these 4/ }).length).toBeGreaterThan(0)
+    expect(raw(board)).toBe(raw0)                                                          // nothing changed yet
+    expect(receipts()).toHaveLength(0)
+    await idle()
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add 4 (more|new) charts?/ }).at(-1))
+    await waitFor(() => expect(chartsOf(board)).toHaveLength(8), { timeout: 8000 })
+    for (const id of ['c1', 'c2', 'c3', 'c4']) expect(board.host.charts.read(id).symbol).toBe({ c1: 'SPY', c2: 'QQQ', c3: 'NVDA', c4: 'TSLA' }[id])
+    expect(board.state.widgets.every(onBoard)).toBe(true)
+  }, 40000)
   it('with room, a new chart still lands on the board in empty space (unchanged behaviour)', async () => {
     const { board, say } = mount([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20, color: 'A', opts: settings() }], { A: 'SPY' })
     await say('open AMD on a new chart')

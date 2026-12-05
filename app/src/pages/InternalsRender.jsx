@@ -26,6 +26,7 @@ import MarketBreadth from '../components/tiles/MarketBreadth'
 import TreemapView from './breadth/views/TreemapView'
 import { TREEMAP_DEF } from './breadth/heatmapMetrics'
 import uctLogo from '../components/intro/assets/compass-mark.webp'
+import './RenderSignature.css'
 
 import { renderRefused } from '../lib/renderToken'
 // Newsletter export: drop treemap tiles that DUPLICATE the live exposure card
@@ -61,7 +62,25 @@ export function parsePriceOverride(sp) {
   return out
 }
 
-function Panel({ title, w, children, footer }) {
+const SIG_TITLE = {
+  'MARKET INTERNALS — BREADTH HEATMAP': 'Market internals · breadth heatmap',
+  'MARKET INTERNALS — UCT EXPOSURE': 'Market internals · UCT Exposure',
+  'MARKET INTERNALS': 'Market internals',
+}
+
+function Panel({ title, w, children, footer, signature }) {
+  if (signature) {
+    return (
+      <div id="panel-export" className="uts-skin uts-internals" style={{ width: w, minWidth: 0 }}>
+        <div className="uts-head">
+          <span className="uts-title">{SIG_TITLE[title] || title}</span>
+          <span className="uts-brand"><img src={uctLogo} alt="" /><span>UCT Intelligence</span></span>
+        </div>
+        <div className="uts-card uts-body">{children}</div>
+        <div className="uts-foot"><span>{footer}</span><span>uctintelligence.com</span></div>
+      </div>
+    )
+  }
   return (
     <div id="panel-export" style={{ width: w, background: '#0a0a0a', color: '#fff', fontFamily: "'Instrument Sans',-apple-system,'Segoe UI',sans-serif" }}>
       <div style={{ height: 44, background: '#161616', display: 'flex', alignItems: 'center', padding: '0 18px', position: 'relative' }}>
@@ -86,6 +105,8 @@ export default function InternalsRender() {
   const variant = (sp.get('variant') || 'exposure').toLowerCase()
   const w = Math.min(1200, Math.max(560, parseInt(sp.get('w') || '860', 10)))
   const priceOverride = parsePriceOverride(sp)
+  // ?skin=signature -> the UCT Signature restyle (newsletter). Absent = unchanged.
+  const signature = sp.get('skin') === 'signature'
   const [breadth, setBreadth] = useState(null)
   const [row, setRow] = useState(null)
   const [err, setErr] = useState('')
@@ -129,14 +150,14 @@ export default function InternalsRender() {
   if (!ready) return <div style={{ color: '#888', padding: 20 }}>Loading…</div>
 
   const exposureBlock = (
-    <div style={{ maxWidth: w - 36 }}>
+    <div style={{ maxWidth: signature ? w - 72 : w - 36 }}>
       <MarketBreadth data={breadth || {}} priceOverride={priceOverride} />
     </div>
   )
   const treemapBlock = (
-    <div style={{ width: w - 36, height: 460 }}>
+    <div style={{ width: signature ? w - 72 : w - 36, height: 460 }}>
       {row ? (
-        <TreemapView currentRow={row} pctileByKey={{}} visibleKeys={VISIBLE_KEYS} options={{ weightBy: 'curated', valFontSize: 22 }} />
+        <TreemapView currentRow={row} pctileByKey={{}} visibleKeys={VISIBLE_KEYS} options={signature ? { weightBy: 'curated', valFontSize: 22, sentenceLabels: true } : { weightBy: 'curated', valFontSize: 22 }} />
       ) : (
         <div style={{ color: '#888', padding: 12 }}>No breadth-monitor data.</div>
       )}
@@ -144,17 +165,17 @@ export default function InternalsRender() {
   )
 
   return (
-    <div style={{ background: '#0a0a0a', minHeight: '100vh' }}>
+    <div className={signature ? 'uts-page' : undefined} style={signature ? undefined : { background: '#0a0a0a', minHeight: '100vh' }}>
       {/* Neutralize the app grid/margins so the tile renders full-width in the shot. */}
       <style>{`#panel-export [class*="tileCard" i]{margin:0 !important;width:100% !important}`}</style>
       {variant === 'treemap' && (
-        <Panel title="MARKET INTERNALS — BREADTH HEATMAP" w={w} footer="Breadth heatmap">{treemapBlock}</Panel>
+        <Panel title="MARKET INTERNALS — BREADTH HEATMAP" w={w} footer="Breadth heatmap" signature={signature}>{treemapBlock}</Panel>
       )}
       {variant === 'exposure' && (
-        <Panel title="MARKET INTERNALS — UCT EXPOSURE" w={w} footer="UCT Exposure Rating">{exposureBlock}</Panel>
+        <Panel title="MARKET INTERNALS — UCT EXPOSURE" w={w} footer="UCT Exposure Rating" signature={signature}>{exposureBlock}</Panel>
       )}
       {variant === 'combo' && (
-        <Panel title="MARKET INTERNALS" w={w} footer="UCT Exposure + breadth heatmap">
+        <Panel title="MARKET INTERNALS" w={w} footer="UCT Exposure + breadth heatmap" signature={signature}>
           {exposureBlock}
           <div style={{ height: 14 }} />
           {treemapBlock}

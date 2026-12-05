@@ -709,6 +709,22 @@ def fill_universe() -> List[str]:
     return sorted(set(main) | set(ext_universe(main)))
 
 
+def main_first(symbols: Iterable[str], main: Optional[Iterable[str]] = None) -> List[str]:
+    """`symbols` in the order the fill passes work through them: the DEVICE universe first (sorted), then every
+    other symbol (sorted). WHY (2026-12-05, FFSEED_EXT=1 went on): both passes ran one alphabetical list under a
+    deadline (`ffseed_onemin.deadline_s`, `ffseed_intraday.deadline_s`). With ~9.8k ext symbols merged into the
+    ~3.6k device symbols, a pass cut short left the END OF THE ALPHABET unproven, device symbols included: those
+    are left out of the gated device packs (or the timeframe is refused). In this order a pass cut short can only
+    leave EXT symbols for the next one; the device packs are proven exactly as they were before the ext symbols
+    joined. The universe unreadable: the plain sorted list (the order before this)."""
+    syms = sorted({str(s).upper() for s in symbols if s})
+    try:
+        first = {str(s).upper() for s in (main if main is not None else universe())}
+    except Exception:  # noqa: BLE001 - an order only: never a reason for a pass not to run
+        return syms
+    return [s for s in syms if s in first] + [s for s in syms if s not in first]
+
+
 def ext_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     """The manifest's `ext` record of one timeframe's ext pack (same fields as `tfs`, its own key and url)."""
     e = manifest_entry(tf, build, data, stats)

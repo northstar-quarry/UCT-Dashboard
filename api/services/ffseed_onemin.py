@@ -214,7 +214,9 @@ def backfill(asof: date, symbols: Optional[Iterable[str]] = None, *,
     fetch = fetch or _fetch
     store = store or _store
     last_ts = last_ts or _stored_last_ts
-    syms = list(symbols) if symbols is not None else ffseed.fill_universe()
+    # the device universe first, the ext symbols after it (ffseed.main_first): `plan` keeps this order and the
+    # workers take it in order, so a pass cut short by its deadline leaves only ext symbols for the next one
+    syms = list(symbols) if symbols is not None else ffseed.main_first(ffseed.fill_universe())
     t0 = clock()
     todo = plan(asof, syms, last_ts)
     stop_at = t0 + (deadline if deadline is not None else deadline_s())

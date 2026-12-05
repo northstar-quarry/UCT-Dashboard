@@ -77,3 +77,19 @@ describe('the shared vocabulary both surfaces read', () => {
     expect(matchQ(r, '')).toBe(true)
   })
 })
+
+// 2026-12-04: /api/ticker-search answers a currency pair as `{ ticker: 'BTCUSD', name: 'Bitcoin', type: 'crypto',
+// exchange: 'Crypto', crypto: true }` (api/crypto_bars.search_pairs). The row reads "BTCUSD · Bitcoin · Crypto" on BOTH
+// surfaces (the phone row badges every non-stock type), and the fund BTC beside it stays a plain stock-shaped row.
+describe('a currency pair row', () => {
+  const pair = { ticker: 'BTCUSD', name: 'Bitcoin', type: 'crypto', exchange: 'Crypto', entity_id: null, crypto: true }
+  it('is labelled Crypto, desktop and phone alike', () => {
+    expect(TYPE_LABEL.crypto).toBe('Crypto')
+    expect(rowIdentity(pair, { badgeStock: true }).badge).toEqual({ text: 'Crypto', kind: 'crypto' })
+    expect(rowIdentity(pair).badge).toEqual({ text: 'Crypto', kind: 'crypto' })
+  })
+  it('the BTC fund beside it is not labelled crypto', () => {
+    const fund = { ticker: 'BTC', name: 'Grayscale Bitcoin Mini Trust', type: 'etf', exchange: 'NYSE Arca' }
+    expect(rowIdentity(fund).badge).toEqual({ text: 'ETF', kind: 'etf' })
+  })
+})

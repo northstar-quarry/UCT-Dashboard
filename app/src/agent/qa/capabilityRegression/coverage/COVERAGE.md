@@ -12,20 +12,16 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | args | 252 / 303 |
 | execution | 249 / 303 |
 | receipt | 218 / 303 |
-| refusal | 35 / 303 |
+| refusal | 36 / 303 |
 | permission | 295 / 303 |
 | undo | 87 / 147 |
 | multiStep | 46 / 303 |
 | phrasings | 239 / 303 |
 
-## Known gaps (10)
+## Known gaps (6)
 
 | id | level | intent | phrasing | owner | reason |
 |---|---|---|---|---|---|
-| GAP-COMPARE-DISPLAY-ROUTE | a | compare.display.sameScale | "put QQQ on the same scale" | pl-compare | the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check. |
-| GAP-COMPARE-DISPLAY-ROUTE | a | compare.display.sameScale | "move QQQ to the main price scale" | pl-compare | the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check. |
-| GAP-COMPARE-DISPLAY-ROUTE | a | compare.display.sameScale | "make QQQ share the price scale" | pl-compare | the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check. |
-| GAP-COMPARE-DISPLAY-ROUTE | a | compare.display.groupOnly | "show only the comparisons" | pl-compare | the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check. |
 | GAP-HISTORY-PERIODS-ROUTE | a | history.monthlyReturns | "monthly returns for NVDA in 2024" | hist-builder | the fast path answers these with no model (det: required); a MODEL-routed paraphrase of weekly / monthly returns names no data-group word, and Phase 2 adds no words to an existing group (stock.dailyBars lives in data) — the model reaches it by need_groups |
 | GAP-HISTORY-PERIODS-ROUTE | a | history.monthlyReturns | "NVDA's monthly performance in 2024" | hist-builder | the fast path answers these with no model (det: required); a MODEL-routed paraphrase of weekly / monthly returns names no data-group word, and Phase 2 adds no words to an existing group (stock.dailyBars lives in data) — the model reaches it by need_groups |
 | GAP-HISTORY-PERIODS-ROUTE | a | history.monthlyReturns | "show me the monthly closes for NVDA in 2024" | hist-builder | the fast path answers these with no model (det: required); a MODEL-routed paraphrase of weekly / monthly returns names no data-group word, and Phase 2 adds no words to an existing group (stock.dailyBars lives in data) — the model reaches it by need_groups |
@@ -54,7 +50,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | calendar.nextReport | calendar | local | none | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | · | ✗ | ✗ |
 | chart.addCustomTimeframe | charts | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | chart.addTab | charts | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ |
-| chart.applyTemplate | charts | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ |
+| chart.applyTemplate | chartSetup | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ |
 | chart.applyTheme | charts | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | chart.applyThemeAll | charts | local | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |
 | chart.closeTab | charts | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
@@ -81,7 +77,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | chartMenu.resetWatermark | chartMenu | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | chartReplay.playback | chartReplay | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | chartSetup.autoScale | boardEdit | local | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✗ | ✓ |
-| chartSetup.compareDisplay | chartSetup | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ |
+| chartSetup.compareDisplay | charts | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ |
 | chartSetup.compareGroup | compareGroups | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
 | chartSetup.copyLook | chartSetup | confirm | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | chartSetup.deleteTemplate | chartSetup | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ |
@@ -327,7 +323,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | watchlist.sortColumn | lists | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | watchlist.step | lists | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | widget.add | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| widget.addCharts | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ |
+| widget.addCharts | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | widget.addTab | workspace | local | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |
 | widget.arrange | workspace | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✓ |
 | widget.closeTab | workspace | local | exact | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ |

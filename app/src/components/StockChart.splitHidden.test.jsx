@@ -16,6 +16,8 @@
 //   H6 a hidden pass inside a SYNCHRONOUS pass (the press's freshener, #3082) is never split: series and report in it
 //   H4 a visible pass is never split (every series in its task, the report in it)
 //   H5 the switch uct.splitHidden.off = '1' turns it off
+//   H8 (2026-12-04) a hidden layer whose member documents are still in the worker (hostLanePendingFor) does NOT report
+//      its row: a flip would show candles without their values; with nothing pending the same pass reports (H1)
 //   H7 (rig 46981299642 owner@3: 'stale' with NOTHING waiting) a split still applying is the layer's PENDING work: the
 //      press's freshener (flushCurrentNow) applies the rest and reports in its task; done, cancelled (a newer pass) or
 //      unmounted, nothing is pending, and a cancelled split never reports its older row
@@ -94,6 +96,9 @@ vi.mock('lightweight-charts', () => {
 })
 
 // Realtime feeds open EventSource/WS — jsdom has neither. Neutralize them.
+// ⚡ (2026-12-04) H8: the worker's pending state for this chart's member documents, set by the test
+const hostPend = vi.hoisted(() => ({ on: false }))
+vi.mock('./chart/engine/hostLaneAsync', async (orig) => ({ ...(await orig()), hostLanePendingFor: () => hostPend.on }))
 vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
 vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
@@ -371,6 +376,23 @@ describe('a hidden layer full pass is split across tasks', () => {
     expect(lw.log.filter((x) => x.tick === 1 && x.kind === 'line').length, 'a synchronous pass was split').toBeGreaterThanOrEqual(OVERLAYS.length)
     expect(reports.filter((r) => r.sym === 'AAPL').length, 'NON-VACUITY: the synchronous pass reported').toBeGreaterThanOrEqual(1)
     view.unmount()
+  })
+
+  it('H8 member documents still in the worker: the hidden pass reports nothing; nothing pending, it reports', async () => {
+    hostPend.on = true
+    try {
+      const reports = []
+      const { view } = await hiddenNewRow(reports)
+      await idle()
+      expect(lw.log.filter((x) => x.kind === 'line').length, 'NON-VACUITY: the split ran to its last series').toBeGreaterThanOrEqual(OVERLAYS.length)
+      expect(reports.filter((r) => r.sym === 'BBBB'), 'reported while its values were in the worker').toEqual([])
+      view.unmount()
+    } finally { hostPend.on = false }
+    const reports2 = []
+    const r2 = await hiddenNewRow(reports2)
+    await idle()
+    expect(reports2.filter((r) => r.sym === 'BBBB').length, 'control: nothing pending, one report').toBe(1)
+    r2.view.unmount()
   })
 
   it('H4 a visible pass is never split', async () => {

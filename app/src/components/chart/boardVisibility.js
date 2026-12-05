@@ -49,6 +49,7 @@
 // No provider (today, and with the flag off): the context is null and every chart behaves exactly as before.
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
+import { afterPaint as afterPaintCancelable } from '../../utils/afterPaint'
 
 export const BoardVisibilityContext = createContext(null)
 
@@ -284,9 +285,14 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (pressNow) {
       // the click (or the Enter) is ~100 ms away: rendered NOW in a task of its own (never in the feed's call, never behind
       // input quiet), synchronously, so its report is the store's before the press is decided. Only the aimed layers.
+      // ⚡ (2026-12-04, the owner's board: typing M-R-V-L, each letter that named a real ticker re-aimed the layer, and its
+      // setTimeout-0 pass, 55-125 ms, ran BEFORE the letter's own frame: keys of 176 and 360 ms) ...AFTER THE INPUT'S FRAME
+      // IS PAINTED (utils/afterPaint: the next frame, then a task), still synchronous and still long before the click or the
+      // Enter. A hidden page draws no frames: a task of its own, as before.
       slow = false
-      const t = setTimeout(() => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }, 0)
-      taskCancel = () => clearTimeout(t)
+      const go = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }
+      if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
+      else taskCancel = afterPaintCancelable(go)
     } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
     else if (smallNow) {
       // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
@@ -367,6 +373,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (!cancel) return
     cancel(); cancel = null
     let same = false
+    // ⚡ (2026-12-04) a TAIL flip (useDoubleBuffer: the shown layer drew the store's bars but the developing one): its
+    // catch-up applies only that bar, after the paint; the developing bar's live channel paints it meanwhile
+    if (vis.showsCurrent === 'tail') { deferCatchUp(); return }
     if (vis.showsCurrent === true && typeof sameAsShown === 'function') { try { same = sameAsShown() === true } catch { same = false } }
     if (same) { deferCatchUp(); return }
     catchUp()
@@ -469,6 +478,26 @@ export function msSinceBoardInput(now = Date.now()) { ensureInputClock(); return
 // was drawn) 120, was 220: a quick walker's next arrow goes TO the row being drawn, so waiting out the rest of its pass
 // and flipping beats the full switch it took when the pass had not started (rig A/B --arrow-gap=150).
 export const HIDDEN_QUIET_MS = 120
+// ⛔ MEASUREMENT ONLY (2026-12-04; the same rule as doubleBuffer's `uct.maxShadows.measure`): localStorage
+// `uct.hiddenQuiet.measure` = 0..220 sets the wait for THIS browser, read once per page load, so one production build
+// can be walked at several waits (production clocks, 0.3 s per row: the row ahead reported 7-21 ms before the next press).
+// No member surface writes the key; anything else, or no key, is HIDDEN_QUIET_MS.
+export const HIDDEN_QUIET_MEASURE_KEY = 'uct.hiddenQuiet.measure'
+let _quietMs = null
+/** The wait in force on this page. */
+export function hiddenQuietMs() {
+  if (_quietMs === null) {
+    _quietMs = HIDDEN_QUIET_MS
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(HIDDEN_QUIET_MEASURE_KEY) : null
+      const v = raw == null || raw === '' ? NaN : Number(raw)
+      if (Number.isInteger(v) && v >= 0 && v <= 220) _quietMs = v
+    } catch { /* storage refused: the default */ }
+  }
+  return _quietMs
+}
+/** Tests: re-read the wait. */
+export function __resetHiddenQuietForTests() { _quietMs = null }
 /** The longest continuous input holds a hidden pass back. */
 export const HIDDEN_GATE_MAX_MS = 2000
 const _inputPending = () => {
@@ -496,11 +525,12 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
     const now = Date.now()
     held += Math.max(0, now - last)
     last = now
-    if (_lastInput > now) _lastInput = now - HIDDEN_QUIET_MS   // (a clock set back: the press is not in the future)
-    const left = _lastInput + HIDDEN_QUIET_MS - now
+    const quietMs = hiddenQuietMs()
+    if (_lastInput > now) _lastInput = now - quietMs   // (a clock set back: the press is not in the future)
+    const left = _lastInput + quietMs - now
     if ((left > 0 || _inputPending()) && held < HIDDEN_GATE_MAX_MS) {
       if (!heldOnce) { heldOnce = true; _gateStats.held++ }
-      timer = setTimeout(check, Math.max(0, Math.min(left, HIDDEN_QUIET_MS)))
+      timer = setTimeout(check, Math.max(0, Math.min(left, quietMs)))
       return
     }
     live = false

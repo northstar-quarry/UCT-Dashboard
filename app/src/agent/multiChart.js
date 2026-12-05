@@ -168,10 +168,8 @@ function gridRequest(raw0, lower0, charts, host) {
     // (D18 item 3: a ticker a chart already shows is reused — by the plan-level screen in useAgent.execute and planChartGrid)
     const onBoard = gridChartCount(host, charts.length)
     const layout = layoutHit ? layoutHit[1] : null
-    if (onBoard > 0) {
-      const q = addQuestion(syms, tf, layout, rail, onBoard, { shape: (GRID_SHAPE_WORDS.test(raw) || !!count) && !ASKS_NEW.test(raw), full: !roomFor(host, syms.length + (rail ? 1 : 0)), shown: shownOf(host, syms, tf) })
-      if (q) return q
-    }
+    const q = addAsk(syms, tf, layout, rail, host, raw, onBoard)
+    if (q) return q
     if (!layout && !rail && !EQUAL_SIZE_WORDS.test(raw) && fitsEmpty(host, syms.length)) {
       return { kind: 'ops', ops: [{ action: 'widget.addCharts', target: 'workspace', args: { symbols: syms, timeframe: tf || null, chart_type: null, exact: null } }], mode: 'apply' }
     }
@@ -233,9 +231,11 @@ export function shownOf(host, syms, tf = null) {
 }
 const andWords = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 export const addLabel = (k, shown = []) => (shown.length ? `Add ${k} new chart${k === 1 ? '' : 's'} (a second ${andWords(shown)})` : `Add ${k} more chart${k === 1 ? '' : 's'}`)
-export function gridQuestion(syms, tf, layout, rail, onBoard, shown = []) {
+// `min` (12-04, AUDIT-2 on #3882): the fewest tickers the question is asked for — 2 everywhere, 1 only for the screen's single
+// ticker with no add intent ("just show AMD": the same question "just show AMD and MU" gets)
+export function gridQuestion(syms, tf, layout, rail, onBoard, shown = [], min = 2) {
   const k = (syms || []).length
-  if (k < 2 || !(k < onBoard)) return null
+  if (k < min || !(k < onBoard)) return null
   const grid = (fresh) => chartGrid(syms, tf, layout, fresh, rail)
   return {
     kind: 'ask',
@@ -270,6 +270,9 @@ function roomFor(host, n) {
   try { s = host?.widgets?.snapshot?.() || null } catch { s = null }
   return !s || typeof s.max !== 'number' || s.count + n <= s.max
 }
+// ⛔ ADD NEVER REPLACES (+ GRID-REUSE): the ONE add question — a count / grid shape said with the add, or no room — for the
+// instant reader and for a plan from any path (gridChoiceFor); none on a board with no charts
+const addAsk = (syms, tf, layout, rail, host, raw, onBoard) => (onBoard > 0 ? addQuestion(syms, tf, layout, rail, onBoard, { shape: (GRID_SHAPE_WORDS.test(raw) || COUNT_RE.test(raw)) && !ASKS_NEW.test(raw), full: !roomFor(host, syms.length + (rail ? 1 : 0)), shown: shownOf(host, syms, tf) }) : null)
 /** ADD on a board with charts: a grid SHAPE asked with it → replace (shown first) or add beside; no room → replace or nothing. */
 export function addQuestion(syms, tf, layout, rail, onBoard, { shape = false, full = false, shown = [] } = {}) {
   const k = (syms || []).length
@@ -346,14 +349,15 @@ function screenGridOnly(ops, text, host, rail) {
     if (o.action === 'widget.addCharts') { symbols.push(...o.args.symbols.map(s => String(s || '').trim().toUpperCase())); if (o.args.timeframe) tfs.add(o.args.timeframe) }
     if (o.action === 'chart.setTimeframe') tfs.add(o.args?.timeframe)
   }
-  // every new chart has its ticker; one timeframe at most; at least two charts
+  // every new chart has its ticker; one timeframe at most; at least one chart (grid-2, 12-04: a SINGLE add that does not fit is
+  // re-tiled beside the board's charts exactly as two or more are — never refused for want of empty space)
   const aliases = new Set(adds.map(o => String(o.args.as)))
   const named = new Set(ops.filter(o => o.action === 'chart.setSymbol').map(o => String(o.target)))
   if ([...aliases].some(a => !named.has(a))) return { ops, corrected: false }
   if (symbols.some(s => !s) || tfs.size > 1) return { ops, corrected: false }
   // a ticker typed twice is ONE chart (widget.addCharts' own rule: the first keeps its place)
   const uniq = [...new Set(symbols)]
-  if (uniq.length < 2) return { ops, corrected: false }
+  if (!uniq.length) return { ops, corrected: false }
   symbols.splice(0, symbols.length, ...uniq)
   // a ticker the model put on an EXISTING chart: only the board's first charts in reading order, listed first
   // (exactly the charts the grid reuses) — else the plan is not this shape
@@ -375,8 +379,17 @@ function screenGridOnly(ops, text, host, rail) {
   // No text: RegExp#test reads "undefined" / "null", which names no grid.
   const fresh = !existing.length && (wantsNew(text, symbols.length, charts.length) || ![COUNT_RE, ANY_COUNT, GRID_SHAPE_WORDS, REPLACE_INTENT, ...GRID_LAYOUT.map(([re]) => re)].some(re => re.test(text)))
   const layout = ops.find(o => o.action === 'widget.arrange')?.args?.pattern
-  const target = ops.find(o => o.action === 'widget.arrange')?.target || 'board'
-  return { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, ['grid', 'columns', 'rows'].includes(layout) ? layout : null, fresh, rail), target }, ops)], corrected: true }
+  // grid-2 (12-04): the model's ADD plan that THIS screen re-tiled, said with "add" (no replace word), gets exactly the question
+  // the instant reader asks for the same words (addAsk: a count / grid shape = ADD NEVER REPLACES + GRID-REUSE; no room for them
+  // = replace, or nothing) — nothing runs until a choice. A plan that re-symbols the board's own charts (`existing`), and any grid
+  // the MODEL planned itself, is never asked here: the chart rail (KEPT / ADDITIVE) already guards those.
+  // AUDIT-2 (#3882): ONE ticker is re-tiled as an add only on an add intent (ADD_VERB / ASKS_NEW: add, new, another, more,
+  // open — "on a new chart" included). Without one ("just show AMD") it gets the replace-or-add question two tickers get
+  // (gridQuestion, from one ticker); where that question does not apply (one ticker, one chart) the plan is left as planned
+  // (`false`: refused for want of space, as on master). Never a silent add.
+  const shape = ['grid', 'columns', 'rows'].includes(layout) ? layout : null
+  const ask = !existing.length && symbols.length === 1 && !ADD_VERB.test(text) && !ASKS_NEW.test(text) ? (gridQuestion(symbols, [...tfs][0] || null, shape, rail, gridChartCount(host, charts.length), shownOf(host, symbols, [...tfs][0] || null), 1) || false) : !existing.length && ADD_VERB.test(text) && !REPLACE_INTENT.test(text) ? addAsk(symbols, [...tfs][0] || null, shape, rail, host, text, gridChartCount(host, charts.length)) : null
+  return ask === false ? { ops, corrected: false } : { ops: [inheritStep({ ...chartGrid(symbols, [...tfs][0] || null, shape, fresh, rail), target: ops.find(o => o.action === 'widget.arrange')?.target || 'board' }, ops)], corrected: true, ...(ask ? { ask } : {}) }
 }
 
 // ── side by side ──

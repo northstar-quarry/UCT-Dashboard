@@ -7560,6 +7560,9 @@
     "negative volume index",
     "negative volume index indicator"
    ],
+   "acronyms": [
+    "nvi"
+   ],
    "placement": "pane",
    "params": [
     {

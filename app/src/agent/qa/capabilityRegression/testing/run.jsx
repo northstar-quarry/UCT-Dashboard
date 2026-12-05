@@ -8,7 +8,7 @@ import * as nativeRegistry from '../../../../components/chart/engine/nativeRegis
 import { volumeProfileOf } from '../../../../components/chart/builder/agentMutations'
 import { expect } from 'vitest'
 import { waitFor, fireEvent, screen } from '@testing-library/react'
-import { mountCase, faithful, boardState, chartsOf, refusals, receiptsNow, proposalsNow, nlm1Of } from './harness'
+import { mountCase, faithful, boardState, exactState, chartsOf, refusals, receiptsNow, proposalsNow, nlm1Of } from './harness'
 import { routedNames } from './route'
 import { tilingProblems, sizesOf } from './tiling'
 import { kindsFor } from './registry'
@@ -37,6 +37,14 @@ const callLine = (c) => `${c[0]} ${c[1]}${c[2] ? ` ${JSON.stringify(c[2])}` : ''
 const turnCount = (p) => p.st.calls.filter(c => c[1] === '/api/agent/turn').length
 // the state a case compares for `unchanged` / `restored`: the board, and on the TERMINAL board its stored board + groups too
 export const fullState = (m) => `${boardState(m.board)}${m.st?.terminal ? `|T:${m.st.terminal.snap()}` : ''}`
+// `keepsBoard`: each widget as a re-tile must leave it, by id: a chart without its cell (x / y / w / h) plus what it draws
+// (symbol, timeframe, merged settings) and its drawings in the real store; any other widget whole
+export const keptOf = ({ board, h }) => Object.fromEntries(board.state.widgets.map(wd => {
+  if (wd.type !== 'chart') return [wd.id, JSON.stringify(wd)]
+  const { x, y, w, h: hh, ...rest } = wd
+  const c = h.charts.read(wd.id)
+  return [wd.id, JSON.stringify({ rest, symbol: c?.symbol, tf: c?.tf, cs: c?.cs, drawings: drawingsStore.peekDrawings(c?.symbol) || [] })]
+}))
 
 /** Check one step's expectations; throws (vitest expect) with the case label on the first one that does not hold. */
 export function checkExpect(ctx, e, label) {
@@ -65,6 +73,18 @@ export function checkExpect(ctx, e, label) {
     }
   }
   if (e.restored) expect(fullState(ctx), `${label}: the board is back as it started`).toBe(start)
+  // owner D2 (12-04, BASELINE:refuse.bqa1.full-board-new-chart): a re-tile that adds a chart keeps the board, vs the state
+  // before THIS step: every chart inside the workspace (none off-screen); every widget that was there is still there, a
+  // chart with its symbol, timeframe, settings and drawings byte-identical (only x / y / w / h move), any other widget whole
+  if (e.keepsBoard) {
+    const { cols, rows } = board.widgetOps.grid()          // the workspace the board writer places in (ChartsWorkspace grid)
+    for (const w of chartsOf(board)) expect(w.x >= 0 && w.y >= 0 && w.x + w.w <= cols && w.y + w.h <= rows, `${label}: chart ${w.id} inside the ${cols}x${rows} workspace (${JSON.stringify([w.x, w.y, w.w, w.h])})`).toBe(true)
+    const now = keptOf(ctx)
+    for (const [id, was] of Object.entries(ctx.keptBefore)) expect(now[id], `${label}: widget ${id} kept as it was`).toBe(was)
+  }
+  // ...and one Undo puts the stored board back byte for byte: the widgets array AND the chart tickers (groupSyms), compared
+  // as JSON (D2's property 4; AUDIT-2 12-04: a ticker left under a removed chart's id is a wrong-chart risk if the id returns)
+  if (e.exactlyRestored) expect(exactState(board), `${label}: the widgets and tickers are byte-identical to how they started`).toBe(ctx.startExact)
   // #1030: the Multi Chart grid's own state (the GRID board's host.gridControl), each named field exactly
   if (e.grid) for (const [k, want] of Object.entries(e.grid)) {
     const g = h.gridControl
@@ -310,8 +330,10 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
   // a member's panel has read their indicator alerts long before they ask (the cache is module-level: start clean)
   if (m.h.indicatorAlerts) { _resetIndicatorAlertCache(); await loadIndicatorAlerts(m.h, { force: true }) }
   const start = fullState(m)
+  const startExact = exactState(m.board)
   for (const [i, s] of steps.entries()) {
     const before = fullState(m)
+    const keptBefore = keptOf(m)
     const since = { calls: p.st.calls.length, turns: turnCount(p), receipts: receiptsNow().length, refusals: refusals().length }
     p.st.envelopes.length = 0
     if (s.routes) {
@@ -320,7 +342,7 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
     }
     if (s.model) p.st.envelopes.push(faithful(p, s.model))
     await say(s.say)
-    const ctx = { ...m, start, before, since }
+    const ctx = { ...m, start, before, since, startExact, keptBefore }
     const l = `${label} · step ${i + 1} "${s.say}"`
     if (s.expect) await waitFor(() => checkExpect(ctx, s.expect, l), { timeout: 6000 })
     if (s.dismiss) {

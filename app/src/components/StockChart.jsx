@@ -6,6 +6,7 @@ import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
+import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView } from './chart/paintLog'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
@@ -1983,7 +1984,8 @@ import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
-import { RANGE_OPTS } from './chart/rangeOptions'
+import { RANGE_OPTS, RANGE_REST_MS, rangeWindow } from './chart/rangeOptions'
+import { afterPaint } from '../utils/afterPaint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
 import KeyboardHelpOverlay from './chart/KeyboardHelpOverlay'
@@ -4212,6 +4214,7 @@ function StockChartBody({
   priceScaleTopMargin: priceScaleTopMarginProp = null, // override the default 0.30 top headroom (0..0.9)
   dailyDefaultBars = null,  // override the Daily default-zoom bar count (Charts workspace: ~126 ≈ 6 months). Daily only; other TFs keep their own defaults.
   visibleBarsOverride = null, // override the default-zoom bar count on ANY timeframe. null = each TF keeps its own default. Used by the headless /r/chart export, where the hourly default (65 bars) spans only ~4 days once pre/post-market candles are included.
+  roundTheClock = false,      // a symbol that trades every hour (a currency pair, ChartPane): no pre/post-market shading, whatever the shading setting says (it has no session to shade)
   forceExtendedHours = null,  // null = follow the user's extendedHoursShading setting (today's behavior). false = REGULAR HOURS ONLY, true = force extended. The headless export has no saved settings, so it silently took the ?? true default and rendered pre/post shading bands the owner does not publish.
   ema9MatchCandle = false,  // Charts workspace: paint the 9-EMA overlay in the candle up-color (MB_UP) so the fast MA matches the candles. Reliable regardless of saved overlay colors; scoped so Model Book is unaffected.
   carryDragPlacement = true, // carry the user's drag-repositioned vertical candle placement across ticker switches. false = each ticker autoscales fresh to the default margins (Charts workspace: prevents the price scale ballooning to a sliver and STICKING when scrolling tickers).
@@ -4241,7 +4244,7 @@ function StockChartBody({
   // Overlay here is TradingView's: bars in the bottom ~22% of the price pane, behind the
   // candles, on an invisible scale, at reduced opacity. See engine/volumePresentation.js.
   volumePaneByDefault = false,
-  breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): daily-only, no live tick, no today-seed
+  breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): no today-seed; breadth intraday is server-paced (live_poll_ms)
   blankVolume = false,        // reserve an EMPTY, labeled volume pane (TC2000-style). For symbols with no volume (UCT breadth indicators): the pane still occupies its space + shows a "Volume" label, but renders no bars/line and no axis values (the vol series is fed whitespace, so the price scale has nothing to label). Implies a separate volume pane.
   breadthLine = false,        // UCT breadth line-chart mode: paint the price LINE a single canvas-contrasting ink (black on a light canvas, white on a dark one), ignoring the user's candle/net-change colors. The 'line' chart TYPE itself is forced by the surface via settingsOverride={{chartType:'line'}}; this flag only governs that one auto-color. No-op unless the chart type is already 'line'.
   priceScaleBottomMargin = null, // small gap below price (above a separate vol pane)
@@ -10431,7 +10434,7 @@ function StockChartBody({
   // longer — for a result that only changes when the bars do. Returns a stable []
   // when shading is off, so the identity guard at the call site also catches the
   // toggle flipping.
-  const _shadeOn = !!cs.extendedHoursShading && _intradayLike
+  const _shadeOn = !!cs.extendedHoursShading && _intradayLike && !roundTheClock
   const sessionShadeBands = useMemo(
     () => (_shadeOn ? computeSessionBands(__heavy.filteredBars, adjustTime) : EMPTY_BANDS),
     [_shadeOn, filteredBars, adjustTime],  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
@@ -12796,7 +12799,13 @@ function StockChartBody({
       const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
         anchor: reportAnchorRef.current }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
-      return () => { lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ } }
+      return () => {
+        // ⚡ (2026-12-04) A HIDDEN LAYER WHOSE MEMBER DOCUMENTS ARE STILL IN THE WORKER (hostOffMain, below) IS NOT READY:
+        // a flip to it would show candles without their values. Not reported; the landing repaints it (serverColumns-
+        // Generation) and that pass reports. A visible chart computes them in its own pass and reports as before.
+        try { if (boardHiddenNow(boardVisibilityRef.current) && hostLanePendingFor(`${binderNoticeScope}\u0001`)) return } catch { /* report */ }
+        lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ }
+      }
     })()
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
@@ -14678,6 +14687,8 @@ function StockChartBody({
     if (engineRef.current) {
       engineRef.current.binder.sync({
         enabled: engineNeeded,
+        // ⚡ (2026-12-04) a hidden layer's chart (nothing paints it now): member documents to the worker (hostLaneAsync)
+        hostOffMain: boardHiddenNow(boardVisibilityRef.current),
         cs,
         instances: engineInstances,
         // ⭐ THE THIRD SOURCE FAMILY'S DATA. Bars for any canonical symbol the
@@ -20835,6 +20846,30 @@ function StockChartBody({
 
   // The window the last range button framed: getDateMeta reports that range only while the chart still shows it.
   const appliedRangeRef = useRef(null)
+  // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
+  // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
+  // THE MOUSE RESTING ON A RANGE BUTTON WIDENS THE RENDER WINDOW TO THAT RANGE, the view untouched (windowedChart
+  // `ensureFrom`: the same extension a pan left makes before paint). The press that follows only moves the view.
+  // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
+  const prepareRange = (val) => {
+    try {
+      if (val === 'origin' || pendingNavRef.current) return
+      const _bars = __heavy.committed.filteredBars
+      if (!chartRef.current || !_bars || _bars.length < 2) return
+      const lastIdx = _bars.length - 1
+      const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
+      if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
+    } catch { /* a chart mid-teardown: the press extends as before */ }
+  }
+  const rangeRestRef = useRef(0)
+  const cancelRangeRest = () => { if (rangeRestRef.current) { clearTimeout(rangeRestRef.current); rangeRestRef.current = 0 } }
+  const armRangeRest = (val) => { cancelRangeRest(); rangeRestRef.current = setTimeout(() => { rangeRestRef.current = 0; prepareRange(val) }, RANGE_REST_MS) }
+  // ⚡ (2026-12-04) ...AND A PRESS PREPARES ITS OWN RANGE (a touch, a pen, a mouse that never rested): after the paint of
+  // the pointerdown (utils/afterPaint, a task of its own), so the click ~100 ms later only moves the view.
+  const rangePressRef = useRef(null)
+  const cancelRangePress = () => { if (rangePressRef.current) { rangePressRef.current(); rangePressRef.current = null } }
+  const prepareRangeOnPress = (val) => { cancelRangeRest(); cancelRangePress(); rangePressRef.current = afterPaint(() => { rangePressRef.current = null; prepareRange(val) }) }
+  useEffect(() => () => { cancelRangeRest(); cancelRangePress() }, [])
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
@@ -22013,10 +22048,11 @@ function StockChartBody({
                 {sym} was delisted{delistedNote?.delisted_date ? ` on ${delistedNote.delisted_date}` : ''}. Intraday bars are not kept for delisted symbols. Its history is on D, W and M.
               </span>
             ) : data?.reason === 'timeframe_not_carried' ? (
-              // A currency pair (BTCUSD): the server answers this for a timeframe it does not
-              // serve. The symbol IS carried, so the sentence below would be untrue.
+              // A currency pair: the server answers this for a timeframe it does not serve (since
+              // 2026-12-04 it serves every native one, 1m to M, so this is a guard). The symbol IS
+              // carried, so the sentence below would be untrue.
               <span data-testid="chart-tf-not-carried">
-                This symbol is charted on daily, weekly and monthly bars only. Pick D, W or M.
+                This symbol is not charted on this timeframe. Pick another timeframe.
               </span>
             ) : (
               <>The data provider doesn't carry this symbol. It may be delisted, an index
@@ -23311,7 +23347,10 @@ function StockChartBody({
               type="button"
               className={styles.rangeBtn}
               title={`Show ${label} of price history`}
-              onClick={() => applyRange(val)}
+              onPointerEnter={(e) => { if (e.pointerType === 'mouse') armRangeRest(val) }}
+              onPointerLeave={cancelRangeRest}
+              onPointerDown={(e) => { if (e.button === 0) prepareRangeOnPress(val) }}
+              onClick={() => { cancelRangeRest(); cancelRangePress(); applyRange(val) }}
             >{label}</button>
           ))}
         </div>

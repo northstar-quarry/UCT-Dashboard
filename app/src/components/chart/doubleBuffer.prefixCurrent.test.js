@@ -3,7 +3,8 @@
 // (doubleBuffer barsCurrentFor): the drawn rows are the store's newest rows, bar for bar, and cover the view (`want.need`).
 //   P1 the store gained only OLDER rows and the drawn rows cover the view: the flip (by content)
 //   P2 drawn rows short of the view: 'stale', as before (the switch holds for a covering page)
-//   P3 the newest bar moved (a tick, a bucket): 'stale'
+//   P3 (2026-12-04) the newest bar ticked (same time, its prices moved): a TAIL flip (catch-up after the paint);
+//      P3b the newest bar at ANOTHER time (a bar missing / shifted): 'stale'
 //   P4 an OLDER drawn bar differs from the store's (a corrected history joined): 'stale'
 //   P5 no `need` (a custom timeframe, a caller that names none): only the whole array proves it, as before
 //   P6 the whole-array rules are unchanged (same array; same bars in another array; another length with need 0)
@@ -31,9 +32,13 @@ describe('the flip rule: the same view from fewer older rows', () => {
   it('P2 drawn rows short of the view stay stale', () => {
     expect(flipDecision({ ...want, need: 601 }, report, () => deeper, ok)).toEqual({ flip: false, why: 'stale' })
   })
-  it('P3 the newest bar moved: stale', () => {
+  it('P3 the newest bar ticked: a tail flip', () => {
     const ticked = Object.freeze([...deeper.slice(0, -1), bar(1599, 11)])
-    expect(flipDecision(want, report, () => ticked, ok)).toEqual({ flip: false, why: 'stale' })
+    expect(flipDecision(want, report, () => ticked, ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true })
+  })
+  it('P3b the newest bar at another time: stale', () => {
+    const shifted = Object.freeze([...deeper.slice(0, -1), bar(1650, 11)])
+    expect(flipDecision(want, report, () => shifted, ok)).toEqual({ flip: false, why: 'stale' })
   })
   it('P4 an older drawn bar differs from the store\'s: stale', () => {
     const fixed = deeper.slice(); fixed[1000] = bar(1000, 9)

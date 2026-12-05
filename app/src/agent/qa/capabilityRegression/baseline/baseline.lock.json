@@ -922,30 +922,18 @@
    "phrasings": {
     "put QQQ on the same scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"put QQQ on the same scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     },
     "move QQQ to the main price scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     },
     "make QQQ share the price scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"make QQQ share the price scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     }
    }
   },
@@ -964,12 +952,58 @@
     },
     "show only the comparisons": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"show only the comparisons\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "compare.display.onBoard.sameScale": {
+   "digest": "0bedf84c084c3a2c",
+   "phrasings": {
+    "put QQQ on the same scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "move QQQ to the main price scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make QQQ share the price scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "let QQQ use the same axis as NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "can QQQ sit on the left axis with the candles": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "compare.display.onBoard.groupOnly": {
+   "digest": "53919c76d482b3d0",
+   "phrasings": {
+    "show only the comparisons": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "leave just the overlay lines on screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "I only want to see the compared lines": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
     }
    }
   },
@@ -1397,6 +1431,56 @@
      "modes": {}
     },
     "open my saved Momentum Screen and run it": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.compareSaved": {
+   "digest": "549185ab7f978473",
+   "phrasings": {
+    "which names are in both my Momentum Screen and my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "what do my Momentum Screen and Pullback Screen have in common": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me the stocks that are in my Momentum Screen and also in my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "overlap between my Momentum Screen and my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.runSavedAsOf": {
+   "digest": "14248ef39bddeeb1",
+   "phrasings": {
+    "what did my Momentum Screen show on Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "run my Momentum Screen as of Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which stocks were in my Momentum Screen on October 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me my Momentum Screen results from Oct 30": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
@@ -7767,12 +7851,12 @@
    "mode": null
   },
   "refuse.bqa1.full-board-new-chart": {
-   "digest": "2143f6239205e223",
+   "digest": "739ce8a7deb22721",
    "gap": false,
    "mode": null
   },
   "refuse.bqa1.full-board-new-chart.model": {
-   "digest": "0ebc7e2efb3ab7d1",
+   "digest": "01904688e0511cd2",
    "gap": false,
    "mode": null
   },

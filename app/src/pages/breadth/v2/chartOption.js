@@ -215,6 +215,7 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     bands = null,           // 'pctile' (10th–90th) | 'sigma' (mean ± 1σ) behind each series
     axisName = null,        // the breadth panes' axis name when shown as percentile / z-score
     unitFn = undefined,     // grouping override (a normalized view shares one pane)
+    scaleOf = null,         // (2026-12-04) key → typical size: one unit, very different sizes → separate panes
     drawdowns = null,       // [{from, to, depth}] — price drawdowns ≥ 20%, shaded
     measure = null,         // {from, to} — the reader's measured span, shaded
     zoom = null,            // {start, end} percent — the visible window survives a rebuild
@@ -226,7 +227,7 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     events = null,          // [{key, date, label}] — `signalMarkers.eventMarks`: thin rules on the panes BELOW the top one
     //   (the top pane's clickable rules are `eventsSeries`, merged in by the component: a focus never rebuilds the chart)
   } = opts
-  const panels = layoutPanels(selected, { split, priceKey, priceLabel, unitFn })
+  const panels = layoutPanels(selected, { split, priceKey, priceLabel, unitFn, scaleOf })
   // The context pane's key draws like any series, after the member's own picks.
   const drawn = priceKey && !selected.includes(priceKey) ? [...selected, priceKey] : selected
   const contextKeys = new Set(panels.filter(p => p.context).flatMap(p => p.keys))
@@ -441,6 +442,14 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     id: 'dz-inside', type: 'inside', xAxisIndex: 'all',
     // Measuring drags a span instead of panning (the wheel still zooms).
     moveOnMouseMove: !measureMode,
+    // ⭐ (owner 2026-12-04, "move extremely smoothly") no rate limit: with animation off ECharts throttles a pan to one
+    // redraw per 20 ms (fixRate), which reads as a stutter under a 60–144 Hz pointer. zrender already coalesces
+    // redraws to one per frame.
+    throttle: 0,
+    // ⭐ (2026-12-04) the wheel is the component's own eased zoom (panInertia.wheelTarget); ECharts' stepped wheel
+    // zoom would fight it. Pinch is a separate handler and still zooms on touch.
+    zoomOnMouseWheel: false,
+    moveOnMouseWheel: false,
     ...(zoom ? { start: zoom.start, end: zoom.end } : {}),
   }
 

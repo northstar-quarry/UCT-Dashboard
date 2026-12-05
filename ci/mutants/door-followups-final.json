@@ -186,8 +186,8 @@
    "id": "DF-22",
    "mutant": "the read-back counts the patch's lines only (an edit of the jaw says 'Only its Jaw line')",
    "file": "api/services/definition_conversation.py",
-   "from": "    lines = _lines_after_patch(envelope, view)\n    reads = [",
-   "to": "    lines = _patch_output_lines(envelope, view)\n    reads = [",
+   "from": "    lines = _lines_after_patch(envelope, view)\n    on_tf = asked_timeframes(envelope, view)\n    reads = [",
+   "to": "    lines = _patch_output_lines(envelope, view)\n    on_tf = asked_timeframes(envelope, view)\n    reads = [",
    "rail": "python -m pytest tests/test_named_smoothing_recipes_dec3.py -q -p no:cacheprovider -k \"FOLLOWUP\"",
    "expectRed": "test_FOLLOWUP_REVIEW_B2_the_read_back_counts_the_lines_already_on_the_chart"
   },

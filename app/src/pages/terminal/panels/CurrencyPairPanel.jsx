@@ -29,7 +29,7 @@ import styles from './CurrencyPairPanel.module.css'
 const BARS_POLL_MS = 5 * 60 * 1000
 const sourceOf = (pair) => pair.source || 'FMP'
 
-/** `BTCUSD GP`: the shared chart on daily, weekly or monthly bars, with no live ticks. */
+/** `BTCUSD GP`: the shared chart on any native timeframe (1m-60m round the clock, D, W, M), with no live ticks. */
 function PairChart({ pair, tf, Chart }) {
   const sym = pair.symbol
   const chart = pairChartTf(tf)
@@ -40,8 +40,8 @@ function PairChart({ pair, tf, Chart }) {
     <div className={styles.chartWrap} data-testid="terminal-pair-chart" data-sym={sym} data-tf={chart.tf}>
       {chart.refused ? <p className={styles.strip} role="status" data-testid="terminal-pair-tf-note">{PAIR_TF_NOTE}</p> : null}
       <div className={styles.chart}>
-        {/* GP's own panel (the shared chart), told to take no live ticks and no intraday warm-up */}
-        {Chart ? <Chart sym={sym} tf={chart.tf} liveUpdates={false} chartProps={{ breadthSeries: true, watermarkName: pair.name }} /> : null}
+        {/* GP's own panel (the shared chart), told to take no live ticks and no intraday warm-up, every hour, no session shading */}
+        {Chart ? <Chart sym={sym} tf={chart.tf} liveUpdates={false} chartProps={{ breadthSeries: true, forceExtendedHours: true, roundTheClock: true, watermarkName: pair.name }} /> : null}
       </div>
     </div>
   )
