@@ -275,6 +275,22 @@ def test_forced_rebuild_of_the_newest_session_runs_once(seq, monkeypatch):
     assert ffseed.tick(SAT) is None and seq == []        # done once; the variable may stay set
 
 
+def test_a_session_is_forced_once_more_by_a_new_suffix_and_only_once(seq, monkeypatch):
+    ffseed._write_marker(20261120)
+    onemin._write_pass_marker("2026-11-20")
+    monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-20")
+    assert ffseed.tick(SAT)["asof"] == "2026-11-20"
+    seq.clear()
+    assert ffseed.tick(SAT) is None and seq == []        # spent
+    monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-20#2")
+    assert ffseed.tick(SAT)["asof"] == "2026-11-20"      # the same session, forced once more
+    assert ("publish", FRI) in seq
+    seq.clear()
+    assert ffseed.tick(SAT) is None and seq == []        # and that one is spent too
+    monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-19#2")
+    assert ffseed.forced_rebuild_due(SAT) is None        # a suffix never forces an older session
+
+
 @pytest.mark.parametrize("value", ["2026-11-19", "2026-11-23", "11/20/2026"])
 def test_forced_rebuild_is_refused_for_anything_but_the_newest_closed_session(seq, monkeypatch, value):
     ffseed._write_marker(20261120)
