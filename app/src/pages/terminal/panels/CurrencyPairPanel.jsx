@@ -18,7 +18,7 @@
 import {
   PanelCommand, PanelSkeleton, PanelState, panelAsOf, useInTerminalPanel, usePanelFreshness,
 } from '../../../components/terminal'
-import { pairQuoteView, pairSourceLine, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { WARMING_TITLE, canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
   PAIR_TF_NOTE, newestBarDay, pairChartTf, pairDayNote, pairNewestBarUrl, pairSentence, pairViewOf, quoteFacts,
@@ -103,7 +103,7 @@ function PairQuote({ pair }) {
       ) : null}
       <p className={market.muted} data-testid="terminal-pair-source">
         {pairSourceLine(view)}. {view.stale ? 'This price is older than the newest read; the panel is asking again. ' : ''}
-        This panel asks again every 30 seconds, so the price can trail the market.{' '}
+        This panel asks again every {PAIR_QUOTE_POLL_MS / 1000} seconds, so the price can trail the market.{' '}
         {pairDayNote(pair)} Chart: <PanelCommand cmd={`${sym} GP`} label={`Price chart for ${sym}`}>{sym} GP</PanelCommand>.
         A currency pair has no company behind it, so financials, earnings, ownership and options panels have nothing for it.
       </p>
