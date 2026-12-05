@@ -1483,7 +1483,7 @@ const XO_KEEP_AT = new RegExp(String.raw`^(.*?)\s+(?:(?:on|at|in)\s+)?(?:(?:a|th
 const XO_SETTING_TAIL = new RegExp(String.raw`\s+(?:(?:on|at|in|to|into)\s+)?(?:(?:a|the)\s+)?${KEEP_SETTING}(?:\s+(?:timeframe|tf|scale|view))?$`, 'i')
 // "on a chart other than the one I clicked, the bottom-right one": an indefinite target before the cue makes a bare comma an
 // APPOSITION (it renames the target), never a list item
-const XO_INDEF_BEFORE = /\b(?:a|an|another|one|some)\s+(?:(?:different|other|single|new)\s+)?(?:chart|cell|pane|panel|graph)?\s*$/i
+export const XO_INDEF_BEFORE = /\b(?:a|an|another|one|some)\s+(?:(?:different|other|single|new)\s+)?(?:chart|cell|pane|panel|graph)?\s*$/i
 const XO_VALUE_BEFORE = /\b(?:something|anything|timeframe|interval|period|setting|value|style|colou?r|type|scale|resolution)\s*$/i
 const XO_TF_NORM = (c) => { const t = String(c?.tf ?? 'D').toUpperCase(); return /^1[DWM]$/.test(t) ? t.slice(1) : t }
 function xoTfPred(w0) {

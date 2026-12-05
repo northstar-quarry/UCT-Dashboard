@@ -36,6 +36,7 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
+import { resolveReferent } from './referents'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -492,7 +493,7 @@ function rememberChange(memory, host, ops, undoId = null, created = null) {
     const refs = [...new Set(clean.map(o => o.target))]
     const sym = refs.length === 1 ? host?.charts?.read?.(refs[0])?.symbol || null : null
     memory?.seeBoard(visitOf(host))       // refs from an earlier visit go first; this change is on THIS one
-    memory?.noteChange({ ops: clean, epoch: epochOf(host), chartSymbol: sym, undoId })
+    memory?.noteChange({ ops: clean, epoch: epochOf(host), chartSymbol: sym, undoId, board: (host?.charts?.list?.() || []).map(c => c.ref) })
     // the indicator a confirmed add / edit touched ("make it a 9"), taken from Indicators' own receipt —
     // ⭐ PHASE 2: every one this plan confirmed, in order (the last is the subject, as before)
     for (const t of takeIndicatorTouches()) memory?.noteIndicator({ chart: t.chartRef, instanceId: t.instanceId, defId: t.defId, label: t.name, epoch: epochOf(host) })
@@ -1187,6 +1188,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     L().onRecord(body)
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
+    // (referent resolver, AUDIT R1) whether this turn's change LANDED: every outcome row of the turn, as recorded
+    try { memoryRef.current?.noteOutcome?.({ kind: body?.outcomeData?.kind, path: body?.telemetry?.path ?? null }) } catch { /* memory is a convenience */ }
     if (v2TapRef.current) v2TapRef.current.push(body)
     // a local turn's time to its first useful output (content-free: one number) rides the telemetry row
     const ms = turnOutputMs()
@@ -2563,7 +2566,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (host?.charts?.selected?.() && !sw0.changed) return false
           if (sw0.changed && !sw0.subject) return false
           const sw = sw0
-          if (sw.text === text && !/\bit\b/i.test(text)) return false
+          // ⭐ REFERENT RESOLVER, family 1 (C:/w/REFERENT-RESOLVER.md): words with no pronoun ("now log scale", "line chart too")
+          // are on the subject only when it is the LIVE referent — the one chart the immediately previous turn changed, landed
+          // cleanly, on this unchanged board — the words say nothing about which chart, and the plan is exactly that chart
+          if (sw.text === text && !/\bit\b/i.test(text)) {
+            if (atStart) return false
+            return resolveReferent({ host, text, ops, memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) }).kind === 'referent'
+          }
           const s = sw.subject ? { ref: sw.subject } : atStart ? (subjectAt ? { ref: subjectAt } : null) : memoryRef.current.subject('chart', epochOf(host))
           if (!s?.ref || !ops.length) return false
           // ⛔ G1b (AUDIT 11-23): only when the subject is the SOLE grounding — words that also name a chart (by ticker, place,
@@ -3414,6 +3423,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // a description fitting several charts: the question offers those, not the whole board
           else if (d?.ask?.choices?.length) candidates = candidates.filter(c => d.ask.choices.some(x => x.ref === c.ref))
           if (d?.implicit && candidates.length === 1) implicitTarget = `On ${candidates[0].label || 'the chart you selected'} — the chart you last clicked.`
+        }
+        // ⭐ REFERENT RESOLVER, family 1 (C:/w/REFERENT-RESOLVER.md): a bare command whose words pick no chart ("now log scale"),
+        // right after a change that landed on ONE chart of this unchanged board, is on that chart — said on the receipt. Anything
+        // else (a click, a name, a pointer, a set, an indefinite chart, a stale or unclean turn) asks exactly as before.
+        if (!fast.target?.position && !fast.target?.chart && !fast.target?.all && !fast.target?.refs && !fast.target?.ask && !ordAsk
+          && candidates.length > 1 && candidates.length === charts.length) {
+          const meant = charts.filter(c => resolveReferent({ host, text, ops: fast.ops.map(o => ({ ...o, target: c.ref })), memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) }).kind === 'referent')
+          if (meant.length === 1) {
+            candidates = meant
+            implicitTarget = `On ${meant[0].label || 'that chart'} — the chart you just changed.`
+          }
         }
         // ⛔ D23 / probe 50e1: a symbol change on charts that all follow ONE link colour moves them all — one object, never asked
         if (candidates.length > 1 && !fast.target?.position && fast.ops.every(o => o?.action === 'chart.setSymbol')
