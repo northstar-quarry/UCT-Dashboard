@@ -875,9 +875,12 @@ export function scopeHostToGrid(host, { readCells = readServerCells } = {}) {
     otherWidgets: () => [],
     // The grid's save, then the board's: a cell's SETTINGS are the main chart's, saved with the board (owner 2026-12-05,
     // 1a), so a grid write is confirmed only once both are. No board writer (the screener): the grid's answer stands.
+    // Only when a board save is armed (a settings edit wrote the main chart): a cell's ticker or timeframe change is the
+    // grid's alone and must not wait on, or be failed by, the board's save.
     persist: async (opts) => {
       const g = (await grid()?.persist()) || { ok: false, reason: 'not-saved' }
       if (!g.ok || typeof host.persist !== 'function') return g
+      if (typeof host.boardSavePending === 'function' && !host.boardSavePending()) return g
       return host.persist(opts)
     },
     saveBlocked: (keys = GRID_SAVE_KEYS) => hasWorkspaceConflict(keys),
@@ -913,6 +916,7 @@ export function buildWorkspaceHost({ chartApiById, getWidgets, selectedChart, bo
     // The board's persistence acknowledgment (ChartsWorkspace `persist`): resolves once the
     // server has accepted — or refused — this tab's current board. → { ok, conflict, reason }
     ...(widgetOps?.persist ? { persist: (opts) => widgetOps.persist(opts) } : {}),
+    ...(widgetOps?.savePending ? { boardSavePending: () => widgetOps.savePending() } : {}),
     // a save that persist would refuse as a conflict already — asked before a write touches the screen
     saveBlocked: (keys = BOARD_SAVE_KEYS) => hasWorkspaceConflict(keys),
     otherWidgets: () => (getWidgets() || []).filter(w => w.type !== 'chart').map(w => widgetLabel(w.type)),

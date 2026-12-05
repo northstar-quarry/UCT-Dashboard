@@ -445,10 +445,8 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     return buildCellBadges(cells, meta, livePrices)
   }, [cells, groupMeta.metaBySym, state.group?.sources, livePrices])
 
-  // Grid cells LOCK the volume pane low — these are mini-charts where a tall
-  // volume pane eats the price action. Decoupled from the shared workspace
-  // pref (which the primary chart honors up to 45%): grid is hard-capped at
-  // 10% so no shared setting can make grid volume dominate the cell.
+  // Cells draw the member's own volume pane height (the main chart's), except in a
+  // dense grid (9+ cells), where it is capped at 9% so volume cannot eat the price action.
   const dense = cells.length >= 9
   const dailyDefaultBars = cells.length > 9 ? 90 : 126
   const canvasTheme = chartsTheme === 'sunrise' ? 'sunrise' : null

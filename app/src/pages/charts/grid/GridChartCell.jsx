@@ -30,6 +30,7 @@ import useHeaderStatItems from '../../../components/chart/pane/useHeaderStatItem
 import ChartMetaRow from '../../../components/chart/pane/ChartMetaRow'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
+import useMarketIndicators from '../../../hooks/useMarketIndicators'
 import { isEconomicId } from '../../../components/chart/engine/econMark'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import useMarketOpen from '../../../hooks/useMarketOpen'
@@ -196,9 +197,13 @@ function GridChartCell({
   const { isEtf } = useEtfSymbols()
   const breadthSyms = useBreadthSymbols()
   const isEcon = isEconomicId(sym)
-  const isFundLike = !!sym && (isEtf(sym) || !!breadthSyms.get(sym) || isEcon || String(sym).startsWith('^'))
+  const miRec = useMarketIndicators().get(sym)
+  const isIndicatorSeries = !!miRec && miRec.source_type !== 'volatility' && miRec.kind !== 'product'
+  const isFundLike = !!sym && (isEtf(sym) || !!breadthSyms.get(sym) || isIndicatorSeries || isEcon || String(sym).startsWith('^'))
+  // Header stats read the main blob over the DEFAULTS, as ChartPane's `cs` does (the canvas above merges over the seed).
+  const headerCs = useMemo(() => mergeChartSettings(settingsOverride || prefs.chart_settings), [settingsOverride, prefs.chart_settings])
   const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate } = useHeaderStatItems({
-    sym, cs: effectiveCs, enabled: !!sym, isEcon, isFundLike, companyName: headerLabel || null,
+    sym, cs: headerCs, enabled: !!sym, isEcon, isFundLike, companyName: headerLabel || null,
   })
   const extHoursOn = resolveShowExtended(effectiveCs)
   const setExtHours = useCallback((on) => {

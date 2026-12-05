@@ -4954,6 +4954,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       raiseBound: (sentence) => setBoardRefusal(sentence),
       groupSyms: () => groupSymsStore.get(),
       persist: (opts) => agentWidgetOpsRef.current.persist(opts),
+      // a board autosave is armed (e.g. a grid cell's settings edit wrote the main chart) and not yet sent
+      savePending: () => !!saveTimerRef.current,
       grid: () => agentWidgetOpsRef.current.grid(),
       minOf: (w) => agentWidgetOpsRef.current.minOf(w),
       repack: (ws, id, rect) => agentWidgetOpsRef.current.repack(ws, id, rect),
