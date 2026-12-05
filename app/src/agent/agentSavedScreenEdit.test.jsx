@@ -399,7 +399,9 @@ describe('screener.saveAs over, at the capability level', () => {
         armed = false; faulted = true
         // an HTTP answer: `httpNNN` (the server did not write) or `httpNNNAfterWrite` (it wrote, then the answer was an error);
         // `httpNNNOther`: the row ends up holding NEITHER the old nor the new state (another write raced it), then the error
-        const h = /^http(\d{3})(AfterWrite|Other)?$/.exec(fault.put)
+        const h = /^http(\d{3})(AfterWrite|Other|Dup)?$/.exec(fault.put)
+        // `httpNNNDup`: it wrote, and ANOTHER screen (another tab) now carries the name this one had, then the error
+        if (h && h[2] === 'Dup') { await real(url, init); server.saved.push({ id: 99, name: 'Momentum Scan', spec: { filters: [] } }); return json({ detail: 'boom' }, Number(h[1])) }
         if (h && h[2] === 'Other') { calls.push([m, u, JSON.parse(init.body)]); Object.assign(server.saved[0], { name: 'Raced Elsewhere', spec: { filters: [{ key: 'price', op: 'gt', min: 1 }] } }); return json({ detail: 'boom' }, Number(h[1])) }
         if (h) { if (h[2]) await real(url, init); else calls.push([m, u, JSON.parse(init.body)]); return json({ detail: 'boom' }, Number(h[1])) }
         if (fault.put === 'networkAfterWrite') await real(url, init)          // the server wrote; the answer never arrived
@@ -639,7 +641,8 @@ describe('screener.saveAs over, at the capability level', () => {
       expect(res.failed[0].reason).toMatch(/nothing was left changed$/)
       expect(puts1()).toHaveLength(1)
     })
-    it.each([['http500Other', null], ['http500AfterWrite', 'http']])('%s (read-back fault: %s) → "may or may not have been renamed", never "nothing written"; no Undo', async (fault, readAfter) => {
+    // http500Dup: the new name is on the screen but the OLD name is not gone (another screen has it) — not "renamed" (R6)
+    it.each([['http500Other', null], ['http500AfterWrite', 'http'], ['http500Dup', null]])('%s (read-back fault: %s) → "may or may not have been renamed", never "nothing written"; no Undo', async (fault, readAfter) => {
       const { res } = await renamed({ put: fault, ...(readAfter ? { readAfter } : {}) })
       expect(res.ok).toBe(false)
       expect(res.undo).toBe(null)
