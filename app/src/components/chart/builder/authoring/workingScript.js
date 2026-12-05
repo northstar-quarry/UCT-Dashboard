@@ -28,8 +28,9 @@ export const endsTheScript = (e) => !!(e && e.role === 'uct' && (ENDS_THE_SCRIPT
 export const SCRIPT_LANES = Object.freeze({ PINE: 'pine', JS: 'js' })
 const NAME_MAX = 60
 
-const clean = (lane, source, name) => (typeof source === 'string' && source.trim()
-  ? { lane, source, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '' }
+const clean = (lane, source, name, overBench = false) => (typeof source === 'string' && source.trim()
+  ? { lane, source, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '',
+    ...(overBench ? { overBench: true } : {}) }
   : null)
 
 /** The script a SAVED definition is, or null: a Pine script drawn bar by bar, or a JavaScript indicator. */
@@ -46,7 +47,7 @@ export function scriptOfDefinition(def) {
 export function scriptOfEntry(entry) {
   if (!entry || typeof entry !== 'object' || entry.role !== 'uct') return null
   if (entry.kind === 'script' && entry.script) return clean(SCRIPT_LANES.PINE, entry.script.pine, entry.script.name)
-  if (entry.kind === 'script-js' && entry.jsScript) return clean(SCRIPT_LANES.JS, entry.jsScript.source, entry.jsScript.name)
+  if (entry.kind === 'script-js' && entry.jsScript) return clean(SCRIPT_LANES.JS, entry.jsScript.source, entry.jsScript.name, entry.jsScript.overBench === true)
   if (entry.kind === 'opened' && entry.carried) return clean(entry.carried.lane, entry.carried.source, entry.carried.name)
   return null
 }
@@ -68,12 +69,27 @@ export function currentScriptOf(transcript) {
   return i < 0 ? null : scriptOfEntry(list[i])
 }
 
+/**
+ * ⭐⭐ (2026-12-05, capability matrix sealed half: 4; dev HD023, HD033, HD038, HD040) THE SCRIPT A FOLLOW-UP CHANGES, WITH
+ * A FORMULA ON THE BENCH. "add a 50-bar simple moving average of it" on a release read was written by the door as the
+ * bench's indicator again, WITH the average, as a JavaScript indicator of its own (`definition_conversation.
+ * BENCH_REWRITTEN_LINE`); "make the average 60 bars" next went to the formula on the bench, which holds no average, and
+ * was refused. A script the door wrote OVER the bench (`overBench`) is what the next follow-up changes, until a formula is
+ * built or changed after it (`currentScriptOf`); any other script stays out while a formula is on the bench.
+ */
+export function carriedScriptOf(transcript, working) {
+  const s = currentScriptOf(transcript)
+  if (!working) return s
+  return s && s.overBench === true ? s : null
+}
+
 /** The working script as it goes on the wire (`body.script`), or null. Never shortened: the server's caps refuse a
  *  script over them by name (`definition_conversation.carried_script`). */
 export function scriptCarrierBlock(script) {
   if (!script || typeof script !== 'object') return null
   if (script.lane !== SCRIPT_LANES.PINE && script.lane !== SCRIPT_LANES.JS) return null
-  return clean(script.lane, script.source, script.name)
+  const out = clean(script.lane, script.source, script.name)
+  return out && script.overBench === true && script.lane === SCRIPT_LANES.JS ? { ...out, over_bench: true } : out
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */

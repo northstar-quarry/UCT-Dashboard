@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Four classes from the capability matrix's sealed half (2026-12-05): a read named by its catalogue name is the read built (never its ECON/FRED twin); a catalogue name's words are never part of an unknown name; a JavaScript indicator written over the bench is what the next follow-up changes; a timeframe in what the member usually does is context, not the ask. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "MC-1",
+      "mutant": "the formula turn no longer checks the read it was asked for",
+      "file": "api/services/definition_conversation.py",
+      "from": "            check_named_reads(envelope, message)               # a read named by its catalogue name is the read built",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "formula_turn_is_repaired"
+    },
+    {
+      "id": "MC-2",
+      "mutant": "a twin read in place of the named one is never found",
+      "file": "api/services/definition_conversation.py",
+      "from": "            return named, others[0]",
+      "to": "            return None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "twin_read_in_its_place"
+    },
+    {
+      "id": "MC-3",
+      "mutant": "the JavaScript lane ships a program reading the twin",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if swapped:",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "javascript_lane"
+    },
+    {
+      "id": "MC-4",
+      "mutant": "a catalogue name's words are counted in an unknown name again",
+      "file": "api/services/definition_concierge.py",
+      "from": "            inside = lambda w: any(a <= w.start() and w.end() <= b for a, b in covered)   # noqa: E731",
+      "to": "            inside = lambda w: False   # noqa: E731",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "catalogue_name_is_never_part"
+    },
+    {
+      "id": "MC-5",
+      "mutant": "number words are no longer read as their digits",
+      "file": "api/services/data_catalogue.py",
+      "from": "        if w not in _UNITS and w not in _TENS:",
+      "to": "        if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "ID081"
+    },
+    {
+      "id": "MC-6",
+      "mutant": "a timeframe in what the member usually does is the ask again (server)",
+      "file": "api/services/conversation_preflight.py",
+      "from": "        if res[\"habit\"].search(message[:start]):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "preamble_is_never_read"
+    },
+    {
+      "id": "MC-7",
+      "mutant": "the turn note reads the member's habit as the chart asked",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if conversation_preflight.habit_before(message, m.start()):",
+      "to": "        if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "preamble_is_never_read"
+    },
+    {
+      "id": "MC-8",
+      "mutant": "a JavaScript indicator written over the bench is not the artifact on the server",
+      "file": "api/services/definition_conversation.py",
+      "from": "                  and carried.get(\"over_bench\") is True)",
+      "to": "                  and False)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "changes_the_javascript_indicator_written_over"
+    },
+    {
+      "id": "MC-9",
+      "mutant": "a bench rewrite is no longer marked for the window",
+      "file": "api/services/definition_conversation.py",
+      "from": "                return {**written, \"reply\": said, \"bench_rewrite\": True}",
+      "to": "                return {**written, \"reply\": said}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_matrix_classes_dec5.py",
+      "expectRed": "bench_rewrite_is_marked"
+    },
+    {
+      "id": "MC-10",
+      "mutant": "the window drops a script written over the bench",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "  return s && s.overBench === true ? s : null",
+      "to": "  return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.overBench.test.js",
+      "expectRed": "is carried while"
+    },
+    {
+      "id": "MC-11",
+      "mutant": "the wire drops the over-bench mark",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "  return out && script.overBench === true && script.lane === SCRIPT_LANES.JS ? { ...out, over_bench: true } : out",
+      "to": "  return out",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.overBench.test.js",
+      "expectRed": "is carried while"
+    },
+    {
+      "id": "MC-12",
+      "mutant": "a timeframe in what the member usually does is the ask again (browser)",
+      "file": "app/src/components/chart/builder/authoring/preflight.js",
+      "from": "    if (RE.habit.test(message.slice(0, start))) continue",
+      "to": "    if (false) continue",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/preflight.test.js",
+      "expectRed": "FAIL"
+    }
+  ]
+}
