@@ -5412,6 +5412,50 @@
       ]
     },
     {
+      "id": "screener.explain",
+      "source": "SC-3 (12-03): scan gap G3, one stock against a screen's conditions (screen.explain, model-isolated; the capability is local-only). Dark: the kind is in no production list",
+      "kinds": "ALL",
+      "capabilities": [
+        "screener.explain"
+      ],
+      "board": "ONE",
+      "needs": [
+        "screener.explain"
+      ],
+      "ownWords": [
+        "screener"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "screener.explain",
+            "target": "$screener",
+            "args": {
+              "symbol": "ZQAA",
+              "screen": "7"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "reads": [
+          "^POST /api/agent/data .*screen\\.explain.*\"saved_id\":7"
+        ],
+        "says": [
+          "ZQAA is not in the results of “Momentum Screen”: it misses 1 of 1 condition."
+        ],
+        "unchanged": true,
+        "modelTurns": 1,
+        "refusal": false
+      },
+      "phrasings": [
+        "why is ZQAA in my Momentum Screen results",
+        "why isn't ZQAA in my Momentum Screen",
+        "which conditions of my Momentum Screen does ZQAA fail",
+        "how close is ZQAA to passing my Momentum Screen"
+      ]
+    },
+    {
       "id": "watchlist.reorder",
       "source": "Batch E2 (11-04): watchlist management on the real-routes fixture (reorder, rename, clear, delete, note, list)",
       "capabilities": [

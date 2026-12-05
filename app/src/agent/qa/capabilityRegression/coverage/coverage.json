@@ -1,41 +1,41 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 303,
+  "all": 304,
   "withProductionKinds": 267,
-  "darkGated": 36
+  "darkGated": 37
  },
  "totals": {
-  "capabilities": 303,
-  "withAnyRegressionCase": 252,
+  "capabilities": 304,
+  "withAnyRegressionCase": 253,
   "perProtection": {
    "nl": {
-    "covered": 249,
-    "applicable": 303
+    "covered": 250,
+    "applicable": 304
    },
    "routing": {
-    "covered": 244,
-    "applicable": 303
+    "covered": 245,
+    "applicable": 304
    },
    "args": {
-    "covered": 252,
-    "applicable": 303
+    "covered": 253,
+    "applicable": 304
    },
    "execution": {
-    "covered": 249,
-    "applicable": 303
+    "covered": 250,
+    "applicable": 304
    },
    "receipt": {
-    "covered": 218,
-    "applicable": 303
+    "covered": 219,
+    "applicable": 304
    },
    "refusal": {
     "covered": 35,
-    "applicable": 303
+    "applicable": 304
    },
    "permission": {
-    "covered": 295,
-    "applicable": 303
+    "covered": 296,
+    "applicable": 304
    },
    "undo": {
     "covered": 87,
@@ -43,11 +43,11 @@
    },
    "multiStep": {
     "covered": 46,
-    "applicable": 303
+    "applicable": 304
    },
    "phrasings": {
-    "covered": 239,
-    "applicable": 303
+    "covered": 240,
+    "applicable": 304
    }
   }
  },
@@ -8997,6 +8997,60 @@
     "permission": [
      "screener.duplicateSaved: waits for Apply"
     ],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.explain": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "screener.explain: \"why is ZQAA in my Momentum Screen results\"",
+     "screener.explain: \"why isn't ZQAA in my Momentum Screen\"",
+     "screener.explain: \"which conditions of my Momentum Screen does ZQAA fail\"",
+     "screener.explain: \"how close is ZQAA to passing my Momentum Screen\""
+    ],
+    "routing": [
+     "screener.explain: \"why is ZQAA in my Momentum Screen results\"",
+     "screener.explain: \"why isn't ZQAA in my Momentum Screen\"",
+     "screener.explain: \"which conditions of my Momentum Screen does ZQAA fail\"",
+     "screener.explain: \"how close is ZQAA to passing my Momentum Screen\""
+    ],
+    "args": [
+     "corpus screener.explain"
+    ],
+    "execution": [
+     "screener.explain (c)"
+    ],
+    "receipt": [
+     "screener.explain (c)"
+    ],
+    "refusal": [],
+    "permission": [],
     "undo": [],
     "multiStep": [],
     "phrasings": []
