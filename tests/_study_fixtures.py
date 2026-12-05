@@ -15,3 +15,27 @@ def study_datasets_listed(monkeypatch):
     from api.services.uct_agent.study import catalog
     monkeypatch.setenv(catalog.DATASETS_ENV, ",".join(catalog.registry().ids()))
     yield
+
+
+class WaitSpyPool:
+    """The study load pool (study/series._pool), recording the `timeout` every pooled read is waited for with
+    (`fut.result(timeout=…)`). A bounded-read test pins the bound the code USES (== series.LOAD_TIMEOUT_S), not how long
+    the run took: a fixed bound of its own (AUDIT-2 F3s / F3p) or no bound at all is caught with no clock read."""
+
+    def __init__(self, real):
+        self.real, self.waits = real, []
+
+    def submit(self, *a, **k):
+        fut, spy = self.real.submit(*a, **k), self
+
+        class _Fut:
+            def result(self, timeout=None):
+                spy.waits.append(timeout)
+                return fut.result(timeout=timeout)
+
+            def __getattr__(self, name):
+                return getattr(fut, name)
+        return _Fut()
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)

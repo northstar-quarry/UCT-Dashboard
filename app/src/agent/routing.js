@@ -109,7 +109,9 @@ export const GROUPS = [
     // CG-33 (corpus #774, live LT-7): Replay Mode had no words of its own — "replay", "bar replay", "as of <date>", "hide
     // what came after", "step through", "exit / stop replay" (routing only ADDS this group) — the first words below
     // W2 (CG-5): "what's the setup here" names chart.describeSetup too (not only describe / summarise / walk me through)
-    words: [/\b(?:bar )?replay(?:ing|ed)?\b/, /^(?=.*\b(?:replay|charts?|bars?|candles?)\b).*\bas of (?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]* \d{1,2}|\d{1,2}\/\d{1,2}|\d{4}-\d{2}-\d{2}|last \w+)\b/,
+    // SC-8: "as of <date>" in a message naming a scan / screen is the SCREEN's past session (screener.runSaved date) —
+    // "chart the top 4 from my momentum scan as of last friday" must keep the charts group, never Replay Mode
+    words: [/\b(?:bar )?replay(?:ing|ed)?\b/, /^(?!.*\b(?:scans?|screens?)\b)(?=.*\b(?:replay|charts?|bars?|candles?)\b).*\bas of (?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]* \d{1,2}|\d{1,2}\/\d{1,2}|\d{4}-\d{2}-\d{2}|last \w+)\b/,
       /\bhide (?:what|everything|all|the bars?|the candles?)(?: that)? (?:came |comes )?after\b/, /\bstep (?:through|forward|back)\b/,
       // delta nit: "look like" is the copy-look request ("make the left chart look like the right one") — not "what does the
       // market look like as of …"
