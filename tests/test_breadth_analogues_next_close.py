@@ -82,3 +82,26 @@ def test_event_studies_share_the_rule_and_say_so(engine, monkeypatch):
     assert got["forward_rule"] == ba.FORWARD_RULE
     st = ba.deep_state()
     assert got["base_rate"] == st["base"]
+
+
+def test_the_older_engine_answer_states_the_rule_and_enters_next(monkeypatch):
+    """find_analogues (the voice tool and the held reader's fallback) carries the same rule and words."""
+    import math
+    rows = []
+    for i in range(120):
+        w = math.sin(i / 7.0)
+        rows.append({"date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "sp500_close": 100.0 + i,
+                     **{k: 50 + 10 * w + j for j, (k, _w) in enumerate(ba.ANALOGUE_METRICS)}})
+    monkeypatch.setattr(ba, "_get_all_snapshots", lambda lookback_days=500: list(reversed(rows)))
+    ba._cache.clear()
+    try:
+        got = ba.find_analogues(top_n=5)
+    finally:
+        ba._cache.clear()
+    assert got["forward_entry"] == "next_close" and got["forward_rule"] == ba.FORWARD_RULE
+    at = {r["date"]: i for i, r in enumerate(rows)}
+    assert got["analogues"]
+    for a in got["analogues"]:
+        i = at[a["date"]]
+        if i + 6 < len(rows):
+            assert a["forward_returns"]["fwd_5d"] == _ret(100.0 + i + 1, 100.0 + i + 6)
