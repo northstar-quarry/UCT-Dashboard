@@ -406,11 +406,16 @@ def _finite(v) -> Optional[float]:
 
 
 def update_intraday(session_date: str, metrics: dict,
-                    universe: str = DEFAULT_UNIVERSE) -> int:
+                    universe: str = DEFAULT_UNIVERSE, extremes: Optional[dict] = None) -> int:
     """Roll today's OHLC from one live sample. For each finite metric value: first sample
     of the day seeds o=h=l=c; later samples extend h/l and set c (o is frozen). LIVE rows
     never overwrite a 'reconstruct' row's open — but reconstruct only writes PAST days, so
-    they never collide with today. Returns the number of metrics updated."""
+    they never collide with today. Returns the number of metrics updated.
+
+    ⭐ (2026-12-04) `extremes` = {metric: (open, high, low)} of the session so far from the minute candles
+    (`breadth_minute_bars`, read every ~2 s). They are observations of the same anchored value at a finer cadence,
+    so the day's high/low extend to them and a new row opens at the session's first reading. The permanent row
+    then carries the same wicks the live daily candle drew."""
     if not session_date or not isinstance(metrics, dict):
         return 0
     u = _uni(universe)
@@ -429,17 +434,26 @@ def update_intraday(session_date: str, metrics: dict,
                         "WHERE universe=? AND date=? AND metric=?",
                         (u, session_date, metric),
                     ).fetchone()
+                    ex = (extremes or {}).get(metric)
+                    eo, eh, el = ((_finite(ex[0]), _finite(ex[1]), _finite(ex[2]))
+                                  if ex and len(ex) >= 3 else (None, None, None))
                     if cur is None:
+                        o0 = eo if eo is not None else v
                         c.execute(
                             "INSERT INTO breadth_daily_ohlc"
                             "(universe, date, metric, o, h, l, c, source, updated_at) "
                             "VALUES(?,?,?,?,?,?,?, 'live', datetime('now'))",
-                            (u, session_date, metric, v, v, v, v),
+                            (u, session_date, metric, o0, max(x for x in (v, o0, eh) if x is not None),
+                             min(x for x in (v, o0, el) if x is not None), v),
                         )
                     else:
                         o, h, l = cur
                         nh = v if (h is None or v > h) else h
                         nl = v if (l is None or v < l) else l
+                        if eh is not None and eh > nh:
+                            nh = eh
+                        if el is not None and el < nl:
+                            nl = el
                         c.execute(
                             "UPDATE breadth_daily_ohlc SET h=?, l=?, c=?, updated_at=datetime('now') "
                             "WHERE universe=? AND date=? AND metric=?",

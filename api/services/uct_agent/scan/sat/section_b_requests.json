@@ -494,7 +494,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -512,12 +512,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -1689,7 +1714,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -1707,12 +1732,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -2716,34 +2766,6 @@
     "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
    },
    {
-    "name": "chart.applyTemplate",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-    "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "template": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "template"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "confirm",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.resetDefaults",
     "domain": "chart",
     "target": "chart",
@@ -3141,7 +3163,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -3159,12 +3181,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -4697,6 +4744,63 @@
     "shape": null
    },
    {
+    "name": "chartSetup.compareDisplay",
+    "domain": "chartSetup",
+    "target": "chart",
+    "summary": "Change how ONE chart's comparison overlays are shown (Tools → Compare Symbols): each overlay's scale (\"same\" = share the main price scale, \"new\" = its own % scale), showing or hiding an overlay, and \"Group only\" (hide the chart's own symbol). To add or remove overlays use chart.compare.",
+    "hints": "symbols = the compared tickers this applies to ([] = every comparison on the chart); scale = same | new | null (keep); visible = true | false | null (keep); groupOnly = true | false | null (keep).",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "scale": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "same",
+        "new",
+        null
+       ]
+      },
+      "visible": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "groupOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "scale",
+      "visible",
+      "groupOnly"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
     "name": "agent.capabilities",
     "domain": "agent",
     "target": "about",
@@ -5140,7 +5244,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -5158,12 +5262,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -5916,34 +6045,6 @@
     "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
    },
    {
-    "name": "chart.applyTemplate",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-    "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "template": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "template"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "confirm",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.resetDefaults",
     "domain": "chart",
     "target": "chart",
@@ -6341,7 +6442,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -6359,12 +6460,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -6826,6 +6952,63 @@
       "widget",
       "tab",
       "color"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
+    "name": "chartSetup.compareDisplay",
+    "domain": "chartSetup",
+    "target": "chart",
+    "summary": "Change how ONE chart's comparison overlays are shown (Tools → Compare Symbols): each overlay's scale (\"same\" = share the main price scale, \"new\" = its own % scale), showing or hiding an overlay, and \"Group only\" (hide the chart's own symbol). To add or remove overlays use chart.compare.",
+    "hints": "symbols = the compared tickers this applies to ([] = every comparison on the chart); scale = same | new | null (keep); visible = true | false | null (keep); groupOnly = true | false | null (keep).",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "scale": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "same",
+        "new",
+        null
+       ]
+      },
+      "visible": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "groupOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "scale",
+      "visible",
+      "groupOnly"
      ],
      "additionalProperties": false
     },
@@ -7401,34 +7584,6 @@
     "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
    },
    {
-    "name": "chart.applyTemplate",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-    "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "template": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "template"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "confirm",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.resetDefaults",
     "domain": "chart",
     "target": "chart",
@@ -7826,7 +7981,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -7844,12 +7999,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -8552,6 +8732,63 @@
     "shape": null
    },
    {
+    "name": "chartSetup.compareDisplay",
+    "domain": "chartSetup",
+    "target": "chart",
+    "summary": "Change how ONE chart's comparison overlays are shown (Tools → Compare Symbols): each overlay's scale (\"same\" = share the main price scale, \"new\" = its own % scale), showing or hiding an overlay, and \"Group only\" (hide the chart's own symbol). To add or remove overlays use chart.compare.",
+    "hints": "symbols = the compared tickers this applies to ([] = every comparison on the chart); scale = same | new | null (keep); visible = true | false | null (keep); groupOnly = true | false | null (keep).",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "scale": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "same",
+        "new",
+        null
+       ]
+      },
+      "visible": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "groupOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "scale",
+      "visible",
+      "groupOnly"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
     "name": "agent.capabilities",
     "domain": "agent",
     "target": "about",
@@ -8872,7 +9109,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -8890,12 +9127,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -9634,7 +9896,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -9652,12 +9914,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -10319,7 +10606,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) (or taken out: remove) is screener.run with base = this id and only the added conditions, not this; to CHANGE the saved screen itself, then screener.saveAs with over = this id. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.",
     "args": {
      "type": "object",
      "properties": {
@@ -10337,12 +10624,37 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare"
      ],
      "additionalProperties": false
     },
@@ -11506,11 +11818,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -11886,11 +12198,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -12264,11 +12576,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -12648,11 +12960,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -13025,11 +13337,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -13403,11 +13715,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -13781,11 +14093,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -14426,11 +14738,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -14805,11 +15117,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -15182,11 +15494,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -15820,11 +16132,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -16198,11 +16510,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -16843,11 +17155,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -17482,11 +17794,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -18121,11 +18433,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -18499,11 +18811,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -19144,11 +19456,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -19522,11 +19834,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -19906,11 +20218,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -20290,11 +20602,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -20674,11 +20986,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -21052,11 +21364,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -21430,11 +21742,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -21807,11 +22119,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -22185,11 +22497,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -22823,11 +23135,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -23463,11 +23775,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -24102,11 +24414,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -24741,11 +25053,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -25118,11 +25430,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",

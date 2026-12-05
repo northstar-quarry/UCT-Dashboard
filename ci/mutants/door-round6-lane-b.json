@@ -69,8 +69,8 @@
       "id": "R6-6",
       "mutant": "a change with no reply key ships silent",
       "file": "api/services/definition_conversation.py",
-      "from": "        if not ops or (reply is not None and (not isinstance(reply, str) or reply.strip())):\n",
-      "to": "        if not ops or not isinstance(reply, str) or reply.strip():\n",
+      "from": "        missing = reply is None\n",
+      "to": "        missing = False\n",
       "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_MEND_T042\"",
       "expectRed": "test_THE_MEND_T042"
     },

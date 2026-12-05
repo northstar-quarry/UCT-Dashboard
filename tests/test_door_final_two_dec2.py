@@ -30,6 +30,8 @@ Paraphrased from the re-check's grades (the request texts are not copied here):
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from api.services import definition_conversation as dc
@@ -148,7 +150,8 @@ def test_CONTROL_T081_a_value_as_of_an_earlier_bar_is_still_a_claim(text):
     built = patch(create([{"key": "hi", "label": "Level", "tree": S("high")}]),
                   assumptions=[{"output": "hi", "text": text}])
     got = refused_by(dc.check_prior_reads, built, "levels", DAILY)
-    assert got is not None and got.gate == "envelope:prior-as-current" and got.soft is None
+    # (2026-12-04 re-measure, T077, coordinator's ruling) an assumption's sentence is SOFT: it is the one thing cut
+    assert got is not None and got.gate == "envelope:prior-as-current" and got.soft == {"cut": [text]}
 
 
 def _woodie(h, l, o):
@@ -162,13 +165,18 @@ def _woodie(h, l, o):
     "Woodie's pivot uses the last finished day's high and low with today's open.",   # T117
     "Pivots use the previous day's OHLC.",                                           # (review H2) an unlisted noun
 ])
-def test_REVIEW_H1_pivots_on_todays_bar_said_to_be_yesterdays_are_refused_on_the_LAST_attempt_too(said):
-    assert "envelope:prior-as-current" not in dc.SOFT_GATES
+def test_REVIEW_H1_pivots_on_todays_bar_said_to_be_yesterdays_are_sent_back_and_on_the_LAST_attempt_lose_the_claim(said):
+    """(2026-12-04 re-measure, T077, coordinator's ruling: a wrong assumption sentence is never worth a lost build) sent
+    back while a call is left; on the last attempt the build ships with that sentence CUT, so the false "yesterday's"
+    claim never reaches the member (it used to end the turn with nothing)."""
+    assert "envelope:prior-as-current" in dc.SOFT_GATES
     current = patch(create(_woodie(S("high"), S("low"), S("open"))), assumptions=[{"text": said}])
-    for final in (False, True):
-        with pytest.raises(dc._Refused) as hard:
-            dc.check_formula_shapes(current, "woodie pivots", DAILY, final=final, softened=[])
-        assert hard.value.gate == "envelope:prior-as-current"
+    with pytest.raises(dc._Refused) as hard:
+        dc.check_formula_shapes(current, "woodie pivots", DAILY, final=False, softened=[])
+    assert hard.value.gate == "envelope:prior-as-current"
+    softened = []
+    shipped = dc.check_formula_shapes(current, "woodie pivots", DAILY, final=True, softened=softened)
+    assert "envelope:prior-as-current" in softened and said not in json.dumps(shipped.get("assumptions") or [])
     prior = patch(create(_woodie(offset(1, S("high")), offset(1, S("low")), S("open"))), assumptions=[{"text": said}])
     assert refused_by(dc.check_prior_reads, prior, "woodie pivots", DAILY) is None
 
@@ -181,13 +189,16 @@ def test_REVIEW_H2_the_previous_days_range_on_todays_bar_is_refused():
     assert got is not None and got.gate == "envelope:prior-as-current"
 
 
-def test_CONTROL_T081_a_line_named_for_an_earlier_value_stays_hard_on_the_last_attempt():
+def test_CONTROL_T081_a_line_named_for_an_earlier_value_is_sent_back_and_on_the_last_attempt_ships_said():
+    """(2026-12-04, round 6, coordinator's ruling: the gate is SOFT EVERYWHERE) sent back while a call is left; on the
+    last attempt the build ships and the door says which value the line reads (it used to be a hard refusal)."""
     named = patch(create([{"key": "pdh", "label": "Prev Day High", "tree": S("high")}]))
     got = refused_by(dc.check_prior_reads, named, "levels", DAILY)
-    assert got is not None and got.soft is None
-    with pytest.raises(dc._Refused) as hard:
-        dc.check_formula_shapes(named, "levels", DAILY, final=True, softened=[])
-    assert hard.value.gate == "envelope:prior-as-current"
+    assert got is not None and got.gate == "envelope:prior-as-current" and "Prev Day High" in got.soft["note"]
+    softened = []
+    shipped = dc.check_formula_shapes(named, "levels", DAILY, final=True, softened=softened)
+    assert softened == ["envelope:prior-as-current"] and shipped["ops"] == named["ops"]
+    assert dc.PRIOR_LABEL_NOTE.format(label="Prev Day High") in shipped["reply"]
 
 
 # ── T129: a reply never describes a timeframe the build does not serve ────────────────────────────────────────────

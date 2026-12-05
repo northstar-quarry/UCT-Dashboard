@@ -1,0 +1,276 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Round 6 lane A (2026-12-04): T077's prior-value gate reads the change's colour states and is SOFT everywhere (an assumption's sentence cut, a label's read said on the last attempt); the door writes a missing reply; the replay guard fires only on the model's own identical patch; a benchmark script built on the benchmark's chart converts and says it draws flat; the built-in shortcut is for the bare name, and the model decides anything more with the built-in's facts. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "R6A-1",
+      "mutant": "the change's colour-state conditions are never read (T077)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out += [s.get(\"when\") for s in op.get(\"states\") or [] if isinstance(s, Mapping)]\n        if op.get(\"op\") == \"set_color_rule\"",
+      "to": "        if op.get(\"op\") == \"set_color_rule\"",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_previous_close_in_the_colour_states",
+      "expectRed": "test_THE_FINDING_a_previous_close_in_the_colour_states"
+    },
+    {
+      "id": "R6A-2",
+      "mutant": "an assumption's sentence is hard on the last attempt (a lost build)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            soft={\"cut\": [text]})\n        if _soft_refusal(refused):",
+      "to": "            soft=None)\n        if _soft_refusal(refused):",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_build_ships",
+      "expectRed": "test_on_the_last_attempt_the_build_ships"
+    },
+    {
+      "id": "R6A-3",
+      "mutant": "the prior-value gate is not among the soft gates",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                               \"prior-as-current\"))",
+      "to": "                                               ))",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_on_the_last_attempt_the_build_ships",
+      "expectRed": "test_on_the_last_attempt_the_build_ships"
+    },
+    {
+      "id": "R6A-4",
+      "mutant": "a label that names an earlier value is hard on the last attempt (T117 dead end, round 6)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                           soft={\"note\": named})",
+      "to": "                           soft=None)",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_a_label_that_names_an_earlier_value_is_sent_back_then_ships",
+      "expectRed": "test_a_label_that_names_an_earlier_value_is_sent_back_then_ships"
+    },
+    {
+      "id": "R6A-5",
+      "mutant": "an empty reply is never sent back",
+      "file": "api/services/definition_conversation.py",
+      "from": "            and not reply.strip()):\n        raise _Refused(\n            REPLY_PLACEHOLDER_GATE,",
+      "to": "            and False):\n        raise _Refused(\n            REPLY_PLACEHOLDER_GATE,",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
+      "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"
+    },
+    {
+      "id": "R6A-6",
+      "mutant": "a missing reply is never written by the door (T042 / T149)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not ops or not (missing or (blank and final)):",
+      "to": "        if not ops or not (blank and final):",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_missing_reply",
+      "expectRed": "test_THE_FINDING_a_missing_reply"
+    },
+    {
+      "id": "R6A-7",
+      "mutant": "an empty reply is written by the door before the model can repair it",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not ops or not (missing or (blank and final)):",
+      "to": "        if not ops or not (missing or blank):",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
+      "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"
+    },
+    {
+      "id": "R6A-8",
+      "mutant": "the door's reply never says what the build marks",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if marks:\n            said.append(",
+      "to": "        if False:\n            said.append(",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_door_writes_only_facts",
+      "expectRed": "test_CONTROL_the_door_writes_only_facts"
+    },
+    {
+      "id": "R6A-9",
+      "mutant": "every attempt is treated as the last for an empty reply",
+      "file": "api/services/definition_conversation.py",
+      "from": "            candidate, final=attempts >= MAX_MODEL_CALLS or not another_call_fits())",
+      "to": "            candidate, final=True)",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_an_empty_reply_is_sent_back",
+      "expectRed": "test_THE_FINDING_an_empty_reply_is_sent_back"
+    },
+    {
+      "id": "R6A-10",
+      "mutant": "the note calls a key-only earlier word the label's claim",
+      "file": "api/services/definition_conversation.py",
+      "from": "        named = (PRIOR_LABEL_NOTE.format(label=shown[:80]) if shown and _PRIOR_WORDS.search(shown)\n",
+      "to": "        named = (PRIOR_LABEL_NOTE.format(label=shown[:80]) if shown\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_REVIEW_the_key_only_carries_the_earlier_word",
+      "expectRed": "test_REVIEW_the_key_only_carries_the_earlier_word"
+    },
+    {
+      "id": "R6A-11",
+      "mutant": "any patch after a refusal is called a replay",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return mine in theirs\n",
+      "to": "    return True\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_different_clause",
+      "expectRed": "test_THE_FINDING_a_different_clause"
+    },
+    {
+      "id": "R6A-12",
+      "mutant": "a whole float is a different patch from its integer",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if isinstance(x, float) and x.is_integer():\n            return int(x)\n",
+      "to": "        if False:\n            return int(x)\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_the_same_patch_byte_for_byte",
+      "expectRed": "test_the_same_patch_byte_for_byte"
+    },
+    {
+      "id": "R6A-13",
+      "mutant": "the same patch again is never caught",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if replayed and replays_refused_patch(own_ops, refused_by_browser, replayed[0]):",
+      "to": "            if replayed and False:",
+      "rail": "python -m pytest tests/test_converse_browser_refusal.py -q -p no:cacheprovider -k test_the_same_patch_again",
+      "expectRed": "test_the_same_patch_again"
+    },
+    {
+      "id": "R6A-14",
+      "mutant": "a benchmark named by its ticker on its own chart is a read nobody asked for",
+      "file": "api/services/pine_authoring.py",
+      "from": "        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(\":\")[-1] in named:\n            continue\n",
+      "to": "        if False:\n            continue\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_benchmark_named_by_its_ticker",
+      "expectRed": "test_THE_FINDING_a_benchmark_named_by_its_ticker"
+    },
+    {
+      "id": "R6A-15",
+      "mutant": "the chart's own symbol counts as asked whoever named it",
+      "file": "api/services/pine_authoring.py",
+      "from": "        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(\":\")[-1] in named:\n",
+      "to": "        if own_symbol and sym not in _CHART_SYMBOLS:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_charts_own_symbol_nobody_named",
+      "expectRed": "test_CONTROL_the_charts_own_symbol_nobody_named"
+    },
+    {
+      "id": "R6A-16",
+      "mutant": "the Pine answer never says it draws flat on the benchmark's chart",
+      "file": "api/services/script_conversation.py",
+      "from": "        if bench and bench not in said:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_at_the_door_the_script_converts_in_one_call",
+      "expectRed": "test_at_the_door_the_script_converts_in_one_call"
+    },
+    {
+      "id": "R6A-17",
+      "mutant": "the formula answer never says it draws flat on the benchmark's chart",
+      "file": "api/services/definition_conversation.py",
+      "from": "            bench = chart_is_benchmark_line(relative_symbols(envelope), chart)\n",
+      "to": "            bench = \"\"\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_a_formula_relative_to_spy_built_on_spy",
+      "expectRed": "test_a_formula_relative_to_spy_built_on_spy"
+    },
+    {
+      "id": "R6A-18",
+      "mutant": "the flat line is said for any symbol read",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return CHART_IS_BENCHMARK_LINE.format(sym=sym) if sym in read else \"\"\n",
+      "to": "    return CHART_IS_BENCHMARK_LINE.format(sym=sym) if read else \"\"\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_the_flat_line_is_said_only",
+      "expectRed": "test_the_flat_line_is_said_only"
+    },
+    {
+      "id": "R6A-19",
+      "mutant": "the shortcut fires for any request no part reader flags (five runs)",
+      "file": "api/services/definition_conversation.py",
+      "from": "            customised = is_built_in and ((not bare_built_in_request(message, first, unchecked[0].get(\"wrote\"))\n",
+      "to": "            customised = is_built_in and ((False\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_THE_FINDING_a_compound_ask_no_part_reader_sees",
+      "expectRed": "test_THE_FINDING_a_compound_ask_no_part_reader_sees"
+    },
+    {
+      "id": "R6A-20",
+      "mutant": "no request is ever the bare name",
+      "file": "api/services/definition_conversation.py",
+      "from": "            return False\n        return True\n    except Exception:                              # noqa: BLE001 -- unsure: the model decides\n",
+      "to": "            return False\n        return False\n    except Exception:                              # noqa: BLE001 -- unsure: the model decides\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_CONTROL_the_bare_name_with_settings",
+      "expectRed": "test_CONTROL_the_bare_name_with_settings"
+    },
+    {
+      "id": "R6A-21",
+      "mutant": "a benchmark in lower case after vs is not a ticker",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    before in (\"vs\", \"vs.\", \"versus\", \"against\")\n",
+      "to": "                    False\n",
+      "rail": "python -m pytest tests/test_door_false_refusals_claims_dec4.py -q -p no:cacheprovider -k REVIEW_B2",
+      "expectRed": "REVIEW_B2"
+    },
+    {
+      "id": "R6A-22",
+      "mutant": "a length window is not settings",
+      "file": "api/services/definition_conversation.py",
+      "from": "        text = _BARE_WINDOW.sub(\" \", message)",
+      "to": "        text = message",
+      "rail": "python -m pytest tests/test_door_sweep_dec2.py -q -p no:cacheprovider -k built_in_itself_is_still_offered",
+      "expectRed": "built_in_itself_is_still_offered"
+    },
+    {
+      "id": "R6A-23",
+      "mutant": "the Pine writer is never told the built-in's facts",
+      "file": "api/services/script_conversation.py",
+      "from": "    facts += dconv.built_in_facts(built_in) if built_in else \"\"",
+      "to": "    facts += \"\"",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_the_model_is_told_the_built_ins_parts",
+      "expectRed": "test_the_model_is_told_the_built_ins_parts"
+    },
+    {
+      "id": "R6A-24",
+      "mutant": "the model's 'the built-in covers it' is ignored",
+      "file": "api/services/script_conversation.py",
+      "from": "        if built_in and isinstance(answer, dict) and answer.get(\"use_built_in\") is True and not prior:\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_when_the_model_says_the_built_in_covers_it",
+      "expectRed": "test_when_the_model_says_the_built_in_covers_it"
+    },
+    {
+      "id": "R6A-25",
+      "mutant": "the door never offers on the model's decision",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if entry_id is None or result.get(\"use_built_in\") != entry_id:\n            return result\n",
+      "to": "        if True:\n            return result\n",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_when_the_model_says_the_built_in_covers_it",
+      "expectRed": "test_when_the_model_says_the_built_in_covers_it"
+    },
+    {
+      "id": "R6A-26",
+      "mutant": "a house term's built-in is offered for more than its bare name",
+      "file": "api/services/definition_conversation.py",
+      "from": "                              and bare_built_in_request(message, first, housed[0].get(\"wrote\"))      # (round 6)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_r6_lane_a.py -q -p no:cacheprovider -k test_a_house_terms_built_in_is_offered_for_its_bare_name_only",
+      "expectRed": "test_a_house_terms_built_in_is_offered_for_its_bare_name_only"
+    },
+    {
+      "id": "R6A-27",
+      "mutant": "another publisher's own number goes to the model instead of UCT's own answer by name",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                           and not named_indicators.their_number(message, first, True))\n",
+      "to": "                                           )\n",
+      "rail": "python -m pytest tests/test_door_another_publishers_number.py -q -p no:cacheprovider -k test_THE_FINDING_the_offer_says_first",
+      "expectRed": "test_THE_FINDING_the_offer_says_first"
+    },
+    {
+      "id": "R6A-28",
+      "mutant": "a member-only figure is not said in the door's own reply",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if theirs:\n            said.append(f\"UCT can't read ",
+      "to": "        if False:\n            said.append(f\"UCT can't read ",
+      "rail": "python -m pytest tests/test_converse_table_cells.py -q -p no:cacheprovider -k test_the_repair_is_accepted",
+      "expectRed": "test_the_repair_is_accepted"
+    },
+    {
+      "id": "R6A-29",
+      "mutant": "the door says a marker on a number line marks where it is true",
+      "file": "api/services/definition_conversation.py",
+      "from": "                  and _is_yes_no_tree(r.get(\"tree\"), trees)}",
+      "to": "                  }",
+      "rail": "python -m pytest tests/test_door_final_sweep_review_dec2.py -q -p no:cacheprovider -k test_L3_the_empty_reply",
+      "expectRed": "test_L3_the_empty_reply"
+    },
+    {
+      "id": "R6A-30",
+      "mutant": "the built-in's own maths words are not the built-in's",
+      "file": "api/services/definition_conversation.py",
+      "from": "        own += \" \" + \" \".join([b.get(\"what\") or \"\", *computes, *BUILT_IN_PARTS.get(eid, ()),",
+      "to": "        own += \" \" + \" \".join([b.get(\"what\") or \"\", *BUILT_IN_PARTS.get(eid, ()),",
+      "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k members_words_for_a_built_ins_own_maths",
+      "expectRed": "members_words_for_a_built_ins_own_maths"
+    }
+  ]
+}

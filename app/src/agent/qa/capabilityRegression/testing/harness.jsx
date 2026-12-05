@@ -47,6 +47,9 @@ export const BOARDS = {
   TERMINAL: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'terminal', terminal: true }],
   EMPTY: () => [[], {}],
   ONE: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }],
+  // ONE with SPY and QQQ compared (Tools → Compare Symbols), as "compare it with SPY and QQQ" leaves it: each on its own % scale
+  ONE_COMPARED: () => [[{ ...chart('c1', 0, 0, 24, 20), opts: { settings: { ...bareSettings(), comparisonSymbols: [
+    { sym: 'SPY', enabled: true, color: '#f59e0b', scaleMode: 'new' }, { sym: 'QQQ', enabled: true, color: '#22d3ee', scaleMode: 'new' }] } } }], { 'N:c1': 'NVDA' }],
   // a chart with the PRODUCT DEFAULTS (EMA 9/20, SMA 50/200 overlays on), as a member's untouched chart is
   ONE_TSLA_DEFAULT: () => [[{ id: 'c1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N', opts: {} }], { 'N:c1': 'TSLA' }],
   ONE_SPY: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'SPY' }],
