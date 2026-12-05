@@ -180,15 +180,17 @@ def _check_op(m):
         assert [r["distance"] for r in res.table.rows] == [round(d, 3) for d in want]
         assert [r["distance"] for r in res.table.rows] == sorted(r["distance"] for r in res.table.rows)
     assert [r["date"] for r in base.table.rows] != [r["date"] for r in heavy.table.rows]   # the weight matters
-    # forward columns over S2b's forward: 5 sessions after each analog, on closes 100 + i
+    # forward columns over S2b's forward: 5 sessions after each analog, on closes 100 + i. KNOWABILITY (2026-12-05):
+    # the features are breadth (published after the close), the closes price, so each window starts at the NEXT close
     one = _feat({"x": x}, cal)
     res = _run({"a": one, "fwd": _close(cal)}, {"min_gap": "3S", "top_n": 3, "horizons": [{"sessions": 5}]}, m)
     # (the profile readings are the default since 2026-12-04: the measure "x" sits after distance)
     assert res.table.keys() == ["date", "distance", "x", "entry", "close.5s"]
+    assert all(r["entry"] == cal[cal.index(r["date"]) + 1] for r in res.table.rows)
     got = {r["date"]: r["close.5s"] for r in res.table.rows}
-    assert got[cal[26]] is None                                          # 26 + 5 is past the last stored close
-    assert got[cal[23]] == pytest.approx(((100 + 28) / (100 + 23) - 1) * 100)
-    assert got[cal[20]] == pytest.approx(((100 + 25) / (100 + 20) - 1) * 100)
+    assert got[cal[26]] is None                                          # 27 + 5 is past the last stored close
+    assert got[cal[23]] == pytest.approx(((100 + 29) / (100 + 24) - 1) * 100)
+    assert got[cal[20]] == pytest.approx(((100 + 26) / (100 + 21) - 1) * 100)
     assert res.counts["fwd_incomplete_note"] == "1 too recent to measure" and res.counts["fwd_n"] == 2
     # a store that stopped short: a window ending after the LAST STORED close is incomplete (S3), never missing
     res = _run({"a": one, "fwd": _close(cal, stop=cal[27])}, {"min_gap": "3S", "top_n": 3,

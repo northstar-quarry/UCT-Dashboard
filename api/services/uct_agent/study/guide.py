@@ -176,9 +176,9 @@ JOIN_RULE = (
     "after it (financial-statement fields have no filing date and are refused there); to compare outcomes between "
     "two regimes, values_at the regime series at the same events, join on date, and stats {of, split: <condition>}. "
     + SPLIT_KNOWN + (
-        " Leave forward / event_study entry out: UCT picks it (events from data published after the close, like "
-        "breadth, enter at the next session's close; event_close is refused there). For \"what happened after X\", "
-        "add forward baseline: true (event_study keeps one itself): UCT shows all sessions beside the events. UCT "
+        " Leave forward / event_study / similar entry out: UCT picks it (events from data published after the close, "
+        "like breadth, enter at the next session's close; event_close is refused there). For \"what happened after "
+        "X\", add forward baseline: true (event_study keeps one itself): UCT shows all sessions beside the events. UCT "
         "states these alignment rules in the answer."))
 
 #: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound

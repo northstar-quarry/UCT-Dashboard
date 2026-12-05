@@ -109,4 +109,6 @@ def register(reg) -> None:
         source=SOURCE, member_source_name=MEMBER_SOURCE,
         gate=("kind:market.analogs",), loader="api.services.breadth_analogues_held.held_analogues",
         ops=frozenset({"similar"}), inventory_rows=(71,),
-        derived_from="api.services.breadth_analogues.ANALOGUE_METRICS"))
+        derived_from="api.services.breadth_analogues.ANALOGUE_METRICS",
+        # KNOWABILITY (2026-12-05): worked out from the Breadth Monitor's measures, published after the close
+        known_after_close=True))
