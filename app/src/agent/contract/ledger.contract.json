@@ -9,6 +9,23 @@
   ],
   "check": [
     {
+      "about": "(fulfilment accounting, 2026-12-05) a declared change: `change` is a boolean, true or false",
+      "message": "remove the 200-day SMA from QQQ and list the indicators on SPY",
+      "n_ops": 2, "valid_refs": ["c1", "c2"],
+      "items": [
+        { "id": "s1", "quote": "remove the 200-day SMA from QQQ", "kind": "new", "change": true, "ops": [0], "targets": [{ "quote": "QQQ", "ref": "c1" }], "depends_on": [] },
+        { "id": "s2", "quote": "list the indicators on SPY", "kind": "question", "change": false, "ops": [1], "targets": [{ "quote": "SPY", "ref": "c2" }], "depends_on": [] }
+      ],
+      "ok": true, "codes": []
+    },
+    {
+      "about": "(fulfilment accounting) `change` that is not a boolean is a bad shape",
+      "message": "remove the 200-day SMA from QQQ",
+      "n_ops": 1, "valid_refs": ["c1"],
+      "items": [{ "id": "s1", "quote": "remove the 200-day SMA from QQQ", "kind": "new", "change": "yes", "ops": [0], "targets": [], "depends_on": [] }],
+      "ok": false, "codes": ["bad-shape"]
+    },
+    {
       "about": "ideal: two items, each quote verbatim, ops partitioned, refs known",
       "message": "switch NVDA to weekly and AMD to monthly",
       "n_ops": 2, "valid_refs": ["c1", "c2"],

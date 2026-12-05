@@ -4,8 +4,10 @@ Only when the request's effective ledger mode is `on` (UNREACHABLE in PR2b: ledg
 envelope schema gains a required `items` array and the system text one ITEMS rule. With the ledger off (or shadow) the
 schema and the prompt are byte for byte master's: nothing here is called (tests/test_uct_agent_ledger_pr2b.py pins it).
 
-  items: [{ id, quote, kind, ops, targets: [{ quote, ref }], depends_on }]
+  items: [{ id, quote, kind, change, ops, targets: [{ quote, ref }], depends_on }]
     quote   the member's own words for this step, verbatim (<= 120 chars)
+    change  true when the member asked for a CHANGE (2026-12-05, fulfilment accounting): a change carried out only by
+            read ops is not done, and the browser says so (app/src/agent/fulfilment.js)
     ops     indexes into ops[]; every op in exactly one item
     targets the words inside the quote that name a chart, and the context ref the model reads them as (or null)
 
@@ -17,16 +19,30 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import os
 from typing import Any
 
 MAX_ITEMS = 16
 MAX_QUOTE = 120
 KINDS = ("new", "correction", "undo", "question", "unsupported")
 
+#: FULFILMENT ACCOUNTING, REPORT-ONLY (2026-12-05; AGENT-COMMON-ARCHITECTURE.md §3.5): with this on, EVERY model turn asks
+#: the model for `items` (the prompt, the schema and the output tokens of every production turn change: an owner decision,
+#: measured in the benchmark first), and the browser reports each declared change that did not happen. No enforcement
+#: (dependency stops, step-target asks) comes with it. Default OFF: unset, the turn is byte for byte master's.
+ITEMS_REPORT_ENV = "UCT_AGENT_ITEMS_REPORT"
+
+
+def items_report_on() -> bool:
+    """UCT_AGENT_ITEMS_REPORT is '1' / 'on' / 'true' (read on every call, never at import)."""
+    return str(os.environ.get(ITEMS_REPORT_ENV) or "").strip().lower() in ("1", "on", "true")
+
 ITEMS_RULE = (
     "ITEMS. With every plan, return `items`: one item per step of the member's request, in the order they asked. "
     "Each item: `id` (\"s1\", \"s2\" ...), `quote` (the member's OWN words for that step, copied verbatim, at most 120 "
-    "characters), `kind` (new | correction | undo | question | unsupported), `ops` (the indexes into `ops` that do that "
+    "characters), `kind` (new | correction | undo | question | unsupported), `change` (true when the member asked you "
+    "to CHANGE something in UCT: a chart, an indicator, a list, a layout, an alert, a setting; false when they asked "
+    "a question or to see or list something), `ops` (the indexes into `ops` that do that "
     "step; every op belongs to exactly one item), `targets` (for each chart the quote names: the words that name it, "
     "copied verbatim, and the context ref you read them as, or null), `depends_on` (ids of EARLIER items this one needs). "
     "UCT checks every item against the member's words; never invent a quote."
@@ -40,13 +56,14 @@ def items_schema() -> dict:
             "id": {"type": "string"},
             "quote": {"type": "string"},
             "kind": {"type": "string", "enum": list(KINDS)},
+            "change": {"type": "boolean"},
             "ops": {"type": "array", "items": {"type": "integer"}},
             "targets": {"type": "array", "items": {
                 "type": "object", "properties": {"quote": {"type": "string"}, "ref": {"type": ["string", "null"]}},
                 "required": ["quote", "ref"], "additionalProperties": False}},
             "depends_on": {"type": "array", "items": {"type": "string"}},
         },
-        "required": ["id", "quote", "kind", "ops", "targets", "depends_on"],
+        "required": ["id", "quote", "kind", "change", "ops", "targets", "depends_on"],
         "additionalProperties": False,
     }}
 
@@ -95,6 +112,8 @@ def ledger_check(items: Any, n_ops: int, message: str, valid_refs: set[str] | No
         elif normalize(q) not in msg:
             codes.add("quote-not-found")
         if it.get("kind") not in KINDS:
+            codes.add("bad-shape")
+        if "change" in it and not isinstance(it.get("change"), bool):
             codes.add("bad-shape")
         for k in it.get("ops") or []:
             if isinstance(k, bool) or not isinstance(k, int) or k < 0 or k >= n_ops:

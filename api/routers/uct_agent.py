@@ -266,14 +266,16 @@ def _ledger_items(user: dict, requested: Optional[str]) -> bool:
     """M1 PR2b: does this turn ask the model for step items? Only when BOTH the server (ledger_mode, admin + allowlist) and
     the browser say `on` (ON-2: the server says `on` only to an admin on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on;
     a member never). Exact match: 'ON', 'items' or anything else asks for nothing."""
-    from api.services.uct_agent import ledger_stats
-    return requested == "on" and ledger_stats.ledger_mode(user) == "on"
+    from api.services.uct_agent import ledger_items, ledger_stats
+    # (2026-12-05) fulfilment accounting, report-only: UCT_AGENT_ITEMS_REPORT (default off) asks for items on every turn
+    return (requested == "on" and ledger_stats.ledger_mode(user) == "on") or ledger_items.items_report_on()
 
 
 def _ledger_config(user: dict) -> dict:
-    from api.services.uct_agent import ledger_stats
+    from api.services.uct_agent import ledger_items, ledger_stats
     mode = ledger_stats.ledger_mode(user)
-    return {} if mode == "off" else {"ledger": mode}
+    # (2026-12-05) `items_report`: the browser reports declared changes that did not happen (absent while the flag is off)
+    return {**({} if mode == "off" else {"ledger": mode}), **({"items_report": True} if ledger_items.items_report_on() else {})}
 
 
 # ── COACH (Wave 3, UCT_AGENT_COACH, default off): the curated concept knowledge base the browser explains from ──
