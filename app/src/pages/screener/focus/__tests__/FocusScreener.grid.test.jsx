@@ -1,5 +1,5 @@
 // FocusScreener.grid.test.jsx — the Charts view: the screen's results on the /charts Multi-Chart grid.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { vi, beforeEach, expect, test } from 'vitest'
@@ -82,44 +82,33 @@ test('the charts-per-page choice is kept, and the view reopens as Charts', async
   fireEvent.click(screen.getByRole('button', { name: 'Charts' }))
   await screen.findByTestId('multichart')
   fireEvent.click(screen.getByRole('button', { name: '▦ 3×3 ▾' }))
-  fireEvent.click(screen.getByRole('button', { name: '2×2' }))
+  fireEvent.click(screen.getByRole('button', { name: '2 × 2 · 4 charts' }))
   expect(screen.getByTestId('multichart')).toHaveAttribute('data-layout', '2x2')
   expect(cellSyms()).toEqual(['S0', 'S1', 'S2', 'S3'])
   expect(localStorage.getItem('uct.screener.gridLayout')).toBe('2x2')
   // The menu closed on the pick, and the control names the layout now on show.
-  expect(screen.queryByRole('button', { name: 'Stacked' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'Grid size' })).toBeNull()
   expect(screen.getByRole('button', { name: '▦ 2×2 ▾' })).toBeInTheDocument()
 })
 
-test('the layout menu is the /charts Multi Chart menu: every preset, Custom N×M and the sync toggles, nothing that would replace the results', async () => {
+test('the layout menu is the /charts grid-size popover: the size matrix, and no Groups switch (a group would replace the results)', async () => {
   mount()
   await waitFor(() => screen.getByTestId('focus-row-S0'))
   fireEvent.click(screen.getByRole('button', { name: 'Charts' }))
   await screen.findByTestId('multichart')
   fireEvent.click(screen.getByRole('button', { name: '▦ 3×3 ▾' }))
-  for (const name of ['Side by side', 'Stacked', '2×2', '2×3', '3×2', '3×3', '4×4']) expect(screen.getByRole('button', { name })).toBeInTheDocument()
-  expect(screen.getByText('Sync crosshair across charts')).toBeInTheDocument()
-  expect(screen.getByText('Sync time range across charts')).toBeInTheDocument()
-  expect(screen.getByText('Save grid as…')).toBeInTheDocument()
-  expect(screen.queryByText(/Groups Mode/)).toBeNull()
-  expect(screen.queryByText(/Back to workspace/)).toBeNull()
-  // Custom N×M through /charts' own form.
-  fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '1' } })
-  fireEvent.change(screen.getByLabelText('Columns'), { target: { value: '4' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  const pop = screen.getByRole('dialog', { name: 'Grid size' })
+  // every size up to 4×4 is one square; the named presets keep their names
+  for (const name of ['Side by side · 2 charts', 'Stacked · 2 charts', '2 × 2 · 4 charts', '3 × 3 · 9 charts', '4 × 4 · 16 charts']) expect(within(pop).getByRole('button', { name })).toBeInTheDocument()
+  expect(within(pop).getAllByRole('button')).toHaveLength(16)
+  expect(within(pop).getByRole('button', { name: '3 × 3 · 9 charts' })).toHaveAttribute('aria-pressed', 'true')
+  expect(within(pop).queryByRole('switch')).toBeNull()
+  expect(screen.queryByText(/Groups mode/i)).toBeNull()
+  // a size the presets never had (1×4) is just another square
+  fireEvent.click(within(pop).getByRole('button', { name: '1 × 4 · 4 charts' }))
   expect(screen.getByTestId('multichart')).toHaveAttribute('data-layout', '1x4')
   expect(cellSyms()).toEqual(['S0', 'S1', 'S2', 'S3'])
   expect(localStorage.getItem('uct.screener.gridLayout')).toBe('1x4')
-})
-
-test('the sync toggles are kept for the next visit', async () => {
-  mount()
-  await waitFor(() => screen.getByTestId('focus-row-S0'))
-  fireEvent.click(screen.getByRole('button', { name: 'Charts' }))
-  await screen.findByTestId('multichart')
-  fireEvent.click(screen.getByRole('button', { name: '▦ 3×3 ▾' }))
-  fireEvent.click(screen.getByRole('checkbox', { name: /Sync crosshair/ }))
-  expect(JSON.parse(localStorage.getItem('uct.screener.gridSync'))).toEqual({ crosshair: true, timeRange: false })
 })
 
 test('a member who left on Charts lands on Charts', async () => {

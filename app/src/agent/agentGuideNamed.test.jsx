@@ -179,7 +179,6 @@ describe('a length of time is a chart name only when a chart here is on it', () 
 describe('Multi Chart rows (#860 follow-ups)', () => {
   const row = (q) => ACTION_SLOTS.gridAct.read(q)?.id ?? null
   it.each([
-    ['how do I go back to the previous group in multi chart', 'groupStep'], ['how do I step to the next group in the grid', 'groupStep'], ['how do I switch back a group in the grid', 'groupStep'],
     ['how do I exit multi chart', 'exit'], ['how do I close multi chart', 'exit'], ['how do I close the grid', 'exit'], ['how do I get out of the grid', 'exit'], ['how do I leave multi-chart', 'exit'],
     ['how do I go back to my board from the grid', 'exit'], ['how do I get back to the workspace from multi chart', 'exit'],
     ['how do I make one cell a line chart in the grid', 'cellStyle'], ['how do I set hollow candles in a grid cell', 'cellStyle'],
@@ -189,11 +188,6 @@ describe('Multi Chart rows (#860 follow-ups)', () => {
   })
   it('the style card says which option follows the main chart', () => {
     expect(JSON.stringify(stepsFor(guideFeature('gridAction'), 'how do I set one cell to candles in the grid'))).toMatch(/The option called Style follows your main chart/)
-  })
-  it('a member who is not an admin is told, and the card lands on a control they have', () => {
-    const last = stepsFor(guideFeature('gridAction'), 'how do I save a prebuilt grid').at(-1)
-    expect(last.target).toEqual([{ within: 'multiChart.flyout', label: 'Prebuilt (available to all users)' }, { within: 'multiChart.flyout', aria: 'Grid name' }])
-    expect(last.altText).toMatch(/^Only admins can offer a grid to everyone/)
   })
 })
 

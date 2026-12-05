@@ -53,6 +53,16 @@ on all timeframes in the charts widgets and searchable for all cryptos").
     refreshed at most once a minute and only when someone asks; `to=` (the chart's scroll
     back) reads one older window in the background and answers `filling` meanwhile. The
     chart's other timeframes (2m, 4h ...) are resampled by the chart from these natives.
+
+⭐⭐ (2026-12-04) LIVE PRICES (owner: "update our charts properly and quickly ... exactly what the stock
+charts do"). While a pair is viewed, `api/services/crypto_live.py` streams its coin's price from CoinGecko
+(about every 10 s) and the answers here fold it in (`_live_fold`): the forming bar's close / high / low move
+with each price, a new bar opens on the timeframe's boundary, and FMP's real bar replaces the provisional
+one when it lands (a `since=` delta re-sends the last `LIVE_RESEND_S` so the chart receives it). The answer
+then carries `live_poll_ms`, the server-directed cadence the chart's bars poll already follows
+(`utils/intradayTailPoll.livePollOf`; built for breadth), so the chart asks every few seconds while the
+price is live and falls back to its ordinary cadence the moment it is not. No key, the switch off, or a
+stalled stream: every answer is exactly what it was before.
 """
 from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
@@ -101,7 +111,10 @@ SERVED_TFS = ("1", "5", "15", "30", "60") + DAILY_TFS
 #: The zone FMP's intraday stamps are written in.
 VENDOR_ZONE = "America/New_York"
 #: A held intraday copy older than this is served as it is and refreshed in the background.
-INTRADAY_TTL_S = 60
+#: 20 s since the live feed (2026-12-04): a viewed pair+tf re-reads FMP's newest bars about three
+#: times a minute (still one job per pair+tf; only while someone asks), so FMP's real bar replaces
+#: the provisional live one sooner. FMP's own bars still lag about two minutes.
+INTRADAY_TTL_S = 20
 #: At most this many intraday series are kept in memory (the rest stay on disk).
 INTRADAY_MEM_MAX = 8
 #: The listed pairs are read again this often, and not sooner than `LIST_RETRY_S` after a miss.
@@ -134,6 +147,10 @@ QUOTE_FIRST_WAIT_S = 2.0
 # this, and a vendor that just failed is not waited on at all (`RETRY_S`).
 QUOTE_STALE_WAIT_S = 1.0
 QUOTE_TIMEOUT_S = 5
+
+#: A `since=` delta re-sends the bars whose bucket ended within this long, so FMP's real bar (about
+#: two minutes behind) replaces the provisional live bar the chart already holds.
+LIVE_RESEND_S = 300
 
 _DATA_DIR = os.environ.get("DATA_DIR", "/data")
 _DISK_DIR = os.path.join(_DATA_DIR, "crypto_bars_cache")
@@ -960,16 +977,23 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
                          "source": SOURCE, "refreshed_at": None, "refresh_state": "failed"}
         saved_at = entry.get("saved_at")
     series = entry["series"]
+    to_s = _ny_day_end(to)
+    live = _live_watch(pair) if to_s is None else None
+    folded, prov_from = (series, None)
+    if live:
+        folded, prov_from = _live_fold_intraday(pair, series, step, saved_at, now)
+    if prov_from is not None:
+        series = folded
     # the newest bar, stored while it was forming, whose minute(s) have ended since: its close
-    # is a mid-bar print, and the settled bar comes with the next refresh
-    if series and saved_at is not None and float(saved_at) < series[-1]["t"] + step <= now:
+    # is a mid-bar print, and the settled bar comes with the next refresh (a bar the live prices
+    # rebuilt is kept: its close is the newest live price)
+    elif series and saved_at is not None and float(saved_at) < series[-1]["t"] + step <= now:
         series = series[:-1]
     try:
         limit = max(1, int(bars))
     except (TypeError, ValueError):
         limit = 200
     body_extra = {}
-    to_s = _ny_day_end(to)
     if to_s is not None:
         series = [b for b in series if b["t"] < to_s]
         held_oldest = entry["series"][0]["t"] if entry["series"] else None
@@ -986,7 +1010,11 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     newest = out[-1] if out else None
     since_t = _since_unix(since) if to_s is None else None
     if since_t is not None:
-        out = [b for b in out if b["t"] >= since_t]
+        floor = since_t
+        if live:
+            # re-send the recent bars: FMP's real bar replaces a provisional one the chart holds
+            floor = min(since_t, int(now) - step - LIVE_RESEND_S)
+        out = [b for b in out if b["t"] >= floor]
     forming = bool(newest and newest["t"] <= now < newest["t"] + step)
     body = {**head, "bars": [dict(b) for b in out], "source": SOURCE,
             "refreshed_at": float(saved_at) if saved_at else None,
@@ -995,6 +1023,8 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     if since_t is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf, newest if forming else None, now))
+    if live:
+        _live_fields(body, pair, prov_from, False)
     return 200, body
 
 
@@ -1144,6 +1174,10 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
         saved_at = entry.get("saved_at")
     daily = _withhold_ended_partial(entry["series"], saved_at, now)
     to_s = _parse_to(to)
+    live = _live_watch(pair) if to_s is None else None
+    prov_from = None
+    if live:
+        daily, prov_from = _live_fold_daily(pair, daily, now)
     if to_s is not None:
         daily = [b for b in daily if b["t"] < to_s]
     buckets = _aggregate(daily, tf_s)
@@ -1167,7 +1201,59 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     if since_s is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf_s, newest if forming else None, now))
+    if live:
+        _live_fields(body, pair, prov_from, True)
     return 200, body
+
+
+# ── the live feed (CoinGecko, `api/services/crypto_live.py`) ─────────────────────────────
+
+def _live_watch(pair: str) -> Optional[str]:
+    """Mark `pair` as viewed by the live feed; its coin id, or None (no key, switch off, no coin).
+    Never raises: a feed problem leaves the answer exactly as it was."""
+    try:
+        from api.services import crypto_live
+        return crypto_live.watch(pair)
+    except Exception as e:                        # noqa: BLE001
+        logger.warning("[crypto_bars] live watch failed: %s", type(e).__name__)
+        return None
+
+
+def _live_fold_intraday(pair, series, step, saved_at, now):
+    try:
+        from api.services import crypto_live
+        return crypto_live.overlay_intraday(pair, series, step, saved_at, now)
+    except Exception as e:                        # noqa: BLE001
+        logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
+        return series, None
+
+
+def _live_fold_daily(pair, series, now):
+    try:
+        from api.services import crypto_live
+        return crypto_live.overlay_daily(pair, series, now, DAY_S)
+    except Exception as e:                        # noqa: BLE001
+        logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
+        return series, None
+
+
+def _live_fields(body: dict, pair: str, prov_from, daily: bool) -> None:
+    """The live part of an answer: where the forming prices come from (the credit CoinGecko's
+    plan requires travels with them), the first bar they rebuilt, and the poll cadence while the
+    price is live (absent when it is not: the chart then keeps its ordinary cadence)."""
+    try:
+        from api.services import coingecko, crypto_live
+        row = crypto_live.latest(pair)
+    except Exception:                             # noqa: BLE001
+        return
+    if prov_from is not None:
+        body["live_source"] = coingecko.SOURCE
+        body["live_attribution"] = coingecko.ATTRIBUTION
+        body["provisional_from"] = _label("D", prov_from) if daily else prov_from
+    if row is not None:
+        body["live_price"] = row["price"]
+        body["live_as_of"] = row.get("as_of")
+        body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
 
 
 def _contract_fields(pair: str, tf: str, developing: Optional[dict], now: float) -> dict:
@@ -1260,6 +1346,38 @@ def quote(symbol) -> dict:
     last one read, or None when there has never been one) or "warming" (the first read has
     not landed yet). `as_of` is the vendor's own time for the price, never this server's."""
     pair = normalize(symbol)
+    _live_watch(pair)
+    return _with_live_price(pair, _fmp_quote(pair))
+
+
+def _with_live_price(pair: str, q: dict) -> dict:
+    """The FMP quote with the live stream's price laid over it when one is fresh: `price`,
+    `as_of` (CoinGecko's own time), `source` = CoinGecko with its credit, and the change against
+    FMP's previous close recomputed from that price. The FMP fields stay beside it."""
+    try:
+        from api.services import coingecko, crypto_live
+        row = crypto_live.latest(pair)
+    except Exception:                             # noqa: BLE001
+        return q
+    if not row:
+        return q
+    ref = _num(q.get("price"))
+    if ref and abs(row["price"] - ref) / ref > crypto_live.MAX_JUMP:
+        return q                                  # a wrong coin match or a bad print: FMP's stays
+    out = {**q, "price": row["price"], "as_of": row.get("as_of"), "source": coingecko.SOURCE,
+           "attribution": coingecko.ATTRIBUTION, "attribution_url": coingecko.ATTRIBUTION_URL,
+           "bars_source": SOURCE, "state": "fresh"}
+    prev = _num(q.get("prev_close"))
+    if prev:
+        out["change"] = row["price"] - prev
+        out["change_pct"] = (row["price"] - prev) / prev * 100.0
+    elif row.get("change_pct") is not None:
+        out["change_pct"] = row["change_pct"]
+    return out
+
+
+def _fmp_quote(pair: str) -> dict:
+    """The FMP quote with its `state` (the quote before the live feed existed)."""
     now = _now()
     with _lock:
         held = _quotes.get(pair)

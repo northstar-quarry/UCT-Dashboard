@@ -299,11 +299,14 @@ def test_a_cold_intraday_request_never_waits_on_the_vendor(fmp, deferred):
     assert status == 200 and len(body["bars"]) == 40
 
 
-def test_intraday_is_refreshed_at_most_once_a_minute(fmp, inline, clock):
+def test_intraday_is_refreshed_at_most_once_per_ttl(fmp, inline, clock):
+    # (2026-12-04) every 20 s while viewed (was once a minute): FMP's real bar replaces the live
+    # provisional one sooner; still one job per pair+tf and only while someone asks
+    assert crypto_bars.INTRADAY_TTL_S == 20
     listed(fmp)
     crypto_bars.serve_bars("ETHUSD", "1", 100)
     crypto_bars.serve_bars("ETHUSD", "1", 100)
-    clock.now += 59
+    clock.now += crypto_bars.INTRADAY_TTL_S - 1
     crypto_bars.serve_bars("ETHUSD", "1", 100)
     assert len(fmp.intraday_calls) == 1
     clock.now += 2

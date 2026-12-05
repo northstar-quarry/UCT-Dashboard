@@ -25,25 +25,50 @@ const wordsOf = (s) => (String(s || '').replace(/\\[bBsSdDwW]/g, ' ').match(WORD
 const stripComments = (src) => String(src || '').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1 ')
 
 let staticWords = null
+let staticScoped = new Map()
 let staticKey = ''
-/** Registry- and catalog-derived words (rebuilt when the registry changes). */
+const camelWords = (s) => String(s).replace(/([a-z])([A-Z])/g, '$1 $2')
+/** Registry- and catalog-derived words (rebuilt when the registry changes).
+ *  ⭐ SCOPE (2026-12-04): a capability registered with `lexiconScope: 'name'` adds the words of its name's own part (after
+ *  the namespace) as PHRASE-SCOPED words, not lexicon words: each is a correction only where the corrected words read
+ *  that name's phrase ("fails to deliver"), never on its own. So a name made of ordinary words ("fails") never turns an
+ *  ordinary word ("which conditions does it pass or fail") into the capability's language. A scoped word that any other
+ *  source also uses is an ordinary lexicon word (lexiconFor). */
 function registryWords() {
   const names = allCapabilityNames()
   const key = `${names.length}:${names.join(',').length}`
   if (staticWords && staticKey === key) return staticWords
   const set = new Set()
   const add = (s) => { for (const w of wordsOf(s)) set.add(w) }
+  const scopedNames = []
   for (const n of names) {
     const c = getCapability(n)
     if (!c) continue
-    add(n.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\./g, ' '))
+    const dot = n.lastIndexOf('.')
+    if (c.lexiconScope === 'name' && dot > 0) {
+      add(camelWords(n.slice(0, dot)).replace(/\./g, ' '))               // the namespace ("stock") stays an ordinary word
+      scopedNames.push(n.slice(dot + 1))
+    } else {
+      add(camelWords(n).replace(/\./g, ' '))
+    }
     add(c.summary); add(c.hints)
     for (const p of Object.values(c.args?.properties || {})) for (const v of (p.enum || [])) add(String(v))
     // the phrase's CODE only — comments are prose about it (and quote example tickers in lowercase)
     if (typeof c.fast === 'function') add(stripComments(c.fast.toString()))
   }
   try { for (const r of addableRows()) { add(r.name); add(r.defId) } } catch { /* the catalog is optional */ }
+  const scoped = new Map()
+  for (const local of scopedNames) {
+    const parts = camelWords(local).toLowerCase().split(/\s+/).filter(Boolean)
+    const phrase = new RegExp(`\\b${parts.join('[\\s-]+')}\\b`, 'i')
+    for (const w of wordsOf(camelWords(local))) {
+      if (set.has(w)) continue
+      if (!scoped.has(w)) scoped.set(w, [])
+      scoped.get(w).push(phrase)
+    }
+  }
   staticWords = set
+  staticScoped = scoped
   staticKey = key
   return set
 }
@@ -78,7 +103,9 @@ export function setBaseSources(fn) { baseSources = typeof fn === 'function' ? fn
 
 export function lexiconFor(host, extraSources = []) {
   const words = new Set([...registryWords(), ...liveWords(host), ...extraWords(baseSources()), ...extraWords(extraSources)])
-  return { words, symbols: symbolsOnBoard(host) }
+  // phrase-scoped words (registryWords): any word another source also uses is an ordinary word instead
+  const scoped = new Map([...staticScoped].filter(([w]) => !words.has(w)))
+  return { words, scoped, symbols: symbolsOnBoard(host) }
 }
 const EXTRA = new Map()                                                 // source text → its words
 function extraWords(sources) {
@@ -124,8 +151,11 @@ export const SHORT_FIXES = Object.freeze({ teh: 'the', hte: 'the', th: 'the', ad
 export function correctTypos(text, lex) {
   const raw = String(text || '')
   if (!raw || raw.length > 160) return null
+  // phrase-scoped words (registryWords) are candidates like any word; a variant that uses one is kept only when its words
+  // read that word's phrase (the filter at the end)
+  const scoped = lex.scoped instanceof Map ? lex.scoped : new Map()
   const byLen = new Map()
-  for (const w of lex.words) { const k = w.length; if (!byLen.has(k)) byLen.set(k, []); byLen.get(k).push(w) }
+  for (const w of [...lex.words, ...scoped.keys()]) { const k = w.length; if (!byLen.has(k)) byLen.set(k, []); byLen.get(k).push(w) }
   const slots = []                                                           // { index, tok, options }
   for (const m of raw.matchAll(/\$?[A-Za-z]+/g)) {
     const tok = m[0]
@@ -134,7 +164,7 @@ export function correctTypos(text, lex) {
       slots.push({ index: m.index, tok, options: [SHORT_FIXES[lw]] })
       continue
     }
-    if (tok.startsWith('$') || lw.length < 4 || lex.words.has(lw)) continue
+    if (tok.startsWith('$') || lw.length < 4 || lex.words.has(lw) || scoped.has(lw)) continue
     if (/^[A-Z]+$/.test(tok) && /[a-z]/.test(raw)) continue                  // TYPED IN CAPITALS: a ticker
     if (lex.symbols.has(lw) || isPronounToken(tok, raw)) continue
     const allow = allowedEdits(lw)
@@ -163,5 +193,8 @@ export function correctTypos(text, lex) {
     }
     variants = next
   }
-  return variants.map(v => ({ text: v.text + raw.slice(v.at), changes: v.changes }))
+  // ⭐ SCOPE: a variant that uses a phrase-scoped word is kept only when its words read that word's phrase
+  const out = variants.map(v => ({ text: v.text + raw.slice(v.at), changes: v.changes }))
+    .filter(v => v.changes.every(ch => !scoped.has(ch.to) || scoped.get(ch.to).some(rx => rx.test(v.text))))
+  return out.length ? out : null
 }

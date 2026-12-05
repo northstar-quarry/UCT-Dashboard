@@ -846,9 +846,10 @@ def test_every_frontend_gate_answers_from_the_payload_the_switch_empties():
 
 
 def test_CONTROL_the_frontend_hunt_separates_code_from_prose():
-    # Natural control: this file carries the word in PROSE and in a STRING, and
-    # neither is a read of the payload field.
-    grid = (APP_SRC / "pages" / "charts" / "grid" / "MultiChartMenu.jsx").read_text(encoding="utf-8")
+    # Natural control: this file carries the word in PROSE (a comment on industry groups), and
+    # it is not a read of the payload field. (Was MultiChartMenu.jsx until its 2026-12-04 rewrite
+    # into the grid-size popover dropped that comment.)
+    grid = (APP_SRC / "pages" / "charts" / "grid" / "MultiChartGrid.jsx").read_text(encoding="utf-8")
     assert FIELD in grid, "the natural control moved — pick another"
     assert _js_gate("grid", grid) == (False, [])
 

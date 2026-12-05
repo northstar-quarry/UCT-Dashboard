@@ -116,7 +116,7 @@ def _plan(cond=ZWEIG, ref=None, *, name="zweig", dates=None, horizon=20):
     args = {"cond": cond, "episodes": "all", **({"name": name} if name else {})}
     nodes = [{"id": "n1", "op": "find", "in": {"b": ref or _ref()}, "args": args},
              {"id": "n2", "op": "forward", "in": {"s": SPY, "at": "$n1"},
-              "args": {"horizons": [{"sessions": horizon}], "kind": "return", "entry": "event_close"}},
+              "args": {"horizons": [{"sessions": horizon}], "kind": "return"}},    # (breadth events: the next close)
              {"id": "n3", "op": "stats", "in": {"t": "$n2"}, "args": {"of": f"close.{horizon}s"}}]
     p = {"v": 1, "nodes": nodes, "show": {"tables": ["$n1", "$n2", "$n3"], "summary": "stats.v1"}}
     if dates:
