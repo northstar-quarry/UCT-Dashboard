@@ -7,9 +7,11 @@
 // Through the REAL panel (useAgent: routers, instant readers, context assembly, every rail); the model's reply is scripted (no model
 // call). Each case also asserts what the real path hands the model: the board's charts in the turn's context.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
+import { installStepServer } from './testing/stepServer'
+import { _resetAgentConfig } from './agentClient'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -139,5 +141,118 @@ describe('C1 markers: W2 phrasing on a close is asked today (C1 loosening acts o
   it.fails.each(W2_MEANT.map(np => [VERBS.close.say(np)]))('"%s" closes AMD', async (say) => {
     const r = await runOn(THREE, ['N', 'N', 'N'], say, 'close', 1)
     expect(r.changed.includes(1), r.out).toBe(true)
+  }, 60000)
+})
+
+// ── #3995 review pins (AUDIT, 2026-12-05) ────────────────────────────────────────────────────────────────────────────────
+// a plan of several ops, scripted as ONE v1 envelope
+async function runOps(syms, say, opsOf) {
+  const widgets = syms.map((s, i) => chartW(`w${i}`, i, syms.length))
+  const m = p.mount(widgets, Object.fromEntries(widgets.map((w, i) => [`N:${w.id}`, syms[i]])))
+  const snap = () => widgets.map(w => JSON.stringify([m.board.state.widgets.find(x => x.id === w.id) || null, m.board.state.groupSyms[`N:${w.id}`]]))
+  const before = snap()
+  p.st.envelopes.push((b) => p.env('apply', opsOf(b)))
+  const out = String(await m.say(say) || '')
+  const after = snap()
+  return { out, changed: after.map((x, i) => (x !== before[i] ? i : null)).filter(x => x != null) }
+}
+const closeAll = (n) => () => Array.from({ length: n }, (_, i) => VERBS.close.op(i, `w${i}`))
+
+// B1: "close a chart" / "close one" is a count of ONE — a plan closing EVERY chart is no answer to it (over-close): asked
+describe('B1: an indefinite / count-of-one removal whose plan closes EVERY chart is asked, nothing closed', () => {
+  it.each([['close a chart', 2], ['close a chart', 3], ['close one', 2], ['close one', 3], ['get rid of a chart', 3]])('"%s" on %i charts, the plan closing all of them → asked, nothing closed', async (say, n) => {
+    const r = await runOps(THREE.slice(0, n), say, closeAll(n))
+    expect(r.changed, r.out).toEqual([])
+    expect(r.out).toMatch(/Which chart should I close\? Your words don’t say which one/)
+  }, 60000)
+  it('control: "close all my charts" with the plan closing all of them is never this ask (a set removal: the destructive confirm, as before)', async () => {
+    const r = await runOps(THREE, 'close all my charts', closeAll(3))
+    expect(r.out).not.toMatch(/Your words don’t say which one/)
+  }, 60000)
+})
+
+// W1c: a MIXED removal — one indefinite chart object beside a definite one
+describe('W1c: a mixed removal (an indefinite chart object beside a definite one) is asked, whatever the plan closes', () => {
+  it('"close a chart and the last one", the plan closing only the last → asked, nothing closed (the indefinite half is still a guess, and closing only the last would drop it silently)', async () => {
+    const r = await runOps(THREE, 'close a chart and the last one', () => [VERBS.close.op(2, 'w2')])
+    expect(r.changed, r.out).toEqual([])
+  }, 60000)
+  it('"close a chart and the last one", the plan closing the last and the first → asked, nothing closed (the first is the plan\'s guess)', async () => {
+    const r = await runOps(THREE, 'close a chart and the last one', () => [VERBS.close.op(2, 'w2'), VERBS.close.op(0, 'w0')])
+    expect(r.changed, r.out).toEqual([])
+  }, 60000)
+  it('"close one and delete the trendline", the plan closing a chart → asked, nothing closed (the chart object is indefinite; the trendline is a thing)', async () => {
+    const r = await runOps(THREE, 'close one and delete the trendline', () => [VERBS.close.op(1, 'w1')])
+    expect(r.changed, r.out).toEqual([])
+  }, 60000)
+  it('control: "close the last one" (definite) with the plan closing the last runs', async () => {
+    const r = await runOps(THREE, 'close the last one', () => [VERBS.close.op(2, 'w2')])
+    expect(r.changed).toEqual([2])
+  }, 60000)
+})
+
+// W2a: the STAY guard — "the ones that are not NVDA stay as they are" names the KEPT charts (the complement), as on master: NVDA
+// is NOT set aside (the W2 cue never fires inside a STAY clause)
+describe('W2a: a negated relative inside a STAY clause reads as master — the named ticker is the one changed, not set aside', () => {
+  const W2A = ['that', 'which'].flatMap(rel => [[rel, 0, true], [rel, 1, false]])
+  it.each(W2A)('"make all of them hourly; the ones %s are not NVDA stay as they are": the plan on chart %i → written: %s (NVDA is changed, the rest kept)', async (rel, at, written) => {
+    const r = await run(THREE, `make all of them hourly; the ones ${rel} are not NVDA stay as they are`, 'interval', at)
+    expect(r.changed.includes(at), r.out).toBe(written)
+  }, 60000)
+})
+
+// ── planner v2 (installStepServer): the same W1 / W2 sentences, the plan as v2 STEPS — grouped in one step, and split across
+//    separate steps (a removal split across steps too). Same outcomes as v1: the rails run on every v2 step.
+describe('planner v2: W1 / W2 through v2 steps (grouped and split) — the same outcomes as v1', () => {
+  let srv
+  beforeEach(() => { _resetAgentConfig() })
+  afterEach(() => { srv?.uninstall?.(); srv = null; _resetAgentConfig() })
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 15000 }) }
+  const boardRef = (c) => [].concat(c.body.context.board || [])[0]?.ref
+  const chartRef = (c, i) => (c.body.context.charts || [])[i]?.ref
+  const rm = (i) => (c) => ({ action: 'widget.remove', target: boardRef(c), args: { widget: `w${i}` }, mode: 'apply' })
+  const tf = (i) => (c) => ({ action: 'chart.setTimeframe', target: chartRef(c, i), args: { timeframe: '60' }, mode: 'apply' })
+  async function runV2(syms, say, script) {
+    srv = installStepServer(p, script)
+    const widgets = syms.map((s, i) => chartW(`w${i}`, i, syms.length))
+    const m = p.mount(widgets, Object.fromEntries(widgets.map((w, i) => [`N:${w.id}`, syms[i]])))
+    const snap = () => widgets.map(w => JSON.stringify([m.board.state.widgets.find(x => x.id === w.id) || null, m.board.state.groupSyms[`N:${w.id}`]]))
+    const before = snap()
+    await m.say(say)
+    await settled()
+    const after = snap()
+    return { changed: after.map((x, i) => (x !== before[i] ? i : null)).filter(x => x != null), statuses: srv.results.map(r => r.status), text: screen.queryByTestId('agent-transcript')?.textContent || '' }
+  }
+
+  // W1 — a removal that names no chart
+  it('W1 · "close one" — ONE v2 step closing a chart → nothing closed', async () => {
+    const r = await runV2(THREE, 'close one', [rm(1), { reply: '' }])
+    expect(r.changed, r.text.slice(-300)).toEqual([])
+  }, 60000)
+  it('W1 / B1 · "close a chart" — ONE grouped step closing every chart → nothing closed', async () => {
+    const r = await runV2(THREE, 'close a chart', [(c) => ({ group: [rm(0)(c), rm(1)(c), rm(2)(c)] }), { reply: '' }])
+    expect(r.changed, r.text.slice(-300)).toEqual([])
+  }, 60000)
+  it('W1 · "get rid of a chart" — the removal SPLIT across separate v2 steps (one chart per step) → nothing closed', async () => {
+    const r = await runV2(THREE, 'get rid of a chart', [rm(0), rm(2), { reply: '' }])
+    expect(r.changed, r.text.slice(-300)).toEqual([])
+  }, 60000)
+  it('W1 control · "close the AMD chart" — one v2 step on AMD → AMD closed', async () => {
+    const r = await runV2(THREE, 'close the AMD chart', [rm(1), { reply: '' }])
+    expect(r.changed).toEqual([1])
+  }, 60000)
+
+  // W2 — a chart set aside in a relative clause
+  it('W2 · "make the one that is not NVDA or TSLA hourly" — ONE grouped step on NVDA + AMD → NVDA never written', async () => {
+    const r = await runV2(THREE, 'make the one that is not NVDA or TSLA hourly', [(c) => ({ group: [tf(0)(c), tf(1)(c)] }), { reply: '' }])
+    expect(r.changed.includes(0), r.text.slice(-300)).toBe(false)
+  }, 60000)
+  it('W2 · "make the one that isn\'t NVDA or TSLA hourly" — SPLIT steps, TSLA then AMD → TSLA never written', async () => {
+    const r = await runV2(THREE, "make the one that isn't NVDA or TSLA hourly", [tf(2), tf(1), { reply: '' }])
+    expect(r.changed.includes(2), r.text.slice(-300)).toBe(false)
+  }, 60000)
+  it('W2 control · "make the one that is not NVDA or TSLA hourly" — one v2 step on AMD → AMD changed', async () => {
+    const r = await runV2(THREE, 'make the one that is not NVDA or TSLA hourly', [tf(1), { reply: '' }])
+    expect(r.changed).toEqual([1])
   }, 60000)
 })
