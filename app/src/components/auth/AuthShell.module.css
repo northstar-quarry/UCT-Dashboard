@@ -107,7 +107,14 @@
 /* Wide landscape screens: the mark fills the left, cropped by the edge; the window sits right. */
 @media (min-width: 1100px) and (orientation: landscape) {
   .root { justify-content: flex-end; padding-right: max(40px, 11vw); }
-  .mark { --sz: min(115vmax, 1700px); left: -38vmax; }
+  /* The offset follows the size (review #3): with a fixed -38vmax the capped mark slid off-screen on 1440p+. */
+  .mark { --sz: min(115vmax, 1700px); left: calc(var(--sz) * -0.33); }
+}
+
+/* Touch tier: the lockup and the legal links hold the 44 px floor (wave 15 measured the old brand link at 29 px). */
+@media (max-width: 1024px) {
+  .lockup { min-height: var(--tap-min); }
+  .below a { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0 6px; }
 }
 
 @media (max-width: 640px) {

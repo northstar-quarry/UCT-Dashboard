@@ -316,5 +316,7 @@
   }
   .switchLink { display: inline-flex; align-items: center; min-height: var(--tap-min); }
   .input { height: 46px; }
-  .reveal { height: 36px; }
+  .reveal { height: var(--tap-min); min-width: var(--tap-min); right: 1px; }
+  .inputWithReveal { padding-right: 70px; }
+  .legal a { display: inline-block; padding: 12px 0; margin: -12px 0; }
 }

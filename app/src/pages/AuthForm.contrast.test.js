@@ -112,6 +112,9 @@ describe('every text link and label is readable on the window (W11-R84 New-2)', 
 
 describe('the Login controls hold the 44 px floor on the touch tier (W11-R81 PD-1)', () => {
   const touch = rules(CSS).filter((r) => r.media && /max-width:\s*1024px/.test(r.media))
+  it('.reveal (Show/Hide) is 44 px tall on the touch tier (review #2)', () => {
+    expect(touch.filter((r) => r.selectors.includes('.reveal')).map((r) => decl(r.body, 'height'))).toContain('var(--tap-min)')
+  })
   for (const cls of ['.submit', '.forgotLink']) {
     it(`${cls}: min-height var(--tap-min) inside the <=1024px query`, () => {
       const hits = touch.filter((r) => r.selectors.includes(cls))

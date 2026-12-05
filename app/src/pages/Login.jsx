@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { COMING_SOON } from '../utils/comingSoon'
 import { UPGRADE_PATH } from '../constants/freePages'
 import AuthShell, { prefersReducedMotion } from '../components/auth/AuthShell'
+import { holdSignIn, releaseSignIn } from '../components/auth/signInHold'
 import PasswordField from './PasswordField'
 import styles from './AuthForm.module.css'
 
@@ -40,10 +41,14 @@ export default function Login() {
   const [celebrating, setCelebrating] = useState(false)
 
   // A correct log in: the mark flares for a moment, then the app opens.
+  // ⛔ login()/verifyTotp() set the user before they return, and /login sits in PublicOnly: the submit HOLDS the sign-in
+  // so PublicOnly does not redirect underneath the flare, and this page makes the one navigation (review #1).
+  const timer = useRef(null)
+  useEffect(() => () => { clearTimeout(timer.current); releaseSignIn() }, [])
   const go = (to) => {
     setCelebrating(true)
     const wait = prefersReducedMotion() ? 0 : CELEBRATE_MS
-    setTimeout(() => navigate(to, { replace: true }), wait)
+    timer.current = setTimeout(() => navigate(to, { replace: true }), wait)
   }
 
   const finishLogin = (data) => {
@@ -69,15 +74,18 @@ export default function Login() {
     e.preventDefault()
     setError('')
     setLoading(true)
+    holdSignIn()
     try {
       const data = await login(email, password)
       if (data?.requires_totp) {
+        releaseSignIn()
         setChallengeToken(data.challenge_token)
         setCode('')
         return
       }
       finishLogin(data)
     } catch (err) {
+      releaseSignIn()
       setError(err.message)
     } finally {
       setLoading(false)
@@ -88,10 +96,12 @@ export default function Login() {
     e.preventDefault()
     setError('')
     setLoading(true)
+    holdSignIn()
     try {
       const data = await verifyTotp(challengeToken, code)
       finishLogin(data)
     } catch (err) {
+      releaseSignIn()
       // An expired challenge means the password step has to happen again.
       if (err.status === 401 && /expired/i.test(err.message)) {
         setChallengeToken(null)
@@ -132,7 +142,7 @@ export default function Login() {
               placeholder="000000"
             />
           </div>
-          <button type="submit" className={styles.submit} disabled={loading || !code.trim()}>
+          <button type="submit" className={styles.submit} disabled={loading || celebrating || !code.trim()}>
             {loading ? busy('Checking') : 'Verify'}
           </button>
         </form>
