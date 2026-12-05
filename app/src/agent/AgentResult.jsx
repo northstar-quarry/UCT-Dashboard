@@ -10,9 +10,31 @@ import styles from './AgentResult.module.css'
 import { chartTarget } from './present'
 import SidewaysScroll from '../components/research/fmpDepth/SidewaysScroll'
 
+// ⭐ A FIGURE NEVER BREAKS ACROSS LINES IN PROSE EITHER (real-UI check 2026-12-05: "Oct 23," / "2026" at 320-560px): a
+// date ("Mar 9, 2020", "Mar 2020", "2026-11-24"), a sample size ("n = 1,234") and a figure with its unit ("+1.11 pp",
+// "20 sessions") are each kept in one nowrap span. The text itself is unchanged.
+const MON = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+const KEEP = new RegExp([
+  `\\b${MON} \\d{1,2}, \\d{4}\\b`, `\\b${MON} \\d{4}\\b`, '\\b\\d{4}-\\d{2}-\\d{2}\\b', '\\bn = [\\d,]+',
+  '[-+−]?\\d[\\d,]*(?:\\.\\d+)? (?:pp|sessions?|days?|weeks?|months?|years?)\\b',
+].join('|'), 'g')
+export function unbroken(s) {
+  if (typeof s !== 'string' || !s) return s
+  const out = []
+  let at = 0
+  for (const m of s.matchAll(KEEP)) {
+    if (m.index > at) out.push(s.slice(at, m.index))
+    out.push(<span key={m.index} className={styles.keep}>{m[0]}</span>)
+    at = m.index + m[0].length
+  }
+  if (!out.length) return s
+  if (at < s.length) out.push(s.slice(at))
+  return out
+}
+
 function Prose({ text }) {
   return String(text || '').split(/\n{2,}/).map((p, i) => (
-    <p key={i} className={styles.prose}>{p.split('\n').map((l, j) => (j ? [<br key={j} />, l] : l))}</p>
+    <p key={i} className={styles.prose}>{p.split('\n').map((l, j) => (j ? [<br key={j} />, unbroken(l)] : unbroken(l)))}</p>
   ))
 }
 
@@ -119,7 +141,7 @@ function Research({ view }) {
       {RESEARCH_SECTIONS.map(([key, label]) => (view[key]?.length > 0 && (
         <section key={key} className={styles.section} data-testid={`agent-research-${key}`}>
           <h4 className={styles.sectionTitle}>{label}</h4>
-          <ul className={styles.sectionList}>{view[key].map((s, i) => <li key={i}>{s}</li>)}</ul>
+          <ul className={styles.sectionList}>{view[key].map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
         </section>
       )))}
       {view.cited?.length > 0 && (
@@ -157,7 +179,7 @@ function Details({ details, sources }) {
         {details?.items?.length > 0 && <Pairs items={details.items} variant="dense" />}
         {/* a study's facts past the card's bound, and the criteria lines the server moved here (never dropped) */}
         {details?.facts?.length > 0 && (
-          <ul className={styles.sectionList} data-testid="agent-details-facts">{details.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          <ul className={styles.sectionList} data-testid="agent-details-facts">{details.facts.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
         )}
         {details?.text && <Prose text={details.text} />}
         {details?.table && <Rows table={details.table} testId="agent-details-table" label="Details" />}
@@ -165,7 +187,7 @@ function Details({ details, sources }) {
         {details?.clipped?.length > 0 && (
           <section className={styles.section} data-testid="agent-details-clipped">
             <h4 className={styles.sectionTitle}>In full</h4>
-            <ul className={styles.sectionList}>{details.clipped.map((s, i) => <li key={i}>{s}</li>)}</ul>
+            <ul className={styles.sectionList}>{details.clipped.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
           </section>
         )}
         {details?.trimmed && <p className={styles.muted}>Some details were too long to keep with this conversation.</p>}
@@ -222,15 +244,15 @@ function Study({ view }) {
       {view.title && <div className={styles.title}>{view.title}</div>}
       {view.interpretation?.length > 0 && (
         <section className={styles.section} data-testid="agent-study-interpretation">
-          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{unbroken(s)}</p>)}
         </section>
       )}
       {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} label="Summary" />}
       {view.facts?.length > 0 && (
-        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
       )}
       {view.caveats?.length > 0 && (
-        <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
       )}
     </div>
   )

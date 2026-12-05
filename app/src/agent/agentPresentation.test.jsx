@@ -275,6 +275,7 @@ describe('4 · responsive: the panel never scrolls sideways; a wide table scroll
       '.compare .pair dd',
       '.table th, .table td',
       '.cited .meta',
+      '.keep',
     ])
     expect(css).toMatch(/\.table td\.text \{[^}]*white-space: normal;[^}]*overflow-wrap: break-word/)
     expect(css).not.toMatch(/overflow-wrap:\s*anywhere/)
@@ -385,5 +386,26 @@ describe('5 · narrow panel: one line per figure, a wide table scrolls in its ow
     const dt = document.querySelector('dt')
     expect(dt.getAttribute('title')).toBe('A rather long first label')
     expect(document.querySelector('dd span').getAttribute('title')).toBe('a long note under it')
+  })
+})
+
+// ⭐ REAL-UI CHECK 2026-12-05 (C:/w/PRESENT-VERIFY-2026-12-05): in prose, dates broke across lines ("Oct 23," / "2026")
+// at 320 to 560px. A date, an ISO date, "n = 1,234" and a figure with its unit are each kept on one line (a nowrap span:
+// the text itself is unchanged, so every reader of textContent sees the same words)
+describe('6 · prose: a date, a sample size or a figure with its unit never breaks across lines', () => {
+  it('wraps each such token in a .keep span, in prose, lists and study lines; the text is unchanged', () => {
+    const s = 'From Feb 8, 2008 to Oct 23, 2026 (n = 1,234), a median of +1.11 pp; since Mar 2020 and 2026-11-24.'
+    render(<AgentResult view={{ kind: 'study', interpretation: [s], facts: [s], caveats: [s] }} />)
+    for (const id of ['agent-study-interpretation', 'agent-study-facts', 'agent-study-caveats']) {
+      const el = screen.getByTestId(id)
+      expect(el.textContent).toBe(s)
+      expect([...el.querySelectorAll('span')].filter(x => x.className.includes('keep')).map(x => x.textContent))
+        .toEqual(['Feb 8, 2008', 'Oct 23, 2026', 'n = 1,234', '+1.11 pp', 'Mar 2020', '2026-11-24'])
+    }
+  })
+  it('plain prose answers get the same', () => {
+    render(<AgentResult view={{ kind: 'text', text: 'Filed Apr 30, 2025.' }} />)
+    const k = document.querySelector('[class*="keep"]')
+    expect(k && k.textContent).toBe('Apr 30, 2025')
   })
 })
