@@ -337,7 +337,7 @@ export function createStepRunner() {
       // board of several asks which chart; F1–F5). A screen that must ASK puts the question to the member and refuses the
       // step (the member's answer is a new message); nothing runs before the answer.
       const words = active.text || ''
-      const screened = screenModelOps(host, scopeChartOps(translateRefs(bindSourceRefs(ops, active.refMap, { host, message: '' }), active.refMap), host, words), words, deps.capCtx || {})
+      const screened = screenModelOps(host, scopeChartOps(translateRefs(bindSourceRefs(ops, active.refMap, { host, message: '' }), active.refMap, host), host, words), words, deps.capCtx || {})
       let bodies = null
       let bound = screened.ops || []
       if (screened.ask) {
@@ -389,7 +389,7 @@ export function createStepRunner() {
         const lastKind = String((bodies || []).filter(b => b?.outcomeData?.kind).pop()?.outcomeData?.kind || '')
         run.forEach((r, i) => {
           if (getCapability(r.op.action)?.query) return
-          const real = bound.length === run.length ? bound[i] : (translateRefs([r.op], active.refMap)[0] || r.op)
+          const real = bound.length === run.length ? bound[i] : (translateRefs([r.op], active.refMap, host)[0] || r.op)
           const ran = each[i]?.status === 'done'
           active.stepLog.push({ action: real.action, target: real.target, args: real.args || {}, ...(ran ? {} : { refused: true }), ...(ran && run.length === 1 && lastKind === 'noop' ? { noop: true } : {}) })
         })
