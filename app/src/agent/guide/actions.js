@@ -377,7 +377,7 @@ const LAYOUTS = { target: 'workspace.layoutsMenuBtn', name: 'the Layouts menu', 
 const GRID_OPEN = [LAYOUTS, { target: 'workspace.multiChart', name: 'Multi Chart', text: 'Click Multi Chart.', waitFor: 'multiChart.flyout' }]
 const inFlyout = (t) => ({ within: 'multiChart.flyout', ...t })
 const flyout = (t, name, say, alt, fallback) => [...GRID_OPEN, { target: alt ? [inFlyout(t), inFlyout(fallback)] : inFlyout(t), name, text: say, altText: alt }]
-const GROUPS_ROW = { label: 'Groups Mode (type a ticker to fill its group)' }
+const GROUPS_ROW = { label: 'Groups mode' }
 const NO_GROUP_YET = 'Turn on Groups Mode and pick a group first. This control appears then.'
 const cellRow = (target, name, say, alt, fallback) => [{ target: alt ? [target, fallback] : target, name, text: say, altText: alt }]
 export const GRID_ACTIONS = [
@@ -388,7 +388,7 @@ export const GRID_ACTIONS = [
   { id: 'syncTime', label: 'Syncing the time range', re: /\b(time ?range|sync)\b/, steps: flyout({ label: 'Sync time range across charts' }, 'Sync time range', 'Tick this so every chart shows the same dates.') },
   { id: 'groupRefresh', label: 'Refreshing a group', re: /\brefresh\b.*\bgroups?\b|\bgroups?\b.*\brefresh\b/, steps: flyout({ label: '↻ Refresh group' }, 'Refresh group', 'Click this to refill the grid with the group’s names now.', NO_GROUP_YET, GROUPS_ROW) },
   { id: 'groupPick', label: 'Picking a group', re: /\b(pick|choose|fill|select|find)\b.*\bgroups?\b/, steps: flyout({ aria: 'Search groups' }, 'the group search', 'Search for a group and click it to fill the grid with its names.') },
-  { id: 'groupMode', label: 'Groups mode', re: /\bgroups?( mode)?\b/, steps: flyout(GROUPS_ROW, 'Groups Mode', 'Tick this, then type a ticker on any chart: the grid fills with its group.') },
+  { id: 'groupMode', label: 'Groups mode', re: /\bgroups?( mode)?\b/, steps: flyout(GROUPS_ROW, 'Groups mode', 'Tick this, then type a ticker on any chart: the grid fills with its group.') },
   { id: 'cellSettings', label: 'The grid’s shared settings', re: /\bsettings?\b/, steps: cellRow('chart.cellSettings', 'the gear', 'This gear opens the settings all the charts share.') },
   { id: 'gridDelete', label: 'Deleting a saved grid', re: /\b(delete|remove)\b.*\b(saved )?grids?\b/, steps: flyout({ attr: 'title', value: 'Delete' }, 'the grid’s ✕', 'Click this ✕ to delete that saved grid.', 'You have no saved grids yet. Save one here first.', { aria: 'Grid name' }) },
   { id: 'gridGlobal', label: 'Saving a prebuilt grid', re: /\bprebuilt\b.*\bgrids?\b|\bgrids?\b.*\b(prebuilt|all users|everyone|global)\b/, steps: flyout({ label: 'Prebuilt (available to all users)' }, 'Prebuilt', 'Tick this before saving to offer the grid to every member. Admins only.', 'Only admins can offer a grid to everyone, so that box isn’t here for you. Type a name here to save a grid for yourself.', { aria: 'Grid name' }) },

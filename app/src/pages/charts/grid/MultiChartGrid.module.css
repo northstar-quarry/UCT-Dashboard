@@ -213,66 +213,6 @@
   font-size: 12px;
 }
 
-/* Compact layout-preset picker: the 7 presets as a 4-col icon grid instead of
-   7 full-width stacked rows — the biggest declutter of the Multi Charts menu. */
-.presetGrid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 4px 10px 6px;
-}
-.presetBtn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 2px;
-  background: transparent;
-  border: 1px solid var(--border, #2a3340);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted, #9aa4b2);
-  cursor: pointer;
-  font-family: inherit;
-  transition: color 120ms, border-color 120ms;
-}
-.presetBtn:hover { color: var(--text-bright, #e5e9f0); border-color: var(--ut-gold, #dcbb5e); }
-.presetBtnActive { color: var(--ut-gold, #dcbb5e); border-color: var(--ut-gold, #dcbb5e); }
-.presetLabel { font-size: 9px; line-height: 1; white-space: nowrap; }
-
-/* Custom N×M form row inside the Multi Charts dropdown. */
-.nxmForm {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-}
-.nxmInput {
-  width: 44px;
-  background: var(--bg-surface, #0d1117);
-  border: 1px solid var(--border, #2a3340);
-  border-radius: var(--radius-sm);
-  color: var(--text-bright, #e5e9f0);
-  font-family: inherit;
-  font-size: 12px;
-  padding: 3px 6px;
-  text-align: center;
-}
-.nxmX { color: var(--text-muted, #6b7280); font-size: 11px; }
-
-/* Mini grid-shape icon for the compact preset buttons. */
-.layoutIcon {
-  display: inline-grid;
-  gap: 1.5px;
-  flex: 0 0 auto;
-}
-.layoutIconCell {
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  opacity: 0.55;
-  border-radius: 1px;
-}
-
 /* Scanner badge on each group cell: tier chip + live today %. */
 .cellBadge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; flex: 0 0 auto; }
 .cellBadgeTier {
@@ -281,11 +221,90 @@
   color: var(--text-muted, #9aa4b2); border: 1px solid var(--border, #2a3340);
 }
 
-/* Groups picker (inside the Multi Charts menu). */
-.groupPicker { display: flex; flex-direction: column; max-width: 260px; }
-.groupList { max-height: 320px; overflow-y: auto; }
-.groupCount { font-size: 11px; color: var(--text-muted, #6b7280); flex: 0 0 auto; }
-.groupEmpty { padding: 8px 10px; color: var(--text-muted, #6b7280); font-size: 12px; }
+/* ── Multi Charts menu — UCT Signature floating menu (docs/uct-signature-style.md §3) ──
+   #111214 panel, #383b41 hairline, 10px radius, 13px sentence-case rows, grey group labels, soft-square
+   toggles, a white ✓ on the chosen item. Gold ONLY on the current layout's ✓ and the current group's ✓. */
+.mcMenu {
+  position: absolute; top: 100%; left: 0; margin-top: 4px; z-index: 100; width: 280px; padding: 6px;
+  display: flex; flex-direction: column; gap: 1px; box-sizing: border-box;
+  background: #111214; border: 1px solid #383b41; border-radius: 10px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  font-family: var(--font-sans); color: #ededed; color-scheme: dark; overflow-x: hidden;
+}
+.mcLabel { padding: 8px 8px 4px; font: 600 11px var(--font-sans); color: #93939a; }
+.mcSep { height: 1px; margin: 6px 4px; background: #2a2c31; }
+.mcRow {
+  display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: none; text-align: left; font: 500 13px var(--font-sans); color: #ededed; cursor: pointer; width: 100%; box-sizing: border-box;
+}
+.mcRow:hover:not(:disabled), .mcRow:focus-visible { background: #1a1b1f; color: #f8f7f3; outline: none; }
+.mcRow:disabled { opacity: 0.45; cursor: default; }
+.mcRowName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcHint { padding: 0 8px 4px 36px; font: 500 11px/1.35 var(--font-sans); color: #93939a; }
+.mcCount { flex: 0 0 auto; font: 500 11.5px var(--font-sans); color: #93939a; font-variant-numeric: tabular-nums; }
+.mcCheck { flex: 0 0 auto; display: inline-flex; color: #f8f7f3; }
+.mcCheckGold { color: var(--ut-gold, #dcbb5e); }
+.mcErr { padding: 2px 8px 4px; font: 500 11.5px var(--font-sans); color: #e8665a; }
+
+/* Layout: the presets as soft pills (no tiles, no borders), the chosen one a step lighter with a mini shape. */
+.mcPills { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 6px; }
+.mcPill {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
+  background: rgba(248, 247, 243, 0.06); font: 600 12px var(--font-sans); color: #ededed; cursor: pointer; white-space: nowrap;
+}
+.mcPill:hover { background: rgba(248, 247, 243, 0.11); }
+.mcPillOn, .mcPillOn:hover { background: #2c2e33; color: #f8f7f3; }
+.mcPill:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.layoutIcon { display: inline-grid; gap: 1.5px; flex: 0 0 auto; }
+.layoutIconCell { width: 4px; height: 4px; background: currentColor; opacity: 0.6; border-radius: 1px; }
+.mcCustom span { color: #a9a59b; }
+.mcCustom { display: flex; align-items: center; gap: 6px; padding: 2px 8px 6px; font: 500 12px var(--font-sans); color: #a9a59b; }
+.mcNum {
+  width: 44px; height: 28px; padding: 0 6px; box-sizing: border-box; text-align: center; border: 1px solid rgba(248, 247, 243, 0.10);
+  border-radius: 7px; background: #0f1012; color: #ededed; font: 500 13px var(--font-sans);
+}
+.mcNum:focus { outline: none; border-color: rgba(248, 247, 243, 0.3); color: #f8f7f3; }
+.mcBtn {
+  display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
+  background: rgba(248, 247, 243, 0.06); font: 600 12px var(--font-sans); color: #ededed; cursor: pointer;
+}
+.mcBtn:hover { background: rgba(248, 247, 243, 0.11); }
+.mcBtn:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+.mcBtnPrimary { background: rgba(248, 247, 243, 0.08); color: #f8f7f3; }
+.mcBtnPrimary:hover { background: rgba(248, 247, 243, 0.13); }
+.mcApply { margin-left: auto; }
+
+/* On/off — the soft square (18x18, radius 5, left of the label; the whole row toggles). */
+.mcToggle { cursor: pointer; }
+.mcSquare {
+  appearance: none; -webkit-appearance: none; flex: 0 0 auto; width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 5px;
+  background: transparent; box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.22); cursor: pointer; display: inline-grid; place-items: center;
+}
+.mcToggle:hover .mcSquare { box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, 0.5); }
+.mcSquare:checked {
+  background: #2c2e33 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.4l2.3 2.3 4.7-5' fill='none' stroke='%23f8f7f3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(248, 247, 243, 0.28);
+}
+.mcSquare:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.4); outline-offset: 1px; }
+
+/* Saved grids */
+.mcSaveForm { display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 6px; }
+.mcDel { flex: 0 0 auto; width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: #a9a59b; cursor: pointer; font-size: 12px; }
+.mcDel:hover { background: rgba(248, 247, 243, 0.07); color: #ededed; }
+.mcGridRow { display: flex; align-items: center; }
+.mcGridRow .mcRow { flex: 1 1 auto; width: auto; }
+
+/* Groups picker */
+.groupPicker { display: flex; flex-direction: column; }
+.mcSearch {
+  height: 30px; margin: 2px 8px 4px; padding: 0 10px; box-sizing: border-box; border: 1px solid rgba(248, 247, 243, 0.10);
+  border-radius: 7px; background: #0f1012; color: #ededed; font: 500 13px var(--font-sans);
+}
+.mcSearch::placeholder { color: #93939a; }
+.mcSearch:focus { outline: none; border-color: rgba(248, 247, 243, 0.3); color: #f8f7f3; }
+.groupList { max-height: 188px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #383b41 transparent; }
+.groupEmpty { padding: 8px; color: #93939a; font: 500 12px var(--font-sans); }
+.mcStep { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.mcStep .mcBtn { flex: 1 1 0; }
 
 /* Undo toast (peer-fill). */
 .undoToast {

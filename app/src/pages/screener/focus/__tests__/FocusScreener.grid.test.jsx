@@ -101,7 +101,7 @@ test('the layout menu is the /charts Multi Chart menu: every preset, Custom N×M
   expect(screen.getByText('Sync crosshair across charts')).toBeInTheDocument()
   expect(screen.getByText('Sync time range across charts')).toBeInTheDocument()
   expect(screen.getByText('Save grid as…')).toBeInTheDocument()
-  expect(screen.queryByText(/Groups Mode/)).toBeNull()
+  expect(screen.queryByText(/Groups mode/i)).toBeNull()
   expect(screen.queryByText(/Back to workspace/)).toBeNull()
   // Custom N×M through /charts' own form.
   fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '1' } })

@@ -22,10 +22,23 @@ import useChartLayouts from '../../../hooks/useChartLayouts'
 import { LAYOUTS, GRID_MAX_CELLS, makeLayout, gridTemplateLayout } from './gridLayouts'
 import { stepGroup as stepGroup_, refreshGroup, isIndustryGroup as industryGroup } from './gridGroupActions'
 import GroupPicker from './GroupPicker'
-import wsStyles from '../ChartsWorkspace.module.css'
 import styles from './MultiChartGrid.module.css'
 import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
+
+// A soft-square on/off row: the whole row toggles (UCT Signature). `hint` is a sibling, NOT inside the label,
+// so the label's text stays the one name the in-app guide and the UCT Agent look the control up by.
+function Toggle({ checked, onChange, label, hint }) {
+  return (
+    <>
+      <label className={`${styles.mcRow} ${styles.mcToggle}`}>
+        <Checkbox className={styles.mcSquare} checked={checked} onChange={e => onChange(e.target.checked)} />
+        <span className={styles.mcRowName}>{label}</span>
+      </label>
+      {hint && <div className={styles.mcHint}>{hint}</div>}
+    </>
+  )
+}
 
 function LayoutIcon({ rows, cols }) {
   return (
@@ -106,119 +119,124 @@ export default function MultiChartMenu({ mc, onClose, flyout = false, features =
     }
   }
 
+  const curLayout = mc.state.layout
+
   return (
     <div
-      className={wsStyles.addMenu}
+      className={styles.mcMenu}
       data-guide="multiChart.flyout"
       style={{
-        minWidth: 240,
-        // Viewport-bounded: on laptops the full menu (layouts + groups + save)
-        // is taller than the screen — without a scroll, Save grid / Back to
-        // workspace / Exit Groups fall off-screen (mega-review #11).
+        // Viewport-bounded: on laptops the full menu is taller than the screen (mega-review #11).
         maxHeight: flyout ? 'calc(100vh - 220px)' : 'calc(100vh - 160px)',
         overflowY: 'auto',
-        // Flyout: open BESIDE the hosting "Multi Chart ▸" row, CONTIGUOUS with
-        // it — a marginLeft gap meant the pointer crossed dead space and the
-        // row's mouseleave killed the flyout mid-reach (mega-review #16). The
-        // border supplies the visual separation the margin used to.
+        // Flyout: open BESIDE the hosting row, CONTIGUOUS with it (mega-review #16).
         ...(flyout ? { left: '100%', top: -6, marginLeft: 0 } : {}),
         ...(alignRight && !flyout ? { left: 'auto', right: 0 } : {}),
       }}
     >
-      <div className={wsStyles.menuSection}>Layout</div>
-      <div className={styles.presetGrid}>
+      <div className={styles.mcLabel}>Layout</div>
+      <div className={styles.mcPills}>
         {LAYOUTS.map(l => (
           <button
             key={l.id}
             type="button"
-            className={`${styles.presetBtn} ${inGrid && mc.state.layout === l.id ? styles.presetBtnActive : ''}`}
+            className={`${styles.mcPill} ${inGrid && curLayout === l.id ? styles.mcPillOn : ''}`}
             data-guide={`multiChart.preset.${l.id}`}
+            aria-pressed={inGrid && curLayout === l.id}
             onClick={() => pickPreset(l.id)}
             title={l.label}
           >
             <LayoutIcon rows={l.rows} cols={l.cols} />
-            <span className={styles.presetLabel}>{l.label}</span>
+            {l.label}
           </button>
         ))}
       </div>
-      <div className={styles.nxmForm}>
-        <span className={styles.nxmX} style={{ marginRight: 2 }}>Custom</span>
+      <div className={styles.mcCustom}>
+        <span>Custom</span>
         <Input
-          className={styles.nxmInput}
+          className={styles.mcNum}
           type="number" min="1" max="8"
           value={rows}
           onChange={e => { setRows(e.target.value); setNxmErr('') }}
           aria-label="Rows"
         />
-        <span className={styles.nxmX}>×</span>
+        <span>×</span>
         <Input
-          className={styles.nxmInput}
+          className={styles.mcNum}
           type="number" min="1" max="8"
           value={cols}
           onChange={e => { setCols(e.target.value); setNxmErr('') }}
           aria-label="Columns"
         />
-        <button type="button" className={wsStyles.toolbarBtn} data-guide="multiChart.customApply" onClick={applyCustom}>Apply</button>
+        <button type="button" className={`${styles.mcBtn} ${styles.mcApply}`} data-guide="multiChart.customApply" onClick={applyCustom}>Apply</button>
       </div>
-      {nxmErr && <div className={wsStyles.menuErr}>{nxmErr}</div>}
+      {nxmErr && <div className={styles.mcErr}>{nxmErr}</div>}
 
-      <div className={wsStyles.menuDivider} />
-      <label className={wsStyles.menuCheck}>
-        <Checkbox
-          checked={mc.state.syncCrosshair}
-          onChange={e => mc.setSyncCrosshair(e.target.checked)}
-        />
-        Sync crosshair across charts
-      </label>
-      <label className={wsStyles.menuCheck}>
-        <Checkbox
-          checked={mc.state.syncTimeRange}
-          onChange={e => mc.setSyncTimeRange(e.target.checked)}
-        />
-        Sync time range across charts
-      </label>
+      <div className={styles.mcSep} />
+      <Toggle label="Sync crosshair across charts" hint="One crosshair moves across every chart."
+        checked={mc.state.syncCrosshair} onChange={mc.setSyncCrosshair} />
+      <Toggle label="Sync time range across charts" hint="Every chart shows the same dates."
+        checked={mc.state.syncTimeRange} onChange={mc.setSyncTimeRange} />
       {show.groups && (
-        <label className={wsStyles.menuCheck}>
-          <Checkbox
-            checked={mc.state.groupsMode}
-            onChange={e => mc.setGroupsMode(e.target.checked)}
-          />
-          Groups Mode (type a ticker to fill its group)
-        </label>
+        <Toggle label="Groups mode" hint="Type a ticker on any chart to fill the grid with its group."
+          checked={mc.state.groupsMode} onChange={mc.setGroupsMode} />
       )}
       {inGrid && (
-        <button
-          type="button"
-          className={wsStyles.addMenuItem}
-          onClick={() => { mc.setSettingsOpen(true); onClose() }}
-        >Chart settings…</button>
+        <button type="button" className={styles.mcRow} onClick={() => { mc.setSettingsOpen(true); onClose() }}>
+          <span className={styles.mcRowName}>Chart settings…</span>
+        </button>
       )}
 
-      {show.templates && (gridGlobal.length > 0 || gridMine.length > 0) && <div className={wsStyles.menuDivider} />}
-      {show.templates && gridGlobal.length > 0 && <div className={wsStyles.menuSection}>Prebuilt grids</div>}
+      {show.groups && <div className={styles.mcSep} />}
+      {show.groups && <GroupPicker mc={mc} onClose={onClose} />}
+
+      {show.groups && mc.state.group && (
+        <>
+          {!isIndustryGroup && (
+            <div className={styles.mcStep}>
+              <button type="button" className={styles.mcBtn} onClick={() => stepGroup(-1)} aria-label="Previous group">‹ Prev</button>
+              <button type="button" className={styles.mcBtn} onClick={() => stepGroup(1)} aria-label="Next group">Next ›</button>
+            </div>
+          )}
+          <button type="button" className={styles.mcRow} onClick={async () => {
+            setGroupErr('')
+            const r = await refreshGroup(mc)
+            if (r.ok) onClose()
+            else setGroupErr(r.error)
+          }}><span className={styles.mcRowName}>↻ Refresh group</span></button>
+          {groupErr && <div className={styles.mcErr}>{groupErr}</div>}
+          <button type="button" className={styles.mcRow} onClick={() => { mc.setGroupsMode(false); onClose() }}>
+            <span className={styles.mcRowName}>Exit Groups</span>
+          </button>
+        </>
+      )}
+
+      {show.templates && (gridGlobal.length > 0 || gridMine.length > 0) && <div className={styles.mcSep} />}
+      {show.templates && gridGlobal.length > 0 && <div className={styles.mcLabel}>Prebuilt grids</div>}
       {show.templates && gridGlobal.map(t => (
-        <div key={`g${t.id}`} className={wsStyles.menuRow}>
-          <button type="button" className={wsStyles.addMenuItem} style={{ flex: 1 }} onClick={() => applyTemplate(t)}>{t.name}</button>
+        <div key={`g${t.id}`} className={styles.mcGridRow}>
+          <button type="button" className={styles.mcRow} onClick={() => applyTemplate(t)}><span className={styles.mcRowName}>{t.name}</span></button>
           {isAdmin && (
-            <button type="button" className={wsStyles.menuDel} title="Delete prebuilt grid" onClick={() => deleteLayout(t.id)}>✕</button>
+            <button type="button" className={styles.mcDel} title="Delete prebuilt grid" aria-label={`Delete ${t.name}`} onClick={() => deleteLayout(t.id)}>✕</button>
           )}
         </div>
       ))}
-      {show.templates && gridMine.length > 0 && <div className={wsStyles.menuSection}>My grids</div>}
+      {show.templates && gridMine.length > 0 && <div className={styles.mcLabel}>My grids</div>}
       {show.templates && gridMine.map(t => (
-        <div key={`m${t.id}`} className={wsStyles.menuRow}>
-          <button type="button" className={wsStyles.addMenuItem} style={{ flex: 1 }} onClick={() => applyTemplate(t)}>{t.name}</button>
-          <button type="button" className={wsStyles.menuDel} title="Delete" onClick={() => deleteLayout(t.id)}>✕</button>
+        <div key={`m${t.id}`} className={styles.mcGridRow}>
+          <button type="button" className={styles.mcRow} onClick={() => applyTemplate(t)}><span className={styles.mcRowName}>{t.name}</span></button>
+          <button type="button" className={styles.mcDel} title="Delete" aria-label={`Delete ${t.name}`} onClick={() => deleteLayout(t.id)}>✕</button>
         </div>
       ))}
 
       {inGrid && (
         <>
-          <div className={wsStyles.menuDivider} />
-          <div className={wsStyles.menuForm}>
-            <div className={wsStyles.menuSection} style={{ padding: 0 }}>Save grid as…</div>
+          <div className={styles.mcSep} />
+          <div className={styles.mcLabel}>Save grid as…</div>
+          <div className={styles.mcSaveForm}>
             <Input aria-label="Grid name"
-              className={wsStyles.menuInput}
+              className={styles.mcSearch}
+              style={{ margin: 0 }}
               placeholder="Grid name"
               value={saveName}
               maxLength={60}
@@ -226,54 +244,22 @@ export default function MultiChartMenu({ mc, onClose, flyout = false, features =
               onKeyDown={e => { if (e.key === 'Enter') handleSaveAs() }}
             />
             {isAdmin && (
-              <label className={wsStyles.menuCheck}>
-                <Checkbox
-                  checked={saveScope === 'global'}
-                  onChange={e => setSaveScope(e.target.checked ? 'global' : 'user')}
-                />
-                Prebuilt (available to all users)
-              </label>
+              <Toggle label="Prebuilt (available to all users)"
+                checked={saveScope === 'global'} onChange={on => setSaveScope(on ? 'global' : 'user')} />
             )}
-            <button type="button" className={wsStyles.toolbarBtn} style={{ alignSelf: 'flex-start' }} onClick={handleSaveAs}>
+            <button type="button" className={`${styles.mcBtn} ${styles.mcBtnPrimary}`} style={{ alignSelf: 'flex-start' }} onClick={handleSaveAs}>
               Save grid
             </button>
-            {saveErr && <div className={wsStyles.menuErr}>{saveErr}</div>}
+            {saveErr && <div className={styles.mcErr}>{saveErr}</div>}
           </div>
           {show.workspace && (
             <>
-              <div className={wsStyles.menuDivider} />
-              <button
-                type="button"
-                className={wsStyles.addMenuItem}
-                onClick={() => { mc.exitGrid(); onClose() }}
-              >← Back to workspace</button>
+              <div className={styles.mcSep} />
+              <button type="button" className={styles.mcRow} onClick={() => { mc.exitGrid(); onClose() }}>
+                <span className={styles.mcRowName}>← Back to workspace</span>
+              </button>
             </>
           )}
-        </>
-      )}
-
-      {show.groups && <div className={wsStyles.menuDivider} />}
-      {show.groups && <GroupPicker mc={mc} onClose={onClose} />}
-
-      {show.groups && mc.state.group && (
-        <>
-          <div className={wsStyles.menuDivider} />
-          {!isIndustryGroup && (
-            <div className={styles.nxmForm} style={{ justifyContent: 'space-between' }}>
-              <button type="button" className={wsStyles.toolbarBtn} onClick={() => stepGroup(-1)} aria-label="Previous group">‹ Prev</button>
-              <button type="button" className={wsStyles.toolbarBtn} onClick={() => stepGroup(1)} aria-label="Next group">Next ›</button>
-            </div>
-          )}
-          <button type="button" className={wsStyles.addMenuItem} onClick={async () => {
-            setGroupErr('')
-            const r = await refreshGroup(mc)
-            if (r.ok) onClose()
-            else setGroupErr(r.error)
-          }}>↻ Refresh group</button>
-          {groupErr && <div className={wsStyles.menuErr}>{groupErr}</div>}
-          <button type="button" className={wsStyles.addMenuItem} onClick={() => { mc.setGroupsMode(false); onClose() }}>
-            Exit Groups
-          </button>
         </>
       )}
     </div>
