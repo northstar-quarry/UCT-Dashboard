@@ -1053,12 +1053,21 @@
   },
   "_refused_why": "EACH REASON NAMES THE WORD, because a member who is refused needs to know which of their words could not be ground -- not that `something` failed. These are words a member will plausibly say and this vocabulary deliberately declines to guess at.",
   "_refused": {
-    "cheap": "\"cheap\" has no defensible definition here. The firm's own screen that uses the word -- `Cheap quality compounders` -- bundles a forward-P/E ceiling with ROE, EPS-growth, operating-margin and market-cap floors, so the word alone does not say which multiple you mean, or whether quality is part of it. Say `forward P/E under 20`, or name the screen.",
-    "expensive": "\"expensive\" is the mirror of `cheap` and has the same problem: no single multiple is the firm's answer, and picking one would be somebody's opinion presented as the house view.",
-    "strong": "\"strong\" is ambiguous between three different scans -- relative strength (`rs_rank`), price momentum (`chg_pct_1w` / `chg_pct_1m`) and fundamental quality (`uct_composite`). Name which one and the vocabulary can ground it.",
-    "quality": "\"quality\" is not one measure. `roe`, `op_margin`, `net_margin` and `uct_composite` are four different screens and the firm has never declared one of them to be the definition.",
-    "momentum": "\"momentum\" has no published threshold in this codebase. There are one-day, one-week and one-month change columns and no preset on any of them, so any cut-off would be invented here rather than read from the firm's own screens.",
-    "small cap": "\"small cap\" cannot be ground: the only market-cap preset in that direction is a FLOOR (`Small+ (>$300M)`), and there is no upper bound anywhere in the repo to read. A band would be this file's opinion, not the firm's.",
-    "undervalued": "\"undervalued\" is a claim about fair value, and nothing in this codebase computes one. Refusing is the honest answer; a P/E rule dressed as a valuation verdict is not."
+    "cheap": "\"cheap\" can mean several things here: UCT's own screen that uses the word (Cheap quality compounders) combines a forward P/E ceiling with return-on-equity, earnings-growth, margin and market-cap floors. Say which you mean, for example \"forward P/E under 20\", or name the screen.",
+    "expensive": "\"expensive\" has the same problem as \"cheap\": no single valuation multiple is UCT's answer. Say which you mean, for example \"forward P/E above 40\".",
+    "strong": "\"strong\" could mean relative strength (RS rank), price momentum (the one-week or one-month change) or fundamental quality (the UCT composite). Say which one and it can be built.",
+    "quality": "\"quality\" is not one measure here: return on equity, operating margin, net margin and the UCT composite are four different screens, and UCT has not made one of them the definition. Say which one you mean.",
+    "momentum": "\"momentum\" has no published cut-off at UCT: there are one-day, one-week and one-month change figures with no threshold on any of them. Say the change and the level you mean, for example \"up more than 10% over a month\".",
+    "small cap": "\"small cap\" has no published upper bound at UCT: its only market-cap preset in that direction is a floor (above $300M). Say the market-cap range you mean, for example \"market cap under $2B\".",
+    "undervalued": "\"undervalued\" is a claim about fair value, and UCT does not compute one; a P/E rule would not be the same thing. Say the valuation rule you mean, for example \"forward P/E under 15\"."
+  },
+  "_refused_elsewhere_why": "A REFUSED WORD CAN MEAN SOMETHING ELSE IN A NAMED CONTEXT, and there it is no refusal: \"strong\" alone could be relative strength, momentum or quality, but a TREND that is strong or weak is trend strength (ADX, an average's slope), which the model builds and names (2026-12-04, capability matrix Set F F0084). Each entry is a list of case-insensitive regular expressions over the request; any match takes the word out of the refusal for that request only.",
+  "_refused_elsewhere": {
+    "strong": [
+      "\\btrend(?:ing)?\\s+(?:is\\s+|was\\s+|looks\\s+)?(?:strong|weak)\\b",
+      "\\bstrong(?:ly)?\\s+(?:up|down)?trend",
+      "\\btrend\\s+strength\\b",
+      "\\btrending\\s+strongly\\b"
+    ]
   }
 }

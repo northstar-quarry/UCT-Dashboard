@@ -52,7 +52,9 @@ const norm = (s) => String(s).toLowerCase().replace(/[\s ]+/g, ' ').trim()
 // `naming`): `/converse` strips the same clause before its planner, so a later
 // "call it Swing Line" is a rename on every turn, not an unknown concept.
 const NAMING_CUE = new RegExp(PREFLIGHT_RULES.naming.cue, 'gi')
-const NAMING_STOP = new RegExp(PREFLIGHT_RULES.naming.stop, 'i')
+// (2026-12-04, capability matrix HD001) case-sensitive, as the server's: a Title-Case word inside a name is the name
+// ("rename it to My On Balance Volume"), a lowercase connective ends it (`conversation_preflight._naming`)
+const NAMING_STOP = new RegExp(PREFLIGHT_RULES.naming.stop)
 const QUOTED = /["“]([^"”\n]{1,80})["”]/g
 
 /** A cue's captured text → the name: whitespace collapsed, cut at the first joining

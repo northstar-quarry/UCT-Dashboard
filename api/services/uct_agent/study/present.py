@@ -187,6 +187,139 @@ def alignment_lines(plan: dict) -> list:
     return out
 
 
+#: BREADTH THRUST (P3, 2026-12-04): the rule a thrust step used, in UCT's fixed words, stated with every answer. At most
+#: TH_MAX_LINES (the first thrust leaf: its rule, and its EMA warm-up when it reads one), so the card bound holds.
+TH_RULE = ("{what} as defined here: {rule}; the event is the session it reaches {b}, read from that session and "
+           "earlier ones only.{floor}")
+TH_GENERIC = "{label} ({universe}) rising from {a} or less to {b} or more within {n} session(s)"
+TH_FLOOR = (" This {universe} measure starts on {first}; the dates asked start earlier, and no other universe stands "
+            "in for it.")
+TH_WARM = ("The {n}-session EMA starts after {n} stored sessions in a row: {w} session(s), at the start of the history "
+           "and after any gap, are its warm-up and are never events.{seed}")
+TH_SEED = (" Events from {start} on use an EMA seeded from stored sessions before {start}, all known on each event "
+           "day.")
+TH_TOO_FEW = "Only {n} thrust(s) had a complete window: too few to summarize. Each one is listed in the table."
+THRUST_TOO_FEW = 5
+TH_MAX_LINES = 2
+UNIVERSE_WORDS = {"us": "US", "nyse": "NYSE", "nasdaq": "Nasdaq"}
+
+
+def _num_words(v) -> str:
+    """A threshold as the rule writes it: a whole number bare (80), a fraction to at least two places (0.40, 0.615)."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return str(v)
+    if float(v).is_integer():
+        return str(int(v))
+    whole, frac = f"{v:.6f}".rstrip("0").split(".")
+    return f"{whole}.{frac.ljust(2, '0')}"
+
+
+def thrust_lines(th: dict, asked: Optional[dict]) -> list:
+    """The thrust rule lines (first thrust leaf): the rule with its universe, and the EMA warm-up when it has one."""
+    from api.services.uct_agent.study import display as D
+    from api.services.uct_agent.study.ops import series_ops as SO
+    leaf = th["leaves"][0]
+    named = SO.NAMED_THRUSTS.get(th.get("name") or "")
+    uni = UNIVERSE_WORDS.get(str(leaf.get("universe") or "").lower(), leaf.get("universe") or "this")
+    start = (asked or {}).get("from")
+    first = leaf.get("first")
+    floor = (TH_FLOOR.format(universe=uni, first=D.fmt_date(first))
+             if isinstance(start, str) and isinstance(first, str) and start < first else "")
+    a, b = _num_words(leaf["v"][0]), _num_words(leaf["v"][1])
+    rule = (named["rule"].format(universe=uni) if named else
+            TH_GENERIC.format(label=leaf["label"], universe=uni, a=a, b=b, n=leaf["within"]))
+    out = [TH_RULE.format(what=named["words"] if named else "Breadth thrust", rule=rule, b=b, floor=floor)]
+    w = leaf.get("warmup")
+    if isinstance(w, dict) and isinstance(w.get("n"), int):
+        seed = (TH_SEED.format(start=D.fmt_date(start))
+                if isinstance(start, str) and isinstance(first, str) and start > first else "")
+        out.append(TH_WARM.format(n=w["n"], w=f"{w.get('sessions') or 0:,d}", seed=seed))
+    return out[:TH_MAX_LINES]
+
+
+def _thrust(nodes: list, tables: dict) -> Optional[dict]:
+    """meta["thrust"] of the plan's first find step that ran with a thrust leaf, or None."""
+    for n in nodes:
+        t = tables.get(n["id"])
+        if n.get("op") == "find" and n.get("status") == "ok" and t is not None and t.meta.get("thrust"):
+            return t.meta["thrust"]
+    return None
+
+
+#: CALENDAR STUDIES (P3 seasonality, 2026-12-04): the rule lines, stated with every calendar_events answer. How many
+#: there are depends on the plan's ARGS alone (calendar_line_count), so the card bound is checked from the plan.
+CAL_WINDOW = ("Calendar rule: {rule}, on the NYSE trading calendar (its holidays and half-days, never weekday "
+              "arithmetic). Each window is measured close to close, from the last session before it to its last "
+              "session. {overlap} A window still running or starting before the stored history is counted and left "
+              "out, never filled.{cut}")
+CAL_NO_OVERLAP = "No two windows share a session, so the windows' outcomes do not overlap."
+CAL_OVERLAP = "{n} window(s) share sessions with an earlier one, so those outcomes overlap."
+CAL_POINT = ("Calendar rule: {rule}, on the NYSE trading calendar (never weekday arithmetic); {closed} of them in "
+             "these dates were market holidays, with no session, and are not events.{cut} Each event is one session: "
+             "an outcome measured over more sessions than the spacing between events overlaps the next one's, and "
+             "UCT counts the overlapping events below (non_overlapping skips them).")
+CAL_CUT = " {n} window(s) only partly inside the dates asked are left out, never measured over part of their sessions."
+CAL_HALF = ("Half-days: {k} of the {n} {what} include a 1 pm early close (a shorter session, such as the day after "
+            "Thanksgiving); it counts as one of the sessions, as the NYSE calendar holds it.")
+CAL_YEARS = {"election": "Election years: a fixed rule, every year divisible by 4 (the US presidential election years, "
+                         "such as 2008, 2012 and 2016).",
+             "midterm": "Midterm years: a fixed rule, every even year not divisible by 4 (the US midterm election "
+                        "years, such as 2010, 2014 and 2018)."}
+CAL_HOLIDAY = ("{name} as the NYSE calendar holds it: when it falls on a weekend the market closes on the weekday it "
+               "observes instead.{missing}")
+CAL_HOLIDAY_MISSING = " {k} year(s) in these dates have no {name} closure, so no window."
+CAL_ANY_HOLIDAY = ("Market holidays: the NYSE's scheduled holidays as its calendar holds them (observed on a weekday when "
+                   "they fall on a weekend); unscheduled closures, such as Hurricane Sandy, are not counted as holidays.")
+
+
+def calendar_line_count(args: dict) -> int:
+    """How many calendar lines a calendar_events step states: the rule and the half-days, plus ONE line holding the
+    year rule and / or the holiday rule when either applies. From the args alone."""
+    from api.services.uct_agent.study.ops import calendar as CA
+    return 2 + int(args.get("years", "all") != "all" or args.get("rule") in CA.HOLIDAY_RULES)
+
+
+def calendar_lines(args: dict, cal: dict) -> list:
+    """The calendar rule lines of one calendar_events step, in UCT's fixed words, with its counts (`cal` = the step's
+    meta["calendar"] plus its overlap count). Rules and counts only, never a value."""
+    from api.services.uct_agent.study.ops import calendar as CA
+    cut = CAL_CUT.format(n=f"{cal['cut_by_dates']:,d}") if cal.get("cut_by_dates") else ""
+    if cal.get("point"):
+        out = [CAL_POINT.format(rule=cal["rule"], closed=f"{cal.get('closed_weekdays', 0):,d}", cut=cut)]
+        what = "events"
+    else:
+        ov = int(cal.get("overlapping") or 0)
+        out = [CAL_WINDOW.format(rule=cal["rule"], cut=cut,
+                                 overlap=CAL_OVERLAP.format(n=f"{ov:,d}") if ov else CAL_NO_OVERLAP)]
+        what = "windows"
+    out.append(CAL_HALF.format(k=f"{cal.get('half_day_windows', 0):,d}", n=f"{cal.get('n', 0):,d}", what=what))
+    rules = []
+    if args.get("years", "all") != "all":
+        rules.append(CAL_YEARS[args["years"]])
+    if args.get("rule") in CA.HOLIDAY_RULES:
+        if args.get("holiday") == CA.ANY_HOLIDAY:
+            rules.append(CAL_ANY_HOLIDAY)
+        else:
+            name = CA.HOLIDAYS[args["holiday"]][0]
+            k = cal.get("no_closure_years") or 0
+            rules.append(CAL_HOLIDAY.format(name=name, missing=CAL_HOLIDAY_MISSING.format(k=f"{k:,d}", name=name)
+                                            if k else ""))
+    if rules:
+        out.append(" ".join(rules))
+    return out
+
+
+def _calendar(nodes: list, tables: dict) -> Optional[tuple]:
+    """(args, meta["calendar"] plus its overlap count) of the plan's first calendar_events step that ran, or None."""
+    for n in nodes:
+        t = tables.get(n["id"])
+        if n.get("op") == "calendar_events" and n.get("status") == "ok" and t is not None:
+            cal = dict(t.meta.get("calendar") or {})
+            cal["overlapping"] = (t.meta.get("coverage") or {}).get("overlapping", 0)
+            return (n.get("args") or {}), cal
+    return None
+
+
 def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = None) -> Optional[dict]:
     """The research block at the top of the answer (owner live test 2026-12-03): the window, the proxies, a summary
     computed HERE (display.outcome_summary, never a model) of the FIRST shown table with outcome columns, the
@@ -197,6 +330,12 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     src = next((tables[i] for i in order if i in tables and D.outcome_columns(tables[i])), None)
     win = window_view(plan, nodes, tables, window, src)
     align = alignment_lines(plan)
+    th = _thrust(nodes, tables)
+    if th is not None:
+        align = align + thrust_lines(th, (window or {}).get("asked"))
+    cal = _calendar(nodes, tables)
+    if cal is not None:
+        align = align + calendar_lines(*cal)
     if src is None:
         if proxies or align or (win and plan.get("dates")):
             return {"window": win, "proxies": proxies, "alignment": align, "summary": None, "interpretation": [],
@@ -219,12 +358,20 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
     rows = D.summary_rows(summ)
+    # a sample under 30 is called SMALL for a calendar study (about 20 years of Decembers) and a breadth thrust (rare
+    # events); under THRUST_TOO_FEW completed thrusts it is not summarized at all
+    small_below = D.MODEST_SAMPLE if (th is not None or cal is not None) else D.SMALL_SAMPLE
+    caveats = D.caveats(summ, win, cov, small_below=small_below)
+    ns = [x["stats"]["n"] for x in summ]
+    if th is not None and ns and min(ns) < THRUST_TOO_FEW:
+        return {"window": win, "proxies": proxies, "alignment": align, "summary": None,
+                "interpretation": [TH_TOO_FEW.format(n=f"{min(ns):,d}")], "caveats": caveats}
     return {"window": win, "proxies": proxies, "alignment": align,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS], "rows": rows},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
-            "interpretation": [x["text"] for x in D.interpret(summ, rows, win)
+            "interpretation": [x["text"] for x in D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None)
                                if D.grounded_line(x["text"], x["figures"], x["names"])],
-            "caveats": D.caveats(summ, win, cov)}
+            "caveats": caveats}
 
 
 def for_member(result: dict, plan: dict, tables: dict) -> dict:

@@ -204,6 +204,9 @@ export const compactViews = (views) => {
 }
 
 // ── restore: stored rows → the transcript items the panel renders (both restore paths) ────────
+// a restored receipt line is held to this many characters; a longer one SHOWS its cut (an ellipsis), never cut silently
+const RECEIPT_LINE_CHARS = 300
+const cutLine = (v, n) => { const s = str(v, Infinity); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s }
 const RECEIPT_KINDS = new Set(['applied', 'applied-unsaved', 'undo', 'undo-unsaved', 'failed'])
 const REFUSAL_KINDS = /^(refused|undo-refused|undo-none|error|dismissed|unsupported)/
 const QUESTION_KINDS = /^clarify/
@@ -227,7 +230,7 @@ export function itemFromTurn(t) {
   // outcome rows
   const kind = data?.kind || null
   if (!text) return null
-  if (kind && RECEIPT_KINDS.has(kind)) return { ...base, role: 'receipt', lines: Array.isArray(data.lines) && data.lines.length ? data.lines.map(l => str(l, 300)) : [text], restored: true }
+  if (kind && RECEIPT_KINDS.has(kind)) return { ...base, role: 'receipt', lines: Array.isArray(data.lines) && data.lines.length ? data.lines.map(l => cutLine(l, RECEIPT_LINE_CHARS)) : [text], restored: true }
   if (kind === 'proposed') return { ...base, role: 'proposal', lines: [text.replace(/^Proposed:\s*/, '')], status: 'history' }
   if (kind && QUESTION_KINDS.test(kind)) return { ...base, role: 'question', text, choices: [] }
   if (kind && REFUSAL_KINDS.test(kind)) return { ...base, role: 'refusal', text }

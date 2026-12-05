@@ -216,6 +216,21 @@ def version(vocab: Optional[Mapping[str, Any]] = None) -> str:
     return v[VOCAB_VERSION_KEY]
 
 
+REFUSED_ELSEWHERE_KEY = "_refused_elsewhere"
+
+
+def refused_elsewhere(word: Any, text: Any, vocab: Optional[Mapping[str, Any]] = None) -> bool:
+    """Is a refused word, in this request, something else the vocabulary names (``_refused_elsewhere``)? "strong"
+    in "the trend is strong" is trend strength, never RS, momentum or quality. Never raises: an unreadable entry
+    leaves the refusal standing."""
+    v = vocab if vocab is not None else VOCAB
+    try:
+        patterns = (v.get(REFUSED_ELSEWHERE_KEY) or {}).get(normalise(word)) or ()
+        return any(re.search(p, str(text or ""), re.I) for p in patterns)
+    except (re.error, TypeError, AttributeError):
+        return False
+
+
 def normalise(word: Any) -> str:
     """The one spelling rule, applied at every door.
 

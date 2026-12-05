@@ -35,6 +35,10 @@ LOAD_TIMEOUT_S = 2.5
 MAX_ROWS = 10000
 #: fields whose value is a change from the PREVIOUS session (gap days make them span more than one)
 ONE_SESSION_CHANGE = {("price.daily", "day_pct"), ("price.daily", "gap_pct")}
+#: BREADTH THRUST (P3, 2026-12-04): breadth fields DERIVED here from two stored metrics of the same universe, point in
+#: time (a session's value uses that session and, for the EMA, earlier sessions only). The EMA period bounds.
+DERIVED_BREADTH = ("adv_share", "adv_share_ema")
+EMA_MIN, EMA_MAX = 2, 50
 _pool = cf.ThreadPoolExecutor(max_workers=2, thread_name_prefix="uct-study-load")
 SERIES_GRAINS = ("series", "panel")
 
@@ -86,7 +90,61 @@ def check_ref(ref: Any, *, single: bool = False) -> Optional[str]:
             return f"{fd.label} needs a period n"
         if not fd.params and "n" in params:
             return f"{fd.label} takes no period"
+        if f == "adv_share_ema" and ref["ds"] == "breadth.daily" and not EMA_MIN <= params["n"] <= EMA_MAX:
+            return f"the EMA period n is {EMA_MIN} to {EMA_MAX} sessions"
     return None
+
+
+def adv_share(adv: list, dec: list) -> list:
+    """[(session, advancers / (advancers + decliners))] where both are stored and their sum is positive."""
+    d = dict(dec)
+    out = []
+    for s, a in adv:
+        b = d.get(s)
+        if a is None or b is None or a < 0 or b < 0 or a + b <= 0:
+            continue
+        out.append((s, a / (a + b)))
+    return out
+
+
+def ema_pit(rows: list, n: int, sessions: list) -> tuple:
+    """(rows, warm-up count): the n-session EMA of `rows` [(session, value)] over the NYSE `sessions`, POINT IN TIME.
+    A run of n consecutive stored sessions seeds it with their simple mean (on the n-th); then each session is
+    alpha * value + (1 - alpha) * previous, alpha = 2 / (n + 1). A session missing from the store ENDS the run (never
+    filled): the EMA restarts with a new seed after it. The warm-up = the stored sessions that only seed (n - 1 per run
+    start), never a value, never an event."""
+    vals = dict(rows)
+    alpha, out, buf, cur, warm = 2.0 / (n + 1), [], [], None, 0
+    for s in sessions:
+        v = vals.get(s)
+        if v is None:
+            buf, cur = [], None
+            continue
+        if cur is None:
+            buf.append(v)
+            if len(buf) < n:
+                warm += 1
+                continue
+            cur = sum(buf) / n
+        else:
+            cur = alpha * v + (1.0 - alpha) * cur
+        out.append((s, cur))
+    return out, warm
+
+
+def _derived_breadth(key: dict, field: str, n) -> dict:
+    parts = [_raw("breadth.daily", key, m, None) for m in ("advancing", "declining")]
+    bad = next((p for p in parts if p.get("status") != "ok"), None)
+    if bad is not None:
+        return bad
+    rows = adv_share(sorted(parts[0]["rows"]), sorted(parts[1]["rows"]))
+    out = {"status": "ok", "rows": rows, "alignment": "session", "max_staleness_days": None}
+    if field == "adv_share_ema":
+        if not rows:
+            return {**out, "warmup": 0}
+        sessions = [d for d in T.calendar_through(rows[-1][0]) if d >= rows[0][0]]
+        out["rows"], out["warmup"] = ema_pit(rows, n, sessions)
+    return out
 
 
 def load_keys(ref: dict) -> set:
@@ -123,6 +181,8 @@ def _raw(ds: str, key: dict, field: str, n) -> dict:
                 return oc
             rows = [(d, float(o)) for d, o, _c in oc["rows"]]
         return {"status": "ok", "rows": rows, "alignment": "session", "max_staleness_days": None}
+    if ds == "breadth.daily" and field in DERIVED_BREADTH:
+        return _derived_breadth(key, field, n)
     spec = _adapter_spec(ds, key, field, n)
     desc, why = sa.describe(spec)
     if why:
@@ -144,6 +204,7 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
     merged: dict = {}
     columns = [{"key": "date", "type": "date"}]
     align: dict = {}
+    warmup: dict = {}
     info = None
     notes: list = []
     for f in fields_of(ref):
@@ -177,6 +238,8 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
         columns.append({"key": f, "type": fd.type, "unit": fd.unit, "source": tuple(fd.source or spec.source),
                         "label": lab})
         align[f] = (raw.get("alignment") or "session", raw.get("max_staleness_days"))
+        if isinstance(raw.get("warmup"), int):
+            warmup[f] = {"n": n, "sessions": raw["warmup"]}
         for d, v in rows:
             merged.setdefault(d, {"date": d})[f] = v
     rows = [merged[d] for d in sorted(merged)]
@@ -184,6 +247,8 @@ def load(ref: dict, *, now=None, timeout: Optional[float] = None) -> tuple:
     meta = {"datasets": {ref["ds"]: {**info, "member_source": spec.member_source_name}},
             "member_sources": [spec.member_source_name], "align": align, "ds": ref["ds"], "key_label": label,
             "notes": notes, "as_of": None}
+    if warmup:
+        meta["warmup"] = warmup
     return Table(type="series", columns=columns, rows=rows, ordered=False,
                  sources=frozenset(c["source"] for c in columns[1:]), meta=meta), None
 

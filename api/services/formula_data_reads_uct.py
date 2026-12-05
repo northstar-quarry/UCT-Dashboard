@@ -271,6 +271,12 @@ def econ_refusal(ticker: Any) -> Optional[str]:
 BREADTH_LIBRARY_FAMILY = "breadth_library"
 
 
+def _metric_meaning(metric: Any) -> str:
+    """The metric's one member-facing sentence (`breadth_metrics.DESCRIPTIONS`), its full stop dropped; '' if none."""
+    from api.services import breadth_metrics
+    return str(breadth_metrics.DESCRIPTIONS.get(str(metric or ""), "") or "").strip().rstrip(".")
+
+
 def _breadth_library_reads() -> List[Dict[str, Any]]:
     from api.services import breadth_universes as bu
     out = []
@@ -280,9 +286,14 @@ def _breadth_library_reads() -> List[Dict[str, Any]]:
             continue
         out.append({"ticker": sym, "family": BREADTH_LIBRARY_FAMILY, "field": row["metric"], "period": None,
                     "venue": "bars",
+                    # ⭐⭐ (2026-12-04, capability matrix A1974 A2057 A1862 A2768) and WHAT THE NUMBER COUNTS, inside
+                    # the bracket (a name match never reads it): "Up-Volume Issues" was read as up VOLUME and stood in
+                    # by total volume or by plain decliners, a different measure
                     "words": (f"{row['name']} over {row['universe_label']} ({bu.DESCRIPTIONS.get(uni, '')} Each "
                               "session's value is measured over that session's own members, never today's list run "
-                              "back over the past)"),
+                              "back over the past"
+                              + (f"; the number: {_metric_meaning(row['metric'])}" if _metric_meaning(row['metric'])
+                                 else "") + ")"),
                     "charts": ["D"]})
     return out
 

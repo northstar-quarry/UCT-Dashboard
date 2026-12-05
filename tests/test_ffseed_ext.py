@@ -224,3 +224,33 @@ def test_main_REFUSES_without_a_snapshot_and_builds_none(monkeypatch, tmp_path, 
     assert ffseed_measure.main(["--asof", "2026-11-18"]) == 2
     assert "no barspack universe snapshot" in capsys.readouterr().out
     assert not (tmp_path / "absent.json").exists()
+
+
+def test_main_first_orders_the_device_universe_before_the_ext_symbols(monkeypatch):
+    """A fill pass cut short by its deadline must leave only EXT symbols unproven: the device universe goes first,
+    each half sorted. (One alphabetical list left the end of the alphabet, device symbols included, unreached.)"""
+    assert ffseed.main_first(["zzz", "SMALL1", "AAA", "MID", "", "aaa"], main=["ZZZ", "AAA"]) == ["AAA", "ZZZ", "MID", "SMALL1"]
+    monkeypatch.setattr(ffseed, "universe", lambda: ["ZZZ"])
+    assert ffseed.main_first(["AAA", "ZZZ"]) == ["ZZZ", "AAA"]
+
+    def boom():
+        raise RuntimeError("unreadable")
+    monkeypatch.setattr(ffseed, "universe", boom)
+    assert ffseed.main_first(["B", "A"]) == ["A", "B"]          # an order only: never a reason not to run
+
+
+def test_a_pass_cut_short_reaches_every_device_symbol_before_any_ext_symbol(monkeypatch):
+    """Both passes, their default list, a deadline that allows two symbols: the two it reaches are the device ones,
+    although an ext symbol sorts before them."""
+    from api.services import ffseed_intraday, ffseed_onemin
+    monkeypatch.setattr(ffseed, "universe", lambda: ["YYY", "ZZZ"])
+    monkeypatch.setattr(ffseed, "fill_universe", lambda: ["AAA", "BBB", "YYY", "ZZZ"])
+    asked = []
+    ticks = iter(range(1000))
+    # 1m: one worker, a clock that passes the deadline after two symbols
+    stats = ffseed_onemin.backfill(ASOF, fetch=lambda s, a, b: asked.append(s) or [], store=lambda *a: 0,
+                                   last_ts=lambda s: None, n_workers=1, deadline=2.5, clock=lambda: float(next(ticks)))
+    assert asked == ["YYY", "ZZZ"] and stats["not_reached"] == 2
+    src = __import__("inspect").getsource(ffseed_intraday.complete_session)
+    code = chr(10).join(line.split("#", 1)[0] for line in src.splitlines())
+    assert "ffseed.main_first(ffseed.fill_universe())" in code
