@@ -31,7 +31,7 @@ import { createDeviceEngine } from './engine'
 import { createCrossTab } from './crossTab'
 import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
-import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot } from './tfs'
+import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 
 /**
@@ -73,6 +73,15 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * main packs of the first seed (engine.ingestAll: every main file before any ext pack), only beside a main pack of the
  * manifest's build (a held main pack of an older build waits its jitter as ruled, and the ext pack with it), never D's.
  * The same edge-only files, the same one-at-a-time ingest.
+ * ⭐ THE SECOND EXCEPTION, A HELD COPY THAT NO LONGER SERVES (2026-12-05). Measured on production with a returning
+ * browser profile: 125 of 125 first visits read the network, 48 of them 'split'. The profile held the build before the
+ * manifest's, as every member does on the first visit of a day (last night's build was published while they were
+ * away): a copy as of the session BEFORE yesterday's passes the split guard for no symbol (engine `expired`), so the
+ * device answered nothing while its successor, a delta of tens of KB, waited out the jitter. "Reads keep serving the
+ * held generation" above is the jitter's premise, and it does not hold for such a copy. So a held file that has
+ * expired is downloaded at once when the manifest offers a DELTA from the build held (any file: D, W, M and the ext
+ * packs too), and, with no delta, when its timeframe is named as on screen and may first-seed (FIRST_SEED_TFS; its ext
+ * pack with it). A full D pack still waits, as ruled. A held copy that still serves waits the jitter as before.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
 
@@ -227,6 +236,15 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
             // ...and its ext pack, of which no generation is held (the engine downloads it only beside this build's main)
             const x = extSlot(tf)
             if (useExt && EXT_TFS.includes(tf) && manifest.ext?.[tf] && !tried.has(x) && !held.ext?.[tf]) only.push(x)
+          }
+          // ...and each held file that no longer serves (the second exception above)
+          for (const slot of held ? engine.due(manifest, { ext: useExt }) : []) {
+            if (tried.has(slot) || only.includes(slot) || !engine.expired(slot)) continue
+            const x = isExtSlot(slot)
+            const tf = tfOfSlot(slot)
+            const delta = (x ? manifest.ext?.[tf] : manifest.tfs[tf])?.delta
+            const byDelta = !!delta && typeof delta === 'object' && delta.base === engine.buildOf(tf, x)
+            if (byDelta || (firstWant.has(tf) && FIRST_SEED_TFS.includes(tf))) only.push(slot)
           }
           if (!only.length) return
           for (const slot of only) tried.add(slot)
