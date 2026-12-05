@@ -4108,7 +4108,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
                 refs: Object.keys(refMap || {}), refDesc: refDescOf(ctx), isSymbol: (s) => known.has(s),
                 skipQuotes: missing.map(l => (/“(.+?)”/.exec(l) || [])[1]).filter(Boolean) })
             } catch { open = [] }
-            mark('fulfil:clauses', String(open.length))                // content-free: a count
+            // content-free: counts by reason code only (never a clause's words), readable from window.__uctAgentTurns by the bench
+            mark('fulfil:clauses', `object-missing=${open.filter(o => o.reason === 'object-missing').length};target-missing=${open.filter(o => o.reason === 'target-missing').length}`)
             if (clauseMode === 'show') missing = [...missing, ...open.map(o => o.line)]
           }
           if (missing.length) notDoneRef.current = [...(notDoneRef.current || []), ...missing]

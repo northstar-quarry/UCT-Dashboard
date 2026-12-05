@@ -136,3 +136,10 @@ describe('already in place (AUDIT A6): a timeframe that already holds is done', 
     expect(uncoveredClauses('remove the SMA 200 from QQQ', { vocab: VOCAB, ops: [], outcomes: [], isSymbol, charts: [{ symbol: 'QQQ', timeframe: 'D' }] })).toHaveLength(1)
   })
 })
+
+describe('log plumbing: every uncovered clause carries a reason code', () => {
+  it('object-missing (an object word not produced) vs target-missing (a known symbol nothing produced)', () => {
+    const got = uncoveredClauses('add RSI to SPY and MACD to QQQ, and AMD too', { vocab: VOCAB, ops: [{ action: 'indicator.add', target: 'i1', args: { defId: 'rsi' } }], outcomes: [], isSymbol, refDesc: { i1: ['SPY'] } })
+    expect(got.map(g => [g.clause, g.reason])).toEqual([['MACD to QQQ', 'object-missing'], ['AMD too', 'target-missing']])
+  })
+})

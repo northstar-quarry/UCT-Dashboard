@@ -180,12 +180,12 @@ export function uncoveredClauses(message, { vocab = [], ops = [], outcomes = [],
       const missing = objects.filter(w => !covered(w, pool) && !byAnswer(w) && !holdsAlready(w, c.words, charts))
       if (!missing.length) continue
       const all = missing.length === objects.length
-      out.push({ clause: c.text, missing: missing.map(w => w.word), line: all ? SKIPPED(c.text) : OBJECT_MISSING(missing.map(w => w.word), c.text) })
+      out.push({ clause: c.text, reason: 'object-missing', missing: missing.map(w => w.word), line: all ? SKIPPED(c.text) : OBJECT_MISSING(missing.map(w => w.word), c.text) })
       continue
     }
     const syms = c.words.filter(w => w.kind === 'symbol')
     if (!syms.length || syms.some(w => covered(w, pool) || byAnswer(w)) || !syms.every(w => isSymbol(w.canon))) continue
-    out.push({ clause: c.text, missing: syms.map(w => w.word), line: SKIPPED(c.text) })
+    out.push({ clause: c.text, reason: 'target-missing', missing: syms.map(w => w.word), line: SKIPPED(c.text) })
   }
   return out
 }

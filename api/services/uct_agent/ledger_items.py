@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import logging
 import os
 from typing import Any
 
@@ -41,10 +42,28 @@ def items_report_on() -> bool:
 CLAUSE_REPORT_ENV = "UCT_AGENT_CLAUSE_REPORT"
 
 
+#: AUDIT GO condition (A7). The sealed clause corpus, 2026-12-05, found split errors in 76 of 100 turns, so the member-visible
+#: "show" mode is REFUSED until an AUDIT re-measure passes. This constant names that record (AUDIT's own words, committed by
+#: the PL); None = no pass recorded. Never set by a worker.
+A7_PASS_RECORD: "str | None" = None
+_SHOW_REFUSED_WARNED = False
+
+
 def clause_report_mode() -> str:
-    """UCT_AGENT_CLAUSE_REPORT: 'log' (the browser counts request clauses the turn never acted on, says nothing) or 'show'
-    (it says them). Anything else, or unset, is 'off' (owner directive 2026-12-05; shown only on the owner's decision)."""
+    """UCT_AGENT_CLAUSE_REPORT: 'off' (default) | 'log' | 'show'.
+
+    ONLY 'log' IS PERMITTED until an AUDIT re-measure of the clause split passes (A7_PASS_RECORD). 'log' means the browser
+    counts the request clauses a turn never acted on, with a reason code, and says nothing. 'show' would say them; without a
+    recorded pass it falls back to 'log', with a one-time warning. Anything else, or unset, is 'off'.
+    (Owner directive 2026-12-05: verification compares the REQUEST with what was done.)"""
+    global _SHOW_REFUSED_WARNED
     v = str(os.environ.get(CLAUSE_REPORT_ENV) or "").strip().lower()
+    if v == "show" and not (isinstance(A7_PASS_RECORD, str) and A7_PASS_RECORD.strip()):
+        if not _SHOW_REFUSED_WARNED:
+            _SHOW_REFUSED_WARNED = True
+            logging.getLogger("uct_agent.ledger_items").warning(
+                "UCT_AGENT_CLAUSE_REPORT=show refused: no recorded AUDIT A7 pass for the clause split; running as 'log'")
+        return "log"
     return v if v in ("log", "show") else "off"
 
 ITEMS_RULE = (

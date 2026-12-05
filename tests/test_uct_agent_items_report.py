@@ -93,7 +93,7 @@ def test_flag_on_a_turn_reaches_run_turn_with_items_for_a_member(monkeypatch):
 
 # ── request coverage, plan-independent (owner 2026-12-05): UCT_AGENT_CLAUSE_REPORT off | log | show, default off ──
 @pytest.mark.parametrize("value,want", [(None, "off"), ("", "off"), ("1", "off"), ("on", "off"), ("shadow", "off"),
-                                        ("log", "log"), ("LOG", "log"), ("show", "show"), (" show ", "show")])
+                                        ("log", "log"), ("LOG", "log"), ("show", "log"), (" show ", "log")])
 def test_the_clause_flag_is_off_unless_log_or_show(monkeypatch, value, want):
     if value is not None:
         monkeypatch.setenv(li.CLAUSE_REPORT_ENV, value)
@@ -106,7 +106,7 @@ def test_the_config_says_clause_report_only_with_its_flag(monkeypatch):
     assert rx._ledger_config(MEMBER) == {"clause_report": "log"}
     monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "show")
     monkeypatch.setenv(li.ITEMS_REPORT_ENV, "1")
-    assert rx._ledger_config(MEMBER) == {"items_report": True, "clause_report": "show"}
+    assert rx._ledger_config(MEMBER) == {"items_report": True, "clause_report": "log"}   # no recorded A7 pass: show → log
 
 
 @pytest.mark.parametrize("who", ["owner", "member"])
@@ -114,3 +114,24 @@ def test_the_clause_flag_alone_asks_the_model_for_nothing(monkeypatch, who):
     """The clause check reads the member's words and what ran; it never changes the prompt (no items asked for)."""
     monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "show")
     assert rx._ledger_items(OWNER if who == "owner" else MEMBER, None) is False
+
+
+# ── AUDIT GO condition (A7, sealed corpus 2026-12-05: 76/100 turns with a split error): "show" is REFUSED until a recorded
+# AUDIT re-measure passes. Only `log` is permitted; `show` falls back to `log` with a one-time warning.
+def test_show_is_refused_without_a_recorded_a7_pass(monkeypatch, caplog):
+    assert li.A7_PASS_RECORD is None                                        # nothing recorded: the shipped state
+    monkeypatch.setattr(li, "_SHOW_REFUSED_WARNED", False)
+    monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "show")
+    with caplog.at_level("WARNING"):
+        assert li.clause_report_mode() == "log"
+        assert li.clause_report_mode() == "log"
+    warned = [r for r in caplog.records if "UCT_AGENT_CLAUSE_REPORT" in r.getMessage()]
+    assert len(warned) == 1                                                 # once, not per turn
+
+
+def test_show_is_allowed_only_with_a_named_a7_pass_record(monkeypatch):
+    monkeypatch.setenv(li.CLAUSE_REPORT_ENV, "show")
+    monkeypatch.setattr(li, "A7_PASS_RECORD", "AUDIT-2 re-measure <record id>")
+    assert li.clause_report_mode() == "show"
+    monkeypatch.setattr(li, "A7_PASS_RECORD", "")                           # an empty name is not a record
+    assert li.clause_report_mode() == "log"
