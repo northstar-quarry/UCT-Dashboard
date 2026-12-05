@@ -869,6 +869,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const hasher = createSha256()
     let have = 0
     const reader = res.body.getReader()
+    let sliceT0 = _clock()   // the download hands the worker back too (see the full pack's loop)
     try {
       for (;;) {
         const { value, done } = await reader.read()
@@ -878,6 +879,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         buf.set(value, have)
         hasher.update(value)
         have += value.length
+        if (_clock() - sliceT0 >= deltaSliceMs) { await _turn(); sliceT0 = _clock() }
       }
     } finally {
       try { reader.releaseLock() } catch { /* done */ }
@@ -1044,6 +1046,11 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         const reader = stream.getReader()
         let since = 0
         let writeErr = null
+        // ⭐ (2026-12-05) THE DOWNLOAD HANDS THE WORKER BACK, like the delta's apply. A body that arrives faster than it is
+        // hashed and written resolves `reader.read()` in microtasks, so the worker's queued messages (a chart's READ of
+        // the generation it holds) waited for the whole file. Measured on the cloud rig (first-seed A/B, 632 switches a
+        // side): the same medians, and the slowest switch of a pass +350 ms to +2.8 s while a pack downloaded.
+        let sliceT0 = _clock()
         try {
           for (;;) {
             const { value, done } = await reader.read()
@@ -1056,6 +1063,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
             since += value.length
             if (since >= flushEvery) { try { _flush(h) } catch (e) { writeErr = e; throw e } since = 0 }
             onProgress?.(tf, have, entry.bytes)
+            if (_clock() - sliceT0 >= deltaSliceMs) { await _turn(); sliceT0 = _clock() }
           }
         } finally {
           // what arrived before a network cut is kept for the resume (flushed); a write failure is not
