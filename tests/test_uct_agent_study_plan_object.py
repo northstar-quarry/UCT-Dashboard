@@ -166,3 +166,34 @@ def test_the_shipped_study_hint_names_no_form():
     src = (pathlib.Path(__file__).resolve().parents[1] / "app/src/agent/capabilities/study.js").read_text(encoding="utf-8")
     hint = next(l for l in src.splitlines() if l.strip().startswith("hints: 'target = the stockData ref. plan = "))
     assert "OBJECT" not in hint and "JSON TEXT" not in hint and "{\"plan\": {" not in hint
+
+
+# ── #3982 review 2026-12-05 (J2, J9): the wrap's two guards, each pinned ────────────────────────────────────────
+
+def test_j2_plan_keys_plus_a_key_the_plan_does_not_have_is_not_wrapped_and_is_refused():
+    """Only the object's OWN keys are wrapped: one plan key next to a key the plan doesn't have is NOT a plan sent one
+    level too high, so nothing is moved and the member hears the object-args sentence (an overlap is not enough)."""
+    flat = {"nodes": ANALOGS["nodes"], "question": "made up"}
+    cap = next(c for c in _caps() if c["name"] == "study.run")
+    args, applied = t.normalize_args(cap, dict(flat))
+    assert "plan" not in args and applied == []
+    with pytest.raises(t.TurnError) as e:
+        _expand(flat)
+    assert str(e.value) == t.object_args_sentence("study.run", flat, cap)     # the plan is named as missing; nothing ran
+    assert str(e.value).startswith("I couldn't run that study: its plan was missing") and "one of the steps" not in str(e.value)
+    assert e.value.reason == "unreadable:args_schema"
+
+
+@pytest.mark.parametrize("bad", ["dates.from", "1v", "has space", ""], ids=["dotted", "digit-first", "space", "empty"])
+def test_j9_a_declared_key_that_is_not_a_plain_identifier_drops_the_declaration_and_nothing_is_wrapped(bad):
+    """A jsonObject key list must be plain top-level identifiers (no dot, an alias path): one that is not drops the
+    declaration, so a flat plan carrying that key is never wrapped and the op is refused."""
+    decl = {**STUDY, "name": "study.badkeys", "jsonObject": {"plan": ["v", bad]}}
+    cap = next(c for c in t.validate_manifest([decl, LONE]) if c["name"] == "study.badkeys")
+    assert cap["jsonObject"] is None
+    args, applied = t.normalize_args(cap, {bad: "made up"})
+    assert "plan" not in args and applied == []
+    env = {"disposition": "apply", "reply": "", "ops": [{"action": "study.badkeys", "target": "md", "args_json": json.dumps({bad: "made up"})}]}
+    with pytest.raises(t.TurnError) as e:
+        t.expand_compact_ops(env, t.validate_manifest([decl, LONE]), message="made-up words", context={})
+    assert e.value.reason == "unreadable:args_schema"
