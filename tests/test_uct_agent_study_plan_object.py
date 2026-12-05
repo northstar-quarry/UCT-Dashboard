@@ -197,3 +197,18 @@ def test_j9_a_declared_key_that_is_not_a_plain_identifier_drops_the_declaration_
     with pytest.raises(t.TurnError) as e:
         t.expand_compact_ops(env, t.validate_manifest([decl, LONE]), message="made-up words", context={})
     assert e.value.reason == "unreadable:args_schema"
+
+
+@pytest.mark.parametrize("odd", ["1.2.3", "has space"], ids=["digits-dots", "space"])
+def test_keyleak_an_extra_key_that_is_not_an_identifier_is_never_echoed_but_a_plain_one_is(odd):
+    """The member-facing sentence names extra settings by KEY only when the key is a plain identifier (_KEY_WORD): a key
+    such as "1.2.3" or one with spaces may be a value the model put in key position, so it is never echoed."""
+    with pytest.raises(t.TurnError) as e:
+        _expand({"plan": json.dumps(ANALOGS), odd: 1, "nodes": []})
+    msg = str(e.value)
+    assert e.value.reason == "unreadable:args_schema"
+    assert msg.startswith("I couldn't run that study: it came with settings (nodes) that its plan doesn't take")
+    assert odd not in msg
+    with pytest.raises(t.TurnError) as e:                              # control: only an odd key → no list at all
+        _expand({"plan": json.dumps(ANALOGS), odd: 1})
+    assert odd not in str(e.value) and str(e.value).startswith("I couldn't run that study: it came with settings that its plan")
