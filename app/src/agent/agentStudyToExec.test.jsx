@@ -24,7 +24,7 @@ import { MIXED_NEEDS_APPROVAL } from './useAgent'
 import { offeredInV2, v1OnlyProblem, V1_ONLY_STEP } from './steps'
 import { duplicatesIn } from './chartRail'
 import { STUDY_MARK, _resetStudyProvenanceForTest } from './studyProvenance'
-import { stampStudyLedger, _resetStudyLedgerForTest } from './studyLedger'
+import { stampStudyLedger, rememberStudyChart, _resetStudyLedgerForTest } from './studyLedger'
 import { resolveRefs } from './compose'
 import { serializeLayout, parseLayout } from '../pages/charts/ChartsWorkspace'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
@@ -696,5 +696,20 @@ describe('AUDIT-2 L1(a): a study-made chart stays out of the model\'s context af
     const plain = { widgets: [{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 10, opts: { tf: 'D' } }], cols: 24 }
     expect(stampStudyLedger(plain)).toBe(plain)
     expect(serializeLayout(plain)).toBe(JSON.stringify({ ...plain, version: 1 }))
+  })
+  // AUDIT-1 L2 (12-05): a study chart REMEMBERED in this tab never leaks into another board: a board holding none of
+  // the remembered ids comes back unchanged (the same object, no studyCharts, byte-identical when saved)
+  it('a remembered study chart leaves an unrelated board unchanged (same object, no studyCharts, byte-identical)', () => {
+    rememberStudyChart('w-study-1', { v: 1, alias: 'study', symbol: 'SPY', dates: ['2020-03-23'] })
+    rememberStudyChart('w-study-2', { v: 1, alias: 'study', symbol: 'QQQ', dates: [] })
+    const other = { widgets: [{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 10, opts: { tf: 'D' } },
+      { id: 'c2', type: 'chart', x: 12, y: 0, w: 12, h: 10, opts: { tf: 'W', symbol: 'AAA' } }], cols: 24 }
+    const before = JSON.stringify(other)
+    const out = stampStudyLedger(other)
+    expect(out).toBe(other)
+    expect('studyCharts' in out).toBe(false)
+    expect(JSON.stringify(out)).toBe(before)
+    expect(serializeLayout(other)).toBe(JSON.stringify({ ...other, version: 1 }))
+    expect(JSON.stringify(other)).toBe(before)                          // and the input was not touched
   })
 })
