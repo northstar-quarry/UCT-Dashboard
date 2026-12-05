@@ -47,6 +47,10 @@ export default function TreemapView({ currentRow, prevRow, pctileByKey, visibleK
     const items = TREEMAP_DEF[0].items.filter(it => visibleKeys.has(it.metricKey))
     const weightBy = options.weightBy ?? 'curated'
     const valFontSize = options.valFontSize ?? 30
+    // options.gutter: the newsletter's Signature skin draws the gutters in its card
+    // colour with softly rounded tiles, so the map sits ON the card instead of
+    // punching black lines through it. Absent = the page's own ground, as before.
+    const gutter = options.gutter || null
     // options.valFontSize: the newsletter's MARKET INTERNALS panel renders
     // narrower tiles than the Breadth page; at 30px a value carrying its
     // tier arrow ("29.0% ▼") truncated to "29...." (9/26). Default unchanged.
@@ -97,6 +101,8 @@ export default function TreemapView({ currentRow, prevRow, pctileByKey, visibleK
         ? { color, borderColor: ink.gold, borderWidth: 2 }
         : isNotable
         ? { color, borderColor: ink.notable, borderWidth: 2 }
+        : gutter
+        ? { color, borderColor: gutter, borderWidth: 2, borderRadius: 5 }
         : { color, borderColor: ink.bg, borderWidth: 1 }
       return {
         name: item.metricKey, value: tileWeight(item),
@@ -158,8 +164,8 @@ export default function TreemapView({ currentRow, prevRow, pctileByKey, visibleK
         roam: false, nodeClick: false, breadcrumb: { show: false }, visibleMin: 200,
         levels: [
           // The gutters between tiles are the page's own ground, whatever the theme.
-          { itemStyle: { borderWidth: 0, gapWidth: 1, borderColor: ink.bg }, upperLabel: { show: false }, label: { show: false } },
-          { itemStyle: { borderWidth: 1, gapWidth: 0, borderColor: ink.bg }, emphasis: { itemStyle: { borderColor: ink.gold, borderWidth: 2 } } },
+          { itemStyle: { borderWidth: 0, gapWidth: gutter ? 2 : 1, borderColor: gutter || ink.bg }, upperLabel: { show: false }, label: { show: false } },
+          { itemStyle: gutter ? { borderWidth: 2, gapWidth: 0, borderColor: gutter, borderRadius: 5 } : { borderWidth: 1, gapWidth: 0, borderColor: ink.bg }, emphasis: { itemStyle: { borderColor: ink.gold, borderWidth: 2 } } },
         ],
       }],
     }
