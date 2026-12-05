@@ -263,3 +263,16 @@ def test_earnings_this_week():
     assert "NVDA" in out["bmo"]
     assert "AAPL" in out["amc"]
     assert out["count"] == 3
+
+
+# ── get_breadth_analogues (L2, 2026-12-05) ─────────────────────────────────
+
+def test_get_breadth_analogues_says_the_next_close_rule():
+    """The engine's forward returns start at the NEXT session's close; voice passes the answer's own rule through."""
+    from api.services import breadth_analogues as BA
+    fake = {"analogues": [{"date": "2031-01-02", "forward_returns": {}}], "forward_entry": BA.FORWARD_ENTRY,
+            "forward_rule": BA.FORWARD_RULE}
+    with patch("api.services.breadth_analogues.find_analogues", return_value=fake):
+        out = vmt.get_breadth_analogues(count=1)
+    assert out["forward_entry"] == "next_close" and out["forward_rule"] == BA.FORWARD_RULE
+    assert BA.FORWARD_RULE in out["narration"]

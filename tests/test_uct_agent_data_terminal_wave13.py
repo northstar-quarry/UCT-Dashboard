@@ -20,6 +20,7 @@ import datetime as dt
 import inspect
 import re
 import threading
+import time
 import types
 from pathlib import Path
 
@@ -536,6 +537,29 @@ def test_analogs_expired_is_stale_with_its_build_time_and_a_failure_is_said(worl
     assert _read(anr.KIND, {"rows": 11})["status"] == "refused"
     monkeypatch.setattr(anr, "held_answer", lambda: (_ for _ in ()).throw(RuntimeError("an invented failure")))
     _unavailable(_read(anr.KIND), anr.KIND, anr.NOTE_FAILED)
+
+
+def test_analogs_carry_the_next_close_rule_the_held_answer_states(world, monkeypatch):
+    """L2 (2026-12-05): the held answer's forward returns start at the NEXT session's close. The Agent read passes the
+    answer's own rule through (data + a note) and never words the returns as starting from the match itself; an answer
+    that states no rule is said so, never given the module's rule as if the answer had stated it."""
+    got = _hold_analogues(monkeypatch)
+    assert got["forward_entry"] == BA.FORWARD_ENTRY == "next_close"
+    out = _read(anr.KIND, {"rows": 3})
+    d = _plain(out["data"])
+    assert d["forward_entry"] == "next_close" and d["forward_rule"] == BA.FORWARD_RULE
+    assert anr.NOTE_RULE.format(rule=BA.FORWARD_RULE) in out["notes"]
+    assert anr.NOTE_RULE_UNSTATED not in out["notes"]
+    assert "the session after" in anr.NOTE_WHAT and "trading days later" not in anr.NOTE_WHAT
+    held = dict(got)
+    held.pop("forward_entry")
+    held.pop("forward_rule")
+    monkeypatch.setattr(anr, "held_answer", lambda: (held, time.time(), "held"))
+    out = _read(anr.KIND, {"rows": 3})
+    d = _plain(out["data"])
+    assert out["status"] == "ok" and d["forward_entry"] is None and d["forward_rule"] is None
+    assert anr.NOTE_RULE_UNSTATED in out["notes"]
+    assert not any(n.startswith(anr.NOTE_RULE.split("{")[0]) for n in out["notes"])
 
 
 # ── the budget rule: no read of this wave causes work ─────────────────────────────────────────────────────────────
