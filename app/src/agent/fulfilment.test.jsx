@@ -133,6 +133,11 @@ describe('unfulfilledLines (pure)', () => {
     const its = [item('s1', 'make SPY weekly', [0]), item('s2', 'add rsi to NVDA', [1])]
     expect(unfulfilledLines('make SPY weekly, add rsi to NVDA', { items: its, ops: ops.slice(0, 2), outcomes, isQuery })).toEqual([])
   })
+  it('A6 pin: one item, TWO write actions, one ran and one refused → partly done, NEVER a "didn’t go through" line', () => {
+    const its = [item('s1', 'make SPY weekly', [0, 1])]
+    const outcomes = [{ kind: 'applied', actions: ['chart.setTimeframe'] }, { kind: 'partial', actions: ['indicator.add'] }]
+    expect(unfulfilledLines('make SPY weekly', { items: its, ops: ops.slice(0, 2), outcomes, isQuery })).toEqual([])
+  })
   it('a change on an approval card (proposed) → no line', () => {
     const outcomes = [{ kind: 'proposed', actions: ['indicator.add'] }, { kind: 'applied', actions: ['chart.setTimeframe'] }]
     const its = [item('s1', 'make SPY weekly', [0]), item('s2', 'add rsi to NVDA', [1])]
