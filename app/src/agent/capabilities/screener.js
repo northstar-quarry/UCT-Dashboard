@@ -51,6 +51,7 @@ import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 import { matchName } from '../nl/match'
 import { serverServesScan, serverDataKinds, activeConversationId } from '../agentClient'
 import { readData } from '../marketdata/client'
+import { formatCompact, TERMINAL_COMPACT_TIERS } from '../../lib/presentation/presentationPrimitives'
 import { currentTurnId } from '../trace'
 import { WIDGET_REGISTRY } from '../../widgets/registry'
 import { widgetControls } from '../../widgets/widgetControls'
@@ -276,6 +277,20 @@ const post = (path, body) => req(path, { method: 'POST', headers: { 'Content-Typ
 /** The saved-screens list as last read (sync), and the last screen run here (its wire spec). */
 export const savedScreensNow = () => cache.saved
 export const lastScreenNow = () => cache.last
+
+// ── a scan table's cell (owner 2026-12-05: scan tables unreadable in the Agent panel) ──
+// A big figure is COMPACT on the terminal ladder (lib/presentation formatCompact: "$1.23T", "$4.57B", "12.3M", "46K"),
+// so a cell keeps one short line. A price keeps its cents (or whole dollars past 1,000, as before); a percent is never
+// compacted; a figure under 10,000 reads as it did.
+export function scanCell(k, v, field) {
+  if (v == null || v === '') return '—'
+  if (typeof v !== 'number') return String(v)
+  const unit = k === 'chg_pct_1d' ? '%' : field?.unit
+  const money = unit === '$' || k === 'price'
+  if (k !== 'price' && unit !== '%' && Math.abs(v) >= 1e4) return formatCompact(v, { tiers: TERMINAL_COMPACT_TIERS, prefix: money ? '$' : '' })
+  const n = Math.abs(v) >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : v.toFixed(2)
+  return money ? `$${n}` : unit === '%' ? `${n}%` : n
+}
 
 // ── catalog helpers ──
 const fieldOf = (key) => cache.meta?.fields.find(f => f.key === key) || measureOf(key) || null
@@ -786,13 +801,7 @@ async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null,
     ...mkeys.map(k => ({ key: k, label: fieldOf(k)?.label || k })),
     ...extra3.map(k => ({ key: k, label: fieldOf(k)?.label || k })), { key: 'chg_pct_1d', label: 'Chg 1D' },
   ]
-  const fmt = (k, v) => {
-    if (v == null || v === '') return '—'
-    if (typeof v !== 'number') return String(v)
-    const f = k === 'chg_pct_1d' ? { unit: '%' } : fieldOf(k)
-    const n = Math.abs(v) >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : v.toFixed(2)
-    return f?.unit === '$' || k === 'price' ? `$${n}` : f?.unit === '%' ? `${n}%` : n
-  }
+  const fmt = (k, v) => scanCell(k, v, fieldOf(k))
   const valueOf = (row, k) => (mkeys.includes(k) ? r.values[row.ticker]?.[k] : row[k])
   const total = r.total
   setLast({ spec, name, savedId, total, asOf: r.asOf || r.res.snapshot_date || null, live: r.res.snapshot?.live?.state || null, symbols: rows.map(x => x.ticker), ms })
@@ -856,13 +865,7 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
   const total = Number(d.total_matches) || 0
   const extra3 = keys.filter(k => !['price', 'chg_pct_1d'].includes(k)).slice(0, 3)
   const columns = [{ key: 'ticker', label: 'Symbol' }, { key: 'price', label: 'Price' }, ...extra3.map(k => ({ key: k, label: fieldOf(k)?.label || k })), { key: 'chg_pct_1d', label: 'Chg 1D' }]
-  const fmt = (k, v) => {
-    if (v == null || v === '') return '—'
-    if (typeof v !== 'number') return String(v)
-    const f = k === 'chg_pct_1d' ? { unit: '%' } : fieldOf(k)
-    const n = Math.abs(v) >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : v.toFixed(2)
-    return f?.unit === '$' || k === 'price' ? `$${n}` : f?.unit === '%' ? `${n}%` : n
-  }
+  const fmt = (k, v) => scanCell(k, v, fieldOf(k))
   const asOfDay = typeof env.as_of === 'string' ? env.as_of.slice(0, 10) : null
   setLast({ spec, name: name || d.origin?.name || null, savedId, total, asOf: asOfDay, live: null, symbols: rows.map(x => x.ticker), ms, envelope: { as_of: env.as_of, stale: env.stale, coverage: env.coverage, freshness: env.freshness } })
   const head = `${name ? `${name}: ` : ''}${total.toLocaleString()} stock${total === 1 ? '' : 's'} match${total === 1 ? 'es' : ''}`
