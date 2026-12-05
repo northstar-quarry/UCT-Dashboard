@@ -71,6 +71,9 @@ class Ctx:
     mutating: frozenset = frozenset()
     #: planner v2: the steps of this turn already SENT, as (action, target, args); a mutation equal to one is refused
     sent: tuple = ()
+    #: the capabilities' OWN `repeatable` declarations {action: True | {arg: frozenset(values)}} (#3984 AUDIT): a creator
+    #: ("add two charts") or a relative step (zoom "in", timeframe "next") means every repeat; never a list kept here
+    repeatable: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)
 
 
@@ -211,15 +214,41 @@ def step_duplicate(ops: list, ctx: Ctx) -> list:
         if not isinstance(o, dict) or o.get("action") not in ctx.mutating:
             continue
         k = _step_key(o["action"], o.get("target"), o.get("args"))
-        if k is None:
+        if k is None or is_repeatable(o["action"], o.get("args"), ctx):
             continue
         if k in seen:
             out.append(Problem(str(i), STEP_DUPLICATE,
                                f"Step {i} repeats an identical {o['action']} step of this plan or turn (same target and "
                                f"args); a change is applied once. Remove the repeat.",
-                               "That change was asked twice; UCT applies it once"))
+                               "That change was asked for twice; I applied it once"))
         seen.add(k)
     return out
 
 
 register_plan_validator(step_duplicate)
+
+#: UCT's fixed words when a repeated change is still in the plan after its repair round: it is applied once
+#: value-free (AUDIT on #3984): no action, target or value is named
+DUPLICATE_DROPPED = "That change was asked for twice; I applied it once."
+
+
+def is_repeatable(action: str, args: Any, ctx: Ctx) -> bool:
+    """Is every repeat of this step INTENDED, by its capability's own `repeatable` declaration (true, or the arg values
+    listed)? Never inferred here: an undeclared step is set-style, and an identical repeat of it is one change."""
+    decl = (ctx.repeatable or {}).get(action)
+    if decl is True:
+        return True
+    return isinstance(decl, dict) and isinstance(args, dict) and any(args.get(a) in v for a, v in decl.items())
+
+
+def drop_duplicates(env: dict, ctx: Ctx) -> tuple:
+    """(envelope without the steps step.duplicate refuses, how many were dropped). A2/A3 (#3984 B2): a repeated change
+    still in the plan after its ONE repair round is applied once, never twice; the reply says so (DUPLICATE_DROPPED)."""
+    if not isinstance(env, dict):
+        return env, 0
+    ops = [({"action": o["action"], "target": o.get("target"), "args": op_args(o)}
+            if isinstance(o, dict) and isinstance(o.get("action"), str) else None) for o in env.get("ops") or []]
+    drop = {int(p.step) for p in step_duplicate(ops, ctx) if p.step is not None and p.step.isdigit()}
+    if not drop:
+        return env, 0
+    return {**env, "ops": [o for i, o in enumerate(env.get("ops") or []) if i not in drop]}, len(drop)

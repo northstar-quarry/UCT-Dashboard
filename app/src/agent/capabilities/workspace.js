@@ -244,6 +244,8 @@ export function registerWorkspaceCapabilities() {
   })
   registerCapability({
     name: 'widget.add',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     target: 'workspace',
     createsResource: true,
     surfaces: ['charts'],
@@ -302,6 +304,8 @@ export function registerWorkspaceCapabilities() {
 
   registerCapability({
     name: 'widget.addCharts',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     target: 'workspace',
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',

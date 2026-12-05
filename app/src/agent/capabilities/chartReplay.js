@@ -241,6 +241,8 @@ export function registerChartReplayCapabilities() {
   registerCapability({
     target: 'chart', surfaces: ['charts'], available: (ctx) => ctx.surface === 'charts',
     name: REPLAY_ACTION,
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: { op: ['forward', 'back'] },   // bars from the current replay bar
     summary: `ONE chart's bar replay (its toolbar's Replay / Time Machine button and replay bar): start it, play, pause, step forward or back by bars, jump to its first or last bar or to a date, speed ${REPLAY_SPEEDS.map(s => `${s}×`).join(' / ')}, exit. A view only; nothing is saved. Undo for start, exit, steps, jumps and speed; none for play / pause.`,
     hints: 'op: enter (start / open the bar replay) | play (resume) | pause | forward | back (bars = how many, 1 when unsaid; "next bar" = forward 1) | first | last | date (date = YYYY-MM-DD or a day word: scrub there) | speed (speed = 1, 5 or 20) | exit. bars / date / speed null unless their op. "Replay as of <date>" / "go back to <date>" / Replay Mode = chart.replay (the cutoff). "Next bar" / step with NO bar replay on = chartSetup.stepBars. Replaying a tutorial, video or alert is not this.',
     args: { type: 'object', properties: { op: { type: 'string', enum: OPS }, bars: { type: ['integer', 'null'] }, date: { type: ['string', 'null'] }, speed: { type: ['integer', 'null'], enum: [...REPLAY_SPEEDS, null] } }, required: ['op', 'bars', 'date', 'speed'], additionalProperties: false },

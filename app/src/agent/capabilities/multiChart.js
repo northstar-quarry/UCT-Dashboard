@@ -424,6 +424,8 @@ export function registerMultiChartCapabilities() {
 
   registerCapability({
     name: 'multiChart.set',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: { direction: ['next', 'previous'] },   // stepGroup: from the current group
     target: 'multiChart',
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',

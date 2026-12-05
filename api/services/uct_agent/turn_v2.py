@@ -671,7 +671,9 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
     sent = tuple((st["action"], st.get("target"), st.get("args")) for st in state.get("steps") or []
                  if st.get("mode") != "query" and st.get("action") != UNDO_ACTION)
     mutating = frozenset() if cap.get("query") or cap["name"] == UNDO_ACTION else frozenset({cap["name"]})
-    dup = V.step_duplicate([{"action": cap["name"], "target": target, "args": args}], V.Ctx(mutating=mutating, sent=sent))
+    # #3984: a step its capability declares REPEATABLE (a creator, a relative step) is intended each time, never folded
+    dup = V.step_duplicate([{"action": cap["name"], "target": target, "args": args}],
+                           V.Ctx(mutating=mutating, sent=sent, repeatable=t1.repeatable_decls([cap])))
     if dup:
         _rails(state)["validation"] += 1
         return ("result", _tool_result(uid, V.tool_error(dup), True))

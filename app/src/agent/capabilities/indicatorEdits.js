@@ -903,6 +903,8 @@ export function registerIndicatorEditCapabilities() {
   registerCapability({
     ...common,
     name: 'indicator.add',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     addsIndicators: true,          // ⭐ P2: a later step of the same request may name what this adds (useAgent)
     // ⭐ F5: the same add on several charts is proposed once and run once PER CHART (useAgent fan-out)
     fanOut: true,

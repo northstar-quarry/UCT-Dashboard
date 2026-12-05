@@ -157,6 +157,8 @@ export function registerSavedScreenCapabilities() {
   registerCapability({
     ...common,
     name: 'screener.saveAs',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     risk: 'confirm',
     createsResource: true,
     summary: 'Save the LAST screen run here (its exact filters, sort, ranking and logic) as a new saved screen in the member\'s Screener. Never replaces an existing one.',
@@ -182,6 +184,8 @@ export function registerSavedScreenCapabilities() {
   registerCapability({
     ...common,
     name: 'screener.duplicateSaved',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     risk: 'confirm',
     createsResource: true,
     summary: 'Copy a saved screen (one of the member\'s or a UCT starter) to a new saved screen with exactly the same definition (filters, sort, ranking, logic, view, columns).',
