@@ -643,8 +643,11 @@ def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env
     client = model([writes(TRAIL_STRATEGY, reply="x"), writes(GOOD, reply="Simulated.")])
     err = "strategy-wall run:runtime:strategy-unpinned:B-TRAIL: the broker rule B-TRAIL is not pinned"
     r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
-                       contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1})
+                       contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1},
+                       strategy=True)
     assert r["ok"] is True and r["script"]["pine"] == GOOD and len(client.calls) == 2
+    # the conversion turn is an INDICATOR turn: never handed the strategy brief that permits `strategy(...)`
+    assert "THIS IS A STRATEGY REQUEST" not in json.dumps(client.calls[0]["messages"])
 
 
 # ═══ a request about the stock's sector is told its SPDR sector ETF (2026-12-05) ══════════════════════════════════════
