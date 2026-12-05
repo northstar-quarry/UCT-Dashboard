@@ -123,13 +123,20 @@ def test_the_fill_passes_cover_the_ext_symbols(monkeypatch):
     assert "ffseed.universe()" not in inspect.getsource(ffseed_onemin.backfill)
 
 
-def test_the_device_engine_reads_only_tfs_never_ext():
-    import re
+def test_the_device_engine_reads_ext_packs_MAIN_FIRST():
+    """(2026-12-05, owner ruling: every published symbol on the device) the engine downloads the ext packs too, and
+    only AFTER every main file: `SLOTS` is the main files then the ext slots, and an ext entry is read from the
+    manifest only for an ext slot whose timeframe the manifest also names in `tfs`. (Before: the engine never read
+    `ext`; an ext symbol came from the edge one piece at a time, a network round trip on every first visit.)"""
     import pathlib
-    src = (pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "data" / "deviceStore" / "engine.js").read_text(encoding="utf-8")
-    assert "manifest?.tfs?.[tf]" in src
-    assert re.search(r"\.ext\b", "m.ext[tf]") and not re.search(r"\.ext\b", "...extra"), "the rail can fail"
-    assert not re.search(r"\.ext\b|\[['\"]ext['\"]\]", src), "the device engine must never read the manifest's ext packs"
+    import re
+    root = pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "data" / "deviceStore"
+    code = lambda p: chr(10).join(line for line in p.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith(("//", "*", "/*")))
+    tfs, eng = code(root / "tfs.js"), code(root / "engine.js")
+    assert "export const SLOTS = Object.freeze([...FILE_TFS, ...EXT_SLOTS])" in tfs
+    assert "manifest?.ext?.[tfOfSlot(" in eng and "manifest?.tfs?.[" in eng
+    # every read of the manifest's ext is keyed by an ext slot's timeframe, never a bare name
+    assert len(re.findall(r"manifest\?\.ext\b", eng)) == len(re.findall(r"manifest\?\.ext\?\.\[tfOfSlot\(", eng)) >= 2
 
 
 # ── the measurement: read-only by construction ────────────────────────────────────────────────────────────────
