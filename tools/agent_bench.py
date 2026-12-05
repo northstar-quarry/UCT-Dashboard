@@ -284,7 +284,10 @@ def load_set(path: str, pinned: str, catalog: dict) -> tuple[dict, str]:
     if got != pinned:
         raise Refused(f"the set's sha256 is {got}, not the pinned {pinned}: refused (nothing sent)")
     with open(path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+        try:
+            doc = json.load(fh)
+        except ValueError as e:
+            raise Refused(f"the set is not valid JSON ({e.__class__.__name__} at line {getattr(e, 'lineno', '?')})") from e
     if not isinstance(doc, dict) or doc.get("schema") != "agent-bench/2" or doc.get("visibility") not in ("sealed", "public"):
         raise Refused('the set must be {"schema": "agent-bench/2", "visibility": "sealed"|"public", "items": [...]}')
     items = doc.get("items")
