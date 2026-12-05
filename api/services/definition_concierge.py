@@ -2910,6 +2910,22 @@ def _catalogue_holds(phrase: str, text: str = None) -> bool:
         return False
 
 
+def _named_output_line(phrase: str, text: str) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix C0161) Is ``phrase`` an output line of a named indicator the same request names
+    ("just the Stop Long line of Chande Kroll Stop")? "Stop Long" was refused as an unknown indicator. Never raises."""
+    try:
+        from api.services import named_indicators
+        p, words = phrase.strip().lower(), " " + re.sub(r"\s+", " ", str(text or "").lower()) + " "
+        for e in named_indicators.entries():
+            labels = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
+            if p in labels and any(f" {n} " in words or f" {n}'" in words or f" {n}," in words or f" {n}." in words
+                                   for n in [str(e.get("name") or "").lower(), *[str(a).lower() for a in e.get("aliases") or []]] if n):
+                return True
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return False
+    return False
+
+
 def _named_phrases(prompt: str, already_found: List[dict],
                    strict_lexicon: Optional[Mapping[str, Any]] = None) -> List[dict]:
     """Runs of two-or-more proper-noun-shaped words `prompt` contains that no
@@ -2971,7 +2987,7 @@ def _named_phrases(prompt: str, already_found: List[dict],
             only_relations = strict_lexicon is not None and _only_relation_words(words[first:j], strict_lexicon)
             # ⭐⭐ (2026-12-04, matrix A0820) A NAME THE DATA CATALOGUE HOLDS IS DATA (`strict_lexicon` only): "Small
             # Speculators" in "Aluminum COT · Small Speculators" names a series UCT serves, never an unknown indicator
-            held = strict_lexicon is not None and _catalogue_holds(phrase, text)
+            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))
             if (not overlaps or (strict_lexicon is not None and j - first <= NAME_MAX_WORDS
                                  and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
                 out.append({"kind": NAMED_ENTRY, "key": phrase, "section": None,
