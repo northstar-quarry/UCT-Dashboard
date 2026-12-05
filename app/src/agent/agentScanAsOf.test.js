@@ -124,13 +124,13 @@ describe('(c) AS OF that session, plainly — never today\'s quote or price colu
     expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
   })
   it('the card says AS OF that day before anything runs', () => {
-    expect(cap().describeProduce({ screen: '7', date: 'nov 20' })).toBe('Run your screen “Momentum Scan” as of the close of Fri, Nov 20 — that day\'s matches, not today\'s; read when you apply')
+    expect(cap().describeProduce({ screen: '7', date: 'nov 20' })).toBe('Run your screen “Momentum Scan” as of the close of Fri, Nov 20 — that day\'s matches, not today\'s; read when you apply; sorted by Price, highest first')    // B3: + its order
   })
   it('as a producer: that session\'s names, in the server\'s order, and a summary that says so', async () => {
     const r = await cap().produce({ screen: '7', show: null, as: 's1', date: 'nov 20' })
     expect(r.symbols).toEqual(['ZQA', 'ZQB', 'ZQC'])
     expect(r.count).toBe(3)
-    expect(r.summary).toBe('“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)')
+    expect(r.summary).toBe('“Momentum Scan” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s), sorted by Price, highest first')
     expect(r.notes).toEqual(ALWAYS())
     expect(calls().map(([u]) => u)).toEqual(['/api/screener/asof'])
   })
@@ -254,12 +254,12 @@ describe('the producer\'s notes survive a reload: one receipt line each, every o
   it('the producer returns its notes apart from a short summary', async () => {
     const r = await cap().produce(PRODUCE.args)
     expect(r.notes).toEqual([...ALWAYS(), OPTIONS])
-    expect(r.summary).toBe('“Optionable Movers” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)')
+    expect(r.summary).toBe('“Optionable Movers” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s), in no set order (no order was asked for)')
   })
   it('compose pushes the summary, then each note as its OWN receipt line, each under the restore cut', async () => {
     const r = await resolveRefs([PRODUCE, CHARTS], board().host)
     expect(r.ok).toBe(true)
-    expect(r.lines).toEqual(['“Optionable Movers” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s)', ...ALWAYS(), OPTIONS])
+    expect(r.lines).toEqual(['“Optionable Movers” as of the close of Fri, Nov 20: 3 matches (that session\'s, not today\'s), in no set order (no order was asked for)', ...ALWAYS(), OPTIONS])
     for (const l of r.lines) expect(l.length).toBeLessThan(300)
   })
   it('a restored receipt (itemFromTurn) of an as-of producer run holds EVERY note in full', async () => {

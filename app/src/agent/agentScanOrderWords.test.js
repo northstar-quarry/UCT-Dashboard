@@ -18,6 +18,9 @@ const SAVED = { saved: [
   { id: 11, name: 'Plain Test', spec: { filters: [{ key: 'price', op: 'gt', min: 5 }] } },
 ], starters: [] }
 const FIELDS = [{ key: 'price', label: 'Price', type: 'range', unit: '$' }, { key: 'chg_pct_3m', label: 'Change 3M', type: 'range', unit: '%' }]
+// a past-day result as asof_scan.run shapes it (made-up tickers and closes)
+const ASOF = { requested: '2026-11-20', session: '2026-11-20', market_closed: false, universe: 4000, source: 'nightly', entry: '2026-11-23',
+  entry_rule: 'next_session_close', notes: [], total: 2, rows: [{ ticker: 'ZQA', close_then: 10 }, { ticker: 'ZQB', close_then: 9 }] }
 const ROWS = [{ ticker: 'ZQA', price: 10, chg_pct_3m: 30 }, { ticker: 'ZQB', price: 9, chg_pct_3m: 20 }, { ticker: 'ZQC', price: 8, chg_pct_3m: 10 }]
 
 beforeEach(async () => {
@@ -27,6 +30,7 @@ beforeEach(async () => {
     if (String(url).startsWith('/api/screener/fields')) return json({ fields: FIELDS })
     if (url === '/api/screener/saved-screens') return json(SAVED)
     if (url === '/api/screener/scan') return json({ total: 3, rows: ROWS, snapshot_date: '2026-10-07' })
+    if (url === '/api/screener/asof') return json({ job: null, state: 'done', done: 1, total: 1, result: ASOF })
     return json({})
   })
   await loadMeta()
@@ -95,5 +99,45 @@ describe('B3: the planner is told (catalogue words, golden)', () => {
     const h = getCapability('screener.runSaved').hints
     expect(h).toMatch(/never call them .*strongest.*best/i)
     expect(h).toMatch(/screener\.run with base/)
+  })
+})
+
+// ── follow-up (coordinator 2026-12-05): past-day screens and SC-7 comparisons say their order too ─────────────────
+describe('B3: a past-day screen says its order (a sort is kept; none = NO set order on that day, never market cap)', () => {
+  const NONE = /in no set order \(no order was asked for\)/
+  it('saved, sorted, as of a past day: card and receipt say the sort', async () => {
+    const c = getCapability('screener.runSaved')
+    expect(c.describeProduce({ screen: '7', compare: null, date: 'nov 20, 2026' })).toContain('sorted by Change 3M, highest first')
+    expect((await c.produce({ screen: '7', compare: null, date: 'nov 20, 2026' })).summary).toContain('sorted by Change 3M, highest first')
+  })
+  it('saved, unsorted, as of a past day: card and receipt say there is no set order', async () => {
+    const c = getCapability('screener.runSaved')
+    expect(c.describeProduce({ screen: '11', compare: null, date: 'nov 20, 2026' })).toMatch(NONE)
+    const r = await c.produce({ screen: '11', compare: null, date: 'nov 20, 2026' })
+    expect(r.summary).toMatch(NONE)
+    expect(r.summary).not.toContain(DEFAULT_ORDER_WORDS)
+  })
+  it('an ad-hoc screen as of a past day, unsorted: the card says no set order; sorted: the sort (once)', async () => {
+    const c = getCapability('screener.run')
+    expect(c.describeProduce(RUN({ date: 'nov 20, 2026' }))).toMatch(NONE)
+    expect((await c.produce(RUN({ date: 'nov 20, 2026' }), null)).summary).toMatch(NONE)
+    const sorted = c.describeProduce(RUN({ date: 'nov 20, 2026', sort_field: 'chg_pct_3m', sort_dir: 'desc' }))
+    expect(sorted.match(/sorted by Change 3M/g)).toHaveLength(1)
+    expect(sorted).not.toMatch(NONE)
+  })
+})
+
+describe('B3: an SC-7 comparison says whose order its names keep', () => {
+  it.each([
+    ['both', 'in “Swing Test”’s order: sorted by Change 3M, highest first'],
+    ['first_only', 'in “Swing Test”’s order: sorted by Change 3M, highest first'],
+    ['second_only', `in “Plain Test”’s order: ${DEFAULT_ORDER_WORDS}`],
+  ])('keep %s: the card and the receipt', async (keep, words) => {
+    const c = getCapability('screener.runSaved')
+    const args = { screen: '7', compare: { screen: '11', keep }, date: null }
+    expect(c.describeProduce(args)).toContain(words)
+    const r = await c.produce(args)
+    if (r.symbols.length) expect(r.summary).toContain(words)
+    expect(r.summary).not.toMatch(SUPERLATIVE)
   })
 })
