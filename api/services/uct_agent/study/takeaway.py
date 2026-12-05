@@ -80,9 +80,46 @@ def _noise(s: dict, base_rate: float) -> tuple:
     return med, rate
 
 
-def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict], noun: Optional[str]) -> Optional[dict]:
+#: a price series' own field labels that the instrument stands for in a sentence ("SPY was up", not "Close was up")
+_PRICE_ITSELF = ("close", "adj close", "adjusted close", "price")
+
+
+def _subject(x: dict, subject: Optional[str]) -> str:
+    """The sentence's subject: the instrument for a price series (series_subject), with its field when the field is
+    not the price itself ("SPY volume"); else the measure's own label (a breadth series names itself)."""
+    label = x["col"].get("of_label") or x["label"]
+    if not subject:
+        return label
+    return subject if label.strip().lower() in _PRICE_ITSELF else f"{subject} {label.strip().lower()}"
+
+
+def series_subject(plan: dict, node_id: str) -> Optional[str]:
+    """The ONE instrument a step's outcome series reads (a price.daily input of that step with a single symbol), as the
+    member wrote it; None for any other series (breadth, a dataset) or several instruments."""
+    node = next((n for n in (plan or {}).get("nodes") or () if n.get("id") == node_id), None)
+    if node is None:
+        return None
+    syms = set()
+    for v in (node.get("in") or {}).values():
+        for ref in (v if isinstance(v, list) else [v]):
+            if isinstance(ref, dict) and ref.get("ds") == "price.daily":
+                sym = (ref.get("key") or {}).get("symbol")
+                if isinstance(sym, str) and sym:
+                    syms.add(sym)
+                else:
+                    return None
+    return next(iter(syms)) if len(syms) == 1 else None
+
+
+#: the sample-size caution has ONE home: the caveats (display.caveats). The takeaway states the weight of a sample
+#: only when no caveat already does (real-UI check 2026-12-05: a calendar card said it twice)
+CAUTION_PREFIXES = ("Small sample", "Modest sample")
+
+
+def _lead(kind: str, x: dict, row: dict, b: Optional[dict], brow: Optional[dict], noun: Optional[str],
+          subject: Optional[str] = None) -> Optional[dict]:
     s = x["stats"]
-    what = x["col"].get("of_label") or x["label"]
+    what = _subject(x, subject)
     h = x.get("horizon")
     share, med = _share_cell(row), row.get("median")
     if not share or not med or med == D.EMPTY:
@@ -135,7 +172,7 @@ def _spread(x: dict) -> Optional[dict]:
     return {"text": text, "figures": [], "names": []}
 
 
-def _sample(x: dict, row: dict, win: Optional[dict], small_below: int) -> dict:
+def _sample(x: dict, row: dict, win: Optional[dict], small_below: int, cautioned: bool = False) -> dict:
     n = x["stats"]["n"]
     first, last = (win or {}).get("first"), (win or {}).get("last")
     names = []
@@ -152,21 +189,28 @@ def _sample(x: dict, row: dict, win: Optional[dict], small_below: int) -> dict:
     else:
         weight = "enough to describe a pattern, though not to promise one"
     word = "case" if n == 1 else "cases"
+    if cautioned:
+        return {"text": f"Based on {row['n']} completed {word}{when}.", "figures": [{"what": "n", "value": row["n"]}],
+                "names": names}
     return {"text": f"Based on {row['n']} completed {word}{when}: {weight}.",
             "figures": [{"what": "n", "value": row["n"]}], "names": names}
 
 
 def takeaway(kind: str, summ: list, rows: list, base: list, win: Optional[dict], *, small_below: int = D.SMALL_SAMPLE,
-             noun: Optional[str] = None) -> list:
+             noun: Optional[str] = None, subject: Optional[str] = None, caveats: Optional[list] = None) -> list:
     """[{"text", "figures", "names"}]: the lead, the spread, the sample and the period (each from the FIRST measure
-    with a completed case), then what the study does and doesn't tell you. [] when no measure has a case."""
+    with a completed case), then what the study does and doesn't tell you. [] when no measure has a case.
+    `subject`: the instrument (series_subject). `caveats`: the card's caveats; one that cautions about the sample keeps
+    that caution, and the sample line then states only the count and the dates."""
     kind = kind if kind in KINDS else "event"
     first = next(((x, r, b) for x, r, b in zip(summ, rows, base or [None] * len(summ)) if x["stats"]["n"]), None)
     if first is None:
         return []
     x, row, b = first
     brow = D.summary_rows([b])[0] if b is not None and b["stats"]["n"] else None
-    out = [_lead(kind, x, row, b if brow else None, brow, noun), _spread(x), _sample(x, row, win, small_below),
+    cautioned = any(isinstance(c, str) and c.startswith(CAUTION_PREFIXES) for c in caveats or ())
+    out = [_lead(kind, x, row, b if brow else None, brow, noun, subject), _spread(x),
+           _sample(x, row, win, small_below, cautioned),
            {"text": DOES[kind], "figures": [], "names": []}]
     return [y for y in out if y is not None]
 
