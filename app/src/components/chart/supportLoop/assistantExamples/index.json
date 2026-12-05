@@ -80,6 +80,18 @@
    "file": "volume-profile.pine"
   },
   {
+   "id": "volume-profile-session",
+   "title": "A session volume profile that restarts each day, with HVN and LVN marked",
+   "shows": "the fixed-lookback profile's loop run from the bar where timeframe.change(\"D\") last fired (var start bar), the range found in the same loop, HVN (a row heavier than both neighbours) and LVN (lighter than both) labelled beside the rows by one label per row made once and re-texted every bar; say the even-spread assumption in reply",
+   "file": "volume-profile-session.pine"
+  },
+  {
+   "id": "volume-profile-anchored",
+   "title": "An anchored volume profile from a swing high, with HVN and LVN marked",
+   "shows": "the same loop from an anchor bar (here the highest high of a lookback, by ta.highestbars; a date anchor is input.time and a var start bar set when time first reaches it), HVN/LVN labels, POC and value-area edges plotted",
+   "file": "volume-profile-anchored.pine"
+  },
+  {
    "id": "simulated-backtest",
    "title": "A backtest simulated inside an indicator: entries, stop, target, trailing stop, a stats table and an equity line",
    "shows": "for a strategy needing an unconfirmed broker behaviour (trailing stop, partial exit) or stats on the chart: var position state, next-open fills, STOP taken first when a bar hits both (say so), no costs unless asked, equity plotted, stats table",

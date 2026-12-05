@@ -19,7 +19,7 @@ import pytest
 
 from api.services import pine_authoring
 
-NEW = ("simulated-backtest", "volume-profile", "gaps-until-filled")
+NEW = ("simulated-backtest", "volume-profile", "gaps-until-filled", "volume-profile-session", "volume-profile-anchored")
 EXAMPLES = Path(pine_authoring.REFERENCE_PATH).parent / "assistantExamples"
 
 
@@ -61,3 +61,17 @@ def test_the_volume_profile_says_how_it_spreads_volume():
 def test_the_example_the_strategy_brief_names_is_one_the_assistant_is_shown():
     # the brief (`strategy_authoring.SIMULATION_FALLBACK`, tested in test_strategy_authoring.py) names this id
     assert "simulated-backtest" in {e["id"] for e in pine_authoring.worked_examples(_ref())}
+
+
+@pytest.mark.parametrize("eid", ["volume-profile-session", "volume-profile-anchored"])
+def test_the_session_and_anchored_profiles_mark_hvn_and_lvn(eid):
+    src = (EXAMPLES / f"{eid}.pine").read_text(encoding="utf-8")
+    assert "spread evenly over the price range it spans" in src
+    # HVN: heavier than both neighbours (never the POC row); LVN: lighter than both; the label says which
+    assert "hvn = r != pocRow and v > vBelow and v > vAbove" in src
+    assert "lvn = v < vBelow and v < vAbove" in src
+    assert 'label.set_text(lb, hvn ? "HVN" : lvn ? "LVN" : "")' in src
+    for p in ('"POC"', '"Value area high"', '"Value area low"'):
+        assert p in src
+    anchor = 'timeframe.change("D")' if eid.endswith("session") else "ta.highestbars(high, look)"
+    assert anchor in src
