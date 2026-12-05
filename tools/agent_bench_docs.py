@@ -43,6 +43,20 @@ def actions_md(cat: dict, src_sha: str, head: str) -> str:
     dark = cat.get("dark_not_offered") or []
     out += ["", f"## Registered but NOT offered in production ({len(dark)}): refused in items", "",
             ", ".join(f"`{n}`" for n in dark) or "(none)", ""]
+    inds = cat.get("indicators") or []
+    out += [f"## Indicator definition ids the Agent may add ({len(inds)})", "",
+            "GENERATED from `addableRows()` (app/src/agent/capabilities/indicatorEdits.js: the `indicatorCatalog` context the model",
+            "reads) and each definition's declared inputs (`nativeRegistry.getDefinition(defId).inputs`). `defaults` are the values an",
+            "instance has for every input it does not set. `chart[...].indicator_params` reports each live instance's inputs WITH",
+            "these defaults filled in, so a predicate may name a default it never set.", "",
+            "| defId | name | inputs (id type = default) |", "|---|---|---|"]
+    for d in inds:
+        ins = "; ".join(f"{i['id']} {i.get('type') or ''} = {json.dumps(i.get('default'))}" for i in d.get("inputs") or [])
+        out.append(f"| `{d['defId']}` | {d.get('name') or ''} | {ins.replace('|', '/')} |")
+    out += ["", "## Arg schemas of the indicator.* actions (GENERATED from each capability's `args`)", ""]
+    for r in rows:
+        if r["name"].startswith("indicator."):
+            out += [f"### `{r['name']}`", "", "```json", json.dumps(r.get("args"), indent=1, sort_keys=True), "```", ""]
     return "\n".join(out)
 
 
