@@ -220,11 +220,12 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
         parts.append("Watch: " + "; ".join(w["text"] for w in watch) + ".")
     thesis = " ".join(parts)
 
+    shown = [b for b in bases if b.kend >= k - 260]      # current_base indexes THIS list, the one the read carries
     read = {
         "version": VERSION, "ticker": ticker, "asof": S.t(k), "close": S.c[k],
         "bases": [dict(asdict(b), start=S.t(b.k0), end=S.t(b.kend), pivot_d=S.t(b.pivot_k),
-                       breakout=S.t(b.breakout_k) if b.breakout_k is not None else None) for b in bases if b.kend >= k - 260],
-        "current_base": bases.index(cur) if cur else None,
+                       breakout=S.t(b.breakout_k) if b.breakout_k is not None else None) for b in shown],
+        "current_base": next((i for i, b in enumerate(shown) if b is cur), None) if cur else None,
         "grade": grade,
         "levels": [dict(asdict(lv), first=S.t(min(lv.first_k, k))) for lv in lvls],
         "gaps": [{"d": S.t(g.k), "up": g.up, "bot": round(g.bot, 4), "top": round(g.top, 4), "pct": round(g.pct, 1),
