@@ -52,6 +52,8 @@ import { registerHistoryCapability } from './capabilities/history'
 import { registerStudyCapabilities } from './capabilities/study'
 import { registerRsCapability } from './capabilities/rsLeadership'
 import { registerTerminalDataCapability } from './capabilities/terminalData'
+// SC-3 (scan gap G3): one stock against a screen's conditions, local-only, while the server serves `screen.explain`
+import { registerScanExplainCapability } from './capabilities/scanExplain'
 // ⛔ The Terminal data waves (wave 1's local-only answers, waves 2-11) are NOT imported here (2026-11-23). They load in
 // their own chunk (terminalWavesLoader.js, chained by useAgent.js after registerServerGatedBuiltins()); a static import
 // of terminalWaves.js or of any wave from this file puts their panel-model chunks back into the entry chunk's preload
@@ -148,5 +150,6 @@ export function registerServerGatedBuiltins() {
   registerCatalystsCapability()          // Phase 2: news.movers while the server serves `catalysts.board`
   registerRsCapability()                 // Phase 2: rs.compare while the server serves `rs.leadership`
   registerTerminalDataCapability()       // Terminal data wave 1: stock.sectorPerformance while the server serves `sectors.performance`
+  registerScanExplainCapability()        // SC-3: screener.explain (local-only) while the server serves scans and `screen.explain`
   runTerminalWaves()                     // Terminal data waves 1 (local-only) to 11, once terminalWaves.js has loaded (terminalWavesHook.js); nothing before that
 }
