@@ -4,12 +4,13 @@ The lab's label page (owner_review_local/site/label.html, private) offers exactl
 because the page is outside this repo; tests/test_chart_iq_v5_eval.py pins that the page's lists equal these when the
 page is reachable, and a label carrying a name outside them is refused by validate() rather than silently scored as a miss.
 """
-BASE_TYPES = ["Cup with handle", "Cup", "Flat base", "Double bottom", "VCP", "Ascending base", "High tight flag",
+BASE_TYPES = ["Cup with handle", "Cup", "Flat base", "Double bottom", "VCP", "Ascending base", "High tight flag", "Flag at highs",
               "Consolidation", "Other"]
 CYCLE_STATES = ["Reversal extension", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion extension",
                 "Wedge drop", "Downtrend (no long)", "Unclear"]
 SETUP_NAMES = ["Oops reversal", "UnR", "HVC", "Wedge pop", "EMA crossback", "MA remount", "Launch pad", "ER gap",
-               "Mid-range pivot", "Breakout", "Inside day", "Other"]
+               "Mid-range pivot", "Breakout", "Inside day", "Episodic pivot", "Pocket pivot", "Reversal extension", "Tight closes",
+               "Other"]
 
 
 def validate(doc: dict, dates: set) -> list[str]:
