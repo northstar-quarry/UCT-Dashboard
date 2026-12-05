@@ -234,6 +234,7 @@ def test_MIRROR_the_servers_local_only_set_is_every_localOnly_capability():
     # Terminal data wave 16: the four capabilities over the isolated kinds options.volatility / filings.search /
     # filings.blackline / fundamentals.history
     # Research S4-3: study.run (the study's member answer; the model reads only study.forward's view)
+    # SC-3 (scan gap G3): screener.explain over the isolated kind screen.explain (one stock against a screen's conditions)
     assert found == set(turn.LOCAL_ONLY_ACTIONS) == {"study.run", "breadth.show", "breadth.history", "history.afterEvent", "journal.reviewTrades",
                                                      "news.movers", "rs.compare", "stock.analystActions", "stock.sessionHighsLows",
                                                      "stock.longRunLeaders", "stock.darkPoolLevels", "stock.yearlyHighsLows",
@@ -261,7 +262,8 @@ def test_MIRROR_the_servers_local_only_set_is_every_localOnly_capability():
                                                      "stock.congressTrades", "stock.dealsMarket", "stock.setupStudy",
                                                      "stock.periodChange", "stock.ftdMarket", "stock.oiChangeMarket",
                                                      "stock.relatedPeers", "stock.optionsVolatility", "stock.edgarSearch",
-                                                     "stock.edgarChanges", "stock.fundamentalsHistory"}
+                                                     "stock.edgarChanges", "stock.fundamentalsHistory",
+                                                     "screener.explain", "screener.nearMisses"}
 
 
 # ═══ 3. the one door: what a stored row may say to a model ══════════════════════════════════════════

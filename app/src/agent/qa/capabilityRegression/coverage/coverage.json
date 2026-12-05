@@ -1,41 +1,41 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 303,
+  "all": 305,
   "withProductionKinds": 267,
-  "darkGated": 36
+  "darkGated": 38
  },
  "totals": {
-  "capabilities": 303,
-  "withAnyRegressionCase": 252,
+  "capabilities": 305,
+  "withAnyRegressionCase": 254,
   "perProtection": {
    "nl": {
-    "covered": 249,
-    "applicable": 303
+    "covered": 251,
+    "applicable": 305
    },
    "routing": {
-    "covered": 244,
-    "applicable": 303
+    "covered": 246,
+    "applicable": 305
    },
    "args": {
-    "covered": 252,
-    "applicable": 303
+    "covered": 254,
+    "applicable": 305
    },
    "execution": {
-    "covered": 249,
-    "applicable": 303
+    "covered": 251,
+    "applicable": 305
    },
    "receipt": {
-    "covered": 218,
-    "applicable": 303
+    "covered": 220,
+    "applicable": 305
    },
    "refusal": {
     "covered": 35,
-    "applicable": 303
+    "applicable": 305
    },
    "permission": {
-    "covered": 295,
-    "applicable": 303
+    "covered": 297,
+    "applicable": 305
    },
    "undo": {
     "covered": 87,
@@ -43,11 +43,11 @@
    },
    "multiStep": {
     "covered": 46,
-    "applicable": 303
+    "applicable": 305
    },
    "phrasings": {
-    "covered": 239,
-    "applicable": 303
+    "covered": 241,
+    "applicable": 305
    }
   }
  },
@@ -9002,6 +9002,60 @@
     "phrasings": []
    }
   },
+  "screener.explain": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "screener.explain: \"why is ZQAA in my Momentum Screen results\"",
+     "screener.explain: \"why isn't ZQAA in my Momentum Screen\"",
+     "screener.explain: \"which conditions of my Momentum Screen does ZQAA miss\"",
+     "screener.explain: \"how close is ZQAA to passing my Momentum Screen\""
+    ],
+    "routing": [
+     "screener.explain: \"why is ZQAA in my Momentum Screen results\"",
+     "screener.explain: \"why isn't ZQAA in my Momentum Screen\"",
+     "screener.explain: \"which conditions of my Momentum Screen does ZQAA miss\"",
+     "screener.explain: \"how close is ZQAA to passing my Momentum Screen\""
+    ],
+    "args": [
+     "corpus screener.explain"
+    ],
+    "execution": [
+     "screener.explain (c)"
+    ],
+    "receipt": [
+     "screener.explain (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "screener.listSaved": {
    "domain": "screener",
    "group": "screener",
@@ -9047,6 +9101,60 @@
      "screener.listSaved (c)"
     ],
     "receipt": [],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "screener.nearMisses": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "screener.nearMisses: \"which stocks almost made my Momentum Screen\"",
+     "screener.nearMisses: \"near misses for my Momentum Screen\"",
+     "screener.nearMisses: \"what's closest to qualifying for my Momentum Screen\"",
+     "screener.nearMisses: \"show me the stocks that just missed my Momentum Screen\""
+    ],
+    "routing": [
+     "screener.nearMisses: \"which stocks almost made my Momentum Screen\"",
+     "screener.nearMisses: \"near misses for my Momentum Screen\"",
+     "screener.nearMisses: \"what's closest to qualifying for my Momentum Screen\"",
+     "screener.nearMisses: \"show me the stocks that just missed my Momentum Screen\""
+    ],
+    "args": [
+     "corpus screener.nearMisses"
+    ],
+    "execution": [
+     "screener.nearMisses (c)"
+    ],
+    "receipt": [
+     "screener.nearMisses (c)"
+    ],
     "refusal": [],
     "permission": [],
     "undo": [],

@@ -1410,7 +1410,15 @@ LOCAL_ONLY_ACTIONS = frozenset({"breadth.show", "breadth.history", "history.afte
                                 "stock.ftdMarket", "stock.oiChangeMarket", "stock.relatedPeers",
                                 "stock.optionsVolatility", "stock.edgarSearch", "stock.edgarChanges", "stock.fundamentalsHistory",
                                 # Research S4-3: a study's member answer is local; the model reads only study.forward's view
-                                "study.run"})
+                                "study.run",
+                                # SC-3 (scan gap G3): one stock against a screen's conditions reads screen.explain, a
+                                # model-isolated kind (the row's vendor values: bars T-14, fundamentals, the earnings
+                                # calendar T-44; study/policy.py AI_USE none), so the member sees the card and a model
+                                # never sees a value
+                                "screener.explain",
+                                # SC-4: the stocks that almost made a screen read screen.nearMisses, model-isolated for
+                                # the same reason (the rows' vendor values), so the member sees the card only
+                                "screener.nearMisses"})
 #: ⛔ DATA-READ ANSWERS (hotfix 2026-11-03, live: "when does nvda report" got a reply inventing a date and a
 #: beat while the stock.earnings card said the date was not in UCT's data). These read-only actions (manifest
 #: `query: true`, market / screen data) answer with UCT's own deterministic card; the model's `reply` is written
