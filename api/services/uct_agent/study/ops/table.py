@@ -141,6 +141,13 @@ def _window_counts(t: Table, windows: list) -> dict:
     return out
 
 
+def _on_outcome(t: Table, cond) -> dict:
+    """{"on_outcome": k} when the condition reads k columns measured AFTER the event (the selection is on an outcome;
+    the answer says so: AUDIT-2 on #3864), else {}."""
+    k = sum(1 for c in W.columns_of(cond) if after_event(t.column(c)))
+    return {"on_outcome": k} if k else {}
+
+
 def _filter(inputs: dict, a: dict, ctx: dict) -> Result:
     t = inputs["t"]
     _cap(t)
@@ -151,7 +158,8 @@ def _filter(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(_derived(t, rows, used=W.columns_of(a["where"])),
                   counts={"matched": len(yes), "removed": len(no), "unknown": len(unk),
                           "unknown_kept": len(unk) if mode in ("keep", "only") else 0,
-                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows)})
+                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows),
+                          **_on_outcome(t, a["where"])})
 
 
 def _exclude(inputs: dict, a: dict, ctx: dict) -> Result:
@@ -164,7 +172,8 @@ def _exclude(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(_derived(t, rows, used=W.columns_of(a["where"])),
                   counts={"excluded": len(yes), "kept": len(no), "unknown": len(unk),
                           "unknown_kept": len(unk) if mode in ("keep", "only") else 0,
-                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows)})
+                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows),
+                          **_on_outcome(t, a["where"])})
 
 
 # ── top ──────────────────────────────────────────────────────────────────────────────────────────────────────────

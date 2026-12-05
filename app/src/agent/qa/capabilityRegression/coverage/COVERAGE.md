@@ -11,7 +11,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | routing | 249 / 303 |
 | args | 257 / 303 |
 | execution | 254 / 303 |
-| receipt | 223 / 303 |
+| receipt | 224 / 303 |
 | refusal | 35 / 303 |
 | permission | 295 / 303 |
 | undo | 91 / 147 |
@@ -207,7 +207,7 @@ Catalog: **303** capabilities (every server-gated kind on; 267 with production's
 | screener.renameSaved | screener | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✓ |
 | screener.run | screener | local | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ |
 | screener.runSaved | screener | local | none | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | · | ✗ | ✓ |
-| screener.saveAs | screener | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ✓ |
+| screener.saveAs | screener | confirm | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ |
 | screener.state | screener | local | none | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✓ | · | ✗ | ✗ |
 | settings.setAlertSound | settings | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |
 | settings.setAppTheme | settings | local | exact | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ |

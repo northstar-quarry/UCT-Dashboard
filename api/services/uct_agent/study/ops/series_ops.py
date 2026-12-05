@@ -606,21 +606,24 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     base_values, base_span = {}, {}
     if a.get("baseline") and kind == "return":
         # EVENTS vs ALL SESSIONS (2026-12-05): every session where the events' data AND the outcome series are held
-        # (event_study's span rule), inside the plan's dates, measured over each horizon from its own close
+        # (event_study's span rule), inside the plan's dates, measured over each horizon LIKE FOR LIKE: entered the way
+        # the step's events are (the next session's close after data published after the close; event_study's entry_of)
         infos = list((at.meta.get("datasets") or {}).values()) + list((s.meta.get("datasets") or {}).values())
         ws, we = max(i["first"] for i in infos), min(i["today"] for i in infos)
+        nxt = a.get("entry", "event_close") == "next_close"
         for h in hs:
             key, vals, used = f"{fields[0]}.{_hl(h)[0]}", [], []
-            for e in cal:
-                if e < ws or e > we or not B.inside(e, ctx.get("bound")):   # the plan's dates: the baseline's too
+            for d in cal:
+                if d < ws or d > we or not B.inside(d, ctx.get("bound")):   # the plan's dates: the baseline's too
                     continue
-                ex = _exit(cal, idx, e, h)
+                e = (cal[idx[d] + 1] if idx[d] + 1 < len(cal) else None) if nxt else d
+                ex = _exit(cal, idx, e, h) if e is not None else None
                 if ex is None or ex > last[fields[0]]:
                     break
                 v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
                 if v is not None:
                     vals.append(v)
-                    used.append(e)
+                    used.append(d)                  # labelled by the session it was drawn for (as event_study's)
             base_values[key] = vals
             if used:
                 base_span[key] = {"from": used[0], "to": used[-1]}
