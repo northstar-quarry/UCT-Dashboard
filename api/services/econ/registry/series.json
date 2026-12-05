@@ -13408,9 +13408,9 @@
       "precision_hint": "exact",
       "lag_rule": {
         "kind": "period_end_plus_days",
-        "days": 2,
+        "days": 1,
         "time_et": "16:30",
-        "basis": "Thursday 16:30 for Wednesday level (Friday on holidays)"
+        "basis": "Thursday 16:30 for Wednesday level (period end + 1 day; a holiday or closure moves it by the family bound)"
       }
     },
     "revision": {
@@ -13500,9 +13500,9 @@
       "precision_hint": "exact",
       "lag_rule": {
         "kind": "period_end_plus_days",
-        "days": 2,
+        "days": 1,
         "time_et": "16:30",
-        "basis": "Thursday 16:30 for Wednesday level (Friday on holidays)"
+        "basis": "Thursday 16:30 for Wednesday level (period end + 1 day; a holiday or closure moves it by the family bound)"
       }
     },
     "revision": {
@@ -13589,9 +13589,9 @@
       "precision_hint": "exact",
       "lag_rule": {
         "kind": "period_end_plus_days",
-        "days": 2,
+        "days": 1,
         "time_et": "16:30",
-        "basis": "Thursday 16:30 for Wednesday level (Friday on holidays)"
+        "basis": "Thursday 16:30 for Wednesday level (period end + 1 day; a holiday or closure moves it by the family bound)"
       }
     },
     "revision": {
@@ -13678,9 +13678,9 @@
       "precision_hint": "exact",
       "lag_rule": {
         "kind": "period_end_plus_days",
-        "days": 2,
+        "days": 1,
         "time_et": "16:30",
-        "basis": "Thursday 16:30 for Wednesday level (Friday on holidays)"
+        "basis": "Thursday 16:30 for Wednesday level (period end + 1 day; a holiday or closure moves it by the family bound)"
       }
     },
     "revision": {
@@ -13769,9 +13769,9 @@
       "precision_hint": "exact",
       "lag_rule": {
         "kind": "period_end_plus_days",
-        "days": 2,
+        "days": 1,
         "time_et": "16:30",
-        "basis": "Thursday 16:30 for Wednesday level (Friday on holidays)"
+        "basis": "Thursday 16:30 for Wednesday level (period end + 1 day; a holiday or closure moves it by the family bound)"
       }
     },
     "revision": {
@@ -13858,9 +13858,9 @@
       "precision_hint": "exact",
       "lag_rule": {
         "kind": "period_end_plus_days",
-        "days": 2,
+        "days": 1,
         "time_et": "16:30",
-        "basis": "Thursday 16:30 for Wednesday level (Friday on holidays)"
+        "basis": "Thursday 16:30 for Wednesday level (period end + 1 day; a holiday or closure moves it by the family bound)"
       }
     },
     "revision": {

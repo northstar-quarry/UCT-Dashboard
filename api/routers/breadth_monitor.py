@@ -598,6 +598,9 @@ def get_breadth_symbols(_access: dict = Depends(require_bars_access)):
         # ⭐ (2026-10-07) canonical UCT symbol → member-facing `UCT:` ticker. Its own key so
         # `symbols` stays byte-identical to the legacy projection every consumer parses.
         "display_symbols": bs.display_symbols(),
+        # (2026-12-04) the conventional A/D tickers a member may have typed or saved (`UCTAD` → `UCTNA`), so a chart
+        # keyed by one is still recognized as breadth on the client. Only aliases whose target is in `symbols`.
+        "aliases": bs.ad_aliases(),
     }
     raw = held_bytes.render(body)
     cache.set(_BREADTH_SYMBOLS_CACHE_KEY, raw, ttl=_BREADTH_SYMBOLS_TTL)
@@ -1653,7 +1656,10 @@ def _live_payload(force: bool, persist: bool) -> dict:
             # intraday path; best-effort (never breaks the live payload).
             try:
                 from api.services import breadth_daily_ohlc
-                breadth_daily_ohlc.update_intraday(payload["session_date"], payload["row"])
+                from api.services import breadth_minute_bars
+                day = breadth_minute_bars.session_ohlc("uct", payload["session_date"])
+                breadth_daily_ohlc.update_intraday(payload["session_date"], payload["row"],
+                                                   extremes={k: v[:3] for k, v in day.items()})
             except Exception:
                 pass
         # (2026-12-04) custom breadth metrics: keep this minute's per-stock arrays. Gated only on a live session
@@ -1967,6 +1973,29 @@ def breadth_live_store(request: Request, selftest: bool = False):
     if selftest:
         out["self_test"] = breadth_intraday.self_test()
     return out
+
+
+@router.get("/api/breadth-monitor/live/tip")
+def get_breadth_live_tip(user: dict = Depends(require_paid)):
+    """Breadth seconds old (owner 2026-12-04): the forming end of every Today line, refreshed every few seconds by
+    the scheduler (api/services/breadth_tip.py). Tiny on purpose: the page asks every 5 s. `custom` holds only this
+    member's own metrics, by card key. `{ok: false}` outside a live session (the page then draws the minute path)."""
+    from api.services import breadth_tip
+    tip = breadth_tip.read()
+    if not tip:
+        return {"ok": False}
+    mine = {}
+    if tip.get("custom"):
+        from api.services import breadth_custom as bc
+        try:
+            for m in bc.list_metrics(str(user["id"])):
+                v = tip["custom"].get(bc.rule_key(m["rule"]))
+                if v is not None:
+                    mine[m["key"]] = v
+        except Exception:                            # noqa: BLE001 - the built-in tip still answers
+            mine = {}
+    return {"ok": True, "session_date": tip["session_date"], "t": tip["t"], "as_of": tip.get("as_of"),
+            "data_as_of": tip.get("data_as_of"), "row": tip.get("row") or {}, "custom": mine}
 
 
 @router.get("/api/breadth-monitor/live/drill/{metric_key}")

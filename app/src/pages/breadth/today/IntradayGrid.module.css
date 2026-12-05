@@ -134,11 +134,15 @@
 .tipHalo { fill: var(--bg-surface); }
 .tag { stroke-width: 1; }
 .tagText { font: 600 11px/1 var(--font-sans); fill: var(--text-bright); font-variant-numeric: tabular-nums; }
-.pulse { transform-box: fill-box; transform-origin: center; animation: tipBeat 2.4s ease-out 4; opacity: .35; }   /* a few beats, not endless (styles/endlessAnimations.test.js) */
+/* (owner 2026-12-04) ONE soft beat per live reading: IntradayPanel remounts this ring on every tick, so the beat IS
+   the tick. Finite by design (styles/endlessAnimations.test.js); shorter than the 2 s tick, so beats never overlap. */
+.pulse {
+  fill: none; stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none;
+  transform-box: fill-box; transform-origin: center; animation: tipBeat 1.4s cubic-bezier(.15, .55, .3, 1) 1 both;
+}
 @keyframes tipBeat {
-  0% { transform: scale(1); opacity: .35; }
-  70% { transform: scale(2); opacity: 0; }
-  100% { transform: scale(2); opacity: 0; }
+  0% { transform: scale(1); opacity: .75; }
+  100% { transform: scale(3); opacity: 0; }
 }
 
 .cursorLine { stroke: color-mix(in srgb, var(--text-bright) 35%, transparent); stroke-width: 1; shape-rendering: crispEdges; }

@@ -10,6 +10,7 @@ import IntradayGrid, { PanelActions } from './IntradayGrid'
 import useTodayPanels from './useTodayPanels'
 import { MAX_PANELS } from './intradayPanels'
 import usePanelFeeds from './usePanelFeeds'
+import useBreadthTip from './useBreadthTip'
 import { analoguesKey, attributionKey } from '../views/breadthEndpoints'
 import { optionDefaults, resolveDefaultVisible } from '../views/viewMetricConfig'
 import { sig } from '../signature/sigKit'
@@ -88,7 +89,9 @@ export default function TodayTab({ rows, live, cols, loading = false, headerSlot
   // The feeds cover the charts AND a custom scoreboard's rows (a row may read a universe no chart uses).
   const railItems = panelsApi.rail.mode === 'custom' ? panelsApi.rail.items : null
   const feedPanels = useMemo(() => (railItems ? [...panelsApi.panels, ...railItems] : panelsApi.panels), [panelsApi.panels, railItems])
-  const feedsCtx = usePanelFeeds(feedPanels, intraday, safeRows, marketOpen)
+  // the live tip: lines and numbers move every 2 s, and a page opened before the bell goes live at it
+  const tip = useBreadthTip(marketOpen, intraday.live ? intraday.date : null)
+  const feedsCtx = usePanelFeeds(feedPanels, intraday, safeRows, marketOpen, tip)
   // A card and its meter row light up together.
   const [highlightUid, setHighlightUid] = useState(null)
   // The minute under the mouse on any card (epoch seconds) — the rail's meters read it.

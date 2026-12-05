@@ -1,0 +1,114 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Formula composition, part b (re-review of #3848, R2 / N4 / N5; final delta N1 / C1): on a weekly or monthly chart the door hands a FACT for each length in days (about how many of this chart's bars it spans, or too short), never a window/period kind, and the instructions tell the model to decide, with examples; \", then\" stays joined only before the second step of a two-step level (a number, or \"back below it\"); the read-back fires only on a state made an event, judged with the settings at their defaults. The per-word period/window classifier and its mutants (FCB-R1a..c, FCB-B1a..h) were removed with it (C1). Part a is ci/mutants/door-frontier-composition.json (at the 30 cap).",
+ "mutants": [
+  {
+   "id": "FCB-C1a",
+   "mutant": "the fact hands a kind again (the door classifies window or period)",
+   "file": "api/services/definition_composition.py",
+   "from": "        rows.append({\"days\": n, \"bars\": bars, \"say\":",
+   "to": "        rows.append({\"days\": n, \"kind\": \"window\", \"bars\": bars, \"say\":",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_C1\"",
+   "expectRed": "kind"
+  },
+  {
+   "id": "FCB-C1b",
+   "mutant": "the fact's words say no \"about\" and no bar count",
+   "file": "api/services/definition_composition.py",
+   "from": "f\"about {n} trading days = about {bars} {unit}ly bars\"",
+   "to": "f\"{n} trading days\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_C1\"",
+   "expectRed": "weekly bars"
+  },
+  {
+   "id": "FCB-C1c",
+   "mutant": "a length is handed twice (no dedupe)",
+   "file": "api/services/definition_composition.py",
+   "from": "        seen.add(n)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_two_lengths\"",
+   "expectRed": "test_E_two_lengths"
+  },
+  {
+   "id": "FCB-C1d",
+   "mutant": "\"N days in a row\" is handed a fact (a count taken for a length)",
+   "file": "api/services/definition_composition.py",
+   "from": "        if n not in lengths or n in seen or _COUNT_AFTER.match(message, m.end()):",
+   "to": "        if n not in lengths or n in seen:",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_CONTROL_nothing_is_handed\"",
+   "expectRed": "in a row"
+  },
+  {
+   "id": "FCB-C1e",
+   "mutant": "a too-short length is handed a bar count anyway",
+   "file": "api/services/definition_composition.py",
+   "from": "            rows.append({\"days\": n, \"too_short\": True,",
+   "to": "            rows.append({\"days\": n, \"too_short\": True, \"bars\": bars,",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_a_length_under_two_bars\"",
+   "expectRed": "test_E_a_length_under_two_bars"
+  },
+  {
+   "id": "FCB-C1f",
+   "mutant": "a length under ONE bar is said to be under two",
+   "file": "api/services/definition_composition.py",
+   "from": "{'one bar' if n < per else 'two bars'}",
+   "to": "two bars",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_a_length_under_two_bars\"",
+   "expectRed": "one bar"
+  },
+  {
+   "id": "FCB-C1g",
+   "mutant": "the instructions no longer tell the model it decides window or period",
+   "file": "api/services/definition_composition.py",
+   "from": "a month about 21). YOU decide what each length is. A length ",
+   "to": "a month about 21). A length ",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_the_instructions_settle\"",
+   "expectRed": "YOU decide"
+  },
+  {
+   "id": "FCB-C1h",
+   "mutant": "the instructions lose the \"2 ATR above the 50 day\" example (the C1 phrasing)",
+   "file": "api/services/definition_composition.py",
+   "from": "close > sma(close, 40), and the RSI keeps its own period; \\\"2 ATR above the 50 day\\\": the 50 is a window, ",
+   "to": "close > sma(close, 40), and the RSI keeps its own period; ",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_E_the_instructions_settle\"",
+   "expectRed": "2 ATR"
+  },
+  {
+   "id": "FCB-R2",
+   "mutant": "\", then\" never ends a clause (an earlier event is hidden behind a later \"while\")",
+   "file": "api/services/definition_conversation.py",
+   "from": ",(?!\\s*then\\s+(?:back\\s+)?(?:below|above|under|over)\\s+-?\\d\"",
+   "to": ",(?!\\s*then\\b\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_R2_an_earlier_event\"",
+   "expectRed": "test_F_R2_an_earlier_event"
+  },
+  {
+   "id": "FCB-N1",
+   "mutant": "\"then back below it\" ends the clause (the second step of one event is read apart)",
+   "file": "api/services/definition_conversation.py",
+   "from": "\\s+(?:it|that|the\\s+line)\\b)\"",
+   "to": "\\s+(?!)\\b)\"",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_F_N1\"",
+   "expectRed": "test_F_N1"
+  },
+  {
+   "id": "FCB-N4",
+   "mutant": "an event made a state is said too",
+   "file": "api/services/definition_composition.py",
+   "from": "            if not (_kind(trees.get(x), x, trees, settings) is True and _kind(new, x, authored, settings) is False):",
+   "to": "            if (_kind(trees.get(x), x, trees, settings) is None or _kind(new, x, authored, settings) is None or _kind(trees.get(x), x, trees, settings) == _kind(new, x, authored, settings)):",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_CONTROL_nothing_is_said\"",
+   "expectRed": "patch7"
+  },
+  {
+   "id": "FCB-N5",
+   "mutant": "the rule is judged with no settings (a rule reading a setting is never read)",
+   "file": "api/services/definition_composition.py",
+   "from": "        settings = _settings(envelope, view)",
+   "to": "        settings = {}",
+   "rail": "python -m pytest tests/test_door_frontier_composition_dec3.py -q -p no:cacheprovider -k \"test_K_N5\"",
+   "expectRed": "test_K_N5"
+  }
+ ]
+}

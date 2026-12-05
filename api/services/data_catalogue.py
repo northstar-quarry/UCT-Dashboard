@@ -22,6 +22,7 @@ railed): never a second list of what UCT holds.
 """
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -37,6 +38,17 @@ COUNTED_FAMILIES = {"mi_positioning": "COT positioning series (one per futures c
                     # ⭐⭐ (lane D2, 2026-12-01) the Breadth Library's US / NYSE / Nasdaq identities (US:A50 ...)
                     "breadth_library": "breadth series over US, NYSE and Nasdaq (<UNIVERSE>:<CODE>, e.g. US:A50)"}
 MEANS_MAX = 80
+#: ⭐⭐ (2026-12-03, frontier F023) A READ MEASURES ITS OWN WINDOW. "Shade the month when it has been up in at least 7 of
+#: the last 10 years" was built on the seasonality up percent (the share of EVERY past year UCT holds), held to 70: a
+#: different number whenever the older years disagree with the last ten. The catalogue says what each read measures;
+#: this says that a window the member names, and the read does not, is built from the bars.
+WINDOW_RULE = ("A READ MEASURES ITS OWN WINDOW: each series here is what its words say over the window its words give "
+               "(\"past years\" is every past year UCT holds). When the member names a window the read does not measure "
+               "(\"in at least 7 of the last 10 years\", \"over the last 3 years\", \"since 2020\"), never stand the read "
+               "in for it: a price record is built from the bars over the member's window (a calendar month's record "
+               "over the last 10 years is that month in each of those 10 years, from monthly closes); a financial or "
+               "earnings figure over the member's periods reads its earlier-period variants (-QB1 to -QB8 the quarters "
+               "before the latest, -YB1 to -YB3 the years before it). Say the window in `assumptions`.")
 VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is the latest one; -QB1 to -QB8, -TB1 to "
                 "-TB8, -YB1 to -YB3 and -DB1 to -DB7 are the ones before it, as UCT knew them on each bar.")
 
@@ -214,6 +226,122 @@ def reads() -> Dict[str, Mapping[str, Any]]:
     return dc.formula_data_reads()
 
 
+@functools.lru_cache(maxsize=1)
+def _read_names() -> Tuple[str, ...]:
+    """Every read's own name (its words up to the first bracket), lower case, read once."""
+    return tuple(str(r.get("words") or "").split(" (")[0].strip().lower() for r in reads().values())
+
+
+@functools.lru_cache(maxsize=1)
+def _bracket_labels() -> frozenset:
+    """Every read's name with its first bracket when that bracket is a short LABEL, never a sentence: "high-volume
+    closes (52w vol hi)", never "... (uct's own breadth calculation, each session's value ...)"."""
+    out = set()
+    for r in reads().values():
+        m = re.match(r"\s*([^()]+?)\s+\(([^()]{1,24})\)", str(r.get("words") or ""))
+        if m and "," not in m.group(2) and "'" not in m.group(2):
+            out.add(f"{m.group(1)} ({m.group(2)})".lower())
+    return frozenset(out)
+
+
+
+@functools.lru_cache(maxsize=1)
+def _alternate_names() -> frozenset:
+    """⭐⭐ (2026-12-04, capability matrix A1351) every read's other names the catalogue writes: its name with a bracket
+    INSIDE it taken out ("Primary Credit (Discount) Rate" -> "primary credit rate") and each name it is "also called"
+    ("also called discount rate, primary credit rate, discount window: ..."), 2+ words each."""
+    out = set()
+    for r in reads().values():
+        w = str(r.get("words") or "")
+        m = re.match(r"\s*([^()]+?)\s+[(][^()]{1,24}[)]\s*([^(),;:]+?)\s*(?:,|[(]|$)", w)
+        if m and m.group(2):
+            out.add(re.sub(r"\s+", " ", f"{m.group(1)} {m.group(2)}").strip().lower())
+        a = re.search(r"also called\s+([^:;()]+)", w, re.I)
+        if a:
+            for alias in a.group(1).split(","):
+                alias = alias.strip().lower()
+                if " " in alias and len(alias) >= 6:
+                    out.add(alias)
+    return frozenset(out)
+
+_NAME_SEGMENT_BREAK = re.compile(r"\s*·\s*|:\s+|\s+-\s+")
+
+
+@functools.lru_cache(maxsize=1)
+def _name_segments() -> frozenset:
+    """Every WHOLE segment of a read's own name: the parts between its separators (`·`, `: `, ` - `), each cut at its
+    first comma, a leading "the" dropped ("Aluminum COT · Small Speculators" -> "aluminum cot", "small speculators").
+    Never a run of words from inside a sentence ("day average" in "... above their 50-day average, as UCT recorded")."""
+    out = set()
+    for name in _read_names():
+        for seg in _NAME_SEGMENT_BREAK.split(name):
+            seg = re.sub(r"^the\s+", "", seg.split(", ")[0].strip())
+            if seg:
+                out.add(seg)
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=1)
+def _name_comma_prefixes() -> frozenset:
+    """⭐⭐ (2026-12-04, capability matrix A1449) every read's own name cut at each of its commas, past the first:
+    "average weekly hours, all private, hours" -> "average weekly hours, all private" and the whole name. A segment
+    stops at the first comma, so "All Private" in "Average Weekly Hours, All Private" was read as an unknown indicator
+    and the condition after it was lost to a clarify. Held only when the member's words hold the whole prefix."""
+    out = set()
+    for name in _read_names():
+        for seg in _NAME_SEGMENT_BREAK.split(name):
+            parts = [x.strip() for x in seg.split(",")]
+            for k in range(2, len(parts) + 1):
+                prefix = re.sub(r"^the\s+", "", ", ".join(parts[:k]))
+                if prefix:
+                    out.add(prefix)
+    return frozenset(out)
+
+
+def _plain(text: Any) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\s*·\s*", " · ", str(text or ""))).strip().lower()
+
+
+def holds_name(phrase: Any, text: Any = None) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` data the catalogue names? "colour the background
+    blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build landed: "Small
+    Speculators" is Title Case, so the chart door's unknown-name rule read it as an indicator nobody here knows
+    (`definition_concierge._named_phrases`), though it is the catalogue's own name for a series UCT serves.
+
+    True when ``phrase`` is a WHOLE segment of a read's own name, or (``text``: the member's words) when it is part of a
+    whole segment that the member's words contain ("Soybean Meal" in "Soybean Meal COT · Small Speculators", "Exposure
+    Index" in "NAAIM Exposure Index"). Never a run of words from inside a read's sentence that the member did not write
+    whole (review of the first cut: "Day Average" from "... above their 50-day average", and "Composite Rating" from
+    "the UCT Composite Rating", which is IBD's number when the member names IBD)."""
+    p = re.sub(r"^the\s+", "", _plain(phrase))
+    if len(p) < 3:
+        return False
+    segs = _name_segments()
+    if p in segs:
+        return True
+    if text is None:
+        return False
+    words = _plain(text)
+    # ⭐⭐ (2026-12-04, capability matrix A2484) and a name WITH ITS BRACKETED LABEL, written whole: "plot High-Volume
+    # Closes (52W Vol Hi)" was refused as an unknown indicator "Vol Hi", the label of UCT's own series UCTHVC
+    if p in _alternate_names():
+        return True
+    for alt in _alternate_names():
+        if len(alt) > len(p) and p in alt and re.search(r"(?<![a-z0-9])" + re.escape(alt) + r"(?![a-z0-9])", words):
+            return True
+    for label in _bracket_labels():
+        if p in label and re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", words):
+            return True
+    rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+    for prefix in _name_comma_prefixes():
+        if len(prefix) > len(p) and rx.search(prefix) and re.search(r"(?<![a-z0-9])" + re.escape(prefix) + r"(?![a-z0-9])", words):
+            return True
+    for seg in segs:
+        if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
+            return True
+    return False
+
+
 def short_words(words: Any) -> str:
     """A read's words up to its first bracket, at most `MEANS_MAX` characters."""
     text = str(words or "").split(" (")[0].strip()
@@ -249,16 +377,46 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
             "rule": VARIANT_RULE}
 
 
+#: ⭐⭐ (2026-12-04, frontier F024) A DAYS-SINCE READ COUNTS UP AND RESETS. "Earnings reaction day" was built as
+#: EV-FRD-D0 != EV-FRD-D0[1]: calendar days since the report changes on EVERY session, so every bar was marked. The
+#: index shows a read's words up to their first bracket, so the reset is said here, for the reads the catalogue derives
+#: as days since (`derive: daysSince`), never a list typed here.
+DAYS_SINCE_RULE = (
+    "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
+    "session and falls back to a small number on the session each report becomes known (the session after its report "
+    "date). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
+    "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
+    "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
+    "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
+    "a report.")
+
+
+def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[str]:
+    """The latest-report reads whose catalogue field counts days since an event (``derive: daysSince``), asked of the
+    vocabulary's owner (`definition_conversation.days_since_fields`, which reads the catalogue)."""
+    vocabulary = reads() if vocabulary is None else vocabulary
+    from api.services import definition_conversation as dc
+    counters = dc.days_since_fields()
+    return sorted(t for t, r in vocabulary.items() if r.get("field") in counters and not VARIANT.search(t))
+
+
+def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
+    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none)."""
+    tickers = days_since_reads(vocabulary)
+    return DAYS_SINCE_RULE.format(tickers=", ".join(tickers)) if tickers else ""
+
+
 def index_text(code: Optional[str] = None) -> str:
     """The index as one paragraph for a lane's instructions (a constant for a given vocabulary: it is cached with
     them). ``code`` None: every read, whatever chart it is served on (the turn's own notes say what this chart serves)."""
     got = index(code)
     listed = "; ".join(f"{r['ticker']}: {r['means']}" for r in got["reads"])
     more = (" Also " + ", ".join(got["counted"]) + ".") if got["counted"] else ""
+    more += (" " + days_since_rule()) if days_since_reads() else ""     # ⭐⭐ (F024) where a days-since read resets
     return (f"EVERY UCT DATA SERIES (id: what it is), whether or not a turn lists it for its request: {listed}.{more} "
             f"{got['rule']} Most are served on daily, weekly and monthly charts (below a day, as of the last finished "
             "day). Never say UCT does not have, hold, serve or read one of these: build with it, or say which chart "
-            "serves it.")
+            "serves it. " + WINDOW_RULE)
 
 
 def claim_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> List[Tuple[str, "re.Pattern[str]", str]]:
@@ -542,12 +700,23 @@ def presents(family: str, text: Any, asked: bool = False) -> bool:
 IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("order_flow",
      r"\btick(?:-by-tick)?\s+(?:data|volume|by\s+tick)\b|\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\s+delta\b|"
-     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b|\bfootprint\b|\border[\s-]*flow\b|"
+     r"\bdelta\s+volume\b|\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+)?ask\b(?![\s/-]*spreads?\b)|\bfootprint\b|\border[\s-]*flow\b|"
      r"\btime\s*(?:&|and)\s*sales\b|\baggressor\b",
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
      "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
     ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
+    # ⭐⭐ (2026-12-04, frontier F044, local rig) A SPREAD IS A QUOTE, AND UCT HOLDS NO QUOTES. "bid ask spread in cents"
+    # was answered with the order-flow stand-in (volume split by where each bar closed), offered as "the one stand-in"
+    # for the spread: it measures neither the bid, the ask nor the spread. A spread's ONE stand-in is a spread ESTIMATE
+    # from each bar's high and low, named as an estimate (re-review N4b keeps "Bid/ask spread (est.)" from the bar's
+    # range); the order-flow split is never offered, named or labelled as a spread.
+    ("quote_spread",
+     r"\bbid[\s/-]*(?:and\s+|vs\.?\s+|versus\s+|to\s+)?ask[\s/-]*spreads?\b|\b(?:quoted|effective|inside|nbbo)\s+"
+     r"spreads?\b|\bspreads?\s+(?:between|of)\s+(?:the\s+)?bid\b|\bnbbo\b",
+     "quotes: the bid, the ask and the spread between them (UCT holds no quote data; the close-location estimate "
+     "of order flow measures none of them)",
+     "a spread estimate from each bar's high and low (the Corwin-Schultz high-low estimator), named as an estimate"),
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
@@ -560,7 +729,9 @@ STAND_IN_RULE = (
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
     "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
     "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
-    "has none. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
+    "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Corwin-Schultz "
+    "high-low estimator), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
+    "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
     "(never as the real thing), and end the reply with 'This does not: <what is not there>.' Where it has none, build "
     "nothing and say by name that UCT does not hold it. Never present a stand-in as the real data.")
 
@@ -570,9 +741,13 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     s = _mask_l2_index(text)
     # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
     # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
+    # (F044) words that ask for a SPREAD are the quote family's alone: order flow is read in what is left
+    spread_rx = next(rx for fid, rx, _r, _s in IMPOSSIBLE_FAMILIES if fid == "quote_spread")
+    rest = re.sub(spread_rx, " ", s, flags=re.I)
     return [{"id": fid, "real": real, "stand_in": stand_in}
             for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
-            if (book_asked(s) if fid == "order_book" else re.search(rx, s, re.I))]
+            if (book_asked(s) if fid == "order_book"
+                else re.search(rx, rest if fid == "order_flow" else s, re.I))]
 
 
 def impossible_notes(text: Any) -> List[Dict[str, str]]:
@@ -613,6 +788,74 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
 )
 
 
+# ── MARKETS UCT SERVES NO BARS FOR, AS FACTS (2026-12-04 verify, T265 / T277; review of #3869, B3) ──────────────────
+#: ⭐⭐ "hang seng index" and "coinbase premium index btc" reached the script lanes, whose refusals blamed the ENGINE ("a
+#: script reads only its own chart's bars") and offered a study "on a Hang Seng chart" / "on a Coinbase BTC chart", charts
+#: UCT does not serve. What is TRUE is a catalogue fact: UCT serves no bars for the level of an index outside the US, and
+#: one price series per crypto pair (never an exchange's own feed, premium or funding). ⛔ FACTS, NEVER A REFUSAL: a
+#: mention ("FXI vs the Hang Seng", "I trade BTC on Coinbase, add a 20 EMA", "DAX" the US ETF) is no request for that
+#: market, and only the model reading the whole request can tell. So every lane is TOLD the fact with its rule (the
+#: formula turn's `markets_not_served` note, `script_lane_facts`), and nothing here refuses or cuts anything.
+_NON_US_INDEX = re.compile(
+    r"\b(?:hang\s+seng|nikkei(?:\s*225)?|n225|dax(?:\s*40)?|ftse(?:\s*100)?|cac\s*40|euro\s*stoxx(?:\s*50)?|stoxx\s*600|"
+    r"kospi|asx\s*200|sensex|nifty\s*50|shanghai\s+composite|csi\s*300|s&p/tsx|tsx\s+composite|ibovespa|ibex\s*35)\b",
+    re.I)
+#: a US-listed fund that tracks such an index, named beside it ("iShares Nikkei 225 ETF", "Hang Seng index fund")
+_INDEX_FUND_NEAR = re.compile(r"\b(?:etfs?|funds?|trackers?|ishares|spdr|vanguard|invesco|xtrackers|wisdomtree|"
+                              r"franklin|global\s+x|developed|emerging|all[\s-]world)\b", re.I)
+#: An exchange's own crypto feed (its price, premium, funding or book): UCT serves one price series per crypto pair.
+_CRYPTO_EXCHANGE = re.compile(
+    r"\b(?:coinbase|binance|kraken|bitfinex|bybit|okx|bitstamp|gemini|deribit|bitmex|kucoin|huobi|upbit)\b", re.I)
+_EXCHANGE_FEED_WORD = re.compile(r"\b(?:premium|funding|perps?|perpetuals?|order\s+book|basis|spread|feed)\b", re.I)
+MARKETS_NOT_SERVED_RULE = (
+    "UCT serves no bars for these markets. Only when the member asks to BUILD on one of them (its own level or feed, not "
+    "a mention beside a symbol UCT serves) answer unsupported: say UCT does not carry that market's data, never blame the "
+    "formula or script engine, and never offer to open or plot anything on a chart of that market (UCT has no such "
+    "chart); a US-listed ETF that tracks an index is a US fund UCT serves.")
+
+
+def _served_us_ticker(word: str) -> bool:
+    """Is ``word`` a US symbol UCT serves? Read from the symbol universe (the cap universe, its ETF list, and the ticker
+    search index once built), never listed here. ⛔ FAILS TOWARD THE FACT: when the universe cannot be read (or the index
+    is not built yet), nothing is exempt, so the market fact is still handed to the lanes. Never raises (False)."""
+    try:
+        from api.services import cap_universe, ticker_search_index
+        sym = word.strip().upper()
+        return sym in cap_universe.symbols() or sym in cap_universe.etf_symbols() or ticker_search_index.contains(sym)
+    except Exception:                              # noqa: BLE001 -- unknown: the fact is handed on
+        return False
+
+
+def markets_not_served(text: Any) -> List[Dict[str, str]]:
+    """``[{what, kind}]``: each market the words NAME that UCT serves no bars for (an index outside the US, by its own
+    level; an exchange's own crypto feed). FACTS for the lanes, never a refusal (`MARKETS_NOT_SERVED_RULE`)."""
+    s = str(text or "")
+    out: List[Dict[str, str]] = []
+    for m in _NON_US_INDEX.finditer(s):
+        near = s[max(0, m.start() - 30):m.end() + 40]
+        # (re-review of #3869, N2) a bare capitalised name ("DAX") is also a US ticker: an index only with its word
+        # (#3869 follow-up) ... and only when that bare word IS a US ticker UCT serves (from the symbol universe)
+        bare_caps = (m.group(0).isupper() and " " not in m.group(0) and _served_us_ticker(m.group(0))
+                     and not re.match(r"\s+(?:index|average|composite)\b", s[m.end():], re.I))
+        if not _INDEX_FUND_NEAR.search(near) and not bare_caps:
+            out.append({"what": m.group(0).strip(), "kind": "an index outside the US (its own level)"})
+    if _EXCHANGE_FEED_WORD.search(s):
+        for m in _CRYPTO_EXCHANGE.finditer(s):
+            out.append({"what": m.group(0).strip(), "kind": "an exchange's own crypto feed"})
+    seen, kept = set(), []
+    for o in out:
+        if o["what"].lower() not in seen:
+            seen.add(o["what"].lower())
+            kept.append(o)
+    return kept
+
+
+def markets_not_served_notes(text: Any) -> Dict[str, Any]:
+    """The formula turn's ``markets_not_served`` note ({markets, rule}), or {} when the words name none."""
+    found = markets_not_served(text)
+    return {"markets_not_served": {"markets": found, "rule": MARKETS_NOT_SERVED_RULE}} if found else {}
+
+
 def served_where_asked(text: Any) -> List[Dict[str, str]]:
     """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
     s = str(text or "")
@@ -634,6 +877,11 @@ def script_lane_facts(text: Any) -> str:
         parts.append(f"it asks for {n['not_held']}, which no data holds here (stand-in: {n['stand_in']}; the stand-in "
                      "rule says how one is named)")
     parts += served_where_notes(text)
+    # (T265 / T277; review of #3869, B3) a market UCT serves no bars for, named: a FACT with its rule, never a refusal
+    named = markets_not_served(text)
+    if named:
+        parts.append("it names " + ", ".join(f"{m['what']} ({m['kind']})" for m in named) + ". "
+                     + MARKETS_NOT_SERVED_RULE)
     if not parts:
         return ""
     return " UCT DATA FOR THIS REQUEST (UCT's data catalogue, a fact): " + "; ".join(parts) + "."
@@ -760,6 +1008,27 @@ def actions_asked(text: Any) -> List[Dict[str, Any]]:
     return [{"id": fid, "real": real} for fid, rx, real in IMPOSSIBLE_ACTIONS if re.search(rx, s, re.I)]
 
 
+_NEGATION = re.compile(r"\b(?:not|no|never|cannot|can't|can not|doesn't|does not|won't|isn't|is not|unable|nor)\b", re.I)
+
+
+#: (E0069) a sentence that places the delivery somewhere the member CHOOSES is a promise, negation or not: "Where the
+#: alert is delivered, such as a Discord DM, is not set in the indicator; you choose that where you manage your alerts".
+_ELSEWHERE = re.compile(r"\b(?:you\s+(?:can\s+)?(?:choose|pick|set|select)|is\s+chosen|are\s+chosen|where\s+you\s+manage|"
+                        r"such\s+as\s+(?:a\s+)?discord)\b", re.I)
+
+
+def _without_discord_promises(text: str) -> str:
+    """``text`` without its sentences that name Discord and hold no negation (a promise that a member's alert reaches
+    Discord), the "This does not: ..." line itself always kept."""
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    kept = [s for s in parts if not (re.search(r"\bdiscord\b", s, re.I)
+                                     and (not _NEGATION.search(s) or _ELSEWHERE.search(s))
+                                     and not s.lower().startswith("this does not:"))]
+    if len(kept) == len(parts) or not kept:
+        return text                                 # nothing promised (the layout untouched), or nothing else said
+    return " ".join(kept).strip()
+
+
 def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
@@ -767,6 +1036,12 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     actions join it: one line. (door follow-ups 2026-12-03) That line may open a paragraph of its own (after a line
     break) and may end without its full stop: it is still the one line, so the reply never carries two of them."""
     text = str(reply or "").strip()
+    # ⭐⭐ (2026-12-04, capability matrix E0070) A SENTENCE THAT PROMISES WHAT THE LINE DENIES IS TAKEN OUT: "send me a
+    # Discord DM when volume spikes" was answered "where it is delivered, including whether it goes to Discord, is chosen
+    # in Alerts" and then "This does not: post to Discord": the member read both. Only a sentence naming Discord with no
+    # negation in it, and only when the Discord action is one this line declines.
+    if any("discord" in str(f.get("real") or "").lower() for f in families):
+        text = _without_discord_promises(text)
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text

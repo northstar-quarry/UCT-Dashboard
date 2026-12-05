@@ -47,6 +47,7 @@ import { chartTemplateSettings } from '../../components/chart/chartTemplateApply
 import { keepIndicatorState } from '../../components/chart/indicatorPreservation'
 import { makeTfCode, isValidTf, tfLabel as tfShort } from '../../components/chart/timeframes'
 import { pickComparisonColor } from '../../components/chart/comparisonUtils'
+import { withoutGroupOnly } from '../groupOnly'
 import { MAX_COMPARISONS } from '../../components/chart/chartCeilings'
 import { isPronounToken, isReservedWord, groundSymbols, groundingOf, resolvedTicker, candidatesText, suggestionText } from '../nl/tickers'
 import { plainSymbolWord } from '../nl/lexicon'
@@ -132,7 +133,9 @@ function hasIntradayBars(sym) {
   if (!sym) return true
   if (isEconomicId(sym)) return false
   const fam = canonicalFamily(sym)
-  return fam === 'unknown' || fam === 'security' || fam === 'volatility'
+  // (2026-12-04) a BREADTH series has 1-60 minute candles from its live minute record (ChartPane's breadthTfSet);
+  // a market-indicator series is still daily-only.
+  return fam === 'unknown' || fam === 'security' || fam === 'volatility' || (fam === 'breadth' && !!breadthRecord(sym))
 }
 
 const set = (cs, patch) => ({ ...cs, ...patch, preset: 'custom' })
@@ -763,8 +766,8 @@ const CAPABILITIES = [
       const s = resolvedTicker(symbol)
       if (st.symbol === s) return st
       // Parity with ChartWidget.handleSymbolChange: a new ticker abandons the
-      // "group only" compare view and its overlays.
-      const cs = st.cs?.compareHideBase ? set(st.cs, { compareHideBase: false, comparisonSymbols: [] }) : st.cs
+      // "group only" compare view and its overlays (the one rule a grid's re-symbol shares).
+      const cs = withoutGroupOnly(st.cs)
       return { ...st, cs, symbol: s }
     },
     describe(b, a, args, env) {

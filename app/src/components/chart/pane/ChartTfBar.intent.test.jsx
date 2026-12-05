@@ -7,6 +7,7 @@ import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import ChartTfBar, { TF_HOVER_REST_MS } from './ChartTfBar'
+import { TF_ROW_REST_MS } from '../../../pages/charts/widgets/TimeframeMenu'
 
 const TFS = [['15', '15m'], ['60', '1h'], ['D', '1D']]
 const styles = { tfBar: 'b', tfBtn: 'btn', tfBtnActive: 'on' }
@@ -78,6 +79,47 @@ describe('ChartTfBar: the pointer resting on a timeframe button', () => {
       fireEvent.pointerEnter(btn(container, '15m'), { pointerType: 'touch' })
       fireEvent.pointerEnter(btn(container, '1D'), { pointerType: 'mouse' })
       vi.advanceTimersByTime(TF_HOVER_REST_MS * 3)
+      expect(onTfIntent).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
+})
+
+// ⚡ (2026-12-04) B6/B7 THE POINTER RESTING ON A MENU ROW names its timeframe as a bar button's does (TimeframeMenu
+// TF_ROW_REST_MS). Mutation proof: the row's rest call removed -> B6 red; the leave's cancel removed -> B7 red.
+describe('ChartTfBar: the pointer resting on a row of the More timeframes menu', () => {
+  const open = (onTfIntent) => {
+    const { container } = render(<ChartTfBar tf="D" visibleTfs={TFS} onTf={() => {}} onTfIntent={onTfIntent} showMenu styles={styles} />)
+    fireEvent.click(container.querySelector('button[aria-label="More timeframes"]'))
+    const rows = [...document.querySelectorAll('[aria-label="Timeframes"] button')].filter((b) => /^\d+ ?(m|h|D|W|M)|minute|hour|day|week|month/i.test(b.textContent.trim()))
+    return { other: rows.find((b) => b.getAttribute('aria-current') !== 'true'), shown: rows.find((b) => b.getAttribute('aria-current') === 'true') }
+  }
+  it('B6 a mouse resting on another row names it once, after the rest; a touch and the shown row name nothing', () => {
+    vi.useFakeTimers()
+    try {
+      const onTfIntent = vi.fn()
+      const { other, shown } = open(onTfIntent)
+      expect(other).toBeTruthy()
+      fireEvent.pointerEnter(other, { pointerType: 'mouse' })
+      vi.advanceTimersByTime(TF_ROW_REST_MS - 1)
+      expect(onTfIntent).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(2)
+      expect(onTfIntent).toHaveBeenCalledTimes(1)
+      fireEvent.pointerLeave(other)
+      fireEvent.pointerEnter(other, { pointerType: 'touch' })
+      if (shown) fireEvent.pointerEnter(shown, { pointerType: 'mouse' })
+      vi.advanceTimersByTime(TF_ROW_REST_MS * 3)
+      expect(onTfIntent).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  })
+  it('B7 a pointer that leaves the row before the rest names nothing', () => {
+    vi.useFakeTimers()
+    try {
+      const onTfIntent = vi.fn()
+      const { other } = open(onTfIntent)
+      fireEvent.pointerEnter(other, { pointerType: 'mouse' })
+      vi.advanceTimersByTime(TF_ROW_REST_MS - 10)
+      fireEvent.pointerLeave(other)
+      vi.advanceTimersByTime(TF_ROW_REST_MS * 3)
       expect(onTfIntent).not.toHaveBeenCalled()
     } finally { vi.useRealTimers() }
   })

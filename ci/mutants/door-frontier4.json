@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Frontier run 4 (2026-12-04, capability matrix dev slices 4 and 6, Sets D and I): a vocabulary word inside a catalogue read's name, a Discord promise on a question, a calculation timeframe for a bench indicator reading another series, a courtesy word ending a name. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "F4-R1",
+      "mutant": "a vocabulary word inside a catalogue read's name is refused as the concept again (A2552 'Small-Cap vs Nasdaq')",
+      "file": "api/services/definition_concierge.py",
+      "from": "        if strict_names and _inside_a_catalogue_name(match[\"matched_as\"], text):\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_concept_word_inside_a_catalogue_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_A2552_the_catalogue_name_is_understood"
+    },
+    {
+      "id": "F4-R2",
+      "mutant": "a clarifying question gets no 'This does not' line again (E0069)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        question = out.get(\"turn\") == \"question\" and out.get(\"disposition\") == \"clarify\"\n",
+      "to": "        question = False\n",
+      "rail": "python -m pytest tests/test_actions_line_never_beside_a_discord_promise.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_E0069_a_question_never_places_the_discord_dm_where_you_manage_alerts"
+    },
+    {
+      "id": "F4-R3",
+      "mutant": "a sentence placing the Discord DM where the member chooses is kept again when it holds a 'not' (E0069)",
+      "file": "api/services/data_catalogue.py",
+      "from": "                                     and (not _NEGATION.search(s) or _ELSEWHERE.search(s))\n",
+      "to": "                                     and not _NEGATION.search(s)\n",
+      "rail": "python -m pytest tests/test_actions_line_never_beside_a_discord_promise.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_E0069_a_question_never_places_the_discord_dm_where_you_manage_alerts"
+    },
+    {
+      "id": "F4-R4",
+      "mutant": "a calculation timeframe for a bench indicator reading another series is not handed to the JavaScript lane again (D0001)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if (words is not None and _ASKS_CALC_TIMEFRAME.search(str(words)) and _bench_reads_another_series(view)\n",
+      "to": "    if (False and words is not None and _ASKS_CALC_TIMEFRAME.search(str(words)) and _bench_reads_another_series(view)\n",
+      "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_D0001_a_calculation_timeframe_for_an_indicator_reading_another_series"
+    },
+    {
+      "id": "F4-R5",
+      "mutant": "a courtesy word ends an indicator's name again ('Hikkake Pattern Thanks', Set I long)",
+      "file": "api/services/definition_concierge.py",
+      "from": "        while strict_lexicon is not None and k > first and words[k - 1].group(0).lower().strip(\".,!\") in _COURTESY_WORDS:\n",
+      "to": "        while False:\n",
+      "rail": "python -m pytest tests/test_courtesy_word_is_no_part_of_a_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_request_survives_its_thanks"
+    },
+    {
+      "id": "F4-R6",
+      "mutant": "a withheld name is refused even when it is the name of the UCT series the build reads (Set D D0040, McClellan)",
+      "file": "api/services/definition_conversation.py",
+      "from": "    withheld = [w for w in withheld\n                if not any(f\" {spelling} \" in served for spelling in indicator_names.every_spelling(w[\"id\"]))]\n",
+      "to": "    withheld = list(withheld)\n",
+      "rail": "python -m pytest tests/test_withheld_name_that_is_a_served_series.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_served_series_carries_its_own_name"
+    },
+    {
+      "id": "F4-R7",
+      "mutant": "a daily stand-in offered for a weekly calculation stands (Set D D0101)",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return bool(wanted) and not any(sample in written for sample in wanted)\n",
+      "to": "        return False\n",
+      "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_D0101_a_daily_stand_in_for_a_weekly_calculation_is_handed_on"
+    },
+    {
+      "id": "F4-R8",
+      "mutant": "'strong' describing a trend is refused as RS/momentum/quality again (Set F F0084)",
+      "file": "api/services/definition_concierge.py",
+      "from": "        if strict_names and concept_vocabulary.refused_elsewhere(match[\"key\"], text, vocab):\n",
+      "to": "        if False:\n",
+      "rail": "python -m pytest tests/test_strong_trend_is_trend_strength.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_trend_that_is_strong_reaches_the_model"
+    }
+  ]
+}

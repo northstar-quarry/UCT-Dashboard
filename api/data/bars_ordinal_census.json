@@ -693,10 +693,7 @@
           "function": "get_bars"
         },
         {
-          "function": "get_bars_before"
-        },
-        {
-          "function": "get_bars_before"
+          "function": "get_bars"
         },
         {
           "function": "get_bars_before"

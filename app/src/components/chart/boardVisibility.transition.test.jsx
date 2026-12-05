@@ -222,6 +222,33 @@ describe('a flip that proved the shown data current (#3753)', () => {
     }
   })
 
+  // ⚡ (2026-12-04) A TAIL FLIP (useDoubleBuffer: the shown layer drew the store's bars but the developing one, doubleBuffer
+  // barsCurrentButTail) defers its catch-up after the paint even though the snapshot moved; control: an ordinary proven flip
+  // with the same move catches up in the show (sameAsShown false), as before. Mutation: the 'tail' branch removed -> red.
+  it('TR9 a tail flip: the ticked newest bar lands after the paint; control: a proven flip renders it in the show', async () => {
+    for (const tail of [true, false]) {
+      vi.useFakeTimers({ toFake: FAKE })
+      const a = SNAP()
+      const st = fakeStore(a)
+      const { vis, view } = mount(st)
+      act(() => { vis.set('hidden') })
+      const ticked = Object.freeze([Object.freeze({ ...BARS[0], c: 1.6, h: 2.1 })])
+      // a real tick moves the developing bar too (a non-bar field: the proven flip's sameAsShown is false for it)
+      const b = SNAP({ bars: ticked, developing: Object.freeze({ t: 1762786800, o: 1, h: 2.1, l: 0.5, c: 1.6, v: 12 }) })
+      act(() => { st.set(b) })
+      act(() => { vis.showsCurrent = tail ? 'tail' : true; try { vis.set('visible') } finally { vis.showsCurrent = false } })
+      if (tail) {
+        expect(view.result.current, 'a tail flip rendered its catch-up inside the show').toBe(a)
+        await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+        expect(view.result.current, '...and it lands after the paint').toBe(b)
+      } else {
+        expect(view.result.current, 'CONTROL: a proven flip whose snapshot moved catches up in the show').toBe(b)
+      }
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('TR8 a store change while the catch-up is deferred lands at once, not masked by the deferral', async () => {
     vi.useFakeTimers({ toFake: FAKE })
     const a = SNAP()

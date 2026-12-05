@@ -373,13 +373,16 @@ _TABLE: dict[tuple[str, str], LicensingClassEntry] = {
               "ruling OR-2026-11-30-ALL-DATA; register T-107). The FRED API notice is shown with the values. Scope: "
               "storage and member display; AI use and external publication are their own rows.", "T-107",
     ),
-    # ⭐⭐ (2026-12-01, lane D1) Bitcoin from FMP (`api/crypto_bars.py`). The owner was asked whether FMP crypto may be
+    # ⭐⭐ (2026-12-01, lane D1; scope 2026-12-04: all FMP crypto pairs, all timeframes) crypto from FMP
+    # (`api/crypto_bars.py`). The owner was asked whether FMP crypto may be
     # shown to members and said "you decide"; ruled YES under his 2026-11-30 statement "we have approval for all data"
     # (OR-2026-11-30-ALL-DATA: storage and member display for every source UCT pulls). Register T-109. The switch that
     # shows it (`CRYPTO_BARS_ENABLED`) is unchanged: this row records that member display is cleared, nothing more.
     ("fmp", "crypto"): LicensingClassEntry(
-        "LA", "Bitcoin's daily price (BTCUSD, /stable/ historical price endpoints) through api/crypto_bars.py, shown on "
-              "its chart and read by a member's formula (CRYPTO:BTCUSD). Owner asked 2026-12-01, answered 'you decide'; "
+        "LA", "All FMP crypto pairs, all timeframes: every USD pair of /stable/cryptocurrency-list (BTCUSD, ETHUSD ...), "
+              "daily (/stable/historical-price-eod/full) and intraday 1/5/15/30/60-minute (/stable/historical-chart/*) "
+              "bars and the quote, through api/crypto_bars.py (scope widened from Bitcoin's daily price 2026-12-04), "
+              "shown on its chart, in the symbol search and read by a member's formula (CRYPTO:BTCUSD). Owner asked 2026-12-01, answered 'you decide'; "
               "ruled YES under owner ruling OR-2026-11-30-ALL-DATA ('we have approval for all data': storage and member "
               "display for every source UCT pulls) (register T-109). Scope: storage and member display; AI use, "
               "external publication and attribution are their own rows.", "T-109",

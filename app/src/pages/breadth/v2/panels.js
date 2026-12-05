@@ -73,6 +73,43 @@ export function panelsFor(selected, unitFn = unitOf) {
 }
 
 /**
+ * ⭐ (owner 2026-12-04) ONE UNIT, VERY DIFFERENT SIZES → SEPARATE PANES. Health (0–100) and "% at 52W Highs" (~0–9)
+ * are both percentages, so they shared one axis and the small line drew flat along the floor. Inside a family, keys
+ * whose typical size (`scaleOf`, e.g. the 90th percentile of |value|) differs by more than `SCALE_SPLIT`× are put in
+ * their own pane, the larger first; keys of a similar size still share. A key with no measurable size stays with the
+ * first group — never dropped.
+ */
+export const SCALE_SPLIT = 6
+
+export function splitByScale(panels, scaleOf) {
+  if (typeof scaleOf !== 'function') return panels
+  return panels.flatMap(p => {
+    if (p.keys.length < 2) return [p]
+    const sized = p.keys.map((k, i) => ({ k, i, s: scaleOf(k) }))
+    const known = sized.filter(x => Number.isFinite(x.s) && x.s > 0).sort((a, b) => b.s - a.s)
+    if (known.length < 2) return [p]
+    const groups = [[known[0]]]
+    for (let j = 1; j < known.length; j++) {
+      const prev = groups[groups.length - 1]
+      if (prev[prev.length - 1].s / known[j].s > SCALE_SPLIT) groups.push([known[j]])
+      else prev.push(known[j])
+    }
+    if (groups.length < 2) return [p]
+    for (const x of sized) if (!known.includes(x)) groups[0].push(x)
+    return groups.map(g => ({ ...p, keys: g.sort((a, b) => a.i - b.i).map(x => x.k), scaleSplit: true }))
+  })
+}
+
+/** The typical size of a series: the 90th percentile of |value| over its finite readings (null when none). */
+export function typicalSize(values) {
+  const a = []
+  for (const v of values ?? []) if (typeof v === 'number' && Number.isFinite(v)) a.push(Math.abs(v))
+  if (!a.length) return null
+  a.sort((x, y) => x - y)
+  return a[Math.floor(0.9 * (a.length - 1))]
+}
+
+/**
  * ECharts `grid` rectangles for a stack of panels, in percent of the chart box.
  *
  * ⛔ THE GAP IS NOT DECORATION. Adjacent fills need a visible surface gap or two panels
@@ -171,8 +208,8 @@ export function panelIndexByKey(panels) {
  */
 export const PRICE_PANE_WEIGHT = 0.45
 
-export function layoutPanels(selected, { split = false, priceKey = null, priceLabel = null, unitFn = unitOf } = {}) {
-  const base = panelsFor(selected, unitFn)
+export function layoutPanels(selected, { split = false, priceKey = null, priceLabel = null, unitFn = unitOf, scaleOf = null } = {}) {
+  const base = split ? panelsFor(selected, unitFn) : splitByScale(panelsFor(selected, unitFn), scaleOf)
   const panels = split
     ? base.flatMap(p => p.keys.map(key => ({ ...p, label: shortOf(key), keys: [key], split: true })))
     : base

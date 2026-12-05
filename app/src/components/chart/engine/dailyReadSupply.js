@@ -29,7 +29,7 @@ import { boundDocument } from './knobBind'
 import { bindConstsFor } from './ast/bind'
 // ⭐⭐ E107 — UCT data reads inside a daily read, placed on the daily bars (`dataReadsOnDailyBars`)
 import { formulaDataReadOf } from './ast/parse.js'
-import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness, placeDataReadRows } from './otherSymbols'
+import { dataReadsOnDailyBars, dataFreshnessRecordOf, markDataFreshness, placeDataReadRows, scriptDataReadsOf } from './otherSymbols'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
 // ⭐⭐ (2026-12-01) a JavaScript indicator's declared reads are the formula lane's trees (`jsLane/scriptReads.js`)
 import { scriptReadTrees } from './jsLane/scriptReads.js'
@@ -45,10 +45,18 @@ function boundAt(def, inputs) {
  *  indicator holds none of its own; its declared reads ARE formula trees (`scriptReadTrees`: `tf(close, 'D')`,
  *  `tf(sym('SPY', close), 'D')`), so `bar.tf('D')` on a chart below a day is supplied the symbol's daily bars by exactly
  *  this module, and shows the last FINISHED day, never today's forming one. */
+/** `tf(sym(<id>, close), 'D')`: a script's data read as the formula lane's daily read (E1). */
+export function dailyDataTree(id) {
+  return { type: 'tf', value: 'D', args: [{ type: 'sym', value: id, args: [{ type: 'series', name: 'close' }] }] }
+}
+
 function treesOf(def) {
   const c = def && def.compute
   if (!c || typeof c !== 'object') return []
-  if (c.kind === 'script') return scriptReadTrees(def)
+  // ⭐⭐ (2026-12-04, capability matrix A1936 / A2679) and its declared UCT data reads (`bar.data(id)`), each read INSIDE
+  // a daily read below a day (E1, as a formula's must be: `scriptColumns.js::dataReadDefinition`), so their DAILY bars
+  // are fetched and placed here. Asked only below a day (`dailyReadNeeds` / `dailyReadSupplyFor` callers).
+  if (c.kind === 'script') return [...scriptReadTrees(def), ...scriptDataReadsOf(def).map(dailyDataTree)]
   const out = []
   if (c.ast && typeof c.ast === 'object') out.push(c.ast)
   if (c.trees && typeof c.trees === 'object') for (const k of Object.keys(c.trees)) out.push(c.trees[k])

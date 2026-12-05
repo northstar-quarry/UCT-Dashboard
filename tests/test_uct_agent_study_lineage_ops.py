@@ -86,6 +86,15 @@ def _periods(src):
                    meta={"period_type": "quarter", "datasets": {}, "member_sources": ["UCT fixture"], "notes": []})
 
 
+def _filed_periods(src):
+    """SEC-style periods: each carries the day its filing became public (period_events dates them by it)."""
+    t = _periods(src)
+    filed = ["2024-05-01", "2024-08-01", "2024-11-01", "2025-02-14", "2025-05-01"]
+    rows = [{**r, "filed": f} for r, f in zip(t.rows, filed)]
+    return O.Table(type="table", columns=t.columns + [{"key": "filed", "type": "date", "source": src}], rows=rows,
+                   sources=t.sources, meta=t.meta)
+
+
 def _ranked(src):
     return O.OPS["rank"].run({"t": _table(src)}, {"by": "v"}, {}).table
 
@@ -100,12 +109,14 @@ FIXTURES = {
     "join": ({"a": _table, "b": _table}, {"on": "symbol"}),
     "period_change": ({"t": _periods}, {"fields": ["revenue"], "basis": "qoq"}),
     "stats": ({"t": _outcome_table}, {"of": "ret"}),
+    "period_events": ({"t": _filed_periods}, {"when": {"s": "revenue", "op": "gt", "v": 0}}),
     "backward": ({"s": _series, "at": _events}, {"horizons": [{"sessions": 5}]}),
     "event_study": ({"s": _series, "at": _events}, {"horizons": [{"sessions": 2}]}),
     "forward": ({"s": _series, "at": _events}, {"horizons": [{"sessions": 2}]}),
     "values_at": ({"s": _series, "at": _events}, {}),
     "compare": ({"b": _series}, {"now": "today", "then": CAL[10], "pctile": True}),
     "read": ({"s": _series}, {}),
+    "calendar_events": ({"s": _series}, {"rule": "month", "month": 2}),
     "find": ({"x": lambda src: _series(src, "x")}, {"cond": {"s": "x", "op": "gt", "v": 150}, "first": 2}),
     "similar": ({"a": lambda src: _series(src, "y"), "fwd": _series},
                 {"min_gap": "3S", "top_n": 3, "horizons": [{"sessions": 5}]}),

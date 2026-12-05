@@ -69,7 +69,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairQuoteView, pairSourceLine, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, pairSourceName, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -106,6 +106,12 @@ import { modifyDefinition } from './modifyDoor'
 const TICKER_KEY_RE = /^[A-Za-z.]$/
 
 const DWM = ['D', 'W', 'M']
+// The breadth universes whose live readings are provisional (server: `breadth_minute_bars.PROVISIONAL`).
+const PROVISIONAL_BREADTH_UNIVERSES = new Set(['us', 'nyse', 'nasdaq'])
+const BREADTH_PROVISIONAL_NOTE = {
+  text: 'Provisional until tonight',
+  title: "Today's readings for this universe are live estimates and are replaced by tonight's final count. Earlier sessions are final.",
+}
 
 /** What can change a header row's width WITHOUT asking for a layout: its text, how many elements it holds and their
  *  classes (an abbreviated label, a shed button, a bolded active timeframe). The fit checks below read layout
@@ -410,6 +416,9 @@ function ChartPane({
   const breadth = useBreadthSymbols()
   const breadthRec = breadth.get(sym)
   const isBreadth = !!breadthRec
+  // (owner 2026-12-04) US / NYSE / Nasdaq readings are counted live on a provisional basis and replaced by tonight's
+  // final count, so today's candles (intraday and the daily one) say so; UCT is final in real time.
+  const breadthProvisional = isBreadth && PROVISIONAL_BREADTH_UNIVERSES.has(String(breadthRec.universe || '').toLowerCase())
   // ⭐ A MARKET-INDICATOR SERIES IS BREADTH-LIKE TOO (finishing pass, 2026-10-07). NYSE:MCO,
   // NASDAQ:AD, US:ZBT, the A/D ratios, NAAIM… are daily values with no live quote, no volume
   // and no company — they were falling through to the STOCK treatment (candles, a market-cap
@@ -431,12 +440,14 @@ function ChartPane({
       ? String(miRec.display_symbol || miRec.symbol) : sym)
   const breadthLikeName = isBreadth ? breadthRec.name
     : (_miPrefix && _miDisplay.startsWith(_miPrefix) ? _miDisplay.slice(_miPrefix.length) : _miDisplay)
-  // A CURRENCY PAIR (BTCUSD; dark behind the server switch CRYPTO_BARS_ENABLED). `pair` is null
-  // for every other symbol (no request is sent for one), while the switch is off, and for a
-  // member it does not admit: then nothing below changes. For an admitted pair the chart is
-  // daily / weekly / monthly only (the server carries no intraday for a pair), takes no live
-  // ticks (the price stream carries stocks), shows no stock-session switch, and the header
-  // carries the pair's price with its source and that source's own time for it.
+  // A CURRENCY PAIR (BTCUSD, ETHUSD ... every USD pair FMP lists; dark behind the server switch
+  // CRYPTO_BARS_ENABLED). `pair` is null for every other symbol (no request is sent for one), while
+  // the switch is off, and for a member it does not admit: then nothing below changes. For an
+  // admitted pair the chart takes every timeframe (since 2026-12-04 the server serves 1-60 minute
+  // bars around the clock), shows every hour (no regular-session clip, no extended-hours shading:
+  // a pair has no session), takes no live ticks (the price stream carries stocks; its bars refresh
+  // by the bars poll), shows no stock-session switch, and the header carries the pair's price with
+  // its source and that source's own time for it.
   const pair = useCryptoPair(sym)
   const isPair = !!pair
   const pairQuote = useCryptoQuote(sym, isPair && !compact && !mini)
@@ -445,10 +456,14 @@ function ChartPane({
   // Funds/indexes/breadth have no meaningful "market cap" — the info row shows a
   // dash for them (like Next Earnings), only real stocks get a value.
   const isFundLike = isEtf(sym) || themeIdx.isIndex || isBreadthLike || isEcon || String(sym || '').startsWith('^')
-  const breadthTf = DWM.includes(tf) ? tf : 'D'
+  // ⭐ (2026-12-04, owner) A BREADTH SERIES TAKES EVERY TIMEFRAME: 1-60 minute candles from the live minute record
+  // (server: breadth_minute_bars, going forward only) beside its D/W/M history. A market-indicator series and an
+  // economic series stay daily-only (no intraday record exists for them).
+  const breadthTfSet = isBreadth ? TF_ORDER : DWM
+  const breadthTf = breadthTfSet.includes(tf) ? tf : 'D'
   // The timeframe the CHART actually draws -- one value for StockChart, the drawing/period
   // tools and the region's accessible name, so the name can never drift from the chart.
-  const effectiveTf = (isBreadthLike || isEcon || isPair) ? breadthTf : (themeIdx.isIndex ? indexTf : tf)
+  const effectiveTf = (isBreadthLike || isEcon) ? breadthTf : (themeIdx.isIndex ? indexTf : tf)
   const synthDailyOnly = themeIdx.isIndex || isBreadthLike || isEcon   // no live feed, D/W/M only
   // A theme index has no live-price feed (it's a synthetic pseudo-ticker), so
   // its header $/% change is the last bar's close vs the prior bar's close.
@@ -744,7 +759,7 @@ function ChartPane({
   // A breadth symbol has no intraday basis, so lock its TF bar to D/W/M (no overflow
   // escape to intraday) exactly like a host-supplied tfCodes lock. An explicit host
   // tfCodes still wins.
-  const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon || isPair) ? DWM : null)
+  const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon) ? breadthTfSet : null)
   // The /charts integrated header is ONE row at every width (owner 11-14).
   const oneRowMode = !!slots?.identityDragClass && !mini && showTfBar
   // Header size (owner 12-01): on the board the header is drawn zoomed by the chart's scale text size
@@ -1651,7 +1666,7 @@ function ChartPane({
   const tfBarEl = showTfBar ? (
     <ChartTfBar
       rootRef={tfBarRef}
-      tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
+      tf={(isBreadthLike || isEcon) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
       onTfIntent={onTfChange ? onTfIntent : null}
@@ -1771,10 +1786,11 @@ function ChartPane({
           delistedDate={isDelisted ? delistedInfo.delisted_date : null}
           sourceNote={isPair ? {
             text: pairView.kind === 'price'
-              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairView.source}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
-              : `${pair.source || 'FMP'} daily bars`,
-            title: `${pairSourceLine(pairView)}. Daily, weekly and monthly bars only, with a bar for every day of the week. The price is read again every 30 seconds.`,
-          } : null}
+              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
+              : `${pair.source || 'FMP'} bars`,
+            // (2026-12-04) the newest candle follows CoinGecko's price while the server holds one (api/crypto_live.py)
+            title: `${pairSourceLine(pairView)}. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows CoinGecko's price within seconds while CoinGecko prices the pair (Data provided by CoinGecko).`,
+          } : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
@@ -1844,8 +1860,9 @@ function ChartPane({
             // with the indicator's full name beneath it, mirroring a stock's ticker +
             // company name.
             liveUpdates: false,
-            // a breadth / indicator series: daily-only, no intraday feed (StockChart
-            // paints its cached history at once and skips intraday prefetches)
+            // a breadth / indicator series: no stock feed (StockChart paints its cached history at once and skips
+            // intraday prefetches). A breadth series' intraday candles tick through the bars poll at the server's
+            // live cadence (`live_poll_ms`), not a price stream.
             breadthSeries: true,
             watermark: breadthLikeSym,
             watermarkName: breadthLikeName,
@@ -1869,11 +1886,15 @@ function ChartPane({
             watermarkBrandMark: true,   // UCT compass mark, not a company-logo lookup
           } : {})}
           {...(isPair ? {
-            // CURRENCY PAIR: /api/bars serves its daily bars (one for every day of the week),
-            // so no barsOverride. No live ticks and no today-seed (both follow the stock
-            // session), and only the D/W/M warm-up (`breadthSeries`: daily-only series).
+            // CURRENCY PAIR: /api/bars serves its bars on every timeframe (one daily bar for every
+            // day of the week; intraday around the clock), so no barsOverride. No live ticks and
+            // no today-seed (both follow the stock session), only the D/W/M warm-up
+            // (`breadthSeries`), every hour shown (`forceExtendedHours`) and no pre/post-market
+            // shading (`roundTheClock`): a pair has no session.
             liveUpdates: false,
             breadthSeries: true,
+            forceExtendedHours: true,
+            roundTheClock: true,
             watermarkName: pair.name,
           } : {})}
           {...(isEcon ? {

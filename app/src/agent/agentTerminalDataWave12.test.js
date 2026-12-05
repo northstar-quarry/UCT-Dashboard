@@ -569,11 +569,13 @@ describe('routing words', () => {
     registerServerGatedBuiltins()
     const texts = [...new Set(allPhrasings().filter(p => !ALL.includes(p.intent.id)).map(p => p.ph.text)), 'show me the leeders', 'chnage the theme', 'the bord', 'ratng', 'scroe',
       'estimtes', 'histroy', 'consensu', 'revenu', 'splt', 'dela', 'compnay', 'segmnt', 'targt', 'deeds']
-    // the REACH of the three new name words, pinned: a misspelling one edit from "fails", "deliver" or "deals" gains that word as
-    // a candidate (and keeps every candidate it had). No corpus phrasing is among them (the list above stays unchanged).
+    // the REACH of the three new name words, pinned. "deals" is a plain lexicon word: a misspelling one edit from it gains it.
+    // "fails" and "deliver" are SCOPED to their capability's own phrase (stock.failsToDeliver `lexiconScope: 'name'`, nl/lexicon.js):
+    // they are a correction only where the corrected words read "fails to deliver", so a whole-word "fail" ("which conditions
+    // does it pass or fail") keeps exactly the readings it had before the wave (2026-12-04, unblocks #3829's corpus phrasing).
     const REACH = {
-      fail: ['["tail","rail"]', '["tail","rail","fails"]'], fials: ['["fills"]', '["fills","fails"]'], delivr: ['[]', '["deliver"]'],
-      deal: ['["teal","real"]', '["teal","real","deals"]'], dels: ['[]', '["deals"]'], 'fials to delivr': ['[]', '["fills to deliver","fails to deliver"]'],
+      fail: ['["tail","rail"]', '["tail","rail"]'], fials: ['["fills"]', '["fills"]'], delivr: ['[]', '[]'],
+      deal: ['["teal","real"]', '["teal","real","deals"]'], dels: ['[]', '["deals"]'], 'fials to delivr': ['[]', '["fails to deliver"]'],
     }
     const fix = (t, lex) => JSON.stringify((correctTypos(t, lex) || []).map(v => v.text))
     const read = (xs) => { const lex = lexiconFor(null); return xs.map(t => fix(t, lex)) }
@@ -588,7 +590,59 @@ describe('routing words', () => {
     expect(Object.fromEntries(Object.keys(REACH).map((t, i) => [t, [reachBefore[i], read([t])[0]]]))).toEqual(REACH)
     // the six add only their own name words the production catalog does not know; every other word of a summary and a hint is
     // either already known or written in CAPITALS, which the lexicon skips
-    expect([...lexiconFor(null).words].filter(w => !known.has(w)).sort()).toEqual(['deals', 'deliver', 'fails'])
+    expect([...lexiconFor(null).words].filter(w => !known.has(w)).sort()).toEqual(['deals'])
+    expect([...lexiconFor(null).scoped.keys()].sort()).toEqual(['deliver', 'fails'])
+  })
+
+  // ── the lexicon's SCOPE (2026-12-04): "fail" is ordinary vocabulary ("which conditions does it pass or fail", #3829) ──
+  const FAIL_ASK = 'which conditions of my Momentum Screen does ZQAA fail'
+  const armedLexicon = async (on) => {
+    _resetAgentConfig(); wire(on ? PAIRS.map(p => p[0]) : []); await loadAgentConfig(); registerServerGatedBuiltins()
+    return lexiconFor(null)
+  }
+
+  it('a whole-word "fail" is never corrected to "fails": its readings are the same with the six on or off', async () => {
+    const off = correctTypos(FAIL_ASK, await armedLexicon(false))
+    const on = correctTypos(FAIL_ASK, await armedLexicon(true))
+    for (const n of ALL) expect(allCapabilityNames()).toContain(n)
+    expect(JSON.stringify(on)).toEqual(JSON.stringify(off))
+    expect((on || []).some(v => /\bfails\b/i.test(v.text))).toBe(false)
+    // routing: the corrected readings name none of this wave's groups
+    const lex = lexiconFor(null)
+    const groups = selectGroups(FAIL_ASK, { correct: (t) => (correctTypos(t, lex) || []).map(v => v.text) }).selected
+    expect(groups).not.toContain(ROUTE_GROUP)
+    for (const v of on || []) expect(wordKeys(v.text), v.text).toEqual([])
+  })
+
+  it('the fails-to-deliver phrase family still reads its misspellings and routes', async () => {
+    const lex = await armedLexicon(true)
+    const texts = (t) => (correctTypos(t, lex) || []).map(v => v.text)
+    expect(texts('fials to delivr for ZQAA')).toEqual(['fails to deliver for ZQAA'])
+    expect(texts('show the fail to deliver data for ZQAA')).toContain('show the fails to deliver data for ZQAA')
+    expect(texts('NVDA fails to deliver')).toEqual([])                     // a scoped word as typed is known, never "corrected"
+    for (const q of ['failures to deliver for ZQAA', 'fails to deliver for ZQAA', 'fails-to-deliver for ZQAA', 'fail to deliver for ZQAA']) {
+      expect(wordKeys(q), q).toEqual(['ftd'])
+      expect(selectGroups(q, { correct: (t) => texts(t) }).selected, q).toContain(ROUTE_GROUP)
+    }
+    // the abbreviation is untouched by the lexicon (a word in CAPITALS is a ticker to it), so the scope cannot change how it
+    // routes; no route word names "ftd" (it is also a follow-through day): that was so before the scope too
+    expect(correctTypos('FTD for ZQAA', lex)).toBeNull()
+    expect(wordKeys('FTD for ZQAA')).toEqual([])
+  })
+
+  it('a scoped word is a correction only inside its phrase, and only while its capability is registered', async () => {
+    const off = await armedLexicon(false)
+    expect(off.scoped.size).toBe(0)
+    expect(correctTypos('fials to delivr for ZQAA', off)).toBeNull()
+    const on = await armedLexicon(true)
+    expect(on.words.has('fails') || on.words.has('deliver')).toBe(false)
+    expect(on.scoped.get('fails')).toBeTruthy()
+    expect((correctTypos('the delivr date for ZQAA', on) || []).some(v => /deliver/.test(v.text))).toBe(false)
+    // self-mutant pins (premutant 2026-12-04: L2, L7, L8)
+    expect(correctTypos('the delivr date for ZQAA', on)).toBeNull()                     // nothing left after the scope: null
+    expect((correctTypos('fials-to-delivr for ZQAA', on) || []).map(v => v.text)).toEqual(['fails-to-deliver for ZQAA'])
+    const known = lexiconFor(null, ['the fails column'])                                    // another source uses the word
+    expect(known.words.has('fails') && !known.scoped.has('fails') && known.scoped.has('deliver')).toBe(true)
   })
 
   it('no OTHER capability\'s capreg corpus phrasing is named by these words (armed, the group rides with none of them)', () => {

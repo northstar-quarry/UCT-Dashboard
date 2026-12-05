@@ -18,14 +18,25 @@ import { isIntradayTailStale } from './marketSession'
 export const TAIL_CATCHUP_POLL_MS = 1500
 export const TAIL_CATCHUP_MAX_TRIES = 5
 export const INTRADAY_POLL_MS = 30_000
+// ⭐ (2026-12-04) A SERVER-DIRECTED LIVE CADENCE. A series whose server records its forming candle every few seconds
+// (a breadth series: the live tip, ~2 s) says so with `live_poll_ms` on an answer whose newest candle is live RIGHT
+// NOW, and omits it when the market is closed or its feed stalled. The poll follows it while it is present and falls
+// back to the ordinary cadence the moment it is not, so a stalled or closed series never ticks.
+export const LIVE_POLL_MIN_MS = 1000
+export function livePollOf(v) {
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? Math.min(INTRADAY_POLL_MS, Math.max(LIVE_POLL_MIN_MS, n)) : null
+}
 
 export function createTailPollState() {
   return { key: '', tries: 0 }
 }
 
 /** Next poll delay (ms) for the chart keyed `key` (`${sym}_${tf}`). Mutates `st`. */
-export function nextTailPollMs(st, key, { tailT, tf, tailStatus = null, retryAfterSec = null } = {}) {
+export function nextTailPollMs(st, key, { tailT, tf, tailStatus = null, retryAfterSec = null, livePollMs = null } = {}) {
   if (st.key !== key) { st.key = key; st.tries = 0 }
+  const live = livePollOf(livePollMs)
+  if (live != null) { st.tries = 0; return live }
   const unverified = tailStatus === 'unverified'
   if (!unverified && (!tailT || !isIntradayTailStale(tailT, tf))) { st.tries = 0; return INTRADAY_POLL_MS }
   if (st.tries >= TAIL_CATCHUP_MAX_TRIES) return INTRADAY_POLL_MS
@@ -64,9 +75,26 @@ export function watchdogGapMs(attempts) {
 // window; a current tail keeps 15 s.
 export const INTRADAY_DEDUP_MS = 15_000
 export const REPAIR_DEDUP_MS = 1000
-export function intradayDedupMs({ tailClass = null, tailStatus = null } = {}) {
+// ⭐ (2026-12-04) `serverPaced`: a series whose server directs its live cadence (`live_poll_ms`, breadth intraday).
+// The SWR hook's revalidate keeps the config of the KEY'S FIRST RENDER (swr 2.4: useCallback deps [key, cache]),
+// before any answer has said "live" — so the 1 s window must come from what the chart IS, not from an answer.
+// Measured on localhost: without it the 2 s cadence fetched every ~16 s.
+export function intradayDedupMs({ tailClass = null, tailStatus = null, livePollMs = null, serverPaced = false } = {}) {
+  if (serverPaced || livePollOf(livePollMs) != null) return REPAIR_DEDUP_MS     // a 15 s window would swallow every live tick
   return (tailClass === 'behind' || tailClass === 'gapped' || tailStatus === 'unverified')
     ? REPAIR_DEDUP_MS : INTRADAY_DEDUP_MS
+}
+
+// ── (2026-12-04) A CURRENCY PAIR'S D/W/M POLL: the server-directed live cadence, a pair only ──
+// A pair's server folds CoinGecko's live price into the forming day / week / month and says so with `live_poll_ms`
+// (api/crypto_bars.py); `pairLive` is true only for a pair (ChartPane `roundTheClock`). A stock's daily poll is the
+// 5-minute cadence and its dedupe window whatever the chart passes, exactly as before, whatever an answer carries.
+export const DAILY_POLL_MS = 300_000
+export function dailyPollMs({ pairLive = false, livePollMs = null } = {}) {
+  return pairLive ? (livePollOf(livePollMs) ?? DAILY_POLL_MS) : DAILY_POLL_MS
+}
+export function dailyDedupMs({ pairLive = false, dedupMs }) {
+  return pairLive ? REPAIR_DEDUP_MS : dedupMs
 }
 
 // ── The LIVE badge: the COMPLETE truth only when feed AND candles agree ──

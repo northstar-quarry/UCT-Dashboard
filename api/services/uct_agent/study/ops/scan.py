@@ -422,8 +422,8 @@ def _run(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(t, counts=counts)
 
 
-register_op(OpSpec("scan.find", {}, "scalar", _find, _find_args, reads=_reads_screener))
-register_op(OpSpec("scan.explain", {"screen": ("scalar",)}, "table", _explain, reads=_reads_screener))
-register_op(OpSpec("scan.run", {"screen": ("scalar",)}, "table", _run, _run_args, scan=True, reads=_reads_screener,
+register_op(OpSpec("scan.find", {}, "scalar", _find, _find_args, reads=_reads_screener, dated=False))
+register_op(OpSpec("scan.explain", {"screen": ("scalar",)}, "table", _explain, reads=_reads_screener, dated=False))
+register_op(OpSpec("scan.run", {"screen": ("scalar",)}, "table", _run, _run_args, scan=True, reads=_reads_screener, dated=False,
                    columns_used=_run_columns_used, check_node=_run_node, optional=frozenset({"screen"}),
                    precharge=_precharge))

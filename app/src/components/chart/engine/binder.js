@@ -2853,7 +2853,9 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // ⭐⭐ HOST WORKER — THE PANE ASKING: this chart's binder and this instance. A costly
             // host document is computed off the main thread for a chart's request only, and a
             // newer request of the same pane supersedes an older one (`hostLaneAsync.js`).
-            hostPane: `${noticeScope}\u0001${inst.instanceId}` }))
+            hostPane: `${noticeScope}\u0001${inst.instanceId}`,
+            // ⚡ (2026-12-04) a hidden layer's chart: every host document to the worker (hostLaneAsync `hostOffMain`)
+            ...(ctx.hostOffMain === true ? { hostOffMain: true } : {}) }))
         if (!r.ok || !r.value) { computeMemo.delete(inst.instanceId); noteRuntimeErrorStop(inst.instanceId, null); runCols.set(inst.instanceId, null); continue }
         cols = r.value
         // ⛔ AN EMPTY COLUMN SET IS NOT MEMOIZED. Every native returns at least
@@ -4104,13 +4106,13 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     for (const b of held) {
       if (b && b.series) {
         pendingData.delete(b.series)
-        attempt(() => b.series.setData([]))
+        attempt(() => b.series.setData(lwcSafeData([])))   // every binder write goes through the guard (lwcSafe.wiring rail)
         if (typeof onSeriesSet === 'function') { try { onSeriesSet(b.series) } catch { /* the chart's own */ } }
         drawnFrom.delete(b.series)
         drawnSym.delete(b.series)
       }
       if (b && Array.isArray(b.runSeries) && b.runSeries.length) {
-        for (const rs of b.runSeries) { pendingData.delete(rs); attempt(() => rs.setData([])) }
+        for (const rs of b.runSeries) { pendingData.delete(rs); attempt(() => rs.setData(lwcSafeData([]))) }
         b.runData = b.runSeries.map(() => null)
       }
     }

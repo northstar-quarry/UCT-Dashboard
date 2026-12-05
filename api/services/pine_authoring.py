@@ -42,6 +42,16 @@ RUNS_STATES = ("runs", "runs-with-notes")
 #: The longest script the assistant may write (characters). Far under the runtime document's own
 #: cap (`runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES`), which a test holds this below.
 SCRIPT_MAX_CHARS = 24_000
+#: ⭐⭐ (2026-12-04, frontier F066) WHERE A DRAWING SITS. A Renko script placed each brick at `bar_index + slot` with `slot`
+#: growing over the whole history: the bricks drifted right of the bars that formed them, past the 500-bar future limit
+#: (the engine stops a script there, as TradingView does: `objectRuntime.FUTURE_BAR_LIMIT`).
+DRAWING_X_RULE = (
+    "a drawing's x (xloc.bar_index) is the bar that formed it, `bar_index` or an earlier bar, and never more than 500 "
+    "bars past the bar being computed (the script stops there). Never `bar_index + a counter` that keeps growing over "
+    "the history: drawings laid out in a row drift right of their bars and stop the script. Bricks or boxes laid out "
+    "from the chart's closes (Renko, point and figure) sit at the bar each one formed on (several formed on one bar "
+    "share that bar's x: a bar coordinate is a whole number, and a fraction is dropped), and the reply says they are an "
+    "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
 
@@ -295,6 +305,14 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
             unsure = True
             continue
         own_symbol = sym in _CHART_SYMBOLS or (chart_sym and sym.upper().split(":")[-1] == chart_sym)
+        # ⭐⭐ (2026-12-04 sealed run, round 6) A BENCHMARK NAMED BY ITS TICKER IS ASKED FOR, WHATEVER CHART IS OPEN. A
+        # reusable script relative to SPY, written while the chart is ON SPY, read `request.security("SPY", ...)`: that
+        # was taken for "the chart's own symbol on its own timeframe" (a read nobody asked for), sent back, and the
+        # repair declined it. A symbol written by its letters (never `syminfo.tickerid`) that the member's words name is
+        # the benchmark the script is for: relative to it, it draws flat on this chart, and the reply says so
+        # (`definition_conversation.chart_is_benchmark_line` over `relative_symbols`).
+        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(":")[-1] in named:
+            continue
         if not own_symbol:
             ticker = sym.upper().split(":")[-1]
             if ticker not in named:
@@ -313,6 +331,39 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
     if unsure:
         return OTHER_READ_UNSURE, []
     return (OTHER_READ_NOT_ASKED, sorted(set(unasked))) if unasked else (OTHER_READ_ASKED, [])
+
+
+#: (review of #3886, B3) a symbol input's default, and a request whose symbol is a literal or such an input
+_SYMBOL_INPUT = re.compile(r"\b(\w+)\s*=\s*input(?:\.symbol|\.string)?\(\s*(?:defval\s*=\s*)?[\"']([^\"']+)[\"']")
+_REQUEST_VAR = re.compile(r"\b(\w+)\s*=\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,")
+
+
+def relative_symbols(script: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a script is RELATIVE to: a `request.security` of a symbol written by its
+    letters (or a symbol input's default) whose value is divided by, or differenced against, the chart's own `close`
+    (`close / spy`, `spy - close`, inline too). A script that only reads that symbol (its RSI, its own average, another
+    symbol over it) is relative to nothing here. Read from the code, never the prose; [] when unsure."""
+    if not isinstance(script, str) or not script.strip():
+        return []
+    code = _code_only(script)
+    inputs = {m.group(1): m.group(2) for m in _SYMBOL_INPUT.finditer(code)}
+    out: List[str] = []
+
+    def ticker(expr: str) -> Optional[str]:
+        expr = expr.strip()
+        lit = re.fullmatch(r"[\"']([^\"']+)[\"']", expr)
+        raw = lit.group(1) if lit else inputs.get(expr)
+        return raw.strip().upper().split(":")[-1] if raw else None
+
+    for m in _REQUEST_VAR.finditer(code):
+        t, var = ticker(m.group(2)), re.escape(m.group(1))
+        if t and re.search(r"\bclose\s*[-/]\s*" + var + r"\b|\b" + var + r"\s*[-/]\s*close\b", code):
+            out.append(t)
+    for m in re.finditer(r"\bclose\s*[-/]\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,", code):
+        t = ticker(m.group(1))
+        if t:
+            out.append(t)
+    return list(dict.fromkeys(out))
 
 
 def other_read_repair(unasked: List[str], chart: Any = None) -> str:
@@ -866,7 +917,7 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
     limits = ref.get("limits") or {}
     out += _lines("LIMITS", [f"- {family}: {row['default']} kept by default, at most {row['most']} "
                              f"(declare with `{row['declare']}` in `indicator(...)`)" for family, row in limits.items()]
-                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters"])
+                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters", f"- {DRAWING_X_RULE}"])
 
     out += _lines("TEXT", [", ".join(f"`{t}`" for t in ref.get("text") or [])])
     out += _lines("ARRAYS", [", ".join(f"`{a}`" for a in ref.get("arrays") or [])])
@@ -889,6 +940,133 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
         examples += [f"### {e['title']}", f"Shows: {e['shows']}.", "```pine", e["source"].rstrip("\n"), "```", ""]
     out += _lines("WORKED EXAMPLES (each runs on this engine as written)", examples)
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier F025) A SCRIPT THE ASSISTANT WROTE IS CHECKED AS A PROGRAM BEFORE IT IS OFFERED
+# --------------------------------------------------------------------------- #
+#
+# A script stopped inside its first `if`, called `gaptWidthDummy()` (defined nowhere) and drew nothing it described,
+# yet passed the first look (size and shape only) and was offered with a reply describing the whole indicator. The
+# server holds no Pine compiler (the chart's engine is the one), so this reads the structure a compiler would refuse:
+# an unclosed string or bracket, a script that ends inside a statement, a call to a function the script never defines
+# and Pine does not have (the closed list of real built-in names, `pineBuiltins.json`, the support loop's own), and a
+# script that shows nothing at all. Measured on the committed corpus (266 real scripts) and the worked examples: none of
+# these fires on any of them. A NAMESPACED name the list does not hold (`ta.someNewCall`) is only said, never refused:
+# the list is not complete for every namespace.
+#
+# ⛔ ONLY FOR THE ASSISTANT'S OWN ANSWER (the script turn's loop). A member's pasted script keeps the first look alone.
+PINE_BUILTINS_PATH = indicator_support.ALLOWLIST_PATH     # the one list the support loop reads too
+_PINE_KEYWORDS = frozenset({
+    "if", "for", "while", "switch", "and", "or", "not", "import", "export", "type", "var", "varip", "method", "return",
+    "else", "to", "by", "in", "true", "false", "na", "int", "float", "bool", "string", "color", "line", "label", "box",
+    "table", "array", "matrix", "map", "series", "simple", "const", "input", "enum"})
+_PINE_OUTPUTS = re.compile(
+    r"\b(?:plot|plotshape|plotchar|plotcandle|plotbar|plotarrow|hline|fill|bgcolor|barcolor|alertcondition|alert|"
+    r"(?:line|label|box|table|polyline|linefill)\s*\.\s*new|strategy\s*\.\s*\w+)\s*\(")
+_PINE_CALL = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:[ \t]*\.[ \t]*[A-Za-z_]\w*)*)[ \t]*(?:<[^<>()\n]*>)?[ \t]*\(")
+_PINE_DEF = re.compile(r"^\s*(?:export\s+)?(?:method\s+)?([A-Za-z_]\w*)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>", re.M)
+_PINE_TYPE = re.compile(r"^\s*(?:export\s+)?(?:type|enum)\s+([A-Za-z_]\w*)", re.M)
+_PINE_IMPORT = re.compile(r"^\s*import\s+\S+\s+as\s+([A-Za-z_]\w*)", re.M)
+_PINE_DANGLING = re.compile(r"(?:=>|[,(\[+\-*/?:=]|\band|\bor)\s*$")
+
+
+@lru_cache(maxsize=1)
+def pine_builtin_names() -> frozenset:
+    """The closed list of real Pine built-in names (`pineBuiltins.json`, read by the support loop too)."""
+    return frozenset(json.loads(PINE_BUILTINS_PATH.read_text(encoding="utf-8"))["names"])
+
+
+def _pine_code(src: str) -> Optional[str]:
+    """``src`` with `//` comments removed and string contents blanked (quotes kept; a string may run across lines to
+    its closing quote), or None when a string never closes."""
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == "/" and src.startswith("//", i):
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if c in "\"'":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            if j >= n:
+                return None
+            out.append(c + "\n" * src[i + 1:j].count("\n") + c)
+            i = j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _pine_calls(code: str) -> List[str]:
+    """Every call's dotted name in ``code`` (spaces taken out), in order."""
+    return [re.sub(r"\s+", "", m.group(1)) for m in _PINE_CALL.finditer(code)]
+
+
+def compile_problem(pine: Any) -> Optional[str]:
+    """Why THIS script, as the assistant wrote it, would not compile or would draw nothing, in one sentence for its
+    repair; None when its structure holds. (A first look of `script_problem` passed first.)"""
+    if not isinstance(pine, str) or not pine.strip():
+        return None
+    code = _pine_code(pine)
+    if code is None:
+        return "a string is never closed: the script was cut off. Return the whole script, complete"
+    closing = {"(": ")", "[": "]", "{": "}"}
+    stack: List[str] = []
+    for ch in code:
+        if ch in closing:
+            stack.append(closing[ch])
+        elif ch in ")]}":
+            if not stack or stack.pop() != ch:
+                return "its brackets do not match: the script does not compile. Return the whole script, complete"
+    if stack:
+        return "a bracket is never closed: the script was cut off. Return the whole script, complete"
+    lines = [ln for ln in code.split("\n") if ln.strip()]
+    if lines and (_PINE_DANGLING.search(lines[-1].rstrip()) or re.match(r"\s*(?:if|for|while|switch)\b", lines[-1])):
+        return ("it ends inside a statement (its last line is unfinished): the script was cut off. Return the whole "
+                "script, complete")
+    known = pine_builtin_names()
+    defined = set(_PINE_DEF.findall(code)) | set(_PINE_TYPE.findall(code)) | set(_PINE_IMPORT.findall(code))
+    undefined = []
+    for name in _pine_calls(code):
+        if "." in name or name.startswith("__") or name in _PINE_KEYWORDS or name in known or name in defined:
+            continue
+        undefined.append(name)
+    if undefined:
+        names = ", ".join(f"`{n}()`" for n in dict.fromkeys(undefined))
+        return (f"it calls {names}, which the script never defines and Pine does not have: the script does not "
+                f"compile. Define it, or use the built-in that does this")
+    if not _PINE_OUTPUTS.search(code):
+        return ("it shows nothing: no plot, shape, fill, background, bar colour or drawing. Return the whole script, "
+                "with what it draws")
+    return None
+
+
+def unconfirmed_calls(pine: Any) -> List[str]:
+    """The namespaced calls of a Pine namespace (``ta.``, ``math.`` ...) that the built-in list does not hold and the
+    script does not define: said to the member, never refused (the list is not complete for every namespace)."""
+    code = _pine_code(pine) if isinstance(pine, str) else None
+    if code is None:
+        return []
+    known = pine_builtin_names()
+    spaces = {n.split(".")[0] for n in known if "." in n}
+    defined = set(_PINE_DEF.findall(code)) | set(_PINE_TYPE.findall(code)) | set(_PINE_IMPORT.findall(code))
+    out = []
+    for name in _pine_calls(code):
+        parts = name.split(".")
+        if len(parts) < 2 or parts[0] not in spaces or parts[0] in defined or name in known:
+            continue
+        if any(".".join(parts[:k]) in known for k in range(1, len(parts))):
+            continue                                           # a method on a built-in value (box.all.size())
+        out.append(name)
+    return list(dict.fromkeys(out))
+
+
+UNCONFIRMED_LINE = ("UCT could not confirm {names} as Pine built-in{s}; the chart's own check decides whether the script "
+                    "runs.")
 
 
 _VERSION_LINE = re.compile(r"\s*//\s*@version\s*=\s*([0-9]+)\s*$")

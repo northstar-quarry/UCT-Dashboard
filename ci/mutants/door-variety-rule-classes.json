@@ -78,8 +78,8 @@
       "id": "VR-9",
       "mutant": "an event built as a state dead-ends on the last attempt (the wording gate made hard)",
       "file": "api/services/definition_conversation.py",
-      "from": "                                               \"event-as-state\"))\n",
-      "to": "                                               ))\n",
+      "from": "                                               \"event-as-state\",\n",
+      "to": "",
       "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_THE_GATE_is_soft\"",
       "expectRed": "test_THE_GATE_is_soft"
     },

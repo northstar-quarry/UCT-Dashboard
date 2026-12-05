@@ -27,7 +27,7 @@ import { prependOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS, historyRe
 import { memPeek, memPut, memPeekSavedAt } from '../../utils/barsMemCache'
 import { timingMark } from '../../utils/intradayTiming'
 import { classifyIntradayTail, isCacheCurrentForView, expectedFormingBar, isDailyTodayBarStaleForPaint, dailyCachePaintVerdict } from '../../utils/marketSession'
-import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs } from '../../utils/intradayTailPoll'
+import { createTailPollState, nextTailPollMs, tailRetriesExhausted, intradayDedupMs, livePollOf, dailyPollMs, dailyDedupMs } from '../../utils/intradayTailPoll'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { FIRST_PAINT_BARS, firstPaintBarsFor, spliceDeepLeftOfFresh } from '../../utils/barsBackfill'
 import { barsHistoryUrl } from '../../data/barStore/network'
@@ -202,6 +202,7 @@ const noIdbSeed = () => NO_IDB_SEED
 
 export function useLegacyChartBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, dedupMs, breadthSeries, replayCutoff,
+  roundTheClock = false,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
   _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint, _overlayActive,
   barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed, _setIntradayDeepArmed,
@@ -758,16 +759,29 @@ export function useLegacyChartBars({
     if (json && !json.delta) _tailFullDoneRef.current = base
     return json
   }, [instFetcher])
-  const _tailKey = _tailKeyed ? [_primaryBase, _loadSeqRef.current] : null
+  // ⭐ (2026-12-04) The third part is the PACING the key was opened with. swr 2.4's revalidate keeps the config of the
+  // key's FIRST render (useCallback deps [key, cache]), so a dedupe window cannot be narrowed later for the same key:
+  // a breadth chart opened before the breadth registry landed (`breadthSeries` false) kept the 15 s window for good,
+  // and its 2 s live cadence fetched every ~15 s (measured on localhost, 1h after a reload). When the pacing changes,
+  // the key does, once, and the new key's first render carries the 1 s window (`intradayDedupMs` serverPaced).
+  const _tailKey = _tailKeyed ? [_primaryBase, _loadSeqRef.current, breadthSeries ? 'paced' : ''] : null
   const { cache: _swrCache } = useSWRConfig()
   const _prevTailKeyRef = useRef(null)
   useEffect(() => {
     const prev = _prevTailKeyRef.current
     _prevTailKeyRef.current = _tailKey
-    if (prev && (!_tailKey || prev[0] !== _tailKey[0] || prev[1] !== _tailKey[1])) {
+    if (prev && (!_tailKey || prev[0] !== _tailKey[0] || prev[1] !== _tailKey[1] || prev[2] !== _tailKey[2])) {
       try { _swrCache.delete(unstable_serialize(prev)) } catch { /* best-effort */ }
     }
-  }, [_tailKey?.[0], _tailKey?.[1]])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [_tailKey?.[0], _tailKey?.[1], _tailKey?.[2]])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⭐ (2026-12-04) A CURRENCY PAIR'S D/W/M BARS FOLLOW THE SERVER'S LIVE CADENCE TOO (`roundTheClock`: ChartPane
+  // passes it for a pair only). Its server folds CoinGecko's live price into the forming day / week / month and says
+  // so with `live_poll_ms` (api/crypto_bars.py `_live_fields`), exactly as a breadth / pair intraday answer does; the
+  // poll follows it while present and keeps the 5-minute cadence the moment it is not. `&rtc=1` (ignored by the
+  // server) makes the pair's daily key its own: swr 2.4 fixes a key's dedupe window at its first render, and a
+  // 60 s window would swallow every 5 s tick (the same reason the intraday tail key carries 'paced'). A stock never
+  // has `roundTheClock`, so its key, dedupe and cadence are exactly what they were.
+  const _pairDailyLive = !!roundTheClock && !isIntraday
   const swrUrl = (_hasOverride || _isCustomTf)
     ? null
     : _tailKeyed
@@ -775,7 +789,7 @@ export function useLegacyChartBars({
     : ((sym && idbLoaded && idbReadyForRef.current === `${sym}_${_barsTf}`)
         ? (_toParam != null
             ? `/api/bars/${encodeURIComponent(sym)}?tf=${resolvedTf}&bars=${_primaryBars}${_sessQ}&to=${encodeURIComponent(_toParam)}`
-            : `/api/bars/${encodeURIComponent(sym)}?tf=${resolvedTf}&bars=${_primaryBars}${_sessQ}${_sinceParam != null ? `&since=${encodeURIComponent(String(_sinceParam))}` : ''}`)
+            : `/api/bars/${encodeURIComponent(sym)}?tf=${resolvedTf}&bars=${_primaryBars}${_sessQ}${_sinceParam != null ? `&since=${encodeURIComponent(String(_sinceParam))}` : ''}${_pairDailyLive ? '&rtc=1' : ''}`)
         : null)
 
   // Self-healing poll cadence: with no refreshInterval, the chart was frozen
@@ -815,10 +829,20 @@ export function useLegacyChartBars({
   // The server's latest verdict for THIS chart, readable before useSWR returns (the
   // dedupe window above must be decided when a request starts).
   const _lastTailStatusRef = useRef(null)
+  // (2026-12-04) the newest answer's server-directed live cadence (breadth intraday: ~2 s while its candle forms)
+  const _lastLivePollRef = useRef(null)
   // The retry counter lives in a ref and advances inside SWR's timer, which renders
   // nothing — so UPDATING → DELAYED (and back) would never reach the screen. Bump a
   // render exactly when the budget flips.
   const [, _bumpTailBudget] = useState(0)
+  // ⭐ (2026-12-04) SWR asks `refreshInterval(data)` only when its timer FIRES, or when the function's identity
+  // changes. A chart opens with no data, so its first delay was the 30 s ceiling and a live breadth candle sat
+  // frozen for up to 30 s after every open/switch. The server's cadence is part of this function's identity: when
+  // a live cadence arrives, changes or goes away, SWR restarts its timer and reads the new delay at once. It is
+  // keyed by THIS load's request (`_primaryBase`, the tail key's own base — no new key is built; one-key census): a
+  // 1m → 1h switch keeps 2000 ms, and an unkeyed value would not change
+  // when the new key's first answer lands, leaving that key on the 30 s delay it was scheduled with while empty.
+  const [_liveCadence, _setLiveCadence] = useState(null)
   const _intradayPollMs = useCallback((latest) => {
     const key = `${sym}_${_barsTf}`
     const _wasSpent = tailRetriesExhausted(_tailCatchupRef.current, key)
@@ -835,11 +859,14 @@ export function useLegacyChartBars({
       tailT, tf: resolvedTf,
       tailStatus: latest?.tail_status ?? null,
       retryAfterSec: latest?.retry_after ?? null,
+      livePollMs: latest?.live_poll_ms ?? null,
     })
     if (tailRetriesExhausted(_tailCatchupRef.current, key) !== _wasSpent) _bumpTailBudget(n => n + 1)
     return _ms
-  }, [sym, resolvedTf])
-  const refreshInterval = replayCutoff ? 0 : (isIntraday ? _intradayPollMs : 300_000)
+  }, [sym, resolvedTf, _liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
+  const _pairDailyPollMs = useCallback((latest) => dailyPollMs({ pairLive: true, livePollMs: latest?.live_poll_ms }),
+    [_liveCadence])  // eslint-disable-line react-hooks/exhaustive-deps -- _liveCadence restarts SWR's timer (see above)
+  const refreshInterval = replayCutoff ? 0 : (isIntraday ? _intradayPollMs : (_pairDailyLive ? _pairDailyPollMs : 300_000))
   const { data, error, mutate, isValidating } = useSWR(
     swrUrl,
     _tailKeyed ? _tailFetcher : instFetcher,
@@ -847,14 +874,17 @@ export function useLegacyChartBars({
       // ⭐ Narrowed only while an intraday tail repair is active (see intradayDedupMs):
       // a 15 s dedupe silently swallowed every 1.5 s catch-up try.
       dedupingInterval: isIntraday
-        ? intradayDedupMs({ tailClass: _intradayTail, tailStatus: _lastTailStatusRef.current })
-        : dedupMs,
+        ? intradayDedupMs({ tailClass: _intradayTail, tailStatus: _lastTailStatusRef.current, livePollMs: _lastLivePollRef.current, serverPaced: !!breadthSeries })
+        : dailyDedupMs({ pairLive: _pairDailyLive, dedupMs }),
       revalidateOnFocus: false,
       refreshInterval,
       refreshWhenHidden: false,
       onErrorRetry: barsSwrOnErrorRetry,
     }
   )
+  _lastLivePollRef.current = isIntraday ? (data?.live_poll_ms ?? null) : null
+  const _cadenceNow = `${_primaryBase}|${(isIntraday || _pairDailyLive) ? livePollOf(data?.live_poll_ms) : null}`
+  useEffect(() => { _setLiveCadence(_cadenceNow) }, [_cadenceNow])
   // Expose the latest mutate() to the live-bar writers (stale-closure-safe) so the
   // contiguity-guard self-heal can force an immediate revalidation. mutate() fires
   // even when refreshInterval polling is paused (hidden/popped-out window), which is
@@ -1192,8 +1222,8 @@ export function useLegacyChartBars({
   // reached it was a cold fetch = the "only 5min lags" report.)
   useEffect(() => {
     if (!sym || !backgroundWarm) return
-    // ⭐ (2026-10-10) a breadth series is D/W/M only — the server collapses every intraday tf
-    // to D, so warming '5'..'1' was ~5 extra full-history requests per open for nothing.
+    // ⭐ (2026-10-10) a breadth series warms D/W/M only. (2026-12-04) Breadth now HAS intraday bars, but they are
+    // not pre-warmed: ~5 extra reads per open for timeframes rarely opened, and an opened one polls its live cadence.
     const ORDER = breadthSeries ? ['D', 'W', 'M'] : ['D', '5', '60', '30', '15', 'W', 'M', '1']
     const tfs   = ORDER.filter(t => t !== resolvedTf)
     let cancelled = false

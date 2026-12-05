@@ -65,7 +65,7 @@
         "stats"
       ],
       "lines": [
-        "{stats.of}: {stats.n} values, median {stats.median}, mean {stats.mean}, from {stats.min} to {stats.max}.",
+        "{stats.of_label}: {stats.n} values, median {stats.median}, mean {stats.mean}, from {stats.min} to {stats.max}.",
         "{stats.hit} of {stats.n} were {stats.hit_words} ({stats.hit_ci}).",
         "Every session in the same span: median {stats.baseline_median}; {stats.baseline_hit_rate} {stats.hit_words}.",
         "{stats.baseline_note}.",

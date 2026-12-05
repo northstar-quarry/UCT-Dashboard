@@ -512,13 +512,23 @@ export function handleDemoRequest(rawUrl, init = {}, nowMs = Date.now()) {
   const isBreadth = p.startsWith('/api/breadth-monitor')
   const isPos = p.startsWith('/api/positioning/')
   const isCot = p.startsWith('/api/cot/')
-  const isBars = /^\/api\/bars\/[^/]+$/.test(p) && /^(W|D)$/.test(q.get('tf') || '') && !q.has('warm') && !q.has('session')
-  if (!isBreadth && !isPos && !isCot && !isBars) return null
+  const barsSym = (p.match(/^\/api\/bars\/([^/]+)$/) || [])[1]
+  const breadthRec = barsSym ? breadthSymbolOf(decodeURIComponent(barsSym)) : null
+  const isBars = !breadthRec && !!barsSym && /^(W|D)$/.test(q.get('tf') || '') && !q.has('warm') && !q.has('session')
+  if (!isBreadth && !isPos && !isCot && !isBars && !breadthRec) return null
 
   const state = REPLAY ?? demoState(demoClock(nowMs))
   const today = state.clock.today
   // a replay answers the Breadth endpoints it can from the captured day; the rest go to the network
   if (REPLAY && !isBreadth) return null
+
+  // a breadth symbol on /charts (any tf): synthetic candles, never the real series
+  if (breadthRec) {
+    if (method !== 'GET') return null
+    const tf = String(q.get('tf') || 'D').toUpperCase()
+    if (!/^(1|5|15|30|60|D|W|M)$/.test(tf)) return { status: 400, body: { detail: 'unsupported tf' } }
+    return ok(breadthBarsAnswer(state, breadthRec, decodeURIComponent(barsSym).toUpperCase(), tf, nowMs, q.get('since'), q.get('session')))
+  }
 
   if (isBreadth) {
     // custom metrics (2026-12-04): the REAL engine on the local server (BREADTH_CUSTOM_DEMO=1 seeds its session)
@@ -528,6 +538,13 @@ export function handleDemoRequest(rawUrl, init = {}, nowMs = Date.now()) {
     if (p === '/api/breadth-monitor/dates') return ok(datesAnswer(state, q))
     if (p === '/api/breadth-monitor/series') return ok(seriesAnswer(state, q))
     if (p === '/api/breadth-monitor/live') return ok(liveAnswer(state, nowMs))
+    // the 5-second live tip (2026-12-04): the live row, a little different each ask
+    if (p === '/api/breadth-monitor/live/tip') {
+      const l = liveAnswer(state, nowMs)
+      if (!l.session_live || l.superseded) return ok({ ok: false })
+      const row = Object.fromEntries(Object.entries(l.row).filter(([, v]) => typeof v === 'number' && Number.isFinite(v)))
+      return ok({ ok: true, session_date: l.session_date, t: Math.round(nowMs / 1000), as_of: l.as_of, row, custom: {} })
+    }
     if (p === '/api/breadth-monitor/event-studies') return ok(eventStudies(state))
     if (p === '/api/breadth-monitor/analogues') {
       const topN = clamp(Number(q.get('top_n')) || 5, 3, 10)
@@ -605,3 +622,177 @@ export function handleDemoRequest(rawUrl, init = {}, nowMs = Date.now()) {
 }
 
 export { HISTORY_START }
+
+// ── /charts: a breadth symbol's bars (2026-12-04, intraday candles + the A/D tickers) ─────────────────────────
+// The server serves a breadth series' 1-60 minute candles from its live minute record (breadth_minute_bars) and its
+// D/W history from the daily store, today's daily candle built from the intraday record. These are the demo's
+// SYNTHETIC equivalents, same shapes: intraday `t` = unix seconds of the bucket start (session-anchored at 9:30), D/W
+// `t` = 'YYYY-MM-DD' (W keyed to its Friday), every observed candle `ohlc: 1`, and `live` / `live_poll_ms` while
+// the newest candle forms. Net advancers (`adv_decline`) RESETS daily: each session opens near 0.
+let BREADTH_SYMS = new Map()
+/** `/api/breadth-symbols` (the real server's answer) → which symbols the demo answers bars for. */
+export function setBreadthSymbols(payload) {
+  const m = new Map()
+  for (const r of payload?.symbols || []) {
+    if (r?.symbol && r.metric) m.set(String(r.symbol).toUpperCase(), { metric: r.metric, universe: r.universe || 'uct' })
+  }
+  for (const [alias, canon] of Object.entries(payload?.aliases || {})) {
+    const rec = m.get(String(canon).toUpperCase())
+    if (rec) m.set(String(alias).toUpperCase(), rec)
+  }
+  BREADTH_SYMS = m
+}
+export function breadthSymbolOf(sym) {
+  return BREADTH_SYMS.get(String(sym || '').toUpperCase()) || null
+}
+
+const DEMO_INTRADAY_TFS = { 1: 1, 5: 5, 15: 15, 30: 30, 60: 60 }
+const DEMO_INTRADAY_SESSIONS = 5          // the record is going-forward only: a few sessions deep
+const DEMO_OBSERVED_DAYS = 40             // older daily bars are bodies (net advancers: close only)
+const DEMO_LIVE_POLL_MS = 2000
+
+function demoRound(key, v) {
+  return INT_KEYS.has(key) ? Math.round(v) : PRICE_KEYS.has(key) ? round(v, 2) : round(v, 2)
+}
+
+/** One session's 1m values, open → `upTo` (the demo's own walk), with the open of a resetting count near 0. */
+function minuteValues(date, key, prevRow, curRow, upTo, universe) {
+  const c = valueOf(curRow, key)
+  if (c == null) return []
+  const o = key === 'adv_decline'
+    ? Math.round(c * 0.04 + rng(hashSeed(`adopen:${universe}:${date}`)).normal() * 25)
+    : openOf(prevRow, curRow, key)
+  return sessionPathFor(date, key, o, c, upTo, 100_000, universe)
+}
+
+/** 1m values → 1m candles: open = the minute's first reading (the prior minute's last), a small wick each side. */
+function minuteCandles(date, key, values, universe) {
+  const r = rng(hashSeed(`wick:${universe}:${date}:${key}`))
+  const out = []
+  let prev = null
+  for (const [t, v] of values) {
+    const o = prev == null ? v : prev
+    const span = Math.max(Math.abs(v - o), key === 'adv_decline' ? 6 : Math.abs(v) * 0.0015 + 0.02)
+    const h = demoRound(key, Math.max(o, v) + Math.abs(r.normal()) * span * 0.5)
+    const l = demoRound(key, Math.min(o, v) - Math.abs(r.normal()) * span * 0.5)
+    out.push({ t, o, h, l, c: v, v: 0, ohlc: 1 })
+    prev = v
+  }
+  return out
+}
+
+/** The server's grids (bar_contract.grid_for): buckets from the 9:30 open, or (`clock`: a `session=eth` 60m read, which
+ *  the server builds from 15m on CLOCK hours) ET clock floors — ET is a whole-hour UTC offset, so a unix floor is one. */
+function aggregateMinutes(candles, date, minutes, clock = false) {
+  if (minutes <= 1) return candles
+  const open = nyEpoch(date, 9, 30)
+  const span = minutes * 60
+  const out = []
+  for (const b of candles) {
+    const start = clock ? Math.floor(b.t / span) * span : open + Math.floor((b.t - open) / span) * span
+    const last = out[out.length - 1]
+    if (last && last.t === start) {
+      last.h = Math.max(last.h, b.h); last.l = Math.min(last.l, b.l); last.c = b.c
+    } else out.push({ ...b, t: start })
+  }
+  return out
+}
+
+function fridayOf(iso) {
+  const d = new Date(`${iso}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + ((5 - d.getUTCDay() + 7) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
+/** The server's `normalize_session`: 'rth' | 'eth' | null. */
+function normSession(v) {
+  const s = String(v ?? '').trim().toLowerCase()
+  return (s === 'rth' || s === 'regular') ? 'rth' : (s === 'eth' || s === 'ext' || s === 'extended') ? 'eth' : null
+}
+
+/** `{bars, live}` for one breadth symbol at `tf` (synthetic). `session` as the server reads it: it picks the 60m grid
+ *  and is echoed, because the chart drops a 60m answer whose `session` is not its key's ('60e' = eth). */
+export function breadthBarsAnswer(state, rec, sym, tf, nowMs, since = null, sessionParam = null) {
+  const session = DEMO_INTRADAY_TFS[tf] ? normSession(sessionParam) : null
+  const clockGrid = tf === '60' && session === 'eth'
+  const { metric, universe } = rec
+  const view = row => (universe === 'uct' ? row : universeRow(row, universe))
+  const rows = state.stored.rows
+  const { clock, liveTarget } = state
+  const live = clock.liveActive && liveTarget
+  const liveRow = live ? mixedDay(view(rows[rows.length - 1]), view({ ...liveTarget, date: clock.liveDate })) : null
+  const upToNow = Math.min(clock.minute, CLOSE_MIN - 1)
+  // the forming minute moves every tick (a new reading every ~2 s)
+  const formingJitter = (key, v) => {
+    const j = rng(hashSeed(`tick:${universe}:${key}:${Math.floor(nowMs / DEMO_LIVE_POLL_MS)}`)).normal()
+    return demoRound(key, v + j * (key === 'adv_decline' ? 9 : Math.max(0.05, Math.abs(v) * 0.002)))
+  }
+  const sessionCandles = (date, prevRow, curRow, upTo, forming) => {
+    const vals = minuteValues(date, metric, prevRow, curRow, upTo, universe)
+    const cs = minuteCandles(date, metric, vals, universe)
+    if (forming && cs.length) {
+      const b = cs[cs.length - 1]
+      const c = formingJitter(metric, b.c)
+      cs[cs.length - 1] = { ...b, c, h: Math.max(b.h, c), l: Math.min(b.l, c) }
+    }
+    return cs
+  }
+  const minutes = DEMO_INTRADAY_TFS[tf]
+  const marketLive = !!(live && clock.marketOpen)
+  let bars = []
+  if (minutes) {
+    const n = rows.length
+    for (let i = Math.max(1, n - DEMO_INTRADAY_SESSIONS); i < n; i++) {
+      bars.push(...aggregateMinutes(sessionCandles(rows[i].date, view(rows[i - 1]), view(rows[i]), CLOSE_MIN - 1, false), rows[i].date, minutes, clockGrid))
+    }
+    if (live) {
+      bars.push(...aggregateMinutes(sessionCandles(clock.liveDate, view(rows[n - 1]), liveRow, upToNow, marketLive), clock.liveDate, minutes, clockGrid))
+    }
+  } else {
+    const daily = []
+    const n = rows.length
+    for (let i = 1; i < n; i++) {
+      const cur = view(rows[i])
+      const c = valueOf(cur, metric)
+      if (c == null) continue
+      if (i >= n - DEMO_OBSERVED_DAYS) {
+        const cs = sessionCandles(rows[i].date, view(rows[i - 1]), cur, CLOSE_MIN - 1, false)
+        if (cs.length) {
+          daily.push({ t: rows[i].date, o: cs[0].o, h: Math.max(...cs.map(b => b.h)), l: Math.min(...cs.map(b => b.l)), c: cs[cs.length - 1].c, v: 0, ohlc: 1 })
+          continue
+        }
+      }
+      const pc = valueOf(view(rows[i - 1]), metric)
+      const o = metric === 'adv_decline' || pc == null ? c : pc       // a resetting count's body is its close alone
+      daily.push({ t: rows[i].date, o, h: Math.max(o, c), l: Math.min(o, c), c, v: 0 })
+    }
+    if (live) {
+      const cs = sessionCandles(clock.liveDate, view(rows[n - 1]), liveRow, upToNow, marketLive)
+      if (cs.length) daily.push({ t: clock.liveDate, o: cs[0].o, h: Math.max(...cs.map(b => b.h)), l: Math.min(...cs.map(b => b.l)), c: cs[cs.length - 1].c, v: 0, ohlc: 1 })
+    }
+    if (tf === 'W' || tf === 'M') {
+      const wk = []
+      for (const b of daily) {
+        const key = tf === 'W' ? fridayOf(b.t) : `${b.t.slice(0, 8)}01`
+        const last = wk[wk.length - 1]
+        if (last && last.t === key) {
+          last.h = Math.max(last.h, b.h); last.l = Math.min(last.l, b.l); last.c = b.c
+          if (b.ohlc !== 1) delete last.ohlc
+        } else wk.push({ ...b, t: key })
+      }
+      bars = wk
+    } else bars = daily
+  }
+  const state_ = minutes ? (marketLive ? 'live' : 'closed') : undefined
+  const body = { ticker: sym, tf, bars, demo: true }
+  if (minutes) {
+    Object.assign(body, { session, live: state_, provisional: universe !== 'uct', newest_bar_is_forming: state_ === 'live' })
+    if (state_ === 'live') body.live_poll_ms = DEMO_LIVE_POLL_MS
+    if (since != null && Number.isFinite(Number(since))) {
+      const s = Number(since) > 1e10 ? Math.floor(Number(since) / 1000) : Number(since)
+      body.bars = bars.filter(b => b.t >= s)
+      body.delta = true
+    }
+  }
+  return body
+}

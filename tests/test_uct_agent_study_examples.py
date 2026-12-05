@@ -213,7 +213,7 @@ def test_e1_spy_drop_days_with_breadth_and_forward_returns(world, monkeypatch):
     assert s["median"] == pytest.approx(statistics.median(vals), abs=1e-9)
     assert (s["min"], s["max"]) == (pytest.approx(min(vals)), pytest.approx(max(vals)))
     assert s["hit"] == sum(1 for v in vals if v > 0)
-    assert text[0].startswith(f"close.30s: {len(vals)} values, median ")
+    assert text[0].startswith(f"Close: return over the next 30 sessions: {len(vals)} values, median ")
     assert text[-1] == "Descriptive, not predictive."
 
 

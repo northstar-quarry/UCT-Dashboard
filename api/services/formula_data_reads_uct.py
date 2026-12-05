@@ -99,7 +99,7 @@ def unserved_now(ticker: Any) -> Optional[str]:
         # ⭐⭐ (lane D1) Bitcoin is served only while `CRYPTO_BARS_ENABLED` is on (the switch its chart reads)
         from api import crypto_bars
         if crypto_bars.is_pair(t[len(CRYPTO_PREFIX):]) and crypto_bars.mode() == "off":
-            return (f"{t} ({crypto_bars.PAIRS[t[len(CRYPTO_PREFIX):]]['name']}) is not switched on for members right "
+            return (f"{t} ({(crypto_bars.pair_info(t[len(CRYPTO_PREFIX):]) or {}).get('name')}) is not switched on for members right "
                     "now (UCT's Bitcoin chart is off), so nothing that reads it is computed")
         return None
     from api.services.market_indicators import registry as mi
@@ -271,6 +271,12 @@ def econ_refusal(ticker: Any) -> Optional[str]:
 BREADTH_LIBRARY_FAMILY = "breadth_library"
 
 
+def _metric_meaning(metric: Any) -> str:
+    """The metric's one member-facing sentence (`breadth_metrics.DESCRIPTIONS`), its full stop dropped; '' if none."""
+    from api.services import breadth_metrics
+    return str(breadth_metrics.DESCRIPTIONS.get(str(metric or ""), "") or "").strip().rstrip(".")
+
+
 def _breadth_library_reads() -> List[Dict[str, Any]]:
     from api.services import breadth_universes as bu
     out = []
@@ -280,9 +286,14 @@ def _breadth_library_reads() -> List[Dict[str, Any]]:
             continue
         out.append({"ticker": sym, "family": BREADTH_LIBRARY_FAMILY, "field": row["metric"], "period": None,
                     "venue": "bars",
+                    # ⭐⭐ (2026-12-04, capability matrix A1974 A2057 A1862 A2768) and WHAT THE NUMBER COUNTS, inside
+                    # the bracket (a name match never reads it): "Up-Volume Issues" was read as up VOLUME and stood in
+                    # by total volume or by plain decliners, a different measure
                     "words": (f"{row['name']} over {row['universe_label']} ({bu.DESCRIPTIONS.get(uni, '')} Each "
                               "session's value is measured over that session's own members, never today's list run "
-                              "back over the past)"),
+                              "back over the past"
+                              + (f"; the number: {_metric_meaning(row['metric'])}" if _metric_meaning(row['metric'])
+                                 else "") + ")"),
                     "charts": ["D"]})
     return out
 

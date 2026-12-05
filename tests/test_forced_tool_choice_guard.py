@@ -145,11 +145,44 @@ def test_EVERY_forced_tool_call_in_the_backend_is_named_here():
     ("api/services/indicator_from_image.py", "candidates_from_image", "rejects", "create"),
 ])
 def test_each_guarded_turn_asks_the_guard_before_it_reaches_its_call(rel, turn, guard, the_call):
-    fn = next(n for n in ast.walk(_tree(rel)) if isinstance(n, ast.FunctionDef) and n.name == turn)
-    named = lambda n: getattr(n.func, "attr", getattr(n.func, "id", None))  # noqa: E731
-    asked = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and named(n) == guard]
-    called = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and named(n) == the_call]
+    tree = _tree(rel)
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == turn)
+    asked = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and _named(n) == guard]
+    # ⭐ (2026-12-04) EVERY way the turn reaches the call: the call itself, or a function of the same module that reaches
+    # it (0158525b2d wrapped `_call_model` in `_call_model_retrying`, a transport retry, and the turn called only that)
+    reaching = _reaching(tree, the_call) - {turn}
+    called = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and _named(n) in reaching]
     assert len(asked) == 1 and called and asked[0] < min(called), (turn, asked, called)
+
+
+def _named(n):
+    return getattr(n.func, "attr", getattr(n.func, "id", None))
+
+
+def _reaching(tree, the_call):
+    """``the_call`` and every module-level function of ``tree`` that calls it, directly or through another such one."""
+    bodies = {n.name: {_named(c) for c in ast.walk(n) if isinstance(c, ast.Call)}
+              for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    reach = {the_call}
+    while True:
+        more = {name for name, calls in bodies.items() if calls & reach} - reach
+        if not more:
+            return reach
+        reach |= more
+
+
+def test_CONTROL_the_retry_wrapper_counts_as_the_model_call():
+    """The rail above is not vacuous: the conversation turn reaches its model only through the retry wrapper, and a
+    guard asked AFTER that wrapper would be seen."""
+    tree = _tree("api/services/definition_conversation.py")
+    assert "_call_model_retrying" in _reaching(tree, "_call_model")
+    src = ast.parse("\n".join(("def turn():", "    _call_model_retrying([])", "    forced_tool_choice_unsupported()",
+                               "def _call_model_retrying(m):", "    return _call_model(m)", "")))
+    fn = src.body[0]
+    asked = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and _named(n) == "forced_tool_choice_unsupported"]
+    called = [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call)
+              and _named(n) in _reaching(src, "_call_model") - {"turn"}]
+    assert called and not asked[0] < min(called)
 
 
 # ── with a listed model: refused by name, and the HTTP layer is never touched ──

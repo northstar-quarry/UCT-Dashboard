@@ -337,7 +337,8 @@ def test_the_conversation_door_refuses_a_nested_expansion_by_name():
     from api.services import definition_conversation as conv
     with pytest.raises(conv._Refused) as exc:
         conv._check_tree("plot 'v'", _nest(15))
-    assert exc.value.gate == "resolve:expansion"
+    # (2026-12-03, review of #3851) a formula too large once written out is its own gate, handed to the script lanes
+    assert exc.value.gate == conv.EXPANSION_SIZE_GATE == "resolve:expansion-size"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")

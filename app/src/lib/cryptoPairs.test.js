@@ -1,6 +1,6 @@
 // Currency pairs on the client (lib/cryptoPairs.js). Rails:
-//   * only a symbol in the short candidate list is ever asked about: a stock, `BTC` (the fund),
-//     an empty or non-string symbol send NOTHING;
+//   * only a symbol shaped like a pair (letters and digits, then USD) is ever asked about, one
+//     pair per ask: a stock, `BTC` (the fund), an empty or non-string symbol send NOTHING;
 //   * a 404 (the switch off, or a member it does not admit), a failed read, a read in flight and
 //     an answer of the wrong shape all mean "not a pair", and a 404 is not asked again;
 //   * the quote is read only for a candidate, only when asked, and again on a timer;
@@ -33,11 +33,13 @@ beforeEach(() => { jsonFetcher.mockReset() })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('which symbols are asked about', () => {
-  it('the candidate list is BTCUSD, and BTC alone is not in it', () => {
+  it('a candidate is BTCUSD or any symbol shaped like a USD pair, and BTC alone is not one', () => {
     expect([...PAIR_CANDIDATES]).toEqual(['BTCUSD'])
     expect(pairCandidate('btcusd ')).toBe('BTCUSD')
-    for (const not of ['BTC', 'NVDA', 'BTC-USD', 'BTCUSDT', 'XBTCUSD', '', null, undefined, 7, {}]) expect(pairCandidate(not), String(not)).toBe(null)
-    expect([...PAIR_TFS]).toEqual(['D', 'W', 'M'])
+    for (const yes of ['ETHUSD', 'solusd', '1INCHUSD', 'DOGEUSD']) expect(pairCandidate(yes), yes).toBe(yes.toUpperCase())
+    for (const not of ['BTC', 'NVDA', 'USD', 'BTC-USD', 'BTCUSDT', 'X:BTCUSD', 'BTC.USD', '', null, undefined, 7, {}]) expect(pairCandidate(not), String(not)).toBe(null)
+    // every native timeframe: intraday is charted for a pair since 2026-12-04
+    expect([...PAIR_TFS]).toEqual(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
   })
 
   it('a stock, the fund BTC and an empty symbol have no key at all, for the list or the quote', () => {
@@ -45,7 +47,8 @@ describe('which symbols are asked about', () => {
       expect(pairsKey(sym), String(sym)).toBe(null)
       expect(pairQuoteKey(sym), String(sym)).toBe(null)
     }
-    expect(pairsKey('BTCUSD')).toEqual([PAIRS_URL, 'crypto-pairs'])
+    expect(pairsKey('BTCUSD')).toEqual([`${PAIRS_URL}?symbol=BTCUSD`, 'crypto-pairs'])
+    expect(pairsKey('solusd')).toEqual([`${PAIRS_URL}?symbol=SOLUSD`, 'crypto-pairs'])
     expect(pairQuoteKey('btcusd')).toEqual(['/api/crypto/quote/BTCUSD', 'crypto-quote'])
     expect(pairQuoteUrl('BTCUSD')).toBe('/api/crypto/quote/BTCUSD')
   })
@@ -65,7 +68,7 @@ describe('what the server admits', () => {
     expect(result.current).toBe(null)                       // in flight: not a pair yet
     await waitFor(() => expect(result.current).not.toBe(null))
     expect(result.current).toEqual({ symbol: 'BTCUSD', name: 'Bitcoin', base: 'BTC', quote: 'USD', source: 'FMP' })
-    expect(jsonFetcher.mock.calls.map(([u]) => u)).toEqual([PAIRS_URL])
+    expect(jsonFetcher.mock.calls.map(([u]) => u)).toEqual([`${PAIRS_URL}?symbol=BTCUSD`])
   })
 
   it('a 404 (the switch off) is "not a pair", and is not asked again', async () => {
@@ -128,8 +131,8 @@ describe('the quote read', () => {
     expect(result.current.error.status).toBe(500)
   })
 
-  it('asks again on its timer, no faster than twice the server\'s own hold', async () => {
-    expect(PAIR_QUOTE_POLL_MS).toBeGreaterThanOrEqual(30000)
+  it('asks again on its timer: 10 s (the server answers from memory between its own reads)', async () => {
+    expect(PAIR_QUOTE_POLL_MS).toBe(10000)
     vi.useFakeTimers({ shouldAdvanceTime: true })
     jsonFetcher.mockResolvedValue(QUOTE)
     renderHook(() => useCryptoQuote('BTCUSD'), { wrapper })

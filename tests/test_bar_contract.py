@@ -515,7 +515,7 @@ def test_non_store_branches_carry_identity_but_no_store_claims(monkeypatch):
     from api.services import breadth_symbols
     monkeypatch.setattr(breadth_symbols, "is_breadth_symbol", lambda t: True)
     monkeypatch.setattr(breadth_symbols, "build_breadth_bars",
-                        lambda t, tf, n: {"ticker": t, "tf": tf, "bars": [bar("2026-11-10")]})
+                        lambda t, tf, n, since=None: {"ticker": t, "tf": tf, "bars": [bar("2026-11-10")]})
     body = _body(br._serve_bars_impl("UCTA50", "D", 10))
     assert set(FIELDS) <= set(body)
     assert body["series_rev"] is None and body["complete_through"] is None

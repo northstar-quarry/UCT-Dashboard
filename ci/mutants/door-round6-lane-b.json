@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Round 6, lane B (2026-12-04, capability sweep final5): the formula lane's own recipe for a line summed from the k-th most recent pivot (T042), a change with no reply key given the door's reply, a sum since an anchor drawing no running-total note, a new named build with a default built rather than asked (T257), and a restart that re-seeds with what a max keeps said (T242). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "R6-1",
+      "mutant": "the formula lane never reads its own pivot recipe",
+      "file": "api/services/door_build_rules.py",
+      "from": "ONLY_IN = {\"formula\": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}\n",
+      "to": "ONLY_IN = {\"formula\": (COMPLETED_PERIOD_RULE,)}\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T042\"",
+      "expectRed": "test_THE_RULE_T042"
+    },
+    {
+      "id": "R6-11",
+      "mutant": "the formula lane hears 'drawn from the confirmation' beside its pivot-bar recipe",
+      "file": "api/services/door_build_rules.py",
+      "from": "OWN_IN = {\"formula\": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),\n",
+      "to": "OWN_IN = {\"formula\": (up_day_rule(), SCALE_PANE_RULE, WEEKS_RULE),\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_AGREES_B2_the_formula_block\"",
+      "expectRed": "test_AGREES_B2_the_formula_block"
+    },
+    {
+      "id": "R6-2",
+      "mutant": "the pivot recipe leaks into the script lanes",
+      "file": "api/services/door_build_rules.py",
+      "from": "for r in RULES + ONLY_IN.get(lane, ()) if r not in own)",
+      "to": "for r in RULES + ONLY_IN.get(\"formula\", ()) if r not in own)",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T042\"",
+      "expectRed": "test_THE_RULE_T042"
+    },
+    {
+      "id": "R6-3",
+      "mutant": "the recipe forgets the bar before each pivot (no offset)",
+      "file": "api/services/door_build_rules.py",
+      "from": "\"(cum(p * volume) - valuewhenOccurrence(c, offset 1 of cum(p * volume), k)) / (cum(volume) - \"",
+      "to": "\"(cum(p * volume) - valuewhenOccurrence(c, cum(p * volume), k)) / (cum(volume) - \"",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T042\"",
+      "expectRed": "test_THE_RULE_T042"
+    },
+    {
+      "id": "R6-4",
+      "mutant": "no lane is told a restart re-seeds and what a max keeps",
+      "file": "api/services/door_build_rules.py",
+      "from": "    LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,\n",
+      "to": "    LATER_ALERT_RULE, UNCOLOURED_STATE_RULE,\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T242\"",
+      "expectRed": "test_THE_RULE_T242"
+    },
+    {
+      "id": "R6-10",
+      "mutant": "no lane is told a state asked to be left uncoloured stays uncoloured",
+      "file": "api/services/door_build_rules.py",
+      "from": "    LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,\n",
+      "to": "    LATER_ALERT_RULE, STOP_RESTART_RULE,\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_UNCOLOURED\"",
+      "expectRed": "test_THE_RULE_UNCOLOURED"
+    },
+    {
+      "id": "R6-5",
+      "mutant": "a new named build with a default is asked about, not built",
+      "file": "api/services/definition_conversation.py",
+      "from": "    \"That is for CHANGING an indicator already built. Asked together with a NEW named indicator that has a standard \"\n",
+      "to": "    \"Asked together with a NEW named indicator that has a standard \"\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_RULE_T257\"",
+      "expectRed": "test_THE_RULE_T257"
+    },
+    {
+      "id": "R6-6",
+      "mutant": "a change with no reply key ships silent",
+      "file": "api/services/definition_conversation.py",
+      "from": "        missing = reply is None\n",
+      "to": "        missing = False\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_MEND_T042\"",
+      "expectRed": "test_THE_MEND_T042"
+    },
+    {
+      "id": "R6-7",
+      "mutant": "a sum since an anchor draws the running-total note",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    total = _is_call(node, (RUNNING_TOTAL_FN,)) and id(node) not in differenced\n",
+      "to": "                    total = _is_call(node, (RUNNING_TOTAL_FN,))\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_DOOR_T042\"",
+      "expectRed": "test_THE_DOOR_T042"
+    },
+    {
+      "id": "R6-8",
+      "mutant": "a difference against another total counts as a sum since an anchor",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if isinstance(src, dict) and json.dumps(src, sort_keys=True, default=str) == same:\n",
+      "to": "            if isinstance(src, dict):\n",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_CONTROL_T042\"",
+      "expectRed": "test_CONTROL_T042"
+    },
+    {
+      "id": "R6-9",
+      "mutant": "the offset around the earlier total is not read through",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if isinstance(src, dict) and src.get(\"type\") == \"offset\" and src.get(\"args\"):\n                src = src[\"args\"][0]\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_round6_lane_b.py -q -p no:cacheprovider -k \"test_THE_DOOR_T042\"",
+      "expectRed": "test_THE_DOOR_T042"
+    },
+    {
+      "id": "R6-12",
+      "mutant": "the door's reply never says a figure only the member has must be entered by them",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if theirs:\n            said.append(f\"UCT can't read ",
+      "to": "        if False:\n            said.append(f\"UCT can't read ",
+      "rail": "python -m pytest tests/test_converse_table_cells.py -q -p no:cacheprovider -k \"test_the_repair_is_accepted_and_the_member_gets_the_calculator\"",
+      "expectRed": "test_the_repair_is_accepted_and_the_member_gets_the_calculator"
+    }
+  ]
+}

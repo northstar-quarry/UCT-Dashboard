@@ -122,10 +122,17 @@ def test_a_placeholder_reply_on_a_change_is_refused(reply):
     "Two lines: the low plus the ATR and the high minus it.",
     "I've left a placeholder level at 100 for your entry; change it in the settings.",       # the WORD inside a sentence is a sentence
     "Not applicable to weekly charts: this reads daily bars.",
-    "", "   ",                                                                                # an empty reply is left as it was
 ])
 def test_CONTROL_a_sentence_and_an_empty_reply_are_left_alone(reply):
     assert refused_by(dc._refuse_a_placeholder_reply, {**GOOD, "reply": reply}) is None
+
+
+@pytest.mark.parametrize("reply", ["", "   "])
+def test_an_empty_reply_is_sent_back_as_empty_never_as_a_placeholder(reply):
+    """(2026-12-04 re-measure, T042 / T149) an EMPTY reply on a change is sent back while a call is left (the door writes
+    one on the last attempt, `mend_empty_reply`): it is refused as empty, never called a placeholder."""
+    got = refused_by(dc._refuse_a_placeholder_reply, {**GOOD, "reply": reply})
+    assert got is not None and got.gate == "envelope:reply-placeholder" and got.detail.startswith("`reply` is empty")
 
 
 def test_CONTROL_a_question_with_no_change_is_never_judged_by_its_reply():

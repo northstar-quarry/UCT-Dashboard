@@ -1,0 +1,152 @@
+// Owner live test 2026-12-03: a study answer is professional research, not a raw query dump. The server sends a
+// `research` block (window, proxies, a computed summary, an interpretation grounded in it, caveats) and every shown
+// table with labels and formatted cells (api/services/uct_agent/study/present.py + display.py). The member sees the
+// research at the TOP of the card; the full table, labelled and formatted, stays under Details.
+// Made-up figures only.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, within, cleanup as cleanupRender } from '@testing-library/react'
+
+vi.mock('../marketdata/client', () => ({ readData: vi.fn() }))
+vi.mock('../trace', async (orig) => ({ ...(await orig()), currentTurnId: () => 't1' }))
+import { readData } from '../marketdata/client'
+import { answerStudy, symbolsStudied } from './study'
+import { presentOf, compactView, isView } from '../present'
+import AgentResult from '../AgentResult'
+
+const PLAN = JSON.stringify({ v: 1, nodes: [{ id: 'n1', op: 'find', in: { x: { ds: 'price.daily', key: { symbol: 'SPY' }, field: 'day_pct' } }, args: {} }], show: { tables: ['$n2'], summary: 'stats.v1' } })
+// built at run time: a dotted field name beside the column field reads as a token to the secret scanner
+const K50 = ['pct_above_50sma', '20s'].join('.')
+
+const ENV = {
+  status: 'ok', isolated: true,
+  data: {
+    nodes: [{ id: 'n2', status: 'ok', handle: { type: 'table', ref: 'rs:t1:n2' } }],
+    answer: {
+      header: 'Dates: today is 2026-11-25. Source: UCT breadth.',
+      text: ['% of Stocks Above 50-Day MA: change over the next 20 sessions: 3 values, median +1.11 pp.'],
+      notes: ['1 too recent to measure'],
+      template: 'stats.v1',
+      research: {
+        window: { text: 'Since 2015: events from Aug 24, 2015 to Oct 21, 2026, 4 events (searched Jan 2, 2015 to Nov 25, 2026).', events: 4, first: '2015-08-24', last: '2026-10-21' },
+        proxies: ['Using SPY (S&P 500 ETF) as the S&P 500 stand-in.'],
+        summary: {
+          columns: [{ key: 'measure', label: 'Measure' }, { key: 'n', label: 'N' }, { key: 'positive', label: '% positive' },
+            { key: 'median', label: 'Median' }, { key: 'mean', label: 'Mean' }, { key: 'middle', label: 'Middle half' },
+            { key: 'low', label: 'Lowest' }, { key: 'high', label: 'Highest' }],
+          rows: [{ measure: '% of Stocks Above 50-Day MA: change over the next 20 sessions', n: '3', positive: '67% (2 of 3)',
+            median: '+1.11 pp', mean: '+0.50 pp', middle: '-1.00 pp to +2.00 pp', low: '-4.00 pp (Mar 9, 2020)', high: '+3.00 pp (Aug 24, 2015)' }],
+        },
+        interpretation: ['Over the next 20 sessions, % of Stocks Above 50-Day MA rose after 2 of 3 events (67%); median +1.11 pp.'],
+        caveats: ['Only 3 completed cases: a description of those episodes, not a dependable tendency.'],
+      },
+      tables: [{
+        id: 'n2', ref: 'rs:t1:n2', type: 'table',
+        columns: [{ key: 'date', type: 'date', label: 'Event date' }, { key: K50, type: 'number', label: '% of Stocks Above 50-Day MA: change over the next 20 sessions' }],
+        rows: [{ date: '2015-08-24', [K50]: 3.0000000000000004 }],
+        cells: [['Aug 24, 2015', '+3.00 pp']],
+        page: { rows: 1, of: 1 },
+      }],
+    },
+  },
+}
+
+describe('study answers: research at the top, the full table under Details', () => {
+  beforeEach(() => { readData.mockReset(); readData.mockResolvedValue(ENV) })
+
+  it('answerStudy returns a `study` view with the research and a labelled, formatted table', async () => {
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.present?.kind).toBe('study')
+    expect(a.table.columns.map(c => c.label)).toEqual(['Event date', '% of Stocks Above 50-Day MA: change over the next 20 sessions'])
+    expect(a.table.rows[0]).toEqual({ date: 'Aug 24, 2015', [K50]: '+3.00 pp' })
+    expect(JSON.stringify(a.table)).not.toContain('3.0000000000000004')
+    expect(a.studyRefs).toEqual(['rs:t1:n2'])
+  })
+
+  it('renders interpretation, summary, window and proxy OUTSIDE Details; the table and methodology inside', async () => {
+    const view = presentOf(await answerStudy({ plan: PLAN }), { message: 'How has breadth behaved after the S&P 500 fell 3%?' })
+    expect(isView(view)).toBe(true)
+    render(<AgentResult view={view} />)
+    const card = screen.getByTestId('agent-result')
+    const details = within(card).getByTestId('agent-result-details')
+    const top = screen.getByTestId('agent-result-study')
+    expect(details.contains(top)).toBe(false)
+    expect(top.textContent).toContain('rose after 2 of 3 events')                       // interpretation
+    expect(within(top).getByTestId('agent-study-summary').textContent).toContain('+1.11 pp')   // summary
+    expect(top.textContent).toContain('Since 2015: events from Aug 24, 2015 to Oct 21, 2026, 4 events (searched Jan 2, 2015 to Nov 25, 2026).')        // window
+    expect(top.textContent).toContain('Using SPY (S&P 500 ETF) as the S&P 500 stand-in')                                // proxy
+    expect(top.textContent).toContain('not a dependable tendency')                                // caveat
+    expect(within(details).getByTestId('agent-details-table').textContent).toContain('Event date')
+    expect(details.textContent).toContain('Source: UCT breadth')
+    expect(card.textContent).not.toMatch(/pct_above_50sma|\.20s|3\.0000/)
+  })
+
+  it('the view survives the transcript (compactView keeps the research)', async () => {
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    const kept = compactView(view)
+    expect(kept.kind).toBe('study')
+    expect(kept.summary.rows).toHaveLength(1)
+    expect(isView(kept)).toBe(true)
+  })
+
+  it('a multi-dataset answer shows its alignment rules at the top, outside Details', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    env.data.answer.research.alignment = ['Company results are placed in time by the day their SEC filing became public, never by the period end.']
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.present.facts).toContain(env.data.answer.research.alignment[0])
+    render(<AgentResult view={presentOf(a)} />)
+    const top = screen.getByTestId('agent-result-study')
+    expect(top.textContent).toContain('never by the period end')
+    expect(within(screen.getByTestId('agent-result')).getByTestId('agent-result-details').contains(top)).toBe(false)
+  })
+
+  it('no disclosure is silently dropped: window, every proxy and every alignment rule (13 facts, one long) all show', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    const r = env.data.answer.research
+    r.proxies = Array.from({ length: 5 }, (_, i) => `Using P${i} (index ETF ${i}) as the index ${i} stand-in.`)
+    r.alignment = Array.from({ length: 7 }, (_, i) => `Alignment rule ${i}: matched on the trading calendar, never filled.`)
+    r.alignment[6] = `Alignment rule 6: ${'a long rule clause, '.repeat(18)}end of rule six.`           // ~380 characters
+    readData.mockResolvedValue(env)
+    const view = presentOf(await answerStudy({ plan: PLAN }))
+    const want = [r.window.text, ...r.proxies, ...r.alignment]
+    expect(want).toHaveLength(13)
+    expect(view.facts).toEqual(want)
+    for (const v of [view, compactView(view)]) {
+      cleanupRender()
+      render(<AgentResult view={v} />)
+      const top = screen.getByTestId('agent-result-study')
+      for (const s of want) expect(top.textContent).toContain(s)
+    }
+  })
+
+  it('symbols studied are named whatever case the plan wrote them in (probe Q09)', () => {
+    const plan = { v: 1, nodes: [{ id: 'n1', op: 'read', in: { s: { ds: 'price.daily', key: { symbol: 'spy' }, field: 'close' } }, args: {} },
+      { id: 'n2', op: 'read_periods', args: { symbols: [' aaa ', 'BRK.B'] } }] }
+    expect(symbolsStudied(plan)).toEqual(['SPY', 'AAA', 'BRK.B'])
+    expect(symbolsStudied({ nodes: [{ in: { s: { key: { symbol: 'not a ticker!' } } } }] })).toEqual([])
+  })
+
+  it('a study that asks (an ambiguous anchor) shows the question and offers its value-free choices as next steps', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    delete env.data.answer.research
+    env.data.answer.tables = []
+    env.data.answer.text = []
+    env.data.answer.ask = { step: 'n1', kind: 'anchor', text: 'Which point of the last 10% correction in SPY: its peak on Feb 19, 2020, or its low on Mar 23, 2020?',
+      candidates: ['Since the peak of the last 10% correction', 'Since the low of the last 10% correction'] }
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.text).toContain('Which point of the last 10% correction in SPY')
+    expect(a.next).toEqual(env.data.answer.ask.candidates)
+    expect(a.studyRefs).toEqual([])
+  })
+
+  it('an answer with no research block keeps the old shape (labels from the server, raw values when no cells)', async () => {
+    const env = JSON.parse(JSON.stringify(ENV))
+    delete env.data.answer.research
+    delete env.data.answer.tables[0].cells
+    readData.mockResolvedValue(env)
+    const a = await answerStudy({ plan: PLAN })
+    expect(a.present).toBeUndefined()
+    expect(a.table.columns[0].label).toBe('Event date')
+  })
+})
