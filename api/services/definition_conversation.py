@@ -16294,7 +16294,6 @@ def unserved_named_script_facts(message: Any) -> str:
 #: build read ECON:UST2Y, UCT's own series of the same yield, whose values differ (another source, another publication
 #: timing, another unit). An economic read (`_RELEASE_UCT_PREFIXES`) read in place of the one named is refused for its
 #: repair (formula: `check_named_reads`; JavaScript: `script_js_conversation.js_turn`), with the named id.
-NAMED_READ_GATE = "envelope:named-read-substituted"
 
 
 def catalogue_named_reads(message: Any) -> List[Dict[str, str]]:
@@ -16351,7 +16350,7 @@ def check_named_reads(envelope: Mapping[str, Any], message: Any) -> None:
              if node.get("type") == "sym"]
     hit = named_read_substitute(message, reads)
     if hit is not None:
-        raise _Refused(NAMED_READ_GATE, named_read_repair(*hit))
+        raise _Refused("envelope:named-read-substituted", named_read_repair(*hit))
 
 
 def named_read_script_facts(message: Any) -> str:

@@ -310,6 +310,8 @@ EMPTY_REPLY_REPAIR = (
 # settings to add levels", "it is not drawn in a separate pane") is no claim. The program's own name speaks for it
 # ("MACD Histogram" may say histogram).
 REPLY_FIDELITY_GATE = "js:reply-fidelity"
+#: (2026-12-05) the formula gate's own name for a read in place of the one named (`dconv.check_named_reads`)
+NAMED_READ_GATE = "envelope:named-read-substituted"
 _OWN_PANE_CLAIM = re.compile(
     r"\b(?:in|into|on)\s+(?:its|their|a|an|the)\s+(?:own|separate|new|lower|second)\s+(?:pane|panel|window|sub-?chart)\b"
     r"|\b(?:pane|panel|sub-?chart)\s+below\b|\bsub-?pane\b|\blower\s+pane\b", re.I)
@@ -1173,9 +1175,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 trace["js"]["named_read"] = swapped[0]["ticker"]
                 if extra_state["attempts"] < MAX_CALLS:
                     messages = _with_repair(messages, tool_use_id, answer,
-                                            f"[js:{dconv.NAMED_READ_GATE}] " + dconv.named_read_repair(*swapped))
+                                            f"[js:{NAMED_READ_GATE}] " + dconv.named_read_repair(*swapped))
                     continue
-                return _refused(dconv.NAMED_READ_GATE, dconv.REFUSALS.get(dconv.NAMED_READ_GATE), **extra())
+                return _refused(NAMED_READ_GATE, dconv.REFUSALS.get(NAMED_READ_GATE), **extra())
             # ⭐⭐ (2026-12-02 capability sweep, T011 / T050) a proprietary name's program says it is an approximation
             owned = proprietary_problem(message, reply) if answer.get("disposition") == "script" else None
             if owned and extra_state["attempts"] < MAX_CALLS:

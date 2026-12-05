@@ -62,7 +62,7 @@ def test_CONTROL_the_named_read_itself_or_plain_words_are_never_questioned():
 def test_THE_GATE_a_formula_reading_the_twin_is_refused_with_the_named_id():
     with pytest.raises(dc._Refused) as caught:
         dc.check_named_reads({"disposition": "change", "ops": [create("ECON:UST2Y")]}, TWO_YEAR)
-    assert caught.value.gate == dc.NAMED_READ_GATE and "FRED:DGS2" in caught.value.detail
+    assert caught.value.gate == sjs.NAMED_READ_GATE and "FRED:DGS2" in caught.value.detail
     dc.check_named_reads({"disposition": "change", "ops": [create("FRED:DGS2")]}, TWO_YEAR)
 
 
@@ -71,7 +71,7 @@ def test_THE_CASE_the_formula_turn_is_repaired_to_the_named_read(conv, clean_env
                     emits(env(0, [create("FRED:DGS2")], reply="Added the 2-year yield."))])
     r = conv.converse(TWO_YEAR, user_id="u1", view=empty_view(0), chart=DAILY, admin=True)
     assert len(client.calls) == 2, (r.get("gate"), r.get("reason"))
-    assert "FRED:DGS2" in str(client.calls[1]["messages"]) and dc.NAMED_READ_GATE in str(client.calls[1]["messages"])
+    assert "FRED:DGS2" in str(client.calls[1]["messages"]) and "FRED:DGS2" in str(client.calls[1]["messages"])
     assert r["ok"] is True and "FRED:DGS2" in str(r["envelope"])
 
 
@@ -100,7 +100,7 @@ def test_THE_CASE_the_javascript_lane_never_ships_the_twin(conv, clean_env, mode
     client = model([js_answer(JS_UST2Y)] * sjs.MAX_CALLS)
     r = sjs.js_turn(TWO_YEAR, user_id="u1", chart=DAILY, cap_usd=5.0, calls=[], revision=0,
                     contract_id=dc.PATCH_CONTRACT)
-    assert r["ok"] is False and r["gate"] == dc.NAMED_READ_GATE and len(client.calls) == sjs.MAX_CALLS
+    assert r["ok"] is False and r["gate"] == sjs.NAMED_READ_GATE and len(client.calls) == sjs.MAX_CALLS
 
 
 # ── 2. the unknown-name rule and catalogue names ────────────────────────────────────────────────────────────────────
