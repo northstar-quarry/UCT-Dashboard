@@ -46,6 +46,7 @@ import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
 import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps } from './executor'
 import { notDoneLines } from './notDone'
+import { unfulfilledLines } from './fulfilment'   // fulfilment accounting (report-only, UCT_AGENT_ITEMS_REPORT): a declared change that did not happen is said
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
@@ -88,7 +89,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols, serverItemsReport } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -919,6 +920,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const saidRef = useRef('')                // the member's words this turn (how much an answer shows)
   const memoryRef = useRef(null)            // GATE C session memory (agent/memory.js) — this chat only
   const tapRef = useRef(null)               // ⭐ PHASE 2: outcome kinds recorded while one step of a multi-step request runs
+  const fulfilTapRef = useRef(null)         // fulfilment accounting: { kind, actions } of every record while a model plan runs (flag on only)
   const undoAfterRef = useRef(null)         // hotfix 2026-11-03: a model plan "change …, then undo it" — the Undo waits for the change
   const undoneFirstRef = useRef(false)      // review F3: a planned Undo ran FIRST this turn — a later "didn't change anything" isn't true
   const createdRef = useRef(null)           // review #771: { turn, refs } — the charts the latest committing request created
@@ -1187,6 +1189,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     L().onRecord(body)
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
+    if (fulfilTapRef.current && body?.outcomeData?.kind) fulfilTapRef.current.push({ kind: body.outcomeData.kind, actions: Array.isArray(body.outcomeData.actions) ? body.outcomeData.actions : [] })
     if (v2TapRef.current) v2TapRef.current.push(body)
     // a local turn's time to its first useful output (content-free: one number) rides the telemetry row
     const ms = turnOutputMs()
@@ -4072,7 +4075,20 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const outer = tapRef.current
         const kinds = []
         tapRef.current = kinds
-        try { await execute(ops, { path: 'model', mode: disposition, member: null, voice, words: text }) } finally { tapRef.current = outer; if (outer) outer.push(...kinds) }
+        // ⭐ FULFILMENT ACCOUNTING, REPORT-ONLY (owner live test 2026-12-05, (h): a remove executed as a LIST, never said): with
+        // the server's UCT_AGENT_ITEMS_REPORT on, each change the model DECLARED (its items, `change: true`) is set against the
+        // ops that carry it and what this execution's records say they came to; one that did not happen is said in a fixed
+        // sentence after the receipts (fulfilment.js). Off (default): nothing is tapped or said — master, byte for byte.
+        // Under the ledger's `on` its accounting block speaks instead (never twice).
+        const fulfil = serverItemsReport() && Array.isArray(env.items) && aggregateSaid(ledgerOwner.current) ? [] : null
+        const outerFul = fulfilTapRef.current
+        if (fulfil) fulfilTapRef.current = fulfil
+        try { await execute(ops, { path: 'model', mode: disposition, member: null, voice, words: text }) } finally { tapRef.current = outer; if (outer) outer.push(...kinds); if (fulfil) fulfilTapRef.current = outerFul }
+        if (fulfil) {
+          let missing = []
+          try { missing = unfulfilledLines(text, { items: env.items, ops: env.ops, refs: Object.keys(refMap || {}), outcomes: fulfil, isQuery: (a) => !!getCapability(a)?.query }) } catch { missing = [] }
+          if (missing.length) notDoneRef.current = [...(notDoneRef.current || []), ...missing]
+        }
         // ⭐ NLM-1 STEP PLANS (dark): each step's postcondition read back from the board (and the touched charts' saved copy)
         // — one plain line: what is in place, what is not, what is not saved. A plan waiting on an approval card is read
         // back when the card is decided (approve) — nothing of it has run yet
