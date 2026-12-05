@@ -346,6 +346,8 @@ def _calendar_events(inputs: dict, a: dict, ctx: dict) -> Result:
                         "no_closure_years": len(no_closure)}
     if not point:
         meta["coverage"] = dict(cov)
+        # the measured series' dated start beside its before_history count (2026-12-05: never an undated count)
+        meta["outcome_starts"] = [SO.outcome_start(s)]
     counts = {"events": len(rows), "half_day_windows": half_windows, "cut_by_dates": cut}
     if not point:
         counts.update(measured=sum(1 for r in rows if r.get(WINDOW_KEY) is not None), **cov)
