@@ -159,6 +159,8 @@ export const workspaceKind = {
   async commit(host, ref, patch) {
     if (patch.remove) {
       for (const id of patch.remove) host.widgets.remove(id)
+      // AUDIT-2 12-04 (#3882): the tickers a chart this turn created was born with (`N:<id>`) go with it (exact Undo)
+      if (patch.remove.length) host.widgets.forgetTickers?.([...patch.remove])
       return true
     }
     const created = {}

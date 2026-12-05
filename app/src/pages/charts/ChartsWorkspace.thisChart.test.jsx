@@ -11,17 +11,29 @@ import { useSyncExternalStore } from 'react'
 import { vi, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
-const hostSpy = vi.hoisted(() => ({ widgetOps: null }))
+const hostSpy = vi.hoisted(() => ({ widgetOps: null, setGroupSym: null }))
 vi.mock('../../agent/host', async (orig) => {
   const real = await orig()
   return { ...real, buildWorkspaceHost: (o) => { hostSpy.widgetOps = o.widgetOps; return real.buildWorkspaceHost(o) } }
+})
+// (AUDIT-2 12-04, #3915) the one-document board write, armed and failing on demand (ChartsWorkspace.cellHandlers.test.jsx's
+// knobs): a board commit that fails puts back the ticker save it dropped. Off, both are the real modules.
+const docKnobs = vi.hoisted(() => ({ docArmed: false, commitFails: false }))
+vi.mock('../../lib/workspaceDoc', async (importOriginal) => {
+  const orig = await importOriginal()
+  return { ...orig, isWorkspaceDocArmed: () => (docKnobs.docArmed ? true : orig.isWorkspaceDocArmed()) }
+})
+vi.mock('./boardDocument', async (importOriginal) => {
+  const orig = await importOriginal()
+  return { ...orig, commitBoardDocument: (...a) => (docKnobs.commitFails ? Promise.resolve({ status: 'failed' }) : orig.commitBoardDocument(...a)) }
 })
 vi.mock('./WidgetHost', async () => {
   const React = await import('react')
   const { useWorkspace } = await import('./WorkspaceContext')
   const { mergeChartSettings } = await import('../../components/chart/chartDefaults')
   function FakeChart({ widget }) {
-    const { chartApiById, groupSyms } = useWorkspace()
+    const { chartApiById, groupSyms, setGroupSym } = useWorkspace()
+    hostSpy.setGroupSym = setGroupSym      // a member's ticker pick, the workspace's own writer
     const [tf, setTf] = React.useState(widget.opts?.tf || 'D')
     const tfRef = React.useRef(tf)
     const sym = groupSyms?.[widget.color] || 'SPY'
@@ -63,6 +75,10 @@ const prefStore = (() => {
 const setPref = vi.fn((k, v) => { prefStore.write(k, v); return Promise.resolve(true) })
 vi.mock('../../hooks/usePreferences', () => ({
   default: function usePreferences() { return { prefs: useSyncExternalStore(prefStore.subscribe, prefStore.get), setPref, loading: false } },
+  // (#3915 F3) what a FAILED board commit calls to put the board back (ChartsWorkspace.cellHandlers.test.jsx's shapes)
+  mergeIntoPreferenceCache: (...a) => { prefStore.write(a[0], a[1]); return Promise.resolve() },
+  settlePreferenceWrites: () => {},
+  refreshPreferences: async () => prefStore.get(),
   parsePref: (raw, fallback) => {
     if (raw == null) return fallback
     if (typeof raw !== 'string') return raw
@@ -346,4 +362,147 @@ test('a refused add that carries a ticker saves no N:<id> pref (the Agent adding
   expect(Object.keys(groups).filter(k => k.startsWith('N:'))).toEqual([])
   expect(Object.values(groups)).not.toContain('TSLA')
   expect(document.querySelectorAll('[data-widget-id]').length).toBe(before)
+}, 45000)
+
+// ── AUDIT-2 12-04: the Agent's Undo of a chart it ADDED forgets that chart's own tickers (forgetChartTickers) ──
+// Through the workspace's real widgetOps (the object the Agent host is built on). Exact keys only — `N:<id>` and its chart
+// tabs' `N:<id>~<tab>` — never a prefix; every other key byte-identical and in place; saved like a pick; a failed save
+// answered as not saved. The member's own close (✕) is NOT changed by this: it still leaves the key (follow-up, integrator).
+const NEIGHBOURS = {
+  'N:w-chart-1': 'TSLA', 'N:w-chart-1~t2': 'MU',                       // the added chart and its tab: forgotten
+  'N:w-chart-12': 'META', 'N:w-chart-12~t2': 'IBM',                    // a chart whose id STARTS with it: kept
+  'N:w-chart-1x': 'COIN', 'N:x-w-chart-1': 'ORCL', 'N:w-chart-10~t1': 'SMCI',
+}
+const WITH_N = { widgets: [
+  { id: 'c-left', type: 'chart', color: 'A', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } },
+  { id: 'w-chart-1', type: 'chart', color: 'N', x: 12, y: 0, w: 12, h: 20, opts: { tf: 'D' } },
+], cols: 24 }
+function mountTickers(layout = TWO, groups = { A: 'NVDA', B: 'AMD', ...NEIGHBOURS }) {
+  prefStore.set({
+    charts_workspace_layout: JSON.stringify(layout),
+    charts_workspace_groups: JSON.stringify(groups),
+    charts_active_template: JSON.stringify({ id: MAIN.id, name: MAIN.name, scope: MAIN.scope }),
+  })
+  return render(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+}
+const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
+
+test('forgetChartTickers: exactly N:<id> and N:<id>~<tab> go; every other key is byte-identical and in place; saved like a pick', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  const before = hostSpy.widgetOps.groupSyms()
+  const want = JSON.stringify(without(before, ['N:w-chart-1', 'N:w-chart-1~t2']))
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-1']) })
+  expect(JSON.stringify(hostSpy.widgetOps.groupSyms())).toBe(want)
+  // saved through the ticker save (400 ms debounce): what is stored is exactly that map
+  await act(async () => { await new Promise(r => setTimeout(r, 800)) })
+  expect(prefStore.get().charts_workspace_groups).toBe(want)
+  // nothing to forget: the map is not rewritten
+  const same = hostSpy.widgetOps.groupSyms()
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-99']) })
+  expect(hostSpy.widgetOps.groupSyms()).toBe(same)
+}, 45000)
+
+// AUDIT-1 (12-05): TWO charts added in one turn are forgotten by ONE call — every id, never only the first or the last
+test('forgetChartTickers with two ids: both charts\' N:<id> and N:<id>~<tab> go in one write; every other key byte-identical', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  const before = hostSpy.widgetOps.groupSyms()
+  const gone = ['N:w-chart-1', 'N:w-chart-1~t2', 'N:w-chart-12', 'N:w-chart-12~t2']
+  for (const k of gone) expect(Object.keys(before), `SCENE: ${k} is there to forget`).toContain(k)
+  const want = JSON.stringify(without(before, gone))
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-1', 'w-chart-12']) })
+  expect(JSON.stringify(hostSpy.widgetOps.groupSyms())).toBe(want)
+  await act(async () => { await new Promise(r => setTimeout(r, 800)) })
+  expect(prefStore.get().charts_workspace_groups).toBe(want)
+}, 45000)
+
+test('forgetChartTickers then the Agent\'s save: a failed ticker save is answered as NOT saved, never as saved', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  await act(async () => { hostSpy.widgetOps.forgetChartTickers(['w-chart-1']) })
+  const real = setPref.getMockImplementation()
+  setPref.mockImplementation((k, v) => (k === 'charts_workspace_groups' ? Promise.resolve(false) : real(k, v)))
+  try {
+    let r
+    await act(async () => { r = await hostSpy.widgetOps.persist({ settle: [] }) })
+    expect(r).toMatchObject({ ok: false, reason: 'not-saved' })
+  } finally { setPref.mockImplementation(real) }
+}, 45000)
+
+test('the member\'s own close (the ✕ path) is unchanged: it does not forget the closed chart\'s ticker', async () => {
+  mountTickers(WITH_N, { A: 'NVDA', 'N:w-chart-1': 'TSLA' })
+  await within(front()).findByTestId('chart-w-chart-1')
+  await act(async () => { hostSpy.widgetOps.remove('w-chart-1') })
+  await waitFor(() => expect(cell('w-chart-1')).toBeNull())
+  expect(hostSpy.widgetOps.groupSyms()['N:w-chart-1']).toBe('TSLA')
+}, 45000)
+
+// AUDIT-2 12-04 (#3915 NO-GO, U5): the forget is the pending ticker save, like a pick, so every reader of the pending save
+// (the pagehide / unmount flush, a board commit that drops it and puts it back when it fails, the wait ending) writes the
+// FORGET's map, never the one before it. Each case first makes a pick pending (its map still holds N:w-chart-1), then
+// forgets inside that save's wait: a stale pending save would write the pick's map and bring N:w-chart-1 back.
+const FORGOTTEN = ['N:w-chart-1', 'N:w-chart-1~t2']
+const groupMaps = () => setPref.mock.calls.filter(([k]) => k === 'charts_workspace_groups').map(([, v]) => JSON.parse(v))
+async function pickThenForget() {
+  await within(front()).findByTestId('chart-c-left')
+  const want = { ...without(hostSpy.widgetOps.groupSyms(), FORGOTTEN), A: 'ZZZ' }
+  setPref.mockClear()
+  await act(async () => {
+    hostSpy.setGroupSym('A', 'ZZZ')                                     // a pick, its save pending (400 ms out)
+    hostSpy.widgetOps.forgetChartTickers(['w-chart-1'])                 // the Undo's forget, inside that wait
+  })
+  return want
+}
+function expectForgetMap(want, why) {
+  const maps = groupMaps()
+  expect(maps.length, `${why}: NON-VACUITY, the tickers were written`).toBeGreaterThan(0)
+  for (const m of maps) for (const k of FORGOTTEN) expect(Object.keys(m), `${why}: no write brings ${k} back`).not.toContain(k)
+  expect(JSON.stringify(maps.at(-1)), `${why}: the last write is the forget's map`).toBe(JSON.stringify(want))
+}
+const settle = (ms) => act(async () => { await new Promise(r => setTimeout(r, ms)) })
+
+test('F1 forget, then the page goes away before the save is due: the forget\'s map is written, once', async () => {
+  mountTickers()
+  const want = await pickThenForget()
+  await act(async () => { window.dispatchEvent(new Event('pagehide')) })
+  expectForgetMap(want, 'pagehide')
+  expect(groupMaps().length, 'written once').toBe(1)
+  await settle(1200)
+  expect(groupMaps().length, 'and not again when the wait ends').toBe(1)
+}, 45000)
+
+test('F2 forget, then the board unmounts before the save is due: the forget\'s map is written, once', async () => {
+  const { unmount } = mountTickers()
+  const want = await pickThenForget()
+  await act(async () => { unmount() })
+  expectForgetMap(want, 'unmount')
+  expect(groupMaps().length, 'written once').toBe(1)
+}, 45000)
+
+test('F3 forget, then a board commit drops that save and FAILS: the save put back is the forget\'s map', async () => {
+  mountTickers()
+  await within(front()).findByTestId('chart-c-left')
+  const newLayout = () => document.querySelector('[data-guide="workspace.newLayout"]')
+  await act(async () => { document.querySelector('[data-guide="workspace.layoutsMenuBtn"]').click() })
+  expect(newLayout(), 'SCENE: New layout is offered').toBeTruthy()
+  docKnobs.docArmed = true
+  docKnobs.commitFails = true
+  try {
+    const want = await pickThenForget()
+    await act(async () => { newLayout().click() })                     // names the linked tickers: drops the pending save
+    await settle(50)
+    docKnobs.docArmed = false
+    docKnobs.commitFails = false
+    await settle(1200)
+    expectForgetMap(want, 'failed commit')
+  } finally { docKnobs.docArmed = false; docKnobs.commitFails = false }
+}, 45000)
+
+test('F4 forget, then the wait ends: one save, the forget\'s map; the pick\'s superseded save never lands', async () => {
+  mountTickers()
+  const want = await pickThenForget()
+  await settle(1200)
+  expectForgetMap(want, 'the wait')
+  expect(groupMaps().length, 'one save').toBe(1)
 }, 45000)
