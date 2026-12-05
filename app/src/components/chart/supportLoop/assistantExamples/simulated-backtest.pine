@@ -1,0 +1,78 @@
+//@version=5
+indicator("Simulated backtest: MA cross with stop, target and trail")
+// A self-simulating indicator: every trade is worked out bar by bar here, not by a broker.
+// Said to the member: entries fill at the next bar's open; when one bar reaches both the stop and the target the
+// STOP is taken (the conservative order, the bar's path inside it is unknown); no commissions or slippage.
+fastLen = input.int(10, "Fast MA", minval=1)
+slowLen = input.int(30, "Slow MA", minval=2)
+stopPct = input.float(5.0, "Stop %", minval=0.1)
+targetPct = input.float(10.0, "Target %", minval=0.1)
+trailPct = input.float(0.0, "Trailing stop % (0 = off)", minval=0)
+fast = ta.sma(close, fastLen)
+slow = ta.sma(close, slowLen)
+entrySignal = ta.crossover(fast, slow)
+exitSignal = ta.crossunder(fast, slow)
+var bool inPos = false
+var bool pending = false
+var float entryPx = na
+var float stopPx = na
+var float targetPx = na
+var float peak = na
+var float equity = 100.0
+var float peakEq = 100.0
+var float maxDD = 0.0
+var int trades = 0
+var int wins = 0
+var float grossWin = 0.0
+var float grossLoss = 0.0
+float exitPx = na
+bool entered = false
+if pending and not inPos
+    inPos := true
+    entered := true
+    entryPx := open
+    stopPx := open * (1 - stopPct / 100)
+    targetPx := open * (1 + targetPct / 100)
+    peak := open
+pending := false
+if inPos
+    if low <= stopPx
+        exitPx := math.min(open, stopPx)
+    else if high >= targetPx
+        exitPx := math.max(open, targetPx)
+    else if exitSignal
+        exitPx := close
+    if na(exitPx) and trailPct > 0
+        peak := math.max(peak, high)
+        stopPx := math.max(stopPx, peak * (1 - trailPct / 100))
+    if not na(exitPx)
+        ret = exitPx / entryPx - 1
+        equity := equity * (1 + ret)
+        trades += 1
+        if ret > 0
+            wins += 1
+            grossWin += ret
+        else
+            grossLoss -= ret
+        inPos := false
+if not inPos and na(exitPx) and entrySignal
+    pending := true
+markEq = inPos ? equity * close / entryPx : equity
+peakEq := math.max(peakEq, markEq)
+maxDD := math.max(maxDD, (peakEq - markEq) / peakEq * 100)
+plot(markEq, "Equity (start 100)", color=color.blue)
+plotshape(entered, "Entry", shape.triangleup, location.bottom, color.green)
+plotshape(not na(exitPx), "Exit", shape.triangledown, location.top, color.red)
+var table t = table.new(position.top_left, 2, 6, border_width=1)
+table.cell(t, 0, 0, "Trades", text_color=color.white, bgcolor=color.gray)
+table.cell(t, 1, 0, str.tostring(trades), text_color=color.white)
+table.cell(t, 0, 1, "Win rate", text_color=color.white, bgcolor=color.gray)
+table.cell(t, 1, 1, trades > 0 ? str.tostring(wins / trades * 100, "#.#") + "%" : "-", text_color=color.white)
+table.cell(t, 0, 2, "Profit factor", text_color=color.white, bgcolor=color.gray)
+table.cell(t, 1, 2, grossLoss > 0 ? str.tostring(grossWin / grossLoss, "#.##") : "-", text_color=color.white)
+table.cell(t, 0, 3, "Net return", text_color=color.white, bgcolor=color.gray)
+table.cell(t, 1, 3, str.tostring(markEq - 100, "#.#") + "%", text_color=color.white)
+table.cell(t, 0, 4, "Max drawdown", text_color=color.white, bgcolor=color.gray)
+table.cell(t, 1, 4, str.tostring(maxDD, "#.#") + "%", text_color=color.white)
+table.cell(t, 0, 5, "Same bar", text_color=color.white, bgcolor=color.gray)
+table.cell(t, 1, 5, "stop before target, no costs", text_color=color.white)

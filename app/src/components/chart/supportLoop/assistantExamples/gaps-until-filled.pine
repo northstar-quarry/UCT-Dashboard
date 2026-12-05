@@ -1,0 +1,22 @@
+//@version=5
+indicator("Fair value gaps until filled", overlay=true)
+maxZones = input.int(20, "Most open gaps kept", minval=1)
+bullGap = low > high[2]
+var box[] zones = array.new_box(0)
+var float[] zoneBot = array.new_float(0)
+if bullGap
+    array.push(zones, box.new(bar_index - 2, low, bar_index, high[2], bgcolor=color.new(color.green, 80), border_color=color.green))
+    array.push(zoneBot, high[2])
+    if array.size(zones) > maxZones
+        box.delete(array.shift(zones))
+        array.shift(zoneBot)
+int k = array.size(zones) - 1
+while k >= 0
+    b = array.get(zones, k)
+    box.set_right(b, bar_index)
+    if low <= array.get(zoneBot, k)
+        box.set_bgcolor(b, color.new(color.gray, 85))
+        array.remove(zones, k)
+        array.remove(zoneBot, k)
+    k -= 1
+plot(array.size(zoneBot) > 0 ? array.get(zoneBot, array.size(zoneBot) - 1) : na, "Newest open gap bottom", color=color.new(color.green, 50))
