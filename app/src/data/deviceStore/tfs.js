@@ -68,6 +68,13 @@ export const PACK_TFS = Object.freeze(['W', 'M'])
  *  set the marker that blocks every non-D download, so an unread pack could stop 5m / 60m and their nightly deltas
  *  (engine.js ingestAll, _noRoom). */
 export const FILE_TFS = Object.freeze([...STORED_TFS, ...PACK_TFS])
+/**
+ * ⭐ THE FIRST SEED OF A TIMEFRAME ON SCREEN SKIPS THE DOWNLOAD JITTER (2026-12-04; workerCore DOWNLOAD_JITTER_MS). These
+ * are the timeframes that may: every file but D. The full-depth D pack is ~138 MB, the download the jitter was ruled
+ * for, and a new member's D / W / M charts already paint from the IndexedDB bars pack (lib/barsPackClient.js PACK_DAILY),
+ * so D always waits its turn after the jitter, on screen or not.
+ */
+export const FIRST_SEED_TFS = Object.freeze(FILE_TFS.filter((tf) => tf !== 'D'))
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS

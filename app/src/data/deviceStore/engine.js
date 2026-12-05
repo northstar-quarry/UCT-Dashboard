@@ -594,8 +594,8 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     },
 
     /** Every timeframe of a manifest (`latest.json`: {v, kind, build, tfs: {tf: entry}}), ONE AT A TIME,
-     *  in STORED_TFS order. */
-    async ingestAll(manifest, { signal = null, base = null } = {}) {
+     *  in FILE_TFS order. `only`: just these timeframes (workerCore's first seed), under every same rule. */
+    async ingestAll(manifest, { signal = null, base = null, only = null } = {}) {
       await api.open()
       const blocked = api.ingestBlocked()
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
@@ -603,7 +603,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const out = []
       for (const tf of FILE_TFS) {
         const e = manifest?.tfs?.[tf]
-        if (!e) continue
+        if (!e || (only && !only.includes(tf))) continue
         if (signal?.aborted) break
         const url = base ? new URL(e.url, base).href : e.url
         // the delta's url resolves against the manifest like the pack's (a malformed one is refused in ingest)

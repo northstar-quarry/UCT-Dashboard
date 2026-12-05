@@ -84,6 +84,17 @@
 // `asks` holds only asks with a read still waiting (and the one this task is filling), so it stays bounded by
 // what is waiting however long the page lives.
 //
+// ⭐ THE TIMEFRAMES ON SCREEN GO WITH THE INGEST ASK (2026-12-04, the first seed: workerCore DOWNLOAD_JITTER_MS). The leader
+// downloads the first pack of a timeframe a chart on screen shows at once instead of after its 0-10 minute jitter, so
+// the page says which those are: the timeframes of its URGENT reads. The bar store reads urgently only for a subscriber,
+// a chart on screen, and for the member's own press (barStore/index.js, prefetch.js), and it asks the device only for
+// timeframes the device serves, so nothing new is wired and no other module is asked. They are known before the first
+// ask in the usual case (the chart read before it painted). One that turns up later (the member switched timeframe; a D
+// chart was the only one) is told to the leader once per timeframe and page load, as a re-check that names it: an ingest
+// waiting out its jitter takes it, anything else answers 'running' or 'fresh' and nothing is fetched. At most
+// tfs.FIRST_SEED_TFS asks, no timer. `localStorage['uct.deviceStore.firstSeedNow'] = '0'` turns all of it off in this
+// browser (no `inView` is sent: the leader then waits as before); the page reads it, a worker has no localStorage.
+//
 // Loaded only by source.js's dynamic import, and only when the switch is on; the worker is a separate
 // chunk. Nothing here is in first-open bytes. Never throws at a caller: every failure reads as null.
 
@@ -92,13 +103,15 @@ import { isAppVisible, onDeskHiddenChange } from '../../lib/deskVisibility'
 import { deviceStoreKilledNow, noteDeviceStoreStopped } from '../../lib/chartSpeed'
 import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
-import { WORKER_SERVED_TFS } from './tfs'
+import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
 export const DEVICE_SEED_MANIFEST = '/api/seed/v1/latest.json'
 export const DEVICE_SEED_MANIFEST_KEY = 'uct.deviceStore.manifest'
+/** '0' here: this browser's page names no timeframe on screen, so no first seed skips the jitter (see the header). */
+export const FIRST_SEED_NOW_KEY = 'uct.deviceStore.firstSeedNow'
 export const SYNC_CACHE_MAX = 96
 /** ⭐ ...AND A BYTE BOUND (2026-11-28, the full-depth daily pack). A full-depth D copy is up to ~12,600 rows (six Float64
  *  columns: ~0.6 MB), so 96 of them could hold ~58 MB of one page's heap. The least recently read go first once the
@@ -136,6 +149,8 @@ function _onVisibilityChange(cb) {
   try { onDeskHiddenChange(cb) } catch { /* none */ }
 }
 
+const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_KEY) !== '0' } catch { return true } }
+
 function _manifestUrl() {
   let u = DEVICE_SEED_MANIFEST
   try { u = localStorage.getItem(DEVICE_SEED_MANIFEST_KEY) || u } catch { /* default */ }
@@ -167,6 +182,7 @@ export function createDeviceClient({
   askPersist = _choseOn,
   keyNow = deviceStoreKeyNow,
   onStop = noteDeviceStoreStopped,
+  firstSeedNow = _firstSeedNow,
 } = {}) {
   let worker = null
   let dead = false
@@ -177,6 +193,8 @@ export function createDeviceClient({
   let recheckQueued = false      // a re-check waits for idle
   let beat = null                // the visible beat's interval
   let visibleQueued = false      // a visible report waits for idle (back from hidden)
+  const inView = new Set()       // the timeframes of this page's urgent reads: its charts on screen (the first seed)
+  let seedOn = null              // the first-seed override, read once at the first ingest ask (null: not asked yet)
   const pending = new Map()      // id → resolve
   let readTimeouts = 0           // reads the worker did not answer in time (diagnostics)
   const cache = new Map()        // `${tf}|${SYM}` → {cols, at, bytes} (LRU: Map order)
@@ -362,7 +380,16 @@ export function createDeviceClient({
     lastIngestAt = now()
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
-    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}) })
+    if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
+    return _call({ op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}) })
+  }
+
+  /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
+   *  (see the header): a re-check, so with no ingest waiting it costs no manifest. */
+  function _noteInView(tf) {
+    if (inView.has(tf) || !FIRST_SEED_TFS.includes(tf)) return
+    inView.add(tf)
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf] })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -448,6 +475,7 @@ export function createDeviceClient({
     getBars(sym, tf, { urgent = false, newerThan = null } = {}) {
       tf = String(tf)
       if (!sym || !SERVED.has(tf)) return Promise.resolve(null)
+      if (urgent === true) _noteInView(tf)
       const hit = api.peekBars(sym, tf)
       if (hit && !(Number.isFinite(newerThan) && !(hit.through > newerThan))) return Promise.resolve(hit)
       const k = keyOf(sym, tf)
