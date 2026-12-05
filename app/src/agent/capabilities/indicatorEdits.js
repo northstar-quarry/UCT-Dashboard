@@ -67,8 +67,6 @@ const snapOf = (host, c) => ({
   cs: c.cs, canManage: mutationCtx(host, c.ref).canManage, rows: rowsOf(c.cs),
   // the chart's OWN timeframe (calc-TF family: a calculation frame is judged against it, and it must not move)
   tf: c.tf ?? null,
-  // C3: the chart stores no settings blob at all (it inherits the defaults) — an Undo that empties it again drops the key
-  ...(Array.isArray(c.absent) && c.absent.includes('settings') ? { settingsAbsent: true } : {}),
 })
 export { refOf as indicatorEditsRef, chartRefOf as chartOfIndicatorEdits, rowsOf as indicatorRowsOf }
 
@@ -585,12 +583,8 @@ export const indicatorEditsKind = {
     try { blocked = typeof host.saveBlocked === 'function' && !!host.saveBlocked() } catch { blocked = false }
     if (blocked) throw fail('your workspace was changed in another window or device, so nothing can be saved here until you reload', { say: SAVE_BLOCKED(label, !!patch.undo), saveBlocked: true })
     const before = JSON.stringify(cur.stored ?? null)
-    // ⛔ C3: an Undo on a chart that stored NO settings before the change, which leaves nothing of the member's in the blob
-    // (null, {} or a lone preset), drops the key — never a stored null or {}. A blob with anything else in it (a newer edit,
-    // an earlier step of the same request) is written exactly as the interface reverted it.
-    const dropSettings = !!patch.undo && patch.settingsAbsent === true && (step.cs == null || Object.keys(step.cs).every(k => k === 'preset'))
-    const written = JSON.stringify(dropSettings ? null : (step.cs ?? null))
-    if (!host.charts.commit(chartRef, dropSettings ? { settings: null, drop: ['settings'] } : { settings: step.cs })) throw fail('the chart did not accept the change')
+    const written = JSON.stringify(step.cs ?? null)
+    if (!host.charts.commit(chartRef, { settings: step.cs })) throw fail('the chart did not accept the change')
     const saved = await persistAndReadBack(host, chartRef, before, written)
     if (!saved.ok) throw saveFailure(label, saved.reason, await putBack(host, chartRef, cur.stored, before, written), !!patch.undo)
     const done = confirmIndicatorMutation(saved.readBack, step.pending, ctx)
@@ -621,7 +615,7 @@ export const indicatorEditsKind = {
   // commit() above already persisted and read back the change: the runtime adds no second board write
   persistsInCommit: true,
   // Undo exists only when the interface minted a token on confirmation — held as returned.
-  undoPatch: (item) => (item.undoData ? { undo: item.undoData, ...(item.before?.settingsAbsent ? { settingsAbsent: true } : {}) } : null),
+  undoPatch: (item) => (item.undoData ? { undo: item.undoData } : null),
   // Staleness is the interface's (pins re-checked at apply / undo), not a whole-settings hash:
   // an unrelated chart change must not refuse an exact indicator Undo.
   fingerprint: (s) => s.chartRef,

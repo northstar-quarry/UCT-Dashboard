@@ -1,6 +1,8 @@
-// C3 (charts NL sweep 2026-12-05): an Undo puts a chart's STORED options back byte for byte. A key the chart never stored
-// (its timeframe or its settings blob: the chart inherits the default) is DROPPED by the Undo — never written back as the
-// default it read ("tf": "D"), as null, or as an empty blob. A key that WAS stored is restored exactly, as before.
+// C3 (charts NL sweep 2026-12-05): a CHART change's Undo (chart.* — the chart target kind) puts the chart's STORED options back
+// byte for byte. A key the chart never stored (its timeframe or its settings blob: the chart inherits the default) is DROPPED
+// by the Undo — never written back as the default it read ("tf": "D") or as null. A key that WAS stored is restored exactly.
+// (An INDICATOR / pane Undo — the indicatorEdits kind — is out of scope: its {} / null residue stays recorded as the known gap
+// GAP-C5-UNDO-ABSENT-SETTINGS; coordinator ruling (b), 12-05.)
 import { vi, it, expect, describe, afterEach } from 'vitest'
 import { cleanup, waitFor } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
@@ -17,8 +19,8 @@ afterEach(() => { vi.restoreAllMocks(); cleanup(); document.body.innerHTML = '' 
 
 const WEEKLY = { ops: [{ action: 'chart.setTimeframe', target: '$charts[0]', args: { timeframe: 'W' } }] }
 const DAILY = { ops: [{ action: 'chart.setTimeframe', target: '$charts[0]', args: { timeframe: 'D' } }] }
-const EMA9_RED = { ops: [{ action: 'indicatorStyle.set', target: '$indicatorEdits[0]', args: { instance: 'ovl:0', property: 'color', value: '#ef4444', output: null } }] }
-const VOLUME_30 = { ops: [{ action: 'pane.resize', target: '$indicatorEdits[0]', args: { pane: 'volume', size: 30 } }] }
+const NO_GRID = { ops: [{ action: 'chart.setSetting', target: '$charts[0]', args: { setting: 'grid.visible', value: false } }] }
+const BLACK_BG = { ops: [{ action: 'chart.setBackground', target: '$charts[0]', args: { color: '#000000' } }] }
 const c1 = (m) => m.board.state.widgets.find(w => w.id === 'c1')
 
 /** The board before the step, then the step and "undo": the stored board after the Undo, against the one before. */
@@ -31,6 +33,7 @@ async function changeThenUndo({ board, before = [], say, model, expectBefore }) 
   return { m, start }
 }
 
+
 describe('C3: Undo drops a key the chart never stored', () => {
   it('a timeframe change on a chart with no stored timeframe: the Undo leaves no "tf" key (not "D")', async () => {
     const { m, start } = await changeThenUndo({ board: 'ONE_TSLA_DEFAULT', say: 'switch to weekly', model: WEEKLY, expectBefore: (w) => expect('tf' in w.opts).toBe(false) })
@@ -38,25 +41,9 @@ describe('C3: Undo drops a key the chart never stored', () => {
     expect(exactState(m.board)).toBe(start)
   }, 60000)
 
-  it('an indicator colour on a chart with no stored settings: the Undo leaves no "settings" key (not null)', async () => {
-    const { m, start } = await changeThenUndo({ board: 'ONE_TSLA_DEFAULT', say: 'turn the 9 ema red', model: EMA9_RED, expectBefore: (w) => expect('settings' in w.opts).toBe(false) })
+  it('a chart setting (grid off) on a chart with no stored settings: the Undo leaves no "settings" key (not null)', async () => {
+    const { m, start } = await changeThenUndo({ board: 'ONE_TSLA_DEFAULT', say: 'no grid lines', model: NO_GRID, expectBefore: (w) => expect('settings' in w.opts).toBe(false) })
     expect('settings' in c1(m).opts, JSON.stringify(c1(m).opts).slice(0, 200)).toBe(false)
-    expect(exactState(m.board)).toBe(start)
-  }, 60000)
-
-  it('a pane resize on a chart with no stored settings: the Undo leaves no "settings" key (not {})', async () => {
-    const { m, start } = await changeThenUndo({ board: 'ONE_TSLA_DEFAULT', say: 'make the volume pane 30% of the chart height', model: VOLUME_30, expectBefore: (w) => expect('settings' in w.opts).toBe(false) })
-    expect('settings' in c1(m).opts, JSON.stringify(c1(m).opts).slice(0, 200)).toBe(false)
-    expect(exactState(m.board)).toBe(start)
-  }, 60000)
-})
-
-describe('C3: never drops what is still the member\'s', () => {
-  it('two indicator changes, Undo the second: the first change\'s settings stay stored', async () => {
-    const EMA20_BLUE = { ops: [{ action: 'indicatorStyle.set', target: '$indicatorEdits[0]', args: { instance: 'ovl:1', property: 'color', value: '#3b82f6', output: null } }] }
-    const before = [{ say: 'turn the 9 ema red', model: EMA9_RED, expect: { receipt: true } }]
-    const { m, start } = await changeThenUndo({ board: 'ONE_TSLA_DEFAULT', before, say: 'turn the 20 ema blue', model: EMA20_BLUE, expectBefore: (w) => expect(w.opts.settings).toBeTruthy() })
-    expect(c1(m).opts.settings, 'the 9 ema red is still stored').toBeTruthy()
     expect(exactState(m.board)).toBe(start)
   }, 60000)
 })
@@ -73,18 +60,19 @@ async function mountEditChange({ board, edit, say, model }) {
 }
 const undo = async (m) => { const n = receiptsNow().length; await m.say('undo'); await waitFor(() => expect(receiptsNow().length).toBeGreaterThan(n), { timeout: 6000 }) }
 
-describe('C3: the indicator Undo drops the blob only when nothing of the member’s is left in it', () => {
+describe('C3: never drops what is still the member’s', () => {
   it('no settings stored at the change, the member edits another setting before the Undo: that edit stays stored', async () => {
-    const m = await mountEditChange({ board: 'ONE_TSLA_DEFAULT', say: 'turn the 9 ema red', model: EMA9_RED })
+    const m = await mountEditChange({ board: 'ONE_TSLA_DEFAULT', say: 'black background', model: BLACK_BG })
     const w = c1(m)
     // the member's own edit (the Chart Settings dialog would write it the same way): the grid hidden
     w.opts = { ...w.opts, settings: { ...w.opts.settings, grid: { ...(w.opts.settings.grid || {}), visible: false } } }
     await undo(m)
     expect(c1(m).opts.settings?.grid?.visible, JSON.stringify(c1(m).opts).slice(0, 200)).toBe(false)
+    expect(c1(m).opts.settings?.background, 'the Agent change itself is undone').not.toBe('#000000')
   }, 60000)
 
   it('a chart that STORES a null blob: the Undo puts the stored null back (never drops the key)', async () => {
-    const m = await mountEditChange({ board: 'ONE_TSLA_DEFAULT', edit: (w) => { w.opts = { ...w.opts, settings: null } }, say: 'turn the 9 ema red', model: EMA9_RED })
+    const m = await mountEditChange({ board: 'ONE_TSLA_DEFAULT', edit: (w) => { w.opts = { ...w.opts, settings: null } }, say: 'no grid lines', model: NO_GRID })
     await undo(m)
     expect('settings' in c1(m).opts).toBe(true)
     expect(c1(m).opts.settings).toBe(null)
