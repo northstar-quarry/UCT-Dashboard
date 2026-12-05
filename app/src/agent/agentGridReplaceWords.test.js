@@ -282,6 +282,12 @@ describe('C. an add / open of the tickers beside a settings change is never a si
     expect((await commitPlan(r.b.host, p, { env: await prepareOps(ops) })).ok).toBe(true)
     expect(chartsOf(r.b)).toBe(`${START[board]} SPY QQQ`)
   })
+  // control: the rail's REPLACE words WITHOUT an add / open verb are the member's own re-symbol, never asked here
+  it('[two board] "change the left chart to SPY and the right one to QQQ" (grid plan) → applied as named, no question', async () => {
+    const r = await run('two', 'change the left chart to SPY and the right one to QQQ', 'grid')
+    expect(r.outcome).toBe('applied')
+    expect(r.charts).toBe('SPY QQQ')
+  })
   it.each(ADD_WITH_SETTINGS)('"%s" (add plan) on three charts: adds beside (the plan is already the add)', async (text) => {
     const r = await run('three', text, 'add')
     expect(r.outcome).toBe('applied')
