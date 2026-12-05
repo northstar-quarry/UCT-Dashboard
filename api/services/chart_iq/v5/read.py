@@ -1,0 +1,245 @@
+"""The v5 read: every layer run once over one chart, assembled into one typed answer.
+
+  analyze_bars(bars, ticker, bench=None, opts=None) -> dict with
+    "read"    the typed read (structure, levels, gaps, cycle, setups, grade): what every other output is rendered from
+    "clean"   drawings in the shape the site's ChartIqOverlay already draws (kind hline / zone / base / trendline / candle),
+              under ONE object budget, so v5 can be shown without a frontend change
+    "card"    [[row, text], ...] for the read box
+    "thesis"  one paragraph rendered from the read's fields (no regex over English)
+    "label"   the read in the answer-key shape (eval/score.py), for scoring
+
+opts (trader-language knobs, all optional):
+  levels_per_side   1-4 (default 2)            show_common_gaps  bool (default False)
+  extension_atr     the Kell stretch in ATR (default 1.5)
+  history           "current" (default: the live base + one prior) | "all" (every base in view)
+  marks             max recent setup marks (default 3)          recent  sessions a mark counts as recent (default 5)
+"""
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from . import cycle as CY
+from . import gaps as GP
+from . import grade as GR
+from . import levels as LV
+from . import series as SE
+from . import setups as ST
+from . import structure as SR
+from . import swings as SW
+
+VERSION = "v5.0"
+PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
+            "Reversal extension", "HVC", "Pocket pivot", "MA remount", "Launch pad", "Inside day", "Tight closes",
+            "Breakout (light volume)", "Gap up"]
+NOT_DRAWN = {"Tight closes"}     # kept in the read; no signal on the team ledger (0.17 on calls vs 0.17 elsewhere), so no mark
+LABEL_NAME = {"UnR at 20EMA": "UnR", "Power gap": "ER gap", "Breakout (light volume)": "Breakout", "Gap up kicker": "ER gap",
+              "Gap up": "Other"}   # -> eval/labels.py names
+PTYPE = {"Cup": "Cup without handle", "Consolidation": "Consolidation / range", "VCP": "Base (VCP)"}
+
+
+def _ptype_base(b):
+    if b.type == "Double bottom":
+        return "Double bottom (undercut)"
+    return PTYPE.get(b.type, b.type)
+
+
+def _trendline(S, piv, bases, downtrend):
+    """A line through the two most recent LOWER swing highs (1.5 ATR scale) after the last major high, not yet broken by a
+    close. Flag line inside a forming flag, pullback line in an uptrend, downtrend line in a downtrend."""
+    hs = [p for p in piv.get(1.5, []) if p.kind == "H"]
+    if len(hs) < 2:
+        return None
+    a, b = hs[-2], hs[-1]
+    if not (b.p < a.p and b.k - a.k >= 3):
+        return None
+    slope = (b.p - a.p) / (b.k - a.k)
+    k = S.n - 1
+    for j in range(b.k + 1, k + 1):
+        if S.c[j] > a.p + slope * (j - a.k):
+            return None
+    if (a.p + slope * (k - a.k)) - S.c[k] > 1.5 * S.atr[k]:      # only when a break is close enough to matter
+        return None
+    cur = next((x for x in bases if x.kend == k and x.status == "forming"), None)
+    name = "Flag line (early entry)" if cur and cur.type in ("Flag at highs", "High tight flag") else (
+        "Downtrend line" if downtrend else "Pullback line")
+    return {"kind": "trendline", "ptype": name, "d1": S.t(a.k), "p1": round(a.p, 4), "d2": S.t(b.k), "p2": round(b.p, 4),
+            "extend": True, "src": "v5"}
+
+
+def analyze_bars(bars, ticker="", bench=None, opts=None):
+    o = dict(levels_per_side=2, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=3, recent=5)
+    o.update(opts or {})
+    bars = SE.clean(bars)
+    if len(bars) < 60:
+        return {"error": "%s: not enough daily bars (%d)" % (ticker, len(bars))}
+    S = SE.build(bars)
+    k = S.n - 1
+    piv = SW.all_scales(S)
+    bases = SR.find(S, piv)
+    for b in bases:
+        if b.type == "Double bottom":
+            lows = [p for p in piv[min(piv)] if b.k0 < p.k <= b.kend and p.kind == "L"]
+            b.factors["undercut"] = len(lows) >= 2 and lows[-1].p < min(p.p for p in lows[:-1])
+    gl = GP.find(S)
+    evs = CY.events(S, ext=o["extension_atr"])
+    cyc_state, cyc_why, cyc_k = CY.current(S, evs)
+    downtrend = S.e10[k] < S.e20[k] and S.s50[k] is not None and S.c[k] < S.s50[k]
+    cands = LV.score(S, LV.candidates(S, piv, bases, gl))
+    if not o["show_common_gaps"]:
+        cands = [c for c in cands if "common" not in c.tags or c.touches >= 2]
+    lvls = LV.select(S, cands, downtrend, max(1, min(4, int(o["levels_per_side"]))))
+    small_lows = [p for p in piv[min(piv)] if p.kind == "L"]
+    sets = ST.find(S, bases, [c for c in cands if c.score >= 3.0], gl, small_lows)
+    for e in evs:
+        if e.state in ("Wedge pop", "EMA crossback", "Reversal extension") and e.k >= k - 120:
+            sets.append(ST.Setup(e.k, e.state, e.why, "10/20 EMA", round(S.l[e.k], 4)))
+    sets.sort(key=lambda x: x.k)
+    if downtrend:                       # no long setups in a downtrend, except the ones that start a turn
+        sets = [x for x in sets if x.k < k - 20 or x.name in ("Reversal extension", "Wedge pop", "Oops reversal", "Episodic pivot")]
+
+    # the current base: the latest base still forming, or broken out within the last 25 sessions and not failed
+    cur = None
+    for b in sorted(bases, key=lambda x: (x.kend, -x.k0 if x.factors.get("nested_in") else -10**6)):
+        if b.kend == k or (b.breakout_k is not None and k - b.breakout_k <= 25 and b.status in ("actionable", "extended", "retest")):
+            cur = b                       # the latest; a nested flag wins over its parent (it ends on the same bar, starts later)
+    parent = None
+    if cur is not None and cur.factors.get("nested_in"):
+        parent = next((b for b in bases if b is not cur and b.k0 <= cur.k0 and cur.kend <= b.kend), None)
+    gfs = GR.factors(S, cur, bench) if cur else []
+    grade = {"letter": GR.letter(gfs), "factors": gfs} if cur else None
+
+    recent = [x for x in sets if x.k >= k - o["recent"] and x.name not in NOT_DRAWN]
+    recent.sort(key=lambda x: (PRIORITY.index(x.name) if x.name in PRIORITY else 99, -x.k))
+    shown, seen = [], set()
+    for x in recent:
+        if x.name in seen:
+            continue
+        seen.add(x.name)
+        shown.append(x)
+        if len(shown) >= o["marks"]:
+            break
+
+    # ---- drawings, one budget ----
+    clean = []
+    in_view = [b for b in bases if b.kend >= k - 260]
+    if o["history"] == "all":
+        show_bases = in_view
+    elif parent:
+        show_bases = [cur, parent]
+    else:
+        show_bases = ([cur] if cur else []) + [b for b in in_view if b is not cur][-1:]
+    for b in show_bases:
+        if b is None:
+            continue
+        clean.append({"kind": "base", "ptype": _ptype_base(b) + (" · stage %s" % b.stage if b.stage else ""), "start": S.t(b.k0),
+                      "end": S.t(b.kend), "line": round(b.pivot, 4), "buy_point": round(b.pivot, 4) if b is cur and b.status in ("forming", "actionable", "retest") else None, "low": round(b.low, 4),
+                      "line_start": S.t(min(b.pivot_k, b.k0)), "state": b.status, "quality": int(100 * b.fit), "src": "v5",
+                      "buy_zone": [round(b.pivot, 4), round(b.pivot * (1 + SR.BUY_ZONE), 4)] if b is cur else None})
+    for lv in lvls:
+        gap = lv.src == "gap"
+        if gap:
+            name = "Gap support" if lv.role == "support" else "Unfilled gap (resistance)"
+            if lv.role == "support" and ("power" in lv.tags or "breakaway" in lv.tags) and k - lv.first_k <= 15:
+                name = "Power gap %s (support)" % S.t(lv.first_k)[5:].replace("-", "/")
+            clean.append({"kind": "zone", "ptype": name, "top": round(lv.hi, 4), "bot": round(lv.lo, 4),
+                          "start": S.t(min(lv.first_k, k)), "src": "v5", "role": lv.role.title(), "why": lv.why})
+        else:
+            name = ("Base breakout (support)" if lv.src == "base" and lv.role == "support" else
+                    "HVC level" if lv.src == "hvc" else
+                    "Recent hold (%dx)" % lv.touches if lv.src == "swing" and lv.touches >= 2 and k - lv.last_k <= 30 and lv.role == "support" else
+                    "Support" if lv.role == "support" else "Resistance")
+            clean.append({"kind": "hline", "ptype": name, "price": round(lv.price, 4), "start": S.t(max(0, min(lv.first_k, k) - 1)),
+                          "src": "v5", "role": lv.role.title(), "why": lv.why})
+    tl = _trendline(S, piv, bases, downtrend)
+    if tl:
+        clean.append(tl)
+    for x in shown:
+        clean.append({"kind": "candle", "ptype": x.name, "pts": [{"d": S.t(x.k), "p": round(S.l[x.k], 4)}], "at": "low",
+                      "src": "v5", "why": x.why, "anchor": x.anchor, "stop": x.stop})
+
+    # ---- forward watch items: what would make this a trade from here ----
+    watch = []
+    a14 = S.atr[k]
+    holds = [c for c in cands if c.src == "swing" and c.price < S.c[k] and k - c.last_k <= 20 and c.touches >= 3
+             and S.c[k] - c.price <= 1.0 * a14 and S.s50[k] and S.c[k] > S.s50[k]]
+    pulling_back = S.c[k] < S.e10[k] or S.c[k] < max(S.c[k - 5:k])
+    if holds and not downtrend and pulling_back:
+        h = max(holds, key=lambda c: c.price)
+        watch.append({"kind": "UnR", "price": round(h.price, 4), "text": "buy an UnR of %.2f (recent hold, %dx)" % (h.price, h.touches)})
+    if cur and cur.status in ("forming", "retest"):
+        watch.append({"kind": "pivot", "price": round(cur.pivot, 4), "text": "buy over the %.2f pivot on volume" % cur.pivot})
+    if S.h[k] <= S.h[k - 1] and S.l[k] >= S.l[k - 1] and not downtrend:
+        watch.append({"kind": "inside day", "price": round(S.h[k], 4), "text": "inside day: buy over %.2f, stop under %.2f" % (S.h[k], S.l[k])})
+
+    # ---- card + thesis, rendered from the read ----
+    def pct(a, b):
+        return 100.0 * (a / b - 1)
+
+    status_txt = {"forming": "is still forming", "actionable": "has broken out and is inside the buy zone",
+                  "extended": "has broken out and is past the buy zone",
+                  "retest": "broke out and is back under the pivot (an 8% close under it fails the base)", "worked": "broke out and worked", "failed": "failed"}
+    card = []
+    if cur:
+        card.append(["Pattern", "%s%s, %.0f%% deep, %d weeks, %s; pivot %.2f (buy zone to %.2f)%s" % (
+            _ptype_base(cur), (" stage " + cur.stage) if cur.stage else "", 100 * cur.depth, max(1, round(cur.length / 5)),
+            status_txt[cur.status], cur.pivot, cur.pivot * 1.05,
+            ("; inside a %s%s" % (_ptype_base(parent), (" stage " + parent.stage) if parent.stage else "")) if parent else "")])
+        card.append(["Grade", "%s (%d of %d factors)" % (grade["letter"], sum(f["ok"] for f in gfs), len(gfs))])
+    else:
+        card.append(["Pattern", "no base in progress"])
+    card.append(["Cycle", "now: %s (%s)" % (cyc_state, cyc_why)])
+    if shown or watch:
+        card.append(["Setup", "; ".join(["%s %s at %s" % (x.name, S.t(x.k), x.anchor) for x in shown] +
+                                        ["watch: " + w["text"] for w in watch])])
+    sup = sorted((lv for lv in lvls if lv.role == "support"), key=lambda lv: -lv.price)
+    res = sorted((lv for lv in lvls if lv.role == "resistance"), key=lambda lv: lv.price)
+    card.append(["Levels", "support %s; resistance %s" % (", ".join("%.2f" % lv.price for lv in sup) or "-",
+                                                         ", ".join("%.2f" % lv.price for lv in res) or "-")])
+
+    parts = []
+    if cur:
+        parts.append("%s is in a%s %s (%.0f%% deep, %d week%s)%s that %s; the pivot is %.2f, %+.1f%% from the close." % (
+            ticker or "The stock", (" stage " + cur.stage) if cur.stage else "", _ptype_base(cur).lower(), 100 * cur.depth,
+            max(1, round(cur.length / 5)), "" if max(1, round(cur.length / 5)) == 1 else "s",
+            (" at the right edge of a %d-week %s" % (round(parent.length / 5), _ptype_base(parent).lower())) if parent else "",
+            status_txt[cur.status], cur.pivot, pct(S.c[k], cur.pivot)))
+        bad = [f["name"] for f in gfs if not f["ok"]]
+        parts.append("Grade %s%s." % (grade["letter"], (": short on " + ", ".join(bad)) if bad else ": every factor passes"))
+    else:
+        parts.append("%s has no base in progress." % (ticker or "The stock"))
+    parts.append("Cycle: %s (%s)." % (cyc_state, cyc_why))
+    if downtrend:
+        parts.append("The 10 EMA is under the 20 and price is under the 50-day: no long setups until that changes.")
+    if shown:
+        x = shown[0]
+        parts.append("Latest setup: %s on %s at the %s, stop %.2f." % (x.name, S.t(x.k), x.anchor, x.stop))
+    if sup or res:
+        parts.append("Nearest support %s; resistance %s." % (", ".join("%.2f" % lv.price for lv in sup) or "none close",
+                                                             ", ".join("%.2f" % lv.price for lv in res) or "none close"))
+    if watch:
+        parts.append("Watch: " + "; ".join(w["text"] for w in watch) + ".")
+    thesis = " ".join(parts)
+
+    read = {
+        "version": VERSION, "ticker": ticker, "asof": S.t(k), "close": S.c[k],
+        "bases": [dict(asdict(b), start=S.t(b.k0), end=S.t(b.kend), pivot_d=S.t(b.pivot_k),
+                       breakout=S.t(b.breakout_k) if b.breakout_k is not None else None) for b in bases if b.kend >= k - 260],
+        "current_base": bases.index(cur) if cur else None,
+        "grade": grade,
+        "levels": [dict(asdict(lv), first=S.t(min(lv.first_k, k))) for lv in lvls],
+        "gaps": [{"d": S.t(g.k), "up": g.up, "bot": round(g.bot, 4), "top": round(g.top, 4), "pct": round(g.pct, 1),
+                  "vm": round(g.vm, 1), "cls": g.cls, "state": g.state} for g in gl if g.open and g.k >= k - 260],
+        "cycle": {"state": cyc_state, "why": cyc_why, "since": S.t(cyc_k),
+                  "events": [{"d": S.t(e.k), "state": e.state, "why": e.why} for e in evs if e.k >= k - 260]},
+        "setups": [{"d": S.t(x.k), "name": x.name, "why": x.why, "anchor": x.anchor, "stop": x.stop} for x in sets if x.k >= k - 260],
+        "downtrend": downtrend,
+        "watch": watch,
+        "opts": o,
+    }
+    label = {
+        "bases": [b.label(S) for b in bases if b.kend >= k - 260],
+        "levels": [{"kind": "gap", "lo": lv.lo, "hi": lv.hi} if lv.src == "gap" else {"kind": "level", "p": lv.price} for lv in lvls],
+        "cycle": cyc_state,
+        "setups": [{"d": S.t(x.k), "name": LABEL_NAME.get(x.name, x.name)} for x in sets if x.k >= k - 260],
+    }
+    return {"read": read, "clean": clean, "card": card, "thesis": thesis, "label": label, "version": VERSION}

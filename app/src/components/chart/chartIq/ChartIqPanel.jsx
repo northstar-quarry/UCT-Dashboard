@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { mutate } from 'swr'
 import { LAYERS } from './chartIqPlan'
+import { setChartIqEngine } from '../../../hooks/useChartIq'
 
 export const VOTES = [['useful', 'Useful'], ['partly', 'Partly'], ['noise', 'Noise']]
 
@@ -29,7 +30,7 @@ export function ChartIqFeedback({ data }) {
       })
       if (!r.ok) throw new Error(r.status === 429 ? 'Daily limit reached' : `HTTP ${r.status}`)
       const saved = await r.json()
-      mutate(`/api/chart-iq/${encodeURIComponent(data.ticker)}`, (d) => (d ? { ...d, my_feedback: saved } : d), { revalidate: false })
+      mutate(`/api/chart-iq/${encodeURIComponent(data.ticker)}${data.engine === 'v5' ? '?engine=v5' : ''}`, (d) => (d ? { ...d, my_feedback: saved } : d), { revalidate: false })
       setState('Saved, thank you')
     } catch (e) {
       setState(`Not saved: ${e.message}`)
@@ -103,6 +104,25 @@ export function closeLabel(asof) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asof || '')
   if (!m) return ''
   return `${MONTHS[Number(m[2]) - 1] || m[2]} ${Number(m[3])} close`
+}
+
+// Admins only (the read carries the admin-only `raw` layer): which engine draws this chart. v5 is the rebuild, served on
+// ?engine=v5 to admins alone (api/routers/chart_iq.py) until it beats v4 on the sealed answer key.
+export function EngineSwitch({ engine, version }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0 0' }} data-testid="chart-iq-engine">
+      <span style={sub}>Engine (admin)</span>
+      {[['', 'v4'], ['v5', 'v5 (rebuild)']].map(([id, label]) => (
+        <button key={label} type="button" aria-pressed={engine === id} onClick={() => setChartIqEngine(id)}
+          style={{ padding: '1px 8px', minHeight: 24, borderRadius: 4, cursor: 'pointer', fontSize: 11,
+            border: `1px solid ${engine === id ? 'var(--gold, #e3b341)' : 'var(--border, #2a2f36)'}`,
+            background: engine === id ? 'rgba(227,179,65,0.15)' : 'transparent', color: engine === id ? 'var(--gold, #e3b341)' : 'inherit' }}>
+          {label}
+        </button>
+      ))}
+      {version ? <span style={sub}>{version}</span> : null}
+    </div>
+  )
 }
 
 export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false }) {
@@ -187,6 +207,18 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
               style={{ background: 'none', border: 0, color: 'var(--gold, #e3b341)', cursor: 'pointer', fontSize: 'inherit', padding: 0,
                 textDecoration: 'underline' }}>Show daily</button></> : null}</p>
           ) : null}
+          {data.read?.grade?.factors?.length ? (
+            <div style={{ margin: '6px 0 0' }} data-testid="chart-iq-grade">
+              <div style={{ ...tag, fontSize: 11 }}>Base grade {data.read.grade.letter}</div>
+              {data.read.grade.factors.map((f) => (
+                <div key={f.name} style={{ display: 'flex', gap: 6 }}>
+                  <span aria-label={f.ok ? 'passes' : 'misses'} style={{ color: f.ok ? 'var(--up, #34d399)' : 'var(--down, #f87171)', width: 10 }}>{f.ok ? '+' : '-'}</span>
+                  <span style={{ minWidth: 92 }}>{f.name}</span><span style={sub}>{f.value}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {'raw' in data ? <EngineSwitch engine={data.engine === 'v5' ? 'v5' : ''} version={data.version} /> : null}
           <ChartIqFeedback data={data} />
           <p style={{ ...sub, margin: '6px 0 0' }}>Engine read as of {data.asof}. Automated pattern recognition for education only: not
             investment advice and not a recommendation to buy or sell.</p>

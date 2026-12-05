@@ -3,6 +3,7 @@
 // The engine reads DAILY bars, so the request is made only on a daily chart and only while `enabled` (the toggle is on and the
 // viewer is allowed): otherwise the SWR key is null and nothing is fetched. The read changes once a session, so there is no
 // polling; the server caches it too.
+import { useSyncExternalStore } from 'react'
 import useSWR from 'swr'
 import { CHART_IQ_TFS } from '../components/chart/chartIq/chartIqPlan'
 
@@ -20,8 +21,38 @@ const fetcher = (url) =>
     return r.json()
   })
 
-export function chartIqKey(sym, tf, enabled) {
-  return enabled && sym && CHART_IQ_TFS.includes(String(tf || '')) ? `/api/chart-iq/${encodeURIComponent(String(sym).toUpperCase())}` : null
+// Which engine to ask for: '' (v4, the default) or 'v5' (the rebuilt engine). An ADMIN-only switch: the server honours
+// ?engine=v5 for admins only and answers v4 to anyone else, so a member with the key set still gets v4. Kept in localStorage
+// so it survives a reload; a change re-keys every open chart's read at once.
+const ENGINE_KEY = 'uct.chartIq.engine'
+const ENGINE_EVENT = 'uct-chart-iq-engine'
+
+export function getChartIqEngine() {
+  try { return window.localStorage.getItem(ENGINE_KEY) === 'v5' ? 'v5' : '' } catch { return '' }
+}
+
+export function setChartIqEngine(engine) {
+  try {
+    if (engine === 'v5') window.localStorage.setItem(ENGINE_KEY, 'v5')
+    else window.localStorage.removeItem(ENGINE_KEY)
+  } catch { /* storage unavailable: the switch simply does not stick */ }
+  window.dispatchEvent(new Event(ENGINE_EVENT))
+}
+
+function subscribeEngine(cb) {
+  window.addEventListener(ENGINE_EVENT, cb)
+  window.addEventListener('storage', cb)
+  return () => { window.removeEventListener(ENGINE_EVENT, cb); window.removeEventListener('storage', cb) }
+}
+
+export function useChartIqEngine() {
+  return useSyncExternalStore(subscribeEngine, getChartIqEngine, () => '')
+}
+
+export function chartIqKey(sym, tf, enabled, engine = '') {
+  if (!(enabled && sym && CHART_IQ_TFS.includes(String(tf || '')))) return null
+  const url = `/api/chart-iq/${encodeURIComponent(String(sym).toUpperCase())}`
+  return engine === 'v5' ? `${url}?engine=v5` : url
 }
 
 export function chartIqRetry(error, _key, _config, revalidate, { retryCount }) {
@@ -30,7 +61,8 @@ export function chartIqRetry(error, _key, _config, revalidate, { retryCount }) {
 }
 
 export function useChartIq(sym, tf, enabled) {
-  const { data, error, isLoading } = useSWR(chartIqKey(sym, tf, enabled), fetcher, {
+  const engine = useChartIqEngine()
+  const { data, error, isLoading } = useSWR(chartIqKey(sym, tf, enabled, engine), fetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 60_000,
     // A 503 means the server was still computing a cold read past its timeout: it keeps going and caches the rows, so the
