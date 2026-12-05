@@ -628,7 +628,7 @@ def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(co
     assert r["ok"] is True and r.get("gate") != sc.STRATEGY_WALL_GATE
     sent = client.calls[0]["messages"][-1]["content"][0]["content"]
     assert sent.startswith("[engine:strategy-unpinned]") and rule in sent and "simulated-backtest" in sent
-    assert r["reply"].startswith(sa.converted_line(rule)) and r["reply"].endswith("Simulated.")
+    assert r["reply"].startswith(sa.converted_line(rule) + " Simulated.")
 
 
 def test_a_pinned_rule_wall_still_refuses_by_name(conv, clean_env, model, lane):
