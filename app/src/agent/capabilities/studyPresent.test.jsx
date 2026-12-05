@@ -222,3 +222,21 @@ describe('study answers: research at the top, the full table under Details', () 
     expect(a.table.columns[0].label).toBe('Event date')
   })
 })
+
+// ⭐ ONE FIGURE PER CELL (owner 2026-12-05): the server's summary (study/display.py SUMMARY_COLUMNS) carries N, N up and
+// the dates of the lowest / highest as their own columns. Every one is on the card up front (it scrolls in its own box),
+// none behind "+N columns". Every value here is invented.
+describe('the study summary: every column up front', () => {
+  it('eleven summary columns render as eleven headings, no "+N columns"', () => {
+    const keys = [['measure', 'Measure'], ['n', 'N'], ['up', 'N up'], ['positive', '% positive'], ['median', 'Median'], ['mean', 'Mean'],
+      ['middle', 'Middle half'], ['low', 'Lowest'], ['high', 'Highest'], ['low_on', 'Lowest on'], ['high_on', 'Highest on']]
+    const row = { measure: 'An invented measure', n: '40', up: '25', positive: '63%', median: '+1.00%', mean: '+1.10%', middle: '-1.00% to +2.00%',
+      low: '-5.00%', high: '+6.00%', low_on: 'Jan 2, 2020', high_on: 'Feb 3, 2021' }
+    const v = presentOf({ text: 'x', present: { kind: 'study', title: 'Invented', interpretation: ['An invented line.'],
+      summary: { columns: keys.map(([key, label]) => ({ key, label })), rows: [row] } } })
+    render(<AgentResult view={v} />)
+    const box = screen.getByTestId('agent-study-summary')
+    expect(within(box).getAllByRole('columnheader').map(th => th.textContent)).toEqual(keys.map(([, l]) => l))
+    expect(within(box).queryByTestId('agent-cols-more')).toBeNull()
+  })
+})

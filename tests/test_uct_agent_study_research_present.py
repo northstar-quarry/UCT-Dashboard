@@ -65,7 +65,9 @@ def test_summary_block_per_field_and_horizon_computed_server_side(world, monkeyp
     ans, r, tables = _research(monkeypatch)
     s = r["summary"]
     keys = [c["key"] for c in s["columns"]]
-    assert keys == ["measure", "n", "positive", "median", "mean", "middle", "low", "high"]
+    # (2026-12-05, owner: numbers never break awkwardly; n in its own column) the cases and the cases up are their own
+    # columns beside a bare percent, and the dates of the lowest / highest are their own columns, never inside a value cell
+    assert keys == ["measure", "n", "up", "positive", "median", "mean", "middle", "low", "high", "low_on", "high_on"]
     assert all(c["label"] and not INTERNAL.search(c["label"]) for c in s["columns"])
     assert len(s["rows"]) == len(FIELDS) * 2                     # each field x each horizon
     # independent: the 20-session change of % above 50-day MA after each event, from the fixture's own generator
@@ -75,10 +77,11 @@ def test_summary_block_per_field_and_horizon_computed_server_side(world, monkeyp
     assert "50-Day MA" in row["measure"] and "20 sessions" in row["measure"]
     assert row["n"] == str(len(vals))
     pos = sum(1 for v in vals if v > 0)
-    assert row["positive"].startswith(f"{pos / len(vals) * 100:.0f}%")
+    assert row["positive"] == f"{pos / len(vals) * 100:.0f}%" and row["up"] == f"{pos:,d}"
     assert row["median"] == f"{statistics.median(vals):+.2f} pp"     # a percent field's change is percentage points
     assert row["mean"] == f"{statistics.fmean(vals):+.2f} pp"
-    assert re.search(r"\(\w{3} \d{1,2}, \d{4}\)$", row["low"]) and re.search(r"\(\w{3} \d{1,2}, \d{4}\)$", row["high"])
+    assert row["low"] == f"{min(vals):+.2f} pp" and row["high"] == f"{max(vals):+.2f} pp"
+    assert re.fullmatch(r"\w{3} \d{1,2}, \d{4}", row["low_on"]) and re.fullmatch(r"\w{3} \d{1,2}, \d{4}", row["high_on"])
     # a count field's change is a signed count, never a percent
     cnt = next(x for x in s["rows"] if "Highs-Lows" in x["measure"])
     assert not cnt["median"].endswith(("%", "pp"))

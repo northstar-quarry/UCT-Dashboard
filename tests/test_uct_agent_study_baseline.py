@@ -84,7 +84,7 @@ def test_the_baseline_row_follows_the_event_row_with_its_span_and_n(tw):
     med = statistics.median(want.values())
     assert base["median"] == D.fmt(med, "percent", signed=True)
     hit = sum(1 for v in want.values() if round(v, 8) > 0)
-    assert base["positive"] == f"{hit / len(want) * 100:.0f}% ({hit} of {len(want)})"
+    assert base["positive"] == f"{hit / len(want) * 100:.0f}%"                 # n is its own column (2026-12-05)
     meta = res["tables"]["n2"].meta
     key = next(iter(meta["baseline_values"]))
     assert meta["baseline_span"][key] == {"from": first, "to": last}
