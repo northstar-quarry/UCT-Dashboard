@@ -168,6 +168,36 @@ def test_the_summary_never_passes_its_row_bound(tw):
     assert [r["measure"].startswith("All sessions") for r in rows] == [False, True] * (len(rows) // 2)
 
 
+# ── units (pins for the comparison rail and the row bound) ───────────────────────────────────────────────────
+
+def _entry(n, med, horizon="10 sessions", measure="return", key="close.10s"):
+    return {"col": {"key": key, "measure": measure}, "kind": "percent", "horizon": horizon, "label": key,
+            "stats": {"n": n, "median": med}}
+
+
+def _base(n, med, key="close.10s"):
+    return {**_entry(n, med, key=key), "span": {"from": "2010-01-04", "to": "2020-12-31"}}
+
+
+def test_no_comparison_when_the_baseline_sample_is_under_thirty():
+    assert D.baseline_lines([_entry(40, 1.0)], [None], [_base(D.BASELINE_MIN_N - 1, 0.5)]) == []
+    assert len(D.baseline_lines([_entry(40, 1.0)], [None], [_base(D.BASELINE_MIN_N, 0.5)])) == 1
+
+
+def test_the_comparison_skips_a_column_without_a_horizon():
+    summ = [_entry(40, 9.0, horizon=None, measure="level", key="lvl"), _entry(40, 1.0)]
+    (line,) = D.baseline_lines(summ, [None, None], [_base(40, 9.0, key="lvl"), _base(40, 0.5)])
+    assert line["text"].startswith("Over the next 10 sessions, ") and "higher than" in line["text"]
+
+
+def test_an_event_row_and_its_baseline_row_are_never_split_at_the_bound(monkeypatch):
+    monkeypatch.setattr(D, "summary_rows", lambda xs: xs)
+    summ = [_entry(40, 1.0, key=f"k{i}") for i in range(8)]
+    base = [None] + [_base(40, 0.5, key=f"k{i}") for i in range(1, 8)]
+    out = D.summary_with_baseline(summ, base)
+    assert len(out) == 11 and out[-1] is base[5]          # 1 + 5 pairs; the 6th pair would pass 12, so it is left out
+
+
 def test_the_guides_event_to_outcome_example_runs_with_its_baseline_and_the_next_close(tw):
     import copy
     from api.services.uct_agent.study import guide
