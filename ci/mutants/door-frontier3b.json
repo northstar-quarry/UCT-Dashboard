@@ -119,6 +119,24 @@
       "to": "        if (False and second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace)\n",
       "rail": "python -m pytest tests/test_bench_edit_only_a_script_holds.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_javascript_lane_writes_the_indicator_with_the_edit"
+    },
+    {
+      "id": "F3-R36",
+      "mutant": "a trader term inside a catalogue read's name is asked about again (A2357 'Weinstein stage 2 flag')",
+      "file": "api/services/definition_conversation.py",
+      "from": "    term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get(\"wrote\"), message)]\n",
+      "to": "    term_hits = trader_terms.found(message)\n",
+      "rail": "python -m pytest tests/test_trader_term_inside_a_catalogue_name.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_catalogue_read_is_built_never_asked_about"
+    },
+    {
+      "id": "F3-R37",
+      "mutant": "a Discord promise stands beside 'This does not: post to Discord' again (E0070)",
+      "file": "api/services/data_catalogue.py",
+      "from": "        text = _without_discord_promises(text)\n",
+      "to": "        text = text\n",
+      "rail": "python -m pytest tests/test_actions_line_never_beside_a_discord_promise.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_the_promise_is_taken_out_and_the_line_said"
     }
   ]
 }

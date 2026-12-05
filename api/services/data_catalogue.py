@@ -1008,6 +1008,20 @@ def actions_asked(text: Any) -> List[Dict[str, Any]]:
     return [{"id": fid, "real": real} for fid, rx, real in IMPOSSIBLE_ACTIONS if re.search(rx, s, re.I)]
 
 
+_NEGATION = re.compile(r"\b(?:not|no|never|cannot|can't|can not|doesn't|does not|won't|isn't|is not|unable|nor)\b", re.I)
+
+
+def _without_discord_promises(text: str) -> str:
+    """``text`` without its sentences that name Discord and hold no negation (a promise that a member's alert reaches
+    Discord), the "This does not: ..." line itself always kept."""
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    kept = [s for s in parts if not (re.search(r"\bdiscord\b", s, re.I) and not _NEGATION.search(s)
+                                     and not s.lower().startswith("this does not:"))]
+    if len(kept) == len(parts) or not kept:
+        return text                                 # nothing promised (the layout untouched), or nothing else said
+    return " ".join(kept).strip()
+
+
 def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
@@ -1015,6 +1029,12 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     actions join it: one line. (door follow-ups 2026-12-03) That line may open a paragraph of its own (after a line
     break) and may end without its full stop: it is still the one line, so the reply never carries two of them."""
     text = str(reply or "").strip()
+    # ⭐⭐ (2026-12-04, capability matrix E0070) A SENTENCE THAT PROMISES WHAT THE LINE DENIES IS TAKEN OUT: "send me a
+    # Discord DM when volume spikes" was answered "where it is delivered, including whether it goes to Discord, is chosen
+    # in Alerts" and then "This does not: post to Discord": the member read both. Only a sentence naming Discord with no
+    # negation in it, and only when the Discord action is one this line declines.
+    if any("discord" in str(f.get("real") or "").lower() for f in families):
+        text = _without_discord_promises(text)
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text

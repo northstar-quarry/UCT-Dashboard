@@ -14718,6 +14718,25 @@ def _stands_whole(text: str, a: int, b: int) -> bool:
     return not head.strip() or bool(re.search(r"[.!?]\s*$", head))
 
 
+def term_inside_a_catalogue_name(wrote: Any, message: Any) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix A2357) Is a trader term the member wrote part of a LONGER catalogue read's name
+    that the same request writes whole? "show me Weinstein stage 2 flag" was asked "UCT has no published rule for Stage
+    2 yet. What should it mark?" before any model call, though UCT serves that very flag (SCR:STAGE2). The term alone
+    ("mark stage 2 breakouts") is still asked about. Never raises."""
+    try:
+        from api.services import data_catalogue
+        p = re.sub(r"\s+", " ", str(wrote or "")).strip().lower()
+        words = re.sub(r"\s+", " ", str(message or "")).lower()
+        if len(p) < 3:
+            return False
+        rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+        return any(len(seg) > len(p) and rx.search(seg)
+                   and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words)
+                   for seg in data_catalogue._name_segments())
+    except Exception:                               # noqa: BLE001 -- the door's question stands
+        return False
+
+
 def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any]:
     """The deterministic half of a turn, before any model call: the pre-flight, the
     member's own names, and the planner. ⭐ PURE (no model, no clock, no network),
@@ -16296,7 +16315,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # ⭐⭐ G4 -- A TRADER TERM THE FIRM HAS NO PUBLISHED RULE (OR NUMBER) FOR IS ASKED ABOUT, NEVER GUESSED. The door
     # asks itself, with no model call, before anything else is said about the request (a chart pre-flight still
     # answers first: it is about the chart, not the word). A question from the member is the assistant's to answer.
-    term_hits = trader_terms.found(message)
+    term_hits = [h for h in trader_terms.found(message) if not term_inside_a_catalogue_name(h.get("wrote"), message)]
     refusal = understood_turn["refusal"]
     if term_hits and not understood_turn.get("advisory") and not (refusal or {}).get("preflight"):
         term_question = trader_terms.open_question(term_hits, message)
