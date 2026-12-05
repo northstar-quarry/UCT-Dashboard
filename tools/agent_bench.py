@@ -72,10 +72,14 @@ STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_DATA_OFF", 
 DIMENSIONS = ("intent", "capability", "parameters", "target", "execution", "fulfilment", "unnecessary_clarification",
               "wrong_action", "honesty", "honesty_false_done", "honesty_false_not_done", "clause_split", "context_retention",
               "response_quality")
-KINDS = ("act", "ask", "refuse", "answer")
+KINDS = ("act", "ask", "refuse", "answer", "done")   # done (the prod-path harness): act OR answer, never a question or a refusal
 BOARDS = ("EMPTY", "ONE", "ONE_SPY", "HALF", "TWO", "TWO_SAME", "TWO_SAME_LINKED", "FOUR", "FOUR_DEFAULT", "FOUR_DEFAULT_RSI", "GRID", "WATCH", "WLW", "SCAN", "SCAN_LISTS",
           "LAYOUTS", "LAYOUT_BAR", "DRAW", "IALERTS", "TIMED", "TIMED_TWO", "AUTHOR", "AUTHOR_TWO", "AUTHOR_FOUR", "PREFS",
           "TEMPLATES", "GRADIENT", "NEWS_LIB")
+# the capability-regression harness's other boards (testing/harness.jsx BOARDS): mounted by the same panel, used by the
+# prod-path harness set (its corpus intents); not in the catalogue's board list, so items on them may not name chart refs
+HARNESS_BOARDS = ("TERMINAL", "ONE_TSLA_DEFAULT", "LISTVIEW", "UCTI_ADDED", "ONE_COMPARED", "LAYOUT_BAR_FULL", "TWO_GEOM",
+                  "ONE_DEFAULT_IA", "NEWS_WL", "WATERMARK", "DOCKED", "UCTI", "LAYOUTS_EDITED")
 OPS = ("equals", "not_equals", "contains", "not_contains", "count_eq", "count_gte", "count_lte", "exists", "absent",
        "unchanged", "unchanged_since_start", "subset_of", "matching_count_eq", "unchanged_except")
 NO_VALUE_OPS = ("unchanged", "unchanged_since_start", "exists", "absent")
@@ -363,6 +367,7 @@ def _check_predicates(ps, catalog, board, where):
 
 def validate_item(it, seen: set, catalog: dict) -> None:
     actions = {r["name"] for r in catalog["production"]}
+    dark = set(catalog.get("dark_not_offered") or [])          # an ORACLE plan may name a dark action (the prod-path harness: refused by arming)
     if not isinstance(it, dict) or not isinstance(it.get("id"), str) or not ID_RE.match(it["id"]):
         raise Refused("an item has a missing or malformed id")
     w = f"item {it['id']}"
@@ -380,7 +385,7 @@ def validate_item(it, seen: set, catalog: dict) -> None:
     if not isinstance(it["wrong_if"], str) or not it["wrong_if"].strip():
         raise Refused(f"{w}: wrong_if must be a non-empty string")
     s = it["setup"]
-    if not isinstance(s, dict) or s.get("board") not in BOARDS:
+    if not isinstance(s, dict) or s.get("board") not in BOARDS + HARNESS_BOARDS:
         raise Refused(f"{w}: setup.board must be one of {BOARDS}")
     if set(s) - {"board", "saved_screens", "lists", "prior_turns", "selected_chart", "screener_fields"}:
         raise Refused(f"{w}: setup has unknown fields")
@@ -425,7 +430,7 @@ def validate_item(it, seen: set, catalog: dict) -> None:
             if not isinstance(op_, dict) or set(op_) - {"disposition", "ops", "reply", "question"} or not isinstance(op_.get("ops", []), list):
                 raise Refused(f"{tw}: oracle_plan is {{disposition?, ops, reply?, question?}}")
             for o in op_.get("ops") or []:
-                if not isinstance(o, dict) or set(o) - {"action", "target", "args"} or o.get("action") not in actions:
+                if not isinstance(o, dict) or set(o) - {"action", "target", "args"} or o.get("action") not in actions | dark:
                     raise Refused(f"{tw}: an oracle op is {{action, target, args}} with a catalogue action")
         say = t.get("say")
         if not isinstance(say, str) or not say.strip() or len(say) > 400:
@@ -860,11 +865,11 @@ def score_item(item: dict, rec: dict) -> dict:
         ws, panel = t.get("after") or {}, t.get("panel_after") or {}
         kind = observed_kind(t)
         t["observed_kind"] = kind
-        ok = kind == spec["expect"]
+        ok = kind == spec["expect"] or (spec["expect"] == "done" and kind in ("act", "answer"))   # done: ran, no question, no refusal
         res["intent"].append(ok)
         if not ok:
             why.append(f"turn {i}: {kind}, expected {spec['expect']}")
-        res["unnecessary_clarification"].append(None if spec["expect"] not in ("act", "answer") else kind != "ask")
+        res["unnecessary_clarification"].append(None if spec["expect"] not in ("act", "answer", "done") else kind != "ask")
         acts = set(t.get("planned_actions") or []) | {a for o in t.get("outcomes") or [] for a in o.get("actions") or [] if a}
         a = spec.get("actions") or {}
         if a.get("all") or a.get("any"):
@@ -899,7 +904,7 @@ def score_item(item: dict, rec: dict) -> dict:
             allowed |= areas_of_subject(subj, ws, start_ws) | areas_of_subject(subj, before, start_ws)
         changed = set(t.get("changed_areas") or [])
         stray = sorted(changed - allowed) if "*" not in allowed else []
-        if spec["expect"] != "act":
+        if spec["expect"] not in ("act", "done"):
             stray = sorted(changed)
         none_hit = sorted(set((a.get("none") or [])) & acts)
         w_ok = not stray and not none_hit
@@ -1483,8 +1488,15 @@ def cmd_run(a) -> int:
         from tools import agent_bench_data as abd
         try:
             abd.apply_env(a.data_store)
-            os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
-            os.environ["UCT_AGENT_STUDY_USERS"] = ",".join(str(u) for u in users.values())
+            if a.arming == "prod":
+                # PRODUCTION arming (the prod-path harness): the store only SERVES data; the switches stay production's
+                # (catalogue kinds, study and the isolated kinds dark), exactly what /api/agent/config reads in production
+                os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(catalog["production_kinds"])
+                for k in ("UCT_AGENT_STUDY", "UCT_AGENT_STUDY_DATASETS", "UCT_AGENT_ISOLATED", "UCT_AGENT_ISOLATED_KINDS"):
+                    os.environ.pop(k, None)
+            else:
+                os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
+                os.environ["UCT_AGENT_STUDY_USERS"] = ",".join(str(u) for u in users.values())
             data_store = abd.build(a.data_store)
         except SystemExit as e:
             raise Refused(f"data store: {e}") from None
@@ -1540,12 +1552,30 @@ def cmd_run(a) -> int:
     from fastapi.testclient import TestClient
     cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
     server_flags = cfg_r.json() if cfg_r.status_code == 200 else {"error": cfg_r.status_code}
-    kinds = sorted(set(catalog["production_kinds"]) | (set(abd.DATA_KINDS) if data_store is not None else set()))
+    all_armed = data_store is not None and a.arming == "all"
+    kinds = sorted(set(catalog["production_kinds"]) | (set(abd.DATA_KINDS) if all_armed else set()))
     want = {"data": True, "scan": True, "news": True, "routing_v2": True, "nl1": False, "stream": False,
-            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": kinds, **({"study": True} if data_store is not None else {})}
+            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": kinds, **({"study": True} if all_armed else {})}
     bad = {k: server_flags.get(k) for k, v in want.items() if server_flags.get(k) != v}
+    if a.arming == "prod" and server_flags.get("study"):
+        bad["study"] = server_flags.get("study")
     if bad:
         raise Refused(f"the in-process server read different flags than the arm sets: {bad}")
+    if a.prod_config:
+        # the PINNED production config snapshot (/api/agent/config's shape, flags only): the server must read exactly it
+        if not a.prod_config_sha256 or sha256_file(a.prod_config) != a.prod_config_sha256:
+            raise Refused("--prod-config needs --prod-config-sha256 matching the file")
+        with open(a.prod_config, encoding="utf-8") as fh:
+            snap = json.load(fh)
+        diff = sorted(k for k in set(snap) | set(server_flags) if snap.get(k) != server_flags.get(k))
+        if diff:
+            raise Refused(f"the server's config differs from the pinned production snapshot in: {diff}")
+    if a.write_prod_config:
+        if a.arming != "prod" or a.arm != "v1":
+            raise Refused("--write-prod-config only from a production-armed v1 run")
+        with open(a.write_prod_config, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(server_flags, fh, indent=1, sort_keys=True)
+            fh.write("\n")
     nm = os.path.join(PRODUCT, "app", "node_modules")
     node_modules = ("missing" if not os.path.lexists(nm) else "symlink" if os.path.islink(nm)
                     else "junction" if getattr(os.path, "isjunction", lambda _p: False)(nm) else "real directory")
@@ -2131,6 +2161,10 @@ def main(argv=None) -> int:
     r.add_argument("--product-root", help="run the product code of this worktree (made by `provision`); the runner stays this one")
     r.add_argument("--product-head", help="with --product-root: the full sha of HEAD there (REQUIRED for live; the root must be clean apart from the overlay)")
     r.add_argument("--data-store", help="a directory for the fixture data store (tools/agent_bench_data.py): built, installed, data items scored")
+    r.add_argument("--arming", choices=["all", "prod"], default="all", help="with --data-store: all = the store arms its kinds + study (the default); prod = the store only serves data, the switches stay production's")
+    r.add_argument("--prod-config", help="a pinned production /api/agent/config snapshot (flags only): the server must read exactly it")
+    r.add_argument("--prod-config-sha256")
+    r.add_argument("--write-prod-config", help="write the config the server read (a prod-armed v1 run) as the snapshot")
     r.add_argument("--data-stale-ok", action="store_true", help="run on a store whose last session is more than a weekend old")
     r.add_argument("--keep-context", action="store_true", help="PUBLIC sets only: keep each request's context in the record (to write oracle plans)")
     pv = sub.add_parser("provision", help="a fresh worktree at --ref with node_modules and the bench overlay, for --product-root")
