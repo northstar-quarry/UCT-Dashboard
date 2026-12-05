@@ -9,7 +9,7 @@
 // Pure (no panel). Evidence: LOCAL / SIMULATED.
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
-import { allCapabilityNames, getCapability } from './capabilities'
+import { allCapabilityNames, getCapability, SYMBOLS } from './capabilities'
 import { loadAgentConfig, _resetAgentConfig, _resetKnownTickers } from './agentClient'
 import { symbolArgsOf, excludedSymbolPlan, writtenSymbols } from './symbolExclusion'
 
@@ -122,6 +122,20 @@ describe('exclude-symbol census — every op that can write a symbol is covered 
       expect(r.dropped, `${c.cap.name}.${c.arg}`).toEqual(['ZQD'])
       expect(writtenSymbols(r.ops), `${c.cap.name}.${c.arg}`).not.toContain('ZQD')
     }
+  })
+  // (AUDIT-1 E3: the roles above come FROM symbolArgsOf — pinned here independently, so reading `keeps` as `writes` fails)
+  it('the `keeps` role set, pinned independently: only watchlist.keepOnly.symbols keeps', () => {
+    expect(covered().filter(c => c.role === 'keeps').map(c => `${c.cap.name}.${c.arg}`)).toEqual(['watchlist.keepOnly.symbols'])
+  })
+  it('a keepOnly op whose KEEP list holds the excluded name comes back untouched, nothing dropped', () => {
+    const cap = getCapability('watchlist.keepOnly')
+    const op = { action: cap.name, target: 'x', args: { ...Object.fromEntries(Object.entries(cap.args?.properties || {}).map(([n, sc]) => [n, fill(sc)])), symbols: ['ZQC', 'ZQD'] } }
+    const r = excludedSymbolPlan([op], ['keep only those, but not ZQD'])
+    expect(r.ops).toEqual([op]); expect(r.ops[0].args.symbols).toEqual(['ZQC', 'ZQD']); expect(r.dropped).toEqual([])
+  })
+  // (AUDIT-1 E1: the inputs:SYMBOLS path, for a future capability whose symbol arg is not named as one)
+  it('an arg declared as SYMBOLS input is covered as `writes`, whatever its schema type', () => {
+    expect(symbolArgsOf({ inputs: { refs: SYMBOLS }, args: { properties: { refs: { type: 'object' } } } })).toEqual({ refs: 'writes' })
   })
   it('(3) no exclusion words → every covered plan is returned as is; "chart ZQD" (no negation) is never touched', () => {
     for (const c of covered()) {
