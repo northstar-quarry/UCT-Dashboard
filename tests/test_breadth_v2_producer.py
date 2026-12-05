@@ -189,3 +189,42 @@ def test_an_owner_review_reopens_a_stopped_session_once(env, tmp_path, monkeypat
     assert "2026-10-14" not in t and "2026-10-15" in t  # FAILED stays out; untouched days stay in
     rev.write_text('{"reviewed": [], "reviewed_mutations": {"2026-10-12": {}}}')
     assert "2026-10-12" in prod.pending_targets("2026-10-16")   # the review changed: re-tried
+
+
+# ── the collapse guard's baseline (2026-12-04) ───────────────────────────────
+
+def _counts_with(values):
+    """uct counts on consecutive September sessions, oldest first."""
+    days = ["2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-21"]
+    out = {u: {} for u in prod.UNIVERSES}
+    for u in prod.UNIVERSES:
+        for d, v in zip(days[-len(values):], values):
+            out[u][d] = {"up_4pct_today": 10, "down_4pct_today": 5, "universe_count": v}
+    return out
+
+
+def test_one_published_outlier_does_not_poison_the_next_session():
+    """12-01 was published at 2,172 among ~2,570 neighbours; the real 12-02 (2,631) was refused against
+    it six times and parked. The baseline is the median of the last five, so it passes."""
+    prior = _counts_with([2585, 2562, 2571, 2571, 2172])
+    v = prod.validate_batch(_res(uc=2631), {D}, prior)[D]
+    assert v["ok"], v["problems"]
+
+
+def test_a_sustained_collapse_is_still_refused():
+    prior = _counts_with([2585, 2562, 2571, 2571, 2570])
+    v = prod.validate_batch(_res(uc=2172), {D}, prior)[D]
+    assert not v["ok"] and any("universe_count" in p for p in v["problems"])
+
+
+def test_the_baseline_is_the_median_not_the_mean_and_ignores_older_than_five():
+    base, label = prod._count_baseline(
+        {"2026-09-01": {"universe_count": 1}, "2026-09-14": {"universe_count": 2585},
+         "2026-09-15": {"universe_count": 2562}, "2026-09-16": {"universe_count": 2571},
+         "2026-09-17": {"universe_count": 2571}, "2026-09-18": {"universe_count": 2172}}, D)
+    assert base == 2571 and "median of last 5" in label
+
+
+def test_with_a_single_prior_day_it_behaves_as_before():
+    assert prod._count_baseline({"2026-09-18": {"universe_count": 2500}}, D)[0] == 2500
+    assert prod._count_baseline({}, D) == (None, None)
