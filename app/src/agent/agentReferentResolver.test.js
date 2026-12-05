@@ -58,6 +58,7 @@ describe('SAFETY (AUDIT R1): recorded only from a change that LANDED', () => {
     ['a dismissed card', [['dismissed', 'card']]],
     ['a failed / compensated step', [['failed', 'fast']]],
     ['a partial failure (applied, then a stop)', [['applied', 'model'], ['failed', 'model'], ['compound-stopped', 'model']]],
+    ['a failure FIRST, then an applied row (the failure is never forgotten)', [['failed', 'model'], ['applied', 'model']]],
     ['follow-ups stopped', [['applied', 'model'], ['followups-stopped', 'model']]],
     ['a chart fault after the receipt', [['applied', 'fast'], ['failed', undefined]]],
     ['a question', [['clarify-unnamed-chart', 'model']]],
@@ -73,10 +74,11 @@ describe('SAFETY (AUDIT R2): the LIVE board, read at resolve time', () => {
     s.b.host.charts.commit('BL', { symbol: 'AMD' })
     expect(resolve(s, 'now log scale', [LOG('BL')])).toEqual({ kind: 'none', why: 'board-changed' })
   })
-  it('the referent chart removed by hand → none', () => {
+  it('the referent chart removed by hand → none (the referent itself says the board changed)', () => {
     const s = setup()
     s.b.state.widgets = s.b.state.widgets.filter(w => w.id !== 'BL')
     expect(resolve(s, 'now log scale', [LOG('BL')]).kind).toBe('none')
+    expect(liveChartReferent({ host: s.b.host, memory: s.m, epoch: null })).toEqual({ why: 'board-changed' })
   })
   it('another chart removed, or one added, by hand → none', () => {
     const s = setup()
@@ -99,6 +101,13 @@ describe('SAFETY (AUDIT R2): the LIVE board, read at resolve time', () => {
 })
 
 describe('SAFETY: ambiguity, broadening, competitors', () => {
+  it('one turn of two STEPS on two different charts (the subject is the chart of the last step) → none', () => {
+    const b = four(); const m = createMemory(); m.beginTurn()
+    m.noteChange({ ops: [TF('BL')], chartSymbol: 'NVDA', undoId: 'u1', board: refs(b) })
+    m.noteChange({ ops: [TF('BR')], chartSymbol: 'TSLA', undoId: 'u2', board: refs(b) })
+    m.noteOutcome({ kind: 'applied', path: 'model' }); m.beginTurn()
+    expect(resolve({ b, m }, 'now log scale', [LOG('BR')])).toEqual({ kind: 'none', why: 'several-charts' })
+  })
   it('the previous turn changed TWO charts (two subjects) → none', () => {
     expect(resolve(setup({ charts: ['BL', 'BR'] }), 'now log scale', [LOG('BL')]).kind).toBe('none')
   })
@@ -120,6 +129,10 @@ describe('SAFETY: ambiguity, broadening, competitors', () => {
 })
 
 describe('SAFETY (Charts review 1): an INDEFINITE chart object never turns a W1 question into an action', () => {
+  it('"my other chart" (the other-chart reader of deixis) → never the referent', () => {
+    expect(indefiniteChart('now my other chart on log')).toBe(true)
+    expect(resolve(setup(), 'now my other chart on log', [LOG('BL')]).kind).not.toBe('referent')
+  })
   it.each(['make a chart weekly', 'close one', 'add another one', 'put RSI on a different chart', 'now another chart on log'])('"%s" → none', (t) => {
     expect(indefiniteChart(t)).toBe(true)
     expect(resolve(setup(), t, [LOG('BL')]).kind).toBe('none')
@@ -135,6 +148,11 @@ describe('opCharts STUB (until W3): board ops are unreadable, so never identifie
     expect([...opCharts(b.host, LOG('BL'))]).toEqual(['BL'])
     expect(opCharts(b.host, { action: 'nope.nothing', target: 'BL', args: {} })).toBe(null)
     expect(planCharts(b.host, [LOG('BL'), { action: 'nope.nothing', target: 'BL' }])).toBe(null)
+  })
+  it('a query op beside the change reads no chart and does not block the referent', () => {
+    const b = four()
+    expect([...opCharts(b.host, { action: 'agent.capabilities', target: 'x', args: {} })]).toEqual([])
+    expect(resolve(setup(), 'now log scale', [LOG('BL'), { action: 'agent.capabilities', target: 'x', args: {} }]).kind).toBe('referent')
   })
   it('an injected opCharts (the W3 signature) is honoured', () => {
     const s = setup()

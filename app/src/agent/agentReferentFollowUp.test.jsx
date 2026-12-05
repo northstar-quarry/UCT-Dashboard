@@ -108,6 +108,11 @@ describe('family 1 SAFETY: the referent never decides these (the referent chart 
     expect(isLog(b, 'NVDA')).toBe(false)
     expect(asked(n0)).toBe(true)
   }, 40000)
+  it('R1: a turn whose change applied but whose next step FAILED did not land → asked', async () => {
+    const { b, n0 } = await run({ prior: [['Change NVDA to weekly and add RSI to it', [TF('NVDA', 'W'), ['NVDA', 'indicator.add', { defId: 'rsi', inputs: null }]]]], text: 'and put the log scale on too', ops: [LOG('NVDA')] })
+    expect(isLog(b, 'NVDA')).toBe(false)
+    expect(asked(n0)).toBe(true)
+  }, 40000)
   it('R2: the referent chart re-symboled BY HAND between turns → asked', async () => {
     const { b, n0 } = await run({ prior: NVDA_W, between: (bb) => { bb.host.charts.commit('BL', { symbol: 'AMD' }) }, text: 'and put the log scale on too', ops: [LOG('AMD')] })
     expect(isLog(b, 'AMD')).toBe(false)
