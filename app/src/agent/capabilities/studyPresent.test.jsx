@@ -250,6 +250,15 @@ describe('study answers: research at the top, the full table under Details', () 
 // similarity criteria). Each disclosure is a real button with aria-expanded / aria-controls; its content stays in the
 // card (hidden while closed), and copying the card copies it too.
 describe('a compact study card: line 1 + the table visible, two accessible disclosures, nothing dropped', () => {
+  it('the disclosure marker is the ▸ escape, with no control character (real render 2026-12-05 showed "B8")', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const css = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/agent/AgentResult.module.css'), 'utf8')
+    const rule = css.match(/\.disclose::before \{ content: "([^"]*)"/)
+    expect(rule && rule[1]).toBe('\\25B8')
+    expect(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(css)).toBe(false)
+  })
+
   const TAKE = ['Over the next 20 sessions after these events, the measure was up in 67% of 3 cases, with a median of +1.11 pp.',
     'Outcomes ran both ways: the middle half spans losses and gains (Middle half column).',
     'Based on 3 completed cases, with events from Aug 24, 2015 to Oct 21, 2026.',
