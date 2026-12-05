@@ -112,6 +112,10 @@ export function buildPlan(payload, barTimes, layers = defaultLayers(), { weekly 
       seg(o.line_start || o.start, top, o.end || last, top, PURPLE, null, o.ptype || 'Base', { kind: 'base' })
       if (fx(o.low) != null) seg(o.start, o.low, o.end || last, o.low, PURPLE, 'dotted', '', { kind: 'base' })
       if (fx(o.buy_point) != null) seg(o.line_start || o.start, o.buy_point, last, o.buy_point, CYAN, 'dashed', `Buy ${o.buy_point.toFixed(2)}`, { kind: 'buypoint' })
+      // v5: the live base's buy zone, pivot to +5% (IBD's chase limit), as a dotted cap over the buy point
+      if (Array.isArray(o.buy_zone) && fx(o.buy_zone[1]) != null && fx(o.buy_point) != null) {
+        seg(o.end || last, o.buy_zone[1], last, o.buy_zone[1], CYAN, 'dotted', `+5% ${o.buy_zone[1].toFixed(2)}`, { kind: 'buyzone' })
+      }
     } else if (o.kind === 'double_bottom' && layers.bases) {
       const s = o.start || o.low1_date
       seg(s, o.pivot, o.low1_date, o.low1, GREEN, 'dotted', '', { kind: 'base' })

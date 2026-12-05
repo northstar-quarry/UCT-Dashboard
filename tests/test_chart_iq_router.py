@@ -562,3 +562,34 @@ def test_reads_are_counted_by_how_they_were_served_for_the_past_date_decision(tm
     assert got["pack"] == {"n": 2, "avg_s": 0.02} and got["live_past"] == {"n": 1, "avg_s": 4.0} and got["cache"]["n"] == 1
     prewarm.record_ask("pack", 0.05)                      # a second flush ADDS to the day, never replaces it
     assert prewarm.ask_summary()["2026-11-03"]["pack"]["n"] == 3
+
+
+# ── v5 (the rebuilt engine): ?engine=v5 is admin-only; a member asking for it gets v4 ──
+def test_engine_v5_is_admin_only_and_cached_apart(monkeypatch, fbdb):
+    from api.services.chart_iq import pack, pipeline
+    calls = []
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None: calls.append(sym) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
+    monkeypatch.setattr(pack, "get", lambda sym: dict(FAKE, ticker=sym, thesis="pack"))     # v5 must never be answered from v4's pack
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    monkeypatch.setenv("CHART_IQ_MEMBERS_ENABLED", "1")
+    a = client(ADMIN, monkeypatch)
+    j = a.get("/api/chart-iq/ABC?engine=v5").json()
+    assert j["thesis"] == "v5" and j["engine"] == "v5" and calls == ["ABC"]
+    assert a.get("/api/chart-iq/ABC").json()["thesis"] == "pack"                   # the v4 read is untouched
+    assert a.get("/api/chart-iq/ABC?engine=v5").json()["thesis"] == "v5" and calls == ["ABC"]   # cached, under its own key
+    m = client(MEMBER, monkeypatch).get("/api/chart-iq/ABD?engine=v5").json()
+    assert m["thesis"] == "pack" and calls == ["ABC"]                              # a member asking for v5 gets v4
+
+
+def test_real_v5_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):
+    last = _bars_db(str(tmp_path / "bars.db"))
+    monkeypatch.undo()
+    monkeypatch.setenv("CHART_IQ_BARS_DB", str(tmp_path / "bars.db"))
+    from api.services.chart_iq import pipeline
+    from api.services.chart_iq.engine import _db
+    monkeypatch.setattr(_db, "_TL", type(_db._TL)())
+    r = pipeline.analyze_v5("TST")
+    assert "error" not in r, r
+    assert r["engine"] == "v5" and r["asof"] == "%s-%s-%s" % (str(last)[:4], str(last)[4:6], str(last)[6:])
+    assert r["thesis"].startswith("TST") and isinstance(r["clean"], list) and isinstance(r["read"], dict) and r["card"]
+    assert pipeline.analyze_v5("NOPE").get("error")
