@@ -514,8 +514,15 @@ export default function ChartRender() {
     ? { comparisonSymbols: compareSyms.map((sym, i) => ({ sym, color: COMPARE_COLORS[i % COMPARE_COLORS.length], enabled: true, scaleMode: 'new' })) }
     : null), [compareSyms])
 
+  // ?wm=soft — the newsletter's quieter watermark: HALF the opacity the chart
+  // would otherwise draw it at, and only the symbol / interval / company lines
+  // (sector, industry and theme dropped). The big centred mark sat over the
+  // candles on the Sunday Scan dailies. Absent = today's watermark exactly; the
+  // app's own charts never pass it.
+  const wmSoft = sp.get('wm') === 'soft'
+
   const csOverride = useMemo(() => {
-    if (fixedBars && !ownerSettings && !indicatorsParam && !instancesParam && !presetDelta && !compareOverride) return null
+    if (fixedBars && !ownerSettings && !indicatorsParam && !instancesParam && !presetDelta && !compareOverride && !wmSoft) return null
     let out = ownerSettings
     // The exported-image look (Substack letter + Discord /chart), owner 2026-10-02:
     // hollow candles, volume in the candles' own green/red, and a slim volume pane
@@ -535,8 +542,14 @@ export default function ChartRender() {
         indicatorInstances: instancesParam,
       })
     }
+    if (wmSoft) {
+      const base = out?.watermark?.opacity ?? CHART_DEFAULTS.watermark.opacity
+      out = mergeSettingsOverride(out || {}, {
+        watermark: { opacity: base / 2, lines: { sector: false, industry: false, theme: false } },
+      })
+    }
     return out
-  }, [ownerSettings, presetDelta, indicatorsParam, instancesParam, compareOverride, fixedBars])
+  }, [ownerSettings, presetDelta, indicatorsParam, instancesParam, compareOverride, fixedBars, wmSoft])
 
   // The committed bar fixture. Dynamic import (not fetch) so it needs no static
   // route and costs the normal bundle nothing — Vite splits it into its own chunk

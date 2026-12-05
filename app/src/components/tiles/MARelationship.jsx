@@ -44,6 +44,14 @@ function TickerCol({ ticker, data, livePrice, chg, chgCss, override }) {
     : livePrice
       ? `$${livePrice}`
       : data.price != null ? `$${data.price.toFixed(2)}` : '—'
+  // `override.ma` ({ema9_pct, ...}) is the caller's own % from each MA, sent
+  // with the price it was measured against (the Sunday Scan's Friday close).
+  // A chip uses it only when that one value is a finite number; every other
+  // chip keeps the wire's `ma_data`. No `ma` = unchanged behaviour.
+  const pctOf = (key) => {
+    const o = override?.ma?.[key]
+    return typeof o === 'number' && Number.isFinite(o) ? o : (data[key] ?? null)
+  }
   const chgColor = chgCss === 'pos' ? 'var(--success-ink)' : chgCss === 'neg' ? 'var(--danger-ink)' : 'var(--text-muted)'
   const chgArrow = chgCss === 'pos' ? '▲' : chgCss === 'neg' ? '▼' : ''
 
@@ -65,8 +73,8 @@ function TickerCol({ ticker, data, livePrice, chg, chgCss, override }) {
         )}
       </div>
       <div className={styles.maGrid}>
-        {ROW1.map(m => <MAChip key={m.key} label={m.label} pct={data[m.key] ?? null} />)}
-        {ROW2.map(m => <MAChip key={m.key} label={m.label} pct={data[m.key] ?? null} />)}
+        {ROW1.map(m => <MAChip key={m.key} label={m.label} pct={pctOf(m.key)} />)}
+        {ROW2.map(m => <MAChip key={m.key} label={m.label} pct={pctOf(m.key)} />)}
       </div>
     </div>
   )

@@ -45,6 +45,16 @@ const VISIBLE_KEYS = new Set(
 // given alone; a missing/invalid one keeps its live price. The label defaults to
 // "pre-market" and is capped so a URL cannot write a paragraph into the image.
 // No param at all = null = exactly the old behaviour.
+//
+// ?spy_ema9=&spy_ema20=&spy_sma50=&spy_sma200= (and the same four qqq_*) — the
+// caller's own % distance of price from each moving average (signed percent,
+// e.g. -2.64). The MA chips otherwise come from the morning wire's `ma_data`,
+// which is one session stale on a weekend: the W49 Sunday Scan printed QQQ +1.90%
+// above its 9EMA from Thursday's close while Friday closed 2.64% BELOW it. Each
+// chip is independent: an invalid / non-finite / absent value keeps the wire's
+// number for that chip only. An MA override alone (no price) still applies.
+const MA_OVERRIDE_KEYS = { ema9: 'ema9_pct', ema20: 'ema20_pct', sma50: 'sma50_pct', sma200: 'sma200_pct' }
+
 export function parsePriceOverride(sp) {
   const num = (k) => {
     const raw = sp.get(k)
@@ -52,13 +62,30 @@ export function parsePriceOverride(sp) {
     const v = Number(raw)
     return Number.isFinite(v) && v > 0 ? v : null
   }
+  const pct = (k) => {
+    const raw = sp.get(k)
+    if (raw == null || String(raw).trim() === '') return null
+    const v = Number(raw)
+    return Number.isFinite(v) ? v : null
+  }
+  const maFor = (sym) => {
+    const ma = {}
+    for (const [param, key] of Object.entries(MA_OVERRIDE_KEYS)) {
+      const v = pct(`${sym}_${param}`)
+      if (v != null) ma[key] = v
+    }
+    return Object.keys(ma).length ? ma : null
+  }
   const spy = num('spy')
   const qqq = num('qqq')
-  if (spy == null && qqq == null) return null
+  const spyMa = maFor('spy')
+  const qqqMa = maFor('qqq')
+  if (spy == null && qqq == null && !spyMa && !qqqMa) return null
   const label = String(sp.get('label') ?? 'pre-market').replace(/[^\w .\-:/]/g, '').trim().slice(0, 24)
   const out = {}
-  if (spy != null) out.SPY = { price: spy, label }
-  if (qqq != null) out.QQQ = { price: qqq, label }
+  const entry = (price, ma) => ({ ...(price != null ? { price } : {}), label, ...(ma ? { ma } : {}) })
+  if (spy != null || spyMa) out.SPY = entry(spy, spyMa)
+  if (qqq != null || qqqMa) out.QQQ = entry(qqq, qqqMa)
   return out
 }
 
@@ -68,7 +95,28 @@ const SIG_TITLE = {
   'MARKET INTERNALS': 'Market internals',
 }
 
-function Panel({ title, w, children, footer, signature }) {
+// What a treemap tile's colour encodes in THIS render, read off TreemapView +
+// heatmapMetrics (not assumed): each tile's tier comes from that metric's OWN
+// getTier thresholds (so ">100 SMA 42.2%" can be red while ">200 SMA 45.6%" is
+// green: pctColor(35,50,65) vs pctColor(30,45,60)); g1-g3 / r1-r3 deepen with
+// strength, 'a' is the amber Caution tier, '' (no signal) is the plain surface;
+// paired up/down counts BOTH take the dominant side's colour (pairedUp/DnColor).
+// No percentile enters the colour (pctileByKey={} only feeds weights/tooltips).
+function HeatLegend() {
+  const sw = (bg) => <i className="uts-sw" style={{ background: bg }} />
+  return (
+    <div className="uts-legend" data-testid="heat-legend">
+      <span>Colour vs each metric's own thresholds:</span>
+      <span>{sw('var(--heat-g2, rgba(47, 175, 104, 0.36))')}bullish</span>
+      <span>{sw('var(--heat-a, rgba(220, 187, 94, 0.22))')}caution</span>
+      <span>{sw('var(--heat-r2, rgba(223, 70, 70, 0.36))')}bearish</span>
+      <span>{sw('var(--bg-surface, #1c1d21)')}no signal</span>
+      <span>· deeper = stronger · an up/down pair takes the leading side's colour</span>
+    </div>
+  )
+}
+
+function Panel({ title, w, children, footer, signature, legend = false }) {
   if (signature) {
     return (
       <div id="panel-export" className="uts-skin uts-internals" style={{ width: w, minWidth: 0 }}>
@@ -77,6 +125,7 @@ function Panel({ title, w, children, footer, signature }) {
           <span className="uts-brand"><img src={uctLogo} alt="" /><span>UCT Intelligence</span></span>
         </div>
         <div className="uts-card uts-body">{children}</div>
+        {legend && <HeatLegend />}
         <div className="uts-foot"><span>{footer}</span><span>uctintelligence.com</span></div>
       </div>
     )
@@ -151,7 +200,7 @@ export default function InternalsRender() {
 
   const exposureBlock = (
     <div style={{ maxWidth: signature ? w - 72 : w - 36 }}>
-      <MarketBreadth data={breadth || {}} priceOverride={priceOverride} />
+      <MarketBreadth data={breadth || {}} priceOverride={priceOverride} showExposureLabel={!signature} />
     </div>
   )
   const treemapBlock = (
@@ -169,13 +218,13 @@ export default function InternalsRender() {
       {/* Neutralize the app grid/margins so the tile renders full-width in the shot. */}
       <style>{`#panel-export [class*="tileCard" i]{margin:0 !important;width:100% !important}`}</style>
       {variant === 'treemap' && (
-        <Panel title="MARKET INTERNALS — BREADTH HEATMAP" w={w} footer="Breadth heatmap" signature={signature}>{treemapBlock}</Panel>
+        <Panel title="MARKET INTERNALS — BREADTH HEATMAP" w={w} footer="Breadth heatmap" signature={signature} legend>{treemapBlock}</Panel>
       )}
       {variant === 'exposure' && (
         <Panel title="MARKET INTERNALS — UCT EXPOSURE" w={w} footer="UCT Exposure Rating" signature={signature}>{exposureBlock}</Panel>
       )}
       {variant === 'combo' && (
-        <Panel title="MARKET INTERNALS" w={w} footer="UCT Exposure + breadth heatmap" signature={signature}>
+        <Panel title="MARKET INTERNALS" w={w} footer="UCT Exposure + breadth heatmap" signature={signature} legend>
           {exposureBlock}
           <div style={{ height: 14 }} />
           {treemapBlock}
