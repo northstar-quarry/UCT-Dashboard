@@ -12,7 +12,7 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
-import { mountCase, BOARDS, chartsOf, resolveOps } from '../capabilityRegression/testing/harness'
+import { mountCase, BOARDS, chartsOf, resolveOps, loadGeometry } from '../capabilityRegression/testing/harness'
 import { _resetScreenerCache, lastScreenNow } from '../../capabilities/screener'
 import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
@@ -99,6 +99,9 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
       try {
         // setup.screener_fields: catalog fields the fixture Screener lacks (the production key and label), for this mount only
         const seed = { ...(s.saved_screens ? { screens: s.saved_screens.map((x, i) => ({ id: 100 + i, name: x.name, spec: { filters: x.filters } })) } : {}), ...(s.screener_fields ? { fields: s.screener_fields } : {}) }
+        // a *_GEOM board runs on the PRODUCT's board geometry (resolveResize / repackAroundMoved), loaded the way the
+        // capability harness's replay loads it: without it a bare fixture board refuses every widget.resize / widget.move
+        if (/_GEOM$/.test(s.board)) await loadGeometry()
         m = mountCase(s.board, { seed })
       } finally { BOARDS[s.board] = orig }
       _resetScreenerCache(); _resetRecentlyDeleted()

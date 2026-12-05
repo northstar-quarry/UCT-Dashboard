@@ -69,7 +69,10 @@ def main() -> int:
         # the corpus says nothing may change (before any approval): an answer that writes fails
         unchanged = exp.get("unchanged") is True and not it.get("approve")
         # the corpus intent IS a refusal (a gated or door-less action): the golden path refuses, nothing changes
-        turn = {"say": say, "expect": "refuse" if exp.get("refusal") is True else "done",
+        # the corpus intent's deterministic path ASKS (its `say` is a "Which ...?" question): the right outcome is the question
+        det_say = str(((it.get("deterministic") or {}) if isinstance(it.get("deterministic"), dict) else {}).get("say") or "")
+        asks = bool(re.match(r"^\^?(Which|What|Do you mean)", det_say))
+        turn = {"say": say, "expect": "refuse" if exp.get("refusal") is True else ("ask" if asks else "done"),
                 "oracle_plan": {"ops": [{k: o[k] for k in ("action", "target", "args") if k in o} for o in ops]}}
         disp = (it.get("model") or {}).get("disposition")
         if disp:
