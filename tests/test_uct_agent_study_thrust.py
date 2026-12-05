@@ -496,7 +496,10 @@ def test_the_thrust_lines_fit_the_card_with_every_other_disclosure():
     lines = present.thrust_lines(th, {"from": "2005-01-01", "to": None})
     lines2 = present.thrust_lines(th, {"from": "2020-01-01", "to": None})
     assert len(lines) == len(lines2) == present.TH_MAX_LINES
-    assert 1 + len(present.proxy_lines(plan)) + len(present.alignment_lines(plan)) + present.TH_MAX_LINES \
+    # with #3910's calendar lines too (a plan may hold a calendar step and a thrust step): both fit, nothing is cut
+    cal_max = present.calendar_line_count({"rule": "before_holiday", "n": 10, "holiday": "presidents", "years": "midterm"})
+    assert cal_max == 3
+    assert 1 + len(present.proxy_lines(plan)) + len(present.alignment_lines(plan)) + cal_max + present.TH_MAX_LINES \
         <= present.STUDY_MAX_FACTS
     assert all(len(x) <= present.STUDY_MAX_FACT_CHARS for x in lines + lines2)
 
