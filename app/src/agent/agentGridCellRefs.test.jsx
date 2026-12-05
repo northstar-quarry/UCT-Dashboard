@@ -8,10 +8,13 @@
 // per cell (`as`): a chart.setTimeframe — or a chart.setSymbol of the cell's OWN ticker — on a cell ref is ABSORBED into the
 // grid's one write (one receipt, one Undo; nothing escapes the grid's Undo). Anything else on a cell ref is refused, as before.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, waitFor, screen } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { setupPanel, ONE } from './testing/panelHarness'
 import { planOps, collectTargets } from './executor'
+import { installStepServer } from './testing/stepServer'
+import { _resetAgentConfig } from './agentClient'
+import { aliasOf } from './steps'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -106,4 +109,38 @@ describe('controls — nothing guessed, nothing beside the grid', () => {
     const g = r.plans[0].after.grid
     expect([...g.reuse.map(x => x.tf), ...g.add.map(x => x.tf)]).toEqual(['W', 'W', 'W', 'W'])
   })
+})
+
+// PLANNER v2 (V2-COVERAGE 2026-12-05): a grid's cell refs (`as`) bind across SEPARATE v2 responses. Each v2 step runs on its
+// own (steps.js); the grid step's `as` names must name the cells it made or reused, so a LATER step can address one. Before:
+// steps.aliasOf read `creates(args).alias`, undefined for chartGrid.set's per-cell ARRAY, so no alias was bound and the later
+// step was refused ("not on the workspace"). A ticker on two charts is never guessed (left unbound, refused as before).
+describe('planner v2: grid cell refs bind across separate v2 responses', () => {
+  let srv
+  beforeEach(() => { _resetAgentConfig() })
+  afterEach(() => { srv?.uninstall?.(); _resetAgentConfig() })
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 15000 }) }
+  const start = () => { const [w, g] = ONE('NVDA'); w[0].opts.tf = '60'; return [w, g] }
+  const gridStep = (c) => ({ ...grid({ context: c.body.context }, { as: ['g1', 'g2', 'g3', 'g4'], timeframes: null }) })
+
+  it('aliasOf: chartGrid.set with `as` → one alias per cell (kind chart, its ticker)', () => {
+    const al = aliasOf({ action: 'chartGrid.set', target: 'b1', args: { symbols: SYMS, as: ['g1', 'g2', 'g3', 'g4'], timeframes: null } })
+    expect(al?.many?.map(a => [a.alias, a.kind, a.symbol])).toEqual([['g1', 'chart', 'SPY'], ['g2', 'chart', 'QQQ'], ['g3', 'chart', 'NVDA'], ['g4', 'chart', 'TSLA']])
+    // a single-object creator is unchanged
+    expect(aliasOf({ action: 'chartGrid.set', target: 'b1', args: { symbols: SYMS, as: null } })).toBeNull()
+  })
+
+  it('grid step (as g1…g4), then SEPARATE steps chart.setTimeframe on g1/g2 (new cells) and g3 (the reused NVDA) → each lands', async () => {
+    srv = installStepServer(p, [
+      gridStep,
+      { action: 'chart.setTimeframe', target: 'g1', args: { timeframe: 'W' } },
+      { action: 'chart.setTimeframe', target: 'g3', args: { timeframe: 'D' } },
+      { reply: 'Done.' },
+    ])
+    const m = p.mount(...start())
+    await m.say(F_TEXT)
+    await settled()
+    expect(srv.results.map(r => r.status), JSON.stringify(srv.results)).toEqual(['done', 'done', 'done'])
+    expect(tfs(m)).toEqual({ SPY: 'W', QQQ: 'D', NVDA: 'D', TSLA: 'D' })
+  }, 60000)
 })

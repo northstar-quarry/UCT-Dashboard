@@ -92,13 +92,33 @@ export function aliasOf(op) {
   if (as == null || as === '') return null
   const cap = getCapability(op.action)
   const c = cap?.creates?.(op.args || {})
+  // a creator of SEVERAL targets (chartGrid.set's cell refs: creates → an array): one alias per target, with the ticker it
+  // shows — bound after the step by what the board shows (bindAlias), never by the order the context lists new refs
+  if (Array.isArray(c)) {
+    const many = c.filter(x => x?.alias).map(x => ({ alias: String(x.alias), kind: x.kind || null, symbol: x.spec?.symbol ? String(x.spec.symbol) : null }))
+    return many.length ? { many, kind: many[0].kind } : null
+  }
   if (c?.alias) return { alias: String(c.alias), kind: c.kind || null }
   if (cap?.produces && /^screener\./.test(String(op.action))) return { alias: String(as), source: 'lastScreen' }
   return null
 }
 
-/** A done creator step's alias → the short ref its `added` reported (the first of the created kind). */
-export function bindAlias(turn, al, added) {
+/** A done creator step's alias → the short ref its `added` reported (the first of the created kind). Several aliases
+ *  (`many`: a grid's cells, made OR reused): each names the ONE chart on the board showing its ticker, by that chart's short
+ *  ref in this turn; a ticker on no chart or on two is left unbound (a later step on it is refused, never guessed). */
+export function bindAlias(turn, al, added, host = null) {
+  if (turn && Array.isArray(al?.many)) {
+    let charts = []
+    try { charts = host?.charts?.list?.() || [] } catch { charts = [] }
+    for (const a of al.many) {
+      if (a.kind !== 'chart' || !a.symbol) continue
+      const on = charts.filter(c => String(c.symbol || '').toUpperCase() === a.symbol.toUpperCase())
+      if (on.length !== 1) continue
+      const short = Object.keys(turn.refMap).find(k => turn.refMap[k]?.kind === 'chart' && turn.refMap[k]?.ref === on[0].ref)
+      if (short) turn.refMap[a.alias] = turn.refMap[short]
+    }
+    return
+  }
   if (!turn || !al?.alias || !al.kind || !Array.isArray(added)) return
   const hit = added.find(a => a.kind === al.kind) || null
   if (hit && turn.refMap[hit.ref]) turn.refMap[al.alias] = turn.refMap[hit.ref]
@@ -372,7 +392,7 @@ export function createStepRunner() {
         // NLM-1: the indicator(s) this step added, as refs the next step can name
         if (pre) added.push(...addedIndicators(host, bound, pre, active.refMap))
         if (added.length) res.added = added
-        for (const r of run) bindAlias(active, r.al, added)
+        for (const r of run) bindAlias(active, r.al, added, host)
       }
       for (const r of run) if (r.al?.source && (res.status === 'query' || res.status === 'done')) active.sources[r.al.alias] = r.al.source
       if (res.status === 'proposed') {
@@ -488,7 +508,7 @@ export function createStepRunner() {
       if (!active) active = resumedTurn(p, deps)
       active.chain = Promise.resolve()
       const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap) : []
-      if (status === 'done') bindAlias(active, p.alias, added)      // the approved creator's alias names what it made
+      if (status === 'done') bindAlias(active, p.alias, added, deps.host)      // the approved creator's alias names what it made
       const r = await agentResumeV2({ turnId: p.turnId, id: p.id, status, receipt: res.receipt || null, refusal: res.refusal || null,
         added: added.length ? added : null }, onEvent(deps))
       await finish(r, deps)
