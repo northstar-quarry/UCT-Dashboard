@@ -644,6 +644,8 @@ export function registerWatchlistCapabilities() {
   // ── watchlist.keepOnly ──
   registerCapability({
     name: 'watchlist.keepOnly',
+    // exclude-symbol (symbolExclusion.js): `symbols` are the ones KEPT — "everything except X" names exactly them, never dropped
+    symbolArgs: { symbols: 'keeps' },
     surfaces: ['charts'],
     target: 'watchlist',
     risk: 'confirm',

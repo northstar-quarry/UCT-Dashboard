@@ -30,7 +30,7 @@ import { matchPosition } from './fastPath'
 import { readCopyIntent } from './copyIntent'
 import { ordinalChart, thingWord, chartishWord, relativeChart, relationMatch } from './deixis'
 import { CLASS as STATE_CLASS } from './stateRail'
-import { excludedCharts, UNPLACED, LOWER_STOP } from './spatialCheck'
+import { excludedCharts, UNPLACED, LOWER_STOP, XO_PREFIX } from './spatialCheck'
 import { widgetTabList } from '../pages/charts/widgetTabs'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 
@@ -1165,4 +1165,99 @@ export function finalBoard(plan, host) {
     createdTf: created.filter(c => c.symbol),
     unknown,
   }
+}
+
+// ⛔ EXCLUDE-SYMBOL (symbolExclusion.js): the SYMBOLS a request sets aside, for any op that writes one. Read as the LIST right after an
+// exclusion cue — spatialCheck's XO_PREFIX, or "not" / "neither" / "nor" — within its sentence (a dotted ticker "BRK.B" is no
+// sentence end): "but not ZQD or ZQF", "except ZQD, ZQF and BRK.B", "neither ZQD nor ZQF", "make it SPY, not ZQD", "but not $zqd".
+// Never "keep X" / "leave X" (those keep a chart; a grid that keeps SPY writes SPY), and never a word past the list: "every chart
+// except the top-right one with AMD" sets no symbol aside. `nearExclusion`: a word in the first few after a cue but not in its list
+// ("except maybe ZQD") — the gate ASKS about a symbol it writes there, never guesses.
+// (built on first use: spatialCheck and this module import each other, so XO_PREFIX is not there yet when this file loads)
+// (the SYMBOL reader's own cue, never #988's chart reading: "change this chart to anything but ZQD" — `ANY_BUT`)
+const ANY_BUT = String.raw`\banything\s+(?:but|except|other\s+than|besides)\s+`
+let symCue = null
+const SYM_CUE = () => (symCue = symCue || new RegExp(String.raw`${ANY_BUT}|${XO_PREFIX.source}|\b(?:not|neither|nor)\s+`, 'gi'))
+const SYM_ITEM = String.raw`\$?[A-Za-z][A-Za-z0-9]{0,5}(?:\.[A-Za-z0-9]{1,2})?`
+const SYM_SEP = String.raw`(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s*&\s*|\s+(?:and|or|nor)\s+)`
+const SYM_LIST = new RegExp(String.raw`^${SYM_ITEM}(?:${SYM_SEP}${SYM_ITEM})*(?![A-Za-z0-9.])`, 'i')
+// (`plan`, optional: the symbols the plan writes. A cue typed in CAPITALS that the plan writes is that ticker, not the cue — "chart NOR
+//  and ZQA" — while a lowercase "nor" stays a cue whatever the plan writes: "neither ZQD nor ZQF", "chart NOR, nor ZQF")
+const ownOf = (plan) => plan ? new Set([...plan].map(up)) : null
+const capCue = (m, own) => m[0].trim() === up(m[0]) && !!own?.has(up(m[0]))
+const symCues = (words, own) => { const s = String(words || ''); return [...s.matchAll(SYM_CUE())].filter(m => !capCue(m, own)).map(m => ({ before: s.slice(0, m.index), tail: s.slice(m.index + m[0].length) })) }
+const symTails = (words, own) => symCues(words, own).map(c => c.tail)
+const symCut = (t) => t.split(/[.;!?](?=\s|$)|\n/)[0]
+const symObjects = (words, own) => symTails(words, own).map(symCut)
+// (a word naming a CHART — "the AMD one", "AMD's chart" — is #988's excluded chart, never a symbol set aside: it is not read here)
+const SYM_NOUNS = String.raw`(?:ones?|charts?|panels?|graphs?)`
+const SYM_CHART = new RegExp(String.raw`^(?:['’]s\b|\s+${SYM_NOUNS}\b)`, 'i')
+// (a separator, an article or a chart noun is never a symbol — "not ZQF or ZQG" never sets OR aside, "not the AMD one" never THE — unless
+//  it is a ticker: typed in CAPITALS and written by the plan (no plan: typed in capitals), or marked "$". "chart ZQD and A but not A"
+//  sets A aside. The list ends at its first word that is not a symbol: "neither ZQD nor ZQF, chart NOR and ZQA" ends before "chart")
+const SYM_STOP = new RegExp(String.raw`^(?:and|or|nor|the|an?|${SYM_NOUNS})$`, 'i')
+const SYM_NOUN = /^(?:charts?|panels?|graphs?)$/i
+const symToken = (raw, own) => { const S = up(raw.replace(/^\$/, '')); return !SYM_STOP.test(S) || raw[0] === '$' || (raw === up(raw) && (!own || own.has(S))) ? S : null }
+const SYM_PART = new RegExp(String.raw`(${SYM_SEP})?(${SYM_ITEM})`, 'giy')
+// → { items: the symbols the list names, ask: a separator typed in CAPITALS that the plan writes ("not ZQF OR ZQG") — ambiguous, ASKED }
+// (a list NAMING a chart — any determiner or none, then the symbols before a chart noun or after "<noun> for / of / with": "not the ZQF
+//  chart", "except my ZQF's one", "but not that chart for ZQF" — sets aside only the symbols the PLAN writes: a create has no such chart
+//  for #988's reader to keep. Without a plan, or for a symbol the plan does not write, it sets nothing aside)
+const SYM_FOR = new RegExp(String.raw`^${SYM_NOUNS}\s+(?:for|of|with)\s+`, 'i')
+const symChartList = (t) => { const f = SYM_FOR.exec(t)?.[0] || '', r = t.slice(f.length), m = SYM_LIST.exec(r); return m && (f || SYM_CHART.test(r.slice(m[0].length))) ? Object.assign(m, { rest: r.slice(m[0].length) }) : null }
+// (the determiner slot is OPEN, never a closed list: any one word before the chart-named symbol is a modifier — "except his ZQF chart",
+//  "their", "The", "THE";
+//  and charts named by symbol CHAIN — "the chart for ZQF and the one for ZQG", "the ZQF chart, the ZQG one": each is read the same way)
+const SYM_CHAIN = new RegExp(String.raw`^(?:['’]s)?(?:\s+${SYM_NOUNS}\b)?\s*(?:,\s*(?:(?:and|or|nor)\s+)?|(?:and|or|nor)\s+)(.+)`, 'i')
+function symParts(o, own, chained) {
+  const res = { items: [], ask: [] }, byChart = symChartList(o.replace(/^[A-Za-z][A-Za-z'’]*\s+/, '')) || symChartList(o)
+  const m = byChart || (!chained && SYM_LIST.exec(o))
+  if (!m) return res
+  let rest = ''
+  for (const p of m[0].matchAll(SYM_PART)) {
+    const S = symToken(p[2], own)
+    if (!S) { rest = m[0].slice(p.index); break }
+    const w = /\b(?:and|or|nor)\b/i.exec(p[1] || '')?.[0]
+    if (w && own?.has(w)) res.ask.push(w)                    // (`own` is upper case: a lowercase "or" is never the plan's OR)
+    if (!byChart || own?.has(S)) res.items.push(S)
+  }
+  const next = byChart && SYM_CHAIN.exec(rest + byChart.rest)
+  if (next) { const n = symParts(next[1], own, true); res.items.push(...n.items); res.ask.push(...n.ask) }
+  return res
+}
+// A cue right after a QUANTIFIED chart set ("…with the 9 ema on every chart except the AMD one") excludes a CHART from that set when
+// the symbol it names is one the words already ask for before it ("open NVDA and AMD charts …"): the AMD chart is wanted, and only
+// left out of the set — #988's reader keeps it. Such a symbol is never set aside; it is the cue's `charts`. ("open all of them except
+// ZQF's chart", ZQF asked for nowhere before, still sets ZQF aside.)
+const SYM_QUANT = /\b(?:(?:every|each|all(?:\s+(?:the|my|of\s+the|of\s+my))?)\s+(?:charts?|panels?|graphs?)|all\s+of\s+them|everything)\s*$/i
+function symRead({ before, tail }, own) {
+  const { items } = symParts(symCut(tail), own), q = SYM_QUANT.exec(before)
+  if (!q) return { items, charts: [] }
+  const asked = new Set([...before.slice(0, q.index).matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].map(w => symToken(w[0].replace(/\.$/, ''), own)).filter(Boolean))
+  return { items: items.filter(S => !asked.has(S)), charts: items.filter(S => asked.has(S)) }
+}
+// (the gate's BACKSTOP reads a cue's WHOLE tail itself, to the end of the message — symbolExclusion.js; `charts`: the charts this
+//  reader left out of a quantified set; `object`: the cue's own sentence. What is set aside comes from symbolsSetAside alone.)
+export const exclusionTails = (words, plan) => { const own = ownOf(plan); return symCues(words, own).map(c => ({ tail: c.tail, object: symCut(c.tail), charts: symRead(c, own).charts })) }
+export const symbolToken = (raw, plan) => symToken(raw, ownOf(plan))
+/** The symbols the words set aside (upper case). `plan`: the symbols the plan writes (optional). */
+export function symbolsSetAside(words, plan) {
+  const own = ownOf(plan)
+  return new Set(symCues(words, own).flatMap(c => symRead(c, own).items))
+}
+/** Words in the first three after an exclusion cue (upper case), a chart's name left out — read against a plan's own symbols only — and
+ *  a capitalised separator the plan writes, anywhere in the list, and a lowercase stop word the plan writes, in item position. */
+export function symbolsNearExclusion(words, plan) {
+  const own = ownOf(plan)
+  return new Set(symObjects(words, own).flatMap(o => {
+    // (the window ends at a chart noun that is no ticker: "nor ZQF, chart NOR and ZQA" — "chart" starts the next clause; "not the ZQD" reads on)
+    const all = [...o.matchAll(/\$?[A-Za-z][A-Za-z0-9.]*/g)].slice(0, 3), end = all.findIndex(w => SYM_NOUN.test(w[0]) && !symToken(w[0], own))
+    const ws = end < 0 ? all : all.slice(0, end)
+    const near = ws.filter(w => !SYM_CHART.test(o.slice(w.index + w[0].length))).map(w => symToken(w[0].replace(/\.$/, ''), own)).filter(Boolean)
+    // (a stop word the PLAN writes, typed in lowercase, anywhere in the object but a separator between two items ("not zqf or zqg") is
+    //  ASKED unless set aside, whatever follows it: "but not a, thanks", "except a few". In capitals it is read by symParts above.)
+    const sep = (w) => /^(?:and|or|nor)$/.test(w[0]) && /[\w.$]\s*,?\s*$/.test(o.slice(0, w.index)) && /^\s+\$?[A-Za-z]/.test(o.slice(w.index + w[0].length))
+    const plain = [...o.matchAll(/[A-Za-z]+/g)].filter(w => w[0] !== up(w[0]) && SYM_STOP.test(w[0]) && own?.has(up(w[0])) && !sep(w)).map(w => up(w[0]))
+    return [...near, ...symParts(o, own).ask, ...plain]
+  }))
 }
