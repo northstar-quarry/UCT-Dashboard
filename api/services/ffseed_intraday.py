@@ -59,6 +59,20 @@ the same: every record agrees its trading ended earlier.
 `ffseed.build_tf` packs an intraday symbol only on this proof; everything else is left out of that
 timeframe and counted (`incomplete`).
 
+A QUIET SESSION (2026-12-05). A symbol that did not trade on the as-of day has no bar of that day, at any
+timeframe, and until now that read as "an empty answer": never proved, so the symbol was in no pack (measured on
+the 2026-12-04 pass: 1,598 symbols at 5m, 1,659 at 15m, of 13,413) and a visit to it waited on the network. Its
+series is complete all the same when the provider SAYS the day was quiet, which an answer does only when
+  * the request started on an EARLIER day, the day of the stored tail, and the answer holds that day's bars
+    (so it is this symbol's answer and the provider knows the range: an answer with no bar at all proves nothing,
+    as before, and neither does a request for the as-of day alone);
+  * the answer holds no bar of the as-of day;
+  * every provider timeframe was answered in this pass or was already proven (a failed read is not a record); and
+  * NO RECORD shows a trade on the as-of day: not the stored 1m (the 1m pass's own read), not the stored 5m / 15m /
+    30m / 60m, not the other timeframe's answer.
+Such a series is written and proven like any other (`quiet` counts them); the pack then holds a symbol whose
+last bar is an earlier session's, complete through the as-of session. `quiet_day` answers which symbols those are.
+
 Bounded like the 1m pass: `FFSEED_INTRADAY_WORKERS` threads (default 2), `FFSEED_INTRADAY_DEADLINE_S`
 (default 5400 s; past it the pass stops, the build goes ahead, and what the pass did not reach is left
 out). Off: `FFSEED_INTRADAY_BACKFILL=0` (the build then refuses every gated timeframe: fail closed).
@@ -352,7 +366,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     syms = (sorted({str(s).upper() for s in symbols if s}) if symbols is not None
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
-    counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached")
+    counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -451,16 +465,25 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             if t is not None:
                 records.append((f"the {tf}m answer", t))
         checked_base: Optional[float] = None
+        # a QUIET session (module doc): nothing anywhere shows a trade on the as-of day, and every provider
+        # timeframe has an answer of this pass or an earlier proof behind it
+        no_trade = not records and all(tf in answers or state.get(tf) == "current" for tf in base_tfs)
         for tf, (rows, frm, checked) in answers.items():
             try:
                 last = last_bar_of_day(rows, asof)
+                quiet = False
                 if last is None:
-                    bump(tf, "empty")             # no bar of the as-of day: never proof
-                    continue
-                gap = later_trade(tf, last, records)
-                if gap is not None:
-                    refuse_short(sym, tf, last, gap)
-                    continue
+                    # no bar of the as-of day: proof only of a quiet session, and only when the answer began on
+                    # the stored tail's EARLIER day and holds that day's bars
+                    quiet = bool(no_trade and rows and frm < asof and last_bar_of_day(rows, frm) is not None)
+                    if not quiet:
+                        bump(tf, "empty")
+                        continue
+                else:
+                    gap = later_trade(tf, last, records)
+                    if gap is not None:
+                        refuse_short(sym, tf, last, gap)
+                        continue
                 n = int(store(sym, tf, rows, checked) or 0)
                 if not n:
                     bump(tf, "failed")            # the provider answered and nothing reached the store
@@ -468,6 +491,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 mark(tf, sym, frm, checked)
                 bump(tf, "done")
                 bump(tf, "rows", n)
+                if quiet:
+                    bump(tf, "quiet")
                 state[tf] = "done"
                 if tf == derived_base:
                     checked_base = checked
@@ -508,13 +533,18 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 # the refetched days and no others: nothing after the as-of day is resampled either
                 rows = [r for r in derive(sym, tf, onemin.session_start_ts(base_from)) if int(r["t"]) < day_end]
                 last = last_bar_of_day(rows, asof)
+                quiet = False
                 if last is None:
-                    bump(tf, "empty")
-                    continue
-                gap = later_trade(tf, last, records)
-                if gap is not None:
-                    refuse_short(sym, tf, last, gap)
-                    continue
+                    # derived from a base that is proven and holds no bar of the as-of day: the same quiet session
+                    quiet = bool(no_trade and rows and day_tail(sym, derived_base, asof) is None)
+                    if not quiet:
+                        bump(tf, "empty")
+                        continue
+                else:
+                    gap = later_trade(tf, last, records)
+                    if gap is not None:
+                        refuse_short(sym, tf, last, gap)
+                        continue
                 n = int(store(sym, tf, rows, base_checked) or 0)
                 if not n:
                     bump(tf, "failed")
@@ -522,6 +552,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 mark(tf, sym, base_from, base_checked)
                 bump(tf, "done")
                 bump(tf, "rows", n)
+                if quiet:
+                    bump(tf, "quiet")
             except Exception as e:  # noqa: BLE001
                 log.info("[ffseed-intraday] %s tf=%s failed: %s", sym, tf, type(e).__name__)
                 bump(tf, "failed")
@@ -532,6 +564,31 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     stats["secs"] = round(clock() - t0, 1)
     log.info("[ffseed-intraday] pass %s", stats)
     return stats
+
+
+def quiet_day(asof: date, *, complete: Optional[Callable[[str, str], bool]] = None,
+              last_ts: Callable[[str, str], Optional[int]] = None) -> Callable[[str], Optional[date]]:
+    """`symbol -> the ET day of its last trade`, for a symbol PROVEN quiet on `asof` (module doc), else None: its
+    15m (the base every other intraday timeframe is checked against) is proven complete for `asof` and the stored
+    15m ends on an earlier day. The daily pack reads this: such a symbol's daily series rightly ends on that day."""
+    complete = complete or known_complete(asof)
+    last_ts = last_ts or _stored_last_ts
+    _b, _d, base = tf_roles()
+
+    def day(sym: str) -> Optional[date]:
+        try:
+            s = str(sym).upper()
+            if not complete(s, base):
+                return None
+            lt = last_ts(s, base)
+            if lt is None:
+                return None
+            d = _et_day(lt)
+            return d if d < asof else None
+        except Exception:  # noqa: BLE001 - unknown is not quiet
+            return None
+
+    return day
 
 
 def run_pass(asof: date, **kw) -> dict:
@@ -545,4 +602,4 @@ def status(asof: date) -> dict:
 
 __all__: List[str] = ["complete_session", "known_complete", "run_pass", "enabled", "tf_roles", "settled_at",
                       "gap_end", "cannot_run", "later_trade", "last_bar_of_day", "first_day", "load_ledger",
-                      "save_ledger", "status"]
+                      "save_ledger", "status", "quiet_day"]
