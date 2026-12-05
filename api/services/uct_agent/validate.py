@@ -49,12 +49,19 @@ class Problem:
 class Ctx:
     text: Optional[str] = None                  # the member's words this turn (a CHECK input, never a router)
     caller: Optional[dict] = None               # {"user_id", "role"}: a kind's own per-user gate applies
+    #: the actions that CHANGE something (every capability but a query): step.duplicate refuses a repeated one
+    mutating: frozenset = frozenset()
+    #: planner v2: the steps of this turn already SENT, as (action, target, args); a mutation equal to one is refused
+    sent: tuple = ()
     extra: dict = field(default_factory=dict)
 
 
 Validator = Callable[[dict, Ctx], list]
+#: a PLAN-level validator: (ops [{action, target, args}], ctx) -> [Problem] (step = the op's index)
+PlanValidator = Callable[[list, Ctx], list]
 
 _VALIDATORS: dict = {}
+_PLAN_VALIDATORS: list = []
 
 
 def register_validator(action: str, fn: Validator) -> None:
@@ -67,6 +74,16 @@ def register_validator(action: str, fn: Validator) -> None:
             fns[i] = fn
             return
     fns.append(fn)
+
+
+def register_plan_validator(fn: PlanValidator) -> None:
+    """A "*" validator over the WHOLE plan (e.g. step.duplicate). Idempotent per (module, name), like register_validator."""
+    ident = (getattr(fn, "__module__", None), getattr(fn, "__name__", None))
+    for i, f in enumerate(_PLAN_VALIDATORS):
+        if f is fn or (getattr(f, "__module__", None), getattr(f, "__name__", None)) == ident:
+            _PLAN_VALIDATORS[i] = fn
+            return
+    _PLAN_VALIDATORS.append(fn)
 
 
 def registered(action: str) -> list:
@@ -105,9 +122,19 @@ def validate_plan(env: Any, ctx: Ctx) -> list:
     if not isinstance(env, dict):
         return []
     out = []
+    ops = []
     for i, o in enumerate(env.get("ops") or []):
         if isinstance(o, dict) and isinstance(o.get("action"), str):
-            out.extend(validate_op(o["action"], op_args(o), ctx, step=str(i)))
+            args = op_args(o)
+            ops.append({"action": o["action"], "target": o.get("target"), "args": args})
+            out.extend(validate_op(o["action"], args, ctx, step=str(i)))
+        else:
+            ops.append(None)
+    for fn in list(_PLAN_VALIDATORS):
+        try:
+            out.extend(p for p in (fn(ops, ctx) or []) if isinstance(p, Problem))
+        except Exception:                       # noqa: BLE001 -- a check never breaks a turn
+            log.warning("[uct-agent] plan validator failed")
     return out
 
 
@@ -144,3 +171,38 @@ def _study_dates(args: dict, ctx: Ctx) -> list:
 
 
 register_validator("study.run", _study_dates)
+
+
+# ── "*" step.duplicate (AUDIT-2 A3, 2026-12-05) ──────────────────────────────────────────────────────────────
+
+STEP_DUPLICATE = "step.duplicate"
+
+
+def _step_key(action: Any, target: Any, args: Any) -> Optional[str]:
+    try:
+        return json.dumps([action, target, args], sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return None
+
+
+def step_duplicate(ops: list, ctx: Ctx) -> list:
+    """A MUTATION step identical (action, target, args) to an earlier step of the same plan, or to a step this turn already
+    sent (planner v2: ctx.sent), is refused: it would apply the same change twice. Queries repeat freely (a read)."""
+    seen = {k for k in (_step_key(*s) for s in ctx.sent) if k}
+    out = []
+    for i, o in enumerate(ops):
+        if not isinstance(o, dict) or o.get("action") not in ctx.mutating:
+            continue
+        k = _step_key(o["action"], o.get("target"), o.get("args"))
+        if k is None:
+            continue
+        if k in seen:
+            out.append(Problem(str(i), STEP_DUPLICATE,
+                               f"Step {i} repeats an identical {o['action']} step of this plan or turn (same target and "
+                               f"args); a change is applied once. Remove the repeat.",
+                               "That change was asked twice; UCT applies it once"))
+        seen.add(k)
+    return out
+
+
+register_plan_validator(step_duplicate)

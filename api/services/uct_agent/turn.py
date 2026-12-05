@@ -3111,7 +3111,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # served as it came, and its run-time check refuses it in the same member words. ⛔ A repair never repeats a
         # mutation: this checks the ENVELOPE, before the browser executes any op of it (nothing is committed yet).
         if not asks_groups and isinstance(env, dict):
-            problems = V.validate_plan(env, V.Ctx(text=msg, caller=_GUIDE_CALLER.get()))
+            problems = V.validate_plan(env, V.Ctx(text=msg, caller=_GUIDE_CALLER.get(),
+                                                  mutating=frozenset(c["name"] for c in caps
+                                                                     if not c.get("query") and c["name"] != UNDO_ACTION)))
             dated = any(p.code == V.DATES_UNBOUNDED for p in problems)
             if problems and round_ == 0 and not repaired and (meter is None or meter.calls_left() >= 1):
                 extra = [{"role": "assistant", "content": text},

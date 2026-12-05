@@ -154,3 +154,29 @@ def test_v2_a_query_step_sent_earlier_does_not_block_the_repair():
     state = _v2_state()
     state["steps"].append({"id": "s1", "action": "study.run", "target": "stockData", "mode": "query", "status": "done"})
     assert turn_v2._prepare(state, _use("bars"), None)[0] == "result"
+
+
+# ── "*" step.duplicate (AUDIT-2 A3): an identical mutation step is never applied twice ───────────────────────
+
+def test_an_identical_mutation_step_in_one_plan_is_refused_and_a_repeated_query_is_not():
+    ctx = V.Ctx(mutating=frozenset({"chart.setType"}))
+    probs = V.validate_plan(env("apply", ops=[_op("line"), _op("line"), _op("bars")]), ctx)
+    assert [(p.step, p.code) for p in probs] == [("1", V.STEP_DUPLICATE)]
+    assert V.validate_plan(env("apply", ops=[_op("line"), _op("line")]), V.Ctx()) == []     # not a mutation: reads repeat
+
+
+def test_v1_a_duplicated_change_gets_the_repair_round():
+    c = caller_of(_resp(env("apply", ops=[_op("line"), _op("line")])), _resp(env("apply", ops=[_op("line")])))
+    out = turn.run_turn(message="make it a line", context=CTX, history=[], capabilities=CAPS, caller=c)
+    assert out["usage"]["validation"] == [V.STEP_DUPLICATE] and len(out["envelope"]["ops"]) == 1
+    assert "step.duplicate" in c.calls[1]["messages"][-1]["content"]
+
+
+def test_v2_a_change_already_sent_this_turn_is_refused_every_time():
+    state = _v2_state()
+    state["steps"].append({"id": "s1", "action": "chart.setType", "target": "c1", "args": {"type": "line"},
+                           "mode": "apply", "status": "done"})
+    for uid in ("tu1", "tu2"):
+        got = turn_v2._prepare(state, _use("line", uid), None)
+        assert got[0] == "result" and "step.duplicate" not in json.dumps(got[1]) and "applied once" in json.dumps(got[1])
+    assert turn_v2._prepare(state, _use("candles", "tu3"), None)[0] == "step"

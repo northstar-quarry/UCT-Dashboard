@@ -666,6 +666,15 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
     # runs, and its answer states the dates it covers, study/bounds.py).
     # ⛔ A repair never repeats a mutation: a capability's refusal is handed back only while no change step of this
     # turn has been sent (_committed); after that the step is served and refused at run time, as before.
+    # ⛔ AUDIT-2 A3 step.duplicate: a change step identical to one this turn already sent is refused, every time (it
+    # would apply the same change twice); a read repeats freely
+    sent = tuple((st["action"], st.get("target"), st.get("args")) for st in state.get("steps") or []
+                 if st.get("mode") != "query" and st.get("action") != UNDO_ACTION)
+    mutating = frozenset() if cap.get("query") or cap["name"] == UNDO_ACTION else frozenset({cap["name"]})
+    dup = V.step_duplicate([{"action": cap["name"], "target": target, "args": args}], V.Ctx(mutating=mutating, sent=sent))
+    if dup:
+        _rails(state)["validation"] += 1
+        return ("result", _tool_result(uid, V.tool_error(dup), True))
     problems = V.validate_op(cap["name"], args, V.Ctx(text=state.get("member_text"), caller=t1._GUIDE_CALLER.get()), uid)
     dates = [p for p in problems if p.code == V.DATES_UNBOUNDED] if not state.get("study_dates_asked") else []
     others = ([p for p in problems if p.code != V.DATES_UNBOUNDED]
