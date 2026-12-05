@@ -132,16 +132,140 @@ ANCHORED_SUM_FORMULA = (
     "Say in `reply` that each line is summed from its swing low and drawn back to that low once it is known, R bars "
     "after it prints, so each line's newest R bars are redrawn (a preview that repaints).")
 
-RULES = (PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE,
-         up_day_rule(), LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE)
-#: Rules for one lane only, in that lane's own terms (the formula lane's way to sum from a pivot).
-ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA,)}
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier run 3) three more rules every lane reads
+# --------------------------------------------------------------------------- #
+
+#: (F118) "show me the RSI line too" drew RSI (0 to 100) over the candles of a price indicator
+SCALE_PANE_RULE = (
+    "A SERIES ON ANOTHER SCALE FROM PRICE GETS ITS OWN PANE. An oscillator, a 0 to 100 reading (RSI, stochastic, "
+    "MFI), a ratio, a percentage or a volume is never drawn over the candles unless the member asks for it there. A "
+    "script draws in one pane (`overlay`): when the indicator already draws at price, keep that part, leave the series "
+    "out and say in the reply and in not_built that it is an indicator of its own; when it draws nothing at price, "
+    "draw it in its own pane.")
+
+#: (F001) a Klinger built as an EMA spread of CUMULATIVE signed volume, which is an OBV, not a Klinger
+KLINGER_RULE = (
+    "THE KLINGER VOLUME OSCILLATOR is built from each bar's VOLUME FORCE, never from a running total of signed volume "
+    "(that is on-balance volume). Trend is +1 when this bar's high + low + close is above the previous bar's and -1 "
+    "when it is below (an equal sum keeps the previous trend); volume force is this bar's volume times the trend (the "
+    "full form also multiplies by abs(2 * dm / cm - 1) * 100, with dm = high - low and cm the dm summed since the trend "
+    "last flipped). KVO = EMA(volume force, 34) - EMA(volume force, 55), and its signal line is EMA(KVO, 13). The reply "
+    "says which form was built.")
+
+#: (F063) "stretched above the 10-day" ranked the ABSOLUTE stretch, so names far below it ranked too
+DIRECTION_RULE = (
+    "DIRECTION WORDS ARE BINDING. \"Above\", \"over\", \"up\", \"rising\" and \"gaining\" select that side only, and "
+    "\"below\", \"under\", \"down\", \"falling\" and \"losing\" the other: \"stretched above the 10-day\" is the signed "
+    "distance (close - SMA 10) / SMA 10, highest first, where it is above zero; never its absolute value, which also "
+    "ranks what sits far below. Only a request with no direction (\"the most stretched\") may use the absolute value, "
+    "and then the reply says that both sides count.")
+
+
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier set on the local rig: two more models missed these, so they are the door's to say)
+# --------------------------------------------------------------------------- #
+
+def _ichimoku_rule() -> str:
+    """(F052) The Ichimoku displacement, from the checked library entry (its `ahead` setting and its span formulas):
+    one authority, never a number typed here."""
+    from api.services import named_indicators
+    e = named_indicators.entry("ichimoku_cloud") or {}
+    at = named_indicators.defaults(e) if e else {}
+    spans = [named_indicators.formula_at(o["formula"], at) for o in e.get("outputs") or ()
+             if o.get("key") in ("span_a", "span_b")]
+    ahead = at.get("ahead")
+    if not spans or ahead is None:
+        return ""
+    n = named_indicators.number_text(ahead)
+    return (f"AN ICHIMOKU CLOUD, however it is asked for (\"the cloud\", \"Ichimoku\"), has its two leading spans SHIFTED "
+            f"FORWARD {n} bars (UCT's checked form): each bar's Span A and Span B are the values worked out {n} bars "
+            f"before it (in a formula, {spans[0]} and {spans[-1]}; in a script, the value {n} bars back, or a plot "
+            f"offset of {n} bars where the script can draw ahead). Never draw the spans on their own bar. A formula "
+            f"draws only on bars that exist, so the {n} bars of cloud ahead of the last bar are not drawn: say so.")
+
+
+ICHIMOKU_RULE = _ichimoku_rule()
+
+#: (F074 t2) "label them" was answered "Want a table added?" while a table was buildable
+LABEL_RULE = (
+    "A REQUEST TO LABEL, MARK, TAG OR SHOW VALUES IS BUILT, never answered with an offer or a question about its form. "
+    "When a buildable form exists, pick the obvious one (each line's value in a table, a marker with its text, the "
+    "line's own label) and say in the reply which form was picked and that another is one ask away. Only when no form "
+    "can be built, say so.")
+
+#: (F049) implied minus realised volatility mixed a percent with a decimal
+VOLATILITY_UNITS_RULE = (
+    "IMPLIED AND REALISED VOLATILITY ARE COMPARED IN ONE UNIT. UCT's implied volatility (EV-FIV-D0) is annualised and "
+    "in percent (24 means 24%). A realised volatility set beside it, subtracted from it or held to it is annualised "
+    "and in percent too: the standard deviation of daily log returns times sqrt(252) times 100 on daily bars. Never a "
+    "daily or decimal figure beside it.")
+
+#: (F020) a 10-week average built as a daily 50-bar average
+WEEKS_RULE = (
+    "A LENGTH IN WEEKS OR MONTHS IS THAT TIMEFRAME, NEVER A COUNT OF DAILY BARS: a 10-week moving average is the "
+    "average of 10 WEEKLY closes, read on the weekly timeframe, even beside a daily measure such as a daily ATR; never "
+    "a 50-bar daily average. Only a price extreme may be its daily count (a 52-week high is the highest of 252 daily "
+    "bars, the same number). Where the lane cannot read that timeframe, build the nearest form and say the conversion "
+    "in the reply; never convert silently.")
+
+#: (F116) an explain turn said it "can't promise" whether a weekly read counts the forming week
+COMPLETED_PERIOD_RULE = (
+    "A HIGHER-TIMEFRAME READ SHOWS THE LAST COMPLETED PERIOD: a `tf` W or M read, and a whole indicator on a weekly or "
+    "monthly calculation timeframe, show on every bar the value of the last COMPLETED week or month, never the one "
+    "still forming, so the line holds flat through the week and steps on the first bar after the week closes (only a "
+    "`tf_live` read is the forming period, and it repaints). A question about it is answered from this, plainly.")
+
+
+#: (capability matrix A0802 / A1127 / A1807 / A2558, local rig) "show <a series> and its 50-bar moving average" on an
+#: empty chart was answered with "nothing is built yet, so I can't tell what 'its' refers to"
+SAME_REQUEST_PRONOUN_RULE = (
+    "A PRONOUN WHOSE NOUN IS IN THE SAME REQUEST REFERS TO THAT NOUN, even on an empty chart: in \"show <a series> and "
+    "its 50-bar moving average\" or \"label each change in <a series> with its new value\", \"its\" is that series, so "
+    "build it. Ask what \"it\" means only when the request names nothing it could refer to and nothing is built yet.")
+
+#: (capability matrix A1875, local rig) "Nasdaq · McClellan Oscillator" was rebuilt from Nasdaq advancing and declining
+#: issues, though UCT serves its own published series (NASDAQ:MCO), which a rebuild may not match
+HELD_SERIES_RULE = (
+    "A SERIES UCT SERVES BY NAME IS READ, NEVER REBUILT FROM ITS INPUTS: when the member names a series the data list "
+    "holds (a McClellan oscillator or summation index, an advance/decline line or ratio, a high-low index, a percent "
+    "above a moving average, a sentiment or positioning figure), read that series itself. Build it from its inputs "
+    "only when the member asks for their own calculation or a setting the served series does not have, and then say "
+    "in the reply that it is computed here and may differ from UCT's published series.")
+
+#: (capability matrix pilot v2, local rig) "% of Stocks Above 20-Day EMA over NASDAQ" was drawn as UCT's % above the
+#: 20-day SMA without a word; "Momentum Down over NYSE" as UCT's own Momentum Down without saying the NYSE series is not
+#: served right now (NYSE and Nasdaq exchange breadth were not served; the formula lane refuses them by name)
+UNSERVED_SWAP_RULE = (
+    "A NAMED SERIES THAT IS NOT SERVED RIGHT NOW IS NEVER SWAPPED IN SILENCE: when the member names a series the data "
+    "list holds but UCT is not serving right now (an exchange's breadth, NYSE or Nasdaq, among them), say by name that "
+    "it is not served right now. Stand in ONLY with a served series that counts the SAME thing (a count of stocks above "
+    "their 20-day EMA is never a count above their 20-day simple average; declining issues are declining issues), and "
+    "name it as UCT's own universe, which differs from the exchange's. With no served series that counts the same "
+    "thing, build nothing in its place: say so, and offer the nearest served series as a separate, named choice.")
+
+# --------------------------------------------------------------------------- #
+# The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
+# --------------------------------------------------------------------------- #
+
+RULES = tuple(r for r in (
+    PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE, up_day_rule(),
+    LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,
+    SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,
+    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
+    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
+#: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
+#: and the calculation timeframe are the formula lane's own words.
+ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
-#: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling and sum from a pivot
-#: by `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its
-#: case, review of #3887); the JavaScript contract states the anchored sum and the placement in its own terms (its
-#: rules 15 and 16).
-OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE), "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE)}
+#: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling, sum from a pivot by
+#: `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its case,
+#: review of #3887), state the pane rule (`SAME_PANE_RULE`) and the weeks rule ("A length the member gives in weeks,
+#: months or years ..."); the JavaScript contract states the anchored sum, the placement and the pane rule ("One pane
+#: per indicator") in its own terms.
+OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),
+          "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE, SCALE_PANE_RULE)}
 
 
 def text(lane: str = "script") -> str:

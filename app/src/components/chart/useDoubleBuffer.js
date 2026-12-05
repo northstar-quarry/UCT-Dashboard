@@ -38,7 +38,7 @@ import { BARSTORE } from './barStoreSwitch'
 import { chartKeyFor, viewWindowOfDate } from './useBarSnapshotBars'
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
-import { setFlipProbe } from './flipReady'
+import { setFlipProbe, flipAwaited, noteFlipReport } from './flipReady'
 import { heldRows, lakePending, deepPending, deepUnavailable, historyComplete, deviceHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
@@ -452,6 +452,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   }
   const slotOkRef = useRef(slotOk)
   slotOkRef.current = slotOk
+  const memberRef = useRef(member)
+  memberRef.current = member
+  const flipWakeRef = useRef(0)   // the task that tells a waiting handoff of a hidden layer's report (see the reporter)
+  useEffect(() => () => clearTimeout(flipWakeRef.current), [])
   const cutoffRef = useRef(cutoff)
   cutoffRef.current = cutoff
   const anchorRef = useRef(anchor)
@@ -467,6 +471,19 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const b = bufRef.current
       if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.flip === true } catch { return false }
+    }, (s) => {
+      // ⚡ (2026-12-04, flipReady.js FLIP_WAIT_MS) the handoff's other question: is the hidden layer SET to `s` at the
+      // front's timeframe, its chart yet to report, and is that the ONLY thing between a press to `s` and a flip? The
+      // decision's own answer ('shadow-unreported': a slot, a front that reported, a layer on the row, no abandoned
+      // re-target), never a copy of its rules. Only a layer set within PRESS_TARGET_MS: one that has not reported long
+      // after is not about to, and a hold for it would only delay every press.
+      const b = bufRef.current
+      if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
+      const h = IDX.find((i) => i !== b.front)
+      if (h == null || b.syms[h] !== s || String(b.tfs[h]) !== String(b.tfs[b.front]) || reportsRef.current[h]) return false
+      const setAt = timesRef.current.set[h]
+      if (setAt == null || _now() - setAt > PRESS_TARGET_MS) return false
+      try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.why === 'shadow-unreported' } catch { return false }
     })
     return () => setFlipProbe(member, null)
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
@@ -701,7 +718,17 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // is input, so the quiet frame came after the click it was prepared for. The press's hold is the window for it.
     if (i !== bufRef.current.front) {
       const ti = tfIntentRef.current
-      if (ti && _now() - ti.at <= TF_INTENT_MS && String(r.sym || '').toUpperCase() === String(ti.sym).toUpperCase() && String(r.tf) === String(ti.tf)) setTimeout(() => { if (i !== bufRef.current.front && reportsRef.current[i]) mirrorNow(i) }, 0)
+      // ⚡ (2026-12-04, flipReady.js FLIP_WAIT_MS) A HANDOFF HOLDS A ROW FOR THIS REPORT: the layer is framed and the
+      // handoff told in the NEXT task (the report is made inside the chart's pass, before the pass frames it), never once
+      // the page is input-quiet: the press it holds is the last input. The handoff releases the row; the press decides.
+      if (flipAwaited(memberRef.current)) {
+        clearTimeout(flipWakeRef.current)
+        flipWakeRef.current = setTimeout(() => {
+          flipWakeRef.current = 0
+          if (i !== bufRef.current.front && reportsRef.current[i]) mirrorNow(i)
+          noteFlipReport(memberRef.current)
+        }, 0)
+      } else if (ti && _now() - ti.at <= TF_INTENT_MS && String(r.sym || '').toUpperCase() === String(ti.sym).toUpperCase() && String(r.tf) === String(ti.tf)) setTimeout(() => { if (i !== bufRef.current.front && reportsRef.current[i]) mirrorNow(i) }, 0)
       else mirrorSoon(i)
       scheduleMirror()
     }
@@ -964,8 +991,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // (2026-12-03) `prepareTf(code)`: a mouse press on a timeframe button of THIS widget (ChartTfBar `onTfIntent`)
   // ⚡ (2026-12-04, the owner's board: the press's own task drew the hidden layer, Event Timing counts the press) the
   // preparation runs in a task of its own right after the press (see prepareTf)
-  const tfPrepTimerRef = useRef(0)
-  useEffect(() => () => clearTimeout(tfPrepTimerRef.current), [])
+  const tfPrepCancelRef = useRef(null)
+  useEffect(() => () => { tfPrepCancelRef.current?.() }, [])
   const [prepareTf] = useState(() => (code) => {
     const b = bufRef.current
     const f = b.syms[b.front]
@@ -981,9 +1008,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // ⚡ (2026-12-04) NOT IN THE PRESS'S TASK: the urgent re-target draws the layer where it runs, and a draw inside the
     // pointerdown held every paint until it finished (Event Timing counts the press). Its own task, right after: the draw is
     // done well before the release (a click that came first finds the intent spent: the run re-plans as the front stands).
-    clearTimeout(tfPrepTimerRef.current)
+    // ⚡ (2026-12-04, production, the test account's board, trusted presses: a zero timer ran BEFORE the press's frame, so
+    // the pointerdown of an unprepared pick still painted 64-72 ms later) AFTER THE PRESS'S PAINT (utils/afterPaint: the
+    // frame, then a task of its own; at once on a hidden page, 250 ms at most with no frame). The release (~100 ms after
+    // the press) still finds the layer drawn, or waits out the rest of its draw and flips.
+    tfPrepCancelRef.current?.()
     // (review of #3842) the urgent re-target rendered in that task (flushSync), never left at a timer's default priority
-    tfPrepTimerRef.current = setTimeout(() => { tfPrepTimerRef.current = 0; flushSync(() => { tfIntentRunRef.current?.() }) }, 0)
+    tfPrepCancelRef.current = afterPaint(() => { tfPrepCancelRef.current = null; flushSync(() => { tfIntentRunRef.current?.() }) })
   })
   return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
     [eligible, buf, nonces, handles, reporters, viewChanged, focusFront, prepareTf])

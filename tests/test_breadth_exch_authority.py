@@ -323,8 +323,9 @@ def test_library_registry_and_search_follow_the_authority(world, monkeypatch):
     for sid in ("NYSE:ADR", "NYSE:ADP", "NYSE:UNCH", "NYSE:RHP", "NYSE:HLI", "NASDAQ:ADR", "NASDAQ:UNCH"):
         r = reg.resolve(sid)
         assert r is not None and r.status == reg.ST_PUBLISHED, sid
-    for alias, sid in (("NYMO", "NYSE:MCO"), ("$NYSI", "NYSE:MCS"), ("NYAD", "NYSE:AD"), ("NAMO", "NASDAQ:MCO"),
-                       ("$NASI", "NASDAQ:MCS"), ("NAAD", "NASDAQ:AD"), ("nyse:mco", "NYSE:MCO")):
+    # (2026-12-04) the cumulative A/D lines read NYADL / NSADL; NYAD / NSAD are the daily-resetting net advancers
+    for alias, sid in (("NYMO", "NYSE:MCO"), ("$NYSI", "NYSE:MCS"), ("NYADL", "NYSE:AD"), ("NAMO", "NASDAQ:MCO"),
+                       ("$NASI", "NASDAQ:MCS"), ("NSADL", "NASDAQ:AD"), ("NAAD", "NASDAQ:AD"), ("nyse:mco", "NYSE:MCO")):
         r = reg.resolve(alias)
         assert r is not None and r.id == sid and r.status == reg.ST_PUBLISHED, alias
     pub = [s.id for s in reg.published_rows()]

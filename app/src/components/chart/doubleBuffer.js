@@ -279,10 +279,18 @@ const LOCKED_FROM_SLOT = new Set(['D', 'W'])   // (M not proved: refused as befo
 /** ⭐ (2026-12-03, the owner's view-locked D chart: every timeframe press refused 'view-dwm') THE PAIRS THE LOCKED TIMEFRAME
  *  FLIP IS PROVED FOR: the TARGET a native intraday timeframe (no developing slot: the switch's frame is the pin of the
  *  front's width, a function of nothing else), from a native intraday timeframe or D / W (the front's
- *  developing slot only widens the width the switch keeps, which the pin reads from the front's frame). INTO D / W / M
+ *  developing slot only widens the width the switch keeps, which the pin reads from the front's frame). INTO W / M, and
+ *  INTO D from anything but a native intraday timeframe (see the D arm below),
  *  stays refused (the order its rows arrive in moves the frame: R3), and every custom or multi-period code both ways.
  *  Proved on the real component: StockChart.tfFlipLockedParity R8 (D/W -> 60/15/5 under each lock). */
 export function lockedFlipPair(ctx) {
+  // ⭐ (2026-12-04, production: 1D picked after a range button took the normal switch, 32-64 ms) INTO D FROM A NATIVE
+  // INTRADAY TIMEFRAME: with the day now developing already in D's rows (no developing-slot reserve: the server's D rows
+  // carry today's bar) the switch's frame is the pin of the front's width, as between two intraday timeframes, and it
+  // settles there with the D cache a session behind at the press too. With a reserve the hidden chart is refused below
+  // ('view-reserve'). Proved on the real component: StockChart.tfFlipLockedParity R9 / R9b / R9c. W and M targets, and a
+  // D / W front into D, stay refused (R3).
+  if (ctx && String(ctx.tf) === 'D' && lockedFlipTf(ctx.fromTf)) return true
   return !!ctx && lockedFlipTf(ctx.tf) && (lockedFlipTf(ctx.fromTf) || (ctx.fromTf != null && LOCKED_FROM_SLOT.has(String(ctx.fromTf))))
 }
 const intradayPair = lockedFlipPair

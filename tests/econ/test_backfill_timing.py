@@ -108,7 +108,15 @@ def test_h41_christmas_friday_closure_moves_to_monday():
     """Fed: H.4.1 released Mon 2025-12-29 (and 2008/2014/2020) after a Christmas-Friday closure."""
     p = place("USFEDBAL", "2025-12-18", "2025-12-24")
     assert p.available_at == T("2025-12-29", "16:30")
-    assert bt.registry_rule(spec("USFEDBAL"), "2025-12-18", "2025-12-24") == T("2025-12-26", "16:30")  # early
+    # (2026-12-04, value oracle) the rule itself is Thursday (period end + 1 day): Christmas Thursday here, moved to
+    # Monday by the family bound above
+    assert bt.registry_rule(spec("USFEDBAL"), "2025-12-18", "2025-12-24") == T("2025-12-25", "16:30")  # early
+
+
+def test_h41_past_the_release_history_is_thursday_1630(no_history):
+    """(2026-12-04, capability matrix value oracle) Wednesday + 2 days placed every H.4.1 week past the history snap on
+    Friday 16:30, after the close: known Monday, one week late on a weekly chart beside FRED:WALCL."""
+    assert place("USFEDBAL", "2026-11-05", "2026-11-11", now=T("2026-12-01", "00:00")).available_at == T("2026-11-12", "16:30")
 
 
 def test_sofr_good_friday_uses_the_next_publication_day():

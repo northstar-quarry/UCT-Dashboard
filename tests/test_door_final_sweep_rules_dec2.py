@@ -222,9 +222,12 @@ def test_THE_MEND_a_change_with_an_empty_reply_is_given_one_from_its_ops():
     assert mended["reply"].startswith("Built “Minervini Trend Template” on the price chart, drawing Trend Template Pass.")
     kept, did = dc.mend_empty_reply(built(template(), reply="I built Minervini's template."))
     assert did is False and kept["reply"] == "I built Minervini's template."
-    # (round 6, T042) an answer with no `reply` key at all shipped as "" under a half-built change: it is mended too
+    # (2026-12-04 re-measure, T042 / T149) an answer with no `reply` at all shipped with nothing said: the door writes it,
+    # from the build's own facts, on every attempt; an EMPTY one only on the last (the gate sends it back before)
     unsaid = {k: v for k, v in built(template()).items() if k != "reply"}
-    assert dc.mend_empty_reply(unsaid)[1] is True
+    written, did = dc.mend_empty_reply(unsaid)
+    assert did is True and written["reply"].startswith("Built “Minervini Trend Template”")
+    assert dc.mend_empty_reply(built(template(), reply=""), final=False)[1] is False
     question = {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "clarify", "ops": [],
                 "questions": [{"id": "q", "text": "Which?"}]}
     assert dc.mend_empty_reply(question) == (question, False)

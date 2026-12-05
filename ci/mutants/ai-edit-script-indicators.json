@@ -15,8 +15,8 @@
    "id": "AE-2",
    "mutant": "the recent turns never reach the Pine writer",
    "file": "api/services/script_conversation.py",
-   "from": "(_request_text(message, chart, strategy) + recent_turns_text(turns)",
-   "to": "(_request_text(message, chart, strategy) + \"\"",
+   "from": "(_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)",
+   "to": "(_request_text(message, chart, strategy, built_in) + \"\"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "recent_turns_reach_a_new_script"
   },
@@ -312,8 +312,8 @@
    "id": "AE-35",
    "mutant": "H2: a Pine repair that breaks, declines or returns the original loses the valid first edit",
    "file": "api/services/script_conversation.py",
-   "from": "        if fallback is not None and (declined or problem is not None",
-   "to": "        if False and (declined or problem is not None",
+   "from": "        if fallback is not None and (declined or answered or problem is not None",
+   "to": "        if False and (declined or answered or problem is not None",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "pine_repair_that_fails"
   },
@@ -321,8 +321,8 @@
    "id": "AE-36",
    "mutant": "H2: a JavaScript repair that breaks, declines or returns the original loses the valid first edit",
    "file": "api/services/script_js_conversation.py",
-   "from": "if fallback is not None and (declined or problem is not None\n",
-   "to": "if False and (declined or problem is not None\n",
+   "from": "if fallback is not None and (declined or answered or problem is not None\n",
+   "to": "if False and (declined or answered or problem is not None\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "javascript_repair_that_fails"
   },

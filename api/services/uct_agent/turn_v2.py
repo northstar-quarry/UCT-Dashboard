@@ -409,7 +409,7 @@ def _call_cost(model_id: str, resp: Any) -> float:
 
 def new_rails() -> dict:
     return {"args_normalized": 0, "args_refused": 0, "tool_search_calls": 0, "tool_search_misses": 0, "unknown_actions": 0,
-            "rounds": 0, "usd": 0.0, "worst_round_usd": 0.0, "paused": 0, "resumed": 0}
+            "rounds": 0, "usd": 0.0, "worst_round_usd": 0.0, "paused": 0, "resumed": 0, "study_dates": 0}
 
 
 def _rails(state: dict) -> dict:
@@ -549,6 +549,8 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
         "token": turn_token or new_turn_token(), "model": t1.model(), "system": system, "tools": tools, "tools_mode": mode,
         "turn_request_id": getattr(meter, "turn_request_id", None),      # a resume's dollars count against the same turn
         "messages": messages, "caps": {a["name"]: a for a in caps}, "guarded": guarded,
+        # the member's words, for the study.run date-bound check (study/bounds.py); never sent anywhere from here
+        "member_text": msg,
         "valid_refs": t1._context_refs(context), "aliases": set(), "round": 0, "spent": 0.0, "steps": [],
         "results": [], "pending_uses": [], "researched": False, "started": time.monotonic(),
         "usage": {"model": t1.model(), "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "research_calls": 0,
@@ -655,6 +657,15 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}", True))
     if not isinstance(target, str) or target not in state["valid_refs"] | state["aliases"] | extra_aliases:
         return ("result", _tool_result(uid, "unknown target: use a ref from <workspace_context> (or an `as` name declared earlier in this turn)", True))
+    if cap["name"] == "study.run" and not state.get("study_dates_asked"):
+        # ⛔ 2026-12-03: the member's words name a time bound the plan does not carry. ONE tool error the model can act
+        # on; a second unbounded attempt runs, and its answer states the dates it covers (study/bounds.py)
+        from api.services.uct_agent import date_bounds as bounds
+        why = bounds.plan_problem(bounds.plan_of_op({"args": args}) or {}, state.get("member_text"))
+        if why:
+            state["study_dates_asked"] = True
+            _rails(state)["study_dates"] += 1
+            return ("result", _tool_result(uid, why, True))
     mode = ("apply" if cap["name"] == UNDO_ACTION
             else "query" if cap.get("query") else ("propose" if cap["name"] in state["guarded"] else "apply"))
     if state["researched"] and mode != "query":

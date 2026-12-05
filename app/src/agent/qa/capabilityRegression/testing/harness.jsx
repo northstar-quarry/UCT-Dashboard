@@ -47,6 +47,9 @@ export const BOARDS = {
   TERMINAL: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { surface: 'terminal', terminal: true }],
   EMPTY: () => [[], {}],
   ONE: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }],
+  // ONE with SPY and QQQ compared (Tools → Compare Symbols), as "compare it with SPY and QQQ" leaves it: each on its own % scale
+  ONE_COMPARED: () => [[{ ...chart('c1', 0, 0, 24, 20), opts: { settings: { ...bareSettings(), comparisonSymbols: [
+    { sym: 'SPY', enabled: true, color: '#f59e0b', scaleMode: 'new' }, { sym: 'QQQ', enabled: true, color: '#22d3ee', scaleMode: 'new' }] } } }], { 'N:c1': 'NVDA' }],
   // a chart with the PRODUCT DEFAULTS (EMA 9/20, SMA 50/200 overlays on), as a member's untouched chart is
   ONE_TSLA_DEFAULT: () => [[{ id: 'c1', type: 'chart', x: 0, y: 0, w: 24, h: 20, color: 'N', opts: {} }], { 'N:c1': 'TSLA' }],
   ONE_SPY: () => [[chart('c1', 0, 0, 24, 20)], { 'N:c1': 'SPY' }],
@@ -1091,6 +1094,31 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
       const ok = seed.sortRows ? scopedMatch : rowMatches
       const rows = sortedRows(U.filter(r => (body.filters || []).every(f => ok(r, f))), seed.sortRows ? body.sort : null)
       return json({ total: rows.length, rows: rows.slice(0, body.page_size || 25), snapshot_date: '2026-10-07' })
+    }
+    // SC-8: the past-day scan (asof_scan.run's shape): the requested day's session (a weekend day → the Friday before,
+    // `market_closed`), the fixture universe through the same filters, and the forward-return fields the Agent must
+    // NEVER show (made-up values). `seed.asof` overrides the answer (a refusal, an error) for honest-refusal cases.
+    if (u === '/api/screener/asof' && method === 'POST') {
+      st.asofBodies = [...(st.asofBodies || []), body]
+      if (seed.asof?.status) return json(seed.asof.body || {}, seed.asof.status)
+      if (seed.asof?.body) return json(seed.asof.body)
+      const want = Date.UTC(+body.date.slice(0, 4), +body.date.slice(5, 7) - 1, +body.date.slice(8, 10))
+      const wd = new Date(want).getUTCDay()
+      const session = new Date(want - (wd === 6 ? 1 : wd === 0 ? 2 : 0) * 86400000).toISOString().slice(0, 10)
+      const ok = seed.sortRows ? scopedMatch : rowMatches
+      const rows = sortedRows(UNIVERSE.filter(r => (body.spec?.filters || []).every(f => ok(r, f))), seed.sortRows ? body.spec?.sort : null)
+      return json({ job: null, state: 'done', done: 1, total: 1, result: {
+        requested: body.date, session, market_closed: session !== body.date, universe: UNIVERSE.length, source: 'nightly', entry: session,
+        // the receipt notes as asof_scan words them on a nightly day: the entry sentence, the always-on ones, today's flags
+        entry_rule: 'next_session_close', notes: [
+          `Screened on ${session}'s data (published the next morning), entered at ${session}'s close; every later return is measured from that entry.`,
+          'Screened values are at that day\'s close. Filters read prices and volumes as traded that day; the table shows them split-adjusted, like the chart.',
+          'As the screener measured it that night.',
+          "Sector, industry, theme, type, exchange, country, IPO date and company name are today's classification, not that day's.",
+          'Only stocks still listed today are included.',
+          ...((body.spec?.filters || []).some(f => f.key === 'optionable' || f.key === 'shortable') ? ["Optionable and shortable are today's flags, not that day's."] : []),
+        ], total: rows.length,
+        rows: rows.map(r => ({ ticker: r.ticker, close_then: r.price, price: r.price, chg_pct_1d: 1, fwd_1w: 1, fwd_1m: 2, fwd_3m: 3, fwd_6m: 4, since_pct: 5 })) } })
     }
     // every other read answers EMPTY / unavailable: the corpus asserts WHICH canonical read ran, never a figure
     // instrument.resolve as the server answers it (MD-1 §4.7, instruments.py): a symbol typed in capitals resolves; a lowercase
