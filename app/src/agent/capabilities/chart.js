@@ -373,6 +373,17 @@ function withMemberState(host, snap) {
 // the top-level settings keys a change wrote (`preset` is bookkeeping every manual write stamps)
 // AUDIT D1: against the EFFECTIVE settings before (mergeChartSettings of the stored blob): a chart still inheriting the seed
 // (a null or partial blob) gets its defaults filled in by the first write, and those filled-in keys were not changed by it
+// ⛔ C3 (charts NL sweep 2026-12-05): an Undo puts the STORED options back byte for byte. The host's read names the keys the
+// chart never stored (`absent`: it inherits the default — a read's `tf` is then the default, `stored` null); putting one of
+// those back = dropping the key (`drop`), never writing the default it read ("tf": "D"), null, or an empty blob. A host
+// that names nothing absent (a Multi Chart cell, an older host) restores exactly as before.
+function withDrops(p, item) {
+  const absent = Array.isArray(item?.before?.absent) ? item.before.absent : []
+  const drop = []
+  if ('tf' in p && absent.includes('tf')) drop.push('tf')
+  if ('settings' in p && p.settings == null && absent.includes('settings')) drop.push('settings')
+  return drop.length ? { ...p, drop } : p
+}
 function settingsKeysOf(item) {
   const was = mergeChartSettings(item?.before?.stored ?? null) || {}, now = item?.patch?.settings || {}
   return [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(k => k !== 'preset' && !sameJson(was[k], now[k]))
@@ -534,7 +545,7 @@ export const chartKind = {
       else if (op === 'replay' && item.patch.viewDo.back) p.viewDo = { op, ...item.patch.viewDo.back }
       else return null
     }
-    return p
+    return withDrops(p, item)
   },
   // ⭐ round 3 (pl-exec): Undo is FIELD-SCOPED. A change is stale only when what IT touched (its timeframe, its ticker, the
   // settings keys it changed) has moved since; a newer edit to anything else ("undo the timeframe change" after an RSI was
@@ -548,7 +559,11 @@ export const chartKind = {
     if (sameJson(settingsOutside(now, keys), settingsOutside(item.patch.settings, keys))) return p
     const back = { ...(now || {}) }
     for (const k of keys) { if (item.before.stored && k in item.before.stored) back[k] = item.before.stored[k]; else delete back[k] }
-    return { ...p, settings: back }
+    // C3: a newer edit keeps the blob, so nothing is dropped; a blob left with nothing of the member's in it goes back to absent
+    const { drop, ...rest } = p
+    const kept = (drop || []).filter(k => k !== 'settings')
+    if (Object.keys(back).some(k => k !== 'preset')) return { ...rest, settings: back, ...(kept.length ? { drop: kept } : {}) }
+    return withDrops({ ...rest, settings: null }, item)
   },
   fingerprint: (snap) => JSON.stringify([snap.stored ?? null, snap.tf, snap.symbol]),
   // ⛔ F6: a date jump's Undo is stale once the member has moved the view since — scrolling back

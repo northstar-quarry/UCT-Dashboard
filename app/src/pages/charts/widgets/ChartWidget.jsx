@@ -679,6 +679,9 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
           return {
             chartId: r.chartId, tabId: r.tabId, groupKey: r.activeColor,
             symbol: r.symbol, tf: r.tf, cs: r.cs, stored: r.stored ?? null,
+            // C3: the keys the main tab never stored (it inherits the default) — the Agent's Undo drops them again rather than
+            // writing back the default it read. An extra tab names none (its Undo restores as before).
+            ...(r.isMainTab ? { absent: ['tf', 'settings'].filter(k => !(k in (r.opts || {}))) } : {}),
             watermarkPos: r.opts?.watermarkPos ?? null, canvasTheme: r.chartsTheme ?? null,
             // chartFeatures.companyPanel / earningsStrip: the widget's RAW opts.dock (null = never written). The dock is per
             // WIDGET, shared by every chart tab, so `dockTabs` says how many tabs show it.
@@ -742,6 +745,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             else if (r.activeExtra) next = { ...patchChartTab(o, r.activeExtra.id, tabPatch), ...widgetPatch }
             else return false
             if (hasDock && patch.dock == null) delete next.dock
+            // C3: an Undo putting back a key the main tab never stored drops it (only tf / settings, only on the main tab)
+            if (r.isMainTab) for (const k of Array.isArray(patch.drop) ? patch.drop : []) if (k === 'tf' || k === 'settings') delete next[k]
             r.onOptsChange?.(next)             // ONE write for everything asked of this widget
           }
           if (patch.symbol) r.setGroupSym?.(r.activeColor, patch.symbol)
