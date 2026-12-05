@@ -320,3 +320,14 @@ def test_the_current_base_does_not_flicker_on_one_close():
     cb = r["current_base"]
     assert r["downtrend"] and 1 - r["close"] / max(b["pivot"] for b in r["bases"]) > read.CUR_MAX_UNDER_DOWNTREND, "fixture"
     assert cb is not None
+
+
+def test_a_flat_top_needs_three_spaced_tests_of_the_pivot():
+    """The same flat base, once with its rallies reaching the pivot (3 tests) and once stopping 2% short of it (no flat top)."""
+    from api.services.chart_iq.v5 import structure
+
+    def flat_base(top):
+        S = S_of(path((60, 80), (6, 74), (6, top), (6, 74), (6, top), (6, 74), (4, top - 2)))
+        return next(b for b in structure.find(S) if b.type == "Flat base" and b.kend == S.n - 1)
+    assert flat_base(80).factors["flat_top"] >= 3
+    assert flat_base(78.4).factors["flat_top"] < 3

@@ -36,7 +36,7 @@ MIN_ADV_FLAG = 0.15
 MAX_DEPTH = 0.50
 BUY_ZONE = 0.05
 FAIL_CUT = 0.08
-FLAT_TOP = 0.015          # a swing high within 1.5% under the pivot is a test of it; 3+ tests make a flat top
+FLAT_TOP = 0.01           # a swing high within 1% of the pivot, 5+ sessions from the last test, is a test; 3+ make a flat top
 
 
 @dataclass
@@ -234,8 +234,9 @@ def _candidates(S, piv):
         b = Base(k0=k0, kend=k1, left_high=H0, low=c["low"], low_k=c["low_k"], pivot=c["pivot"], pivot_k=c["pivot_k"],
                  type=c["type"], fit=round(c["fit"], 3), depth=c["depth"], length=k1 - k0 + 1, advance=adv,
                  breakout_k=bk, vcp=c.get("vcp") or [], handle=c.get("handle"))
-        tests = [p for p in small if k0 <= p.k <= k1 and p.kind == "H" and p.p >= c["pivot"] * (1 - FLAT_TOP)]
-        b.factors["flat_top"] = len({p.k for p in tests} | {c["pivot_k"]}) if c["type"] not in ("Cup", "Cup with handle") else 0
+        ks = sorted({p.k for p in small if k0 <= p.k <= k1 and p.kind == "H" and abs(p.p / c["pivot"] - 1) <= FLAT_TOP} | {c["pivot_k"]})
+        spaced = [x for i, x in enumerate(ks) if i == 0 or x - ks[i - 1] >= 5]
+        b.factors["flat_top"] = len(spaced) if c["type"] in ("Flag at highs", "Flat base", "Consolidation", "VCP") else 0
         b.factors["young"] = young
         b.factors["no_prior_uptrend"] = bool(c.get("no_prior_uptrend"))
         b.factors["scale"] = seen[k0]
