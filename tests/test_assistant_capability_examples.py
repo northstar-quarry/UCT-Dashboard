@@ -55,7 +55,7 @@ def test_the_volume_profile_says_how_it_spreads_volume():
     for p in ('"POC"', '"Value area high"', '"Value area low"'):
         assert f"plot(" in src and p in src
     shows = next(e["shows"] for e in _ref()["examples"] if e["id"] == "volume-profile")
-    assert "say that assumption in reply" in shows
+    assert "say so in reply" in shows
 
 
 def test_a_strategy_needing_an_unconfirmed_rule_is_simulated_not_declined():

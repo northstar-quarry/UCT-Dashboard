@@ -76,19 +76,19 @@
   {
    "id": "volume-profile",
    "title": "A volume profile over a fixed lookback, with its POC and value area",
-   "shows": "volume stacked by price row in nested for loops (each bar's volume SPREAD EVENLY over the rows its range spans: bar data has no volume at price, so say that assumption in reply), the POC row by array.max / array.indexof, the value area grown row by row from the POC with while, one box per row made once in an array and MOVED on every bar with box.set_lefttop / box.set_rightbottom / box.set_bgcolor, and the POC and value-area edges PLOTTED so the run owns the boxes. A session or anchored profile is the same loop over the bars since that session start or anchor",
+   "shows": "each bar's volume SPREAD EVENLY over the rows its range spans (no volume at price in bar data: say so in reply), POC by array.max/array.indexof, value area grown from the POC with while, one box per row made once and moved every bar, POC and value-area edges PLOTTED. Session/anchored: the same loop from the session start or anchor",
    "file": "volume-profile.pine"
   },
   {
    "id": "simulated-backtest",
    "title": "A backtest simulated inside an indicator: entries, stop, target, trailing stop, a stats table and an equity line",
-   "shows": "var state carried bar by bar (in a position, entry, stop, target, peak), an entry signalled on one bar filled at the NEXT bar's open, a bar that reaches both the stop and the target taking the STOP first (state that order in reply), no commissions or slippage unless the member asks, equity plotted in its own pane, wins / profit factor / net / max drawdown in a table written on every bar. Use it when a strategy needs a broker behaviour this engine has not confirmed (a trailing stop, a partial exit) or the member asks for the stats on the chart",
+   "shows": "for a strategy needing an unconfirmed broker behaviour (trailing stop, partial exit) or stats on the chart: var position state, next-open fills, STOP taken first when a bar hits both (say so), no costs unless asked, equity plotted, stats table",
    "file": "simulated-backtest.pine"
   },
   {
    "id": "gaps-until-filled",
    "title": "Zones that extend right until price fills them (fair value gaps, order blocks, unfilled gaps)",
-   "shows": "each zone FOUND AGAIN on every bar from a bounded lookback (a gap j bars ago, still open when the lowest low since stays above it), so nothing hangs on where the chart's history starts; boxes kept in an array, made once and MOVED with box.set_lefttop / box.set_rightbottom so each runs from where the zone formed to the current bar, unused ones made transparent, the newest open level PLOTTED so the run owns the boxes. Order blocks and unfilled price gaps are the same loop with another test",
+   "shows": "zones re-found every bar from a bounded lookback (open while the lowest low since stays above), boxes made once and moved to run to the current bar, spares made transparent, newest level PLOTTED. Order blocks and price gaps: the same loop, another test",
    "file": "gaps-until-filled.pine"
   }
  ]

@@ -1,6 +1,6 @@
 //@version=5
 indicator("Volume profile (fixed lookback)", overlay=true)
-// Assumption, said to the member: bar data has no volume-at-price, so each bar's volume is spread evenly over the price range it spans.
+// Assumption (say it): each bar's volume is spread evenly over the price range it spans.
 n = input.int(50, "Bars in the profile", minval=5, maxval=200)
 rows = input.int(10, "Rows", minval=2, maxval=30)
 vaPct = input.float(70, "Value area %", minval=10, maxval=100)

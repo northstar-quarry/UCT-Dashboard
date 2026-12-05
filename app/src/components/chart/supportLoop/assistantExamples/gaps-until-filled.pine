@@ -2,7 +2,6 @@
 indicator("Fair value gaps until filled", overlay=true)
 lookback = input.int(100, "Bars to look back", minval=5, maxval=300)
 maxZones = input.int(10, "Most open gaps drawn", minval=1, maxval=30)
-// Found again from the last `lookback` bars on every bar, so nothing depends on where the chart's history starts.
 var box[] zones = array.new_box(0)
 float runMin = low
 int shown = 0
