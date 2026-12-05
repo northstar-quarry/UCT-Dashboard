@@ -34664,6 +34664,490 @@
     "MTA",
     "CHAR"
    ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-dd-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "XAIR",
+    "VLN",
+    "LOT",
+    "ACCL",
+    "TWO",
+    "POM",
+    "HACQ",
+    "CPK",
+    "EPM",
+    "TXNM",
+    "TRU",
+    "PKE",
+    "WQEY"
+   ],
+   "reused": [
+    "XAIR",
+    "VLN",
+    "LOT",
+    "ACCL",
+    "TWO",
+    "POM",
+    "HACQ",
+    "CPK",
+    "EPM",
+    "TXNM",
+    "TRU",
+    "PKE",
+    "WQEY"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-dd-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "KGEI",
+    "NMIH",
+    "AGM",
+    "WWW",
+    "RPGL",
+    "BYRN",
+    "GDS",
+    "CTVA",
+    "CPF"
+   ],
+   "reused": [
+    "KGEI",
+    "NMIH",
+    "AGM",
+    "WWW",
+    "RPGL",
+    "BYRN",
+    "GDS",
+    "CTVA",
+    "CPF"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-tc-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CPHI",
+    "HQI",
+    "IFBD",
+    "WDH",
+    "CYD",
+    "NFLX",
+    "CISO",
+    "LYV",
+    "HYAC",
+    "CURI",
+    "VOR",
+    "HRZN",
+    "FWONK"
+   ],
+   "reused": [
+    "CPHI",
+    "HQI",
+    "IFBD",
+    "WDH",
+    "CYD",
+    "NFLX",
+    "CISO",
+    "LYV",
+    "HYAC",
+    "CURI",
+    "VOR",
+    "HRZN",
+    "FWONK"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-tc-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FUSB",
+    "OGE",
+    "EBS",
+    "SAIH",
+    "LX",
+    "FRBT",
+    "JXN",
+    "OTEX",
+    "HOLO"
+   ],
+   "reused": [
+    "FUSB",
+    "OGE",
+    "EBS",
+    "SAIH",
+    "LX",
+    "FRBT",
+    "JXN",
+    "OTEX",
+    "HOLO"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-m1-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PBT",
+    "NGS",
+    "FRAF",
+    "JCAP",
+    "MDAI",
+    "LII",
+    "REAX",
+    "CPAY",
+    "RVSB",
+    "FLX",
+    "SHOT",
+    "RHP",
+    "TOON"
+   ],
+   "reused": [
+    "PBT",
+    "NGS",
+    "FRAF",
+    "JCAP",
+    "MDAI",
+    "LII",
+    "REAX",
+    "CPAY",
+    "RVSB",
+    "FLX",
+    "SHOT",
+    "RHP",
+    "TOON"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-m1-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SIEB",
+    "BZ",
+    "SVRE",
+    "SHG",
+    "IGAC",
+    "ALAR",
+    "TSSI",
+    "J",
+    "NWGL"
+   ],
+   "reused": [
+    "SIEB",
+    "BZ",
+    "SVRE",
+    "SHG",
+    "IGAC",
+    "ALAR",
+    "TSSI",
+    "J",
+    "NWGL"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-m5h1-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GT",
+    "LUCK",
+    "AROC",
+    "TLYS",
+    "MSCI",
+    "HLXC",
+    "LPLA",
+    "LCCC",
+    "THCH",
+    "MRM",
+    "DNTH",
+    "KIM",
+    "PFAI"
+   ],
+   "reused": [
+    "GT",
+    "LUCK",
+    "AROC",
+    "TLYS",
+    "MSCI",
+    "HLXC",
+    "LPLA",
+    "LCCC",
+    "THCH",
+    "MRM",
+    "DNTH",
+    "KIM",
+    "PFAI"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-m5h1-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LNT",
+    "FGL",
+    "CASK",
+    "EARN",
+    "ANGH",
+    "OSG",
+    "BLNE",
+    "XRPN",
+    "SLN"
+   ],
+   "reused": [
+    "LNT",
+    "FGL",
+    "CASK",
+    "EARN",
+    "ANGH",
+    "OSG",
+    "BLNE",
+    "XRPN",
+    "SLN"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-d30-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NXJ",
+    "NEWTI",
+    "SIMO",
+    "MRX",
+    "KRMN",
+    "CGTX",
+    "FSI",
+    "CPAC",
+    "AIRO",
+    "HUT",
+    "INUV",
+    "OWLT",
+    "OST"
+   ],
+   "reused": [
+    "NXJ",
+    "NEWTI",
+    "SIMO",
+    "MRX",
+    "KRMN",
+    "CGTX",
+    "FSI",
+    "CPAC",
+    "AIRO",
+    "HUT",
+    "INUV",
+    "OWLT",
+    "OST"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-d30-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MNDO",
+    "YMT",
+    "ATOS",
+    "GLIBA",
+    "BZFD",
+    "RES",
+    "TMCI",
+    "ZJK",
+    "APEI"
+   ],
+   "reused": [
+    "MNDO",
+    "YMT",
+    "ATOS",
+    "GLIBA",
+    "BZFD",
+    "RES",
+    "TMCI",
+    "ZJK",
+    "APEI"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-h4h2-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MVST",
+    "SNGX",
+    "BIRD",
+    "ILLU",
+    "ANDG",
+    "HIW",
+    "VERA",
+    "VTSI",
+    "AIMD",
+    "CBZ",
+    "NRG",
+    "BOOT",
+    "NTIC"
+   ],
+   "reused": [
+    "MVST",
+    "SNGX",
+    "BIRD",
+    "ILLU",
+    "ANDG",
+    "HIW",
+    "VERA",
+    "VTSI",
+    "AIMD",
+    "CBZ",
+    "NRG",
+    "BOOT",
+    "NTIC"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-h4h2-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FNRN",
+    "ELVR",
+    "BGDE",
+    "CSAI",
+    "PAR",
+    "RSSS",
+    "VRXA",
+    "NIVF",
+    "TOPP"
+   ],
+   "reused": [
+    "FNRN",
+    "ELVR",
+    "BGDE",
+    "CSAI",
+    "PAR",
+    "RSSS",
+    "VRXA",
+    "NIVF",
+    "TOPP"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-wm-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FSSL",
+    "AEG",
+    "FNKO",
+    "DCO",
+    "TAOX",
+    "CMPX",
+    "SAP",
+    "CHR",
+    "ELVN",
+    "LOVE",
+    "TRVG",
+    "EE",
+    "KG"
+   ],
+   "reused": [
+    "FSSL",
+    "AEG",
+    "FNKO",
+    "DCO",
+    "TAOX",
+    "CMPX",
+    "SAP",
+    "CHR",
+    "ELVN",
+    "LOVE",
+    "TRVG",
+    "EE",
+    "KG"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-wm-typed",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AIV",
+    "QNTM",
+    "EU",
+    "BBCI",
+    "INGN",
+    "RCMT",
+    "FDBC",
+    "RNG",
+    "JAZZ"
+   ],
+   "reused": [
+    "AIV",
+    "QNTM",
+    "EU",
+    "BBCI",
+    "INGN",
+    "RCMT",
+    "FDBC",
+    "RNG",
+    "JAZZ"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-tabs",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UNP",
+    "VLOS",
+    "HNVR"
+   ],
+   "reused": [
+    "UNP",
+    "VLOS",
+    "HNVR"
+   ]
+  },
+  {
+   "id": "cloud/47467734421-1/COV-def-kept-arrows",
+   "at": "2026-12-05T02:42:29+00:00",
+   "source": "cloud",
+   "tickers": [
+    "UMBF",
+    "SOTK",
+    "TER",
+    "GEMI",
+    "LGO",
+    "RJET",
+    "NNVC",
+    "PRU",
+    "VEEV",
+    "BDTX",
+    "YARW",
+    "ASIX",
+    "NTSK"
+   ],
+   "reused": [
+    "UMBF",
+    "SOTK",
+    "TER",
+    "GEMI",
+    "LGO",
+    "RJET",
+    "NNVC",
+    "PRU",
+    "VEEV",
+    "BDTX",
+    "YARW",
+    "ASIX",
+    "NTSK"
+   ]
   }
  ]
 }
