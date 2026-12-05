@@ -96,6 +96,172 @@ class Stop(Exception):
     pass
 
 
+# ══ the model guard: every model request is the metered Model's, or it raises ═══════════════════
+class Unmetered(RuntimeError):
+    pass
+
+
+_METER = threading.local()
+
+
+class metered:
+    """Marks the current thread as inside the metered Model's own call (the only one allowed to reach the API)."""
+
+    def __enter__(self):
+        _METER.depth = getattr(_METER, "depth", 0) + 1
+
+    def __exit__(self, *_exc):
+        _METER.depth -= 1
+
+
+def _is_metered() -> bool:
+    return getattr(_METER, "depth", 0) > 0
+
+
+def _refuse(*_a, **_k):
+    raise Unmetered("bench: an unmetered model request was refused (only the bench's metered caller may reach the model)")
+
+
+def arm_model_guard(turn, engine) -> list[str]:
+    """Closes every path to the model API except the metered Model's call (AUDIT-1, 12-05):
+      - turn._default_stream_caller (chosen whenever a turn streams) and engine._get_anthropic_client (every other UCT
+        helper's client) become raisers;
+      - the SDK's transport itself refuses: anthropic's SyncAPIClient.request and AsyncAPIClient.request, and the
+        create / stream / parse methods of messages, beta messages and completions, raise unless the calling thread is
+        inside `metered()`. A client built anywhere (anthropic.Anthropic(...), a cached engine client, Bedrock/Vertex
+        variants: they share this transport) cannot send a request outside the Model.
+    Returns what it patched (recorded in the manifest)."""
+    import anthropic._base_client as base
+    from anthropic.resources import messages as m, completions as c
+    from anthropic.resources.beta import messages as bm
+    done = []
+    turn._default_stream_caller = _refuse
+    engine._get_anthropic_client = _refuse
+    done += ["turn._default_stream_caller", "engine._get_anthropic_client"]
+
+    def gate_sync(orig):
+        def g(*a, **k):
+            if not _is_metered():
+                _refuse()
+            return orig(*a, **k)
+        g.__bench_gate__ = True
+        return g
+
+    def gate_async(orig):
+        async def g(*a, **k):
+            if not _is_metered():
+                _refuse()
+            return await orig(*a, **k)
+        g.__bench_gate__ = True
+        return g
+
+    if not getattr(base.SyncAPIClient.request, "__bench_gate__", False):
+        base.SyncAPIClient.request = gate_sync(base.SyncAPIClient.request)
+    if not getattr(base.AsyncAPIClient.request, "__bench_gate__", False):
+        base.AsyncAPIClient.request = gate_async(base.AsyncAPIClient.request)
+    done += ["anthropic SyncAPIClient.request", "anthropic AsyncAPIClient.request"]
+    # resource methods, sync AND async: refused at CALL time (an async one raises before any coroutine exists)
+    for mod, names in ((m, ("Messages", "AsyncMessages")), (bm, ("Messages", "AsyncMessages")), (c, ("Completions", "AsyncCompletions"))):
+        for cls_name in names:
+            cls = getattr(mod, cls_name)
+            for meth in ("create", "stream", "parse"):
+                f = cls.__dict__.get(meth)
+                if f is not None and not getattr(f, "__bench_gate__", False):
+                    setattr(cls, meth, gate_sync(f))
+                    done.append(f"{mod.__name__}.{cls_name}.{meth}")
+    return done
+
+
+# Paid-vendor credentials the product reads from the environment (grep of api/ for os.environ / getenv names, 12-05),
+# plus a NAME PATTERN that catches any other key, secret or token (a vendor added later, a shell's own credentials)
+VENDOR_KEY_NAMES = (
+    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PERPLEXITY_API_KEY", "MASSIVE_API_KEY", "MASSIVE_ACCESS_KEY", "MASSIVE_SECRET_KEY",
+    "MASSIVE_S3_ACCESS_KEY", "MASSIVE_S3_SECRET", "POLYGON_API_KEY", "FMP_API_KEY", "FINNHUB_API_KEY", "ALPHAVANTAGE_API_KEY",
+    "CATALYST_AV_NEWS_KEY", "UW_API_KEY", "BULLFLOW_API_KEY", "THEFLY_API_KEY", "FINVIZ_API_KEY", "FINVIZ_TOKEN",
+    "TWITTERAPI_IO_API_KEY", "EARNINGS_AUDIO_API_KEY", "LOGODEV_TOKEN", "RESEND_API_KEY", "STRIPE_SECRET_KEY",
+    "SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY", "REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "DISCORD_BOT_TOKEN",
+    "YT_OAUTH_CLIENT_ID", "YT_OAUTH_CLIENT_SECRET", "YT_OAUTH_REFRESH_TOKEN", "ZOOM_S2S_CLIENT_ID", "ZOOM_S2S_CLIENT_SECRET",
+    "DATA_SYNC_ACCESS_KEY", "DATA_SYNC_SECRET_KEY", "TXN_JOURNAL_ACCESS_KEY_ID", "TXN_JOURNAL_SECRET_ACCESS_KEY",
+    "PINE_SEEDS_GITHUB_TOKEN", "EVERNOTE_CLIENT_ID")
+VENDOR_PREFIXES = ("OPENAI", "PERPLEXITY", "MASSIVE", "POLYGON", "FMP", "SCHWAB", "FINNHUB", "ALPHAVANTAGE", "UW_", "BULLFLOW",
+                   "THEFLY", "FINVIZ", "TWITTERAPI", "SNAPTRADE", "STRIPE", "RESEND", "BENZINGA", "TIINGO", "IEX", "QUANDL",
+                   "NASDAQ_DATA", "INTRINIO", "ALPACA", "TRADIER", "UNUSUAL", "COHERE", "MISTRAL", "GEMINI", "GOOGLE_API",
+                   "GROQ", "TOGETHER", "XAI", "DEEPSEEK", "AWS_", "AZURE_OPENAI")
+VENDOR_KEY_RE = re.compile(r"(_KEY|API_?KEY|ACCESS_?KEY(_ID)?|SECRET(_?KEY|_ACCESS_KEY)?|_TOKEN|CLIENT_SECRET|CLIENT_ID|CONSUMER_KEY|"
+                           r"PASSWORD|CREDENTIALS?|BEARER)$")
+
+
+def _is_vendor_key(name: str) -> bool:
+    n = name.upper()
+    return n in VENDOR_KEY_NAMES or n.startswith(VENDOR_PREFIXES) and bool(re.search(r"KEY|SECRET|TOKEN|CLIENT|PASSWORD|CRED", n)) \
+        or bool(VENDOR_KEY_RE.search(n))
+
+
+def pop_vendor_keys(keep: str) -> list[str]:
+    """Removes every paid-vendor credential from this process's environment except `keep` (the eval Anthropic key).
+    Returns the NAMES removed (never a value)."""
+    gone = sorted(k for k in list(os.environ) if k.upper() != keep.upper() and _is_vendor_key(k))
+    for k in gone:
+        os.environ.pop(k, None)
+    return gone
+
+
+def vendor_key_control(keep: str) -> dict:
+    """Before any api.* import: (1) no credential-shaped variable but `keep` remains; (2) an OpenAI client cannot be
+    built for lack of a key (the SDK raises at construction; nothing is sent). Anything else refuses the run."""
+    left = sorted(k for k in os.environ if k.upper() != keep.upper() and _is_vendor_key(k))
+    if left:
+        raise Refused(f"vendor-key control failed: still set: {left}")
+    out = {"credential_vars_left": 0}
+    try:
+        import openai
+    except ImportError:
+        out["openai"] = "SDK not installed: no OpenAI client can be built"
+        return out
+    try:
+        openai.OpenAI(max_retries=0)
+        raise Refused("vendor-key control failed: an OpenAI client was built (a key is reachable)")
+    except Refused:
+        raise
+    except openai.OpenAIError:
+        out["openai"] = "client construction raised OpenAIError (no key)"
+    return out
+
+
+def model_guard_control(turn, engine, model_id: str) -> dict:
+    """Runs BEFORE the first item: each unmetered path must raise Unmetered (never reach the network). Any path that does
+    not = the run is refused. The direct-client probes use a made-up key, so even a failed guard sends nothing billable."""
+    import anthropic
+    msgs = [{"role": "user", "content": "bench guard control"}]
+    fake = "bench-guard-control-not-a-key"
+    probes = {
+        "streamed call (turn._default_stream_caller)": lambda: turn._default_stream_caller(lambda _t: None, model=model_id, max_tokens=1, messages=msgs),
+        "engine client (engine._get_anthropic_client)": lambda: engine._get_anthropic_client(),
+        "direct client messages.create": lambda: anthropic.Anthropic(api_key=fake, max_retries=0).messages.create(model=model_id, max_tokens=1, messages=msgs),
+        "direct client messages.stream": lambda: anthropic.Anthropic(api_key=fake, max_retries=0).messages.stream(model=model_id, max_tokens=1, messages=msgs).__enter__(),
+        "direct client raw post": lambda: anthropic.Anthropic(api_key=fake, max_retries=0).post("/v1/messages", body={"model": model_id, "max_tokens": 1, "messages": msgs}, cast_to=object),
+        "direct async client messages.create": lambda: anthropic.AsyncAnthropic(api_key=fake, max_retries=0).messages.create(model=model_id, max_tokens=1, messages=msgs),
+    }
+    out = {}
+    for name, probe in probes.items():
+        try:
+            r = probe()
+            close = getattr(r, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001
+                    pass
+            raise Refused(f"guard control failed: the {name} did not raise")
+        except Unmetered:
+            out[name] = "raised Unmetered"
+        except Refused:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise Refused(f"guard control failed: the {name} raised {type(e).__name__}, not the guard's Unmetered") from e
+    return out
+
+
 class ReplayMiss(Exception):
     pass
 
@@ -907,7 +1073,8 @@ class Model:
             resp = _resp_from(hit)
         else:
             try:
-                resp, _w = self.led.guarded_call(f"{TOOL}-{self.a.run_id}", self.client.messages.create, kw, tool=TOOL, key_fp=self.key_fp)
+                with metered():      # the ONLY place a model request may leave this process (see arm_model_guard)
+                    resp, _w = self.led.guarded_call(f"{TOOL}-{self.a.run_id}", self.client.messages.create, kw, tool=TOOL, key_fp=self.key_fp)
             except ledger.LedgerRefused as e:
                 with self.lock:
                     self.stopped = f"budget: ledger refused ({e})"
@@ -1092,6 +1259,9 @@ def cmd_run(a) -> int:
     # the bench's own tools (ledger, stub) come from THIS checkout, imported before the product root goes first on the path
     from tools import agent_eval_ledger as ledger
     from tools import agent_scan_eval  # noqa: F401
+    # AUDIT 12-05: no paid vendor but the metered Anthropic eval key. Every vendor key / secret / token is removed from
+    # this process (and so from the vitest child) BEFORE any api.* import, in every mode; the manifest records the NAMES
+    vendor_keys_popped = pop_vendor_keys(keep=ledger.EVAL_KEY_ENV)
     if a.mode == "live":
         from tools.agent_scan_eval import load_key_into_env
         load_key_into_env()
@@ -1099,6 +1269,7 @@ def cmd_run(a) -> int:
         # control: no key at all in a stub / oracle / replay run
         os.environ.pop(ledger.EVAL_KEY_ENV, None)
         os.environ.pop(ledger.PROD_KEY_ENV, None)
+    vendor_control = vendor_key_control(keep=ledger.EVAL_KEY_ENV)
     if PRODUCT != REPO:
         sys.path.insert(0, PRODUCT)
     import conftest  # noqa: F401 -- the census + tripwire: every *_DB_PATH into a sandbox, before any api.* import
@@ -1122,6 +1293,11 @@ def cmd_run(a) -> int:
     except ledger.LedgerRefused as e:
         raise Refused(str(e)) from e
     turn._default_caller = model
+    # AUDIT-1 12-05: every OTHER path to the model is closed (the streamed caller, the engine's client, the SDK transport),
+    # in every mode, and proven closed before the first item: any probe that does not raise refuses the run
+    import api.services.engine as engine
+    guard = {"patched": arm_model_guard(turn, engine)}
+    guard["control"] = model_guard_control(turn, engine, a.model)
     st = selftest(quiet=True)
     if st:
         raise Refused(f"self-test failed: {st}")
@@ -1131,7 +1307,20 @@ def cmd_run(a) -> int:
     users = {it["id"]: 10_000 + i for i, it in enumerate(items)}
     import secrets
     nonce = secrets.token_hex(16)
-    srv, port = serve(build_app(model, by_id, users, nonce))
+    app = build_app(model, by_id, users, nonce)
+    # the server's flags as the in-process server READS them (GET /api/agent/config), not as the runner set them
+    from fastapi.testclient import TestClient
+    cfg_r = TestClient(app).get("/api/agent/config", headers={"x-bench-user": "10000", "x-bench-nonce": nonce})
+    server_flags = cfg_r.json() if cfg_r.status_code == 200 else {"error": cfg_r.status_code}
+    want = {"data": True, "scan": True, "news": True, "routing_v2": True, "nl1": False, "stream": False,
+            "planner": "v2" if a.arm == "v2" else "v1", "data_kinds": sorted(catalog["production_kinds"])}
+    bad = {k: server_flags.get(k) for k, v in want.items() if server_flags.get(k) != v}
+    if bad:
+        raise Refused(f"the in-process server read different flags than the arm sets: {bad}")
+    nm = os.path.join(PRODUCT, "app", "node_modules")
+    node_modules = ("missing" if not os.path.lexists(nm) else "symlink" if os.path.islink(nm)
+                    else "junction" if getattr(os.path, "isjunction", lambda _p: False)(nm) else "real directory")
+    srv, port = serve(app)
     raw = os.path.join(raw_dir, "raw.jsonl")
     env = {k: v for k, v in os.environ.items() if k not in (ledger.EVAL_KEY_ENV, ledger.PROD_KEY_ENV)}
     env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
@@ -1193,9 +1382,11 @@ def cmd_run(a) -> int:
                 "runner_commit": git_head(), "runner_sha256": sha256_file(SELF), "test_sha256": sha256_file(test_file),
                 "arm": {"planner": a.arm, "model": a.model, "effort": a.effort, "mode": a.mode, "flags": arm_env(a, catalog),
                         "sampling_seen": sample or ["provider defaults (no sampling parameter sent)"], "k": a.k},
-                "notes": ["admin user; member gates not covered", "streaming off (same request, no early deltas)", "server NL-1 off (owner 11-28)",
+                "notes": ["admin user; member gates not covered", "streaming off (same request, no early deltas); every non-metered model path refused (model_guard)", "server NL-1 off (owner 11-28)",
                           "data reads served by capreg stand-ins: data-reading items are INCONCLUSIVE_DATA_OFF",
                           "single sample, no variance estimate" if a.k == 1 else f"k={a.k}"],
+                "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
+                "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
