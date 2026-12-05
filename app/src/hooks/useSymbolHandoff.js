@@ -45,7 +45,7 @@ import { inRegularSession } from '../data/deviceStore/fresh'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor } from '../components/chart/flipReady'
+import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS } from './handoffBudget'
 
@@ -235,6 +235,8 @@ export function routeView(tf, need) {
  *   'daily-hold' a D/W/M set to promote or join first (dailyHoldNeeded): the bounded daily prepare
  *   'now'        displayable and whole (or a code this coordinator does not govern): shown once its panes'
  *                server columns have landed (COLUMNS_WAIT_MS)
+ *   'flip-wait'  as 'now', but the double buffer's hidden layer is set to it and still drawing it: held until that
+ *                layer reports or FLIP_WAIT_MS, then shown as 'now' (the double buffer flips, or switches as ever)
  *   'prepare'    the intraday prepare, then shown on what it reports */
 function sameTaskRoute(sym, viewTf, sess, viewNeedRows = COVER_ROWS, member = null) {
   if (/^ECON:/i.test(String(sym))) return 'econ'
@@ -244,7 +246,9 @@ function sameTaskRoute(sym, viewTf, sess, viewNeedRows = COVER_ROWS, member = nu
   if (member && flipReadyFor(member, sym)) return 'now'
   const { tf, need } = routeView(viewTf, viewNeedRows)   // (a custom intraday code: its native base's rows)
   if (dailyHoldNeeded(sym, tf, need)) return 'daily-hold'
-  if (paintsWholeNow(sym, tf, sess, need)) return 'now'
+  // ⚡ (2026-12-04, chart/flipReady.js FLIP_WAIT_MS) ...unless the double buffer's hidden layer is already drawing this
+  // very row: then the row is held for that layer's report (bounded), and the flip shows it instead of a second draw
+  if (paintsWholeNow(sym, tf, sess, need)) return member && flipSoonFor(member, sym) ? 'flip-wait' : 'now'
   // ⛔ THE INTRADAY PREPARE IS FOR INTRADAY ONLY. A custom code on a D/W/M base (2D, 2W, 3M...) passes straight
   // through; a custom intraday code (2m, 45m, 2h, 4h...) was mapped to its native base above (routeView).
   if (!isNativeTf(tf) || !INTRADAY.has(String(tf))) return 'now'
@@ -644,6 +648,18 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // prepare below otherwise waits for the lake's join (bounded, prefetch LAKE_JOIN_WAIT_MS) and the chart's
       // first frame holds it. The warms join it before Enter, so this is the rare case.
       if (route === 'now') { commit(); return leaveHold }
+      // ⚡ (2026-12-04, chart/flipReady.js) THE HIDDEN LAYER IS DRAWING THIS ROW: A stays whole until its chart reports
+      // (whatever the report: the double buffer decides on the released row, a flip or the normal switch) or the bound
+      // passes; then exactly the 'now' route. Woken by the report, never a poll. The bound counts from the first request
+      // this chart left unshown (`startedAt`), so a press made during the hold is not held again.
+      if (route === 'flip-wait') {
+        let waiting = true
+        let off = null
+        const go = () => { if (!waiting) return; waiting = false; if (off) off(); clearTimeout(bound); commit() }
+        const bound = setTimeout(go, Math.max(0, startedAt + FLIP_WAIT_MS - Date.now()))
+        off = whenFlipReport(member, go)
+        return () => { waiting = false; if (off) off(); clearTimeout(bound); leaveHold() }
+      }
 
       let alive = true
       // PREPARE, AND COMMIT ON WHAT IT REPORTS — never on a stopwatch.
