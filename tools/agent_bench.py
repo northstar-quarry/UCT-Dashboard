@@ -59,7 +59,10 @@ TOOL = "agent_bench"
 SEALED_ROOT = r"C:\w\aud2-sealed"
 # Sealed sets AUDIT-2 pinned. The runner never reads their content outside a run; a set whose sha256 is listed here
 # must run with its raw output under SEALED_ROOT, whatever its file says about visibility.
-SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016": "chart-targeting-v1"}
+SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016": "chart-targeting-v1",
+               "e9065346eb45b92d6c3ea98fa7f21590c278bf03e5bfdfa07afd719ba49ae902": "indicators-compound-v1",
+               "55fcc313dc3d88a13b662f7d03444b700e88daaf83b8e0337ecf423da4c05a37": "prcheck-sealed-v1",
+               "8d345d0b361e5c741383382b4a52319dde76fa024b2c3a20ef485bb7fc106ac7": "prcheck-ui-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -1286,7 +1289,7 @@ def prcheck_rollup(results: list) -> str:
     """AUDIT-1 12-05 (d): items of family `prcheck.<PR>` are one PR's paraphrases; the PR passes only if EVERY one passes."""
     by: dict = {}
     for r in results:
-        m = re.fullmatch(r"prcheck\.(\d+)(\..*)?", r.get("family") or "")
+        m = re.fullmatch(r"prcheck\.([a-z0-9]+)(\..*)?", r.get("family") or "")
         if m:
             by.setdefault(m.group(1), []).append(r["status"])
     if not by:
@@ -1295,7 +1298,7 @@ def prcheck_rollup(results: list) -> str:
     for pr, sts in sorted(by.items()):
         n_pass = sum(s == "PASS" for s in sts)
         verdict = "PASS" if n_pass == len(sts) else ("FAIL" if any(s == "FAIL" for s in sts) else "INCOMPLETE")
-        lines.append(f"| #{pr} | {len(sts)} | {n_pass} | {verdict} |")
+        lines.append(f"| {'#' + pr if pr.isdigit() else pr} | {len(sts)} | {n_pass} | {verdict} |")
     return "\n".join(lines) + "\n"
 
 
@@ -1330,7 +1333,27 @@ def product_paths(a) -> tuple[str, str]:
         for rel in OVERLAY:
             if sha256_file(os.path.join(root, rel)) != sha256_file(os.path.join(REPO, rel)):
                 raise Refused(f"--product-root's {rel} differs from this runner's overlay: re-provision")
+        if a.mode == "live" or getattr(a, "product_head", None):
+            check_product_root(root, getattr(a, "product_head", None))
     return root, test
+
+
+def check_product_root(root: str, want_head: str | None) -> str:
+    """AUDIT-2 C1 (12-05): a LIVE run on --product-root names the head it pays for. `want_head` must equal HEAD there, and
+    `git status --porcelain` there must show nothing but the declared OVERLAY files (untracked or modified). Returns HEAD."""
+    if not want_head or not re.fullmatch(r"[0-9a-f]{40}", want_head):
+        raise Refused("a live run on --product-root needs --product-head <the full 40-hex sha of HEAD in that root>")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+    if head.returncode != 0 or head.stdout.strip() != want_head:
+        raise Refused(f"--product-head {want_head[:11]} is not HEAD in {root} ({head.stdout.strip()[:11] or 'unreadable'})")
+    st = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=root, capture_output=True, text=True)
+    if st.returncode != 0:
+        raise Refused(f"git status failed in {root}")
+    dirty = [ln[3:].strip().strip('"') for ln in st.stdout.splitlines() if ln.strip()]
+    extra = sorted(p for p in dirty if p.replace("\\", "/") not in OVERLAY)
+    if extra:
+        raise Refused(f"--product-root {root} is not clean apart from the overlay: {extra[:5]}")
+    return want_head
 
 
 def cmd_run(a) -> int:
@@ -1816,7 +1839,17 @@ def cmd_provision(a) -> int:
     nm = os.path.join(d, "app", "node_modules")
     if os.path.islink(nm) or os.path.lexists(nm):
         raise Refused(f"ABORT: {nm} already exists or is a link (never copy through it)")
-    shutil.copytree(os.path.join(REPO, "app", "node_modules"), nm, symlinks=True)
+    src_nm = os.path.join(REPO, "app", "node_modules")
+    if a.junction:
+        # disk policy: a JUNCTION to this checkout's node_modules (the run records it as "junction"); this checkout's own
+        # node_modules must be a real directory, never a link
+        if os.path.islink(src_nm) or getattr(os.path, "isjunction", lambda _p: False)(src_nm):
+            raise Refused(f"{src_nm} is itself a link: the junction must point at a real directory")
+        j = subprocess.run(["cmd", "/c", "mklink", "/J", nm, src_nm], capture_output=True, text=True)
+        if j.returncode != 0:
+            raise Refused(f"mklink /J failed: {j.stderr.strip()[:200]}")
+    else:
+        shutil.copytree(src_nm, nm, symlinks=True)
     for rel in OVERLAY:
         dst = os.path.join(d, *rel.split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -1965,6 +1998,7 @@ def main(argv=None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--sealed-dir")
     r.add_argument("--product-root", help="run the product code of this worktree (made by `provision`); the runner stays this one")
+    r.add_argument("--product-head", help="with --product-root: the full sha of HEAD there (REQUIRED for live; the root must be clean apart from the overlay)")
     r.add_argument("--data-store", help="a directory for the fixture data store (tools/agent_bench_data.py): built, installed, data items scored")
     r.add_argument("--data-stale-ok", action="store_true", help="run on a store whose last session is more than a weekend old")
     r.add_argument("--keep-context", action="store_true", help="PUBLIC sets only: keep each request's context in the record (to write oracle plans)")
@@ -1972,6 +2006,7 @@ def main(argv=None) -> int:
     pv.add_argument("--ref", required=True)
     pv.add_argument("--dir", required=True)
     pv.add_argument("--merge", action="append", help="a branch, sha or PR number merged onto --ref (repeatable; a local scratch head, never pushed)")
+    pv.add_argument("--junction", action="store_true", help="node_modules as a junction to this checkout's (disk policy), not a copy")
     c = sub.add_parser("compare")
     c.add_argument("run_a")
     c.add_argument("run_b")
