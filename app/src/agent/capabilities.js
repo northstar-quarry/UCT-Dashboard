@@ -417,9 +417,18 @@ export const isOutsideBudget = (c) => OUTSIDE_BUDGET_DOMAINS.includes(c?.domain)
  * Planner v1's manifest, split: `pool` — what v1's routing packs under its budget (never an outside-budget domain) — and
  * `extras` — the outside-budget capabilities, appended after the routing; [] unless `armed` is exactly true.
  */
+// ⭐ A DORMANT NOT-ENABLED STAND-IN (capabilities/notEnabled.js; #3990 CI 2026-12-05) is outside the budget too: its NAME
+// is the real capability's (screener.explain, study.run), so inside the pool it joined that name's routing group and the
+// bigger group cut another one on ordinary requests ("add the short float to the info row" lost chart.setSetting; "NVDA
+// price" lost stock.quote under v2). It is appended after the selection instead — no gate of its own: it is registered
+// only while the server serves data but not its kind — and after the armed study extras, so it never displaces them.
+// Keyed on its DOMAIN (the manifest entry carries `domain`, not `dormant`).
+export const NOT_ENABLED_DOMAIN = 'notEnabled'
+const isStandIn = (c) => c?.domain === NOT_ENABLED_DOMAIN
 export function plannerV1Manifest(manifest, { armed = false } = {}) {
   const all = manifest || []
-  return { pool: all.filter(c => !isOutsideBudget(c)), extras: armed === true ? all.filter(isOutsideBudget) : [] }
+  return { pool: all.filter(c => !isOutsideBudget(c) && !isStandIn(c)),
+    extras: [...(armed === true ? all.filter(isOutsideBudget) : []), ...all.filter(isStandIn)] }
 }
 /**
  * After v1's budgeted selection: `extras` go at the END of the routed manifest (the routing object is unchanged: they
@@ -428,8 +437,22 @@ export function plannerV1Manifest(manifest, { armed = false } = {}) {
  */
 export function withOutsideBudget(routed, extras, limit = MANIFEST_CONTRACT.limits.maxCapabilities) {
   if (!extras?.length || !Array.isArray(routed?.manifest)) return routed
-  if (routed.manifest.length + extras.length > limit) return routed
-  return { ...routed, manifest: liftYielded([...routed.manifest, ...extras]) }
+  // the armed outside-budget domains: one block, whole or not at all, and LAST (as before)
+  const armed = extras.filter(c => !isStandIn(c))
+  const armedFits = armed.length > 0 && routed.manifest.length + armed.length <= limit
+  // a dormant stand-in goes BEFORE that block: only beside its own host's routed actions (the routing already chose that
+  // part of the product by the member's words: "why is X in my screen" routes screener.*), or for an outside-budget host
+  // (study), only while it fits under the routing budget, and never into the armed block's room — so it never cuts,
+  // displaces or outgrows anything on any request
+  let out = routed.manifest
+  const cap = Math.min(limit - (armedFits ? armed.length : 0), MANIFEST_CONTRACT.routingThreshold)
+  const prefixes = new Set(out.map(c => String(c.name).split('.')[0]))
+  for (const c of extras.filter(isStandIn)) {
+    const host = String(c.name).split('.')[0]
+    if ((prefixes.has(host) || OUTSIDE_BUDGET_DOMAINS.includes(host)) && out.length + 1 <= cap) out = [...out, c]
+  }
+  if (armedFits) out = [...out, ...armed]
+  return out === routed.manifest ? routed : { ...routed, manifest: liftYielded(out) }
 }
 
 // ⭐ YIELDING LIMITATIONS (live 2026-12-02: an armed admin's research question was declined as "not available / planned"

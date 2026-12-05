@@ -6,7 +6,7 @@
 // here." (shapeError's unknown-action words). Now a DORMANT stand-in answers one fixed sentence and reads nothing; the
 // real capability replaces it the moment the kind is served; with the gateway off nothing changes.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { getCapability, allCapabilityNames, shapeError, isOutsideBudget, domainArmed, registerCapability, SYMBOLS } from './capabilities'
+import { getCapability, allCapabilityNames, shapeError, isOutsideBudget, domainArmed, registerCapability, SYMBOLS, plannerV1Manifest, withOutsideBudget, MANIFEST_CONTRACT } from './capabilities'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { turnStart, turnEnd, _resetTurns } from './trace'
@@ -191,5 +191,35 @@ describe('a stand-in is never a producer or a consumer (AUDIT D3)', () => {
     const dormant = allCapabilityNames().map(getCapability).filter(c => c.dormant === true)
     expect(dormant.map(c => c.name).sort()).toEqual(['screener.explain', 'study.run'])
     for (const c of dormant) { expect(c.produces, c.name).toBeUndefined(); expect(c.inputs, c.name).toBeUndefined() }
+  })
+})
+
+// #3990 CI (2026-12-05): the stand-in carries the REAL name (screener.explain), so inside the budgeted pool it joined the
+// `screener` routing group, and the bigger group cut another one on ordinary requests ("add the short float to the info
+// row" lost chart.setSetting; "NVDA price" lost stock.quote under v2). It is outside the budget: never packed, appended
+// only beside its host's routed actions and only under the routing budget.
+describe('a stand-in never takes a routing slot', () => {
+  const m = (name, domain = name.split('.')[0]) => ({ name, domain, summary: 's' })
+  const stand = m('screener.explain', NOT_ENABLED_DOMAIN)
+  it('is never in the budgeted pool; it is an extra whatever the study gate', () => {
+    const { pool, extras } = plannerV1Manifest([m('chart.setSetting'), m('screener.run'), stand], { armed: false })
+    expect(pool.map(c => c.name)).toEqual(['chart.setSetting', 'screener.run'])
+    expect(extras.map(c => c.name)).toEqual(['screener.explain'])
+  })
+  it('is appended beside its host group only, and never past the routing budget', () => {
+    const routed = (names) => ({ manifest: names.map(n => m(n)), routing: {} })
+    expect(withOutsideBudget(routed(['screener.run']), [stand]).manifest.map(c => c.name)).toEqual(['screener.run', 'screener.explain'])
+    expect(withOutsideBudget(routed(['chart.setSetting']), [stand]).manifest.map(c => c.name)).toEqual(['chart.setSetting'])
+    const full = Array.from({ length: MANIFEST_CONTRACT.routingThreshold }, (_, i) => `screener.x${i}`)
+    expect(withOutsideBudget(routed(full), [stand]).manifest).toHaveLength(MANIFEST_CONTRACT.routingThreshold)
+  })
+  it('never costs the armed study block its room', () => {
+    const study = [m('study.run'), m('study.catalog')]
+    const near = Array.from({ length: MANIFEST_CONTRACT.limits.maxCapabilities - 2 }, (_, i) => `screener.x${i}`)
+    const out = withOutsideBudget({ manifest: near.map(n => m(n)), routing: {} }, [...study, stand]).manifest.map(c => c.name)
+    expect(out.slice(-2)).toEqual(['study.run', 'study.catalog'])
+    // and with room for both, the study block stays contiguous and LAST (plannerV1StudyWire)
+    const both = withOutsideBudget({ manifest: [m('screener.run')], routing: {} }, [...study, stand]).manifest.map(c => c.name)
+    expect(both).toEqual(['screener.run', 'screener.explain', 'study.run', 'study.catalog'])
   })
 })

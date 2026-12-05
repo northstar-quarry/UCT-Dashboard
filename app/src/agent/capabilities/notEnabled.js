@@ -14,9 +14,9 @@
 //
 // ⛔ A stand-in is never a live capability: `dormant: true`, its own domain (`notEnabled`, so it is never an
 // OUTSIDE_BUDGET domain and never arms a domain gate), and discovery's registry view leaves it out (discovery.js).
-import { registerCapability } from '../capabilities'
+import { registerCapability, NOT_ENABLED_DOMAIN } from '../capabilities'
 
-export const NOT_ENABLED_DOMAIN = 'notEnabled'
+export { NOT_ENABLED_DOMAIN }
 
 /** The member's sentence: `what` is the feature in trader words ("Checking why a stock is in a screen"). */
 export const notEnabledLine = (what) => `${what} isn't enabled for UCT Agent here yet, so I can't do that right now.`
