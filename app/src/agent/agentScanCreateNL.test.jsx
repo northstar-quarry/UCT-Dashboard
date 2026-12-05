@@ -140,6 +140,7 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
   })
   afterEach(() => vi.restoreAllMocks())
   const commit = () => savedScreensKind.commit(null, 'screens', PATCH)
+  const MAYBE_DIFFERENT = '“Swing” may have been saved — UCT answered with an error, and your screens now hold a “Swing” with a different definition than the one I sent (another edit, or a partial save), so I won\'t offer Undo for it. Open it in the Screener to check.'
 
   it('stored as sent: the new id, the POST body exactly {name, spec}', async () => {
     const out = await commit()
@@ -165,7 +166,9 @@ describe('the read-back (savedScreenWrite.createWithReadBack, through the saved-
     ['post500-saved', CREATE_SAVED_AFTER_ERROR('Swing'), true],
     ['post500-none', 'Saving the screen failed (500)', false],
     ['post501-none', 'Saving the screen failed (501)', false],
-    ['post500-other', 'Saving the screen failed (500)', false],      // that name with another definition is not this save
+    // AUDIT-2 NIT: that name with ANOTHER definition after a 5xx — commit refused the name right before the POST, so the row
+    // came after it (this write, partly, or another edit): it MAY have been saved; never "failed"
+    ['post500-other', MAYBE_DIFFERENT, true],
     ['post500-readfail', CREATE_MAYBE('Swing'), true],              // the read-back failed too: it MAY have been saved
     ['post501-saved', CREATE_SAVED_AFTER_ERROR('Swing'), true],     // every 5xx, not only a 500
     // a 4xx is the app's clean refusal, never read back: even with a row of that name and definition already listed
