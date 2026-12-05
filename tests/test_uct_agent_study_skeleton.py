@@ -209,3 +209,19 @@ def test_a_client_sent_skeleton_is_never_trusted(world):
     text = turn.outcome_for_model(row)
     assert "98765" not in text and "7.77" not in text and "2020-03-16" not in text
     assert _prior(text)[0]["args"]["plan"]["nodes"] == P.validate(plan)[0]["nodes"]
+
+
+def test_a_v2_turn_after_a_study_step_carries_its_prior_request(world):
+    """v2 coverage (#3975): the row a planner-v2 STEP records for a local-only study (pinned in the browser by
+    app/src/agent/agentPlannerV2LocalRow.test.jsx: kind answered, actions [study.run], local, requests [its args]) reaches
+    the NEXT v2 turn's first request as the replayed plan, through turn_v2._start's own history path (which strips
+    isolated values first). A row shape that failed to pair would fail closed and leave the follow-up unfixed on v2."""
+    from api.services.uct_agent import turn_v2
+    from tests.test_uct_agent import CAPS, CTX
+    plan = crossing_plan()
+    history = [{"role": "member", "text": "when breadth crossed below 20 since 2024, what did SPY do?"}, _row(plan)]
+    state = turn_v2._start("same thing but since 2010", CTX, history, CAPS, None, None, None, None, None)
+    text = "\n".join(m["content"] if isinstance(m["content"], str) else json.dumps(m["content"]) for m in state["messages"])
+    got = _prior(text)
+    assert len(got) == 1 and got[0]["action"] == "study.run"
+    assert got[0]["args"]["plan"]["nodes"] == P.validate(plan)[0]["nodes"]
