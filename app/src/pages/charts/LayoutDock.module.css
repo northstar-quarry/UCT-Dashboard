@@ -419,3 +419,10 @@
 }
 /* Owner 11-16 (round 4): no gold on the open tab at all — its joined, filled look is the mark. */
 .itemActive .label { margin-top: 0; padding-bottom: 0; background: none; }
+
+/* The permanent built-in "Multi chart" tab (owner 12-04): after the lane, off a hairline; never trimmed into ⋯. */
+.gridSep { align-self: center; flex: 0 0 auto; width: 1px; height: 16px; margin: 0 6px 0 4px; background: color-mix(in srgb, var(--signature-page-bright, var(--signature-bright)) 12%, transparent); }
+.gridItem { flex-shrink: 0; }
+.gridGlyph { flex: 0 0 auto; color: var(--signature-page-dim, var(--signature-dim)); }
+.itemActive .gridGlyph { color: var(--signature-page-bright, var(--signature-bright)); }
+.gridSlot { display: flex; align-items: stretch; flex: 0 0 auto; }

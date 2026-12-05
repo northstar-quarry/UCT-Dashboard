@@ -93,6 +93,10 @@ class DatasetSpec:
     limits: Optional[dict] = None
     #: the source registry the fields are derived from (dotted path), named when the pinned index drifts
     derived_from: str = ""
+    #: KNOWABILITY (2026-12-05): a session's value is published only AFTER that session's close (UCT breadth), so an
+    #: outcome on data known at the close (price) can't start at that close: forward / event_study enter at the next
+    #: session's close (ops/series_ops.entry_rule)
+    known_after_close: bool = False
 
 
 class CatalogRegistry:
@@ -297,6 +301,17 @@ def dataset_refusal(ds: Any, *, gates: bool = True) -> Optional[str]:
     if ds not in listed_ids() or (gates and not available(spec)):
         return f"{spec.member_source_name} isn't available for studies right now"
     return None
+
+
+def after_close_sources(ds_ids) -> list:
+    """The member-facing names of the LISTED datasets among `ds_ids` whose sessions are published after the close, in
+    order, once each (KNOWABILITY, 2026-12-05). [] when none is."""
+    out = []
+    for d in ds_ids or ():
+        spec = resolve(d)
+        if spec is not None and spec.known_after_close and spec.member_source_name not in out:
+            out.append(spec.member_source_name)
+    return out
 
 
 def resolve(ds: Any) -> Optional[DatasetSpec]:

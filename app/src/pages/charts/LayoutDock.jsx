@@ -44,6 +44,7 @@ import {
   movePin, removePin, addPin, shiftPin,
 } from './layoutDockPins'
 import styles from './LayoutDock.module.css'
+import GridGlyph from './grid/GridGlyph'
 import { dockLaneWidth, dockSigHash, readDockWidth, writeDockWidth } from './layoutDockWidth'
 
 const NEW_BTN_GAP = 10
@@ -58,6 +59,9 @@ export default function LayoutDock({
   agentRef = null,
   // `controlRef`: { openLibrary } — the Layouts menu's "Layout library…" row opens the library through it.
   controlRef = null,
+  // `gridTab` (owner 12-04): { active, onOpen } — the permanent built-in "Multi chart" tab after the lane. Every member
+  // has it; it is not a library row, so it cannot be closed, renamed or deleted. While it is open no layout tab reads active.
+  gridTab = null,
   // (review of #3433) the signed-in member: the dock's remembered width is theirs (layoutDockWidth.js)
   memberId = null,
 }) {
@@ -329,7 +333,7 @@ export default function LayoutDock({
 
   const renderItem = (slot, isProvisional = false) => {
     const { entry, index } = slot
-    const active = !isProvisional && entry.id === activeId
+    const active = !isProvisional && !gridTab?.active && entry.id === activeId
     return (
       <button
         key={isProvisional ? '__provisional' : `${entry.id}@${index}`}
@@ -427,6 +431,24 @@ export default function LayoutDock({
           <UIcon name="plus" size={16} gold={false} />
         </button>
       </div>
+
+      {gridTab && (
+        <div className={styles.gridSlot}>
+          <span className={styles.gridSep} aria-hidden="true" />
+          <button
+            type="button"
+            className={`${styles.item} ${styles.gridItem} ${gridTab.active ? styles.itemActive : ''}`}
+            data-guide="workspace.multiChart"
+            aria-current={gridTab.active ? 'true' : undefined}
+            title="Multi chart: a grid of linked charts. Built in, always here."
+            onClick={(e) => { if (e.button === 0 && !gridTab.active) { closePopovers(); gridTab.onOpen?.() } }}
+          >
+            <GridGlyph size={13} className={styles.gridGlyph} />
+            <span className={styles.label}>Multi chart</span>
+            <UIcon name="lock" size={11} gold={false} className={styles.lock} />
+          </button>
+        </div>
+      )}
 
       {/* Width oracle for the fit calculation — never shown, never focusable. */}
       <div className={styles.mirror} ref={mirrorRef} aria-hidden="true">

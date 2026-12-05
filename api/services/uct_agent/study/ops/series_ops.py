@@ -488,6 +488,35 @@ def _measure(kind: str, p0, p1) -> Optional[float]:
     return p1 - p0
 
 
+def entry_rule(a: dict, s: Table, at: Table) -> tuple:
+    """KNOWABILITY (2026-12-05): (entry mode, meta["entry_rule"] or None). Events from data published AFTER the close
+    (catalog known_after_close: UCT breadth) measured on a series known AT the close (price) enter at the NEXT
+    session's close: the default, and an explicit event_close is refused with the reason (no look-ahead). Anything
+    else keeps the asked entry (default the event day's close)."""
+    from api.services.uct_agent.study import catalog
+    late = catalog.after_close_sources(list((at.meta.get("datasets") or {}).keys()))
+    out_late = catalog.after_close_sources(list((s.meta.get("datasets") or {}).keys()))
+    asked = a.get("entry")
+    if not late or out_late:
+        return asked or "event_close", None
+    if asked == "event_close":
+        raise OpRefused("entry_after_close", f"{' and '.join(late)} {'is' if len(late) == 1 else 'are'} published after "
+                        "the close, so an outcome can't start at the event session's close; it starts at the next "
+                        "session's close (entry next_close)", "refused", "rail")
+    return "next_close", {"after_close": late, "entry": "next_close"}
+
+
+def _forward_step(inputs: dict, a: dict, ctx: dict) -> Result:
+    """The `forward` STEP: the knowability rule (entry_rule), then S2b's forward. (similar's fwd columns call _forward
+    itself and keep their own entry: not changed here.)"""
+    mode, rule = entry_rule(a, inputs["s"], inputs["at"])
+    res = _forward(inputs, {**a, "entry": mode}, ctx)
+    if rule is not None:
+        res.table.meta["entry_rule"] = rule
+        res.counts["entry_after_close"] = rule["after_close"]   # the node record too (a plan may show only its stats)
+    return res
+
+
 def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
     info = _today(s)
@@ -574,17 +603,28 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     if missing:
         counts["missing_note"] = (f"{missing} have no value on the entry or the exit session (a session missing from "
                                   "the stored history)")
+    base_values, base_span = {}, {}
     if a.get("baseline") and kind == "return":
-        base = []
-        for e in cal:
-            if not B.inside(e, ctx.get("bound")):        # the plan's dates: the baseline's entries too
-                continue
-            ex = _exit(cal, idx, e, hs[0])
-            if ex is None or ex > last[fields[0]]:
-                break
-            v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
-            if v is not None:
-                base.append(v)
+        # EVENTS vs ALL SESSIONS (2026-12-05): every session where the events' data AND the outcome series are held
+        # (event_study's span rule), inside the plan's dates, measured over each horizon from its own close
+        infos = list((at.meta.get("datasets") or {}).values()) + list((s.meta.get("datasets") or {}).values())
+        ws, we = max(i["first"] for i in infos), min(i["today"] for i in infos)
+        for h in hs:
+            key, vals, used = f"{fields[0]}.{_hl(h)[0]}", [], []
+            for e in cal:
+                if e < ws or e > we or not B.inside(e, ctx.get("bound")):   # the plan's dates: the baseline's too
+                    continue
+                ex = _exit(cal, idx, e, h)
+                if ex is None or ex > last[fields[0]]:
+                    break
+                v = _measure(kind, known[fields[0]].get(e), known[fields[0]].get(ex))
+                if v is not None:
+                    vals.append(v)
+                    used.append(e)
+            base_values[key] = vals
+            if used:
+                base_span[key] = {"from": used[0], "to": used[-1]}
+        base = base_values[f"{fields[0]}.{_hl(hs[0])[0]}"]
         counts["baseline_n"] = len(base)
         if base:
             counts["baseline_median"] = _fmt(statistics.median(base), unit, signed=True)
@@ -592,6 +632,8 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["small_sample_note"] = "a small sample: read it as a description, not a tendency"
     read = {read_source(s, f) for f in fields} - {None}
     meta = _merge_meta(s, at)
+    if base_values:
+        meta["baseline_values"], meta["baseline_span"] = base_values, base_span
     # #3819's field: the coverage counts, integers (the wording is the presentation's)
     meta["coverage"] = {"too_recent": incomplete + after_h, "before_history": before_h, "missing": missing,
                         "overlapping": overlapping, "skipped_overlapping": skipped}
@@ -606,5 +648,5 @@ register_op(OpSpec("values_at", {"s": SERIES_IN, "at": ("events", "table")}, "ta
                    reads=reads_nothing))
 register_op(OpSpec("compare", {"b": SERIES_IN}, "table", _compare, _compare_args, arg_refs=_compare_refs,
                    reads=reads_nothing))
-register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward, _forward_args,
+register_op(OpSpec("forward", {"s": SERIES_IN, "at": ("events", "table")}, "table", _forward_step, _forward_args,
                    reads=reads_nothing))
