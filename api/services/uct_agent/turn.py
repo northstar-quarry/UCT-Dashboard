@@ -325,7 +325,21 @@ MAX_COERCE_WORDS = 48
 
 def _tolerance_of(name: str, args: dict, c: dict) -> dict:
     props = args.get("properties") or {}
-    out: dict = {"argAliases": None, "coerce": None, "defaults": None, "defaultsWhen": None}
+    out: dict = {"argAliases": None, "coerce": None, "defaults": None, "defaultsWhen": None, "jsonObject": None}
+    # (2026-12-05, ROUTING-ROOT-CAUSE (c)/(e)/(j)) `jsonObject: {arg: [the object's own top-level keys]}`: a STRING argument
+    # that carries a JSON OBJECT (study.run's plan). The closed structured-output subset (schema_problems) cannot express an
+    # open object, so the schema keeps the string and this declaration says what it holds (normalize_args, _catalog_lines)
+    jo = c.get("jsonObject")
+    if isinstance(jo, dict) and jo:
+        kept_j: dict[str, list[str]] = {}
+        for arg, keys in jo.items():
+            arg = str(arg)
+            if (arg not in props or "string" not in _types_of(props[arg]) or not isinstance(keys, list) or not keys
+                    or not all(isinstance(k, str) and _ALIAS_PATH.match(k) and "." not in k for k in keys)):
+                log.warning("[uct-agent] %s jsonObject: %r dropped (not a string argument with its object's keys)", name, arg[:40])
+                continue
+            kept_j[arg] = list(dict.fromkeys(keys))[:MAX_ALIASES]
+        out["jsonObject"] = kept_j or None
     aliases = c.get("argAliases")
     if isinstance(aliases, dict) and aliases:
         kept: dict[str, list[str]] = {}
@@ -724,6 +738,17 @@ def normalize_args(cap: dict, args: Any) -> tuple[Any, list[str]]:
         return args, []
     applied: list[str] = []
     out = json.loads(json.dumps(args))                       # a deep copy; the model's object is never mutated
+    # (2026-12-05) a declared JSON-object argument (jsonObject): the object itself is accepted and serialised exactly; and
+    # ONE level of mis-nesting is undone: an action whose ONLY argument it is, sent without it and with ONLY that object's
+    # own keys at the top level, gets them wrapped. Nothing else is moved; the result is checked like any other args.
+    for arg, keys in (cap.get("jsonObject") or {}).items():
+        v = out.get(arg, _DROPPED)
+        if isinstance(v, dict):
+            out[arg] = json.dumps(v, ensure_ascii=False)
+            applied.append(f"{arg}:object")
+        elif v is _DROPPED and len(props) == 1 and out and set(out) <= set(keys):
+            out = {arg: json.dumps(out, ensure_ascii=False)}
+            applied.append(f"{arg}:wrapped")
     for canon, aliases in (cap.get("argAliases") or {}).items():
         if _get_path(out, canon) is not _DROPPED:
             continue
@@ -811,6 +836,27 @@ def args_schema_sentence(action: Any, target: Any, args: Any, schema: dict, mess
     return _UNREADABLE_SAYS["args"]
 
 
+_KEY_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,23}$")
+
+
+def object_args_sentence(action: Any, args: Any, cap: dict) -> str:
+    """The member's sentence for an op of a JSON-OBJECT action (jsonObject: study.run's plan) whose args still miss its
+    schema: EXACTLY what is wrong — the object missing, the settings it does not take (by key: identifiers only, never a
+    value), or the object unreadable. (2026-12-05: the owner's analogs request heard only "one of the steps".)"""
+    why, key = _schema_miss(cap.get("args") or {}, args)
+    what = "that study" if action == "study.run" else "that step"
+    obj = "plan" if action == "study.run" else str(key or "settings").replace("_", " ")
+    retry = " Ask again and I'll write the plan in full." if action == "study.run" else " Try again."
+    if why == "missing":
+        return f"I couldn't run {what}: its {obj} was missing, so nothing ran.{retry}"
+    if why == "extra" and isinstance(args, dict):
+        props = (cap.get("args") or {}).get("properties") or {}
+        named = [str(k) for k in args if k not in props and _KEY_WORD.match(str(k))][:4]
+        said = f" ({', '.join(named)})" if named else ""
+        return f"I couldn't run {what}: it came with settings{said} that its {obj} doesn't take, so nothing ran.{retry}"
+    return f"I couldn't run {what}: its {obj} wasn't readable, so nothing ran.{retry}"
+
+
 def _count_args_schema(action: Any, key: str | None) -> None:
     k = (_clean(str(action or "?"), 60), _clean(str(key or "-"), 40))
     ARGS_SCHEMA_COUNTS[k] = ARGS_SCHEMA_COUNTS.get(k, 0) + 1
@@ -841,6 +887,8 @@ def expand_compact_ops(env: dict, capabilities: list[dict], *, message: str | No
             log.warning("uct_agent unreadable: args_schema %s", {"action": o.get("action"), "why": miss[0], "key": miss[1],
                         "keys": sorted(args) if isinstance(args, dict) else type(args).__name__,
                         "want": sorted((cap or {}).get("args", {}).get("properties") or {})})
+            if cap is not None and cap.get("jsonObject"):
+                raise TurnError(object_args_sentence(o.get("action"), args, cap), reason="unreadable:args_schema")
             if cap is not None:
                 raise TurnError(args_schema_sentence(o.get("action"), o.get("target"), args, cap["args"], message, context),
                                 reason="unreadable:args_schema")
@@ -1213,12 +1261,23 @@ def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, l
     return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
 
 
-def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
+#: how a declared JSON-object argument (jsonObject) is WRITTEN, in UCT's words per planner (v2 coverage audit 2026-12-05):
+#: v1 reads the op args as free JSON (an object is accepted and serialised by normalize_args); v2's tools are STRICT, so
+#: its enforced input schema keeps the string and the words must say so. The capability's own hint names neither form.
+JSON_OBJECT_FORM = {False: '{arg} is the plan as a JSON object: "{arg}": {{...}}.',
+                    True: '{arg} is the plan written as JSON TEXT in ONE string (the tool schema requires a string): '
+                          '"{arg}": "{{\\"v\\": 1, ...}}".'}
+
+
+def _catalog_lines(capabilities: list[dict], lean: bool = False, strict: bool = False) -> list[str]:
     """One line per action (its args, risk, Undo truth, summary and — unless lean — hints), long id lists,
-    and the breadth rule when breadth.show is among them."""
+    and the breadth rule when breadth.show is among them. `strict` (planner v2's strict tools): a jsonObject argument is
+    described as the string its enforced schema takes, never as an object (JSON_OBJECT_FORM)."""
     lines = []
     for a in capabilities:
-        props = ", ".join(f"{k}: {_arg_text(v)}" for k, v in a["args"]["properties"].items())
+        jo = a.get("jsonObject") or {}
+        props = ", ".join(f"{k}: {('JSON text' if strict else 'object') if k in jo else _arg_text(v)}"
+                          for k, v in a["args"]["properties"].items())
         risk = ", needs confirmation" if a["risk"] == "confirm" else ""
         if a.get("reversible") is False:
             risk += ", permanent -- no Undo"
@@ -1227,6 +1286,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         line = f"- {a['name']}({props}) [target: {a['target']}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
+        for k in jo:
+            line += " " + JSON_OBJECT_FORM[strict].format(arg=k)
         lines.append(line)
         if a.get("shape") and not lean:
             # W1.1 R-01 (LT-3): the capability's OWN exact-shape example (manifest `shape`), under its line — the

@@ -463,6 +463,8 @@ export function manifestFor(ctx = {}) {
     // W1.1 R-01: the capability's args tolerance (null when it declares none) and its exact-shape example
     argAliases: c.argAliases || null, coerce: c.coerce || null, defaults: c.defaults || null, defaultsWhen: c.defaultsWhen || null,
     shape: c.shape || null,
+    // (2026-12-05) a string argument that carries a JSON OBJECT (study.run's plan): the server's jsonObject tolerance
+    ...(c.jsonObject ? { jsonObject: c.jsonObject } : {}),   // absent otherwise: every other entry is byte for byte as before
   }))
 }
 
