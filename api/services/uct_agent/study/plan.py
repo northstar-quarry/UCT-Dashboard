@@ -101,7 +101,7 @@ def validate(plan: Any) -> tuple:
     if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show", "dates"}:
         return _refusal("bad_plan", "a study plan is {v, nodes, show, dates?}")
     if plan.get("v") != PLAN_VERSION:
-        return _refusal("bad_version", "this plan version is not supported")
+        return _refusal("bad_version", f"this plan version is not supported; a plan says \"v\": {PLAN_VERSION}")
     try:
         size = len(json.dumps(plan, separators=(",", ":")))
     except (TypeError, ValueError):
@@ -139,7 +139,7 @@ def validate(plan: Any) -> tuple:
             return _refusal("duplicate_id", f"step id {nid} is used twice")
         spec = O.OPS.get(op) if isinstance(op, str) else None
         if spec is None:
-            return _refusal("unknown_op", f"step {nid}: unknown operator")
+            return _refusal("unknown_op", f"step {nid}: unknown operator {str(op)[:24]!r} (operators: {', '.join(sorted(O.OPS))})")
         ins = n.get("in") or {}
         args = n.get("args") or {}
         if not isinstance(ins, dict) or not isinstance(args, dict):
@@ -147,17 +147,21 @@ def validate(plan: Any) -> tuple:
         if "*" in spec.inputs:
             lo, hi = spec.n_inputs
             if not lo <= len(ins) <= hi or not all(isinstance(k, str) and INPUT_RE.match(k) for k in ins):
-                return _refusal("bad_inputs", f"step {nid}: {op} takes {lo} to {hi} inputs")
+                return _refusal("bad_inputs", f"step {nid}: {op} takes {lo} to {hi} inputs (this step has {len(ins)}; "
+                                              f"one input may carry up to 4 fields)")
             accepted = {k: spec.inputs["*"] for k in ins}
         else:
             if not set(spec.inputs) - set(spec.optional) <= set(ins) <= set(spec.inputs):
-                return _refusal("bad_inputs", f"step {nid}: {op} takes {', '.join(sorted(spec.inputs)) or 'no inputs'}")
+                miss = sorted(set(spec.inputs) - set(spec.optional) - set(ins))
+                extra = sorted(str(k)[:24] for k in set(ins) - set(spec.inputs))
+                return _refusal("bad_inputs", f"step {nid}: {op} takes {', '.join(sorted(spec.inputs)) or 'no inputs'}"
+                                + (f"; add in.{', in.'.join(miss)}" if miss else "") + (f" (not {', '.join(extra[:4])})" if extra else ""))
             accepted = spec.inputs
         for name, ref in ins.items():
             if isinstance(ref, dict):
                 kinds = accepted[name]
                 if O.SERIES_REF not in kinds and O.SERIES_REF1 not in kinds:
-                    return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step")
+                    return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step as \"$nK\"")
                 why = S.check_ref(ref, single=O.SERIES_REF not in kinds)
                 if why:
                     return _refusal("bad_series", f"step {nid}: {why}")
@@ -165,7 +169,7 @@ def validate(plan: Any) -> tuple:
                 continue
             m = REF_RE.match(ref) if isinstance(ref, str) else None
             if not m or m.group(1) not in out_type:
-                return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step")
+                return _refusal("bad_ref", f"step {nid}: input {name} must name an earlier step as \"$nK\"")
             if out_type[m.group(1)] not in accepted[name]:
                 return _refusal("type_mismatch", f"step {nid}: input {name} cannot take a {out_type[m.group(1)]}")
         why = spec.check_args(args) or spec.check_node({"in": ins, "args": args})
@@ -205,11 +209,11 @@ def validate(plan: Any) -> tuple:
         return _refusal("bad_show", "show is {tables, summary}")
     tables = show.get("tables") or []
     if not isinstance(tables, list) or not 1 <= len(tables) <= MAX_SHOWN:
-        return _refusal("bad_show", f"show one to {MAX_SHOWN} results")
+        return _refusal("bad_show", f"show.tables names one to {MAX_SHOWN} steps to show, e.g. [\"${nodes[-1]['id']}\"]")
     for ref in tables:
         m = REF_RE.match(ref) if isinstance(ref, str) else None
         if not m or m.group(1) not in out_type:
-            return _refusal("bad_show", "show names steps of this plan")
+            return _refusal("bad_show", "show.tables names steps of this plan as \"$nK\"")
     tmpl = show.get("summary", present.DEFAULT_TEMPLATE)
     why = present.check_template(tmpl, [n["op"] for n in nodes])
     if why:

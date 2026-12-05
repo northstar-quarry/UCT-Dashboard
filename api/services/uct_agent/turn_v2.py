@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 from api.services import call_deadline
 from api.services.uct_agent import turn as t1
+from api.services.uct_agent import validate as V
 
 log = logging.getLogger(__name__)
 
@@ -409,7 +410,8 @@ def _call_cost(model_id: str, resp: Any) -> float:
 
 def new_rails() -> dict:
     return {"args_normalized": 0, "args_refused": 0, "tool_search_calls": 0, "tool_search_misses": 0, "unknown_actions": 0,
-            "rounds": 0, "usd": 0.0, "worst_round_usd": 0.0, "paused": 0, "resumed": 0, "study_dates": 0}
+            "rounds": 0, "usd": 0.0, "worst_round_usd": 0.0, "paused": 0, "resumed": 0, "study_dates": 0,
+            "validation": 0}
 
 
 def _rails(state: dict) -> dict:
@@ -657,21 +659,37 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         return ("result", _tool_result(uid, f"args off schema for {cap['name']}: give exactly {{{props}}}{ex}", True))
     if not isinstance(target, str) or target not in state["valid_refs"] | state["aliases"] | extra_aliases:
         return ("result", _tool_result(uid, "unknown target: use a ref from <workspace_context> (or an `as` name declared earlier in this turn)", True))
-    if cap["name"] == "study.run" and not state.get("study_dates_asked"):
-        # ⛔ 2026-12-03: the member's words name a time bound the plan does not carry. ONE tool error the model can act
-        # on; a second unbounded attempt runs, and its answer states the dates it covers (study/bounds.py)
-        from api.services.uct_agent import date_bounds as bounds
-        why = bounds.plan_problem(bounds.plan_of_op({"args": args}) or {}, state.get("member_text"))
-        if why:
+    # ⭐ 2026-12-05 COMMON pre-commit validation (validate.py, the validators registered for this action; study.run: the
+    # member's dates bound and plan.validate via the gateway's Kind.check). ONE tool error per kind of problem, with the
+    # validator's exact fix; a second attempt runs and its own run-time check refuses what it must.
+    # ⛔ 2026-12-03: the member's words name a time bound the plan does not carry: asked once (a second unbounded attempt
+    # runs, and its answer states the dates it covers, study/bounds.py).
+    # ⛔ A repair never repeats a mutation: a capability's refusal is handed back only while no change step of this
+    # turn has been sent (_committed); after that the step is served and refused at run time, as before.
+    problems = V.validate_op(cap["name"], args, V.Ctx(text=state.get("member_text"), caller=t1._GUIDE_CALLER.get()), uid)
+    dates = [p for p in problems if p.code == V.DATES_UNBOUNDED] if not state.get("study_dates_asked") else []
+    others = ([p for p in problems if p.code != V.DATES_UNBOUNDED]
+              if not state.get("validation_asked") and not _committed(state) else [])
+    if dates or others:
+        if dates:
             state["study_dates_asked"] = True
             _rails(state)["study_dates"] += 1
-            return ("result", _tool_result(uid, why, True))
+        if others:
+            state["validation_asked"] = True
+            _rails(state)["validation"] += 1
+        return ("result", _tool_result(uid, V.tool_error(others + dates), True))
     mode = ("apply" if cap["name"] == UNDO_ACTION
             else "query" if cap.get("query") else ("propose" if cap["name"] in state["guarded"] else "apply"))
     if state["researched"] and mode != "query":
         return ("result", _tool_result(uid, NO_CHANGE_AFTER_RESEARCH, True))
     step = {"id": None, "round": state["round"], "action": cap["name"], "target": target, "args": args, "mode": mode, "status": "sent"}
     return ("step", uid, cap, step)
+
+
+def _committed(state: dict) -> bool:
+    """Has this turn already SENT a step that changes something (any mode but a query)? A repair is offered only before
+    (AGENT-COMMON-ARCHITECTURE §3.4.1 G3: pre-commit correction, nothing committed yet)."""
+    return any(st.get("mode") != "query" for st in state.get("steps") or [])
 
 
 def _plannable(step: dict) -> bool:

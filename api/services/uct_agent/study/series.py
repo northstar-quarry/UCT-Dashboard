@@ -54,7 +54,7 @@ def check_ref(ref: Any, *, single: bool = False) -> Optional[str]:
         return "a series is {ds, key, field}"
     why = catalog.dataset_refusal(ref["ds"], gates=False)   # THE access check (the list), before any field is named
     if why == "unknown dataset":
-        return "unknown series dataset"
+        return f"unknown series dataset {str(ref['ds'])[:40]!r}"
     if why:
         return why
     spec = catalog.resolve(ref["ds"])

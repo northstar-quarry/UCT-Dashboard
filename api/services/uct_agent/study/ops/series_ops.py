@@ -20,6 +20,7 @@ from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import conditions as C
 from api.services.uct_agent.study import series as S
 from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.ops import not_taken
 from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
                                               one_source, read_source, reads_nothing, register_op)
 
@@ -87,7 +88,7 @@ def _aligned(t: Table, field: str, cal: list) -> tuple:
 
 def _read_args(a: dict) -> Optional[str]:
     if not set(a) <= {"window", "want"}:
-        return "read takes window and want"
+        return not_taken(a, {"window", "want"}, "read takes window and want")
     if "window" in a:
         why = T.check_window(a["window"])
         if why:
@@ -121,7 +122,7 @@ def _read(inputs: dict, a: dict, ctx: dict) -> Result:
 
 def _find_args(a: dict) -> Optional[str]:
     if not set(a) <= {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty", "name"}:
-        return "find takes cond, window, episodes, cooldown, last, first, select, on_empty, name"
+        return not_taken(a, {"cond", "window", "episodes", "cooldown", "last", "first", "select", "on_empty", "name"}, "find takes cond, window, episodes, cooldown, last, first, select, on_empty, name")
     if "name" in a and a["name"] not in NAMED_THRUSTS:
         return "name is one of " + ", ".join(NAMED_THRUSTS)
     if "window" in a and T.check_window(a["window"]):
@@ -129,7 +130,7 @@ def _find_args(a: dict) -> Optional[str]:
     if a.get("episodes", "first") not in ("first", "all"):
         return "episodes is first or all"
     if "cooldown" in a and (not isinstance(a["cooldown"], str) or not COOLDOWN_RE.match(a["cooldown"])):
-        return "cooldown is NS (sessions)"
+        return "cooldown is NS (sessions), e.g. \"20S\""
     for k in ("last", "first"):
         if k in a and (not isinstance(a[k], int) or isinstance(a[k], bool) or not 1 <= a[k] <= MAX_LAST):
             return f"{k} is 1 to {MAX_LAST}"
@@ -388,7 +389,7 @@ def _values_at(inputs: dict, a: dict, ctx: dict) -> Result:
 
 def _compare_args(a: dict) -> Optional[str]:
     if not set(a) <= {"now", "then", "pctile"}:
-        return "compare takes now, then and pctile"
+        return not_taken(a, {"now", "then", "pctile"}, "compare takes now, then and pctile")
     if a.get("now", "today") != "today" and T.check_token(a.get("now")):
         return T.check_token(a.get("now"))
     then = a.get("then")
@@ -471,12 +472,12 @@ def _h_ok(h) -> bool:
 
 def _forward_args(a: dict) -> Optional[str]:
     if not set(a) <= {"horizons", "kind", "entry", "baseline", "non_overlapping"}:
-        return "forward takes horizons, kind, entry, baseline and non_overlapping"
+        return not_taken(a, {"horizons", "kind", "entry", "baseline", "non_overlapping"}, "forward takes horizons, kind, entry, baseline and non_overlapping")
     if not isinstance(a.get("non_overlapping", False), bool):
         return "non_overlapping is true or false"
     hs = a.get("horizons")
     if not isinstance(hs, list) or not 1 <= len(hs) <= MAX_HORIZONS or not all(_h_ok(h) for h in hs):
-        return f"one to {MAX_HORIZONS} horizons of sessions, days or months"
+        return f"one to {MAX_HORIZONS} horizons of sessions, days or months, e.g. [{{\"sessions\": 5}}, {{\"sessions\": 20}}]"
     if a.get("kind", "return") not in ("return", "change"):
         return "kind is return or change"
     if a.get("entry", "event_close") not in ("event_close", "next_close"):

@@ -1171,6 +1171,10 @@ def _wire_catalog_guide() -> None:
     from api.services.uct_agent import turn
     from api.services.uct_agent.marketdata import gateway
     turn.register_catalog_guide(gateway.model_guide)
+    # 2026-12-05 COMMON pre-commit validation (validate.py): a data kind's structured check (gateway Kind.check; study.run's
+    # is plan.validate) feeds the planner's ONE existing repair slot, wired here for the same reason as the guide
+    from api.services.uct_agent import validate
+    validate.register_validator("study.run", validate.kind_validator("study.run", gateway.model_check))
 
 
 _wire_catalog_guide()

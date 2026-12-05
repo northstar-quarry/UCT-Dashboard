@@ -45,7 +45,7 @@ def check(cond: Any, inputs: set) -> Optional[str]:
         if depth > MAX_DEPTH:
             return "the condition is nested too deeply"
         if not isinstance(c, dict) or not c:
-            return "a condition must be an object"
+            return "a condition must be an object {s, op, v} (s names one of this step's inputs)"
         if len(c) == 1 and next(iter(c)) in ("all", "any"):
             k = next(iter(c))
             if not isinstance(c[k], list) or not 1 <= len(c[k]) <= MAX_LEAVES:
@@ -57,12 +57,15 @@ def check(cond: Any, inputs: set) -> Optional[str]:
             if set(c) != {"s", "op", "v", "within"}:
                 return "a thrust leaf is {s, op: thrust, v: [from, to], within: N}"
         elif set(c) != {"s", "op", "v"}:
-            return "a condition leaf is {s, op, v}"
+            miss, extra = sorted({"s", "op", "v"} - set(c)), sorted(str(k)[:24] for k in set(c) - {"s", "op", "v"})
+            return ("a condition leaf is {s, op, v}" + (f"; add {', '.join(miss)}" if miss else "")
+                    + (f" (not {', '.join(extra[:4])})" if extra else ""))
         leaves.append(c)
         if c["s"] not in inputs:
-            return f"the condition names {c['s']!r}, which is not an input of this step"
+            return (f"the condition names {str(c['s'])[:24]!r}, which is not an input of this step "
+                    f"(inputs: {', '.join(sorted(map(str, inputs)))})")
         if c["op"] not in LEAF_OPS:
-            return f"unknown condition op {c['op']!r}"
+            return f"unknown condition op {str(c['op'])[:24]!r} (ops: {', '.join(sorted(LEAF_OPS))})"
         if c["op"] == "thrust":
             ok = isinstance(c["v"], list) and len(c["v"]) == 2 and all(_num(x) for x in c["v"]) and c["v"][0] < c["v"][1]
             if not ok:

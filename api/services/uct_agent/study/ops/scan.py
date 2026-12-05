@@ -29,6 +29,7 @@ import math
 from datetime import date, datetime
 from typing import Any, Optional
 
+from api.services.uct_agent.study.ops import not_taken
 from api.services.uct_agent.study.ops import OpRefused, OpSpec, Result, Table, register_op
 
 SCOPES = ("mine", "starters", "mine+starters")
@@ -272,7 +273,7 @@ def _explain(inputs: dict, a: dict, ctx: dict) -> Result:
 
 def _run_args(a: dict) -> Optional[str]:
     if not set(a) <= {"spec", "text", "compose", "columns", "internal_rows"}:
-        return "scan.run takes spec, text, compose, columns and internal_rows"
+        return not_taken(a, {"spec", "text", "compose", "columns", "internal_rows"}, "scan.run takes spec, text, compose, columns and internal_rows")
     if a.get("spec") is not None and not isinstance(a["spec"], dict):
         return "spec is a screener spec"
     if a.get("text") is not None and (not isinstance(a["text"], str) or not a["text"].strip() or len(a["text"]) > 600):

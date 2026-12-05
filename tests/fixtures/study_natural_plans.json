@@ -1,0 +1,3024 @@
+{
+ "about": "Natural (model-shaped) study plans, near misses included: each is accepted, or refused with a sentence naming the fix (tests/test_uct_agent_study_near_miss.py). Invented thresholds only; no market value.",
+ "plans": [
+  {
+   "id": "S1",
+   "family": "seasonality",
+   "shape": "first_sessions of month (guide shape)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "S2",
+   "family": "seasonality",
+   "shape": "of: 'each month'",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "each month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "of is month, quarter or year",
+     "'each month'"
+    ]
+   }
+  },
+  {
+   "id": "S3",
+   "family": "seasonality",
+   "shape": "of: 'months'",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "months"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "of is month, quarter or year",
+     "'months'"
+    ]
+   }
+  },
+  {
+   "id": "S4",
+   "family": "seasonality",
+   "shape": "per: month",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "per": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "calendar_events takes",
+     "(not per)"
+    ]
+   }
+  },
+  {
+   "id": "S5",
+   "family": "seasonality",
+   "shape": "no of",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "rule first_sessions takes n, of",
+     "add of"
+    ]
+   }
+  },
+  {
+   "id": "S6",
+   "family": "seasonality",
+   "shape": "month + n (every month)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "month",
+       "month": "all"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "rule first_sessions takes n, of",
+     "(not month)"
+    ]
+   }
+  },
+  {
+   "id": "S7",
+   "family": "seasonality",
+   "shape": "rule 'first_trading_sessions'",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_trading_sessions",
+       "n": 5,
+       "of": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "rule is ",
+     "first_sessions",
+     "'first_trading_sessions'"
+    ]
+   }
+  },
+  {
+   "id": "S8",
+   "family": "seasonality",
+   "shape": "sessions: 5",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "sessions": 5,
+       "of": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "calendar_events takes",
+     "(not sessions)"
+    ]
+   }
+  },
+  {
+   "id": "S9",
+   "family": "seasonality",
+   "shape": "forward instead of window",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 1,
+       "of": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        }
+       ],
+       "kind": "return"
+      }
+     },
+     {
+      "id": "n3",
+      "op": "stats",
+      "in": {
+       "t": "$n2"
+      },
+      "args": {
+       "of": "close.5s"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2",
+      "$n3"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "S10",
+   "family": "seasonality",
+   "shape": "stats of 'close.5s' on window rule",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.5s"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "S11",
+   "family": "seasonality",
+   "shape": "no stats step, summary stats.v1",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "C1",
+   "family": "crossing",
+   "shape": "level lt + episodes all (=remaining below)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       },
+       "episodes": "all"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "kind": "return"
+      }
+     },
+     {
+      "id": "n3",
+      "op": "stats",
+      "in": {
+       "t": "$n2"
+      },
+      "args": {
+       "of": [
+        "close.5s",
+        "close.10s",
+        "close.20s"
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2",
+      "$n3"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "C2",
+   "family": "crossing",
+   "shape": "redo: cross_below first + non_overlapping + baseline",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "cross_below",
+        "v": 20
+       },
+       "episodes": "first",
+       "cooldown": "20S"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "kind": "return",
+       "baseline": true,
+       "non_overlapping": true
+      }
+     },
+     {
+      "id": "n3",
+      "op": "stats",
+      "in": {
+       "t": "$n2"
+      },
+      "args": {
+       "of": [
+        "close.5s",
+        "close.10s",
+        "close.20s"
+       ],
+       "baseline": true
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2",
+      "$n3"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "C3",
+   "family": "crossing",
+   "shape": "redo via event_study",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "cross_below",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "event_study",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "non_overlapping": true
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "event_study.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "C4",
+   "family": "crossing",
+   "shape": "cond 'from_above' word",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "cross_below",
+        "v": 20,
+        "from": "above"
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "{s, op, v}",
+     "(not from)"
+    ]
+   }
+  },
+  {
+   "id": "C5",
+   "family": "crossing",
+   "shape": "separate baseline step (a model's guess)",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "cross_below",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     },
+     {
+      "id": "n3",
+      "op": "baseline",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2",
+      "$n3"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "unknown_op",
+    "names": [
+     "'baseline'",
+     "forward",
+     "event_study"
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "family": "analogs",
+   "shape": "guide shape top 10",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "ref": "today",
+       "top_n": 10,
+       "min_gap": "20S",
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "kind": "return"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A2",
+   "family": "analogs",
+   "shape": "similar + forward step",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       }
+      },
+      "args": {
+       "ref": "today",
+       "top_n": 10
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "kind": "return"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A3",
+   "family": "analogs",
+   "shape": "horizons but no fwd input",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       }
+      },
+      "args": {
+       "ref": "today",
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "kind": "return"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "horizons need a fwd input",
+     "add in.fwd"
+    ]
+   }
+  },
+  {
+   "id": "A4",
+   "family": "analogs",
+   "shape": "summary stats.v1 (guide lists only stats/period_change/tables)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "ref": "today",
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_template",
+    "names": [
+     "summary stats.v1 needs a step of stats",
+     "similar.v1"
+    ]
+   }
+  },
+  {
+   "id": "A5",
+   "family": "analogs",
+   "shape": "similar + forward + stats (stats.v1)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       }
+      },
+      "args": {
+       "ref": "today",
+       "top_n": 10
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ],
+       "kind": "return"
+      }
+     },
+     {
+      "id": "n3",
+      "op": "stats",
+      "in": {
+       "t": "$n2"
+      },
+      "args": {
+       "of": "close.5s"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2",
+      "$n3"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A6",
+   "family": "analogs",
+   "shape": "ref 'latest'",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "ref": "latest",
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "ref is today",
+     "(not 'latest')"
+    ]
+   }
+  },
+  {
+   "id": "A7",
+   "family": "analogs",
+   "shape": "one input per field (a,b,c,d,e + fwd = 6 inputs)",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       },
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_200sma"
+       },
+       "c": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "net_new_high_low"
+       },
+       "d": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_20sma"
+       },
+       "e": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "adv_share"
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_inputs",
+    "names": [
+     "similar takes 0 to 5 inputs",
+     "this step has 6",
+     "up to 4 fields"
+    ]
+   }
+  },
+  {
+   "id": "A8",
+   "family": "analogs",
+   "shape": "similar with no show summary",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ]
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A9",
+   "family": "analogs",
+   "shape": "fwd field list ['close']",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": [
+         "close"
+        ]
+       }
+      },
+      "args": {
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A10",
+   "family": "analogs",
+   "shape": "no show at all",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expect": {
+    "code": "bad_show",
+    "names": [
+     "show.tables",
+     "\"$n1\""
+    ]
+   }
+  },
+  {
+   "id": "G1",
+   "family": "general",
+   "shape": "ref no $",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_ref",
+    "names": [
+     "input at must name an earlier step",
+     "\"$nK\""
+    ]
+   }
+  },
+  {
+   "id": "G2",
+   "family": "general",
+   "shape": "op below",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "below",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "'below'",
+     "cross_below",
+     "lt"
+    ]
+   }
+  },
+  {
+   "id": "G3",
+   "family": "general",
+   "shape": "no cond",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "episodes": "first"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "{s, op, v}"
+    ]
+   }
+  },
+  {
+   "id": "G4",
+   "family": "general",
+   "shape": "forward no horizons",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {}
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "horizons",
+     "{\"sessions\": 5}"
+    ]
+   }
+  },
+  {
+   "id": "G5",
+   "family": "general",
+   "shape": "ds typo",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "prices",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_series",
+    "names": [
+     "unknown series dataset 'prices'"
+    ]
+   }
+  },
+  {
+   "id": "G6",
+   "family": "general",
+   "shape": "field typo",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "closing_price"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_series",
+    "names": [
+     "has no field 'closing_price'"
+    ]
+   }
+  },
+  {
+   "id": "G7",
+   "family": "general",
+   "shape": "id 1",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$1"
+     ]
+    }
+   },
+   "expect": {
+    "code": "bad_id",
+    "names": [
+     "n1 to n99"
+    ]
+   }
+  },
+  {
+   "id": "G8",
+   "family": "general",
+   "shape": "no v",
+   "plan": {
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_version",
+    "names": [
+     "\"v\": 1"
+    ]
+   }
+  },
+  {
+   "id": "G9",
+   "family": "general",
+   "shape": "v 2",
+   "plan": {
+    "v": 2,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_version",
+    "names": [
+     "\"v\": 1"
+    ]
+   }
+  },
+  {
+   "id": "G10",
+   "family": "general",
+   "shape": "dates since",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    },
+    "dates": {
+     "since": "2015"
+    }
+   },
+   "expect": {
+    "code": "bad_dates",
+    "names": [
+     "from or after",
+     "(not since)"
+    ]
+   }
+  },
+  {
+   "id": "G11",
+   "family": "general",
+   "shape": "event_study.v1 w forward",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "event_study.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_template",
+    "names": [
+     "needs a step of event_study",
+     "tables.v1"
+    ]
+   }
+  },
+  {
+   "id": "G12",
+   "family": "general",
+   "shape": "summary 'stats'",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "stats"
+    }
+   },
+   "expect": {
+    "code": "bad_template",
+    "names": [
+     "unknown summary template",
+     "tables.v1"
+    ]
+   }
+  },
+  {
+   "id": "G13",
+   "family": "general",
+   "shape": "horizons ints",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        5,
+        10
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "{\"sessions\": 5}"
+    ]
+   }
+  },
+  {
+   "id": "G14",
+   "family": "general",
+   "shape": "horizons days",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "days": 5
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "G15",
+   "family": "general",
+   "shape": "episodes bad",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       },
+       "episodes": "each"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "episodes is first or all"
+    ]
+   }
+  },
+  {
+   "id": "G16",
+   "family": "general",
+   "shape": "cooldown int",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       },
+       "cooldown": 20
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "\"20S\""
+    ]
+   }
+  },
+  {
+   "id": "G17",
+   "family": "general",
+   "shape": "cond s wrong",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "breadth",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "'breadth'",
+     "(inputs: b)"
+    ]
+   }
+  },
+  {
+   "id": "G18",
+   "family": "general",
+   "shape": "show tables plain ids",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "n2"
+     ]
+    }
+   },
+   "expect": {
+    "code": "bad_show",
+    "names": [
+     "\"$nK\""
+    ]
+   }
+  },
+  {
+   "id": "G19",
+   "family": "general",
+   "shape": "stats of missing",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {}
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "of names one to"
+    ]
+   }
+  },
+  {
+   "id": "G20",
+   "family": "general",
+   "shape": "forward kind pct",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       },
+       "at": "$n1"
+      },
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ],
+       "kind": "pct"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "kind is return or change"
+    ]
+   }
+  },
+  {
+   "id": "G21",
+   "family": "general",
+   "shape": "inputs as list",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "find",
+      "in": {
+       "b": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": "pct_above_50sma"
+       }
+      },
+      "args": {
+       "cond": {
+        "s": "b",
+        "op": "lt",
+        "v": 20
+       }
+      }
+     },
+     {
+      "id": "n2",
+      "op": "forward",
+      "in": [
+       {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      ],
+      "args": {
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n2"
+     ],
+     "summary": "tables.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_node",
+    "names": [
+     "in and args are objects"
+    ]
+   }
+  }
+ ]
+}
