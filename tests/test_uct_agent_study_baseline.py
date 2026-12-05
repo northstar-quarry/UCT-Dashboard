@@ -228,3 +228,43 @@ def test_each_horizon_has_its_own_baseline(tw):
         assert base["measure"].startswith(f"All sessions, {D.fmt_date(min(want))} to {D.fmt_date(max(want))}: "), h
         got[h] = (base["n"], base["median"])
     assert got[5][0] != got[20][0] and got[5][1] != got[20][1]       # the two horizons really differ in this world
+
+
+# ── AUDIT-2 B7 (12-05): the interpretation keeps a line only when every number in it is a bound figure ──────────
+
+def test_grounded_line_rejects_a_number_in_neither_figures_nor_names():
+    figs = [{"what": "median", "value": "+1.25%"}, {"what": "n", "value": "41"}]
+    assert D.grounded_line("The median was +1.25% (n = 41).", figs, ["10 sessions"])
+    assert not D.grounded_line("The median was +1.25% (n = 41), 7 above.", figs, ["10 sessions"])
+    assert not D.grounded_line("The median was +1.35% (n = 41).", figs, ["10 sessions"])
+
+
+def test_a_named_date_never_licenses_a_stray_number_elsewhere_in_the_line():
+    figs = [{"what": "median", "value": "+1.25%"}]
+    name = D.fmt_date("2015-03-02")
+    assert D.grounded_line(f"From {name} the median was +1.25%.", figs, [name])
+    assert not D.grounded_line(f"From {name} the median was +1.25%, the best since 2015.", figs, [name])
+    assert not D.grounded_line("From 2015-03-02 the median was +1.25%, the best since 2015.", figs, ["2015-03-02"])
+
+
+def test_a_comparison_line_with_an_altered_figure_is_dropped(tw, monkeypatch):
+    norm, res = _run(_plan())
+    real = D.baseline_lines
+    good = {}
+
+    def altered(summ, rows, base):
+        out = real(summ, rows, base)
+        assert out, "the world must give a comparison line for this pin"
+        x = out[0]
+        good["text"] = x["text"]
+        b_med = next(f["value"] for f in x["figures"] if f["what"] == "baseline_median")
+        bad = x["text"].replace(f"median of {b_med}", "median of +9.87%")
+        assert bad != x["text"]
+        good["bad"] = bad
+        return [{**x, "text": bad}]
+
+    monkeypatch.setattr(D, "baseline_lines", altered)
+    interp = _research(norm, res)["interpretation"]
+    assert good["bad"] not in interp and not any("over all sessions" in s for s in interp)
+    monkeypatch.setattr(D, "baseline_lines", real)
+    assert good["text"] in _research(norm, res)["interpretation"]          # the true line is kept
