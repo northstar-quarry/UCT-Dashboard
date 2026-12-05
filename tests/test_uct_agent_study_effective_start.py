@@ -172,3 +172,57 @@ def test_control_the_anchored_refusal_is_unchanged(hole):
     detail = res["nodes"][0]["detail"]
     assert detail.startswith(f"SPY's stored history starts on {fmt_date('2020-02-03')}, after the start of "), detail
     assert "weren't measured" not in detail
+
+
+# ── AUDIT-2 on #3968 (0aeb52ecc4): the two other outcome paths that count events before an outcome series' history ──
+
+def test_analogs_with_qqq_outcomes_state_qqqs_dated_start(hole):
+    """similar's forward leg (_with_forward) copies forward's coverage, so it carries forward's dated start record too:
+    an analog study measuring what followed on QQQ names QQQ and its start, never an undated count."""
+    from tests.test_uct_agent_study_analogs import US
+    plan = {"v": 1, "dates": {"from": FLOOR}, "nodes": [
+        {"id": "n1", "op": "similar", "in": {"a": US, "fwd": _close("QQQ")}, "args": {"top_n": 5, "horizons": [{"sessions": 20}]}}],
+        "show": {"tables": ["$n1"], "summary": "similar.v1"}}
+    res, r = _research(plan, "t-es-similar")
+    assert res["nodes"][0]["status"] == "ok", res["nodes"][0]
+    assert f"QQQ's stored history starts {fmt_date(QQQ_START)}" in r["window"]["text"], r["window"]["text"]
+    assert not any("before that series' history starts" in x for x in r["caveats"]), r["caveats"]
+
+
+def test_seasonality_over_qqq_states_the_dated_start_beside_its_count(hole):
+    """calendar_events counts the windows before the series' history (before_history); the count is dated and names
+    the series (every August since Sep 2003 on QQQ: August 2006's window opens on a close before QQQ's served start)."""
+    plan = {"v": 1, "dates": {"from": FLOOR}, "nodes": [
+        {"id": "n1", "op": "calendar_events", "in": {"s": _close("QQQ")}, "args": {"rule": "month", "month": 8}}],
+        "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    res, r = _research(plan, "t-es-calendar")
+    assert res["nodes"][0]["status"] == "ok", res["nodes"][0]
+    start = f"QQQ's stored history starts {fmt_date(QQQ_START)}"
+    assert start in r["window"]["text"], r["window"]["text"]
+    # a counted window before the start, when there is one, is dated (never the undated wording)
+    cov = [x for x in r["caveats"] if "before that" in x or "history starts" in x]
+    assert cov == [f"{start}; 1 event(s) before that weren't measured."], r["caveats"]
+    assert not any("before that series' history starts" in x for x in r["caveats"]), r["caveats"]
+
+
+def test_control_seasonality_over_a_continuous_series_adds_no_text(hole):
+    plan = {"v": 1, "dates": {"from": FLOOR}, "nodes": [
+        {"id": "n1", "op": "calendar_events", "in": {"s": _close("IWM")}, "args": {"rule": "month", "month": 12}}],
+        "show": {"tables": ["$n1"], "summary": "tables.v1"}}
+    _res, r = _research(plan, "t-es-calendar-iwm")
+    assert not any("stored history starts" in t for t in _texts(r)), _texts(r)
+
+
+def test_a_join_keeps_the_spines_dated_start_with_its_coverage():
+    """table.join (ops/table.py) builds its meta as {**spine.meta, **merged}: the spine's coverage and its dated start
+    record travel together, and a joined-in outcome table brings neither (no undated count can appear from a join)."""
+    from api.services.uct_agent.study.ops import Table
+    from api.services.uct_agent.study.ops import table as TB
+    rec = {"ds": "price.daily", "label": "QQQ", "source": "UCT price history", "first": QQQ_START}
+    spine = Table(type="table", columns=[{"key": "date", "type": "date"}], rows=[{"date": "2010-01-04"}],
+                  meta={"datasets": {}, "coverage": {"before_history": 1}, "outcome_starts": [rec]})
+    other = Table(type="table", columns=[{"key": "date", "type": "date"}, {"key": "x", "type": "number"}],
+                  rows=[{"date": "2010-01-04", "x": 1.0}],
+                  meta={"datasets": {}, "coverage": {"before_history": 2}, "outcome_starts": [dict(rec, label="IWM")]})
+    joined = TB._join({"a": spine, "b": other}, {"on": "date"}, {}).table
+    assert joined.meta["coverage"] == {"before_history": 1} and joined.meta["outcome_starts"] == [rec]
