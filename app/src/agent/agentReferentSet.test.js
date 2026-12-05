@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { createMemory } from './memory'
 import { makeBoard } from './__fixtures__/board'
-import { resolveReferent, liveReferent } from './referents'
+import { resolveReferent, liveReferent, liveSetReferent } from './referents'
 
 beforeAll(() => { registerBuiltins() })
 
@@ -122,5 +122,49 @@ describe('liveReferent: what the prompt\'s `subject_charts` carries (only while 
     const s2 = setup()
     s2.b.host.charts.commit('BL', { symbol: 'AMD' })
     expect(liveReferent({ host: s2.b.host, memory: s2.m, epoch: null }).refs).toBe(undefined)
+  })
+})
+
+describe('family 2 pins (mutant pass): each set rule on its own', () => {
+  const live = (s) => liveSetReferent({ host: s.b.host, memory: s.m, epoch: null })
+  it('liveSetReferent alone: an intervening turn → no-previous-change; not landed → not-landed (never refs)', () => {
+    expect(live(setup({ extraTurn: true }))).toEqual({ why: 'no-previous-change' })
+    expect(live(setup({ outcomes: [['proposed', 'model']] }))).toEqual({ why: 'not-landed' })
+  })
+  it('liveSetReferent alone: a chart of the set removed → board-changed', () => {
+    const s = setup()
+    s.b.host.charts.list = ((list) => () => list().filter(c => c.ref !== 'BR'))(s.b.host.charts.list.bind(s.b.host.charts))
+    expect(live(s)).toEqual({ why: 'board-changed' })
+  })
+  it('liveSetReferent alone: the symbol of one chart of the set not recorded → board-unknown', () => {
+    const b = four(); const m = createMemory(); m.beginTurn()
+    m.noteChange({ ops: [TF('BL'), TF('BR')], undoId: 'u1', board: refs(b), symbols: symsOf(b, ['BL']) })
+    m.noteOutcome({ kind: 'applied', path: 'model' }); m.beginTurn()
+    expect(live({ b, m })).toEqual({ why: 'board-unknown' })
+  })
+  it('a set built over two steps of ONE turn keeps both steps\' symbols → referent', () => {
+    const b = four(); const m = createMemory(); m.beginTurn()
+    m.noteChange({ ops: [TF('BL')], undoId: 'u1', board: refs(b), symbols: symsOf(b, ['BL']) })
+    m.noteChange({ ops: [TF('BR')], undoId: 'u2', board: refs(b), symbols: symsOf(b, ['BR']) })
+    m.noteOutcome({ kind: 'applied', path: 'model' }); m.noteOutcome({ kind: 'applied', path: 'model' }); m.beginTurn()
+    expect(resolve({ b, m }, 'put those two on log', BOTH).kind).toBe('referent')
+  })
+  it('"both" against a set of THREE → none (count)', () => {
+    expect(resolve(setup({ charts: ['TR', 'BL', 'BR'] }), 'make both of them hourly', [TF('TR', '60'), TF('BL', '60'), TF('BR', '60')]))
+      .toEqual({ kind: 'none', why: 'count' })
+  })
+  it('a place the spatial reader resolves ("the second row") → none (spatial), even when the plan equals the set', () => {
+    expect(resolve(setup(), 'the second row on log', BOTH)).toEqual({ kind: 'none', why: 'spatial' })
+  })
+  it('a plan of the same SIZE on different charts → none (plan-not-referent)', () => {
+    expect(resolve(setup(), 'put those two on a log scale', [LOG('TL'), LOG('BR')])).toEqual({ kind: 'none', why: 'plan-not-referent' })
+  })
+  it('a plan whose charts cannot be read → none (plan-unreadable)', () => {
+    expect(resolve(setup(), 'put those two on a log scale', BOTH, { opCharts: () => null })).toEqual({ kind: 'none', why: 'plan-unreadable' })
+  })
+  it('liveReferent: a single chart made invalid says why (never falls through to the set reader)', () => {
+    const s = setup({ charts: ['BL'] })
+    s.b.host.charts.list = ((list) => () => list().filter(c => c.ref !== 'TL'))(s.b.host.charts.list.bind(s.b.host.charts))
+    expect(liveReferent({ host: s.b.host, memory: s.m, epoch: null })).toEqual({ why: 'board-changed' })
   })
 })
