@@ -82,7 +82,7 @@ function GridChartCell({
   rangeBus,           // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off) — mirrors crosshairBus for visible time-range
   dense,              // bool — the grid has 9+ cells: the volume pane is capped at DENSE_VOLUME_PCT_MAX
   writeMainChart,     // (nextFullSettings) => void | null — where this cell's settings edits land: the MAIN chart. null (screener) = edits are not saved
-  mainChartSource,    // the main chart's raw settings blob from the board IN MEMORY (ChartsWorkspace); undefined = read it from prefs
+  mainChartSource,    // the main chart's raw settings blob from the board IN MEMORY (ChartsWorkspace); undefined = read it from the saved preferences
   isActive,           // () => boolean — active-cell gate for StockChart hotkeys
   dailyDefaultBars,   // container passes 90 on dense grids (>9 cells), else 126
   canvasTheme,        // 'sunrise' | null — threaded from WorkspaceContext
@@ -455,6 +455,7 @@ function GridChartCell({
           <StockChart
             sym={sym}
             tf={cell.tf}
+            viewLockKey={null}
             /* ⭐ PHASE C TASK 12 — WHICH CHART. `cell.id` is minted by
                `gridLayouts.genId()` and PERSISTED in `multichart_state`, so it
                survives a reload; that is the whole requirement for scoping an
