@@ -74,7 +74,10 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "f9827e3cfff735141691d170684ddcc32ba2f47d69debf4a3d4bf02432c8a183": "prcheck-ga",
                "cff5c576b6fcb9ee74ce48a0c1fd56aec2bd014642fc9ed309e13e1fcc2df1a7": "prcheck-gb",
                "e76060cad05d3eff4d910de5c38e717506038885d0b6d0826e03de1cb17a117c": "prcheck-4006-sealed-v1",
-               "9acfdf0c37d51f17dc3ea4f73df8b194cb4c54626dc12b02e5a5161c86181aa0": "prcheck-multichart-sealed-v1"}
+               "9acfdf0c37d51f17dc3ea4f73df8b194cb4c54626dc12b02e5a5161c86181aa0": "prcheck-multichart-sealed-v1",
+               "9ab315a49edd2617a53669708145a1c1512e30d5fd613943deeb2eb6dd0f520f": "prcheck-refcompany-sealed-v1",
+               "7468d096be8fce32412245fd212e61d0718ec205155bd6ebfd7a6d02fbcafe21": "prcheck-runsaved-sealed-v1",
+               "3e37a03cf3eca38bc97e279f1bfde90446e9ccecd5e87c58b58ebf8a351cebf8": "prcheck-refplural-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -2007,6 +2010,33 @@ def cmd_provision(a) -> int:
     r = git("worktree", "add", "--detach", d, head)
     if r.returncode != 0:
         raise Refused(f"git worktree add failed: {r.stderr.strip()[:300]}")
+    try:
+        return _provision_into(a, d, head, git, shutil)
+    except Refused as e:
+        # D1 (12-05 dry run): a refusal after `worktree add` must not strand a marker-less tree that deprovision refuses
+        # and the next provision trips on. Remove it HERE, only while no link exists in it (WORKTREE-POLICY semantics).
+        raise Refused(f"{e} {_remove_refused_tree(d, git)}") from None
+
+
+def _remove_refused_tree(d: str, git) -> str:
+    """The cleanup of a refused provision: `git worktree remove --force` ONLY when the tree holds no link or junction
+    at all (node_modules included), so nothing can be walked through; otherwise it is left for the manual steps."""
+    links = []
+    for root, dirs, files in os.walk(d, followlinks=False):
+        for name in dirs + files:
+            p = os.path.join(root, name)
+            if os.path.islink(p) or _is_junction(p):
+                links.append(p)
+        dirs[:] = [x for x in dirs if not (os.path.islink(os.path.join(root, x)) or _is_junction(os.path.join(root, x)))]
+    if links:
+        return f"(the worktree {d} is LEFT: it holds a link ({links[0]}); clean it up with the WORKTREE-POLICY steps)"
+    rm = git("worktree", "remove", "--force", d)
+    if rm.returncode != 0 or os.path.lexists(d):
+        return f"(the worktree {d} could NOT be removed: {rm.stderr.strip()[:200]}; clean it up with the WORKTREE-POLICY steps)"
+    return f"(the refused worktree {d} was removed; it held no link)"
+
+
+def _provision_into(a, d: str, head: str, git, shutil) -> int:
     # a SCRATCH head: --merge refs (a branch, a sha, or a PR number) merged in order, as LOCAL commits on the detached
     # worktree (never pushed). A conflict refuses: the scratch head is only ever a clean merge.
     merged = []
@@ -2026,8 +2056,7 @@ def cmd_provision(a) -> int:
                 "-m", f"bench scratch merge: {ref}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", rs.stdout.strip(), cwd=d)
         if m.returncode != 0:
             git("merge", "--abort", cwd=d)
-            raise Refused(f"--merge {ref} conflicts on top of {head[:11]} + {merged}: the scratch head must be a clean merge "
-                          f"(the worktree {d} is left at the last clean merge)")
+            raise Refused(f"--merge {ref} conflicts on top of {head[:11]} + {merged}: the scratch head must be a clean merge")
         merged.append(f"{ref}={rs.stdout.strip()[:11]}")
     nm = os.path.join(d, "app", "node_modules")
     if os.path.islink(nm) or os.path.lexists(nm):

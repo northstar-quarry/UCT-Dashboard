@@ -119,6 +119,69 @@ def test_another_link_in_the_worktree_refuses_and_keeps_everything(pair, tmp_pat
     _unlink(os.path.join(wt, "stray_link"), os.path.join(wt, "app", "node_modules"))   # node_modules may already be unlinked
 
 
+def _conflicting_home(tmp_path):
+    """A repo whose branches `a` and `b` change the same line of the base commit differently."""
+    home = str(tmp_path / "chome")
+    os.makedirs(home)
+    _git(home, "init", "-q")
+    with open(os.path.join(home, "f.txt"), "w", encoding="utf-8") as fh:
+        fh.write("base\n")
+    os.makedirs(os.path.join(home, "app"))
+    with open(os.path.join(home, "app", "keep.txt"), "w", encoding="utf-8") as fh:
+        fh.write("k\n")
+    _git(home, "add", "f.txt", "app/keep.txt")
+    _git(home, "commit", "-q", "-m", "base")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=home, capture_output=True, text=True).stdout.strip()
+    for br in ("a", "b"):
+        _git(home, "checkout", "-q", "-b", br, base)
+        with open(os.path.join(home, "f.txt"), "w", encoding="utf-8") as fh:
+            fh.write(f"{br}\n")
+        _git(home, "commit", "-q", "-am", br)
+    _git(home, "checkout", "-q", "--detach", base)
+    return home, base
+
+
+def test_a_refused_provision_leaves_no_worktree_and_the_next_provision_works(tmp_path, monkeypatch):
+    """D1 (12-05 dry run): a merge conflict refuses AND removes the half-made worktree (it holds no link yet), so the
+    next provision into the same directory succeeds and deprovision removes it cleanly."""
+    if not str(tmp_path).lower().startswith("c:\\w\\"):
+        pytest.skip("provision makes worktrees under C:/w only: run with --basetemp under C:/w")
+    import argparse
+    home, base = _conflicting_home(tmp_path)
+    runner = tmp_path / "runner"
+    os.makedirs(runner / "app" / "node_modules" / "pkg")
+    (runner / "app" / "node_modules" / "pkg" / "index.js").write_text("y\n", encoding="utf-8")
+    monkeypatch.setattr(ab, "GIT_HOME", home)
+    monkeypatch.setattr(ab, "REPO", str(runner))
+    monkeypatch.setattr(ab, "OVERLAY", ())
+    wt = str(tmp_path / "scratch")
+    with pytest.raises(ab.Refused, match="conflicts.*was removed"):
+        ab.cmd_provision(argparse.Namespace(dir=wt, ref=base, merge=["a", "b"], junction=True))
+    assert not os.path.lexists(wt)
+    wl = subprocess.run(["git", "worktree", "list"], cwd=home, capture_output=True, text=True).stdout
+    assert "scratch" not in wl
+    assert os.path.isfile(runner / "app" / "node_modules" / "pkg" / "index.js")
+    assert ab.cmd_provision(argparse.Namespace(dir=wt, ref=base, merge=["a"], junction=True)) == 0
+    assert os.path.isfile(os.path.join(wt, ab.PROVISION_MARKER)) and ab._is_junction(os.path.join(wt, "app", "node_modules"))
+    info = ab.deprovision(wt, git_home=home)
+    assert info["node_modules"] == "junction removed" and not os.path.exists(wt)
+    assert os.path.isfile(runner / "app" / "node_modules" / "pkg" / "index.js")
+
+
+def test_a_refused_provision_with_a_link_inside_is_left_alone(tmp_path, monkeypatch):
+    """The cleanup never removes a tree that holds a link: it is left for the WORKTREE-POLICY steps."""
+    calls = []
+    wt = tmp_path / "t"
+    os.makedirs(wt)
+    target = tmp_path / "tgt"
+    os.makedirs(target)
+    (target / "keep.txt").write_text("k\n", encoding="utf-8")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(wt / "lnk"), str(target)], check=True, capture_output=True)
+    msg = ab._remove_refused_tree(str(wt), lambda *a, **k: calls.append(a))
+    assert "LEFT" in msg and not calls and (target / "keep.txt").is_file()
+    _unlink(str(wt / "lnk"))
+
+
 def test_the_runner_checkout_is_never_deprovisioned():
     with pytest.raises(ab.Refused, match="never deprovisioned"):
         ab.deprovision(ab.REPO)
