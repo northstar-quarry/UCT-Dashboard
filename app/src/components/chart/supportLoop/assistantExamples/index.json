@@ -75,8 +75,8 @@
   },
   {
    "id": "volume-profile",
-   "title": "A volume profile over a fixed lookback, with its POC and value area",
-   "shows": "each bar's volume SPREAD EVENLY over the rows its range spans (no volume at price in bar data: say so in reply), POC by array.max/array.indexof, value area grown from the POC with while, one box per row made once and moved every bar, POC and value-area edges PLOTTED. Session/anchored: the same loop from the session start or anchor",
+   "title": "A volume profile (fixed lookback, session or anchored) with its POC, value area, HVN and LVN",
+   "shows": "each bar's volume SPREAD EVENLY over the rows its range spans (no volume at price in bar data: say so in reply), the range by mode (session: var start bar reset on timeframe.change(\"D\"); anchored: ta.highestbars), POC by array.max/array.indexof, value area grown with while, one box per row made once and moved every bar, HVN/LVN as box text, POC and value-area edges PLOTTED",
    "file": "volume-profile.pine"
   },
   {

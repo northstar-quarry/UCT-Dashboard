@@ -61,3 +61,16 @@ def test_the_volume_profile_says_how_it_spreads_volume():
 def test_the_example_the_strategy_brief_names_is_one_the_assistant_is_shown():
     # the brief (`strategy_authoring.SIMULATION_FALLBACK`, tested in test_strategy_authoring.py) names this id
     assert "simulated-backtest" in {e["id"] for e in pine_authoring.worked_examples(_ref())}
+
+
+
+def test_the_volume_profile_has_session_and_anchored_ranges_and_marks_hvn_lvn():
+    src = (EXAMPLES / "volume-profile.pine").read_text(encoding="utf-8")
+    assert 'options=["Fixed", "Session", "Anchored"]' in src
+    assert 'if timeframe.change("D")\n    sStart := bar_index' in src                     # session restarts each day
+    assert "1 - ta.highestbars(high, len)" in src                                      # anchored at the swing high
+    # HVN: heavier than both neighbours (never the POC row); LVN: lighter than both; the row's box says which
+    assert "hvn = r != pocRow and v > vB and v > vA" in src and "lvn = v < vB and v < vA" in src
+    assert 'box.set_text(b, hvn ? "HVN" : lvn ? "LVN" : "")' in src
+    # an edge row compares with itself, so the neighbour read never leaves the array (a runtime failure otherwise)
+    assert "vB = r > 0 ? array.get(vols, r - 1) : v" in src and "vA = r < rows - 1 ? array.get(vols, r + 1) : v" in src

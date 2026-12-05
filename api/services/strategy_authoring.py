@@ -120,3 +120,31 @@ def unpinned_reply(rule: str) -> str:
     return ("This strategy needs a broker behaviour UCT hasn't confirmed against TradingView yet" + detail +
             ", so the broker's backtest isn't offered. Ask for it as a simulated backtest and the assistant will build an "
             "indicator that works out each trade bar by bar, with a stats table and an equity line.")
+
+
+#: 2026-12-05 (owner goal, capability 1). A PASTED (or written) strategy the broker refuses for a rule no capture pins is
+#: no longer refused by name: it is CONVERTED into the self-simulating indicator (`SIMULATION_FALLBACK`) in one repair
+#: round, and the member is told plainly which rule forced the conversion. A pinned-rule wall still refuses as before.
+def convertible(walled: Any) -> Optional[str]:
+    """The unpinned rule a walled strategy can be converted around, else None."""
+    if not walled:
+        return None
+    rule = walled[1]
+    return rule if rule and rule in broker_rules() and rule not in pinned_rules() else None
+
+
+def conversion_note(rule: str) -> str:
+    """The repair round's instruction: rewrite the refused strategy as the self-simulating indicator."""
+    what = broker_rules().get(rule, "")
+    return (f"[engine:strategy-unpinned] UCT's broker does not run this strategy: it needs {rule} ({what}), a broker "
+            "behaviour not yet confirmed against TradingView. CONVERT it: keep every entry and exit rule, input and "
+            "number of the script, but write it as an `indicator(...)` (never `strategy(...)`, no `strategy.*` call) "
+            "that simulates the trades bar by bar. " + SIMULATION_FALLBACK +
+            " Return the WHOLE converted script with disposition script.")
+
+
+def converted_line(rule: str) -> str:
+    """What the member is told about a converted strategy, before the model's own reply."""
+    return (f"UCT's broker hasn't confirmed {rule} against TradingView yet, so this strategy was converted into an "
+            "indicator that simulates its trades bar by bar (not the broker's backtest; a bar that reaches both the "
+            "stop and the target takes the stop; no commissions or slippage unless asked).")
