@@ -139,7 +139,8 @@ export function registerStudyCapabilities() {
       target: 'market', query: true,
       localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
       summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
-      hints: 'target = the stockData ref. plan = the study plan OBJECT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}} (with "dates" when the member gives dates), inside args as {"plan": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
+      // the FORM the plan is written in (an object on v1, JSON text on v2's strict tools) is the server's line (turn.JSON_OBJECT_FORM)
+      hints: 'target = the stockData ref. plan = the study plan {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}} (with "dates" when the member gives dates), built from study.catalog fields only. reply: one short line, no figures.',
       args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false },
       jsonObject: { plan: ['v', 'nodes', 'show', 'dates'] },   // the plan's own top-level keys (study/plan.py validate)
       answer: (_snap, args) => answerStudy(args),

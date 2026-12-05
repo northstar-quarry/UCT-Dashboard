@@ -26,7 +26,7 @@ t = importlib.import_module("api.services.uct_agent.turn")
 
 PLAN_KEYS = ["v", "nodes", "show", "dates"]
 STUDY = {"name": "study.run", "domain": "history", "target": "market", "summary": "Run a STUDY over UCT data.",
-         "hints": "plan = the study plan OBJECT.", "risk": "local", "reversible": True, "query": True,
+         "hints": "plan = the study plan {\"v\": 1, ...}.", "risk": "local", "reversible": True, "query": True,
          "args": {"type": "object", "properties": {"plan": {"type": "string"}}, "required": ["plan"], "additionalProperties": False},
          "jsonObject": {"plan": PLAN_KEYS}}
 LONE = {"name": "note.save", "domain": "notes", "target": "market", "summary": "Save a note.", "risk": "local",
@@ -130,3 +130,39 @@ def test_no_wrap_when_the_object_is_not_the_only_argument():
     cap = next(c for c in t.validate_manifest([two]) if c["name"] == "study.two")
     args, applied = t.normalize_args(cap, dict(ANALOGS))
     assert "plan" not in args and applied == []
+
+
+# ── v2 coverage (audit 2026-12-05): the words agree with the schema each planner ENFORCES ─────────────────────────
+
+def test_v1_describes_the_plan_as_an_object():
+    cap = t.validate_manifest([STUDY])[0]
+    line = t._catalog_lines([cap])[0]
+    assert "study.run(plan: object)" in line and 'plan is the plan as a JSON object: "plan": {...}.' in line
+    assert "JSON TEXT" not in line
+
+
+def test_v2s_strict_tool_takes_a_string_and_its_description_says_so():
+    from api.services.uct_agent import turn_v2
+    cap = t.validate_manifest([STUDY])[0]
+    for lean in (False, True):
+        tool = turn_v2.cap_tool(cap, lean=lean)
+        assert tool["strict"] is True
+        assert tool["input_schema"]["properties"]["args"]["properties"]["plan"]["type"] == "string"
+        assert "plan is the plan written as JSON TEXT in ONE string (the tool schema requires a string)" in tool["description"]
+        assert "JSON object" not in tool["description"] and "OBJECT" not in tool["description"]
+    assert "study.run(plan: JSON text)" in turn_v2.cap_tool(cap)["description"]
+
+
+def test_a_v2_plan_sent_as_json_text_passes_normalize_args_unchanged():
+    cap = t.validate_manifest([STUDY])[0]
+    text = json.dumps(ANALOGS)
+    out, applied = t.normalize_args(cap, {"plan": text})
+    assert out == {"plan": text} and not [a for a in applied if a.startswith("plan:")]
+
+
+def test_the_shipped_study_hint_names_no_form():
+    """The capability's own hint names neither an object nor JSON text: the form is the server's line, per planner."""
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "app/src/agent/capabilities/study.js").read_text(encoding="utf-8")
+    hint = next(l for l in src.splitlines() if l.strip().startswith("hints: 'target = the stockData ref. plan = "))
+    assert "OBJECT" not in hint and "JSON TEXT" not in hint and "{\"plan\": {" not in hint

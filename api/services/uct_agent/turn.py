@@ -1261,13 +1261,23 @@ def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, l
     return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
 
 
-def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
+#: how a declared JSON-object argument (jsonObject) is WRITTEN, in UCT's words per planner (v2 coverage audit 2026-12-05):
+#: v1 reads the op args as free JSON (an object is accepted and serialised by normalize_args); v2's tools are STRICT, so
+#: its enforced input schema keeps the string and the words must say so. The capability's own hint names neither form.
+JSON_OBJECT_FORM = {False: '{arg} is the plan as a JSON object: "{arg}": {{...}}.',
+                    True: '{arg} is the plan written as JSON TEXT in ONE string (the tool schema requires a string): '
+                          '"{arg}": "{{\\"v\\": 1, ...}}".'}
+
+
+def _catalog_lines(capabilities: list[dict], lean: bool = False, strict: bool = False) -> list[str]:
     """One line per action (its args, risk, Undo truth, summary and — unless lean — hints), long id lists,
-    and the breadth rule when breadth.show is among them."""
+    and the breadth rule when breadth.show is among them. `strict` (planner v2's strict tools): a jsonObject argument is
+    described as the string its enforced schema takes, never as an object (JSON_OBJECT_FORM)."""
     lines = []
     for a in capabilities:
         jo = a.get("jsonObject") or {}
-        props = ", ".join(f"{k}: {'object' if k in jo else _arg_text(v)}" for k, v in a["args"]["properties"].items())
+        props = ", ".join(f"{k}: {('JSON text' if strict else 'object') if k in jo else _arg_text(v)}"
+                          for k, v in a["args"]["properties"].items())
         risk = ", needs confirmation" if a["risk"] == "confirm" else ""
         if a.get("reversible") is False:
             risk += ", permanent -- no Undo"
@@ -1276,6 +1286,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         line = f"- {a['name']}({props}) [target: {a['target']}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
+        for k in jo:
+            line += " " + JSON_OBJECT_FORM[strict].format(arg=k)
         lines.append(line)
         if a.get("shape") and not lean:
             # W1.1 R-01 (LT-3): the capability's OWN exact-shape example (manifest `shape`), under its line — the

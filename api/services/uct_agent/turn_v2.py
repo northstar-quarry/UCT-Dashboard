@@ -182,7 +182,8 @@ def domain_for(cap_name: str) -> str:
 
 
 def _description(a: dict) -> str:
-    line = t1._catalog_lines([a], lean=False)[0]
+    # strict: this tool's input schema is ENFORCED, so a jsonObject arg is described as the string it takes (v2 audit)
+    line = t1._catalog_lines([a], lean=False, strict=True)[0]
     return line[2:] if line.startswith("- ") else line
 
 
