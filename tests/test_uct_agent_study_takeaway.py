@@ -196,6 +196,47 @@ def test_a_gap_within_chance_is_not_called_above_or_below():
     assert D.grounded_line(lead, lines[0]["figures"], lines[0]["names"])
 
 
+# ── follow-ups from the real-UI check (2026-12-05): one home for the sample caution; the instrument as the subject ──
+
+CAUTION = ("Small sample", "Modest sample")
+
+
+@pytest.mark.parametrize("n", [6, 20])
+def test_the_sample_caution_is_said_once_by_the_caveats_not_again_by_the_takeaway(n):
+    ev = _entry(UP[:n])
+    caveats = D.caveats([ev], WIN)
+    assert sum(c.startswith(CAUTION) for c in caveats) == 1
+    lines = TK.takeaway_lines("event", [ev], D.summary_rows([ev]), [None], WIN, caveats=caveats)
+    sample = next(x for x in lines if x.startswith("Based on"))
+    assert sample == f"Based on {n} completed cases, with events from Mar 10, 2003 to Aug 5, 2019.", sample
+    assert not any(w in x for x in lines for w in ("dependable edge", "modest sample", "is noise"))
+
+
+def test_a_sample_without_a_caveat_keeps_its_weight_in_the_takeaway():
+    ev = _entry(UP)
+    caveats = D.caveats([ev], WIN)
+    assert not any(c.startswith(CAUTION) for c in caveats)
+    lines = TK.takeaway_lines("event", [ev], D.summary_rows([ev]), [None], WIN, caveats=caveats)
+    assert any("enough to describe a pattern" in x for x in lines)
+
+
+def test_the_subject_is_the_instrument_not_the_field_label():
+    ev = _entry(UP, of="Close")
+    lines = TK.takeaway_lines("event", [ev], D.summary_rows([ev]), [None], WIN, subject="SPY")
+    assert lines[0].startswith("Over the next 20 sessions after these events, SPY was up in"), lines[0]
+    vol = _entry(UP, of="Volume")
+    lines = TK.takeaway_lines("event", [vol], D.summary_rows([vol]), [None], WIN, subject="SPY")
+    assert ", SPY volume was up in" in lines[0], lines[0]
+
+
+def test_the_series_subject_comes_from_the_plan_for_a_price_series_only():
+    plan = {"nodes": [{"id": "n1", "op": "find", "in": {"x": {"ds": "breadth.daily", "key": {"universe": "us"}, "field": "x"}}},
+                      {"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": "QQQ"}, "field": "close"},
+                                                          "at": "$n1"}}]}
+    assert TK.series_subject(plan, "n2") == "QQQ"
+    assert TK.series_subject(plan, "n1") is None                     # a breadth series names itself in its label
+    two = {"nodes": [{"id": "n2", "op": "forward", "in": {"s": {"ds": "price.daily", "key": {"symbol": ["QQQ", "SPY"]}, "field": "close"}}}]}
+    assert TK.series_subject(two, "n2") is None                      # several instruments: no single subject
 # ── AUDIT on #3977 (12-05): the 2-SE threshold is PINNED from both sides, and overlapping windows count once ──
 
 def _spread_events(pos, n=100):
