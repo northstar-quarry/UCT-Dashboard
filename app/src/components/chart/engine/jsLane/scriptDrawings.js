@@ -20,6 +20,10 @@
 // ⛔ A leaf: no engine imports (the registry's graph reads it through `scriptColumns.js`).
 
 /** Every guard the prelude refuses a drawing or an output by (`prelude.js::__refuse`), by name. */
+/** The four marker shapes the chart draws. Equal to `defSchema.MARKER_SHAPES` (asserted in jsLaneMarkerShape.test.js);
+ *  not imported, so this module stays free of the formula toolchain the sandbox never needs. */
+export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown'])
+
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',
   future: 'script:object-future',
@@ -55,7 +59,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'marker') {
       // ⭐⭐ a marker whose label shows another output's value (`text: '<key>'`, `plots[].marker.textFrom`)
       const from = typeof o.text === 'string' && Object.prototype.hasOwnProperty.call(meta.outputs, o.text) ? { textFrom: o.text } : {}
-      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...from } })
+      // (2026-12-04, capability matrix B0060) the script's own shape, one the chart draws; else the arrow at the bar
+      const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
+      plots.push({ ...base, style: 'markers', marker: { ...(marker[o.position] || marker.below || {}), ...shape, ...from } })
     } else if (o.type === 'value') {
       // a value computed for a label or another output, never drawn itself
       plots.push({ ...base, style: 'line', hidden: true })
