@@ -1647,6 +1647,28 @@ def cmd_provision(a) -> int:
     r = git("worktree", "add", "--detach", d, head)
     if r.returncode != 0:
         raise Refused(f"git worktree add failed: {r.stderr.strip()[:300]}")
+    # a SCRATCH head: --merge refs (a branch, a sha, or a PR number) merged in order, as LOCAL commits on the detached
+    # worktree (never pushed). A conflict refuses: the scratch head is only ever a clean merge.
+    merged = []
+    for ref in a.merge or []:
+        src = f"origin/pull/{ref}" if re.fullmatch(r"\d+", ref) else ref
+        if re.fullmatch(r"\d+", ref):
+            f = git("fetch", "-q", "origin", f"pull/{ref}/head:refs/remotes/origin/pull/{ref}")
+            if f.returncode != 0:
+                raise Refused(f"PR #{ref}: fetch failed")
+        rs = git("rev-parse", "--verify", f"{src}^{{commit}}")
+        if rs.returncode != 0:
+            git("fetch", "-q", "origin")
+            rs = git("rev-parse", "--verify", f"{src}^{{commit}}")
+        if rs.returncode != 0:
+            raise Refused(f"--merge {ref} is not a commit")
+        m = git("-c", "user.name=agent-bench", "-c", "user.email=agent-bench@localhost", "merge", "--no-ff", "--no-edit",
+                "-m", f"bench scratch merge: {ref}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", rs.stdout.strip(), cwd=d)
+        if m.returncode != 0:
+            git("merge", "--abort", cwd=d)
+            raise Refused(f"--merge {ref} conflicts on top of {head[:11]} + {merged}: the scratch head must be a clean merge "
+                          f"(the worktree {d} is left at the last clean merge)")
+        merged.append(f"{ref}={rs.stdout.strip()[:11]}")
     nm = os.path.join(d, "app", "node_modules")
     if os.path.islink(nm) or os.path.lexists(nm):
         raise Refused(f"ABORT: {nm} already exists or is a link (never copy through it)")
@@ -1655,7 +1677,7 @@ def cmd_provision(a) -> int:
         dst = os.path.join(d, *rel.split("/"))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(os.path.join(REPO, *rel.split("/")), dst)
-    print(f"provisioned {d} at {head} (+ node_modules, + overlay {len(OVERLAY)} files): run --product-root {d}")
+    print(f"provisioned {d} at {head}" + (f" + merges {merged}" if merged else "") + f" (+ node_modules, + overlay {len(OVERLAY)} files): run --product-root {d}")
     return 0
 
 
@@ -1786,6 +1808,7 @@ def main(argv=None) -> int:
     pv = sub.add_parser("provision", help="a fresh worktree at --ref with node_modules and the bench overlay, for --product-root")
     pv.add_argument("--ref", required=True)
     pv.add_argument("--dir", required=True)
+    pv.add_argument("--merge", action="append", help="a branch, sha or PR number merged onto --ref (repeatable; a local scratch head, never pushed)")
     c = sub.add_parser("compare")
     c.add_argument("run_a")
     c.add_argument("run_b")
