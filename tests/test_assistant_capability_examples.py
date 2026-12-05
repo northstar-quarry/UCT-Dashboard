@@ -67,8 +67,7 @@ def test_the_example_the_strategy_brief_names_is_one_the_assistant_is_shown():
 def test_the_volume_profile_has_session_and_anchored_ranges_and_marks_hvn_lvn():
     src = (EXAMPLES / "volume-profile.pine").read_text(encoding="utf-8")
     assert 'options=["Fixed", "Session", "Anchored"]' in src
-    assert 'if timeframe.change("D")
-    sStart := bar_index' in src                      # session restarts each day
+    assert 'if timeframe.change("D")\n    sStart := bar_index' in src                     # session restarts each day
     assert "1 - ta.highestbars(high, len)" in src                                      # anchored at the swing high
     # HVN: heavier than both neighbours (never the POC row); LVN: lighter than both; the row's box says which
     assert "hvn = r != pocRow and v > vB and v > vA" in src and "lvn = v < vB and v < vA" in src

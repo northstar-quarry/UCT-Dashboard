@@ -347,7 +347,7 @@ def system_blocks() -> List[Dict[str, Any]]:
 
 
 #: (2026-12-05, capability 14) a request about the stock's SECTOR is told which SPDR ETF that is, from UCT's industry map
-_SECTOR_WORDS = re.compile(r"sector", re.I)
+_SECTOR_WORDS = re.compile(r"\bsector", re.I)
 
 
 def sector_fact(message: Any, chart: Any) -> str:
