@@ -409,3 +409,29 @@ describe('6 · prose: a date, a sample size or a figure with its unit never brea
     expect(k && k.textContent).toBe('Apr 30, 2025')
   })
 })
+
+// ⭐ REAL-UI CHECK 2026-12-05 (C:/w/PRESENT-VERIFY-2026-12-05): at 320-380px a long pinned measure name took half the box,
+// leaving one or two value columns before scrolling. A free-text FIRST column is clamped to two lines in a narrow panel,
+// with an ellipsis and its full text as a tooltip; a figure is never clamped.
+describe('7 · narrow panel: a long pinned first column is clamped, figures never', () => {
+  const css = fs.readFileSync(path.join(__dirname, 'AgentResult.module.css'), 'utf8')
+  it('a free-text first cell carries its full text as a title, inside a clamp span; other cells do not', () => {
+    const table = { columns: [{ key: 'm', label: 'Measure' }, { key: 'n', label: 'N' }, { key: 'p', label: '% positive' }],
+      rows: [{ m: 'Close: return over the next 10 sessions', n: '1,234', p: '62%' }, { m: 'All sessions, Jan 2, 2004 to Jan 2, 2026', n: '4,321', p: '51%' }] }
+    render(<AgentResult view={{ kind: 'table', table }} />)
+    const first = [...document.querySelectorAll('tbody td:first-child')]
+    expect(first.map(td => td.getAttribute('title'))).toEqual(['Close: return over the next 10 sessions', 'All sessions, Jan 2, 2004 to Jan 2, 2026'])
+    expect(first.every(td => td.querySelector('span[class*="clamp"]')?.textContent === td.getAttribute('title'))).toBe(true)
+    expect([...document.querySelectorAll('tbody td:not(:first-child)')].some(td => td.hasAttribute('title') || td.querySelector('span[class*="clamp"]'))).toBe(false)
+  })
+  it('a short first column (a ticker) is not clamped', () => {
+    const table = { columns: [{ key: 't', label: 'Symbol' }, { key: 'p', label: 'Price' }, { key: 'c', label: 'Chg' }], rows: [{ t: 'ABCD', p: '$1.23', c: '1.2%' }] }
+    render(<AgentResult view={{ kind: 'table', table }} />)
+    expect(document.querySelector('tbody td:first-child').querySelector('span[class*="clamp"]')).toBeNull()
+  })
+  it('the clamp applies only in a narrow panel (a transcript under 360px), two lines, never on a figure', () => {
+    expect(css).toMatch(/@container agentlist \(max-width: 359px\) \{[^@]*\.scroll \.table td\.text:first-child \.clamp \{[^}]*-webkit-line-clamp: 2;[^}]*overflow: hidden/)
+    expect(css).toMatch(/@container agentlist \(max-width: 359px\) \{[^@]*\.scroll \.table td\.text:first-child \{[^}]*max-width: \d+ch/)
+    expect(css).not.toMatch(/\.num[^{]*\{[^}]*text-overflow/)
+  })
+})
