@@ -1011,11 +1011,18 @@ def actions_asked(text: Any) -> List[Dict[str, Any]]:
 _NEGATION = re.compile(r"\b(?:not|no|never|cannot|can't|can not|doesn't|does not|won't|isn't|is not|unable|nor)\b", re.I)
 
 
+#: (E0069) a sentence that places the delivery somewhere the member CHOOSES is a promise, negation or not: "Where the
+#: alert is delivered, such as a Discord DM, is not set in the indicator; you choose that where you manage your alerts".
+_ELSEWHERE = re.compile(r"\b(?:you\s+(?:can\s+)?(?:choose|pick|set|select)|is\s+chosen|are\s+chosen|where\s+you\s+manage|"
+                        r"such\s+as\s+(?:a\s+)?discord)\b", re.I)
+
+
 def _without_discord_promises(text: str) -> str:
     """``text`` without its sentences that name Discord and hold no negation (a promise that a member's alert reaches
     Discord), the "This does not: ..." line itself always kept."""
     parts = re.split(r"(?<=[.!?])\s+", text)
-    kept = [s for s in parts if not (re.search(r"\bdiscord\b", s, re.I) and not _NEGATION.search(s)
+    kept = [s for s in parts if not (re.search(r"\bdiscord\b", s, re.I)
+                                     and (not _NEGATION.search(s) or _ELSEWHERE.search(s))
                                      and not s.lower().startswith("this does not:"))]
     if len(kept) == len(parts) or not kept:
         return text                                 # nothing promised (the layout untouched), or nothing else said

@@ -28,3 +28,17 @@ def test_CONTROL_a_sentence_that_says_discord_is_not_reached_stays_and_layout_is
     assert said.startswith(honest)
     other = cat.actions_asked("text me when RSI crosses 70")
     assert cat.with_actions_line(f"{BUILT} Alerts can go to Discord.", other).startswith(f"{BUILT} Alerts can go to Discord.")
+
+
+QUESTION = ("I can build a volume spike alert, but 'spike' needs a size first, so pick how far above average a bar's volume "
+            "must be. Where the alert is delivered, such as a Discord DM, is not set in the indicator; you choose that "
+            "where you manage your alerts once it is saved.")
+
+
+def test_THE_CASE_E0069_a_question_never_places_the_discord_dm_where_you_manage_alerts():
+    from api.services import definition_conversation as dc
+    asked = {"ok": True, "disposition": "clarify", "turn": "question", "reply": QUESTION,
+             "envelope": {"disposition": "clarify", "reply": QUESTION, "questions": [{"id": "q", "text": "How big?"}]}}
+    out = dc.with_actions_said(asked, ASK)
+    assert "such as a Discord DM" not in out["reply"] and "This does not: post to Discord" in out["reply"]
+    assert out["reply"].startswith("I can build a volume spike alert") and out["envelope"]["reply"] == out["reply"]

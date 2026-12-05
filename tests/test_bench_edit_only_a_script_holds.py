@@ -61,3 +61,49 @@ def test_CONTROL_another_decline_on_the_bench_is_not_rewritten(conv, clean_env, 
     assert tools_called(client) == [dc.TOOL_NAME] and r.get("turn") != "js"
     assert dc.bench_needs_a_script({"disposition": "unsupported"}, {"refusals": [{"gate": "envelope:reference"}]}) is False
     assert dc.bench_needs_a_script({"disposition": "unsupported"}, {"refusals": [{"gate": dc.RELEASE_AVERAGE_GATE}]})
+
+
+def test_THE_CASE_D0001_a_calculation_timeframe_for_an_indicator_reading_another_series(conv, clean_env, model, lane):
+    """(Set D D0001) "calculate it on the weekly timeframe" on a background reading UCT's forward P/E: the engine calculates
+    an indicator that reads another series on the chart's own timeframe only, and the member was offered a 100-day
+    stand-in. The JavaScript lane calculates it on weekly bars (D0013 did, from an empty bench)."""
+    declined = env(1, [], disposition="unsupported", reply="An indicator reading another series stays on this timeframe.")
+    client = model([emits(declined), js_writes()])
+    r = conv.converse("calculate it on the weekly timeframe", user_id="u1", view=bench(), chart=DAILY, admin=True,
+                      accepts=ACCEPTS_JS)
+    assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == "js"
+
+
+def test_CONTROL_a_calculation_timeframe_on_the_charts_own_bars_is_not_handed_on():
+    own = {"definition": {"outputs": [{"tree": {"type": "call", "name": "rsi", "args": []}}]}}
+    assert not dc.bench_needs_a_script({"disposition": "unsupported"}, {}, "calculate it on the weekly timeframe", own)
+    assert dc.bench_needs_a_script({"disposition": "unsupported"}, {}, "calculate it on the weekly timeframe",
+                                   {"definition": {"outputs": [{"tree": READ}]}})
+
+
+def stand_in():
+    return {"op": "add_output", "key": "lag", "label": "Five bars back",
+            "tree": {"type": "offset", "value": 5, "args": [READ]}}
+
+
+def test_THE_CASE_D0101_a_daily_stand_in_for_a_weekly_calculation_is_handed_on(conv, clean_env, model, lane):
+    """(Set D D0101) "calculate it on the weekly timeframe" on a COT average was changed to a 150-daily-bar average and
+    said as a swap. The JavaScript lane calculates it on weekly bars."""
+    client = model([emits(env(1, [stand_in()], reply="Added the reading five daily bars back instead.")), js_writes()])
+    r = conv.converse("calculate it on the weekly timeframe", user_id="u1", view=bench(), chart=DAILY, admin=True,
+                      accepts=ACCEPTS_JS)
+    assert tools_called(client) == [dc.TOOL_NAME, sjs.TOOL_NAME], (r.get("gate"), r.get("reason"))
+    assert r["ok"] is True and r["turn"] == "js"
+
+
+def test_CONTROL_a_change_that_samples_each_week_stands():
+    weekly = {"disposition": "change", "envelope": {"ops": [{"tree": {"type": "series", "name": "weekfirst"}}]}}
+    daily = {"disposition": "change", "envelope": {"ops": [stand_in()]}}
+    view_ = {"definition": {"outputs": [{"tree": READ}]}}
+    own = {"definition": {"outputs": [{"tree": {"type": "call", "name": "rsi", "args": []}}]}}
+    ask = "calculate it on the weekly timeframe"
+    assert dc.bench_needs_a_script(daily, {}, ask, view_)
+    assert not dc.bench_needs_a_script(weekly, {}, ask, view_)
+    assert not dc.bench_needs_a_script(daily, {}, ask, own)
+    assert not dc.bench_needs_a_script(daily, {}, "make it 150", view_)

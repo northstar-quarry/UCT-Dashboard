@@ -2910,6 +2910,25 @@ def _catalogue_holds(phrase: str, text: str = None) -> bool:
         return False
 
 
+def _inside_a_catalogue_name(phrase: Any, text: Any) -> bool:
+    """Is ``phrase`` part of a LONGER catalogue read name that ``text`` writes whole (hyphens read as spaces)? Never
+    raises."""
+    try:
+        from api.services import data_catalogue
+        fold = lambda x: re.sub(r"\s+", " ", str(x or "").replace("-", " ")).strip().lower()  # noqa: E731
+        p, words = fold(phrase), fold(text)
+        if len(p) < 3:
+            return False
+        rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+        for seg in data_catalogue._name_segments():
+            seg = fold(seg)
+            if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
+                return True
+    except Exception:                              # noqa: BLE001 -- the refusal stands as it was
+        return False
+    return False
+
+
 def _named_output_line(phrase: str, text: str) -> bool:
     """⭐⭐ (2026-12-04, capability matrix C0161) Is ``phrase`` an output line of a named indicator the same request names
     ("just the Stop Long line of Chande Kroll Stop")? "Stop Long" was refused as an unknown indicator. Never raises."""
@@ -2924,6 +2943,10 @@ def _named_output_line(phrase: str, text: str) -> bool:
     except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
         return False
     return False
+
+
+#: Words a member closes or opens a request with ("Thanks a lot"): never the last word of an indicator's name.
+_COURTESY_WORDS = frozenset({"thanks", "thank", "thx", "ty", "cheers", "please", "pls", "plz", "appreciated"})
 
 
 def _named_phrases(prompt: str, already_found: List[dict],
@@ -2967,8 +2990,14 @@ def _named_phrases(prompt: str, already_found: List[dict],
         # ⭐ A REQUEST OPENER IS NOT PART OF A NAME (`strict_lexicon` only): "Add Inside bar" is the
         # word "Inside" after a verb, not an indicator called "Add Inside".
         first = i + 1 if strict_lexicon is not None and _opens_a_sentence(text, words[i]) else i
-        if j - first >= 2:
-            start, end = words[first].start(), words[j - 1].end()
+        # ⭐⭐ (2026-12-04, capability matrix Set I, five "long" items) A COURTESY WORD IS NO PART OF A NAME
+        # (`strict_lexicon` only): "add Hikkake Pattern Thanks a lot, ..." read "Hikkake Pattern Thanks" as an unknown
+        # indicator, the request was cut out with it, and the member was told nothing had been asked for
+        k = j
+        while strict_lexicon is not None and k > first and words[k - 1].group(0).lower().strip(".,!") in _COURTESY_WORDS:
+            k -= 1
+        if k - first >= 2:
+            start, end = words[first].start(), words[k - 1].end()
             phrase = text[start:end]
             overlaps = any(start < f["end"] and f["start"] < end for f in already_found)
             # ⭐ THE WHOLE-PHRASE RULE (`strict_lexicon`): one known word inside a short Title-Case
@@ -2980,21 +3009,21 @@ def _named_phrases(prompt: str, already_found: List[dict],
             # ⭐ 2026-11-25 -- AND A SCREENER COLUMN THE REQUEST NAMES WHOLE ("the Market Cap") accounts for its
             # own words in the same way: its words are no vocabulary (`_lexicon_vocabulary`), so they are taken
             # off the run here, where the column itself was matched.
-            rest = [w for w in words[first:j]
+            rest = [w for w in words[first:k]
                     if not any(((whole and f.get("section") == whole) or _is_column_entry(f))
                                and f["start"] <= w.start() and w.end() <= f["end"] for f in already_found)]
             # ⭐ 2026-11-21 -- A RUN MADE ONLY OF RELATION WORDS IS A RELATION, never a name (`strict_lexicon` only).
-            only_relations = strict_lexicon is not None and _only_relation_words(words[first:j], strict_lexicon)
+            only_relations = strict_lexicon is not None and _only_relation_words(words[first:k], strict_lexicon)
             # ⭐⭐ (2026-12-04, matrix A0820) A NAME THE DATA CATALOGUE HOLDS IS DATA (`strict_lexicon` only): "Small
             # Speculators" in "Aluminum COT · Small Speculators" names a series UCT serves, never an unknown indicator
             held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))
-            if (not overlaps or (strict_lexicon is not None and j - first <= NAME_MAX_WORDS
+            if (not overlaps or (strict_lexicon is not None and k - first <= NAME_MAX_WORDS
                                  and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
                 out.append({"kind": NAMED_ENTRY, "key": phrase, "section": None,
                             "start": start, "end": end, "matched_as": phrase})
             i = j
         else:
-            i += 1
+            i = j if k < j else i + 1
     return out
 
 
@@ -3318,6 +3347,10 @@ def plan(prompt: str, kind: str = INDICATOR_KIND, *,
                     "into. Name a supported indicator, or ask for it to be added "
                     "and reviewed."),
             })
+            continue
+        if strict_names and _inside_a_catalogue_name(match["matched_as"], text):
+            # ⭐⭐ (2026-12-04, capability matrix A2552) a vocabulary word INSIDE a catalogue read's name the member wrote
+            # whole is that read: "put Small-Cap vs Nasdaq" (UCTSC, IWM/QQQ) was refused as the concept "small cap"
             continue
         answer = concept_vocabulary.resolve(match["key"], vocab=vocab, table=table)
         if answer["ok"]:

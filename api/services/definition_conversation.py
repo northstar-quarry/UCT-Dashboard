@@ -9032,6 +9032,17 @@ def check_house_overrides(envelope: Mapping[str, Any], applied: Any) -> None:
         raise _Refused("envelope:house-number-unused", problem)
 
 
+def _read_names_of(envelope: Mapping[str, Any]) -> List[str]:
+    """The catalogue's own names of the series this envelope reads (its words up to the first bracket). Never raises."""
+    try:
+        from api.services import data_catalogue
+        reads = data_catalogue.reads()
+        read = {t for _where, tree in _trees_of(envelope) for t in _sym_reads(tree)}
+        return [str((reads.get(t) or {}).get("words") or "").split(" (")[0] for t in sorted(read) if t in reads]
+    except Exception:                               # noqa: BLE001 -- the withheld rule stands as it was
+        return []
+
+
 def check_withheld(envelope: Mapping[str, Any], withheld: Any, member_names: Any = ()) -> None:
     """⛔ A WITHHELD NAME IS NEVER WRITTEN ON THE CHART. A change that names the indicator, a line or
     a marker with the withheld name (in any spelling the catalogue holds, its abbreviation included,
@@ -9041,6 +9052,14 @@ def check_withheld(envelope: Mapping[str, Any], withheld: Any, member_names: Any
         return
     from api.services import indicator_names
     own = {indicator_names.norm(n) for n in member_names or ()}
+    # ⭐⭐ (2026-12-04, capability matrix Set D D0040) A WITHHELD NAME THAT IS A SERIES UCT SERVES, READ BY THIS BUILD, IS
+    # THAT SERIES' OWN NAME: "show McClellan Oscillator and its 50-bar moving average" read UCT's McClellan series
+    # (US:MCO, "UCT's own McClellan calculation") and was refused for writing "McClellan Oscillator" on the chart
+    served = " " + " ".join(indicator_names.norm(n) for n in _read_names_of(envelope)) + " "
+    withheld = [w for w in withheld
+                if not any(f" {spelling} " in served for spelling in indicator_names.every_spelling(w["id"]))]
+    if not withheld:
+        return
     for words in _written_words(envelope.get("ops") or []):
         plain = indicator_names.norm(words)
         if plain in own:
@@ -15384,14 +15403,52 @@ def second_indicator_script(ask: str, *, refused: Any = None, user_id: Any, char
 BENCH_REWRITTEN_LINE = ("A formula cannot hold that change, so this is the indicator written again as a JavaScript "
                         "indicator of its own, with the change in it; the indicator you are editing is unchanged.")
 #: The formula lane's refusals of an edit that only a script can hold (the release average past what a formula writes).
-BENCH_SCRIPT_GATES = frozenset({"envelope:release-average"})
+BENCH_SCRIPT_GATES = frozenset({RELEASE_AVERAGE_GATE})
 
 
-def bench_needs_a_script(result: Any, trace: Mapping[str, Any]) -> bool:
-    """Did the formula lane decline an edit on the bench because only a script can hold it (`BENCH_SCRIPT_GATES`, read
-    from the refusal or from the repair that led to the decline)?"""
-    if not isinstance(result, Mapping) or result.get("disposition") == "change":
+#: (2026-12-04, Set D D0001) "calculate it on the weekly timeframe" (or monthly): the calculation timeframe asked.
+_ASKS_CALC_TIMEFRAME = re.compile(r"\b(?:calculat\w*|comput\w*|run|base[sd]?)\b[^.?!]{0,40}\b(?:weekly|monthly|"
+                                  r"week|month)\b[^.?!]{0,20}\b(?:timeframe|bars?|chart|candles?|data)\b|\bon\s+(?:the\s+)?"
+                                  r"(?:weekly|monthly)\s+timeframe\b", re.I)
+
+
+def _bench_reads_another_series(view: Any) -> bool:
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    return any(isinstance(o, Mapping) and _reads_other_symbol(o.get("tree")) for o in (d or {}).get("outputs") or [])
+
+
+#: The period a calculation-timeframe request names, and the series a formula samples that period with.
+_PERIOD_SAMPLES = (("week", "weekfirst"), ("month", "monthfirst"))
+
+
+def _calc_timeframe_stand_in(result: Mapping[str, Any], words: Any, view: Any) -> bool:
+    """A change offered for a weekly or monthly calculation on a bench that reads another series, which never samples
+    that period: a stand-in, not the calculation. Never raises."""
+    try:
+        said = str(words or "").lower()
+        if not (_ASKS_CALC_TIMEFRAME.search(said) and _bench_reads_another_series(view)):
+            return False
+        wanted = [sample for period, sample in _PERIOD_SAMPLES if period in said]
+        written = json.dumps(result.get("envelope") or {}, default=str)
+        return bool(wanted) and not any(sample in written for sample in wanted)
+    except Exception:                               # noqa: BLE001 -- the change stands as offered
         return False
+
+
+def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = None, view: Any = None) -> bool:
+    """Did the formula lane decline an edit on the bench because only a script can hold it: a refusal or repair at
+    `BENCH_SCRIPT_GATES`, or (D0001) a calculation timeframe asked for an indicator that reads another series, which the
+    engine calculates on the chart's own timeframe only (`calc-tf:other-symbol`)?"""
+    if not isinstance(result, Mapping):
+        return False
+    if result.get("disposition") == "change":
+        # ⭐⭐ (2026-12-04, Set D D0101) A STAND-IN IS NO WEEKLY CALCULATION: "calculate it on the weekly timeframe" on a
+        # COT average was changed to a 150-daily-bar average, said as a swap. A change that samples each week
+        # (`weekfirst`, D0035) is the calculation asked for and stands
+        return _calc_timeframe_stand_in(result, words, view)
+    if (words is not None and _ASKS_CALC_TIMEFRAME.search(str(words)) and _bench_reads_another_series(view)
+            and result.get("disposition") in ("unsupported", "answer", None)):
+        return True
     gates = {result.get("gate"), (trace or {}).get("repair_gate")}
     gates |= {r.get("gate") for r in (trace or {}).get("refusals") or () if isinstance(r, Mapping)}
     gates |= {r.get("gate") for r in result.get("refused_attempts") or () if isinstance(r, Mapping)}
@@ -15588,7 +15645,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                                            calls=calls, revision=revision, trace=trace, cancelled=cancelled,
                                            turns=turns)
         on_bench_result = formula_turn()
-        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace)
+        if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
             # ⭐⭐ (2026-12-04, capability matrix Set H HD022..HD028) AN EDIT ONLY A SCRIPT CAN HOLD, ON A FORMULA ON THE
             # BENCH: "add a 30-bar simple moving average of it" on a weekly release is an average of 30 releases, past
@@ -15897,7 +15954,10 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
     from api.services import data_catalogue
     out = dict(result)
     try:
-        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+        # ⭐⭐ (2026-12-04, capability matrix E0069) and a QUESTION about the build: "send me a Discord DM when volume
+        # spikes" was asked how big a spike is, in a reply that placed the Discord DM "where you manage your alerts"
+        question = out.get("turn") == "question" and out.get("disposition") == "clarify"
+        if out.get("ok") is not True or (out.get("turn") not in ("patch", "script", "js") and not question):
             return out
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
