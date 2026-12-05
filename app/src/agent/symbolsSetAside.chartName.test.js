@@ -337,10 +337,12 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
   // reader set THAT symbol aside (dropped) or THAT occurrence is accounted for (the replacement after with / to / into of a chart-excluded
   // object; a chart left out of a quantified set)
   it('per symbol: a cue that set one symbol aside still asks every other plan symbol in its tail', () => {
-    expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), ['neither ZQD nor ZQF, chart NOR and ZQA'])).toMatchObject({ unread: ['NOR', 'ZQA'], dropped: ['ZQD'] })
-    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), ['chart ZQD and ZQG but not zqg, keep the chart for ZQD'])).toMatchObject({ unread: ['ZQD'], dropped: ['ZQG'] })
+    // (an asked plan writes nothing: what the reader set aside is reported by symbolsSetAside, and would be dropped once answered)
+    expect(excludedSymbolPlan(addCharts(['NOR', 'ZQA', 'ZQD']), ['neither ZQD nor ZQF, chart NOR and ZQA']).unread).toEqual(['NOR', 'ZQA'])
+    expect([...symbolsSetAside('neither ZQD nor ZQF, chart NOR and ZQA', ['NOR', 'ZQA', 'ZQD'])]).toContain('ZQD')
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQG']), ['chart ZQD and ZQG but not zqg, keep the chart for ZQD']).unread).toEqual(['ZQD'])
     expect(excludedSymbolPlan(addCharts(['ZQA', 'ZQD']), ['chart zqa and zqd except zqf, and put zqd first']).unread).toEqual(['ZQD'])
-    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart, and the big old ZQG one'])).toMatchObject({ unread: ['ZQG'], dropped: ['ZQF'] })
+    expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart, and the big old ZQG one']).unread).toEqual(['ZQG'])
     expect(excludedSymbolPlan(addCharts(['ZQD', 'ZQF', 'ZQG']), ['chart ZQD, ZQF and ZQG except the ZQF chart and the ZQG one']).dropped.sort()).toEqual(['ZQF', 'ZQG'])
   })
   const PROBE = [
@@ -354,9 +356,11 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     ['chart ZQA, ZQD and ZQF except ZQD and the big old ZQF chart', ['ZQD', 'ZQF']],
     ['chart ZQA, ZQD and ZQF except um... ZQF', ['ZQF']],
   ]
+  // dropped, asked about, or — when the plan is asked and so writes nothing — set aside by the reader (dropped once answered)
+  const safe = (sx, t, plan, S) => sx.dropped.includes(S) || sx.unread.includes(S) || (sx.unread.length > 0 && symbolsSetAside(t, plan).has(S))
   it.each(PROBE)('AUDIT-2 probe %j (plan ZQA, ZQD, ZQF): %j each dropped or asked, never charted silently; ZQA charted', (t, out) => {
     const sx = excludedSymbolPlan(addCharts(['ZQA', 'ZQD', 'ZQF']), [t])
-    for (const S of out) expect(sx.dropped.includes(S) || sx.unread.includes(S), `${S} ${JSON.stringify(sx)}`).toBe(true)
+    for (const S of out) expect(safe(sx, t, ['ZQA', 'ZQD', 'ZQF'], S), `${S} ${JSON.stringify(sx)}`).toBe(true)
     expect([...sx.dropped, ...sx.unread]).not.toContain('ZQA')
   })
   it('the other AUDIT\'s rows (plan ZQA, ZQD): "except ZQC; oh and ZQD too I guess" and "except the top-right one and ZQD" ASK ZQD', () => {
@@ -467,7 +471,7 @@ describe('excludedSymbolPlan BACKSTOP: a symbol the plan writes, named in an exc
     ...Q_ROWS.map(t => [t, ['ZQN', 'ZQM'], ['ZQM']]),
   ]
   it(`INVARIANT over ${FIXTURES.length} fixtures: no plan symbol in a cue's tail is left neither dropped nor asked, unless accounted for`, () => {
-    const bad = FIXTURES.flatMap(([t, plan, ok]) => { const sx = excludedSymbolPlan(addCharts(plan), [t]); return inTails(t, plan).filter(S => !ok.includes(S) && !sx.dropped.includes(S) && !sx.unread.includes(S)).map(S => `${S} in ${JSON.stringify(t)}`) })
+    const bad = FIXTURES.flatMap(([t, plan, ok]) => { const sx = excludedSymbolPlan(addCharts(plan), [t]); return inTails(t, plan).filter(S => !ok.includes(S) && !safe(sx, t, plan, S)).map(S => `${S} in ${JSON.stringify(t)}`) })
     expect(bad).toEqual([])
     expect(FIXTURES.length).toBeGreaterThanOrEqual(1720)
   })
