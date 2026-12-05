@@ -85,11 +85,11 @@ const kindOf = (rows, key) => {
  * panel, the transcript and the card never scroll sideways. Below the panel's true minimum (a container narrower than
  * a 320px panel gives) the table stacks into one card per row instead (CSS).
  */
-export function Rows({ table, testId = 'agent-result-table', preview = ROWS_PREVIEW, label = 'Results' }) {
+export function Rows({ table, testId = 'agent-result-table', preview = ROWS_PREVIEW, label = 'Results', shownCols = COLS_SHOWN }) {
   const [all, setAll] = useState(false)
   const [allCols, setAllCols] = useState(false)
-  const moreCols = table.columns.length - COLS_SHOWN
-  const cols = allCols || moreCols <= 0 ? table.columns : table.columns.slice(0, COLS_SHOWN)
+  const moreCols = table.columns.length - shownCols
+  const cols = allCols || moreCols <= 0 ? table.columns : table.columns.slice(0, shownCols)
   const cut = !all && preview && table.rows.length > preview + 2
   const rows = cut ? table.rows.slice(0, preview) : table.rows
   const kinds = Object.fromEntries(cols.map(c => [c.key, kindOf(rows, c.key)]))
@@ -247,7 +247,8 @@ function Study({ view }) {
           {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{unbroken(s)}</p>)}
         </section>
       )}
-      {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} label="Summary" />}
+      {/* every summary column up front (study/display.py SUMMARY_COLUMNS, one figure per cell): it scrolls in its own box */}
+      {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} shownCols={12} label="Summary" />}
       {view.facts?.length > 0 && (
         <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
       )}
