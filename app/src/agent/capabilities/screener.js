@@ -58,7 +58,7 @@ import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
 import { COMPARE_KEEPS, compareSymbols, compareWords, readIncomplete, tooWide } from './screenCompare'
-import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard } from './screenAsOf'
+import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard, asOfRunCard } from './screenAsOf'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -1160,7 +1160,11 @@ const COMPOSE_RULES = 'filters are ANDed. Field vs field: {field, op: gt_col|gte
   + 'Up 5% today or 15% on the week: logic = "{\\"any\\":[{\\"field\\":\\"chg_pct_1d\\",\\"op\\":\\"gte\\",\\"value\\":5},{\\"field\\":\\"chg_pct_1w\\",\\"op\\":\\"gte\\",\\"value\\":15}]}". '
   + 'rank = a JSON STRING of [{"field":…,"weight":…,"lower_better":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member\'s, ask if unclear. '
   + 'Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. '
-  + 'mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.'
+  + 'mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. '
+  // SC-8 for screener.run: its hint is at the manifest's 1000-character cap, so the rule is said here, with the other screen
+  // rules — kept this short because the fullest screen contexts sit ~50 bytes under CONTEXT_BUDGET_BYTES (a longer rule
+  // compacts their field notes away; SAT-1 capture)
+  + 'date: a past day they name; else null.'
 const LOGIC_OFF_RULE = 'logic is OFF on this server: a tree runs only if it is exactly a flat screen (any of one list field\'s values, none of them), and anything else is refused. Say so, offer the conditions one at a time, never approximate it.'
 // Does a screen use a list field (its values must be read before it can run)?
 const usesList = (args) => [...(args?.filters || []), ...leavesOfArgs(args)].some(x => fieldOf(String(x?.field ?? x?.key ?? ''))?.type === 'list')
@@ -1213,6 +1217,35 @@ export function fieldNotes(fields) {
     notes[f.key] = sentencesOf(f.description).map(s => (mark.has(s) ? `[${mark.get(s)}]` : s)).join(' ')
   }
   return Object.keys(notes).length ? { notes, key } : null
+}
+
+// ── SC-8 for screener.run: an ad-hoc screen AS OF a past session (the #3907 past-day route, screenAsOf.js) ──
+// ⛔ The date words resolve through the ONE resolver (resolveAsOfDate): a future day is refused, a missing year that lands in
+//    the future is asked, a span / today are said — before any card or fetch.
+// ⛔ A watchlist universe (`within`) is TODAY's list: never read back onto a past day — refused, never stripped.
+// ⛔ A latest-session condition ("(latest session)" fields, spec.post) is today's session: refused, never re-read as that day.
+// ⛔ A hidden UCT rating (F-16) is refused by name, as for every screen. Nothing else differs from runSaved's past-day read.
+/** The date / universe problems readable from the args alone → the sentence (no period), or null. */
+export function runDateProblem(args) {
+  const d = resolveAsOfDate(args?.date)
+  if (d.error) return d.error.replace(/\.$/, '')
+  if (args?.within != null && String(args.within).trim() !== '') return 'A past-day scan reads the whole market — a watchlist is today\'s list, so I can\'t limit that day\'s screen to it. Ask for the past day without the list, or run the list\'s screen for today'
+  return null
+}
+/** The spec problems for a past-day read → the reason (no period), or null. */
+export function asOfSpecProblem(spec) {
+  if ((spec?.post || []).length) return 'it uses the latest session\'s data, which is today\'s, not that day\'s'
+  return hiddenRefusal(asOfSpec({ spec }))
+}
+/** One past-day read of a built screen → { res } | { error: <the sentence to say, with its period> }. */
+async function runAsOf(b, date) {
+  const d = resolveAsOfDate(date)
+  if (d.error) return { error: d.error }
+  const name = b.name || null
+  const p = asOfSpecProblem(b.spec)
+  if (p) return { error: refusedLine(name, d.day, p) }
+  const r = await readAsOf(asOfSpec({ spec: b.spec }), d.day)
+  return r.error ? { error: refusedLine(name, d.day, r.error) } : r
 }
 
 let registered = false
@@ -1290,11 +1323,13 @@ export function registerScreenerCapabilities() {
         rank: { type: ['string', 'null'] },
         // P4 SCAN-E2E: a saved screen to start from (an id in savedScreens); this op's conditions / order / rank compose onto it
         base: { type: ['string', 'null'] },
+        // SC-8: this screen AS OF a past session (screenAsOf.js); null = today's screen, exactly as before
+        date: { type: ['string', 'null'] },
       },
-      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base'], additionalProperties: false,
+      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base', 'date'], additionalProperties: false,
     },
-    // args from before composition existed (fast paths, stored plans, older tests) read as no group, no rank, no base
-    absentAsNull: ['logic', 'rank', 'base'],
+    // args from before composition existed (fast paths, stored plans, older tests) read as no group, no rank, no base, today
+    absentAsNull: ['logic', 'rank', 'base', 'date'],
     // `within`: one of the member's own watchlists — the Screener's own "My Lists" universe (wl:<id>)
     argRefs: { within: 'watchlist' },
     // W1.1 R-01 (LT-3, live "sort them by 3 month performance" refused as off-schema): a refinement that only re-orders
@@ -1319,21 +1354,34 @@ export function registerScreenerCapabilities() {
     produces: SYMBOLS,
     // Checked before a proposal (catalog permitting; the engine re-checks at apply).
     validateProduce(args, _target, host) {
+      // SC-8: a past day the member named is checked first (a future day, a span, today), before any card
+      if (args?.date != null) { const d = runDateProblem(args); if (d) return d }
       if (!cache.meta) return null
       if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return null     // re-checked at apply (specFor reads them)
       const b = buildSpec(args, { lenient: true, host })
+      if (!b.error && args?.date != null) { const p = asOfSpecProblem(b.spec); if (p) return p }
       return b.error ? `the screen can't run: ${b.error}` : null
     },
     describeProduce(args, _target, host) {
       // K8: the saved screens not read yet: said as such (read fresh at Apply, where an unknown one is refused), never guessed
       if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return 'Run your saved screen with the changes you asked for — your screens are read when you apply, and nothing runs if it isn\'t there'
       const b = buildSpec(args, { lenient: true, host })
+      // SC-8: AS OF that day on the card, before anything runs
+      const day = args?.date != null && !b.error ? resolveAsOfDate(args.date).day : null
+      if (day) return asOfRunCard(`${b.name ? `your screen “${b.name}” as ` : ''}${specWords(b.spec)}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''}`, day)
       const when = (b.spec?.post || []).length ? ' (latest completed session)' : ''
       return b.error ? 'Run the screen' : `${b.name ? `Run your screen “${b.name}” as ` : 'Screen for '}${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply`
     },
     async produce(args, host) {
+      if (args?.date != null) { const d = runDateProblem(args); if (d) throw new Error(d) }
       const b = await specFor(args, host)
       if (b.error) throw new Error(b.error)
+      if (args?.date != null) {
+        // SC-8: that day's names, in the server's order — one read of the past-day route; never today's screen
+        const r = await runAsOf(b, args.date)
+        if (r.error) throw new Error(r.error.replace(/\.$/, ''))
+        return asOfSymbols(b.name || null, r.res, FILL_MAX)
+      }
       return produceSymbols(b.spec, { notes: b.notes, name: b.name || null })
     },
     // ⭐ STABILIZATION (2026-10-11 live check, owner ruling: the WHOLE market). Two obvious phrasings,
@@ -1383,10 +1431,18 @@ export function registerScreenerCapabilities() {
       return null
     },
     async answer(_snap, args, host) {
+      // SC-8: a past day the member named that can't be read (future, a span, today) is said before anything is fetched
+      if (args?.date != null) { const d = runDateProblem(args); if (d) return `${d}.` }
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let b
       try { b = await specFor(args, host) } catch (e) { return `I didn't run it: ${e?.message || 'the Screener could not be read'}.` }
       if (b.ask) return b.ask
+      if (args?.date != null && !b.error) {
+        // SC-8: AS OF a past session — one read of the past-day route; never the conversation's last screen (a later "these"
+        // must not re-run TODAY's screen in its place)
+        const r = await runAsOf(b, args.date)
+        return r.error ? r.error : asOfAnswer(b.name || null, r.res, Math.min(SHOW_MAX, args.show || SHOW_DEFAULT))
+      }
       if (b.error) return `I didn't run it: ${b.error}.`
       // the engine's own refusal (a group on a server that has them off, a rule of its own) is the answer, in a sentence
       try {

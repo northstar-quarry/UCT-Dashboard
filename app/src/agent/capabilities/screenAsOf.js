@@ -63,8 +63,12 @@ export async function readAsOf(spec, day) {
 const plural = (n, w) => `${Number(n).toLocaleString()} ${w}${n === 1 ? '' : (w.endsWith('ch') ? 'es' : 's')}`
 /** "as of the close of Fri, Nov 20" for a session the server screened. */
 export const asOfWhen = (session) => `as of the close of ${dayWord(session)}`
-export const refusedLine = (name, day, why) => `I didn't run “${name}” as of ${dayWord(day)}: ${String(why).replace(/\.$/, '')}.`
+// a saved screen is said by its name; an ad-hoc screen (screener.run, name null) as "your screen"
+const called = (name, start = false) => (name != null ? `“${name}”` : start ? 'Your screen' : 'your screen')
+export const refusedLine = (name, day, why) => `I didn't run ${called(name)} as of ${dayWord(day)}: ${String(why).replace(/\.$/, '')}.`
 export const asOfCard = (name, day) => `Run your screen “${name}” ${asOfWhen(day)} — that day's matches, not today's; read when you apply`
+/** The card for an ad-hoc screen (screener.run) as of a past day: its conditions in words, and AS OF that day. */
+export const asOfRunCard = (words, day) => `Screen for ${words} ${asOfWhen(day)} — that day's matches, not today's; read when you apply`
 
 // the entry rule's sentence ("Screened on …, entered at …'s close; every later return is measured from that entry.")
 const isEntryNote = (n) => /every later return is measured from that entry/.test(n)
@@ -77,7 +81,7 @@ export function asOfAnswer(name, res, show) {
   const rows = (res.rows || []).filter(x => x?.ticker)
   const shown = rows.slice(0, show)
   const notes = receiptNotes(res)
-  const text = `“${name}” ${asOfWhen(res.session)}: ${res.total ? `${plural(res.total, 'stock')} matched` : 'no stocks matched'}.`
+  const text = `${called(name, true)} ${asOfWhen(res.session)}: ${res.total ? `${plural(res.total, 'stock')} matched` : 'no stocks matched'}.`
     + (res.market_closed ? ` ${dayWord(res.requested)} was not a trading day, so this is the session before it.` : '')
     + ' These are that session\'s matches and closes, not today\'s.'
     + (shown.length < res.total ? ` Showing the first ${shown.length}.` : '')
@@ -95,5 +99,5 @@ export function asOfSymbols(name, res, cap) {
   const symbols = (res.rows || []).map(x => x?.ticker).filter(Boolean)
   // the notes travel APART from the summary: compose gives each its own receipt line, so a restored receipt (present.js
   // itemFromTurn cuts a line at 300 characters) still holds every one in full
-  return { symbols, count: res.total, cap, summary: `“${name}” ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)`, notes: receiptNotes(res) }
+  return { symbols, count: res.total, cap, summary: `${called(name, true)} ${asOfWhen(res.session)}: ${plural(res.total, 'match')} (that session's, not today's)`, notes: receiptNotes(res) }
 }
