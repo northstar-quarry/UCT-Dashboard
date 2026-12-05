@@ -8,12 +8,14 @@
 // chart for every action that acts on one entry per chart; the action's own target kind, checks, confirm rules and receipts
 // are unchanged. And a clause of a compound request the plan carries no action for is reported, never silently dropped.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, waitFor, screen } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { registerTargetKind, registerCapability } from './capabilities'
 import { sameChartTarget, translateRefs } from './useAgent'
+import { installStepServer } from './testing/stepServer'
+import { _resetAgentConfig } from './agentClient'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -147,4 +149,89 @@ describe('sameChartTarget — one entry per chart, or nothing', () => {
       expect(translateRefs([{ action: 'zzTest.one', target: 'c9', args: {} }], { c9: hit })[0].target).toBe(hit.ref)
     } finally { undo.forEach(u => u()) }
   })
+})
+
+// AUDIT O2 (#3996): a ref that names NO chart (a board / list / screen entry) on a per-chart action is never re-addressed — the
+// `if (!chart) return null` guard. Against real kinds the guard is masked (every per-chart entry names its chart, so nothing
+// matches `null`); the kill is a kind whose ONE entry names no chart: without the guard a chartless ref would be re-addressed
+// to that unrelated entry. Named reason, not "a sibling catches it".
+describe('a ref that names no chart is never re-addressed (AUDIT O2)', () => {
+  const noop = () => null
+  it('fake kind with ONE chartless entry: a non-chart ref is left exactly as sent', () => {
+    const undo = [registerTargetKind({ name: 'zzChartless', list: () => [{ ref: 'zzChartless:only' }], read: noop, stateOf: (s) => s, patch: noop,
+      commit: async () => ({}), landed: () => true, undoPatch: noop, fingerprint: () => '' })]
+    registerCapability({ name: 'zzTest.chartless', target: 'zzChartless', summary: 'test only', risk: 'local',
+      args: { type: 'object', properties: {}, required: [], additionalProperties: false }, check: noop, apply: (s) => s, describe: () => 'test' })
+    try {
+      const m = p.mount(...GRID())
+      const hit = { kind: 'board', ref: 'board' }
+      expect(sameChartTarget({ action: 'zzTest.chartless' }, hit, m.h)).toBeNull()
+      expect(translateRefs([{ action: 'zzTest.chartless', target: 'b9', args: {} }], { b9: hit }, m.h)[0].target).toBe('board')
+    } finally { undo.forEach(u => u()) }
+  })
+
+  it('real panel: indicator.remove addressed to a NON-chart ref stays as sent and is refused as before; nothing removed', async () => {
+    const m = p.mount(...GRID())
+    let used = null
+    p.st.envelopes.push(b => {
+      const per = new Set(['charts', 'indicators', 'indicatorEdits'])
+      used = Object.entries(b.context).filter(([k]) => !per.has(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).map(e => e?.ref).find(r => typeof r === 'string')
+      return p.env('apply', [{ action: 'indicator.remove', target: used, args: { instance: 'ovl:3' } }])
+    })
+    let out = await m.say('remove the SMA 200 from QQQ')
+    out += await approveAll(m)
+    expect(used, 'the board context carries a non-chart ref').toBeTruthy()
+    expect(out).toMatch(REFUSED)
+    for (const id of ['s', 'q']) expect(inst(m, id, 'ovl:3'), out).toBeTruthy()
+  }, 60000)
+})
+
+// AUDIT O3 (#3996): the planner-v2 STEP RUNNER (steps.js) resolves each step's ref through translateRefs WITH the host too —
+// the owner's (i) and (h) shapes, every indicator step addressed by its chart's own c# ref, under the v2 arm (testing/
+// stepServer.js plays the server: the script IS the model). Without the host in steps.js, every step here is refused.
+describe('planner v2 step runner: a chart’s own ref names it for the indicator steps (AUDIT O3)', () => {
+  let srv
+  beforeEach(() => { _resetAgentConfig() })
+  afterEach(() => { srv?.uninstall?.(); _resetAgentConfig() })
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 15000 }) }
+  const chartRef = (sym) => (c) => (c.body.context.charts || []).find(e => e.symbol === sym)?.ref
+  const step = (action, sym, args) => (c) => ({ action, target: chartRef(sym)(c), args })
+
+  it('(i) under v2: SMA 200 off QQQ, SPY EMA 9 yellow, NVDA RSI 14→28 — all by c# refs; TSLA untouched', async () => {
+    srv = installStepServer(p, [
+      step('indicatorStyle.set', 'SPY', { instance: 'ovl:0', property: 'color', value: 'yellow', output: null }),
+      step('indicator.update', 'NVDA', { instance: 'n:rsi', inputs: [{ key: 'period', value: 28 }] }),
+      step('indicator.remove', 'QQQ', { instance: 'ovl:3' }),
+      { reply: 'Done.' },
+    ])
+    const m = p.mount(...GRID())
+    const tsla0 = JSON.stringify(settingsOf(m, 't'))
+    await m.say(I_TEXT)
+    await settled()
+    if (srv.results.some(r => r.status === 'proposed')) { await m.say('do it'); await settled() }
+    expect(srv.results.length, 'the v2 step runner ran').toBeGreaterThanOrEqual(3)
+    const statuses = [...srv.results.map(r => r.status), ...srv.resumes.map(r => r.status)]
+    expect(statuses.filter(s => s === 'refused'), JSON.stringify([srv.results, srv.resumes])).toEqual([])
+    expect(srv.results.map(r => r.refusal || '').join(' ')).not.toMatch(REFUSED)
+    expect(JSON.stringify(inst(m, 's', 'ovl:0'))).not.toBe(DEFAULT_EMA9(m))
+    expect(rsi(m)?.inputs?.period).toBe(28)
+    expect(inst(m, 'q', 'ovl:3'), p.transcript()).toBeUndefined()
+    expect(inst(m, 's', 'ovl:3')).toBeTruthy()
+    expect(JSON.stringify(settingsOf(m, 't'))).toBe(tsla0)
+  }, 60000)
+
+  it('(h) under v2: SPY weekly by its chart ref, RSI 14 added to TSLA by its chart ref', async () => {
+    srv = installStepServer(p, [
+      step('chart.setTimeframe', 'SPY', { timeframe: 'W' }),
+      step('indicator.add', 'TSLA', { defId: 'rsi', inputs: [{ key: 'period', value: 14 }] }),
+      { reply: 'Done.' },
+    ])
+    const m = p.mount(...GRID())
+    await m.say(H_TEXT)
+    await settled()
+    if (srv.results.some(r => r.status === 'proposed')) { await m.say('do it'); await settled() }
+    expect(srv.results.map(r => r.refusal || '').join(' ')).not.toMatch(REFUSED)
+    expect(srv.results.length, 'the v2 step runner ran').toBe(2)
+    expect(p.instancesOn(m.board, 't').some(i => i.defId === 'rsi'), JSON.stringify(srv.results)).toBe(true)
+  }, 60000)
 })
