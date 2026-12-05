@@ -5483,6 +5483,23 @@ def _opposite_labels(labels: List[Any]) -> bool:
                and not any(a in w and b in w for w in words) for a, b in _LABEL_OPPOSITES)
 
 
+def _one_named_indicators_lines(labels: Any) -> bool:
+    """(2026-12-04, capability matrix C0226) Are these labels all lines of ONE checked library indicator? Its lines are
+    separate parameters, so two of them share a formula only when the member set their lengths equal ("short-term ema 3
+    length 4 ... short-term ema 6 length 4" of Guppy): the build the member asked for. `check_named` still holds every
+    number of such a build to the indicator's own parameters, so a collapsed line cannot pass through here."""
+    try:
+        from api.services import named_indicators
+        want = {str(x or "").strip().lower() for x in labels}
+        for e in named_indicators.entries():
+            own = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
+            if len(want) > 1 and want <= own:
+                return True
+    except Exception:                                 # noqa: BLE001 -- fails closed to the refusal
+        return False
+    return False
+
+
 def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
     """Visible outputs of one create with the same tree are refused when their labels name different ones (an
     anchor, an ordinal, a length) or when three or more share it: the labels promise several lines and the chart draws
@@ -5505,7 +5522,7 @@ def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
             names = {str(x or "").strip().lower() for _k, x in before}
             ordinals = {frozenset(w.lower() for w in _LABEL_ORDINAL.findall(str(x or ""))) for _k, x in before}
             if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))
-                                   or _opposite_labels([x for _k, x in before])):
+                                   or _opposite_labels([x for _k, x in before])) and not _one_named_indicators_lines(names):
                 k, first = before[0]
                 raise _Refused(
                     "envelope:same-line-twice",

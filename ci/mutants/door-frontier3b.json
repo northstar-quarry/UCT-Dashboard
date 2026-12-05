@@ -74,6 +74,15 @@
       "to": "    if False:\n",
       "rail": "python -m pytest tests/test_three_declined_says_the_js_reason.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_the_javascript_reason_is_heard_over_pines"
+    },
+    {
+      "id": "F3-R31",
+      "mutant": "two lines of a checked indicator set equal by the member are one line twice again (C0226 Guppy)",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                   or _opposite_labels([x for _k, x in before])) and not _one_named_indicators_lines(names):\n",
+      "to": "                                   or _opposite_labels([x for _k, x in before])):\n",
+      "rail": "python -m pytest tests/test_named_lines_set_equal_by_the_member.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_C0226_the_rule_lets_the_members_equal_lengths_stand"
     }
   ]
 }
