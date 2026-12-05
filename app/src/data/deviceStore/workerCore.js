@@ -95,9 +95,21 @@ export function transferablesOf(res) {
  * @param {object} [o.liveOpts]   extra createLiveFeed options (tests: `load`, `now`, `consumerOpts`)
  * @param {object} [o.engineOpts] extra createDeviceEngine options (tests: `now`)
  */
+/** ⭐ (2026-12-05) THE FEED A FIRST SEED STARTS WAITS FOR A QUIET PAGE. A first seed lands seconds after a new browser's
+ *  first chart, while the member is switching; starting the feed there downloads and replays the whole day so far
+ *  (today.bin) under those switches. Measured on the cloud rig (first-seed A/B, 2 x 632 switches a side): the pass in
+ *  which the first seed landed made 0 flips of 14 switches (12 "shadow-other-row"), painted 0.5-2 s late and left two
+ *  symbols never shown; the passes before and after it matched production. So that start waits until no chart read
+ *  has been asked for FEED_QUIET_MS, at most FEED_QUIET_MAX_MS (the page-load start already waits for the page's own
+ *  idle: client.js, the catch-up gate). Until it runs, a read is what it was before the seed landed. */
+export const FEED_QUIET_MS = 2500
+export const FEED_QUIET_MAX_MS = 90_000
+
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
   now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, jitterMs = 0, random = Math.random,
-  wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)) } = {}) {
+  wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
+  feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
+  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   let engine = null
   let ready = null
   let made = null            // resolves once the engine exists (a read then waits only for its timeframe's open)
@@ -129,6 +141,27 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   const _seedHeld = () => !!engine && Object.keys(engine.info().tfs).length > 0
   /** ...and does the held seed still pass the split guard today (engine.serves, M2)? */
   const _seedServes = () => !!engine && engine.serves() === true
+  let lastReadAt = -Infinity   // the last chart read asked (quietClock): the page is switching
+  let quietStart = null        // the one wait for a quiet page in flight
+  let quietResync = false      // ...and it owes a forced replay into a new seed (a feed already running)
+  /** Start the feed (or, `resync`, replay today into a new seed) once the page is quiet (FEED_QUIET_MS): every place a
+   *  seed that just landed, or a page's report, would have started the day's download and replay under a switch. One
+   *  wait at a time; with no chart read asked it runs at once, in the caller's own turn. */
+  function _startFeedWhenQuiet({ resync = false } = {}) {
+    if (resync) quietResync = true
+    const run = () => {
+      if (!feed) return
+      if (feed.running()) { if (quietResync) { quietResync = false; feed.resync('seed', { force: true }) } }
+      else if (_seedServes()) { quietResync = false; feed.start() }
+    }
+    if (quietStart || !feed) return
+    const t0 = quietClock()
+    const quiet = () => !(quietClock() - lastReadAt < feedQuietMs) || !(quietClock() - t0 < feedQuietMaxMs)
+    if (quiet()) { run(); return }
+    quietStart = (async () => {
+      while (!quiet()) await quietWait(Math.min(250, feedQuietMs))
+    })().catch(() => {}).then(() => { quietStart = null; run() })
+  }
 
   /** M2: a running feed for a seed the split guard now refuses for good stops, and today's overlay is dropped. */
   function _feedCheck() {
@@ -152,8 +185,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // (a seed that serves starts the feed at once while the ingest only waits out its jitter: a new build then
     // resyncs it, _kickIngest; otherwise after the ingest in flight, so the overlay knows the seed's symbols)
     if (!feed.running()) {
-      if (jittering && _seedServes()) feed.start()
-      else Promise.resolve(ingesting).then(() => { if (_seedServes()) feed.start() }).catch(() => {})
+      if (jittering && _seedServes()) _startFeedWhenQuiet()
+      else Promise.resolve(ingesting).then(() => { if (_seedServes()) _startFeedWhenQuiet() }).catch(() => {})
     }
     return { status: feed.running() ? 'running' : (ingesting || _seedServes() ? 'starting' : _seedHeld() ? 'seed-refused' : 'no-seed') }
   }
@@ -198,7 +231,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
           if (!only.length) return
           for (const slot of only) tried.add(slot)
           first.push(...await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt }))
-          if (feed && !feed.running() && _seedServes()) feed.start()
+          _startFeedWhenQuiet()
         }
       }
       await seedFirst()
@@ -230,8 +263,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         lastIngest = out
         // a new seed may name symbols the overlay dropped while it ran: replay today into it; a feed
         // that was waiting for its first seed starts now
-        if (feed?.running() && out.some((r) => r.status === 'ingested')) feed.resync('seed', { force: true })
-        else if (feed && !feed.running() && _seedServes()) feed.start()
+        if (feed?.running() && out.some((r) => r.status === 'ingested')) _startFeedWhenQuiet({ resync: true })
+        else if (feed && !feed.running() && _seedServes()) _startFeedWhenQuiet()
         _feedCheck()
         return out
       })
@@ -249,6 +282,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
+      if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
       await made
       if (!engine) return null
       try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
