@@ -305,6 +305,14 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
             unsure = True
             continue
         own_symbol = sym in _CHART_SYMBOLS or (chart_sym and sym.upper().split(":")[-1] == chart_sym)
+        # ⭐⭐ (2026-12-04 sealed run, round 6) A BENCHMARK NAMED BY ITS TICKER IS ASKED FOR, WHATEVER CHART IS OPEN. A
+        # reusable script relative to SPY, written while the chart is ON SPY, read `request.security("SPY", ...)`: that
+        # was taken for "the chart's own symbol on its own timeframe" (a read nobody asked for), sent back, and the
+        # repair declined it. A symbol written by its letters (never `syminfo.tickerid`) that the member's words name is
+        # the benchmark the script is for: relative to it, it draws flat on this chart, and the reply says so
+        # (`definition_conversation.chart_is_benchmark_line` over `relative_symbols`).
+        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(":")[-1] in named:
+            continue
         if not own_symbol:
             ticker = sym.upper().split(":")[-1]
             if ticker not in named:
@@ -323,6 +331,39 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
     if unsure:
         return OTHER_READ_UNSURE, []
     return (OTHER_READ_NOT_ASKED, sorted(set(unasked))) if unasked else (OTHER_READ_ASKED, [])
+
+
+#: (review of #3886, B3) a symbol input's default, and a request whose symbol is a literal or such an input
+_SYMBOL_INPUT = re.compile(r"\b(\w+)\s*=\s*input(?:\.symbol|\.string)?\(\s*(?:defval\s*=\s*)?[\"']([^\"']+)[\"']")
+_REQUEST_VAR = re.compile(r"\b(\w+)\s*=\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,")
+
+
+def relative_symbols(script: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a script is RELATIVE to: a `request.security` of a symbol written by its
+    letters (or a symbol input's default) whose value is divided by, or differenced against, the chart's own `close`
+    (`close / spy`, `spy - close`, inline too). A script that only reads that symbol (its RSI, its own average, another
+    symbol over it) is relative to nothing here. Read from the code, never the prose; [] when unsure."""
+    if not isinstance(script, str) or not script.strip():
+        return []
+    code = _code_only(script)
+    inputs = {m.group(1): m.group(2) for m in _SYMBOL_INPUT.finditer(code)}
+    out: List[str] = []
+
+    def ticker(expr: str) -> Optional[str]:
+        expr = expr.strip()
+        lit = re.fullmatch(r"[\"']([^\"']+)[\"']", expr)
+        raw = lit.group(1) if lit else inputs.get(expr)
+        return raw.strip().upper().split(":")[-1] if raw else None
+
+    for m in _REQUEST_VAR.finditer(code):
+        t, var = ticker(m.group(2)), re.escape(m.group(1))
+        if t and re.search(r"\bclose\s*[-/]\s*" + var + r"\b|\b" + var + r"\s*[-/]\s*close\b", code):
+            out.append(t)
+    for m in re.finditer(r"\bclose\s*[-/]\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,", code):
+        t = ticker(m.group(1))
+        if t:
+            out.append(t)
+    return list(dict.fromkeys(out))
 
 
 def other_read_repair(unasked: List[str], chart: Any = None) -> str:

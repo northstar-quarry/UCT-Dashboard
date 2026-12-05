@@ -212,7 +212,8 @@ def test_CONTROL_the_bar_20_after_and_a_request_without_after_pass():
 # ── at the door: the member reads the gate's own sentence, the model gets its repair ──
 
 @pytest.mark.parametrize("bad, words, chart, gate", [
-    (PDH_AS_CURRENT, "previous day high low close lines", FIVE_MIN, "envelope:prior-as-current"),
+    # ((2026-12-04, round 6) "envelope:prior-as-current" is SOFT everywhere now: refused twice, it SHIPS with the door's
+    # sentence on what the line reads (`test_AT_THE_DOOR_a_prior_label_refused_twice_ships_saying_what_it_reads`))
     (t3_blend((-0.216, 1.548, -2.052, 1.08)), "a six pass smoothed average on price", DAILY, "envelope:blend-weights"),
     (NEVER_RESETS, "a 3x atr stop under price", DAILY, "envelope:stop-no-reset"),
     (ROLLING, "compare my chart to IWM normalized to 100", DAILY, "envelope:rolling-base"),
@@ -223,6 +224,14 @@ def test_AT_THE_DOOR_refused_twice_the_member_is_told_what_happened(conv, clean_
     r = conv.converse(words, user_id="u1", view=empty_view(0), chart=chart)
     assert r["ok"] is False and len(client.calls) == 2, r
     assert r["gate"] == gate and r["reason"] == dc.GUARD_REFUSALS[gate]
+
+
+def test_AT_THE_DOOR_a_prior_label_refused_twice_ships_saying_what_it_reads(conv, clean_env, model):
+    """(2026-12-04, round 6, coordinator's ruling: the prior-value gate is never a hard refusal)"""
+    client = model([emits(copy.deepcopy(PDH_AS_CURRENT)), emits(copy.deepcopy(PDH_AS_CURRENT))])
+    r = conv.converse("previous day high low close lines", user_id="u1", view=empty_view(0), chart=FIVE_MIN)
+    assert r["ok"] is True and len(client.calls) == 2, r
+    assert "envelope:prior-as-current" in r.get("softened", []) and "is drawn from each bar's own value" in r["reply"]
 
 
 def test_AT_THE_DOOR_the_repair_is_applied(conv, clean_env, model):

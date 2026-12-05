@@ -30,12 +30,22 @@ const Star = ({ filled }) => (
   </svg>
 )
 
+// ⚡ (2026-12-04, the test account's board, production: a timeframe picked from this menu had only the press's ~100 ms hold
+// to prepare its hidden layer, and 6 of 24 picks were refused and redrawn in the click, 56-104 ms) THE MOUSE RESTING ON A
+// ROW NAMES ITS TIMEFRAME, as it does on a bar button (ChartTfBar TF_HOVER_REST_MS): the preparation starts with the rest,
+// 150-300 ms before the press. A pass over the rows names nothing (the rest ends when the pointer leaves the row).
+export const TF_ROW_REST_MS = 80
 function Row({ code, active, fav, onSelect, onToggleFav, onRemove, onIntent = null }) {
+  const restRef = useRef(0)
+  const cancelRest = () => { if (restRef.current) { clearTimeout(restRef.current); restRef.current = 0 } }
+  useEffect(() => cancelRest, [])
   return (
     <div className={`${styles.row} ${active ? styles.rowActive : ''}`}>
       <button type="button" className={styles.rowLabel} onClick={() => onSelect(code)} aria-current={active || undefined}
         // (2026-12-03) a left mouse press names the timeframe before its click (ChartTfBar onTfIntent -> useDoubleBuffer prepareTf)
-        onPointerDown={onIntent && !active ? (e) => { if (e.button === 0 && e.pointerType === 'mouse') onIntent(code) } : undefined}>
+        onPointerDown={onIntent && !active ? (e) => { cancelRest(); if (e.button === 0 && e.pointerType === 'mouse') onIntent(code) } : undefined}
+        onPointerEnter={onIntent && !active ? (e) => { if (e.pointerType !== 'mouse') return; cancelRest(); restRef.current = setTimeout(() => { restRef.current = 0; onIntent(code) }, TF_ROW_REST_MS) } : undefined}
+        onPointerLeave={onIntent && !active ? cancelRest : undefined}>
         {tfLabel(code)}
       </button>
       {active && <span className={styles.check} aria-hidden="true">✓</span>}

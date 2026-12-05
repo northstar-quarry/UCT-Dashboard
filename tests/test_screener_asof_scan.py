@@ -59,7 +59,8 @@ def test_a2_refused_by_name():
         {"key": "list", "op": "in", "values": ["user:1"]},
     ], "rank": {"criteria": [{"key": "uct_composite"}]}}, cols)
     keys = [r["key"] for r in got]
-    assert keys == ["rank", "rs_rank", "adr_pct_1w", "list"]
+    # a ranked scan is refused by the CRITERION it cannot rank on (owner 12-03: ranking itself now runs)
+    assert keys == ["uct_composite", "rs_rank", "adr_pct_1w", "list"]
     assert all(r["reason"] for r in got)
     assert asof_scan.refusals({"filters": [{"key": "adr_pct", "op": "gte", "min": 4}]}, cols) == []
 
@@ -93,12 +94,21 @@ def test_a4_rows_are_built_from_bars_cut_at_the_session(monkeypatch):
     series = _bars(500)
     session = series[300][0]
 
-    def get_bars_before(ticker, tf, n, to_key):
+    from api.services import bars_fetch
+
+    def get_bars(ticker, tf, n):
         if ticker == "GONE":
             return [b for b in series if b[0] < session][-n:]       # stopped trading before the session
-        return [b for b in series if b[0] <= int(to_key)][-n:]
+        return series[-n:]
 
+    def get_bars_before(ticker, tf, n, to_key):
+        return [b for b in get_bars(ticker, tf, 100000) if b[0] <= int(to_key)][-n:]
+
+    real_fmt = bars_fetch._fmt_sqlite_bars
+    monkeypatch.setattr(bars_sqlite, "get_bars", get_bars)
     monkeypatch.setattr(bars_sqlite, "get_bars_before", get_bars_before)
+    # the served series without the serve-time sanitize (no store here): the plain formatter
+    monkeypatch.setattr(bars_fetch, "_fmt_sqlite_bars", lambda rows, tf, ticker=None: real_fmt(rows, tf, None))
     monkeypatch.setattr(listing_break, "current_listing", lambda bars: bars)
     rows = asof_scan._build_chunk(session, ["AAA", "GONE"], {"AAA": {"sector": "Tech", "ipo_date": "2020-01-02"}})
     assert set(rows) == {"AAA"}
@@ -192,7 +202,10 @@ def test_a7_a_past_day_is_a_read(monkeypatch):
     assert r["session"] == "2024-11-27" and r["market_closed"] is True
     assert r["total"] == 1
     row = r["rows"][0]
-    assert row["ticker"] == "AAA" and row["close_then"] == 10.0 and row["company"] == "Aaa Inc"
+    # owner 12-03: the table shows the CHART's price (AAA split 2-for-1 later: traded 10, charted 5); the filter read
+    # the traded one
+    assert row["ticker"] == "AAA" and row["close_then"] == 5.0 and row["company"] == "Aaa Inc"
+    assert row["price"] == pytest.approx(5.0)
     assert row["fwd_1w"] == pytest.approx(20.0)                         # 5 sessions after the Nov 29 entry = Dec 6
     assert row["fwd_1m"] is None                                         # that session has not happened in the fake calendar
     assert row["since_pct"] == pytest.approx(50.0)                       # from the entry close, 5.5 -> 8.25
@@ -242,9 +255,13 @@ def test_a12_the_receipt_says_when_the_data_was_public_and_when_it_entered(monke
     named = {"sector": "Sector", "industry": "industry", "theme": "theme", "company": "company name",
              "security_type": "type", "is_etf": "type", "is_leveraged": "type", "exchange": "exchange",
              "country": "country", "ipo_date": "IPO date"}
-    assert set(named) == set(asof_scan.STATIC_COLUMNS)
+    # optionable / shortable (owner 12-03) are disclosed by their own sentence, added whenever a scan reads them (a15)
+    flags = {"optionable": "Optionable", "shortable": "shortable"}
+    assert set(named) | set(flags) == set(asof_scan.STATIC_COLUMNS)
     for col, word in named.items():
         assert word in asof_scan.STATICS_NOTE, col
+    for col, word in flags.items():
+        assert word in asof_scan.OPTIONS_NOTE, col
 
 
 def test_a8_point_in_time_fundamentals_and_rs_changes():
@@ -269,9 +286,28 @@ def test_a8_point_in_time_fundamentals_and_rs_changes():
     assert rs["rs_rating_ibd"] == 75 and rs["rs_rating_chg_5"] == 5 and rs["rs_rating_chg_20"] == 20 and rs["rs_rank"] == 75
 
 
+def test_a9b_split_ratios_are_read_the_way_the_store_writes_them(monkeypatch):
+    """12-03: the fixture above once used 0.1 / 0.25 (the price step), the code agreed with it, and every
+    archived level before a split came out x1/factor^2. Tie split_factor to the WRITER instead: FMP's
+    numerator/denominator as bars_sanitize stores it, for a forward and a reverse split."""
+    from api.services import bars_sanitize as san
+    from api.services import earnings_estimates
+    from api.services.screener import asof_backfill as b
+    answers = {"/stable/profile": [{"ipoDate": "1999-01-22"}],
+               "/stable/splits": [{"date": "2024-06-10", "numerator": 10, "denominator": 1},     # 10-for-1
+                                  {"date": "2023-01-05", "numerator": 1, "denominator": 3}]}     # 1-for-3 reverse
+    monkeypatch.setattr(earnings_estimates, "_fmp_get", lambda path, params=None: answers[path])
+    splits = san._fetch_meta("AAA")["splits"]
+    # before the 10-for-1 a share traded at 10x today's adjusted price
+    assert b.split_factor(splits, 20240607) == pytest.approx(10.0)
+    # before both: x10 for the forward split, x1/3 for the reverse (the price TRIPLED at a 1-for-3)
+    assert b.split_factor(splits, 20220101) == pytest.approx(10.0 / 3.0)
+
+
 def test_a9_levels_are_as_traded_that_day():
     from api.services.screener import asof_backfill as b
-    splits = [("2024-06-10", 0.1), ("2021-07-20", 0.25)]          # 10-for-1, then 4-for-1 earlier
+    # the store's own convention (new shares per old): 10-for-1 = 10.0, then a 4-for-1 earlier = 4.0
+    splits = [("2024-06-10", 10.0), ("2021-07-20", 4.0)]
     assert b.split_factor(splits, 20240607) == pytest.approx(10.0)     # before the 10-for-1 only
     assert b.split_factor(splits, 20210101) == pytest.approx(40.0)     # before both
     assert b.split_factor(splits, 20241127) == pytest.approx(1.0)
@@ -281,3 +317,93 @@ def test_a9_levels_are_as_traded_that_day():
     assert row["price"] == pytest.approx(1200.0)
     assert row["avg_volume_30d"] == pytest.approx(40_000_000.0)
     assert row["dollar_vol_30d"] == 4.8e10 and row["adr_pct"] == 3.0  # price × shares and percents unchanged
+
+
+def test_a9c_every_dollar_level_in_a_row_is_converted():
+    """12-03 audit: a dollar level left on today's basis while `price` is as traded breaks every comparison between
+    them after a split. The candle context's avg_body / avg_range were missed; this names every one."""
+    from api.services.screener import asof_backfill as b
+    for col in ("price", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "base_pivot_px",
+                "live_base_close_1w", "live_base_close_1m", "live_base_close_1y", "avg_body", "avg_range",
+                "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"):
+        assert col in b.PRICE_LEVEL_COLUMNS, col
+    for col in ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
+                "live_base_min_volume_3d", "shares_outstanding"):
+        assert col in b.SHARE_COUNT_COLUMNS, col
+
+
+def test_a10_a_past_day_uses_the_charts_own_daily_series(monkeypatch):
+    """Owner 12-03: a 2008 RS New Highs scan listed HCC and GOLD, and their replayed charts were empty there --
+    in 2008 those symbols were HCC Insurance and Randgold. The backfill now reads the series the CHART is served
+    (bars_fetch._fmt_sqlite_bars with the ticker: listing cutoff, a renamed company's history), so a past day has a
+    row only where the chart has that day's bar."""
+    from api.services import bars_fetch, bars_sqlite
+    from api.services.screener import asof_scan as S
+    old = [(20080101 + i, 50.0, 50.0, 50.0, 50.0, 1e6) for i in range(5)]           # the earlier company
+    new = [(20170413 + i, 10.0, 10.0, 10.0, 10.0, 1e6) for i in range(5)]           # today's company
+    monkeypatch.setattr(bars_sqlite, "get_bars", lambda t, tf, n: old + new)
+    seen = []
+
+    def served(rows, tf, ticker=None):
+        seen.append((tf, ticker))                       # the ticker is passed: the serve-time sanitize runs
+        keep = [r for r in rows if r[0] >= 20170413]    # the chart's listing cutoff (sanitize_daily_bars)
+        return [{"t": f"{str(r[0])[:4]}-{str(r[0])[4:6]}-{str(r[0])[6:]}", "o": r[1], "h": r[2], "l": r[3],
+                 "c": r[4], "v": r[5]} for r in keep]
+    monkeypatch.setattr(bars_fetch, "_fmt_sqlite_bars", served)
+    assert S._bars_upto("HCC", 20080104) == []          # 2008: not this company, no row
+    got = S._bars_upto("HCC", 20170415)
+    assert [b["t"] for b in got] == [20170413, 20170414, 20170415] and got[0]["c"] == 10.0
+    assert seen[0] == ("D", "HCC")
+
+
+
+# ── owner 12-03: the prebuilt scans that never ran on a past day ──────────────────────────────────────────────────
+
+_VOL_GROUP = {"any": [{"key": "rvol_live", "op": "gte", "min": 1.5},
+                      {"all": [{"none": [{"key": "rvol_live", "op": "gte", "min": 0}]},
+                               {"key": "vol_ratio", "op": "gte", "min": 1.5}]}]}
+
+
+def test_a13_a_typed_group_runs_and_a_live_only_column_is_blank_as_after_the_close(monkeypatch):
+    """52-Week Breakout on Volume: "live volume when there is any, last session's otherwise". On a past day the live
+    column is blank (as after the close), so the group reads that day's full-session vol_ratio."""
+    monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "1")
+    spec = {"filters": [{"key": "new_52w_high", "op": "eq", "value": 1}], "logic": _VOL_GROUP,
+            "sort": {"key": "vol_ratio", "dir": "desc"}}
+    cols = {"new_52w_high", "vol_ratio"}
+    assert asof_scan.refusals(spec, cols) == []
+    rows = {"AAA": {"new_52w_high": 1, "vol_ratio": 2.0}, "BBB": {"new_52w_high": 1, "vol_ratio": 1.2},
+            "CCC": {"new_52w_high": 0, "vol_ratio": 3.0}, "DDD": {"new_52w_high": 1, "vol_ratio": 1.6}}
+    assert asof_scan.evaluate(spec, rows) == ["AAA", "DDD"]
+    # CONTROL: a plain criterion on the live-only column alone is still refused (it would only ever be blank)
+    got = asof_scan.refusals({"filters": [{"key": "rvol_live", "op": "gte", "min": 2}]}, cols)
+    assert [r["key"] for r in got] == ["rvol_live"]
+    # a leaf the session lacks inside a group is refused by name
+    bad = {"filters": [], "logic": {"any": [{"key": "pe_fwd", "op": "lte", "max": 20}]}}
+    assert [r["key"] for r in asof_scan.refusals(bad, cols)] == ["pe_fwd"]
+
+
+def test_a13b_typed_groups_stay_refused_while_the_grammar_is_off(monkeypatch):
+    monkeypatch.setenv("SCREENER_LOGIC_ENABLED", "0")
+    got = asof_scan.refusals({"filters": [], "logic": _VOL_GROUP}, {"vol_ratio"})
+    assert [r["key"] for r in got] == ["logic"]
+
+
+def test_a14_a_ranked_scan_takes_the_top_n_by_the_screeners_own_percentile():
+    """UCT 50 = the top 50 by uct_composite: the screener's weighted percentile over that day's rows."""
+    spec = {"filters": [], "rank": {"criteria": [{"key": "uct_composite"}], "top_n": 2}}
+    assert asof_scan.refusals(spec, {"uct_composite"}) == []
+    rows = {"AAA": {"uct_composite": 50}, "BBB": {"uct_composite": 90}, "CCC": {"uct_composite": None},
+            "DDD": {"uct_composite": 70}}
+    assert asof_scan.evaluate(spec, rows) == ["BBB", "DDD"]          # a row without the criterion is not ranked
+
+
+def test_a15_optionable_is_todays_flag_and_says_so(monkeypatch):
+    """Earnings Momentum never ran on a past day (Optionable had no history): it is today's flag, like the sector."""
+    _fake_run(monkeypatch)
+    monkeypatch.setattr(asof_scan, "_today_statics",
+                        lambda: {"AAA": {"sector": "Tech", "optionable": 1}, "BBB": {"sector": "Energy", "optionable": 0}})
+    r = asof_scan.run({"filters": [{"key": "adr_pct", "op": "gte", "min": 1},
+                                   {"key": "optionable", "op": "eq", "value": 1}]}, "2024-11-27")
+    assert not r.get("refused") and [x["ticker"] for x in r["rows"]] == ["AAA"]
+    assert asof_scan.OPTIONS_NOTE in r["notes"]

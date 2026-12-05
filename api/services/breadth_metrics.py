@@ -255,7 +255,10 @@ DESCRIPTIONS = {
     "mcclellan_osc": "Raw McClellan Oscillator: 19-day EMA minus 39-day EMA of net advances "
                      "(not ratio-adjusted).",
     "adv_decline_cum": "Running total of daily net advances (advance/decline line).",
-    "adv_decline": "Advancing minus declining stocks for the session; negative when decliners lead.",
+    "adv_decline": ("Advancing minus declining stocks versus the prior close (UCTAD / USAD / NYAD / NSAD). It resets "
+                    "every session: near 0 at the open, and a candle's wicks are the day's intraday extremes. Counts "
+                    "common stock and ADRs, not every listed issue, so values differ from TC2000's $NYAD by design. "
+                    "US / NYSE / Nasdaq intraday readings are provisional until tonight."),
     "stage2_count": "Stocks in a Stage 2 uptrend: price > 50-day > 150-day > 200-day MA, "
                     "with the 200-day rising.",
     "stage4_count": "Stocks in a Stage 4 downtrend: price < 50-day < 150-day < 200-day MA, "

@@ -51,8 +51,8 @@
       "id": "CB-1",
       "mutant": "the unchecked route reads the part words only, never the turn's understanding",
       "file": "api/services/definition_conversation.py",
-      "from": "            customised = is_built_in and asks_beyond_built_in(message, first, understanding.get(\"terms\"))\n",
-      "to": "            customised = is_built_in and asks_beyond_built_in(message, first)\n",
+      "from": "            beyond = is_built_in and asks_beyond_built_in(message, first, understanding.get(\"terms\"))\n",
+      "to": "            beyond = is_built_in and asks_beyond_built_in(message, first)\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_compound_ask_the_part_words_missed",
       "expectRed": "test_THE_FINDING_a_compound_ask_the_part_words_missed"
     },
@@ -60,8 +60,8 @@
       "id": "CB-2",
       "mutant": "the house term's built-in is offered for a compound ask",
       "file": "api/services/definition_conversation.py",
-      "from": "            house_built_in = (first if named_indicators.built_in(first) is not None\n                              and not asks_beyond_built_in(message, first, understanding.get(\"terms\")) else None)\n",
-      "to": "            house_built_in = first if named_indicators.built_in(first) is not None else None\n",
+      "from": "                              and bare_built_in_request(message, first, housed[0].get(\"wrote\"))      # (round 6)\n                              and not asks_beyond_built_in(message, first, understanding.get(\"terms\")) else None)\n",
+      "to": "                              else None)\n",
       "rail": "python -m pytest tests/test_door_symbol_and_compound_routing.py -q -p no:cacheprovider -k test_THE_FINDING_a_house_terms_built_in_is_offered_only",
       "expectRed": "test_THE_FINDING_a_house_terms_built_in_is_offered_only"
     },

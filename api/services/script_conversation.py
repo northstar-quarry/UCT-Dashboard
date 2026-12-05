@@ -133,6 +133,10 @@ TOOL = {
             "reply": {"type": "string", "maxLength": pine_authoring.REPLY_MAX_CHARS,
                       "description": ("One or two plain sentences: what the script draws and what a member can change; or, "
                                       "when unsupported, what cannot be built and the closest thing that can.")},
+            # ⭐⭐ (2026-12-04, round 6) the model's decision on a named built-in (`definition_conversation.built_in_facts`)
+            "use_built_in": {"type": "boolean",
+                             "description": ("Only when the request says UCT HAS A BUILT-IN for its name: true when that "
+                                             "built-in covers everything asked (no script is then needed).")},
         },
     },
 }
@@ -342,7 +346,7 @@ def system_blocks() -> List[Dict[str, Any]]:
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
-def _request_text(message: str, chart: Any, strategy: bool = False) -> str:
+def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Optional[str] = None) -> str:
     # ⭐⭐ (2026-12-03, class A) the symbol, with what it is for: this lane read "the chart shows SPY" with no rule at all
     from api.services import definition_conversation as dconv
     on = dconv.chart_symbol_line(chart)
@@ -360,6 +364,7 @@ def _request_text(message: str, chart: Any, strategy: bool = False) -> str:
     # on some charts only), the facts the formula turn is given
     from api.services import data_catalogue
     facts = data_catalogue.script_lane_facts(message)
+    facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
             "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
 
@@ -532,8 +537,9 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
-              turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> List[dict]:
-    out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy) + recent_turns_text(turns)
+              turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
+              built_in: Optional[str] = None) -> List[dict]:
+    out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
@@ -578,7 +584,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 revision: int, contract: str, trace: Optional[Dict[str, Any]] = None,
                 refused: Optional[Mapping[str, Any]] = None, cancelled: Any = None,
                 strategy: bool = False, turns: Any = None,
-                prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> Dict[str, Any]:
+                prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
+                built_in: Optional[str] = None) -> Dict[str, Any]:
     """One script turn. NEVER raises. Returns the door's result dict: on success
     ``{ok, disposition: "answer", turn: "script", reply, script: {name, pine, round}, envelope, ...}``;
     the envelope is an answer that changes nothing (the script is not a patch: the browser's engine
@@ -599,7 +606,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     if walled is not None:
         return _refused(STRATEGY_WALL_GATE, wall_reason(walled, refused.get("errors")))
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy, turns, prior, kept)
+    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in)
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
@@ -663,6 +670,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             if not admission.get("admitted") and unserved:
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
+        # (2026-12-04 sealed run) a benchmark read by name on the benchmark's own chart draws flat here: said, never hidden
+        # (review of #3886, B3) only for a script RELATIVE to that symbol (its close over or minus the chart's own)
+        from api.services import definition_conversation as dconv
+        bench = dconv.chart_is_benchmark_line(pine_authoring.relative_symbols(pine), chart)
+        if bench and bench not in said:
+            said = f"{said} {bench}".strip()
         said = with_kept_line(said, prior, pine)
         # (F025) a namespaced call the built-in list does not hold is said, never refused
         unconfirmed = pine_authoring.unconfirmed_calls(pine)
@@ -717,6 +730,12 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         tool_use_id, answer = _tool_use(msg)
         reply = answer.get("reply") if isinstance(answer, dict) else None
         reply = reply.strip()[:pine_authoring.REPLY_MAX_CHARS] if isinstance(reply, str) else ""
+        # ⭐⭐ (round 6) the model's decision on a named built-in: it covers everything asked, so no script (the door
+        # offers it: `definition_conversation.built_in_or_build`). Only for the built-in this turn was told of.
+        if built_in and isinstance(answer, dict) and answer.get("use_built_in") is True and not prior:
+            trace["script"]["use_built_in"] = built_in
+            return {"ok": True, "use_built_in": built_in, "disposition": "answer", "turn": "noop", "reply": reply,
+                    **extra()}
         declined = isinstance(answer, dict) and answer.get("disposition") == "unsupported"
         # ⭐⭐ (2026-12-04, frontier F077) A QUESTION ABOUT THE SCRIPT CHANGES NOTHING: an `answer` keeps the script as it
         # was (deterministically: whatever script the answer carries is dropped)
