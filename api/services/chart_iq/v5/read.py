@@ -151,7 +151,7 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     elif parent:
         show_bases = [cur, parent]
     else:
-        show_bases = ([cur] if cur else []) + [b for b in in_view if b is not cur and b.breakout_k is not None][-1:]
+        show_bases = ([cur] if cur else []) + [b for b in in_view if b is not cur and b.breakout_k is not None and b.status != "failed"][-1:]   # a failed base is history, not context
     for b in show_bases:
         if b is None:
             continue

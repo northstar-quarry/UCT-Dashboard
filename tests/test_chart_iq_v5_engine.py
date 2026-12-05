@@ -331,3 +331,23 @@ def test_a_flat_top_needs_three_spaced_tests_of_the_pivot():
         return next(b for b in structure.find(S) if b.type == "Flat base" and b.kend == S.n - 1)
     assert flat_base(80).factors["flat_top"] >= 3
     assert flat_base(78.4).factors["flat_top"] < 3
+
+
+def test_a_failed_prior_base_is_not_drawn(monkeypatch):
+    """The prior base is context only when it did not fail; a failed one stays in the read and off the chart."""
+    from api.services.chart_iq.v5 import structure
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    real = structure.find
+
+    def with_status(status):
+        def find(S, piv=None):
+            b = structure.Base(10, 40, 60, 55, 20, 60, 10, "Flat base", 0.8, 0.08, 31, 0.3, breakout_k=41)
+            out = real(S, piv)
+            b.status = status
+            return [b] + out
+        return find
+    drawn = lambda: [o for o in read.analyze_bars(bars, "T")["clean"] if o["kind"] == "base" and o["start"] == bars[10]["t"]]
+    monkeypatch.setattr(read.SR, "find", with_status("worked"))
+    assert drawn(), "control: a prior base that worked is drawn"
+    monkeypatch.setattr(read.SR, "find", with_status("failed"))
+    assert not drawn()
