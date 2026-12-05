@@ -224,6 +224,14 @@ describe('symbolsSetAside: a symbol the plan writes, named by chart, is set asid
     expect([...symbolsSetAside('chart ZQN on every chart except the ZQM one', ['ZQN', 'ZQM'])]).toEqual(['ZQM'])
     expect([...symbolsSetAside('chart ZQN and ZQM except the ZQM chart', ['ZQN', 'ZQM'])]).toEqual(['ZQM'])
   })
+  // the quantifier's noun is a CHART noun only (SYM_CHARTS): "every one" / "all the ones" are NOT a quantified chart set, so the
+  // left-out symbol is set aside and dropped exactly as before the SYM_CHARTS split (it must never read as SYM_NOUNS, which has "ones?")
+  it.each(['every one', 'all the ones'])('"%s" is not a quantified chart set: the left-out symbol is still set aside and dropped', (q) => {
+    for (const t of [`open ZQN and ZQM charts with the 9 ema on ${q} except the ZQM one`, `chart ZQN and ZQM, rsi on ${q} but not ZQM's chart`]) {
+      expect([...symbolsSetAside(t, ['ZQN', 'ZQM'])], t).toEqual(['ZQM'])
+      expect(excludedSymbolPlan(addCharts(['ZQN', 'ZQM']), [t]), t).toMatchObject({ dropped: ['ZQM'], unread: [] })
+    }
+  })
   it('E9 without a plan is unchanged: a chart named by its ticker sets nothing aside', () => {
     for (const t of ["not AMD's chart", 'except AMD charts please', 'every chart except AMD chart', 'all but ZQD panels', 'not the AMD one']) expect(aside(t), t).toEqual([])
   })
