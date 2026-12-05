@@ -54,4 +54,5 @@ def register(reg) -> None:
         gate=(), loader="api.services.market_intel.breadth_reads.sealed_series",
         ops=frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats", "similar"}),
         inventory_rows=(58, 66),
-        derived_from="api.services.market_intel.breadth_reads.SLICE1_METRICS + api.services.breadth_metrics"))
+        derived_from="api.services.market_intel.breadth_reads.SLICE1_METRICS + api.services.breadth_metrics",
+        known_after_close=True))
