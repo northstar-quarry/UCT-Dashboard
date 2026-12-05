@@ -23,9 +23,14 @@ const META = { fields: [
   { key: 'market_cap', label: 'Market Cap', type: 'range', unit: '$' },
   { key: 'chg_pct_3m', label: '3M %', type: 'range', unit: '%' },
 ] }
+// a latest-session measure (`post`): the real run applies it after the Screener's own filters; screen.explain never sees it
+const SESS = 'Session $ Volume (latest session) is at least $10M'
+const POST = [{ key: 'sess_dv', op: 'gte', min: 1e7, label: SESS }]
 const SAVED = { saved: [{ id: 7, name: 'ZQ Momentum', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }] } },
-  { id: 9, name: 'ZQ Rated', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } }],
+  { id: 9, name: 'ZQ Rated', spec: { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }] } },
+  { id: 11, name: 'ZQ Session', spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5 }], post: POST } }],
 starters: [{ id: 'starter_zq', name: 'ZQ Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } },
+  { id: 'starter_sess', name: 'ZQ Session Starter', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }], post: POST } },
   // a starter whose id LOOKS numeric: never sent as saved_id (the server would read the MEMBER's screen 12)
   { id: '12', name: 'ZQ Numbered Starter', spec: { filters: [{ key: 'adr_pct', op: 'gte', min: 3 }] } }] }
 
@@ -123,6 +128,43 @@ describe('screener.explain: which screen', () => {
     } finally { noteConversation(null) }
   })
 
+  // AUDIT K1: the server's 'in' is the Screener's own filters only; the run ALSO applies the latest-session measures, which
+  // were never checked — so with any of them the member is never told the stock IS in the results
+  const IN = () => envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS] })
+  it('K1: the last screen with a latest-session measure and an "in" verdict: never "is in the results", the unknown is said', async () => {
+    noteConversation('ac_zq')
+    try {
+      restored = { value: { spec: { filters: [{ key: 'adr_pct', op: 'gt', min: 5, label: 'ADR' }], post: POST, sort: null }, name: null } }
+      nextExplain = IN
+      const a = await explain({ symbol: 'ZQAB', screen: null })
+      expect(a.text).not.toContain('is in the results')
+      expect(a.text).toMatch(/isn't known whether/)
+      expect(a.text).toContain(`couldn't be checked here (${SESS})`)
+    } finally { noteConversation(null) }
+  })
+
+  it.each([
+    ['the member\'s own screen (by id)', '11', { symbol: 'ZQAB', saved_id: 11 }],
+    ['a starter (by its spec)', 'ZQ Session Starter', { symbol: 'ZQAB', spec: { filters: [{ key: 'price', op: 'gte', min: 10 }] } }],
+  ])('K1: a saved screen with a latest-session measure, %s: the measure is named as not checked (never sent) and "in" is never stated', async (_which, screen, params) => {
+    await loadSaved()
+    nextExplain = IN
+    const a = await explain({ symbol: 'ZQAB', screen })
+    expect(explainCalls().map(c => c[1].params)).toEqual([params])
+    expect(a.text).not.toContain('is in the results')
+    expect(a.text).toMatch(/isn't known whether/)
+    expect(a.text).toContain(`couldn't be checked here (${SESS})`)
+    expect(a.table.rows.at(-1)).toEqual({ condition: SESS, value: '—', result: 'Not checked here', margin: '—' })
+  })
+
+  it('K1: a saved screen with NO latest-session measure keeps the plain "in the results" answer', async () => {
+    await loadSaved()
+    nextExplain = IN
+    const a = await explain({ symbol: 'ZQAB', screen: '7' })
+    expect(a.text).toMatch(/^ZQAB is in the results of “ZQ Momentum”: it passes all 1 condition\./)
+    expect(a.text).not.toContain("couldn't be checked")
+  })
+
   // AUDIT-2 J4 (licensing, F-16): the last screen is checked whole, before anything is read. A hidden rating only in `post`
   // never reaches the server's refusal (this path sends criteria() only), so the browser's own refusal is the one that holds.
   it.each([
@@ -204,6 +246,21 @@ describe('screener.explain: the member\'s answer (pure, from the computed facts 
     const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS], top_n: 25 }), { name: '“ZQ Momentum”' })
     expect(a.text).toMatch(/^ZQAB is in the results of “ZQ Momentum”: it passes all 1 condition\./)
     expect(a.text).toContain('the screen also keeps only its top 25 by rank; where ZQAB places in that rank was not checked')
+  })
+
+  it('K1: "in" with an unchecked latest-session measure: passes what could be checked, membership unknown — never "is in the results"', () => {
+    const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS], top_n: 25 }), { name: '“ZQ Momentum”', unchecked: [SESS] })
+    expect(a.text).not.toContain('is in the results')
+    expect(a.text).toMatch(/^ZQAB passes every condition of “ZQ Momentum” that UCT could check \(1 condition\), but 1 latest-session condition was not checked, so it isn't known whether the screen's results include ZQAB\./)
+    expect(a.text).toContain('the screen also keeps only its top 25 by rank; where ZQAB places in that rank was not checked')   // the top_n note: unchanged
+    const two = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS] }), { name: NAME, unchecked: [SESS, 'Session RVOL (latest session) is above 2'] })
+    expect(two.text).toMatch(/2 latest-session conditions were not checked, so it isn't known whether/)
+    expect(two.text).not.toContain('is in the results')
+  })
+
+  it('K1: "in" with nothing unchecked keeps its wording exactly', () => {
+    const a = explainAnswer(envOf({ verdict: 'in', in_results: true, passed: 1, failed: 0, conditions: [CAP_PASS] }), { name: '“ZQ Momentum”', unchecked: [] })
+    expect(a.text.split('\n')[0]).toBe('ZQAB is in the results of “ZQ Momentum”: it passes all 1 condition.')
   })
 
   it('a blank value, a kept unknown and an unchecked condition are each said in words, never as 0', () => {
