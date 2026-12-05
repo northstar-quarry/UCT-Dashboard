@@ -60,7 +60,7 @@ export function indefiniteChart(text) {
   const s = String(text || '')
   if (saysOtherChart(s)) return true
   for (const m of s.matchAll(/[A-Za-z]+/g)) {
-    if (!chartishWord(m[0]) && m[0].toLowerCase() !== 'one') continue
+    if (!chartishWord(m[0])) continue
     if (XO_INDEF_BEFORE.test(`${s.slice(0, m.index + m[0].length)} `)) return true
   }
   return false
