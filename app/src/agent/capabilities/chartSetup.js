@@ -44,6 +44,7 @@ import { RANGE_OPTS } from '../../components/chart/rangeOptions'
 import { averageCount, withAveragesShown } from '../../components/chart/averageVisibility'
 import * as nativeRegistry from '../../components/chart/engine/nativeRegistry'
 import { prefWriteFailed, readsBack } from '../prefFailure'
+import { applyAppearanceToOtherCharts, countOtherCharts } from '../../pages/charts/chartAppearanceAll'
 import { compareDisplayOfWords, groupOnlyOfWords } from './comparePhrases'
 
 const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -193,6 +194,43 @@ export function registerChartSetupCapabilities() {
     describe: (b, a, { from }, env) => (sameJson(b.cs, a.cs) ? null
       : `Copied the look of ${env?.peer?.(from)?.label || 'the other chart'} — colors, theme, chart type, scale and display settings; this chart's indicators, comparisons and timeframes are unchanged`),
     noop: () => 'It already looks exactly like that chart',
+  })
+
+  // ── chartSetup.copyLookAll: Chart Settings → "Apply to all charts" (owner 11-16; the Agent's door, gap list C1) ──
+  // The button's OWN computation, nothing re-derived: pages/charts/chartAppearanceAll.applyAppearanceToOtherCharts over the
+  // layout's widgets (every chart surface: main tabs, extra chart tabs, chart widget-tabs), the source surface's look as it
+  // draws now (its `cs`, as the button reads chartCs), and the member's chart_settings as the seed (board snapshot lookOf).
+  // "Look" is chartAppearance.js's: each chart keeps its symbol, timeframe, indicators, drawings, panes, compare symbols and
+  // scales. ONE board write (the board kind's own commit), ONE Undo; proposed first — a whole-board change, as the button
+  // confirms before it applies.
+  registerCapability({
+    target: 'board', surfaces: ['charts'], available: onCharts,
+    name: 'chartSetup.copyLookAll',
+    risk: 'confirm',
+    summary: 'Make EVERY other chart in the layout look like ONE chart — Chart Settings → "Apply to all charts": its chart type, colors, canvas, header and markers. Each chart keeps its own symbol, timeframe, indicators, drawings, comparisons and scales. Shown as a proposal first; one Undo puts every chart back.',
+    hints: 'target = the ref of the board entry; from = the ref of the chart whose look the others take. For ONE other chart use chartSetup.copyLook.',
+    argRefs: { from: 'chart' },
+    args: { type: 'object', properties: { from: { type: 'string' } }, required: ['from'], additionalProperties: false },
+    check(st, { from }, env) {
+      const src = (env?.target?.lookCharts || []).find(c => c.ref === from)
+      if (!src) return 'Which chart\'s look should the others take? Name a chart on this board.'
+      const n = src.surface ? countOtherCharts(st.board, src.surface) : null
+      if (n == null) return `${src.label} isn't one of this layout's charts (a Multi Chart cell has no "Apply to all charts"), so nothing changed.`
+      if (n === 0) return 'There\'s no other chart in this layout to apply it to.'
+      return null
+    },
+    apply(st, { from }, env) {
+      const src = env.target.lookCharts.find(c => c.ref === from)
+      const r = applyAppearanceToOtherCharts(st.board, src.surface, src.cs, env.target.lookSeed)
+      return r.count && !sameJson(r.widgets, st.board) ? { ...st, board: r.widgets } : st
+    },
+    describe(b, a, { from }, env) {
+      if (sameJson(b.board, a.board)) return null
+      const src = (env?.target?.lookCharts || []).find(c => c.ref === from)
+      const n = src?.surface ? countOtherCharts(b.board, src.surface) : 0
+      return `Applied ${src?.label || 'that chart'}'s look to the ${n} other chart${n === 1 ? '' : 's'} in this layout — chart type, colors, canvas, header and markers; each keeps its own symbol, timeframe, indicators, drawings and comparisons`
+    },
+    noop: () => 'Every other chart in this layout already has that look',
   })
 
   registerCapability({

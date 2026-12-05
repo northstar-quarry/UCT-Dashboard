@@ -151,6 +151,9 @@ export function buildChartSource({ chartApiById, getWidgets, selectedChart = nul
           // C2-094: the id this chart's Indicator Alerts popover is mounted with (ChartWidget's paneChartId: the widget id, or
           // widget:tab on an added chart tab) — what a "this chart only" indicator alert is scoped to
           alertScope: e.r.tabId ? `${e.r.chartId}:${e.r.tabId}` : e.r.chartId,
+          // the chart's address in the layout as ChartWidget knows itself (Chart Settings → "Apply to all charts":
+          // chartAppearanceAll's `{ chartId, tabId }`) — chartSetup.copyLookAll's source
+          surface: { chartId: e.r.chartId, tabId: e.r.tabId ?? null },
           // the chart's hand-placed watermark (opts.watermarkPos), which beats cs.watermark.x/y; null = centred
           watermarkPos: e.r.watermarkPos ?? null,
           // the workspace chart theme this chart draws with ('sunrise' overrides the member's canvas colors)

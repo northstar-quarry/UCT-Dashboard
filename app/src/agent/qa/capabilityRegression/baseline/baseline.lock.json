@@ -7672,6 +7672,26 @@
      "modes": {}
     }
    }
+  },
+  "chartSetup.copyLookAll": {
+   "digest": "20e1a3dab7ce784c",
+   "phrasings": {
+    "make all my charts look like this one": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make every chart look like the NVDA chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "copy the look of this chart to the other charts": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
   }
  },
  "refusals": {
@@ -8054,6 +8074,11 @@
   },
   "GW-S4.study-catalog-then-run": {
    "digest": "a4165ef50c27e376",
+   "gap": false,
+   "mode": null
+  },
+  "GW-C1.copy-look-all-then-undo": {
+   "digest": "d9ca54983f1d5015",
    "gap": false,
    "mode": null
   }

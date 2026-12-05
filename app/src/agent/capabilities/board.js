@@ -119,7 +119,21 @@ function snapOf(host) {
   const detached = s.raw.filter(w => !onGrid.has(String(w.id))).map(w => String(w.id))
   const doorOf = (id) => { try { return host?.widgets?.door?.(id) || null } catch { return null } }
   return { ref: 'board', label: 'Board', doorOf, doors: doorsOf(s.raw, doorOf), raw: s.raw, groupSyms: s.groupSyms, layoutTheme: s.layoutTheme, grid: s.grid, minOf: s.minOf, repack: s.repack, resize: s.resize, themeAll: s.themeAll, extraGroups: s.extraGroups === true, lists, detached, fitsWatchlist: s.fits?.watchlist === true,
-    charts: chartsOf(host), maxWidgets: s.max }
+    charts: chartsOf(host), maxWidgets: s.max, ...lookOf(host) }
+}
+// chartSetup.copyLookAll (Chart Settings → "Apply to all charts"): every chart the Agent can see with the look it draws now
+// and its layout address (`surface`: ChartWidget's chartId / tabId), and the member's chart_settings — the seed a never-edited
+// chart starts from: `mergeChartSettings(prefs.chart_settings)`, exactly what ChartsWorkspace hands chartAppearanceAll (the
+// defaults when the pref is unset). Unreadable prefs → the defaults too (the board still draws the defaults then).
+function lookOf(host) {
+  let list = []
+  try { list = host?.charts?.list?.() || [] } catch { list = [] }
+  const lookCharts = list.filter(c => c?.ref).map(c => ({ ref: c.ref, label: c.label || c.ref, cs: c.cs || {}, surface: c.surface || null }))
+  let raw = null
+  try { raw = host?.prefs?.read?.()?.chart_settings ?? null } catch { raw = null }
+  let lookSeed
+  try { lookSeed = mergeChartSettings(raw) } catch { lookSeed = mergeChartSettings(null) }
+  return { lookCharts, lookSeed }
 }
 // widget id → what its door reports for its `door` controls: the widget's own state, not stored anywhere
 function doorsOf(raw, doorOf) {

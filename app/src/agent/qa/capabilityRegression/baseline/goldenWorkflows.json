@@ -1850,6 +1850,53 @@
           }
         }
       ]
+    },
+    {
+      "id": "GW-C1.copy-look-all-then-undo",
+      "source": "Charts gap list C1 (12-04, pl worker): Chart Settings → \"Apply to all charts\" for the Agent — proposed, applied on Apply, one Undo puts every chart back",
+      "capabilities": [
+        "chartSetup.copyLookAll",
+        "agent.undo"
+      ],
+      "board": "TWO_LOOKS",
+      "steps": [
+        {
+          "say": "make all my charts look like this one",
+          "model": {
+            "disposition": "propose",
+            "ops": [
+              {
+                "action": "chartSetup.copyLookAll",
+                "target": "$board",
+                "args": {
+                  "from": "$ctx:charts.0.ref"
+                }
+              }
+            ]
+          },
+          "expect": {
+            "proposal": true,
+            "unchanged": true
+          },
+          "approve": true,
+          "afterApprove": {
+            "setting": {
+              "chart": 1,
+              "key": "chartType",
+              "value": "line"
+            },
+            "receipt": true,
+            "undoable": true
+          }
+        },
+        {
+          "say": "undo",
+          "expect": {
+            "restored": true,
+            "modelTurns": 0
+          }
+        }
+      ]
     }
   ]
 }
