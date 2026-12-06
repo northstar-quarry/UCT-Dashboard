@@ -97,6 +97,9 @@ const _hit = (cols) => {
     // join for an entry that still starts there (persist.deviceWhole, network.deepPending). null: not known whole.
     wholeFrom: cols.whole === true ? cols.t[0] : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
+    // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
+    // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
+    of: cols,
     get rows() { return rows || (rows = columnsToRows(cols)) },
   }
 }
