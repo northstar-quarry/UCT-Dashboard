@@ -174,6 +174,9 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         # (the generic `import` is met by its libraries, never a row: `missing_capabilities`); KPSaR [BackQuant]
         # (community) + vw-library-import, MATCH runtime-on at engine 85 graded WITH production's store (A8: store-held)
         "library:TradingView/ta/7",
+        # coverage item 3 (coordinator ruling 2026-12-06): PineCoders/ConditionalAverages/2 pinned at its sha, runtime-only;
+        # Rolling VWAP (community, RDDT + SPY 1D) + vw-lib-conditional-averages, MATCH runtime-on at engine 98, store-held
+        "library:PineCoders/ConditionalAverages/2",
         # coverage item 4c (coordinator ruling 2026-12-06): request.financial as UCT data on the separately named
         # uct-data path (never MATCH, Studio ruling 2026-11-14): tests/test_pine_financial_uct_data_admission.py
         "request-financial",
@@ -1504,6 +1507,25 @@ def test_A8_a_library_rows_evidence_was_graded_with_that_version(monkeypatch):
     assert why_not in whys("d" * 64)          # graded with other code under the same version
     v[cid].pop(store_held.FIELD)
     assert why_not in whys(sha)               # graded without the store at all
+
+
+def test_CA2_library_row_is_admitted_only_at_the_graded_sha():
+    """(coverage item 3, 2026-12-06) The CA2 row admits on its three store-held MATCH captures at ITS sha; the same
+    row naming any other sha (row and entries alike) is refused, since no snapshot row was graded with that code."""
+    cap = "library:PineCoders/ConditionalAverages/2"
+    doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
+    row = doc["capabilities"][cap]
+    assert row["admitted"] is True and len(row["evidence"]) == 3
+    assert cap in set(rt.admitted_capabilities()["admitted"])
+    assert _phantoms({cap: row}) == [] and rg.pine_capability_admission(cap, row) == []
+    # MUTANT: a wrong sha must be refused
+    bad = copy.deepcopy(row)
+    bad["sha256"] = "0" * 64
+    for e in bad["evidence"]:
+        e["library"]["sha256"] = "0" * 64
+    why = "its snapshot row was not graded with that library version at the row's sha"
+    assert {w for _c, _i, w in _phantoms({cap: bad})} >= {why}
+    assert len([1 for _c, _i, w in _phantoms({cap: bad}) if w == why]) == 3
 
 
 def test_A8_the_rail_can_fail():

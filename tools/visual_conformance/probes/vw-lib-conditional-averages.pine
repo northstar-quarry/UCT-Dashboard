@@ -1,0 +1,14 @@
+// UCT probe — coverage-b item 3: the exports of PineCoders/ConditionalAverages/2, the second importing script for
+// its `library:` row (Rolling VWAP is the first, community). Written for this repository's capture rig; it holds no
+// library code. TradingView's own editor fetches the library when this is pasted.
+//@version=6
+indicator("UCTPROBE CA2 conditional averages", overlay = false)
+import PineCoders/ConditionalAverages/2 as pc
+
+up = close > open
+plot(pc.avgWhen(close, up), "C01 avgWhen close up")
+plot(pc.avgWhenLast(volume, up, 5), "C02 avgWhenLast volume up 5")
+plot(pc.avgWhenInLast(close, up, 20), "C03 avgWhenInLast close up 20")
+plot(pc.avgSince(close, ta.change(time("M")) != 0), "C04 avgSince month")
+plot(pc.totalForTimeWhen(volume, 1000 * 60 * 60 * 24 * 10), "C05 totalForTimeWhen volume 10d")
+plot(pc.totalForTimeWhen(close, 1000 * 60 * 60 * 24 * 30, up, 3), "C06 totalForTimeWhen close 30d up minBars 3")
