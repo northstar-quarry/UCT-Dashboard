@@ -36,7 +36,7 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
-import { resolveReferent, liveReferent, nameCandidates, nameConflict, NAME_WORDS_MAX } from './referents'
+import { resolveReferent, liveReferent, nameCandidates, nameConflict, NAME_WORDS_MAX, opCharts } from './referents'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -3889,8 +3889,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const words = new Set()
         if (nameWord && !lexiconFor(host).words.has(nameWord.toLowerCase())) words.add(nameWord.toLowerCase())      // "price" is a word, not a name
         // ⭐ family 3 (AUDIT R3): every word that could be a company name ("put tesla on…", "the nvidia one"), at most NAME_WORDS_MAX
-        // per turn in all, inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before
-        if (screened.ops.length) {
+        // per turn in all, inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before.
+        // Only for a plan that WRITES a chart (a name identifies a chart; a screen, a list or a breadth question never waits on it)
+        if (screened.ops.some(o => opCharts(host, o)?.size > 0)) {
           const names = nameCandidates(text, host).filter(w => !words.has(w))
           if (names.length + words.size <= NAME_WORDS_MAX) for (const w of names) words.add(w)
         }
