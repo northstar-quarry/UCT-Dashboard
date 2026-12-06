@@ -217,14 +217,17 @@ const VOLUME_PROFILE_WORDS = /^(volume ?profile|vpvr|vp)$/i
 export const VP_NOT_AN_ADD = 'Volume Profile isn’t added from the Indicator Library — it is the chart’s own overlay. Say “turn on Volume Profile” and I’ll switch it on.'
 
 // ── sentences for every refusal the interface returns (§15.4) ──
-export function refusalSentence(res, { chart = 'that chart', op = null } = {}) {
+// `gone`: the sentence is said at COMMIT time, about an indicator that was on the chart when the change was planned (it was
+// removed since) — "any more". At plan time nothing says it was ever there (acceptance 2c: "remove the 100 EMA from XLK" on a
+// chart that never had one), so the sentence says only that it isn't there.
+export function refusalSentence(res, { chart = 'that chart', op = null, gone = false } = {}) {
   const r = res && res.reason
   switch (r) {
     case REASONS.READONLY: return `Indicators on ${chart} can't be changed from here.`
     case REASONS.PERMISSION_CHANGED: return `Your permission to change indicators on ${chart} changed since I planned this, so I didn't change anything.`
     case REASONS.UNKNOWN_DEFINITION: return 'I don’t know that indicator for your account (it isn’t a built-in indicator or one of your own saved indicators).'
     case REASONS.UNSUPPORTED_DEFINITION: return 'That indicator can’t be added this way. Classic overlay averages and Volume Profile are added from Chart Settings.'
-    case REASONS.NOT_FOUND: return `That indicator isn't on ${chart} any more.`
+    case REASONS.NOT_FOUND: return `That indicator isn't on ${chart}${gone ? ' any more' : ''}.`
     case REASONS.AMBIGUOUS: {
       // the legend's own names, never internal ids; two with the SAME name are told apart by legend order
       const cands = res.detail?.candidates || []
@@ -571,7 +574,7 @@ export const indicatorEditsKind = {
     const step = patch.undo
       ? undoIndicatorMutation(cur.cs, patch.undo, ctx)
       : applyIndicatorMutation(cur.cs, patch.change.plan, { ...ctx, storedSettings: cur.stored ?? null })
-    if (!step.ok) throw fail(refusalSentence(step, { chart: label, op: patch.change?.plan?.op }))
+    if (!step.ok) throw fail(refusalSentence(step, { chart: label, op: patch.change?.plan?.op, gone: true }))
     if (!patch.undo) proposed.delete(planKey(chartRef, patch.change.request))
     // ⭐ P2: the Agent itself is about to change this chart's indicators — every other plan cached for it was made
     // on the state before ("make the 20 red AND dashed": the second step), so it is planned afresh. A change made

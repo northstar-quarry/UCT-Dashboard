@@ -108,16 +108,20 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
   // 1 — real targets (creators included), in plan order
   for (const p of real) {
     const kind = getTargetKind(p.kind)
+    // Q-2 (CHARTS-FULFILMENT-AUDIT 12-06): an EARLIER step of this same commit may have changed what this target is (chartGrid.set
+    // re-symbolled the reused chart) — its receipt names the target as it is when THIS step acts on it, not the pre-plan snapshot.
+    // With nothing landed yet, the freshness gate above has just shown the snapshot is the target as it is.
+    const label = (landed.length && kind.read(host, p.ref)?.label) || p.snap.label
     let res
     try { res = await kind.commit(host, p.ref, p.patch) } catch (e) {
       // A step that threw part-way says what it had already made (`e.created`) so it
       // is taken back too, and whether it left a write it could not undo (`e.unreverted`)
       // — the receipt never claims "nothing was left changed" when that is not so.
       if (e?.created && Object.keys(e.created).length) {
-        landed.push({ ref: p.ref, kind: p.kind, label: p.snap.label, siblings: p.siblings, lines: [], before: p.snap, after: kind.read(host, p.ref), patch: p.patch, partial: e.created })
+        landed.push({ ref: p.ref, kind: p.kind, label: label, siblings: p.siblings, lines: [], before: p.snap, after: kind.read(host, p.ref), patch: p.patch, partial: e.created })
       }
       // (`e.say`: a kind's own complete sentence carried beside a short reason — indicatorEdits' save failures)
-      return fail(p.snap.label, `failed (${e?.message || 'error'})`, { dirty: !!e?.unreverted, note: e?.keptNote || null,
+      return fail(label, `failed (${e?.message || 'error'})`, { dirty: !!e?.unreverted, note: e?.keptNote || null,
         say: e?.say || (e?.complete && e?.message ? e.message : null), gate: e?.gate || null, onScreen: !!e?.onScreen })
     }
     if (res && res.created) Object.assign(aliases, res.created)
@@ -128,13 +132,13 @@ export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
       // A creator may have made some of its resources before failing; its result
       // says which, so compensation closes exactly those.
       if (res && res.created && Object.keys(res.created).length) {
-        landed.push({ ref: p.ref, kind: p.kind, label: p.snap.label, siblings: p.siblings, lines: [], before: p.snap, after: snap, patch: p.patch, partial: res.created })
+        landed.push({ ref: p.ref, kind: p.kind, label: label, siblings: p.siblings, lines: [], before: p.snap, after: snap, patch: p.patch, partial: res.created })
       }
-      return fail(p.snap.label, 'did not take effect')
+      return fail(label, 'did not take effect')
     }
     // A kind whose commit reports what ACTUALLY happened (`res.lines` — e.g. the Create Indicator
     // opener: prefilled, or a draft restored instead) is receipted from that, not from the plan.
-    landed.push({ ref: p.ref, kind: p.kind, label: p.snap.label, siblings: p.siblings, lines: Array.isArray(res?.lines) && res.lines.length ? res.lines : p.lines, before: p.snap, after: snap, patch: p.patch, created: res?.created || null, ...(res && res.undoData ? { undoData: res.undoData } : {}), ...(res && Array.isArray(res.followUps) ? { followUps: res.followUps } : {}) })
+    landed.push({ ref: p.ref, kind: p.kind, label: label, siblings: p.siblings, lines: Array.isArray(res?.lines) && res.lines.length ? res.lines : p.lines, before: p.snap, after: snap, patch: p.patch, created: res?.created || null, ...(res && res.undoData ? { undoData: res.undoData } : {}), ...(res && Array.isArray(res.followUps) ? { followUps: res.followUps } : {}) })
   }
 
   // 2 — created targets: resolve the alias, re-plan on the REAL target, commit

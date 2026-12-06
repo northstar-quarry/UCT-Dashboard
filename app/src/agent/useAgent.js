@@ -86,7 +86,8 @@ import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConfli
 import { screenDuplicateAdds, wantsCopy } from './duplicates'
 import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindings, repairDropped, repairDroppedLines, repairedDisposition, withoutWordingApprovals } from './nl1/interpreter'
 import { NL1_MAX_NEED } from './nl1/selection'
-import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
+import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf, indicatorEditsRef } from './capabilities/indicatorEdits'
+import { chartOfIndicators } from './capabilities/indicators'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
 import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
@@ -147,6 +148,21 @@ function argRefsBack(op, refMap, isAlias = () => false) {
   return args
 }
 
+// RC-B (owner (i), 12-05; CHARTS-FULFILMENT-AUDIT 12-06): the context lists each chart's indicators TWICE — `indicators`
+// (read only: the names and instance ids) and `indicatorEdits` (the one target an edit takes). A model that read the id off
+// the `indicators` row and aimed the edit at THAT row's ref was refused "That target is not on the workspace". An edit (a
+// capability whose target is `indicatorEdits`) aimed at a chart's `indicators` ref goes to the SAME chart's `indicatorEdits`
+// ref — only when exactly one such ref was published this turn; missing, two, or another chart's → null (sent as is, and
+// refused as before). The context itself is unchanged.
+function editTwinOf(cap, hit, refMap) {
+  if (cap?.target !== 'indicatorEdits' || hit?.kind !== 'indicators') return null
+  const chart = chartOfIndicators(hit.ref)
+  if (chart == null) return null
+  const want = indicatorEditsRef(chart)
+  const twins = Object.values(refMap || {}).filter(v => v?.kind === 'indicatorEdits' && v.ref === want)
+  return twins.length === 1 ? want : null
+}
+
 // The model's short refs → real refs. ⛔ An ALIAS the plan itself declared (a creator's `as`,
 // e.g. a new list "w1") wins over a context ref spelled the same way, for every LATER op that
 // expects that kind — the model picks alias names freely, and "w1" may also be the short ref
@@ -157,7 +173,7 @@ export function translateRefs(ops, refMap) {
   const isAlias = (v, kinds) => typeof v === 'string' && aliasKind[v] != null && (!kinds || [].concat(kinds).includes(aliasKind[v]))
   return (ops || []).map((o) => {
     const cap = getCapability(o?.action)
-    const target = isAlias(o?.target, cap?.target) ? o.target : (refMap[o?.target]?.ref || o?.target)
+    const target = isAlias(o?.target, cap?.target) ? o.target : (editTwinOf(cap, refMap[o?.target], refMap) || refMap[o?.target]?.ref || o?.target)
     const out = { ...o, target, args: argRefsBack(o, refMap, isAlias) }
     const c = cap?.creates?.(o?.args || {})
     if (c?.alias) aliasKind[c.alias] = c.kind
