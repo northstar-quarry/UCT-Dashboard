@@ -2767,14 +2767,17 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
 
 def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = None) -> dict:
     """A repaired plan never runs at once when the repair could have changed WHAT it writes. Never makes anything LESS guarded.
-    ⛔ AUDIT-2 condition 1 (a5): repaired from a TALK reply that carried writes, a plan that keeps a write is a card (propose).
+    ⛔ AUDIT-2 condition 1 (a5), and a2 (blind review): repaired from a TALK reply that carried writes, or from an unknown action,
+    a plan that keeps a write is a card (propose).
     ⛔ AUDIT-1 (#4074, a4): repaired from args off schema, a plan whose write targets any ref the faulted plan did not name
     (`from_targets`: the first plan's op targets) is a card — only a plan that fixes the args on the SAME targets applies."""
     cause = usage.get("repair_cause") or []
     if not isinstance(envelope, dict) or envelope.get("disposition") != "apply":
         return envelope
     writes = [o for o in envelope.get("ops") or [] if isinstance(o, dict) and o.get("action") not in DATA_READ_ACTIONS]
-    if "a5_talk_with_writes" in cause and writes:
+    # ⛔ blind review (#4074, a2): repaired from an UNKNOWN action, the model may SUBSTITUTE another action — a write the member
+    # never asked for, the same class as the ref-shift door. Like a5, a repaired plan that keeps a write is a card (propose).
+    if ("a5_talk_with_writes" in cause or "a2_unknown_action" in cause) and writes:
         return {**envelope, "disposition": "propose"}
     if "a4_args_schema" in cause and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
         return {**envelope, "disposition": "propose"}

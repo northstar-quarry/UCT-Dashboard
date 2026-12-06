@@ -87,7 +87,7 @@ def test_flag_on_each_fault_gets_one_repair_and_the_repaired_plan_passes_every_c
     assert out["usage"]["repaired"] == "server" and out["usage"]["repair_cause"] == [code] and out["usage"]["plan_fault"] == [code]
     last = c.calls[1]["messages"]
     assert last[-2]["role"] == "assistant" and "validation_error" in last[-1]["content"] and needle in last[-1]["content"]
-    want = "propose" if code == "a5_talk_with_writes" else "apply"           # AUDIT-2 condition 1: a5 is clamped to a card
+    want = "propose" if code in ("a5_talk_with_writes", "a2_unknown_action") else "apply"   # a5 (AUDIT-2) and a2 (blind review): a card
     assert out["envelope"]["disposition"] == want and out["envelope"]["ops"] == [GOOD]
 
 
@@ -374,3 +374,19 @@ def test_the_clamp_also_holds_on_the_research_return_path_if_the_research_bound_
     out = run(c, message="what are bar charts, and can you switch to them?")
     assert len(c.calls) == 3 and out["usage"]["repair_cause"] == ["a5_talk_with_writes"] and out["usage"]["research_calls"] == 1
     assert out["envelope"]["disposition"] == "propose" and out["envelope"]["ops"] == [GOOD]
+
+
+# ── a2 (blind review, #4074): a plan repaired from an UNKNOWN action may substitute another write: a card, never at once ──
+def test_an_a2_repair_whose_new_plan_holds_a_write_is_a_card_never_applied(on):
+    c = caller_of(_resp(env("apply", ops=[GHOST])), _resp(env("apply", ops=[GOOD])))
+    out = run(c)
+    assert out["usage"]["repair_cause"] == ["a2_unknown_action"]
+    assert out["envelope"]["disposition"] == "propose" and out["envelope"]["ops"] == [GOOD]
+
+
+def test_an_a2_repair_to_data_reads_only_stays_apply(on):
+    read = {"action": "stock.quote", "target": "c1", "args": {}}
+    c = caller_of(_resp(env("apply", ops=[GHOST])), _resp(env("apply", ops=[read])))
+    out = run(c, message="what's spy at?")
+    assert out["usage"]["repair_cause"] == ["a2_unknown_action"]
+    assert out["envelope"]["disposition"] == "apply" and [o["action"] for o in out["envelope"]["ops"]] == ["stock.quote"]
