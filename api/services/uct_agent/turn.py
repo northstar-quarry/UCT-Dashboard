@@ -2534,7 +2534,11 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         alias = (o.get("args") or {}).get("as") if isinstance(o.get("args"), dict) else None
         if isinstance(alias, str) and alias:
             known.add(alias)
-    if disp in MUTATING and not ops:
+    # PR-A (prose-only omission, design 12-06 case (a)): a plan the model itself made apply/propose with no op surviving is
+    # served as its reply, MARKED `unplanned` so the browser says no change was made (server -> browser only: the history the
+    # model reads replays row TEXT, never envelope keys -- history_messages; no prompt text changes)
+    unplanned = disp in MUTATING and not ops
+    if unplanned:
         disp = "answer"               # a plan with nothing in it is just a reply
     if disp == "answer" and not bad_targets and not str(env.get("reply") or "").strip():
         # An answer with nothing in it would show the member a blank reply.
@@ -2601,6 +2605,9 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         "unsupported_category": (str(env.get("unsupported_category"))[:40]
                                  if env.get("unsupported_category") and (disp == "unsupported" or (disp in MUTATING and ops)) else None),
         **({"local_notice": True} if local_notice else {}),
+        # the reply already says nothing was done (NOTHING_DONE / NOTHING_LOOKED_UP): the browser adds no second sentence
+        **({"unplanned": True, **({"unplanned_said": True} if reply in (NOTHING_DONE, NOTHING_LOOKED_UP) else {})}
+           if unplanned else {}),
     }
 
 

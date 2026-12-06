@@ -165,6 +165,7 @@ export function templateOf(step) {
   }
   if (o.cause === 'data-unavailable') return 'unsupported-data'
   if (o.cause === 'not-acted-on') return 'not-acted-on'
+  if (o.cause === 'not-planned') return 'not-planned'      // PR-A: a plan the model made apply/propose with no op left
   return 'unsupported'
 }
 
