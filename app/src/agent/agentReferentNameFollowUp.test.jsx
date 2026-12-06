@@ -16,7 +16,7 @@ import AgentPanel from './AgentPanel'
 registerBuiltins()
 
 const CFG = { stream: false, nl1: false, news: true, data: true, scan: true, planner: 'v1', coach: false, routing_v2: true, members: false, data_kinds: [...PROD_KINDS] }
-let turns, plan, recs, disp, searches, searchHangs
+let turns, plan, recs, disp, searches, searchHangs, queried
 const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
 const env = (o = {}) => ({ conversationId: 'c1', envelope: { disposition: 'answer', reply: 'ok', question: null, ops: [], unsupported_category: null, ...o }, usage: { model_calls: 1 } })
 const script = (body) => {
@@ -26,7 +26,7 @@ const script = (body) => {
   return env({ disposition: disp, reply: '', ops })
 }
 beforeEach(() => {
-  turns = []; plan = null; recs = []; disp = 'apply'; searches = 0; searchHangs = false
+  turns = []; plan = null; recs = []; disp = 'apply'; searches = 0; searchHangs = false; queried = []
   _resetGrounding()
   _resetAgentConfig()
   try { localStorage.clear() } catch { /* */ }
@@ -39,6 +39,7 @@ beforeEach(() => {
       searches++
       if (searchHangs) return new Promise(() => {})
       const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(url)[1]).toLowerCase()
+      queried.push(q)
       return json({ results: ROWS[q] || [] })
     }
     return json({ conversations: [], results: [] })
@@ -140,6 +141,12 @@ describe('family 3 MUST ASK (nothing written; never a guess)', () => {
   it('NO ticker-search answer in time → asked as today, nothing changed', async () => {
     searchHangs = true
     const { b, n0 } = await run({ text: 'make tesla weekly', ops: [TF('TSLA', 'W')] })
+    expect(tfOf(b, 'TSLA')).not.toEqual(['W'])
+    expect(asked(n0)).toBe(true)
+  }, 40000)
+  it('AUDIT R3: more than 3 words that could be names → none of them is grounded for the resolver; asked, nothing changed', async () => {
+    const { b, n0 } = await run({ text: 'make tesla zorbly quandix frimple weekly', ops: [TF('TSLA', 'W')] })
+    expect(queried.filter(q => ['zorbly', 'quandix', 'frimple'].includes(q))).toEqual([])
     expect(tfOf(b, 'TSLA')).not.toEqual(['W'])
     expect(asked(n0)).toBe(true)
   }, 40000)

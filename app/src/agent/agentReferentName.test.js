@@ -136,3 +136,22 @@ describe('family 3: nameConflict leaves alone a write the words already account 
     expect(nameCandidates('make tesla weekly, not netflix', board().host)).toEqual(['tesla'])
   })
 })
+
+describe('family 3 pins (mutant pass)', () => {
+  it('the plan carrying the NAME itself as its value ("Tesla") is no target either', async () => {
+    const r = await name('change nvidia to tesla', [SYM('BL', 'Tesla')])
+    expect(r.kind).toBe('name')
+    expect([...r.charts]).toEqual(['BL'])
+  })
+  it('"put tesla on a different chart" (another chart) → none (indefinite)', async () => {
+    expect(await name('put tesla on a different chart', [TF('BR')])).toEqual({ kind: 'none', why: 'indefinite' })
+  })
+  it('nameConflict: a chart the member already PICKED answers it → no question', async () => {
+    const b = board({ TL: 'AMD' }); await ground(['microsoft'])
+    expect(nameConflict({ host: b.host, text: 'make Microsoft weekly', ops: [TF('TL')], pickedRefs: ['chart:TL'] })).toBe(null)
+  })
+  it('nameConflict: a written chart whose ticker the words say bare ("switch SPY to weekly and then buy microsoft") → no question', async () => {
+    const b = board(); await ground(['microsoft'])
+    expect(nameConflict({ host: b.host, text: 'switch SPY to weekly and then buy microsoft', ops: [TF('TL')] })).toBe(null)
+  })
+})
