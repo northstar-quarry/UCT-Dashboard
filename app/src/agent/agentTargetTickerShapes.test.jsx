@@ -27,13 +27,20 @@ const mount = (syms, sel) => {
   return m
 }
 const transcript = () => screen.getByTestId('agent-transcript').textContent
-const asked = () => /Which chart|Did you mean/i.test(transcript())
+// A QUESTION is the product's ask form ("Which chart…", "Did you mean…"). A "Not done: …" sentence is accounting, never a
+// question, even when it says "say which charts should be …" (#4033 review), so those sentences are removed before matching.
+const NOT_DONE_SENTENCE = /Not done:[^]*?(?:\.(?=\s|[A-Z]|$)|$)/g
+export const isAsk = (text) => /Which chart|Did you mean/i.test(String(text || '').replace(NOT_DONE_SENTENCE, ''))
+const asked = () => isAsk(transcript())
 const stored = (b, id) => JSON.stringify(b.state.widgets.find(w => w.id === id))
 const symOf = (b, id) => b.state.groupSyms[`N:${id}`]
 const snapshot = (b, ids) => ids.map(id => [stored(b, id), symOf(b, id)])
 const spyRef = (body) => body.context.charts.find(c => c.label === 'Chart (SPY)').ref
+// The scripted plan sets the timeframe the member's words ask for ("…to 1h" → 60, every other shape weekly): a plan that set
+// WEEKLY for "SPY to 1h" contradicted the request, and #4033's timeframe accounting truthfully said no chart became hourly.
+const planTf = (t) => (/\b1h\b/i.test(String(t || '')) ? '60' : 'W')
 const OPS = {
-  timeframe: (b) => ({ action: 'chart.setTimeframe', target: spyRef(b), args: { timeframe: 'W' } }),
+  timeframe: (b, t) => ({ action: 'chart.setTimeframe', target: spyRef(b), args: { timeframe: planTf(t) } }),
   ema: (b) => ({ action: 'indicator.add', target: b.context.indicatorEdits.find(x => x.symbol === 'SPY').ref, args: { defId: 'ema', inputs: [{ key: 'period', value: 20 }] } }),
 }
 const CONTEXTS = [
@@ -54,13 +61,27 @@ const ON_BOARD = [['SPY on weekly please', 'timeframe'], ['SPY weekly', 'timefra
 
 const ids = (syms) => syms.map((_, i) => `w${i}`)
 
+describe('asked(): a question is the ask form; a Not-done accounting line never is', () => {
+  it.each([
+    'Switched timeframe to WeeklyNot done: no chart was set to hourly — say which charts should be hourly and I\'ll change them.',
+    'Not done: no chart was set to hourly and weekly — say which charts should be hourly and weekly and I\'ll change them.',
+    'Not done: I can’t print — use your browser’s Print (Ctrl+P or ⌘P).',
+    'Not done: Which charts should be hourly? Say so and I’ll change them.',
+  ])('control: a reply whose only "which chart" is in a Not-done line is NOT a question: %s', (t) => expect(isAsk(t)).toBe(false))
+  it.each([
+    'Which chart do you mean? Click a chart to select it, or pick one:',
+    'Did you mean Chart (SPY)?',
+    'Done.Not done: no chart was set to hourly — say which charts should be hourly and I\'ll change them.Which chart do you mean?',
+  ])('the product\'s ask forms still count, also after a Not-done line: %s', (t) => expect(isAsk(t)).toBe(true))
+})
+
 describe('TARGET-SHAPED, any verb position: an off-board ticker as the subject → asked, 0 writes', () => {
   const CASES = TICKERS.flatMap(T => TARGET.flatMap(([say, op]) => CONTEXTS.map(([ctx, syms, sel, tail]) => [`${say(T)}${tail}.`, ctx, syms, sel, op])))
   it('generated: 3 tickers × 10 shapes × 5 contexts', () => expect(CASES).toHaveLength(150))
   it.each(CASES)('"%s" (%s)', async (t, ctx, syms, sel, op) => {
     const m = mount(syms, sel)
     const before = snapshot(m.board, ids(syms))
-    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body)]))
+    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body, t)]))
     await m.say(t)
     expect(asked(), transcript()).toBe(true)
     expect(snapshot(m.board, ids(syms)), transcript()).toEqual(before)
@@ -101,7 +122,7 @@ describe('ON-BOARD SUBJECT: the ticker IS the target chart → the change runs',
     const m = mount(syms, sel)
     const others = ids(syms).filter(id => id !== 'w0')
     const before = snapshot(m.board, others), spy0 = stored(m.board, 'w0')
-    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body)]))
+    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body, t)]))
     await m.say(t)
     expect(asked(), transcript()).toBe(false)
     expect(stored(m.board, 'w0'), transcript()).not.toBe(spy0)

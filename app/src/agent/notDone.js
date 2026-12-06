@@ -7,6 +7,9 @@
 // (review #771: its unsupported_category is kept server-side for telemetry, never a line here).
 // A part a planned action DOES cover (the email digest) is never reported as not done. Pure.
 
+import { parseTimeframe } from './capabilities/timeframeWords'
+import { NATIVE_TFS as CHART_TIMEFRAMES } from '../components/chart/timeframes'
+
 const PARTS = [
   {
     id: 'email',
@@ -54,4 +57,50 @@ export function notDoneLines(text, { actions = [] } = {}) {
   const raw = String(text || '')
   const planned = new Set(actions || [])
   return PARTS.filter(p => (!p.coveredBy.some(a => planned.has(a)) || p.still?.test(raw)) && p.test(raw)).map(p => p.text)
+}
+
+// ── ⭐ A TIMEFRAME THE WORDS ASK FOR THAT NO CHART GETS (RC-A, Charts fulfilment audit 2026-12-06: owner (f), acceptance
+// 3a / 3b — "a 2x2 of SPY, QQQ, NVDA and TSLA, SPY and QQQ daily and NVDA and TSLA hourly" built the grid and silently left
+// NVDA and TSLA on the default). Fulfilment accounting, independent of the op the model chose: when the request makes or
+// re-times charts, every chart timeframe the member's words name must be one the plan sets or a chart on the board
+// already shows; one that is neither is SAID, never dropped. Timeframes are read by their grammar (timeframeWords.js),
+// only with a number or as an -ly word ("hourly", "5-minute", "1 hour" — never a bare "day" or "200-day"), and only the
+// values a chart offers. Decided from the plan, so a card says it as plainly as an applied change.
+const CHART_OPS = new Set(['chartGrid.set', 'widget.addCharts', 'widget.add', 'multiChart.set', 'chart.setTimeframe'])
+const TF_SAY = { D: 'daily', W: 'weekly', M: 'monthly', 60: 'hourly' }
+const tfSay = (v) => TF_SAY[v] || `${v}-minute`
+// a plan's timeframe as the schema will read it ("1W", "weekly", "w" -> W; the enum's case-folding, then the grammar)
+const canonTf = (t) => {
+  if (t == null) return null
+  const s = String(t).trim()
+  return CHART_TIMEFRAMES.find(v => v.toUpperCase() === s.toUpperCase()) ?? parseTimeframe(s, CHART_TIMEFRAMES) ?? s
+}
+const TF_SPAN = /\b(\d{1,4}\s*-?\s*[a-z]+|hourly|daily|weekly|monthly)\b/gi
+
+/** The chart timeframes the member's words name, canonical (D, W, M, minutes), in the order said. */
+export function timeframesSaid(text) {
+  const out = []
+  for (const m of String(text || '').matchAll(TF_SPAN)) {
+    const v = parseTimeframe(m[1], CHART_TIMEFRAMES)
+    if (v != null && !out.includes(v)) out.push(v)
+  }
+  return out
+}
+
+/** "Not done: …" for the timeframes the words ask for that neither the plan sets nor any chart on the board shows. */
+export function timeframeNotDoneLines(text, { ops = [], boardTimeframes = [] } = {}) {
+  if (!(ops || []).some(o => CHART_OPS.has(o?.action))) return []
+  const present = new Set((boardTimeframes || []).map(t => canonTf(t) ?? 'D'))
+  for (const o of ops || []) {
+    const a = o?.args || {}
+    if (typeof a.timeframe === 'string') present.add(canonTf(a.timeframe))
+    if (Array.isArray(a.timeframes)) for (const t of a.timeframes) present.add(canonTf(t ?? a.timeframe) ?? 'D')
+    // a chart the plan makes with no timeframe opens on the default (daily)
+    if (CHART_OPS.has(o?.action) && o.action !== 'chart.setTimeframe' && a.timeframe == null) present.add('D')
+  }
+  const missing = timeframesSaid(text).filter(v => !present.has(v))
+  if (!missing.length) return []
+  const words = missing.map(tfSay)
+  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+  return [`Not done: no chart was set to ${list} — say which charts should be ${list} and I'll change them.`]
 }

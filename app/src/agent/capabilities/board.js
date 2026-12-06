@@ -1000,12 +1000,12 @@ export function registerBoardCapabilities() {
     ...common,
     name: 'chartGrid.set',
     summary: 'Show these tickers as that many charts, in equal cells: the charts already on the board are reused (top-left first), any still needed are ADDED, and the charts\' area is re-tiled as an even grid. Other widgets stay; nothing is removed unless replace is set. One change, one Undo. Per-chart timeframes: timeframes (one per ticker). To name a cell later: as, then chart.setTimeframe only.',
-    hints: 'Use for "open N charts for A, B, C…", "SPY, QQQ, NVDA and TSLA in a 2x2 grid", "NVDA and AMD side by side": several charts on named tickers, or on a screen\'s top N. '
-      + 'target = the board entry ref. symbols = the tickers in the member\'s order, uppercase, OR {from, top}: the "as" of a screener.run / screener.runSaved op in this request (or "lastScreen"), top = how many charts. '
-      + 'timeframe = one timeframe for all (1|5|15|30|60|D|W|M), else null. layout = "columns" side by side, "rows" stacked, "grid", else null. '
+    hints: 'Use for "SPY, QQQ, NVDA and TSLA in a 2x2 grid", "NVDA and AMD side by side": several charts on named tickers, or on a screen\'s top N. '
+      + 'target = the board entry ref. symbols = the tickers in order, uppercase, OR {from, top}: the "as" of a screener.run / screener.runSaved op in this request (or "lastScreen"), top = how many charts. '
+      + 'timeframe = one timeframe for all (1|5|15|30|60|D|W|M), else null. timeframes = one per ticker when they differ ("SPY daily, NVDA hourly" = ["D","60"]), else null. layout = "columns" side by side, "rows" stacked, "grid", else null. '
       + 'rows_of = charts per row, top to bottom, for an uneven shape ("2x2 plus 1" = [2,2,1]), else null. '
-      + 'new_charts = true only when they ask for NEW charts ("in new charts") — the charts already there keep their tickers; else null. '
-      + 'watchlist = true when they also ask for a watchlist beside the charts and the board has none; else null. '
+      + 'new_charts = true only when they ask for NEW charts (the charts there keep their tickers); else null. '
+      + 'watchlist = true when they also ask for a watchlist and the board has none; else null. '
       + 'replace = true only when they chose to replace the board, "charts" for only their charts, else null. Never widget.add + chart.setSymbol for this.',
     args: { type: 'object', properties: {
       symbols: { anyOf: [

@@ -45,7 +45,9 @@ import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
 import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps } from './executor'
-import { notDoneLines } from './notDone'
+import { notDoneLines, timeframeNotDoneLines } from './notDone'
+// the timeframe every chart on the board shows now (null: the default)
+const boardTimeframesOf = (h) => { try { return (h?.charts?.list?.() || []).map(c => c?.tf ?? c?.timeframe ?? null) } catch { return [] } }
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
@@ -3781,7 +3783,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       // ⭐ W2 audit (live 2026-11-04: "…to weekly and email me a screenshot of it" said only the weekly receipt): the parts
       // of THIS request no planned action covers are said after whatever runs — fixed sentences (notDone.js), never prose
-      notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : [])]
+      notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : []),
+        // RC-A (Charts fulfilment audit 12-06): a chart timeframe the words ask for that the plan gives no chart — said
+        ...((env.ops || []).length ? timeframeNotDoneLines(text, { ops: env.ops, boardTimeframes: boardTimeframesOf(host) }) : [])]
       L().remainder({ ops: env.ops || [], sep: CLAUSE_SEP, read: (t) => readStepRef.current({ text: t, kind: 'fast' }, null) })
       // ⛔ hotfix 2026-11-03 (live: "Put SPY, QQQ, NVDA, and TSLA on four charts…" planned as four TABS of the one chart,
       // overwriting its ticker): a plan that adds chart tabs when the member never said "tab" is a stand-in for what was
