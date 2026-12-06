@@ -28,3 +28,26 @@ describe('<ShortcutsCard>', () => {
     expect(screen.getByText('No shortcut matches.')).toBeTruthy()
   })
 })
+
+describe('<ShortcutsCard> custom keys', () => {
+  it('+ key then Alt+K saves it for that command; × removes it', async () => {
+    const { vi } = await import('vitest')
+    const onChange = vi.fn()
+    const { rerender } = render(<ShortcutsCard overrides="{}" onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add a key for Fibonacci retracement' }))
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', altKey: true })
+    expect(onChange).toHaveBeenCalledWith({ 'tool:fib': 'Alt+K' })
+    rerender(<ShortcutsCard overrides='{"tool:fib":"Alt+K"}' onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Alt+K from Fibonacci retracement' }))
+    expect(onChange).toHaveBeenLastCalledWith({})
+  })
+  it('a taken key is refused with a reason, and nothing is saved', async () => {
+    const { vi } = await import('vitest')
+    const onChange = vi.fn()
+    render(<ShortcutsCard overrides="{}" onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add a key for Fibonacci retracement' }))
+    fireEvent.keyDown(window, { key: 't', code: 'KeyT', altKey: true })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toMatch(/already/)
+  })
+})

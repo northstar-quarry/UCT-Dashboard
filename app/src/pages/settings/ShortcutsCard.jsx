@@ -1,17 +1,41 @@
 // Settings > Charts: the chart's keyboard shortcuts, grouped and searchable (owner's pick B, 2026-12-06).
 // Read-only and read straight from `components/chart/keyboardShortcuts.js` SHORTCUTS, the same table the chart's
-// `?` overlay shows, so the two cannot disagree. Rebinding is deliberately not offered here: a chord is matched in
-// several places in the chart (see the head of keyboardShortcuts.js), and changing one is a chart change.
-import { useMemo, useState } from 'react'
+// `?` overlay shows, so the two cannot disagree. A member can ADD their own Alt chord to a command
+// (lib/shortcutOverrides.js); the default key keeps working and the chart's matchers are untouched.
+import { useEffect, useMemo, useState } from 'react'
 import { SHORTCUTS } from '../../components/chart/keyboardShortcuts'
+import { chordOfEvent, readOverrides, remappable, validateOverride } from '../../lib/shortcutOverrides'
 import styles from './ShortcutsCard.module.css'
 
 const GROUPS = [['tf:', 'Timeframes'], ['tool:', 'Drawing'], ['toggle:', 'Show and hide'], ['replay:', 'Replay']]
 export const groupOf = (command) => (GROUPS.find(([p]) => String(command).startsWith(p)) || [null, 'Other'])[1]
 const ORDER = [...GROUPS.map((g) => g[1]), 'Other']
 
-export default function ShortcutsCard() {
+const Keys = ({ chord }) => String(chord).split(/\+(?=.)/).map((k, i) => <kbd key={i}>{k}</kbd>)
+const CAN = new Set(remappable().map((s) => s.command))
+
+export default function ShortcutsCard({ overrides: raw = null, onChange = null }) {
+  const overrides = useMemo(() => readOverrides(raw), [raw])
   const [q, setQ] = useState('')
+  const [capturing, setCapturing] = useState(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    if (!capturing) return undefined
+    document.body.dataset.uctShortcutCapture = '1'
+    const onKey = (e) => {
+      if (['Alt', 'Shift', 'Control', 'Meta'].includes(e.key)) return
+      e.preventDefault(); e.stopImmediatePropagation()
+      if (e.key === 'Escape') { setCapturing(null); setMsg(''); return }
+      const chord = chordOfEvent(e)
+      const err = chord ? validateOverride(capturing, chord, overrides) : 'Use Alt (or Alt+Shift) with a letter or number.'
+      if (err) { setMsg(err); return }
+      onChange({ ...overrides, [capturing]: chord })
+      setMsg(''); setCapturing(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => { window.removeEventListener('keydown', onKey, true); delete document.body.dataset.uctShortcutCapture }
+  }, [capturing, overrides, onChange])
+  const remove = (command) => { const next = { ...overrides }; delete next[command]; onChange(next) }
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const hit = SHORTCUTS.filter((s) => !needle || `${s.description} ${s.keys}`.toLowerCase().includes(needle))
@@ -21,6 +45,8 @@ export default function ShortcutsCard() {
     <div className={styles.wrap}>
       <input type="search" aria-label="Search shortcuts" className={styles.search} placeholder="Search shortcuts…"
         value={q} onChange={(e) => setQ(e.target.value)} />
+      {onChange && <p className={styles.hint}>Add your own key to any command with <b>+ key</b>, then press Alt (or Alt+Shift) and a letter or number. The usual key keeps working. Esc cancels.</p>}
+      {msg && <p className={styles.err} role="alert">{msg}</p>}
       {groups.length === 0 && <div className={styles.empty}>No shortcut matches.</div>}
       <div className={styles.cols}>
         {groups.map(([name, rows]) => (
@@ -31,7 +57,20 @@ export default function ShortcutsCard() {
                 <div role="row" key={s.command + s.keys} className={styles.row}>
                   <span role="cell">{s.description}</span>
                   <span role="cell" className={styles.keys}>
-                    {String(s.keys).split(/\+(?=.)/).map((k, i) => <kbd key={i}>{k}</kbd>)}
+                    <Keys chord={s.keys} />
+                    {overrides[s.command] && (
+                      <span className={styles.custom} title="Your key">
+                        <span className={styles.or}>or</span><Keys chord={overrides[s.command]} />
+                        {onChange && <button type="button" className={styles.x} aria-label={`Remove ${overrides[s.command]} from ${s.description}`} onClick={() => remove(s.command)}>×</button>}
+                      </span>
+                    )}
+                    {onChange && CAN.has(s.command) && !overrides[s.command] && (
+                      <button type="button" className={`${styles.add} ${capturing === s.command ? styles.listening : ''}`}
+                        aria-label={`Add a key for ${s.description}`}
+                        onClick={() => { setMsg(''); setCapturing(capturing === s.command ? null : s.command) }}>
+                        {capturing === s.command ? 'Press Alt + key…' : '+ key'}
+                      </button>
+                    )}
                   </span>
                 </div>
               ))}

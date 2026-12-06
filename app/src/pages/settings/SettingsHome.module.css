@@ -68,3 +68,7 @@
   .tile { min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .tile, .tile:hover { transition: none; transform: none; } }
+
+/* Changed from default (2026-12-06) */
+.changed { display: flex; flex-direction: column; gap: 2px; }
+.changed .need { gap: 8px; }

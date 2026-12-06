@@ -54,6 +54,7 @@ import ChartPreview from './settings/ChartPreview'
 import ShortcutsCard from './settings/ShortcutsCard'
 import { useSaveToast, SaveToast } from './settings/SaveToast'
 import { readPoints, addPoint } from './settings/restorePoints'
+import { changedSettings } from './settings/changedFromDefault'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
@@ -1730,7 +1731,7 @@ const SEARCH_INDEX = [
   { card: 'prefsBackup',    section: 'privacy',     title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
   { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
   { card: 'appearance',     section: 'appearance',  title: 'App Theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
-  { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool' },
+  { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool custom rebind remap' },
   { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
   { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
   { card: 'chartSettings',  section: 'charts',      title: 'Chart Settings',             keywords: 'candles hollow bars line area colors indicators sma ema volume hvc crosshair watermark drawing preset background grid reset' },
@@ -2519,7 +2520,7 @@ export default function Settings() {
       // Phase 2.5: the ONE Phase 4 control pulled forward, so a persistent
       // "Hide joystick" has a real re-enable path beside it.
       card('joystick', <JoystickSettingsCard />),
-      card('shortcuts', <TileCard icon="document" title="Keyboard shortcuts"><ShortcutsCard /></TileCard>),
+      card('shortcuts', <TileCard icon="document" title="Keyboard shortcuts"><ShortcutsCard overrides={prefs.shortcut_overrides} onChange={o => setPref('shortcut_overrides', JSON.stringify(o))} /></TileCard>),
     ],
     alerts: [
       card('indicatorAlerts', indicatorAlertsCard),
@@ -2665,6 +2666,8 @@ export default function Settings() {
               user={user}
               planLine={homeStatus(homeInput).billing.join(' · ')}
               onGo={(id, cardId) => (cardId ? goCard(id, cardId) : goSection(id))}
+              changed={changedSettings(prefs)}
+              onReset={(key, value) => setPref(key, value)}
             />
           ) : (
             <>
