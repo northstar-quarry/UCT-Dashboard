@@ -682,8 +682,7 @@ def _plannable(step: dict) -> bool:
 
 
 def _alias_of(step: dict) -> frozenset:
-    a = (step.get("args") or {}).get("as")
-    return frozenset({a}) if isinstance(a, str) and a else frozenset()
+    return frozenset(t1.alias_names(step.get("args")))
 
 
 def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | None:
@@ -776,9 +775,8 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
 def _settle_step(state: dict, step: dict, cap: dict, res: dict) -> None:
     status = str(res.get("status") or "")
     step["status"] = status if status in ("done", "query", "refused", "failed") else "failed"
-    alias = (step.get("args") or {}).get("as")
-    if step["status"] == "done" and isinstance(alias, str) and alias:
-        state["aliases"].add(alias)
+    if step["status"] == "done":
+        state["aliases"].update(t1.alias_names(step.get("args")))
     if step["status"] == "done":
         for a in added_refs(res):
             state["valid_refs"].add(a["ref"])
