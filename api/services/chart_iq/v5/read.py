@@ -23,7 +23,13 @@ opts (trader-language knobs, all optional):
                     (default 4); flags per chart 0.38 -> 0.68, edge unchanged.
   extension_atr     the Kell stretch in ATR (default 1.5)
   history           "current" (default: the live base + one prior) | "all" (every base in view)
-  marks             max recent setup marks (default 2)          recent  sessions a mark counts as recent (default 5)
+  marks             max recent setup marks (default 4; was 2)   recent  sessions a mark counts as recent (default 5)
+  flat_tops         draw the flat-top line (3+ highs within 1.5%) and its breakout (default on)
+  er_gaps           draw each volume gap's open and low/high lines, last 60 sessions (default on)
+  Round 4 (2026-12-05, owner: "overbuild, then narrow"): a 2-3 session UnR and an UnR of the prior low, a faded volume gap,
+  the flat-top line, volume-gap lines, 4 marks. DEV mean edge +0.145 -> +0.157; overall recall 0.52 -> 0.58 (v4 0.58).
+  Flat-top breakout card +0.10 -> +0.26; ER gap +0.13 -> +0.19; UnR +0.05 -> +0.06 (without the prior-low UnR -0.00).
+  Named "Volume gap", never "ER gap": as "ER gap" the lines matched the ER card on 77% of control charts (edge -0.03).
 """
 from __future__ import annotations
 
@@ -40,7 +46,8 @@ from . import swings as SW
 
 VERSION = "v5.0"
 PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Breakout (light volume)", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
-            "Reversal extension", "HVC", "Inside day", "Mid-range pivot", "Pocket pivot", "MA remount", "Launch pad", "Tight closes", "Gap up"]
+            "Reversal extension", "HVC", "Inside day", "Mid-range pivot", "Pocket pivot", "MA remount", "Launch pad", "Tight closes", "Gap up",
+            "Gap up · faded", "Breakout · flat top"]
 # Kept in the read, never marked on the chart. Measured on the team ledger's DEV half (lab ledger_compare.py, 2026-12-05):
 #   Tight closes: no signal (0.17 on the team's calls vs 0.17 on control charts).
 # NOT hidden, because the ledger says they carry the team's calls: Inside day (the "Inside day / tight" card: edge +0.38 drawn,
@@ -55,7 +62,7 @@ PIVOT_MARKS = ("Pocket pivot", "Mid-range pivot")
 CUR_MAX_UNDER = 0.15
 CUR_MAX_UNDER_DOWNTREND = 0.08
 LABEL_NAME = {"UnR at 20EMA": "UnR", "Power gap": "ER gap", "Breakout (light volume)": "Breakout", "Gap up kicker": "ER gap",
-              "Gap up": "Other"}   # -> eval/labels.py names
+              "Gap up": "Other", "Gap up · faded": "Other", "Breakout · flat top": "Breakout"}   # -> eval/labels.py names
 PTYPE = {"Cup": "Cup without handle", "Consolidation": "Consolidation / range", "VCP": "Base (VCP)"}
 
 
@@ -136,10 +143,54 @@ def _trendlines(S, piv, bases, downtrend, o):
     return out[:max(0, int(o["trendlines"]))]
 
 
+def _flat_top(S, look=60, tol=0.015, min_tests=3):
+    """A flat top: 3+ local highs within `tol` of each other over 8+ sessions, never traded through (no high over it by more
+    than 0.3%, so no close either) until the last test. Forming (price within 10% under it) or broken out within the last 10 sessions. The line the team's
+    "flat-top breakout" is bought over (CRWD 2024-07-05, BHF 2025-02-14), whatever base type the structure layer names.
+    Returns {top, tests, broke} or None; the most tests wins, then the newest."""
+    k = S.n - 1
+    highs = [j for j in range(max(2, k - look), k - 1) if S.h[j] >= max(S.h[j - 2:j + 3])]
+    best = None
+    for j in highs:
+        top = S.h[j]
+        tests = [i for i in highs if top * (1 - tol) <= S.h[i] <= top]
+        if len(tests) < min_tests or tests[-1] - tests[0] < 8 or max(S.h[tests[0]:tests[-1] + 1]) > top * 1.003:
+            continue
+        after = [i for i in range(tests[-1] + 1, k + 1) if S.c[i] > top * 1.005]
+        broke = after[0] if after else None
+        if broke is None and not (top * 0.90 <= S.c[k] <= top):
+            continue
+        if broke is not None and (k - broke > 10 or S.c[k] < top * 0.97):
+            continue
+        cand = {"top": top, "tests": tests, "broke": broke}
+        if best is None or (len(tests), tests[-1]) > (len(best["tests"]), best["tests"][-1]):
+            best = cand
+    return best
+
+
+ER_GAP_PCT = 0.04       # an earnings-size gap: open >= 4% from the prior close on >= 2x the 50-day volume
+ER_GAP_VOL = 2.0
+
+
+def _er_gaps(S, look=60):
+    """Earnings-size gaps of the last `look` sessions, either direction (no earnings calendar offline: size + volume stand
+    in). Each gives the team's two lines: the gap-day OPEN (reclaim it / lose it) and the gap-day LOW (up) or HIGH (down)."""
+    k = S.n - 1
+    out = []
+    for j in range(max(1, k - look), k + 1):
+        av = S.av50[j - 1]
+        g = S.o[j] / S.c[j - 1] - 1
+        if av and abs(g) >= ER_GAP_PCT and S.v[j] >= ER_GAP_VOL * av:
+            out.append({"k": j, "up": g > 0, "pct": 100 * g, "vm": S.v[j] / av, "open": S.o[j],
+                        "edge": S.l[j] if g > 0 else S.h[j]})
+    return out
+
+
 def analyze_bars(bars, ticker="", bench=None, opts=None):
-    o = dict(levels_per_side=4, level_range=0.20, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=2,
+    o = dict(levels_per_side=4, level_range=0.20, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=4,
              recent=5, pivots=6, pivot_look=40,
-             trendlines=3, tl_near_atr=1.5, sl_near_atr=3.0, flags=4)
+             trendlines=3, tl_near_atr=1.5, sl_near_atr=3.0, flags=4,
+             flat_tops=True, er_gaps=True)
     o.update(opts or {})
     bars = SE.clean(bars)
     if len(bars) < 60:
@@ -167,7 +218,8 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
             sets.append(ST.Setup(e.k, e.state, e.why, "10/20 EMA", round(S.l[e.k], 4)))
     sets.sort(key=lambda x: x.k)
     if downtrend:                       # no long setups in a downtrend, except the ones that start a turn
-        sets = [x for x in sets if x.k < k - 20 or x.name in ("Reversal extension", "Wedge pop", "Oops reversal", "Episodic pivot")]
+        sets = [x for x in sets if x.k < k - 20 or x.name in ("Reversal extension", "Wedge pop", "Oops reversal", "Episodic pivot",
+                                                              "UnR", "UnR at 20EMA")]   # an undercut & rally starts a turn too
 
     # the current base: the latest base still forming, or broken out within the last 25 sessions and not failed
     cur = None
@@ -231,6 +283,24 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
             clean.append({"kind": "hline", "ptype": name, "price": round(lv.price, 4), "start": S.t(max(0, min(lv.first_k, k) - 1)),
                           "src": "v5", "role": lv.role.title(), "why": lv.why})
     clean += _trendlines(S, piv, bases, downtrend, o)
+    ft = _flat_top(S) if o["flat_tops"] else None
+    if ft:
+        t0, n_t = ft["tests"][0], len(ft["tests"])
+        clean.append({"kind": "hline", "ptype": ("Flat-top breakout (support) · %d tests" if ft["broke"] is not None else
+                                                 "Buy point / pivot · flat top (%d tests)") % n_t,
+                      "price": round(ft["top"], 4), "start": S.t(t0), "src": "v5", "role": "Support" if ft["broke"] is not None else "Resistance",
+                      "why": "%d highs within 1.5%% of %.2f since %s" % (n_t, ft["top"], S.t(t0))})
+        if ft["broke"] is not None and not any(x.k == ft["broke"] and x.name.startswith("Breakout") for x in shown):
+            shown.append(ST.Setup(ft["broke"], "Breakout · flat top", "closed over the %.2f flat top (%d tests)" % (ft["top"], n_t),
+                                  "flat top", round(ft["top"] * 0.97, 4)))
+    for g in (_er_gaps(S) if o["er_gaps"] else []):
+        tag = "Volume gap %s %s" % (S.t(g["k"])[5:].replace("-", "/"), "%+.0f%%" % g["pct"])   # not "ER gap": no earnings calendar offline
+        above = g["open"] > S.c[k]
+        clean.append({"kind": "hline", "ptype": "%s · open" % tag, "price": round(g["open"], 4), "start": S.t(g["k"]), "src": "v5",
+                      "role": "Resistance" if above else "Support", "why": "gap-day open (%.1fx volume): reclaim it / hold it" % g["vm"]})
+        clean.append({"kind": "hline", "ptype": "%s · %s" % (tag, "low" if g["up"] else "high"), "price": round(g["edge"], 4),
+                      "start": S.t(g["k"]), "src": "v5", "role": "Resistance" if g["edge"] > S.c[k] else "Support",
+                      "why": "the gap day's %s" % ("low: the gap holds while price stays over it" if g["up"] else "high: the gap-down's supply")})
     for x in shown:
         clean.append({"kind": "candle", "ptype": x.name, "pts": [{"d": S.t(x.k), "p": round(S.l[x.k], 4)}], "at": "low",
                       "src": "v5", "why": x.why, "anchor": x.anchor, "stop": x.stop})
@@ -244,6 +314,8 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     if holds and not downtrend and pulling_back:
         h = max(holds, key=lambda c: c.price)
         watch.append({"kind": "UnR", "price": round(h.price, 4), "text": "buy an UnR of %.2f (recent hold, %dx)" % (h.price, h.touches)})
+    if ft and ft["broke"] is None and not (cur and abs(cur.pivot / ft["top"] - 1) < 0.01):
+        watch.append({"kind": "flat top", "price": round(ft["top"], 4), "text": "buy over the %.2f flat top (%d tests)" % (ft["top"], len(ft["tests"]))})
     if cur and cur.status in ("forming", "retest"):
         watch.append({"kind": "pivot", "price": round(cur.pivot, 4), "text": "buy over the %.2f pivot on volume" % cur.pivot})
     if S.h[k] <= S.h[k - 1] and S.l[k] >= S.l[k - 1] and not downtrend:

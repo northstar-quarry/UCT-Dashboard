@@ -205,7 +205,8 @@ def test_read_is_complete_bounded_and_its_label_validates():
     assert r["thesis"].startswith("TEST is in a") and "Cycle:" in r["thesis"]
     kinds = [o["kind"] for o in r["clean"]]
     assert set(kinds) <= {"base", "hline", "zone", "trendline", "candle"}
-    assert kinds.count("base") <= 2 and kinds.count("candle") <= 3
+    o = r["read"]["opts"]                       # bounded by the budgets: current + last base + flags; marks + pivots + a flat-top breakout
+    assert kinds.count("base") <= 2 + o["flags"] and kinds.count("candle") <= o["marks"] + o["pivots"] + 1
     assert labels.validate(r["label"], {b["t"] for b in bars}) == []
     g = r["read"]["grade"]
     assert g["letter"] is None and g["checks"] == "%d of %d" % (sum(f["ok"] for f in g["factors"]), len(g["factors"]))
@@ -235,7 +236,7 @@ def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
     names = ["Inside day", "Gap up", "Breakout (light volume)", "Tight closes", "HVC", "Oops reversal", "Pocket pivot"]
     fake = [read.ST.Setup(k - i, nm, "test", "20 EMA", 70.0) for i, nm in enumerate(names)]
     monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
-    r = read.analyze_bars(bars, "T", opts={"pivots": 0})       # the ranked budget alone (pivots have their own)
+    r = read.analyze_bars(bars, "T", opts={"pivots": 0, "marks": 2})   # the ranked budget alone (pivots have their own)
     drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
     listed = {x["name"] for x in r["read"]["setups"]}
     assert read.NOT_DRAWN <= listed, "the hidden setups must still be in the read"
@@ -497,3 +498,86 @@ def test_earlier_flags_in_view_are_drawn_and_failed_ones_are_not(monkeypatch):
     got = starts({"flags": 4})
     assert {bars[5]["t"], bars[25]["t"]} <= got and bars[15]["t"] not in got, "worked flags drawn, the failed one not"
     assert bars[5]["t"] not in starts({"flags": 0}), "control: without the budget only the current + last base"
+
+
+def _flat(n=40, p=80.0):
+    return [{"t": (dt.date(2022, 1, 3) + dt.timedelta(days=i + 2 * (i // 5))).isoformat(), "o": p, "h": p * 1.006, "l": p * 0.994,
+             "c": p, "v": 1_000_000} for i in range(n)]
+
+
+def _day(prev, **kw):
+    d = dt.date.fromisoformat(prev["t"]) + dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += dt.timedelta(days=1)
+    return dict({"t": d.isoformat(), "v": 1_000_000}, **kw)
+
+
+def test_an_undercut_and_rally_over_two_sessions_is_an_unr():
+    """TSLA 2024-11-04/05: a bar undercuts the 20 EMA after closes over it and closes under it; the next closes back over the
+    EMA and the prior high. One bar alone never shows it. Control: today's close under the prior high is no UnR."""
+    from api.services.chart_iq.v5 import setups
+    bars = _flat(60, 80.0)
+    for i in range(8):
+        bars.append(_day(bars[-1], o=80 + i * 0.5, h=80.6 + i * 0.5, l=79.8 + i * 0.5, c=80.5 + i * 0.5))
+    bars.append(_day(bars[-1], o=84.0, h=84.3, l=79.0, c=80.4))
+    good = bars + [_day(bars[-1], o=80.6, h=85.2, l=80.2, c=85.0)]
+    S = S_of(good)
+    k = S.n - 1
+    assert S.c[k - 1] < S.e20[k - 1] < S.c[k], "fixture: undercut bar closed under the 20 EMA, today over it"
+    names = lambda S: [x.name for x in setups.find(S, [], [], [], [], look=3) if x.k == S.n - 1]
+    assert "UnR at 20EMA" in names(S), names(S)
+    weak = bars + [_day(bars[-1], o=80.6, h=84.1, l=80.2, c=83.9)]       # back over the EMA, NOT over the prior high
+    assert not any(n.startswith("UnR") for n in names(S_of(weak))), names(S_of(weak))
+
+
+def test_an_undercut_of_the_prior_low_at_an_anchor_is_an_unr(monkeypatch):
+    """DKNG 2024-08-27: undercut yesterday's low at the 10 EMA and closed back over it in the upper half."""
+    from api.services.chart_iq.v5 import setups
+    bars = _flat(60, 80.0)
+    bars.append(_day(bars[-1], o=80.0, h=80.3, l=79.6, c=80.0))
+    bars.append(_day(bars[-1], o=79.9, h=80.4, l=79.3, c=80.3))
+    S = S_of(bars)
+    got = [x for x in setups.find(S, [], [], [], [], look=2) if x.k == S.n - 1 and x.name.startswith("UnR")]
+    assert got and "prior low" in got[0].why, got
+    monkeypatch.setattr(setups, "PRIOR_LOW_UNR", False)
+    assert not [x for x in setups.find(S, [], [], [], [], look=2) if x.k == S.n - 1 and x.name.startswith("UnR")], "control: switch off"
+
+
+def test_a_volume_gap_that_fades_is_marked_and_a_strong_one_is_a_gap_up():
+    from api.services.chart_iq.v5 import setups
+    base = _flat(60, 80.0)
+    faded = base + [_day(base[-1], o=84.0, h=84.5, l=80.4, c=81.0, v=3_000_000)]
+    strong = base + [_day(base[-1], o=84.0, h=86.0, l=83.8, c=85.8, v=3_000_000)]
+    nm = lambda b: [x.name for x in setups.find(S_of(b), [], [], [], [], look=1) if x.k == len(b) - 1]
+    assert "Gap up · faded" in nm(faded) and "Gap up" not in nm(faded), nm(faded)
+    assert "Gap up" in nm(strong) and "Gap up · faded" not in nm(strong), nm(strong)
+    quiet = base + [_day(base[-1], o=84.0, h=84.5, l=80.4, c=81.0, v=1_000_000)]
+    assert "Gap up · faded" not in nm(quiet), "control: no volume, no mark"
+
+
+def test_a_flat_top_is_found_and_its_breakout_is_dated():
+    """Three highs at one price over 8+ sessions, never closed through: the flat-top line. Descending highs are not one."""
+    bars = path((30, 100), (6, 94), (6, 100), (6, 95), (6, 100), (4, 97), start=70.0)
+    S = S_of(bars)
+    ft = read._flat_top(S)
+    assert ft and len(ft["tests"]) >= 3 and ft["broke"] is None and abs(ft["top"] - 100 * 1.006) < 0.2, ft
+    up = bars + [_day(bars[-1], o=97.0, h=102.5, l=96.9, c=102.0)]
+    ft2 = read._flat_top(S_of(up))
+    assert ft2 and ft2["broke"] == len(up) - 1, ft2
+    drawn = [o["ptype"] for o in read.analyze_bars(up, "T")["clean"]]
+    marks = [o for o in read.analyze_bars(up, "T")["clean"] if o["kind"] == "candle" and o["ptype"].startswith("Breakout")]
+    assert any(p.startswith("Flat-top breakout") for p in drawn) and any(o["pts"][0]["d"] == up[-1]["t"] for o in marks), drawn
+    lower = path((30, 100), (6, 94), (6, 97), (6, 91), (6, 94), (4, 92), start=70.0)
+    assert read._flat_top(S_of(lower)) is None, "control: falling highs"
+
+
+def test_volume_gaps_draw_their_open_and_low_lines():
+    base = _flat(80, 80.0)
+    gap = base + [_day(base[-1], o=84.0, h=86.0, l=83.5, c=85.8, v=3_000_000)]
+    gap += [_day(gap[-1], o=85.8, h=86.2, l=85.4, c=85.9) for _ in range(1)]
+    lines = lambda b: {o["ptype"].split(" · ")[-1]: o["price"] for o in read.analyze_bars(b, "T")["clean"] if o["ptype"].startswith("Volume gap")}
+    got = lines(gap)
+    assert got.get("open") == 84.0 and got.get("low") == 83.5, got
+    quiet = base + [_day(base[-1], o=84.0, h=86.0, l=83.5, c=85.8, v=1_000_000)]
+    assert lines(quiet) == {}, "control: a gap without volume draws nothing"
+    assert lines(gap) and not [o for o in read.analyze_bars(gap, "T", opts={"er_gaps": False})["clean"] if o["ptype"].startswith("Volume gap")]
