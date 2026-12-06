@@ -24,7 +24,7 @@
 // LIMITS (preserved, never raised): each step is one request's worth of changes (MAX_STEP_OPS = the manifest's
 // maxOps), at most MAX_STEPS steps. A larger step stops the request before it runs, with the reason.
 
-import { fastParse, matchPosition, canon } from './fastPath'
+import { fastParse, matchPosition, canon, swallowsRequest } from './fastPath'
 import { multiChartPlan, gridTickers, isWorkspaceRequest, asksForWatchlistRail } from './multiChart'
 import { labelMap } from '../widgets/registry'
 import { followUpShape, resolveFollowUp } from './conversation'
@@ -101,6 +101,10 @@ export const stepSpan = (step) => (step && typeof step === 'object' && step[SPAN
 export function planCompound(text, { host } = {}) {
   const raw = String(text || '').trim().replace(/[.!]+$/, '')
   if (!raw || raw.length > 400) return null
+  // ONE ACTION ONLY (12-06, wa10): a sentence a whole-sentence instant reader took as ONE write whose name swallowed a second
+  // request ("rename Swing to Swing Trades and ping me if …") goes to the planner whole — never run here as an approval-stopped
+  // first step with the rest left undone
+  if (swallowsRequest(raw, { host })) return null
   const parts = raw.split(SEP)
   const segs = []                                     // [{ text, sep }] — sep = the separator BEFORE it
   for (let i = 0; i < parts.length; i += 2) segs.push({ text: parts[i], sep: i ? parts[i - 1] : '' })
