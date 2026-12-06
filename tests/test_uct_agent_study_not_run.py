@@ -308,7 +308,8 @@ def armed(monkeypatch):
     monkeypatch.setenv(gw.KINDS_ENV, skinds.RUN_KIND)
     monkeypatch.setenv(skinds.STUDY_ENV, "1")
     monkeypatch.setenv(skinds.STUDY_USERS_ENV, ADMIN["user_id"])
-    V._VALIDATORS["study.run"] = [V.kind_validator("study.run", gw.model_check)]
+    # production order (api/routers/uct_agent.py _wire_catalog_guide): the dates validator, then the kind's check
+    V._VALIDATORS["study.run"] = [*V._VALIDATORS.get("study.run", []), V.kind_validator("study.run", gw.model_check)]
 
 
 def _study_op(plan):
@@ -444,3 +445,44 @@ def test_v2_no_line_while_the_resent_study_is_still_refused(armed):
         assert turn_v2._prepare(state, _use(both, "tu1"), None)[0] == "result"
         turn_v2._prepare(state, _use(plan_10(), "tu2"), None)
     assert not state.get("knowability_told")
+
+
+# ── AUDIT-2 NO-GO on 6e52cab858d: N7 / N9 survived ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("status", ["refused", "failed", "proposed", "timeout"])
+def test_v2_no_told_line_when_the_repaired_study_did_not_run(armed, status):
+    """N7: the study was repaired off the event close, then DECLINED (refused by the member / never approved), FAILED
+    at run, or never came back: nothing ran, so no line may say what the study did."""
+    with turn.guide_caller(ADMIN):
+        state = turn_v2._start("event study entering on the event day's close", CTX, [], [STUDY_CAP], None, None, None, None, None)
+        turn_v2._prepare(state, _use(plan_8a(), "tu1"), None)
+        got = turn_v2._prepare(state, _use(plan_8a(entry=None), "tu2"), None)
+    assert state.get("knowability_told") == [V.ENTRY_LATE]               # repaired: the line WOULD be due
+    state["steps"].append({**got[3], "id": "s1", "status": status})
+    assert V.ENTRY_CHANGED not in turn_v2._final(state, "No study ran.")["envelope"]["reply"]
+
+
+def test_v2_no_told_line_without_any_study_step(armed):
+    with turn.guide_caller(ADMIN):
+        state = turn_v2._start("x", CTX, [], [STUDY_CAP], None, None, None, None, None)
+    state["knowability_told"] = [V.ENTRY_LATE, V.SPLIT_LATE]
+    reply = turn_v2._final(state, "Nothing to run.")["envelope"]["reply"]
+    assert V.ENTRY_CHANGED not in reply and V.SPLIT_NOT_MADE not in reply
+
+
+def test_a_fixed_notice_and_a_told_line_are_both_shown_notice_first():
+    """N9: another fixed notice never crowds out the told line (or the reverse)."""
+    got = turn.local_notice_with_told(turn.STUDY_DATES_NOT_DONE, {"knowability_told": [V.ENTRY_LATE]})
+    assert got == f"{turn.STUDY_DATES_NOT_DONE} {V.ENTRY_CHANGED}" and got in turn.LOCAL_NOTICES
+
+
+def test_v1_dates_not_done_and_entry_changed_both_reach_the_member(armed):
+    """N9 through the real turn: the member names dates the plan never carries (STUDY_DATES_NOT_DONE) AND the event-close
+    entry is repaired: both fixed lines, the dates notice first."""
+    c = caller_of(*[_resp(env("apply", ops=[_study_op(p)], reply="x")) for p in (plan_8a(), plan_8a(entry=None))])
+    with turn.guide_caller(ADMIN):
+        out = turn.run_turn(message="event study since 2015, entering on the event day's close", context=CTX,
+                            history=[], capabilities=[STUDY_CAP], caller=c)
+    assert out["usage"].get("study_dates") == "unbounded" and out["usage"].get("knowability_told") == [V.ENTRY_LATE]
+    assert out["envelope"]["reply"] == f"{turn.STUDY_DATES_NOT_DONE} {V.ENTRY_CHANGED}"
+    assert out["envelope"].get("local_notice") is True
