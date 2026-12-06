@@ -50,8 +50,8 @@ describe('chart.point — the five constructors and the three fields', () => {
       + '    a = chart.point.from_index(bar_index - 3, 5.5)\n'
       + '    b = chart.point.from_time(time, 7.25)\n'
       + '    c = chart.point.new(123, 45, 6.5)\n'
-      + '    label.new(bar_index, close, str.tostring(a.index) + "|" + str.tostring(na(a.time)) + "|" + str.tostring(a.price))\n'
-      + '    label.new(bar_index, close, str.tostring(na(b.index)) + "|" + str.tostring(b.price))\n'
+      + '    label.new(bar_index, close, str.tostring(a.index) + "|" + (na(a.time) ? "true" : "false") + "|" + str.tostring(a.price))\n'
+      + '    label.new(bar_index, close, (na(b.index) ? "true" : "false") + "|" + str.tostring(b.price))\n'
       + '    label.new(bar_index, close, str.tostring(c.time) + "|" + str.tostring(c.index) + "|" + str.tostring(c.price))\n')
     expect(r.refusal).toBeUndefined()
     expect(texts(r)).toEqual(['56|true|5.5', 'true|7.25', '123|45|6.5'])
