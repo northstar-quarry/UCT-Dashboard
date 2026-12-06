@@ -260,6 +260,12 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
+/** NUMBER PENDING = (coverage C item 8; feat/coverage-c-item8) SERVED str.* AND timeframe.main_period REACH THE RUNTIME
+ *  LANE: a subtree calling a TEXT_FNS name (str.tonumber, substring, pos, lower, trim, replace_all ...) was routed to the
+ *  columnar lane, which refused it as pine:builtin; pineRuntimeFrontend.js containsServedText keeps it on the lane that
+ *  serves it (str.length / contains / startswith / endswith over literals keep their columnar fold). v6
+ *  timeframe.main_period reads the chart's own period text. Scripts move from refused to built; re-keys translation
+ *  caches. Rail: ast/coverageItem8Text.test.js (two mutants). */
 export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
