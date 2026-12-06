@@ -114,13 +114,13 @@ def score(S, cands):
     return cands
 
 
-def select(S, cands, downtrend=False, max_per_side=MAX_PER_SIDE):
+def select(S, cands, downtrend=False, max_per_side=MAX_PER_SIDE, within=WITHIN):
     k = S.n - 1
     a = S.atr[k]
     price = S.c[k]
     chosen = []
     for side in ("support", "resistance"):
-        pool = [c for c in cands if (c.hi < price if side == "support" else c.lo > price) and abs(c.price / price - 1) <= WITHIN
+        pool = [c for c in cands if (c.hi < price if side == "support" else c.lo > price) and abs(c.price / price - 1) <= within
                 and (c.src != "swing" or c.touches >= 2)]
         pool.sort(key=lambda c: -c.score)
         picked = []

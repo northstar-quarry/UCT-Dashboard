@@ -235,7 +235,7 @@ def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
     names = ["Inside day", "Gap up", "Breakout (light volume)", "Tight closes", "HVC", "Oops reversal", "Pocket pivot"]
     fake = [read.ST.Setup(k - i, nm, "test", "20 EMA", 70.0) for i, nm in enumerate(names)]
     monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
-    r = read.analyze_bars(bars, "T")
+    r = read.analyze_bars(bars, "T", opts={"pivots": 0})       # the ranked budget alone (pivots have their own)
     drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
     listed = {x["name"] for x in r["read"]["setups"]}
     assert read.NOT_DRAWN <= listed, "the hidden setups must still be in the read"
@@ -249,7 +249,7 @@ def test_an_inside_day_outranks_a_pocket_pivot_for_a_mark(monkeypatch):
     k = len(bars) - 1
     fake = [read.ST.Setup(k, nm, "test", "20 EMA", 70.0) for nm in ("Pocket pivot", "MA remount", "Launch pad", "Inside day")]
     monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
-    r = read.analyze_bars(bars, "T", opts={"marks": 2})        # the fixture's own Wedge pop (a cycle event) outranks both
+    r = read.analyze_bars(bars, "T", opts={"marks": 2, "pivots": 0})   # the fixture's own Wedge pop (a cycle event) outranks both
     drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
     assert "Inside day" in drawn and not {"Pocket pivot", "MA remount", "Launch pad"} & set(drawn), drawn
 
@@ -412,3 +412,88 @@ def test_v5_payload_carries_cycle_markers(monkeypatch):
     want = [e for e in r["read"]["cycle"]["events"] if e["d"] >= r["window"][0]]
     assert want, "control: the fixture has cycle events in the window"
     assert r["cycle"] and {c["stage"] for c in r["cycle"]} <= {e["state"] for e in want}
+
+
+def test_a_pocket_pivot_inside_a_base_is_a_mid_range_pivot():
+    """Pocket-pivot volume between a base's low and its pivot is the team's early entry: named Mid-range pivot, anchored to the
+    base. The same day outside any base stays a Pocket pivot."""
+    from api.services.chart_iq.v5 import series, setups, structure
+    bars = path((80, 60), (20, 80), (20, 74), (6, 77), start=40.0)
+    for b in bars[-12:-1]:
+        b["v"] = 500_000 if b["c"] < b["o"] else 400_000
+    bars[-1]["v"] = 2_000_000
+    S = series.build(series.clean(bars))
+    k = S.n - 1
+    assert S.c[k] > S.c[k - 1], "fixture: the last bar is an up day"
+    base = structure.Base(k - 20, k, 80.0, 73.0, k - 8, 80.0, k - 20, "Flat base", 0.8, 0.09, 21, 0.4)
+    names = lambda bs: [x.name for x in setups.find(S, bs, [], [], [], look=3) if x.k == k]
+    assert "Mid-range pivot" in names([base])
+    assert "Pocket pivot" in names([]) and "Mid-range pivot" not in names([]), "control: no base, a plain pocket pivot"
+
+
+def test_pocket_and_mid_range_pivots_have_their_own_mark_budget(monkeypatch):
+    """The ranked marks stay at `marks`; pocket / mid-range pivots of the last `pivot_look` sessions draw on top, up to `pivots`,
+    newest first. Older than the window, they stay in the read only."""
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    k = len(bars) - 1
+    fake = [read.ST.Setup(k - i, "Pocket pivot" if j % 2 else "Mid-range pivot", "test", "20 EMA", 70.0)
+            for j, i in enumerate((1, 3, 5, 7, 9))]
+    fake.append(read.ST.Setup(k - 45, "Pocket pivot", "old", "20 EMA", 70.0))
+    monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
+    # recent=0: the ranked marks look at today only, so every pivot below comes from the pivot budget
+    marks = lambda opts: [o for o in read.analyze_bars(bars, "T", opts=dict(opts, recent=0))["clean"]
+                          if o["kind"] == "candle" and "pivot" in o["ptype"].lower()]
+    six = marks({"pivots": 6, "pivot_look": 40})
+    assert len(six) == 5 and bars[k - 45]["t"] not in {o["pts"][0]["d"] for o in six}, "all 5 in the window, not the old one"
+    assert {o["ptype"] for o in six} == {"Pocket pivot", "Mid-range pivot"}
+    two = marks({"pivots": 2})
+    assert [o["pts"][0]["d"] for o in two] == [bars[k - 1]["t"], bars[k - 3]["t"]], "newest first"
+    assert marks({"pivots": 0}) == [], "control: no budget, pivots are not ranked high enough for the 2 marks"
+
+
+def test_a_rising_support_line_is_drawn_under_higher_swing_lows():
+    """Two higher swing lows, no close under the line since, price near it: an uptrend support line. Broken: not drawn."""
+    from api.services.chart_iq.v5 import series, swings
+    bars = path((40, 70), (10, 62), (15, 80), (10, 72), (15, 88), (6, 84), start=50.0)
+    S = series.build(series.clean(bars))
+    piv = swings.all_scales(S)
+    o = {"sl_near_atr": 50.0}
+    ln = read._support_line(S, piv, 1.5, "Uptrend line (support)", o["sl_near_atr"])
+    assert ln and ln["p2"] > ln["p1"], "control: higher lows give a rising line"
+    broken = path((40, 70), (10, 62), (15, 80), (10, 72), (15, 88), (12, 60), start=50.0)
+    S2 = series.build(series.clean(broken))
+    assert read._support_line(S2, swings.all_scales(S2), 1.5, "x", 50.0) is None, "a close under the line ends it"
+    assert read._support_line(S, piv, 1.5, "x", 0.01) is None, "a line far under price is not drawn"
+    lower = path((40, 70), (10, 62), (15, 80), (10, 57), (15, 75), (6, 73), start=50.0)
+    S3 = series.build(series.clean(lower))
+    ls = [p for p in swings.all_scales(S3)[1.5] if p.kind == "L"]
+    assert len(ls) >= 2 and ls[-1].p < ls[-2].p, "fixture: the last swing low is LOWER"
+    assert read._support_line(S3, swings.all_scales(S3), 1.5, "x", 50.0) is None, "lower lows are not an uptrend line"
+
+
+def test_more_trendlines_and_earlier_flags_are_drawn_by_default():
+    bars = path((40, 70), (10, 62), (15, 80), (10, 72), (15, 88), (6, 84), start=50.0)
+    tls = lambda opts: [o["ptype"] for o in read.analyze_bars(bars, "T", opts=opts)["clean"] if o["kind"] == "trendline"]
+    assert "Uptrend line (support)" in tls({}) or "Major uptrend line (support)" in tls({}), tls({})
+    assert len(tls({"trendlines": 1})) <= 1, "control: the old single-line budget"
+
+
+def test_earlier_flags_in_view_are_drawn_and_failed_ones_are_not(monkeypatch):
+    """The flags of the run: each earlier flag that did not fail is drawn (up to `flags`), on top of the current + last base."""
+    from api.services.chart_iq.v5 import structure
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    real = structure.find
+
+    def find(S, piv=None):
+        out = real(S, piv)
+        extra = []
+        for k0, st in ((5, "worked"), (15, "failed"), (25, "worked"), (35, "worked")):
+            b = structure.Base(k0, k0 + 6, 60, 57, k0 + 3, 60, k0, "Flag at highs", 0.8, 0.05, 7, 0.3, breakout_k=k0 + 7)
+            b.status = st
+            extra.append(b)
+        return extra + out
+    monkeypatch.setattr(read.SR, "find", find)
+    starts = lambda opts: {o["start"] for o in read.analyze_bars(bars, "T", opts=opts)["clean"] if o["kind"] == "base"}
+    got = starts({"flags": 4})
+    assert {bars[5]["t"], bars[25]["t"]} <= got and bars[15]["t"] not in got, "worked flags drawn, the failed one not"
+    assert bars[5]["t"] not in starts({"flags": 0}), "control: without the budget only the current + last base"

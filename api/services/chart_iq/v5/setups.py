@@ -15,6 +15,8 @@ zone, or the 10/20 EMA / 50-day): a pattern in empty space is noise. Each carrie
   Tight closes        three closes within 1.2% of each other, AT an anchor
   Pocket pivot        an up close on volume over every down-day volume of the prior 10 sessions, within 1.5 ATR of the 10 EMA,
                       over the 50-day
+  Mid-range pivot     a pocket pivot INSIDE a base (between its low and its pivot): an early entry before the base breaks out
+                      (the base is its anchor)
   MA remount          the first close back over the 50-day after 5+ closes under it
   Launch pad          10/20 EMA and 50-day within 3% of each other with the 50-day rising, price over all three, a 10-session
                       range <= 8%, after a 20%+ run in the prior 60 sessions; marked on the FIRST day of a pad only (the
@@ -134,7 +136,12 @@ def find(S, bases, levels, gaps_list, swing_lows, look=120):
         # pocket pivot
         downs = [S.v[j] for j in range(k - 10, k) if S.c[j] < S.c[j - 1]]
         if c > pc and downs and v > max(downs) and S.s50[k] and c > S.s50[k] and c - S.e10[k] <= 1.5 * a:
-            cand.append(("Pocket pivot", "up-day volume over every down day of the last 10", l, True))
+            inside = next((b for b in bases if b.k0 < k <= b.kend and b.low < c < b.pivot), None)
+            if inside:
+                cand.append(("Mid-range pivot", "pocket-pivot volume inside the %s, %.0f%% under its %.2f pivot"
+                             % (inside.type.lower(), 100 * (1 - c / inside.pivot), inside.pivot), l, False))
+            else:
+                cand.append(("Pocket pivot", "up-day volume over every down day of the last 10", l, True))
         # MA remount
         if S.s50[k]:
             if c > S.s50[k] and below50 >= 5:

@@ -9,7 +9,18 @@
     "label"   the read in the answer-key shape (eval/score.py), for scoring
 
 opts (trader-language knobs, all optional):
-  levels_per_side   1-4 (default 2)            show_common_gaps  bool (default False)
+  levels_per_side   1-6 (default 4)            show_common_gaps  bool (default False)
+  level_range       how far from price a level may sit (fraction, default 0.20)
+  pivots            pocket / mid-range pivot marks drawn on top of `marks` (default 6)   pivot_look  their window (default 40)
+  Defaults chosen 2026-12-05 on the owner's ask for more pivots and more potential levels, on the team ledger's DEV half:
+  mean edge +0.142 (2 levels within 15%, no pivot budget) -> +0.145 (4 within 20%, 6 pivots in 40 sessions). Out to 25%
+  hurt (+0.131: far lines hit control charts as often as calls); 8 pivots over 60 sessions hurt (+0.138).
+  trendlines        up to N lines (default 3): the falling resistance line, a rising support line under the swing lows, a
+                    major support line on the bigger swings. tl_near_atr (1.5): the falling line only when price is within that
+                    many ATR of breaking it (3 hurt: +0.141); sl_near_atr (3.0): a support line only within that many ATR under
+                    price. Lines on 14% -> 54% of charts, edge unchanged (+0.145).
+  flags             earlier flags / high tight flags in view that did not fail, drawn on top of the current + last base
+                    (default 4); flags per chart 0.38 -> 0.68, edge unchanged.
   extension_atr     the Kell stretch in ATR (default 1.5)
   history           "current" (default: the live base + one prior) | "all" (every base in view)
   marks             max recent setup marks (default 2)          recent  sessions a mark counts as recent (default 5)
@@ -29,7 +40,7 @@ from . import swings as SW
 
 VERSION = "v5.0"
 PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Breakout (light volume)", "Oops reversal", "UnR at 20EMA", "UnR", "Wedge pop", "EMA crossback",
-            "Reversal extension", "HVC", "Inside day", "Pocket pivot", "MA remount", "Launch pad", "Tight closes", "Gap up"]
+            "Reversal extension", "HVC", "Inside day", "Mid-range pivot", "Pocket pivot", "MA remount", "Launch pad", "Tight closes", "Gap up"]
 # Kept in the read, never marked on the chart. Measured on the team ledger's DEV half (lab ledger_compare.py, 2026-12-05):
 #   Tight closes: no signal (0.17 on the team's calls vs 0.17 on control charts).
 # NOT hidden, because the ledger says they carry the team's calls: Inside day (the "Inside day / tight" card: edge +0.38 drawn,
@@ -38,6 +49,7 @@ PRIORITY = ["Episodic pivot", "Power gap", "Gap up kicker", "Breakout", "Breakou
 # A breakout is drawn whatever its volume and ranks right after a full-volume one: the team buys the flat-top breakout, and
 # on the ledger's dev "Flat-top breakout" calls 5 of 30 broke out on light volume that day (light volume is a grade fault).
 NOT_DRAWN = {"Tight closes"}
+PIVOT_MARKS = ("Pocket pivot", "Mid-range pivot")
 # The current base must be one a trader could act on (owner ask 2026-12-05, "base on 82% of charts"): price within 15% of the
 # pivot, a prior uptrend, and in a downtrend no more than 8% under the pivot. Others stay in the read, undrawn.
 CUR_MAX_UNDER = 0.15
@@ -66,7 +78,7 @@ def actionable_base(S, b, downtrend):
     return under <= (CUR_MAX_UNDER_DOWNTREND if downtrend else CUR_MAX_UNDER)
 
 
-def _trendline(S, piv, bases, downtrend):
+def _trendline(S, piv, bases, downtrend, near_atr=1.5):
     """A line through the two most recent LOWER swing highs (1.5 ATR scale) after the last major high, not yet broken by a
     close. Flag line inside a forming flag, pullback line in an uptrend, downtrend line in a downtrend."""
     hs = [p for p in piv.get(1.5, []) if p.kind == "H"]
@@ -80,7 +92,7 @@ def _trendline(S, piv, bases, downtrend):
     for j in range(b.k + 1, k + 1):
         if S.c[j] > a.p + slope * (j - a.k):
             return None
-    if (a.p + slope * (k - a.k)) - S.c[k] > 1.5 * S.atr[k]:      # only when a break is close enough to matter
+    if (a.p + slope * (k - a.k)) - S.c[k] > near_atr * S.atr[k]:      # only when a break is close enough to matter
         return None
     cur = next((x for x in bases if x.kend == k and x.status == "forming"), None)
     name = "Flag line (early entry)" if cur and cur.type in ("Flag at highs", "High tight flag") else (
@@ -89,8 +101,45 @@ def _trendline(S, piv, bases, downtrend):
             "extend": True, "src": "v5"}
 
 
+def _support_line(S, piv, scale, name, near_atr):
+    """A rising line under the two most recent HIGHER swing lows of one scale, not broken by a close since the second, with
+    price no more than `near_atr` ATR over it (a line far under price is not where the next decision is)."""
+    ls = [p for p in piv.get(scale, []) if p.kind == "L"]
+    if len(ls) < 2:
+        return None
+    a, b = ls[-2], ls[-1]
+    k = S.n - 1
+    if not (b.p > a.p and b.k - a.k >= 5):
+        return None
+    slope = (b.p - a.p) / (b.k - a.k)
+    for j in range(b.k + 1, k + 1):
+        if S.c[j] < a.p + slope * (j - a.k):
+            return None
+    if S.c[k] - (a.p + slope * (k - a.k)) > near_atr * S.atr[k]:
+        return None
+    return {"kind": "trendline", "ptype": name, "d1": S.t(a.k), "p1": round(a.p, 4), "d2": S.t(b.k), "p2": round(b.p, 4),
+            "extend": True, "src": "v5"}
+
+
+def _trendlines(S, piv, bases, downtrend, o):
+    """Up to `trendlines` lines: the falling resistance line (_trendline), a rising support line under the swing lows, and a
+    major support line on the bigger swings when it is a different line."""
+    out = []
+    tl = _trendline(S, piv, bases, downtrend, o["tl_near_atr"])
+    if tl:
+        out.append(tl)
+    if o["trendlines"] >= 2 and not downtrend:
+        for scale, name in ((1.5, "Uptrend line (support)"), (3.0, "Major uptrend line (support)")):
+            ln = _support_line(S, piv, scale, name, o["sl_near_atr"] * (1 if scale == 1.5 else 2))
+            if ln and not any(x["d1"] == ln["d1"] and x["d2"] == ln["d2"] for x in out):
+                out.append(ln)
+    return out[:max(0, int(o["trendlines"]))]
+
+
 def analyze_bars(bars, ticker="", bench=None, opts=None):
-    o = dict(levels_per_side=2, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=2, recent=5)
+    o = dict(levels_per_side=4, level_range=0.20, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=2,
+             recent=5, pivots=6, pivot_look=40,
+             trendlines=3, tl_near_atr=1.5, sl_near_atr=3.0, flags=4)
     o.update(opts or {})
     bars = SE.clean(bars)
     if len(bars) < 60:
@@ -110,7 +159,7 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     cands = LV.score(S, LV.candidates(S, piv, bases, gl))
     if not o["show_common_gaps"]:
         cands = [c for c in cands if "common" not in c.tags or c.touches >= 2]
-    lvls = LV.select(S, cands, downtrend, max(1, min(4, int(o["levels_per_side"]))))
+    lvls = LV.select(S, cands, downtrend, max(1, min(6, int(o["levels_per_side"]))), max(0.05, min(0.5, float(o["level_range"]))))
     small_lows = [p for p in piv[min(piv)] if p.kind == "L"]
     sets = ST.find(S, bases, [c for c in cands if c.score >= 3.0], gl, small_lows)
     for e in evs:
@@ -142,6 +191,10 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
         shown.append(x)
         if len(shown) >= o["marks"]:
             break
+    # pocket / mid-range pivots: their own budget (owner ask 2026-12-05: "more mid range pivots / pocket pivots drawn out"),
+    # every one in the last `pivot_look` sessions, newest first, on top of the ranked marks above
+    piv_marks = [x for x in sets if x.name in PIVOT_MARKS and x.k >= k - o["pivot_look"] and x not in shown]
+    shown += sorted(piv_marks, key=lambda x: -x.k)[:max(0, int(o["pivots"]))]
 
     # ---- drawings, one budget ----
     clean = []
@@ -152,6 +205,9 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
         show_bases = [cur, parent]
     else:
         show_bases = ([cur] if cur else []) + [b for b in in_view if b is not cur and b.breakout_k is not None and b.status != "failed"][-1:]   # a failed base is history, not context
+    if o["flags"] and o["history"] != "all":    # the flags of the run (owner ask 2026-12-05): every one in view that did not fail
+        flags = [b for b in in_view if b.type in ("Flag at highs", "High tight flag") and b.status != "failed" and b not in show_bases]
+        show_bases = show_bases + flags[-max(0, int(o["flags"])):]
     for b in show_bases:
         if b is None:
             continue
@@ -174,9 +230,7 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
                     "Support" if lv.role == "support" else "Resistance")
             clean.append({"kind": "hline", "ptype": name, "price": round(lv.price, 4), "start": S.t(max(0, min(lv.first_k, k) - 1)),
                           "src": "v5", "role": lv.role.title(), "why": lv.why})
-    tl = _trendline(S, piv, bases, downtrend)
-    if tl:
-        clean.append(tl)
+    clean += _trendlines(S, piv, bases, downtrend, o)
     for x in shown:
         clean.append({"kind": "candle", "ptype": x.name, "pts": [{"d": S.t(x.k), "p": round(S.l[x.k], 4)}], "at": "low",
                       "src": "v5", "why": x.why, "anchor": x.anchor, "stop": x.stop})
