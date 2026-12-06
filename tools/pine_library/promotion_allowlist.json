@@ -215,63 +215,27 @@
      "scriptEngineVersion": 84
     }
    ]
-  },
+  }
+ ],
+ "heldOut": [
   {
    "path": "PineCoders/ConditionalAverages/2",
    "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c",
    "licence": "MPL-2.0",
    "licenceBasis": "header",
    "imports": [],
-   "reason": "RUNTIME-ONLY promotion (coverage item 3, coordinator ruling 2026-12-06 under the 2026-11-19 runtime-only rule): no importer draws on the host lane (Rolling VWAP: pine:block, a `while` reached through this library; the probe: pine:function-def), so the promotion draws nothing new there; on the runtime lane its importers are served only once the `library:PineCoders/ConditionalAverages/2` admission row lands. Imported by Rolling VWAP (community, RDDT and SPY 1D) and our probe vw-lib-conditional-averages (RDDT 1D from the listing, captured 2026-12-06), all MATCH with the runtime pane on at engine 98 with this sha linked. Was heldOut: imported by Rolling VWAP (committed corpus). With the runtime pane OFF the member door refuses the script (pine:block: a `while` reached through this library), so the host lane draws nothing and the captures grade INCONCLUSIVE, not MATCH. With the runtime pane on both captures grade MATCH. It was listed under `promote` on the pane-on grade alone; the host-only re-grade (2026-11-15) moved it here. It joins `promote` when its importing script grades MATCH in the lane members are served. Re-graded on engine 61 (2026-11-16): unchanged, still pine:block host-only (INCONCLUSIVE x3, incl. rolling-vwap-spy-5-2026-11-16), MATCH x3 with the runtime pane on.",
-   "hostOnly": {},
-   "notAttaching": {
-    "rolling-vwap-rddt-1d-2026-10-03": "host-only: refused by name (pine:block, a `while` reached through pc.totalForTimeWhen); with the runtime pane on it grades MATCH",
-    "rolling-vwap-spy-1d-2026-10-03": "host-only: refused by name (pine:block, a `while` reached through pc.totalForTimeWhen); with the runtime pane on it grades MATCH",
-    "rolling-vwap-spy-5-2026-11-16": "an intraday capture: INCONCLUSIVE on both lanes at engine 98; not evidence",
-    "vw-lib-conditional-averages-rddt-1d-2026-12-06": "host-only: refused by name (pine:function-def, pc.avgSince); with the runtime pane on it grades MATCH"
+   "reason": "imported by Rolling VWAP (committed corpus). With the runtime pane OFF the member door refuses the script (pine:block: a `while` reached through this library), so the host lane draws nothing and the captures grade INCONCLUSIVE, not MATCH. With the runtime pane on both captures grade MATCH. It was listed under `promote` on the pane-on grade alone; the host-only re-grade (2026-11-15) moved it here. It joins `promote` when its importing script grades MATCH in the lane members are served. Re-graded on engine 61 (2026-11-16): unchanged, still pine:block host-only (INCONCLUSIVE x3, incl. rolling-vwap-spy-5-2026-11-16), MATCH x3 with the runtime pane on.",
+   "hostOnly": {
+    "rolling-vwap-rddt-1d-2026-10-03": "INCONCLUSIVE",
+    "rolling-vwap-spy-1d-2026-10-03": "INCONCLUSIVE",
+    "rolling-vwap-spy-5-2026-11-16": "INCONCLUSIVE"
    },
-   "gradedAtEngine": 98,
-   "runtimeOn": [
-    {
-     "capture": "rolling-vwap-rddt-1d-2026-10-03",
-     "script": "Rolling VWAP",
-     "community": true,
-     "verdict": "MATCH",
-     "runtimePane": "on",
-     "library": {
-      "path": "PineCoders/ConditionalAverages/2",
-      "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c"
-     },
-     "scriptEngineVersion": 98
-    },
-    {
-     "capture": "rolling-vwap-spy-1d-2026-10-03",
-     "script": "Rolling VWAP",
-     "community": true,
-     "verdict": "MATCH",
-     "runtimePane": "on",
-     "library": {
-      "path": "PineCoders/ConditionalAverages/2",
-      "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c"
-     },
-     "scriptEngineVersion": 98
-    },
-    {
-     "capture": "vw-lib-conditional-averages-rddt-1d-2026-12-06",
-     "script": "UCTPROBE CA2 conditional averages",
-     "community": false,
-     "verdict": "MATCH",
-     "runtimePane": "on",
-     "library": {
-      "path": "PineCoders/ConditionalAverages/2",
-      "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c"
-     },
-     "scriptEngineVersion": 98
-    }
-   ]
-  }
- ],
- "heldOut": [
+   "runtimeOn": {
+    "rolling-vwap-rddt-1d-2026-10-03": "MATCH",
+    "rolling-vwap-spy-1d-2026-10-03": "MATCH",
+    "rolling-vwap-spy-5-2026-11-16": "MATCH"
+   }
+  },
   {
    "path": "Fontiramisu/fontilab/11",
    "sha256": "ee3343eb454a6e5f6fe3cfb4c0a898cfd2339b812369de9d63a032c8d8f5b3c3",
