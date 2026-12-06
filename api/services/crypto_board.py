@@ -125,17 +125,14 @@ def _list_as_of() -> Optional[float]:
 
 
 def _live_price(pair: str, q: dict):
-    """(price, move since 00:00 UTC, "coingecko_live") for a coin a chart is streaming RIGHT NOW (`crypto_live.latest`,
+    """(price, move since 00:00 UTC, "coingecko_live") for a coin a chart is streaming RIGHT NOW (`crypto_bars.live_now`,
     the same price its chart and header show), else None. It never starts a stream (no `watch`): a board of 200 coins
-    would spend the live feed's day allowance. A live price more than `crypto_live.MAX_JUMP` off FMP's is refused."""
-    try:
-        from api.services import crypto_live
-        row = crypto_live.latest(pair)
-    except Exception:                             # noqa: BLE001
-        return None
+    would spend the live feed's day allowance. A live price more than `crypto_bars.LIVE_MAX_JUMP` off FMP's is refused."""
+    from api import crypto_bars
+    row = crypto_bars.live_now(pair)
     fmp = _num(q.get("price"))
     p = _num(row.get("price")) if row else None
-    if not p or not fmp or abs(p - fmp) / fmp > crypto_live.MAX_JUMP:
+    if not p or not fmp or abs(p - fmp) / fmp > crypto_bars.LIVE_MAX_JUMP:
         return None
     pct = _num(q.get("change_pct"))
     opened = None if pct is None or pct <= -100 else fmp / (1.0 + pct / 100.0)

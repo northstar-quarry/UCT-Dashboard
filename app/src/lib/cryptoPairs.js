@@ -17,6 +17,7 @@
 //    it is shown with the vendor's own time for it, or without a time when it sent none.
 import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
+import { onBeat } from '../utils/intradayTailPoll'
 
 /** The pairs named in the server's own table (`crypto_bars.PAIRS`); every other FMP pair is asked about by shape. */
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
@@ -79,7 +80,9 @@ export function useCryptoPair(sym) {
 /** One pair's quote: `{ quote, error, loading, retry }`. `on` false sends nothing. */
 export function useCryptoQuote(sym, on = true) {
   const r = useSWR(on ? pairQuoteKey(sym) : null, firstOf, {
-    refreshInterval: PAIR_QUOTE_POLL_MS,   // SWR skips ticks while the app is hidden
+    // SWR skips ticks while the app is hidden. (2026-12-06) On the shared beat (`onBeat`): the header reads the price in
+    // the same instant as the pair's charts, so they never show two prices.
+    refreshInterval: () => onBeat(PAIR_QUOTE_POLL_MS),
     keepPreviousData: true,
     revalidateOnFocus: false,
   })

@@ -65,3 +65,7 @@ def test_the_batch_is_read_again_after_ten_seconds(monkeypatch, fmp, keyed, cloc
     clock.now += 2
     cb.board()
     assert run_spawned() == ["crypto-board-quotes"] and len(calls) == 2
+
+
+def test_the_boards_band_is_the_live_feeds_own():
+    assert __import__("api.crypto_bars", fromlist=["x"]).LIVE_MAX_JUMP == crypto_live.MAX_JUMP

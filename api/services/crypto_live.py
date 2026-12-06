@@ -71,7 +71,7 @@ MAX_JUMP = 0.10
 STALE_REF_BAND = 0.50
 #: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
 LIVE_POLL_MS = 3000
-LIVE_POLL_DAILY_MS = 5000
+LIVE_POLL_DAILY_MS = 3000          # (2026-12-06) was 5 s: the day chart moves on the same 3 s beat as the 1-minute chart and the header
 #: (2026-12-05) A coin first watched this recently with no price yet is CONNECTING (`connecting`): the answer still
 #: carries the live cadence, so the chart asks again in seconds and picks up the first price the moment it lands
 #: (it waited the ordinary 30 s before). A coin still unpriced after this long falls back to the ordinary cadence.

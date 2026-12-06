@@ -1660,6 +1660,20 @@ def _with_live_price(pair: str, q: dict) -> dict:
     return out
 
 
+#: A live price further than this from FMP's own price is never shown in its place (`crypto_live.MAX_JUMP`).
+LIVE_MAX_JUMP = 0.10
+
+
+def live_now(symbol) -> Optional[dict]:
+    """The newest live price row (`{price, as_of, ...}`) of a pair a chart is streaming RIGHT NOW, else None. Never
+    starts a stream and never raises: the coin board (`crypto_board`) reads it, and only this module reads the feed."""
+    try:
+        from api.services import crypto_live
+        return crypto_live.latest(normalize(symbol))
+    except Exception:                             # noqa: BLE001
+        return None
+
+
 def list_quote(symbol) -> dict:
     """`quote()` for a ROW of a list (a watchlist, a board: `/api/live-prices`). It never makes the pair's coin streamed
     (a list naming twenty pairs would spend the live feed's day allowance, which the charts need), and it never waits on
