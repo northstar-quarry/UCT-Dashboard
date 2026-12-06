@@ -274,3 +274,60 @@ def test_the_guide_maps_each_refinement_kind_to_its_edit():
                   "add the same outcome step over that series"):
         assert words in rule, words
     assert guide.REFINE_RULE in guide.guide_lines() or not guide.enabled()
+
+
+# ── review pins (AUDIT #4009 P6, P7, P8): only the SAME events are "compared", and each series is named once ─────
+
+def _outcome_tables(monkeypatch, ids):
+    from api.services.uct_agent.study import display as D
+    monkeypatch.setattr(D, "outcome_columns", lambda t: ["close.5s"])     # every listed step shows an outcome column
+    return {i: object() for i in ids}
+
+
+def test_p7_a_second_outcome_at_different_events_is_not_compared(two, monkeypatch):
+    """Two forward steps at DIFFERENT finds ($n1 vs $n3) measure different events: never "Compared at the same events"."""
+    p = replayed(BASES["breadth_forward"])
+    p["nodes"] += [
+        {"id": "n3", "op": "find", "in": {"b": BR}, "args": {"cond": {"s": "b", "op": "cross_above", "v": 70}}},
+        {"id": "n4", "op": "forward", "in": {"s": _px("QQQ"), "at": "$n3"}, "args": {"horizons": H, "kind": "return"}}]
+    p["show"]["tables"] = ["$n2", "$n4"]
+    # end to end first (the real tables): the answer never says "Compared at the same events", nor names QQQ's rows
+    _norm, _res, r = _run(copy.deepcopy(p), "t-ref-p7")
+    assert not any("Compared at the same events" in a for a in r["alignment"]), r["alignment"]
+    assert not any(m.startswith("QQQ: ") for m in _measures(r)), _measures(r)
+    tables = _outcome_tables(monkeypatch, ["n2", "n4"])
+    assert present.compared_steps(p, ["n2", "n4"], tables, "n2") == []
+    # the same plan with n4 at n2's events IS compared (the pin is about the events, not the second step)
+    same = copy.deepcopy(p)
+    same["nodes"][-1]["in"]["at"] = "$n1"
+    assert present.compared_steps(same, ["n2", "n4"], tables, "n2") == [("n4", "QQQ")]
+
+
+@pytest.mark.parametrize("op", ["backward", "event_study"])
+def test_p7_each_at_measure_compares_only_at_its_own_events(op, monkeypatch):
+    nodes = [{"id": "n1", "op": "find", "in": {"b": BR}, "args": {}},
+             {"id": "n3", "op": "find", "in": {"b": BR}, "args": {}},
+             {"id": "n2", "op": op, "in": {"s": _px("SPY"), "at": "$n1"}, "args": {}},
+             {"id": "n4", "op": op, "in": {"s": _px("QQQ"), "at": "$n3"}, "args": {}}]
+    tables = _outcome_tables(monkeypatch, ["n2", "n4"])
+    assert present.compared_steps({"nodes": nodes}, ["n2", "n4"], tables, "n2") == []
+
+
+def test_p8_two_calendar_rules_with_different_args_are_not_compared(monkeypatch):
+    rule = {"rule": "first_sessions", "n": 5, "of": "month"}
+    nodes = [{"id": "n1", "op": "calendar_events", "in": {"s": _px("SPY")}, "args": rule},
+             {"id": "n2", "op": "calendar_events", "in": {"s": _px("QQQ")}, "args": {**rule, "n": 3}}]
+    tables = _outcome_tables(monkeypatch, ["n1", "n2"])
+    assert present.compared_steps({"nodes": nodes}, ["n1", "n2"], tables, "n1") == []
+    nodes[1]["args"] = dict(rule)                                           # the same rule over QQQ IS compared
+    assert present.compared_steps({"nodes": nodes}, ["n1", "n2"], tables, "n1") == [("n2", "QQQ")]
+
+
+def test_p6_a_series_measured_twice_is_named_once(monkeypatch):
+    nodes = [{"id": "n1", "op": "find", "in": {"b": BR}, "args": {}},
+             {"id": "n2", "op": "forward", "in": {"s": _px("SPY"), "at": "$n1"}, "args": {}},
+             {"id": "n3", "op": "forward", "in": {"s": _px("QQQ"), "at": "$n1"}, "args": {}},
+             {"id": "n4", "op": "forward", "in": {"s": _px("QQQ"), "at": "$n1"}, "args": {}},
+             {"id": "n5", "op": "forward", "in": {"s": _px("SPY"), "at": "$n1"}, "args": {}}]
+    tables = _outcome_tables(monkeypatch, ["n2", "n3", "n4", "n5"])
+    assert present.compared_steps({"nodes": nodes}, ["n2", "n3", "n4", "n5"], tables, "n2") == [("n3", "QQQ")]
