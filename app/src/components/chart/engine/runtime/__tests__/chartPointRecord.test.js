@@ -18,7 +18,6 @@
 // MUTANTS (each proved red when written):
 //   · `chartPointAsNew` with `index` and `time` swapped        → from_index's index reads na
 //   · `chartPointType` with `price` declared before `index`    → `chart.point.new(t, i, p)` puts p in index
-//   · `udtCtorOf` without the shorthand clause                  → from_index refuses `pine:builtin`
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
