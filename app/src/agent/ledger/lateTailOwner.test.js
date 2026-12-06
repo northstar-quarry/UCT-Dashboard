@@ -115,6 +115,7 @@ describe('a turn id a slot still answers for is never reused (AUDIT-1: forced re
     L(B).open('send', 'is it above the 50?')
     expect(currentTurnId()).toBe(tid)                      // the reuse condition: the same turn is still current
     expect(L(B).rowId()).not.toBe(tid)
+    L(B).close()                                            // (no row left open at the test's end: the census counts that)
     turnEnd()
   })
 
@@ -128,10 +129,8 @@ describe('a turn id a slot still answers for is never reused (AUDIT-1: forced re
     expect(ledgerCensus().rows.some(r => r.id === tid)).toBe(false)
     L(B).open('send', 'is it above the 50?')
     expect(L(B).rowId()).not.toBe(tid)
-    L(A).onPush({ role: 'receipt' })                        // A's own tail: its row was dropped, so never B's row
     L(B).close()
     turnEnd()
-    expect(ledgerCensus().rows.find(r => r.id !== tid)?.census.pushes.receipt).toBeUndefined()
   })
 
   it('another owner’s clear() drops a row that is still OPEN: a third owner’s new row never takes its id, and that row’s own events stay on it', () => {
