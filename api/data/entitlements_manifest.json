@@ -204,6 +204,7 @@
         "api/routers/factor_exposure.py",
         "api/routers/fed_watch.py",
         "api/routers/filing_blackline.py",
+        "api/routers/flow_alert_receipt.py",
         "api/routers/fundamentals.py",
         "api/routers/group_stats.py",
         "api/routers/groups.py",
