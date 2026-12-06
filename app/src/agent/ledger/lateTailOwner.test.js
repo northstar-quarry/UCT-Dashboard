@@ -99,3 +99,57 @@ describe('a late tail is accounted on its own turn’s row, never on a new row',
     expect(orphans()).toBe(0)
   })
 })
+
+describe('a turn id a slot still answers for is never reused (AUDIT-1: forced reuse condition)', () => {
+  it('reset while an abandoned slot still holds the turn id: the new row gets a DIFFERENT id', () => {
+    const A = {}, B = {}
+    turnStart('send')
+    const tid = currentTurnId()
+    L(A).open('send', 'add the 9 ema')
+    expect(L(A).rowId()).toBe(tid)                          // the row is named by the turn
+    L(A).abandon()                                          // A's slot now answers for tid
+    _resetLedger()                                          // the census reset: kept rows dropped, the abandoned slot kept
+    _setLedgerTestMode('shadow')
+    expect(ledgerCensus().rows.some(r => r.id === tid)).toBe(false)   // no HELD row has tid: only the slot does
+    L(B).attach()
+    L(B).open('send', 'is it above the 50?')
+    expect(currentTurnId()).toBe(tid)                      // the reuse condition: the same turn is still current
+    expect(L(B).rowId()).not.toBe(tid)
+    turnEnd()
+  })
+
+  it('rows dropped while a CLOSED row’s owner still accepts its tail (same turn): the new row gets a DIFFERENT id', () => {
+    const A = {}, B = {}
+    turnStart('send')
+    const tid = currentTurnId()
+    L(A).open('send', 'add the 9 ema')
+    L(A).close()                                            // closed; A's slot still accepts this turn's async tail (tailOf)
+    L(B).clear()                                            // the kept rows are dropped (another panel's clear): A's slot stays
+    expect(ledgerCensus().rows.some(r => r.id === tid)).toBe(false)
+    L(B).open('send', 'is it above the 50?')
+    expect(L(B).rowId()).not.toBe(tid)
+    L(A).onPush({ role: 'receipt' })                        // A's own tail: its row was dropped, so never B's row
+    L(B).close()
+    turnEnd()
+    expect(ledgerCensus().rows.find(r => r.id !== tid)?.census.pushes.receipt).toBeUndefined()
+  })
+
+  it('another owner’s clear() drops a row that is still OPEN: a third owner’s new row never takes its id, and that row’s own events stay on it', () => {
+    const A = {}, B = {}, C = {}
+    turnStart('send')
+    const tid = currentTurnId()
+    L(A).open('send', 'add the 9 ema')                      // A's row, still open, named tid
+    L(B).clear()                                            // B (another panel) clears: A's open row leaves the kept rows
+    L(C).open('send', 'is it above the 50?')                // C opens while tid is current
+    const cId = L(C).rowId()
+    expect(cId).not.toBe(tid)                              // never a second row named tid
+    L(A).abandon()                                          // A unmounts; its row (dropped from the kept rows) is not held
+    L(A).onPush({ role: 'receipt' })                        // A's tail: explained (after-abandon), never C's row
+    L(C).close()
+    turnEnd()
+    const c = ledgerCensus().rows.find(r => r.id === cId)
+    expect(c.census.pushes.receipt).toBeUndefined()
+    expect(c.census.late).toBe(0)
+    expect(ledgerCensus().orphans).toBe(0)
+  })
+})

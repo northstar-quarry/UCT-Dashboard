@@ -70,8 +70,9 @@ const rowById = (id) => (state.open?.id === id ? state.open : state.rows.find(r 
 // ids, and a later row may carry the SAME turn id once the first is no longer held (a reset, clear()), so a lookup by id would
 // hand an abandoned owner's late tail to that NEW row. Still held = the open row or one of the kept rows; else it was dropped.
 const held = (row) => !!row && (state.open === row || state.rows.includes(row))
-// a turn id an owner's slot still answers for (its abandoned row, or the row whose async tail it still accepts): never reused
-const slotHoldsTurn = (tid) => { for (const sl of slots.values()) if (sl.lastRowRef?.id === tid || sl.lastClosedRef?.id === tid) return true; return false }
+// a turn id an owner's slot still answers for (its OPEN row — another owner's clear() may have dropped it from the kept rows —, its
+// abandoned row, or the row whose async tail it still accepts): never reused for a new row
+const slotHoldsTurn = (tid) => { for (const sl of slots.values()) if (sl.open?.id === tid || sl.lastRowRef?.id === tid || sl.lastClosedRef?.id === tid) return true; return false }
 const clickKind = (entry) => (entry === 'undo' ? 'undo' : entry === 'openChart' ? 'write' : 'control')
 /** An op's identity across a JSON round trip / structuredClone (S7): action, target, args — the tag itself is dropped there. */
 export function sigOf(op) {
