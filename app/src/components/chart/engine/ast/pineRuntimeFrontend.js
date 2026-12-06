@@ -10063,9 +10063,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // chart, from the same reader. ⛔ v6 only — below v6 the name is not Pine's and stays refused.
         if (node.name === 'timeframe.main_period' && versionAt(node.tok, pineVersion) >= 6
             && scope.lookup(node.name) === null && !env.has(node.name)) {
-          const atVersion = versionAt(node.tok, pineVersion)
-          notePeriodRead('timeframe.period', atVersion)
-          return str(periodTextOf(lanePeriod, atVersion))
+          const mainVersion = versionAt(node.tok, pineVersion)
+          notePeriodRead('timeframe.period', mainVersion)
+          return str(periodTextOf(lanePeriod, mainVersion))
         }
         const slot = scope.lookup(node.name)
         if (slot !== null) return read(slot)
