@@ -248,3 +248,44 @@ def test_the_baseline_adds_no_read_to_an_analog_study(tw, monkeypatch):
     off, has_off = _reads(monkeypatch, analog_plan(), baseline_off=True)
     assert has_on and not has_off
     assert on["series.load"] >= 1 and on == off, (on, off)
+
+
+# ── #3985 second review: an analog study opts out of the baseline the way forward does ───────────────────────
+
+def test_an_analog_study_takes_baseline_false_and_reads_nothing_more_with_it_on(tw, monkeypatch):
+    from tests.test_uct_agent_study_analogs import analog_plan
+    on, has_on = _reads(monkeypatch, analog_plan(), turn="t-an-on")
+    off, has_off = _reads(monkeypatch, analog_plan({"baseline": False}), turn="t-an-off")
+    explicit, has_explicit = _reads(monkeypatch, analog_plan({"baseline": True}), turn="t-an-true")
+    assert has_on and has_explicit and not has_off          # the plan's own arg, not a monkeypatched rule
+    assert on["series.load"] >= 1 and on == off == explicit, (on, off, explicit)
+
+
+@pytest.mark.parametrize("args,why", [({"baseline": "no"}, "baseline is true or false"),
+                                      ({"baseline": False, "horizons": None}, "kind, entry and baseline go with horizons")])
+def test_an_analog_baseline_is_a_bool_that_goes_with_horizons(args, why):
+    p = _analog()
+    a = p["nodes"][0]["args"]
+    a.update(args)
+    if a.get("horizons") is None:
+        a.pop("horizons")
+    _n, got = P.validate(p)
+    assert got is not None and why in got["detail"], got
+
+
+# ── #3985 second review S4: when SEVERAL templates fit, a known-but-missing template is never guessed ────────
+
+def test_a_wrong_template_with_several_fitting_is_refused_naming_each_fit():
+    """similar AND find->event_study in one plan: similar.v1 and event_study.v1 both fit. A plan that asks for
+    stats.v1 (no stats step) must name them, never silently get the first fit."""
+    p = _analog(summary="stats.v1")
+    p["nodes"] += [{"id": "n2", "op": "find", "in": {"x": SPY}, "args": {"cond": {"s": "x", "op": "gt", "v": 0}}},
+                   {"id": "n3", "op": "event_study", "in": {"s": SPY, "at": "$n2"}, "args": {"horizons": [{"sessions": 5}]}}]
+    p["show"]["tables"] = ["$n1", "$n3"]
+    _n, why = P.validate(p)
+    assert why is not None and why["code"] == "bad_template", why
+    assert "similar.v1" in why["detail"] and "event_study.v1" in why["detail"], why["detail"]
+    # control: the same plan naming a template it has is accepted as asked
+    p["show"]["summary"] = "event_study.v1"
+    norm, why = P.validate(p)
+    assert why is None and norm["show"]["summary"] == "event_study.v1", why
