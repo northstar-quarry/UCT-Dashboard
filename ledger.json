@@ -38586,6 +38586,56 @@
     "FTEK",
     "GGB"
    ]
+  },
+  {
+   "id": "cloud/47677491715-1/COV-def-dd-arrows",
+   "at": "2026-12-06T17:10:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BMNR",
+    "MOMO",
+    "CAN",
+    "HBCP",
+    "NBIS",
+    "ONEN",
+    "ALOY",
+    "TALK",
+    "XPRO",
+    "KMI",
+    "FLS",
+    "AMPG",
+    "APC"
+   ],
+   "reused": [
+    "BMNR",
+    "MOMO",
+    "CAN",
+    "HBCP",
+    "NBIS",
+    "ONEN",
+    "ALOY",
+    "TALK",
+    "XPRO",
+    "KMI",
+    "FLS",
+    "AMPG",
+    "APC"
+   ]
+  },
+  {
+   "id": "cloud/47677491715-1/COV-def-tabs",
+   "at": "2026-12-06T17:10:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FFBC",
+    "PLYX",
+    "CGC"
+   ],
+   "reused": [
+    "FFBC",
+    "PLYX",
+    "CGC"
+   ]
   }
  ]
 }
