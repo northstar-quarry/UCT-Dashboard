@@ -1461,6 +1461,8 @@ def check_product_root(root: str, want_head: str | None) -> str:
 
 def cmd_run(a) -> int:
     global PRODUCT
+    if getattr(a, "data_through", None) and not a.data_store:
+        raise Refused("--data-through needs --data-store (it sets the fixture store's last session)")
     PRODUCT, test_file = product_paths(a)
     if a.mode == "replay" and not (a.replay_file and a.replay_sha256):
         raise Refused("--mode replay needs --replay-file and --replay-sha256")
@@ -1526,11 +1528,11 @@ def cmd_run(a) -> int:
             abd.apply_env(a.data_store)
             os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
             os.environ["UCT_AGENT_STUDY_USERS"] = ",".join(str(u) for u in users.values())
-            data_store = abd.build(a.data_store)
+            data_store = abd.build(a.data_store, **data_build_kwargs(getattr(a, "data_through", None)))
         except SystemExit as e:
             raise Refused(f"data store: {e}") from None
         if data_store.get("through") and data_store["through"] < (_dt.date.today() - _dt.timedelta(days=4)).isoformat() and not a.data_stale_ok:
-            raise Refused(f"the data store ends {data_store['through']}: more than a weekend before today (rebuild with --through, or --data-stale-ok)")
+            raise Refused(f"the data store ends {data_store['through']}: more than a weekend before today (rebuild with --data-through, or --data-stale-ok)")
     from api.services.uct_agent import turn
     ledger.stub_research(turn)
     if a.mode != "live":
@@ -2245,6 +2247,22 @@ def selftest(quiet: bool = False) -> str | None:
     return None
 
 
+def iso_date(s: str) -> str:
+    """argparse type for --data-through: exactly YYYY-MM-DD and a real date (the builder itself refuses a non-session)."""
+    try:
+        if len(s) != 10 or _dt.date.fromisoformat(s).isoformat() != s:
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: {s!r}") from None
+    return s
+
+
+def data_build_kwargs(data_through):
+    """The fixture build's arguments: NONE when --data-through is absent, so the build keeps agent_bench_data's own
+    defaults (DEFAULT_SEED, DEFAULT_THROUGH) and the content sha is exactly the one built before this flag existed."""
+    return {} if data_through is None else {"through": data_through}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2272,6 +2290,9 @@ def main(argv=None) -> int:
     r.add_argument("--product-head", help="with --product-root: the full sha of HEAD there (REQUIRED for live; the root must be clean apart from the overlay)")
     r.add_argument("--data-store", help="a directory for the fixture data store (tools/agent_bench_data.py): built, installed, data items scored")
     r.add_argument("--data-stale-ok", action="store_true", help="run on a store whose last session is more than a weekend old")
+    r.add_argument("--data-through", type=iso_date, default=None,
+                   help="with --data-store: build the fixture through this trading session (YYYY-MM-DD) instead of its "
+                        "default; recorded in the manifest's data_store.through. Absent = the builder's default.")
     r.add_argument("--keep-context", action="store_true", help="PUBLIC sets only: keep each request's context in the record (to write oracle plans)")
     pv = sub.add_parser("provision", help="a fresh worktree at --ref with node_modules and the bench overlay, for --product-root")
     pv.add_argument("--ref", required=True)
