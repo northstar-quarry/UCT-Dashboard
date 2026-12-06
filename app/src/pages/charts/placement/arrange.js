@@ -71,6 +71,21 @@ export function tileWidgets(widgets, targetIds, pattern, cols, rows) {
   const grown = fillGaps([...others, { id: '__box', ...box }], ['__box'], cols, rows).__box
   if (grown) box = grown
   const n = ts.length
+  // `pattern` may be the widgets per ROW, top to bottom ([2, 2, 1] = "a 2x2 plus 1"): each row shares the area's full width.
+  // The counts must be whole, at least 1 each, and add up to the widgets; else the area is not tileable that way (null).
+  if (Array.isArray(pattern)) {
+    if (!pattern.length || !pattern.every(k => Number.isInteger(k) && k >= 1) || pattern.reduce((a, k) => a + k, 0) !== n) return null
+    if (pattern.length > box.h || Math.max(...pattern) > box.w) return null
+    const nr = pattern.length
+    const ys = Array.from({ length: nr + 1 }, (_, i) => box.y + Math.round((box.h * i) / nr))
+    const out = {}
+    let i = 0
+    pattern.forEach((inRow, r) => {
+      const rx = Array.from({ length: inRow + 1 }, (_, k) => box.x + Math.round((box.w * k) / inRow))
+      for (let c = 0; c < inRow; c++, i++) out[ts[i].id] = { x: rx[c], y: ys[r], w: rx[c + 1] - rx[c], h: ys[r + 1] - ys[r] }
+    })
+    return out
+  }
   let nc, nr
   if (pattern === 'columns') { nc = n; nr = 1 } else if (pattern === 'rows') { nc = 1; nr = n } else { nc = Math.ceil(Math.sqrt(n)); nr = Math.ceil(n / nc) }
   if (nc > box.w || nr > box.h) return null
