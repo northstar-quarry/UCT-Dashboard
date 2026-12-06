@@ -15,7 +15,7 @@
 // ⛔ It only CONSTRAINS: a sentence that states none of these leaves the plan to the screens before it (null). A clause that
 // says a chart is fine / left alone / not meant ("the middle of the bottom row looks fine") states no target constraint, and
 // a line or place that is a move's destination, a comparison ("like the top row") or a source states none either.
-import { ordinalChart, chartsNamedBy, relativeChart, selectedChart, chartRefOf, tfOfWord } from './deixis'
+import { ordinalChart, chartsNamedBy, relativeChart, selectedChart, chartRefOf, tfOfWord, screenOp } from './deixis'
 import { CLICK_ACT_NP } from './clickRef'
 import { chartsLandedOn } from './chartLanding'
 import { tickerChanged, namedTickers } from './chartRail'
@@ -2328,6 +2328,9 @@ export function withoutExcludedCharts(ops, texts, { host, getTargetKind, getCapa
       const landed = snap ? chartsLandedOn(cap, kind, snap, charts) : null
       // ⛔ fail closed: a landing that cannot be read (chartLanding `unknown`) is never assumed to miss the excluded chart
       if (landed && ex.size && (landed.unknown || [...landed].some(r => ex.has(r)))) drop = true
+      // (W3) a BOARD op lands on the chart its widget args name (deixis opCharts): "…except the AMD chart" never resizes / moves /
+      // links the AMD chart (a removal stays the chart rail's)
+      if (!drop && ex.size && cap.target === 'board' && [...screenOp(host, o, getCapability, getTargetKind).charts].some(r => ex.has(r))) drop = true
     }
     // (AUDIT, #988 GO) a change that lands on charts named in its ARGS — an indicator Save's `addTo`, run later as follow-ups
     // that never pass through execute — loses the excluded ones too
@@ -2383,14 +2386,10 @@ export function checkSpatialConstraints({ host, ops, text, pickedRefs = [], getT
   const planned = new Set()
   let first = null                                                          // the plan's first chart-backed kind (for the choices)
   for (const o of ops || []) {
-    const cap = getCapability(o?.action)
-    const kind = cap ? getTargetKind(cap.target) : null
-    if (!kind || cap.query) continue
-    const list = kind.list(host) || []
-    const snap = list.find(s => s.ref === o.target)
-    const chart = snap ? chartRefOf(kind, snap) : null
-    if (!chart) continue
-    planned.add(chart)
+    // (W3) every chart the op writes — a board op's widget args name its chart (deixis opCharts)
+    const { cap, kind, list, charts: on } = screenOp(host, o, getCapability, getTargetKind)
+    if (!kind || cap.query || !on.size) continue
+    for (const chart of on) planned.add(chart)
     if (!first) first = { kind, list }
   }
   if (!planned.size) return null
