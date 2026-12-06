@@ -47,3 +47,21 @@ describe('<ShortcutRemap> while Settings records a key', () => {
     expect(notCancelled).toBe(true)
   })
 })
+
+describe('ShortcutRemapGate', () => {
+  it('only a member with saved custom keys loads the remapper', async () => {
+    const { hasCustomKeys } = await import('./ShortcutRemapGate')
+    expect(hasCustomKeys(undefined)).toBe(false)
+    expect(hasCustomKeys('')).toBe(false)
+    expect(hasCustomKeys('{}')).toBe(false)
+    expect(hasCustomKeys({})).toBe(false)
+    expect(hasCustomKeys('{"tool:fib":"Alt+K"}')).toBe(true)
+    expect(hasCustomKeys({ 'tool:fib': 'Alt+K' })).toBe(true)
+  })
+  it('the gate imports nothing from the chart (it sits in the entry bundle)', async () => {
+    const fs = await import('node:fs')
+    const src = fs.readFileSync(new URL('./ShortcutRemapGate.jsx', import.meta.url), 'utf8')
+    const staticImports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])
+    expect(staticImports.filter((p) => /chart|shortcutOverrides|ShortcutRemapper/.test(p))).toEqual([])
+  })
+})
