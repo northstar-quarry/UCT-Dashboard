@@ -354,6 +354,9 @@ describe('Design A2: a "how I read your ask" chip', () => {
     const calls = converse.mock.calls.length
     const chip = () => screen.getAllByTestId('create-indicator-reading').find((c) => c.dataset.reading === 'window_inclusive')
     expect(chip().textContent).toBe('window = the 10 bars before today')
+    // phone walk 2026-12-06: the readings are their own line of the strip, never the tail of the rule's sideways row
+    // (mutant: render them inside the chips row again)
+    expect(screen.getByTestId('create-indicator-readings').parentElement).toBe(screen.getByTestId('create-indicator-rule'))
     fireEvent.click(chip())
     const options = screen.getAllByTestId('create-indicator-flip-option')
     expect(options[1].textContent).toContain('the last 10 bars including today')
