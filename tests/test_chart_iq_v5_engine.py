@@ -656,3 +656,24 @@ def test_the_minervini_trend_template_and_drendel_draw_every_open_gap():
             bars.append(_day(bars[-1], o=bars[-1]["c"], h=bars[-1]["c"] * 1.004, l=bars[-1]["c"] * 0.999, c=bars[-1]["c"] * 1.002))
     zones = lambda st: [o for o in read.analyze_bars(bars, "T", opts={"style": st})["clean"] if o["kind"] == "zone"]
     assert len(zones("drendel")) >= 3 and len(zones("drendel")) > len(zones("all")), (len(zones("drendel")), len(zones("all")))
+
+
+def test_each_drawing_carries_its_track_record_from_the_one_type_mapping():
+    from api.services.chart_iq.v5 import odds as OD
+    t = OD.table()
+    assert t["rows"] and set(t["tests"]) >= {"support", "resistance", "setup", "plan", "base"}
+    for r in t["rows"].values():
+        assert r["n"] >= 40 and r["both_halves"] in ("better", "worse", "no edge") and abs(r["lift"] - r["rate"] / r["baseline"]) < 0.02
+    sup = {"kind": "hline", "ptype": "Recent hold (3x)", "price": 90.0, "role": "Support"}
+    assert OD.type_of(sup, 100.0) == "support: recent hold"
+    assert OD.type_of(dict(sup, price=110.0), 100.0) is None, "a 'support' over price is not scored as support"
+    assert OD.type_of({"kind": "hline", "ptype": "Volume gap 05/06 +8% · open", "price": 95.0, "role": "Support"}, 100.0) == \
+        "support: volume gap line (open)"
+    assert OD.type_of({"kind": "candle", "ptype": "Gap up · faded"}, 100.0) == "setup: Gap up"
+    assert OD.type_of({"kind": "hline", "ptype": "Plan stop 90.00 (-5.0%)", "price": 90.0, "role": "Support"}, 100.0) is None
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    r = read.analyze_bars(bars, "T")
+    scored = [o for o in r["clean"] if OD.lookup(OD.type_of(o, bars[-1]["c"]))]
+    assert scored and all(o.get("odds") and "record:" in o["why"] for o in scored)
+    unscored = [o for o in r["clean"] if not OD.lookup(OD.type_of(o, bars[-1]["c"]))]
+    assert all("odds" not in o for o in unscored)

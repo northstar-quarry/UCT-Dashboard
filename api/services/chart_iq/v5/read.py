@@ -39,6 +39,7 @@ from . import cycle as CY
 from . import gaps as GP
 from . import grade as GR
 from . import levels as LV
+from . import odds as OD
 from . import plan as PL
 from . import series as SE
 from . import setups as ST
@@ -434,6 +435,21 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     else:
         for st in ("team", "kell", "minervini", "qullamaggie", "drendel", "swing"):
             card.append(["Lens: " + SY.STYLES[st], read["lenses"][st]["text"]])
+    # each drawing's track record (lab outcome scoreboard; odds.py): shown, never used to hide anything
+    plan_odds = OD.attach(clean, S.c[k], plan)
+    for x in clean:
+        r = x.get("odds")
+        if r:
+            x["why"] = ("%s · " % x["why"] if x.get("why") else "") + "record: %.0f%% vs %.0f%% random (%.2fx, n %d)" % (
+                100 * r["rate"], 100 * r["baseline"], r["lift"] or 0, r["n"])
+    if plan is not None:
+        plan["odds"] = plan_odds
+    rec = [(x["ptype"], x["odds"]) for x in clean if x.get("odds") and x["kind"] == "candle"]
+    if rec or plan_odds:
+        card.append(["Record", "; ".join(["%s %.0f%% vs %.0f%% (%s)" % (OD.setup_family(p), 100 * r["rate"], 100 * r["baseline"], r["both_halves"])
+                                          for p, r in dict(rec).items()] +
+                                         (["plan %.0f%% vs %.0f%% (%s)" % (100 * plan_odds["rate"], 100 * plan_odds["baseline"], plan_odds["both_halves"])]
+                                          if plan_odds else []))])
     label = {
         "bases": [b.label(S) for b in bases if b.kend >= k - 260],
         "levels": [{"kind": "gap", "lo": lv.lo, "hi": lv.hi} if lv.src == "gap" else {"kind": "level", "p": lv.price} for lv in lvls],
