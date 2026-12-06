@@ -265,6 +265,13 @@
  *  built-in TYPE_WORDS were skipped, so a user type (`T t`) or a library type (`tl.Trendline this`) counted as a name and
  *  the call was refused as `pine:arity` on both lanes (HoanGhetti SimpleTrendlines importers, volume-suite-by-leviathan).
  *  Scripts refused that way now translate. Test + mutant: ast/udtParamArity.test.js. */
+/** NUMBER PENDING = (engine e103 train; fix/coverage-b-history-dynamic-offset, coverage-b item 4a; the coordinator numbers the train) A CALL SITE FIXES WHAT IT FIXES, three ways the
+ *  runtime frontend refused `runtime:history-dynamic-offset` for a value fixed before bar 0: (1) a held definition is
+ *  kept with its FOLDED header (`T[] name`), so its call sites can specialise it (smc-structures findFVGs); (2) a
+ *  top-level `var x = input.*()` nothing writes is bound as the plain input it is (`unpersistFixedVarInputs`,
+ *  strength-of-divergence ppLength into reees/TA/11 `simple int pivot_length`); (3) a `series string` parameter
+ *  passed a fixed text is fixed for that call (TradingView/ta/10 checkLTF). Rails + mutants:
+ *  ast/historyDynamicOffsetCallSite.test.js. */
 export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
