@@ -11,6 +11,7 @@
 
 import { addableRows } from './capabilities/indicatorEdits'
 import { resolvedTicker, isReservedWord, PRONOUNS, groundingOf } from './nl/tickers'
+import { plainSymbolWord } from './nl/lexicon'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 import { CLICK_ACT_NP } from './clickRef'
 import { namedAnchorRelation, wholeLinesNamed, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
@@ -686,10 +687,22 @@ export function chartNameWords(text, charts = []) {
 // ⭐ ABSENT NAMED CHART (safety, T3; the bd10 single-chart probe 12-06): "switch the AMD chart to hourly" on a board showing only
 // NVDA switched NVDA. Of those words, the ones UCT's ticker search grounded as a security (a ticker, or one company's name) that
 // no board chart shows — not as its symbol, nor as a symbol it compares — name a chart the board does not have.
-function absentChartNames(text, charts = []) {
+// ⭐ AUDIT-1 F1/F2 (#4099): FAIL CLOSED. With no verdict at all (the search did not answer in time, or failed — a failed lookup
+// is never cached), a word that could be a ticker at all (nl/lexicon plainSymbolWord: no pronoun, reserved word, UCT word or
+// near-word) counts as a missing chart too; and so does a word the search called unknown but either typed as a ticker
+// (tickerTokens: capitals or $) or one edit from a real ticker (the search's own suggestion, "amdd" → AMD); and a company name
+// the search found several tickers for, none of them shown.
+function absentChartNames(text, charts = [], host = null) {
   const shown = new Set(charts.flatMap(c => [c?.symbol, ...(c?.cs?.comparisonSymbols || []).map(x => x?.sym)]).filter(Boolean).map(x => resolvedTicker(x)))
-  return chartNameWords(text, charts).filter(w => !isReservedWord(w) && !PRONOUNS.has(w.toLowerCase())
-    && ['ticker', 'name'].includes(groundingOf(String(w).toUpperCase())?.kind) && !shown.has(resolvedTicker(w)))
+  const typed = new Set(tickerTokens(text).filter(t => t.caps || t.dollar).map(t => t.upper))
+  const missing = (w) => {
+    const g = groundingOf(String(w).toUpperCase())
+    if (!g) return plainSymbolWord(w, host)
+    if (g.kind === 'ticker' || g.kind === 'name') return true
+    if (g.kind === 'ambiguous') return !(g.candidates || []).some(c => shown.has(c.ticker))
+    return g.kind === 'unknown' && (!!g.suggestion || (typed.has(String(w).toUpperCase()) && plainSymbolWord(w, host)))
+  }
+  return chartNameWords(text, charts).filter(w => !isReservedWord(w) && !PRONOUNS.has(w.toLowerCase()) && !shown.has(resolvedTicker(w)) && missing(w))
 }
 /** A plan op that changes an EXISTING board chart the words do not name: the words name a chart the board does not have
  *  (absentChartNames), and the op is on another chart — one the plan does not itself load that ticker onto ("pull up the AMD
@@ -699,7 +712,7 @@ export function absentNamedChartAsk({ host, ops, text, getTargetKind, getCapabil
   const charts = host?.charts?.list?.() || []
   // a ticker shown on a chart's CLOSED tab is on the board: closedTabNamed says so in its own words (below in screenDeicticOps)
   const shut = closedTabNamed(text, host)
-  const absent = absentChartNames(text, charts).filter(w => resolvedTicker(w) !== shut)
+  const absent = absentChartNames(text, charts, host).filter(w => resolvedTicker(w) !== shut)
   if (!absent.length) return null
   const chartOf = (o) => {
     const cap = getCapability(o?.action)

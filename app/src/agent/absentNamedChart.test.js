@@ -2,7 +2,7 @@
 // groundSymbols with a stand-in search. Fixture tickers only.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { absentNamedChartAsk } from './deixis'
-import { groundSymbols, _resetGrounding } from './nl/tickers'
+import { groundSymbols, groundingOf, _resetGrounding } from './nl/tickers'
 
 const KINDS = { chart: { name: 'chart', list: (h) => h.charts.list() }, board: { name: 'board', list: () => [{ ref: 'b1' }] } }
 const CAPS = { 'chart.setTimeframe': { target: 'chart' }, 'chart.read': { target: 'chart', query: true }, 'chart.addTab': { target: 'board' } }
@@ -19,8 +19,31 @@ describe('absentNamedChartAsk', () => {
   it('a query (a read, no change) on the only chart → not asked', () => {
     expect(ask('what is the AMD chart showing', [{ action: 'chart.read', target: 'w1', args: {} }])).toBeNull()
   })
-  it('a word the search never grounded → not asked', () => {
-    expect(ask('switch the ZQZQ chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])).toBeNull()
+  it('NO verdict (the search did not answer) for a word that could be a ticker → asked (fail closed, AUDIT-1 F1)', () => {
+    expect(ask('switch the zqzq chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])?.ask?.text).toBe("zqzq isn't on your board. Which chart do you mean?")
+  })
+  it('the search ANSWERED: no such security, no near ticker, in lower case → not asked', async () => {
+    await groundSymbols(['zqzq'], { fetchFn })
+    expect(ask('switch the zqzq chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])).toBeNull()
+  })
+  it('…in CAPITALS (a ticker typed as one) → asked', async () => {
+    await groundSymbols(['ZQZQ'], { fetchFn })
+    expect(ask('switch the ZQZQ chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])?.ask).toBeTruthy()
+  })
+  it('a company name the search found several tickers for, none of them on the board → asked; one of them on the board → not this question', async () => {
+    const amb = async (u) => ({ ok: true, json: async () => ({ results: /q=zqco/i.test(u) ? [{ ticker: 'ZQA', name: 'Zqco' }, { ticker: 'ZQB', name: 'Zqco' }] : [] }) })
+    await groundSymbols(['zqco'], { fetchFn: amb })
+    const op = [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }]
+    expect(ask('switch the zqco chart to hourly', op)?.ask).toBeTruthy()
+    const h = { charts: { list: () => [{ ref: 'w1', symbol: 'NVDA', label: 'Chart (NVDA)' }, { ref: 'w2', symbol: 'ZQA', label: 'Chart (ZQA)' }] } }
+    expect(absentNamedChartAsk({ host: h, ops: op, text: 'switch the zqco chart to hourly', getTargetKind: (k) => KINDS[k] || null, getCapability: (a) => CAPS[a] || null })).toBeNull()
+  })
+  it('a failed lookup is not remembered: groundSymbols after a network error leaves no verdict', async () => {
+    _resetGrounding()
+    await groundSymbols(['ZQFAIL'], { fetchFn: async () => { throw new Error('network') } })
+    await groundSymbols(['ZQHTTP'], { fetchFn: async () => ({ ok: false, status: 500, json: async () => ({}) }) })
+    expect(groundingOf('ZQFAIL')).toBeNull()
+    expect(groundingOf('ZQHTTP')).toBeNull()
   })
   it('an op on no existing chart (a board op without a chart widget) → not asked', () => {
     expect(ask('add a tab to the AMD chart', [{ action: 'chart.addTab', target: 'b1', args: { widget: 'w9', name: 'Swing' } }])).toBeNull()

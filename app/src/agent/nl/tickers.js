@@ -63,7 +63,9 @@ export const _resetGrounding = () => VERDICTS.clear()
 
 async function search(q, fetchFn) {
   const r = await fetchFn(`/api/ticker-search?q=${encodeURIComponent(q)}&limit=20`, { credentials: 'include' })
-  return r.ok ? ((await r.json()).results || []) : []
+  // ⭐ AUDIT-1 F1 (#4099): an HTTP error is a FAILED lookup, not "no such ticker" (groundSymbols never remembers it)
+  if (!r.ok) throw new Error(`ticker search ${r.status}`)
+  return (await r.json()).results || []
 }
 
 /**
@@ -79,7 +81,8 @@ export async function groundSymbols(inputs, { fetchFn = (u, o) => fetch(u, o) } 
     let v = cached
     if (!v) {
       let rows = []
-      try { rows = await search(raw, fetchFn) } catch { rows = [] }
+      let failed = false
+      try { rows = await search(raw, fetchFn) } catch { failed = true }
       rows = rows.filter(x => !x.delisted && !x.breadth && x.type !== 'economic' && x.ticker)
       if (rows.some(x => String(x.ticker).toUpperCase() === key)) v = { kind: 'ticker', ticker: key }
       else {
@@ -88,9 +91,11 @@ export async function groundSymbols(inputs, { fetchFn = (u, o) => fetch(u, o) } 
         const tickers = [...new Map(exact.map(x => [String(x.ticker).toUpperCase(), x])).values()]
         v = tickers.length === 1 ? { kind: 'name', ticker: String(tickers[0].ticker).toUpperCase(), name: tickers[0].name }
           : tickers.length > 1 ? { kind: 'ambiguous', candidates: tickers.slice(0, 5).map(x => ({ ticker: String(x.ticker).toUpperCase(), name: x.name })) }
-            : { kind: 'unknown', suggestion: await nearTicker(key, rows, fetchFn) }
+            : { kind: 'unknown', suggestion: failed ? null : await nearTicker(key, rows, fetchFn) }
       }
-      VERDICTS.set(key, { ...v, input: raw, at: Date.now() })
+      // ⭐ AUDIT-1 F1 (#4099): a lookup that FAILED (network or HTTP error) is no verdict: the caller still refuses this request
+      // ("unknown"), but nothing is remembered — a transient error never stands as "not a security" for the cache's lifetime
+      if (!failed) VERDICTS.set(key, { ...v, input: raw, at: Date.now() })
     }
     if (v.kind === 'name') out.named.add(key)
     else if (v.kind === 'ambiguous') out.ambiguous.add(key)
