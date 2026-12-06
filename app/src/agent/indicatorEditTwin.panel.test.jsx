@@ -21,15 +21,16 @@ const cref = (b, S) => (b.context.charts || []).find(c => c.symbol === S)?.ref
 const iref = (b, S) => (b.context.indicators || []).find(e => e.symbol === S)?.ref
 const xref = (b, S) => (b.context.indicatorEdits || []).find(e => e.symbol === S)?.ref
 const inst = (b, S, name) => ((b.context.indicators || []).find(e => e.symbol === S)?.indicators || []).find(i => i.name === name)?.id
-const cgrid = (symbols) => ({ action: 'chartGrid.set', target: 'board', args: { symbols, timeframe: null, layout: 'grid', new_charts: null, watchlist: null, replace: null } })
+const cgrid = (symbols, replace = null) => ({ action: 'chartGrid.set', target: 'board', args: { symbols, timeframe: null, layout: 'grid', new_charts: null, watchlist: null, replace } })
 
-// one chart's indicators as drawn: overlays by type+period(+colour), instances by defId(+period)
+// one chart's indicators as drawn (legacy overlays and instances in one list): "sma(200)", "ema(9):yellow", "rsi(28)"
+const YELLOW = /#ffff00/i
 function drawn(board) {
   return Object.fromEntries(board.state.widgets.filter(w => w.type === 'chart').map(w => {
     const cs = mergeChartSettings(w.opts?.settings ? JSON.stringify(w.opts.settings) : null)
-    const ovl = (cs.overlays || []).filter(o => o && o.enabled !== false && !o.removed).map(o => `${o.type}${o.period}${/^#ffff00$/i.test(o.color || '') ? ':yellow' : ''}`)
-    const ind = (cs.indicatorInstances || []).filter(i => !i.deleted).map(i => `${i.defId}${i.inputs?.period != null ? `(${i.inputs.period})` : ''}`)
-    return [board.state.groupSyms[`N:${w.id}`], { tf: w.opts?.tf || null, ovl, ind }]
+    const ovl = (cs.overlays || []).filter(o => o && o.enabled !== false && !o.removed).map(o => `${o.type}(${o.period})${YELLOW.test(o.color || '') ? ':yellow' : ''}`)
+    const ind = (cs.indicatorInstances || []).filter(i => !i.deleted).map(i => `${i.defId === 'movingAverage' ? (i.inputs?.maType || 'ma') : i.defId}${i.inputs?.period != null ? `(${i.inputs.period})` : ''}${YELLOW.test(JSON.stringify([i.inputs?.color, i.presentation])) ? ':yellow' : ''}`)
+    return [board.state.groupSyms[`N:${w.id}`], { tf: w.opts?.tf || null, ind: [...ovl, ...ind] }]
   }))
 }
 
@@ -41,8 +42,9 @@ async function run(board, say, plan, { setup = [], tickers = [] } = {}) {
   let body = null
   p.st.envelopes.push((b) => { body = b; return p.env('apply', plan(b)) })
   let out = String(await m.say(say) || '')
+  const proposed = p.proposals().length ? out : null
   if (p.proposals().length && screen.queryAllByRole('button', { name: 'Apply' }).length) out += String(await m.click('Apply') || '')
-  return { p, m, out, before, after: drawn(m.board), body }
+  return { p, m, out, proposed, before, after: drawn(m.board), body }
 }
 
 describe('RC-B: edits aimed at the read-only indicators rows land on the same chart', () => {
@@ -57,21 +59,22 @@ describe('RC-B: edits aimed at the read-only indicators rows land on the same ch
       { setup: [['add RSI to NVDA', (b) => [{ action: 'indicator.add', target: xref(b, 'NVDA'), args: { defId: 'rsi', inputs: null } }]]] })
     expect(iref(body, 'QQQ')).not.toBe(xref(body, 'QQQ'))                      // the context still lists both tables
     expect(out).not.toMatch(/not on the workspace/)
-    expect(before.QQQ.ovl).toContain('sma200')
-    expect(after.QQQ.ovl).not.toContain('sma200')
-    expect(after.SPY.ovl).toContain('ema9:yellow')
-    expect(after.NVDA.ind).toEqual(['rsi(28)'])
-    // nothing else moved
+    expect(before.QQQ.ind).toContain('sma(200)')
+    expect(before.SPY.ind).toContain('ema(9)')
+    expect(before.NVDA.ind).toContain('rsi(14)')
+    // each edit on its own chart, and only that edit
+    expect(after.QQQ.ind).toEqual(before.QQQ.ind.filter(o => o !== 'sma(200)'))
+    expect(after.SPY.ind).toEqual(before.SPY.ind.map(o => (o === 'ema(9)' ? 'ema(9):yellow' : o)))
+    expect(after.NVDA.ind).toEqual(before.NVDA.ind.map(o => (o === 'rsi(14)' ? 'rsi(28)' : o)))
     expect(after.TSLA).toEqual(before.TSLA)
-    expect(after.SPY.ovl.filter(o => !o.startsWith('ema9'))).toEqual(before.SPY.ovl.filter(o => !o.startsWith('ema9')))
-    expect(after.QQQ.ovl).toEqual(before.QQQ.ovl.filter(o => o !== 'sma200'))
   }, 60000)
 
   it('one remove at QQQ\'s indicators ref: lands on QQQ only, and the receipt names QQQ\'s chart', async () => {
     const { out, before, after } = await run(QUAD(['SPY', 'QQQ', 'NVDA', 'TSLA']), 'Remove the SMA 200 from QQQ',
       (b) => [{ action: 'indicator.remove', target: iref(b, 'QQQ'), args: { instance: inst(b, 'QQQ', 'SMA 200') } }])
     expect(out).not.toMatch(/not on the workspace/)
-    expect(after.QQQ.ovl).not.toContain('sma200')
+    expect(before.QQQ.ind).toContain('sma(200)')
+    expect(after.QQQ.ind).toEqual(before.QQQ.ind.filter(o => o !== 'sma(200)'))
     for (const s of ['SPY', 'NVDA', 'TSLA']) expect(after[s]).toEqual(before[s])
     expect(out).toMatch(/\(QQQ\)/)
     expect(out).not.toMatch(/\((?:SPY|NVDA|TSLA)\)/)
@@ -109,5 +112,14 @@ describe('Q-2 ((f) / 3a): the reused chart is receipted by the ticker it now sho
     expect(after[first].tf).toBe(tf)
     expect(out).toMatch(new RegExp(`\\(${first}\\): Switched timeframe to ${tfWord.source}`))
     expect(out).not.toMatch(/\(AAPL\)/)
+  }, 60000)
+  it('the PROPOSAL (replace: "charts" asks first) already names the reused chart by its new ticker, and Apply lands it', async () => {
+    const { proposed, out, after } = await run(SOLO('AAPL', { tf: '15' }), 'replace my charts with a 2x2 of AMD, AVGO, MU and INTC, AMD on weekly',
+      (b) => [cgrid(['AMD', 'AVGO', 'MU', 'INTC'], 'charts'), { action: 'chart.setTimeframe', target: cref(b, 'AAPL'), args: { timeframe: 'W' } }])
+    expect(proposed, 'a replace asks before it acts').toBeTruthy()
+    expect(proposed).toMatch(/\(AMD\): Switch timeframe to Weekly/)
+    expect(proposed).not.toMatch(/\(AAPL\)/)
+    expect(after.AMD.tf).toBe('W')
+    expect(out.slice(proposed.length)).not.toMatch(/\(AAPL\)/)
   }, 60000)
 })

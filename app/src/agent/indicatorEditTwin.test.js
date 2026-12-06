@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { translateRefs } from './useAgent'
 import { refusalSentence } from './capabilities/indicatorEdits'
+import { reSymbolledLabel } from './executor'
 import { REASONS } from '../components/chart/builder/agentMutations'
 registerBuiltins()
 
@@ -70,5 +71,38 @@ describe('Q-1: a plan-time NOT_FOUND never says "any more" about an indicator th
   })
   it('commit time (`gone`: it was there when planned): "… any more."', () => {
     expect(refusalSentence({ reason: REASONS.NOT_FOUND }, { chart: 'Chart (XLK)', gone: true })).toBe("That indicator isn't on Chart (XLK) any more.")
+  })
+})
+
+describe('Q-2: reSymbolledLabel — only a chart this request re-symbols is named by its new ticker', () => {
+  const grid = { ref: 'board', kind: 'board', virtual: false, snap: { label: 'Board' }, after: { grid: { reuse: [
+    { id: 'w0', ref: 'c0', symbol: 'ZQA', from: { symbol: 'ZQOLD' } },
+    { id: 'w1', ref: 'c1', symbol: null, from: { symbol: 'ZQKEEP' } },
+    { id: 'w2', ref: 'c2', symbol: 'zqsame', from: { symbol: 'ZQSAME' } },
+  ] } } }
+  const chart = (ref, label, extra = {}) => ({ ref, kind: 'chart', virtual: false, snap: { label }, ...extra })
+  const of = (p, plans = [grid, p]) => reSymbolledLabel(plans)(p)
+  it('the reused chart that gets a new ticker', () => {
+    expect(of(chart('c0', 'Top-left chart (ZQOLD)'))).toBe('Top-left chart (ZQA)')
+  })
+  it('its indicatorEdits plan (by chartRef) too', () => {
+    expect(of({ ref: 'ixe:c0', kind: 'indicatorEdits', virtual: false, snap: { label: 'Chart (ZQOLD)', chartRef: 'c0' } })).toBe('Chart (ZQA)')
+  })
+  it('a reused chart that keeps its ticker, or gets the same one back, is unchanged', () => {
+    expect(of(chart('c1', 'Chart (ZQKEEP)'))).toBe('Chart (ZQKEEP)')
+    expect(of(chart('c2', 'Chart (ZQSAME)'))).toBe('Chart (ZQSAME)')
+  })
+  it('another chart is unchanged', () => {
+    expect(of(chart('c9', 'Chart (ZQOLD)'))).toBe('Chart (ZQOLD)')
+  })
+  it('a chart-kind plan is matched by its own ref, never by a chartRef field', () => {
+    expect(of(chart('c9', 'Chart (ZQOLD)', { snap: { label: 'Chart (ZQOLD)', chartRef: 'c0' } }))).toBe('Chart (ZQOLD)')
+  })
+  it('a label that does not end in the old ticker is left as it is', () => {
+    expect(of(chart('c0', 'My chart'))).toBe('My chart')
+  })
+  it('a new (virtual) chart is unchanged; no chartGrid.set in the plan → every label is the snapshot label', () => {
+    expect(of({ ...chart('new1', 'New chart 1'), virtual: true, snap: { label: 'New chart 1', chartRef: 'c0' } })).toBe('New chart 1')
+    expect(reSymbolledLabel([chart('c0', 'Chart (ZQOLD)')])(chart('c0', 'Chart (ZQOLD)'))).toBe('Chart (ZQOLD)')
   })
 })
