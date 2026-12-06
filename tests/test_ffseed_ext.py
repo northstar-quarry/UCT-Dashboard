@@ -113,6 +113,27 @@ def test_build_and_publish_uploads_the_ext_pack_too(monkeypatch):
     assert puts.index(m["ext"]["D"]["key"]) < puts.index("ffseed/latest.json")
 
 
+def test_the_absent_list_is_scoped_to_the_builds_universe_ext_symbols_included(monkeypatch, tmp_path):
+    """(2026-12-06) `absent` names a symbol only inside the universe THIS build packs from: an ext symbol when the
+    build has ext symbols, never one outside both, and never one an ext pack holds."""
+    from api.services import ffseed_intraday
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("FFSEED_ABSENT", raising=False)
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_5", "20")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_15", "40")
+    monkeypatch.setattr(ffseed_intraday, "_stored_last_ts", lambda sym, tf: None)
+    whole = ["2026-10-01", ASOF.isoformat()]
+    names = ("AAA", "SMALL1", "XGONE", "MGONE", "ELSEWHERE")
+    ffseed_intraday.save_absent({tf: {s: whole for s in names} for tf in ("5", "15")})
+    kw = dict(tfs=["D"], symbols=["AAA", "MGONE"], asof=ASOF, read=_fake_read(_table(["AAA", "SMALL1"])), now=NOW,
+              min_symbols=1)
+    with_ext = ffseed.build(ext_symbols=["SMALL1", "XGONE"], **kw)["manifest"]
+    assert with_ext["absent"]["symbols"] == ["MGONE", "XGONE"]       # SMALL1 is in the ext pack, AAA in the main one
+    assert set(with_ext["ext"]) == {"D"}
+    without = ffseed.build(ext_symbols=[], **kw)["manifest"]
+    assert without["absent"]["symbols"] == ["MGONE"]                 # no ext universe: its symbols are not this build's
+
+
 def test_the_fill_passes_cover_the_ext_symbols(monkeypatch):
     """ffseed_onemin and ffseed_intraday default to `fill_universe` (device + ext), so an ext symbol's intraday
     window is proven complete exactly like a cap symbol's before it can be packed."""

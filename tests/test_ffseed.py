@@ -379,6 +379,56 @@ def test_build_and_publish_uploads_packs_before_the_manifest(monkeypatch):
         ffseed.build_and_publish(tfs=["D"], symbols=["AAA"], asof=asof, read=_fake_read(table), min_symbols=1)
 
 
+# ---- the absent list (2026-12-06): symbols proven to have no intraday bars -----------------------
+
+def _absent_build(**kw):
+    asof = date(2026, 11, 18)
+    days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= asof]
+    table = {(s, "D"): [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
+             for s in ("AAA", "BBB")}
+    table[("AAA", "60")] = [b for d in days[-160:] for b in _sixty_session_grid_day(d)]
+    now = datetime(2026, 11, 19, 1, 31, tzinfo=ZoneInfo("UTC"))
+    return ffseed.build(tfs=["60", "D"], symbols=["AAA", "BBB", "GONE", "NADA"], asof=asof, read=_fake_read(table),
+                        now=now, min_symbols=1, complete=_ALL, **kw)["manifest"]
+
+
+def test_the_manifest_carries_the_absent_list_for_the_intraday_timeframes():
+    asked = []
+    m = _absent_build(absent=lambda asof, syms: asked.append((asof, list(syms))) or ["nada", "GONE"])
+    assert m["absent"] == {"asof": "2026-11-18", "tfs": ["5", "15", "30", "60"], "symbols": ["GONE", "NADA"]}
+    assert asked == [(date(2026, 11, 18), ["AAA", "BBB", "GONE", "NADA"])]       # asked once, with the build's universe
+    assert _absent_build(absent=lambda asof, syms: [])["absent"]["symbols"] == []  # a readable proof naming nobody
+
+
+def test_a_symbol_any_pack_of_the_build_holds_is_never_listed_absent():
+    # AAA is in the 60m and D packs, BBB in the D pack alone: neither may be named, whatever the proof says
+    m = _absent_build(absent=lambda asof, syms: ["AAA", "BBB", "GONE"])
+    assert m["tfs"]["60"]["symbols"] == 1 and m["tfs"]["D"]["symbols"] == 2
+    assert m["absent"]["symbols"] == ["GONE"]
+
+
+def test_the_absent_list_is_omitted_when_the_proof_cannot_be_read_or_the_feature_is_off(monkeypatch, tmp_path):
+    from api.services import ffseed_intraday
+    assert "absent" not in _absent_build(absent=lambda asof, syms: None)
+
+    def broken(asof, syms):
+        raise RuntimeError("ledger down")
+    assert "absent" not in _absent_build(absent=broken)                      # ...and the build is still published
+    # the default proof: no ledger, an unreadable one, the switch off
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_5", "20")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_DAYS_15", "40")
+    monkeypatch.setattr(ffseed_intraday, "_stored_last_ts", lambda sym, tf: None)
+    assert "absent" not in _absent_build()
+    (tmp_path / "ffseed_intraday_absent.json").write_text("{not json", encoding="ascii")
+    assert "absent" not in _absent_build()
+    whole = ["2026-10-01", "2026-11-18"]
+    ffseed_intraday.save_absent({"5": {"GONE": whole, "AAA": whole}, "15": {"GONE": whole, "AAA": whole}})
+    assert _absent_build()["absent"]["symbols"] == ["GONE"]                  # readable: carried (AAA is packed)
+    monkeypatch.setenv("FFSEED_ABSENT", "0")
+    assert "absent" not in _absent_build()
+
+
 # ---- trigger -----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("now, published, want", [
