@@ -17,3 +17,19 @@
   background: var(--bg-elevated); border: 1px solid var(--border-accent);
 }
 .empty, .hint { color: var(--text-muted); font-size: 12px; margin: 0; }
+.custom { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; }
+.or { color: var(--text-muted); font-size: 11px; margin-right: 2px; }
+.x {
+  margin-left: 2px; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; font: inherit; font-size: 12px; line-height: 1;
+  color: var(--text-muted); background: transparent; border: 1px solid var(--border);
+}
+.x:hover { color: var(--text-heading); border-color: var(--border-accent); }
+.add {
+  margin-left: 6px; padding: 1px 7px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 11px;
+  color: var(--text-muted); background: transparent; border: 1px dashed var(--border-accent);
+  opacity: 0; transition: opacity .15s;
+}
+.row:hover .add, .add:focus-visible, .listening { opacity: 1; }
+.listening { color: var(--text-heading); border-style: solid; border-color: var(--text-heading); }
+.err { color: var(--loss); font-size: 12px; margin: 0; }
+@media (hover: none) { .add { opacity: 1; } }
