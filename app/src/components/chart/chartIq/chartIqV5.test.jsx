@@ -1,10 +1,10 @@
-// Chart IQ v5 (the rebuilt engine) on the existing overlay: the admin-only engine switch, its fetch key, the v5 base's buy
-// zone, and the grade table. The server serves ?engine=v5 to admins only (tests/test_chart_iq_router.py); here the client.
+// Chart IQ v5 (the rebuilt engine, the default) on the existing overlay: the engine switch, its fetch key, the v5 base's buy
+// zone, the grade table, and chart like XYZ trader (style picker, trade plan, lenses). Server side: tests/test_chart_iq_router.py.
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { buildPlan, defaultLayers, levelsOnly } from './chartIqPlan'
 import ChartIqOverlay from './ChartIqOverlay'
-import { chartIqKey, getChartIqEngine, setChartIqEngine } from '../../../hooks/useChartIq'
+import { chartIqKey, getChartIqEngine, setChartIqEngine, getChartIqStyle } from '../../../hooks/useChartIq'
 import ChartIqPanel, { EngineSwitch } from './ChartIqPanel'
 
 const BARS = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30']
@@ -127,5 +127,54 @@ describe('v5 shading (base box, buy-zone band, gap-zone band)', () => {
     expect(Number(bz.getAttribute('width'))).toBe(240)           // to the price scale (600 - 60), not zero
     const cap = container.querySelector('[data-chart-iq-seg="buyzone"] line')
     expect(Number(cap.getAttribute('x2'))).toBe(540)
+  })
+})
+
+describe('chart like XYZ trader (style, plan, lenses)', () => {
+  const PLAN = { entry: 47.51, trigger: 'inside day', stop: 46.7, stop_pct: 1.69, stop_why: "the inside day's low", target: 49.92,
+    rr: 3, target_why: '3R', position_pct: 25, risk_pct: 1, weekly: { state: 'agrees', why: 'over a rising 10-week' },
+    flags: ['position capped at 25% of the account'], odds: { rate: 0.39, baseline: 0.32, both_halves: 'better' } }
+  const LENSES = { kell: { text: 'Cycle: Base n’ break.' }, minervini: { text: 'Trend template 7 of 7.' } }
+  const base = { ticker: 'ABC', asof: '2026-10-30', thesis: 'A read.', clean: [], engine: 'v5',
+    card: [['Pattern', 'Cup'], ['Plan', 'dup'], ['Lens: Kell', 'dup'], ['Record', 'Pocket pivot 36% vs 26%']],
+    read: { plan: PLAN, lenses: LENSES, style: 'all' } }
+  const open = (data) => { render(<ChartIqPanel data={data} layers={defaultLayers()} onLayer={() => {}} />); fireEvent.click(screen.getByRole('button', { expanded: false })) }
+
+  it('the key carries the style only on v5, and only a known style is kept', () => {
+    expect(chartIqKey('abc', 'D', true, 'v5', 'kell')).toBe('/api/chart-iq/ABC?engine=v5&style=kell')
+    expect(chartIqKey('abc', 'D', true, 'v5', '')).toBe('/api/chart-iq/ABC?engine=v5')
+    expect(chartIqKey('abc', 'D', true, '', 'kell')).toBe('/api/chart-iq/ABC')
+    window.localStorage.setItem('uct.chartIq.style', 'bogus')
+    expect(getChartIqStyle()).toBe('')
+  })
+
+  it('the picker sets the style; the plan and every lens show; the card drops only its Plan and Lens rows', () => {
+    open(base)
+    fireEvent.change(screen.getByLabelText('Chart like'), { target: { value: 'minervini' } })
+    expect(getChartIqStyle()).toBe('minervini')
+    const plan = screen.getByTestId('chart-iq-plan').textContent
+    expect(plan).toContain('47.51'); expect(plan).toContain('46.70 (-1.69%)'); expect(plan).toContain('49.92 (3R)')
+    expect(plan).toContain('25% of the account'); expect(plan).toContain('39% vs 32% random'); expect(plan).toContain('position capped')
+    const lens = screen.getByTestId('chart-iq-lenses').textContent
+    expect(lens).toContain('Through each style'); expect(lens).toContain('Trend template 7 of 7.'); expect(lens).toContain('Base n')
+    expect(screen.queryByText('dup')).toBeNull()
+    expect(screen.getByText('Pocket pivot 36% vs 26%')).toBeTruthy()
+    expect(screen.getByText('Cup')).toBeTruthy()
+  })
+
+  it('one style shows its own lens; no trigger shows the reason; v4 shows none of it', () => {
+    open({ ...base, read: { plan: { entry: null, why: 'no live trigger', weekly: { state: 'mixed' } }, lenses: LENSES, style: 'kell' } })
+    expect(screen.getByTestId('chart-iq-lenses').textContent).toContain('Through the eyes of Oliver Kell')
+    expect(screen.getByTestId('chart-iq-lenses').textContent).not.toContain('Trend template')
+    expect(screen.getByTestId('chart-iq-plan').textContent).toContain('no live trigger')
+    expect(screen.getByLabelText('Chart like').value).toBe('kell')
+  })
+
+  it('v4 reads show no picker, plan or lens box and keep every card row', () => {
+    open({ ...base, engine: undefined })
+    expect(screen.queryByTestId('chart-iq-style')).toBeNull()
+    expect(screen.queryByTestId('chart-iq-plan')).toBeNull()
+    expect(screen.queryByTestId('chart-iq-lenses')).toBeNull()
+    expect(screen.getAllByText('dup').length).toBe(2)
   })
 })

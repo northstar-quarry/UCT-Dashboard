@@ -568,7 +568,7 @@ def test_reads_are_counted_by_how_they_were_served_for_the_past_date_decision(tm
 def test_engine_v5_serves_everyone_and_caches_apart(monkeypatch, fbdb):
     from api.services.chart_iq import pack, pipeline
     calls = []
-    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None: calls.append(sym) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None, opts=None: calls.append(sym) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
     monkeypatch.setattr(pack, "get", lambda sym: dict(FAKE, ticker=sym, thesis="pack"))     # v5 must never be answered from v4's pack
     monkeypatch.setenv("CHART_IQ_ENABLED", "1")
     monkeypatch.setenv("CHART_IQ_MEMBERS_ENABLED", "1")
@@ -580,6 +580,25 @@ def test_engine_v5_serves_everyone_and_caches_apart(monkeypatch, fbdb):
     m = client(MEMBER, monkeypatch).get("/api/chart-iq/ABD?engine=v5").json()
     assert m["thesis"] == "v5" and calls == ["ABC", "ABD"]                         # a member asking for v5 gets v5
     assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABD").json()["thesis"] == "pack"   # no parameter: v4
+
+
+def test_engine_v5_style_reaches_the_engine_and_caches_apart(monkeypatch, fbdb):
+    """?style= (chart like XYZ trader) reaches analyze_v5 as opts, keyed apart per style; an unknown name or "all" is every
+    style; v4 ignores it."""
+    from api.services.chart_iq import pack, pipeline
+    seen = []
+    monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None, opts=None: seen.append(opts) or dict(FAKE, ticker=sym, thesis="v5 %s" % (opts or {}).get("style"), engine="v5"))
+    monkeypatch.setattr(pack, "get", lambda sym: dict(FAKE, ticker=sym, thesis="pack"))
+    monkeypatch.setenv("CHART_IQ_ENABLED", "1")
+    a = client(ADMIN, monkeypatch)
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=kell").json()["thesis"] == "v5 kell"
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=minervini").json()["thesis"] == "v5 minervini"
+    assert a.get("/api/chart-iq/SDA?engine=v5").json()["thesis"] == "v5 None"
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=all").json()["thesis"] == "v5 None"        # cached with the plain v5 read
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=bogus").json()["thesis"] == "v5 None"
+    assert a.get("/api/chart-iq/SDA?engine=v5&style=kell").json()["thesis"] == "v5 kell"       # cached under its own key
+    assert seen == [{"style": "kell"}, {"style": "minervini"}, None]
+    assert a.get("/api/chart-iq/SDA?style=kell").json()["thesis"] == "pack"                    # v4 ignores a style
 
 
 def test_real_v5_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):
