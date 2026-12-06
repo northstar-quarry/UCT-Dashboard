@@ -101,3 +101,42 @@ def test_a_foreign_thread_using_the_same_pool_for_its_own_work_is_not_counted(mo
     assert done.wait(5)
     assert names == []
     pool.shutdown(wait=True)
+
+
+def _lane_started_by_a_foreign_thread():
+    """A BoundedRefresh lane whose "<name>-i" workers an EARLIER, foreign thread started (as an earlier test would)."""
+    from api.services.bounded_refresh import BoundedRefresh
+    lane = BoundedRefresh("lane-pin", workers=1)
+    ran = threading.Event()
+    t = threading.Thread(target=lambda: lane.kick("warm", ran.set), daemon=True, name="earlier-test")
+    t.start()
+    assert ran.wait(5)
+    t.join(5)
+    return lane
+
+
+def test_a_fn_the_test_kicks_onto_a_pre_existing_BoundedRefresh_lane_is_counted(monkeypatch):
+    """AUDIT-2 (#4109): BoundedRefresh.kick queues fn for long-lived lane workers; a thread the test's kicked fn starts is
+    the test's doing even when an earlier test started the workers."""
+    lane = _lane_started_by_a_foreign_thread()
+    names: list[str] = []
+    record_thread_starts(monkeypatch, names)
+    started = threading.Event()
+    assert lane.kick("mine", lambda: threading.Thread(target=started.set, name="kick-build", daemon=True).start())
+    assert started.wait(5)
+    assert names == ["kick-build"]
+
+
+def test_another_threads_kick_on_the_same_lane_is_not_counted(monkeypatch):
+    lane = _lane_started_by_a_foreign_thread()
+    window_open, done = threading.Event(), threading.Event()
+
+    def foreign():
+        window_open.wait(5)
+        lane.kick("theirs", lambda: threading.Thread(target=done.set, name="their-build", daemon=True).start())
+    threading.Thread(target=foreign, daemon=True, name="flow-conviction-warmer").start()
+    names: list[str] = []
+    record_thread_starts(monkeypatch, names)
+    window_open.set()
+    assert done.wait(5)
+    assert names == []
