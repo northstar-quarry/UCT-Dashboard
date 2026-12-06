@@ -49,10 +49,36 @@ export function useChartIqEngine() {
   return useSyncExternalStore(subscribeEngine, getChartIqEngine, () => 'v5')
 }
 
-export function chartIqKey(sym, tf, enabled, engine = '') {
+// "Chart like XYZ trader" (v5 only): which style's drawings to show. '' = every style (the default, overbuild first).
+// The server validates the name (api/services/chart_iq/v5/styles.py STYLES); kept in localStorage like the engine.
+export const CHART_IQ_STYLES = [['', 'Everything'], ['team', 'UCT team'], ['kell', 'Oliver Kell'], ['minervini', 'Mark Minervini'],
+  ['qullamaggie', 'Qullamaggie'], ['drendel', 'Drendel (gaps)'], ['swing', 'Swing S/R']]
+const STYLE_KEY = 'uct.chartIq.style'
+
+export function getChartIqStyle() {
+  try {
+    const s = window.localStorage.getItem(STYLE_KEY) || ''
+    return CHART_IQ_STYLES.some(([id]) => id === s) ? s : ''
+  } catch { return '' }
+}
+
+export function setChartIqStyle(style) {
+  try {
+    if (style) window.localStorage.setItem(STYLE_KEY, style)
+    else window.localStorage.removeItem(STYLE_KEY)
+  } catch { /* storage unavailable: the choice simply does not stick */ }
+  window.dispatchEvent(new Event(ENGINE_EVENT))
+}
+
+export function useChartIqStyle() {
+  return useSyncExternalStore(subscribeEngine, getChartIqStyle, () => '')
+}
+
+export function chartIqKey(sym, tf, enabled, engine = '', style = '') {
   if (!(enabled && sym && CHART_IQ_TFS.includes(String(tf || '')))) return null
   const url = `/api/chart-iq/${encodeURIComponent(String(sym).toUpperCase())}`
-  return engine === 'v5' ? `${url}?engine=v5` : url
+  if (engine !== 'v5') return url
+  return style ? `${url}?engine=v5&style=${encodeURIComponent(style)}` : `${url}?engine=v5`
 }
 
 export function chartIqRetry(error, _key, _config, revalidate, { retryCount }) {
@@ -62,7 +88,8 @@ export function chartIqRetry(error, _key, _config, revalidate, { retryCount }) {
 
 export function useChartIq(sym, tf, enabled) {
   const engine = useChartIqEngine()
-  const { data, error, isLoading } = useSWR(chartIqKey(sym, tf, enabled, engine), fetcher, {
+  const style = useChartIqStyle()
+  const { data, error, isLoading } = useSWR(chartIqKey(sym, tf, enabled, engine, style), fetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 60_000,
     // A 503 means the server was still computing a cold read past its timeout: it keeps going and caches the rows, so the
