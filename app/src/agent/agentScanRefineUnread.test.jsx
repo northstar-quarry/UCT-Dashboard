@@ -16,7 +16,7 @@ import { setupPanel, ONE } from './testing/panelHarness'
 import { registerBuiltins } from './builtins'
 import { _resetScreenerCache, ensureLast } from './capabilities/screener'
 import { _resetAgentConfig, noteConversation } from './agentClient'
-import { RESAVED_NOTE, NEWER_ELSEWHERE_NOTE, UNCHECKED_NOTE } from './capabilities/scanRefine'
+import { RESAVED_NOTE, NEWER_ELSEWHERE_NOTE, UNCHECKED_NOTE, persistLastScreen, restoreLastScreen } from './capabilities/scanRefine'
 import { _resetTurns } from './trace'
 
 registerBuiltins()
@@ -198,5 +198,73 @@ describe('the newest screen\'s SAVE failed, then a chat switch and back: refine 
     expect(out).toContain(UNCHECKED_NOTE)
     await flush()
     expect(putsTo('ac_1').slice(before).map(x => x[2].spec.filters)).toEqual([[P50, UP5]])   // only the member's new screen
+  }, 30000)
+})
+
+// AUDIT-1 guard pins (#4051 review): the re-sent-save rules of scanRefine.js, driven through persistLastScreen /
+// restoreLastScreen on the same server stand-in. Each pin is proven by its guard's mutant alone.
+describe('the re-sent save: when it is sent, and when it never is', () => {
+  const L = (filters) => ({ spec: { filters, post: [], sort: null }, symbols: ['AAA'], total: 1, asOf: '2026-10-30', name: null, savedId: null })
+  const P20 = { key: 'price', op: 'gte', min: 20 }
+  const stored = (id) => state[id]?.spec?.filters ?? null
+
+  it('[pin: U2] the server holds NOTHING for the chat: the held failed save IS re-sent (and refined)', async () => {
+    noteConversation('ac_9')
+    putFails = 1
+    expect((await persistLastScreen(L([P50])))?.ok).toBe(false)     // the chat's first save fails: nothing on the server
+    expect(stored('ac_9')).toBeNull()
+    const r = await restoreLastScreen()
+    expect(r?.spec?.filters).toEqual([P50])                        // the held screen, never "no screen"
+    expect(putsTo('ac_9').map(x => [x[2].spec.filters, x[3]])).toEqual([[[P50], 'failed'], [[P50], 'ok']])
+    expect(stored('ac_9')).toEqual([P50])
+  }, 30000)
+
+  it('[pin: U5] save A, then save B fails, then the success of A lands LATE: B is still the held screen (re-sent and refined), never A', async () => {
+    noteConversation('ac_5')
+    const base = globalThis.fetch
+    let release
+    const gate = new Promise(r => { release = r })
+    let held = true
+    globalThis.fetch = vi.fn(async (u, i = {}) => {
+      const res = await base(u, i)                                   // A reaches the server; only its reply is late
+      if (held && (i.method || 'GET') === 'PUT') { held = false; await gate }
+      return res
+    })
+    const a = persistLastScreen(L([P10]))                            // save A: stored, its success not seen yet
+    await flush()
+    putFails = 1
+    expect((await persistLastScreen(L([P50])))?.ok).toBe(false)     // save B (newer) fails
+    release()
+    expect((await a)?.ok).toBe(true)                                // A's success lands after B's failure
+    expect(stored('ac_5')).toEqual([P10])
+    const r = await restoreLastScreen()
+    expect(r?.spec?.filters).toEqual([P50])                         // B, not A silently
+    expect(putsTo('ac_5').at(-1)[2].spec.filters).toEqual([P50])
+    expect(stored('ac_5')).toEqual([P50])
+  }, 30000)
+
+  it('[pin: U7] after a NEWER copy saved elsewhere won, a second restore NEVER writes the old screen over it', async () => {
+    noteConversation('ac_7')
+    expect((await persistLastScreen(L([P10])))?.ok).toBe(true)
+    putFails = 1
+    expect((await persistLastScreen(L([P50])))?.ok).toBe(false)     // held
+    state.ac_7 = L([P20])                                           // another tab saves a newer screen
+    const before = putsTo('ac_7').length
+    expect((await restoreLastScreen())?.spec?.filters).toEqual([P20])   // the newer copy wins (NEWER_ELSEWHERE)
+    expect((await restoreLastScreen())?.spec?.filters).toEqual([P20])   // and again: the old screen is gone for good
+    expect(putsTo('ac_7').length).toBe(before)                      // no write at all
+    expect(stored('ac_7')).toEqual([P20])
+  }, 30000)
+
+  it('[pin: U9] a screen READ from the server, then a failed save: the next restore re-sends it (the server copy is unchanged)', async () => {
+    state.ac_3 = L([P10])                                           // saved earlier (another session)
+    noteConversation('ac_3')
+    expect((await restoreLastScreen())?.spec?.filters).toEqual([P10])   // read: this session has now seen the server's copy
+    putFails = 1
+    expect((await persistLastScreen(L([P50])))?.ok).toBe(false)
+    const r = await restoreLastScreen()
+    expect(r?.spec?.filters).toEqual([P50])                         // the held screen, re-sent over the copy it last saw
+    expect(putsTo('ac_3').map(x => [x[2].spec.filters, x[3]])).toEqual([[[P50], 'failed'], [[P50], 'ok']])
+    expect(stored('ac_3')).toEqual([P50])
   }, 30000)
 })
