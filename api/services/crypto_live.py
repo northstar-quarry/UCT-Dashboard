@@ -67,6 +67,10 @@ MAX_JUMP = 0.10
 #: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
 LIVE_POLL_MS = 3000
 LIVE_POLL_DAILY_MS = 5000
+#: (2026-12-05) A coin first watched this recently with no price yet is CONNECTING (`connecting`): the answer still
+#: carries the live cadence, so the chart asks again in seconds and picks up the first price the moment it lands
+#: (it waited the ordinary 30 s before). A coin still unpriced after this long falls back to the ordinary cadence.
+CONNECT_GRACE_S = 30.0
 #: The coin names list: the biggest coins by market value, read again about once a day.
 MAP_PAGES = 4
 MAP_TTL_S = 86400
@@ -81,6 +85,7 @@ _FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
 
 _lock = threading.Lock()
 _viewed: Dict[str, float] = {}               # coin id -> last time a pair of it was asked for
+_first_viewed: Dict[str, float] = {}         # coin id -> when this viewing of it began (`connecting`)
 _ticks: Dict[str, List[Tuple[float, float, float]]] = {}   # coin id -> [(t, price, received)]
 _latest: Dict[str, dict] = {}                # coin id -> {price, as_of, received_at, change_pct}
 _pair_coin: Dict[str, Optional[str]] = {}    # pair -> coin id (None: no coin found)
@@ -281,6 +286,9 @@ def watch(pair: str) -> Optional[str]:
         now = _now()
         start = False
         with _lock:
+            # a new viewing (none, or one that lapsed and was not swept yet) starts a new grace
+            if coin not in _viewed or now - _viewed[coin] > VIEW_IDLE_S:
+                _first_viewed[coin] = now
             _viewed[coin] = now
             t = _worker["thread"]
             if t is None:
@@ -303,6 +311,7 @@ def _wanted(now: float) -> List[str]:
     with _lock:
         for c in [c for c, at in _viewed.items() if now - at > VIEW_IDLE_S]:
             _viewed.pop(c, None)
+            _first_viewed.pop(c, None)
         return [c for c, _ in sorted(_viewed.items(), key=lambda kv: -kv[1])][:MAX_COINS]
 
 
@@ -347,6 +356,30 @@ def latest_coin(coin: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     if not row or _now() - row["received_at"] > max_age_s:
         return None
     return dict(row)
+
+
+def connecting(pair: str, now: Optional[float] = None) -> bool:
+    """Is `pair`'s coin being brought onto the stream right now: watched, first watched within
+    `CONNECT_GRACE_S`, among the coins streamed, today's credits not spent, and no fresh price yet?
+    Never starts anything and never raises."""
+    try:
+        from api import crypto_bars
+        from api.services import coingecko
+        t = _now() if now is None else now
+        if not active() or coingecko.stream_allowance(t) <= 0:
+            return False
+        p = crypto_bars.normalize(pair)
+        coin = _FIXED.get(p)
+        if coin is None:
+            with _lock:
+                coin = _pair_coin.get(p)
+        if not coin or latest_coin(coin) is not None:
+            return False
+        with _lock:
+            first = _first_viewed.get(coin)
+        return first is not None and t - first <= CONNECT_GRACE_S and coin in _wanted(t)
+    except Exception:                             # noqa: BLE001
+        return False
 
 
 def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
@@ -632,6 +665,7 @@ def status() -> dict:
 def _reset_for_tests() -> None:
     with _lock:
         _viewed.clear()
+        _first_viewed.clear()
         _ticks.clear()
         _latest.clear()
         _pair_coin.clear()

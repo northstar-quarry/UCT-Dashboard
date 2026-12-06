@@ -1480,6 +1480,10 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
         body["live_price"] = row["price"]
         body["live_as_of"] = row.get("as_of")
         body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
+    elif crypto_live.connecting(pair):
+        # (2026-12-05) the first price is seconds away: ask again at the live cadence, not in 30 s
+        body["live_poll_ms"] = crypto_live.LIVE_POLL_DAILY_MS if daily else crypto_live.LIVE_POLL_MS
+        body["live_state"] = "connecting"
 
 
 def _contract_fields(pair: str, tf: str, developing: Optional[dict], now: float) -> dict:
