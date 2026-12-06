@@ -26,6 +26,10 @@ describe('absentNamedChartAsk', () => {
     await groundSymbols(['zqzq'], { fetchFn })
     expect(ask('switch the zqzq chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])).toBeNull()
   })
+  it('…in lower case beside an unrelated ticker in capitals ("like NVDA") → still not asked', async () => {
+    await groundSymbols(['zqzq'], { fetchFn })
+    expect(ask('switch the zqzq chart to hourly like NVDA', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])).toBeNull()
+  })
   it('…in CAPITALS (a ticker typed as one) → asked', async () => {
     await groundSymbols(['ZQZQ'], { fetchFn })
     expect(ask('switch the ZQZQ chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])?.ask).toBeTruthy()
