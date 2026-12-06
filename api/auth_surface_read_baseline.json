@@ -758,6 +758,20 @@
    "kind": "public",
    "requires_dist": true,
    "reason": "SPA catch-all: serves index.html (the app shell, no data). Every data read the shell makes goes through gated /api routes."
+  },
+  {
+   "method": "GET",
+   "path": "/api/alert-receipt",
+   "kind": "inline",
+   "marker": "verify_scope_token",
+   "reason": "Gated INLINE in the handler body by verify_scope_token (not a Depends), module api.routers.flow_alert_receipt: the receipt behind the Discord flow alert's signed deep link. The HMAC scope token minted by api/flow_alert_link.py IS the gate, and a caller cannot enumerate contracts because every distinct scope needs a token signed with FLOW_ALERT_LINK_SECRET. Anonymous-reachable ON PURPOSE for the SUMMARY tier only (print count, size, premium, spread-leg share by premium, ISO count) -- owner decision 2026-12-05. The PER-PRINT rows are paid: the handler calls _viewer_is_paid, which reads auth.db through the same is_paid_user predicate every require_paid surface uses, and fails CLOSED to the summary tier. Deliberately NOT in open_reads_gate.GATED_READS, which would 401 the anonymous summary the link exists to serve."
+  },
+  {
+   "method": "GET",
+   "path": "/flow/alert",
+   "kind": "inline",
+   "marker": "verify_scope_token",
+   "reason": "Gated INLINE in the handler body by verify_scope_token (not a Depends), module api.routers.flow_alert_receipt: the server-rendered page for the same receipt, on the exact URL api/flow_alert_link.alert_detail_url mints. Same two tiers and same reasoning as /api/alert-receipt; it renders a paywall teaser in place of the print table for a caller without a paid session. Server-rendered rather than an SPA route because the summary tier must answer a caller with NO session, so it cannot sit behind AuthGuard."
   }
  ]
 }

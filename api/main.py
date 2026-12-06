@@ -176,6 +176,7 @@ from api.routers import inbound_alerts as inbound_alerts_router
 # status read, DARK behind TXN_ENABLED (routes do not MATCH while off).
 from api.routers import trade_exchange_news as trade_exchange_news_router
 from api.routers import alerts as alerts_router
+from api.routers import flow_alert_receipt as flow_alert_receipt_router
 from api.routers import journal_two as journal_two_router
 # Wave 6 (controller wiring). notebook_insights MUST be mounted BEFORE
 # journal_two: it serves /api/j2/notes/tasks and /api/j2/notes/{id}/unlinked-mentions,
@@ -12822,6 +12823,20 @@ app.include_router(inbound_alerts_router.router)
 # /api/admin/trade-exchange-news), so mount order cannot shadow anything.
 app.include_router(trade_exchange_news_router.router)
 app.include_router(alerts_router.router)
+# The Discord flow alert's receipt: GET /api/alert-receipt (JSON) + GET /flow/alert
+# (the page). Both verify the signed scope token minted by api/flow_alert_link.py.
+# ⛔ MOUNT ORDER IS LOAD-BEARING FOR THE PAGE. `spa_fallback` at the END of this
+# file answers ANY unmatched GET with index.html, so a /flow/alert registered
+# after it would hand the member an SPA shell that renders nothing for that URL.
+# Included here, with every other router, which is far above it.
+# ⛔ NOT under /api/flow: `flow_proxy.PROXY_PREFIXES` forwards that whole prefix
+# to the flow-worker, which cannot answer "is this member paid" (the vouch
+# carries no plan). See the router's own module docstring.
+# ⚠️ Deliberately NOT in open_reads_gate.GATED_READS: the summary tier answers an
+# anonymous caller on purpose (owner decision 2026-12-05) and the per-print tier
+# does its own paid check in-handler. Recorded in
+# api/auth_surface_read_baseline.json as kind=inline.
+app.include_router(flow_alert_receipt_router.router)
 # Wave 6 (controller wiring) -- ORDER IS LOAD-BEARING: notebook_insights before
 # journal_two, or /api/j2/notes/tasks is answered as a note called "tasks"
 # (lane F's report; rail tests/test_main_router_order.py).
