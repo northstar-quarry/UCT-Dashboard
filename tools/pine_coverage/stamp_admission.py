@@ -35,7 +35,7 @@ ALLOWLIST = ROOT / "api" / "data" / "pine_runtime_allowlist.json"
 SNAPSHOT_RT = ROOT / "docs" / "pine" / "vendor-harness" / "runtime-on" / "verdicts.json"
 ENGINE_JS = ROOT / "app" / "src" / "components" / "chart" / "engine" / "scriptEngineVersion.js"
 #: The fields whose change makes a row a different admission. `note` is prose and is left out on purpose.
-DIGEST_FIELDS = ("admitted", "status", "scope", "sha256", "evidence")
+DIGEST_FIELDS = ("admitted", "status", "scope", "sha256", "evidence", "admissionPath", "uctDataLabel", "ruling")
 
 
 def row_digest(row: dict) -> str:
