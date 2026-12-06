@@ -194,9 +194,10 @@ describe('compound list steps: "it / them" = the tickers of the IMMEDIATELY prev
 
   it('TWO-LIST CONTROL (an earlier list step, then a chart step): only the IMMEDIATELY previous step carries — Semis never gets NFLX', async () => {
     const m = board()
-    await m.say('add NFLX to Swing, then switch the chart to weekly, then add it to Semis')
+    const out = await m.say('add NFLX to Swing. Switch the chart to weekly. Then add it to Semis')
     await settle(m)
     await waitFor(() => expect(syms(m, 'Swing')).toContain('NFLX'))
+    expect(out, out).toMatch(/Done 2 of 3 steps/)                              // the chart step ran between them (a real 3-step request)
     expect(syms(m, 'Semis')).toEqual(['AVGO'])
   }, 40000)
 

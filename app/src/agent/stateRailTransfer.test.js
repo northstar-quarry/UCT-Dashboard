@@ -1,0 +1,65 @@
+// wa5 TRANSFER — the state rail's rule and the runtime's order, read directly (pure; the end-to-end evidence is
+// qa/chartsOutcome/watchlistTransfer.outcome.test.jsx). Here the rule is pinned WITHOUT the other rails in front of it
+// (the watchlist target rail also refuses some of these end to end, which would mask a broken transfer rule).
+import { describe, it, expect } from 'vitest'
+import { stateRailRefusal } from './stateRail'
+import { transferOrder } from './runtime'
+import { listStepTickers } from './compound'
+
+const items = (...s) => s.map((sym, i) => ({ id: `${sym}-${i}`, sym, notes: '' }))
+const rmPlan = (ref, name, have, gone) => ({ kind: 'watchlist', ref, changed: true, before: { name, items: items(...have) },
+  patch: { remove: items(...have).filter(x => gone.includes(x.sym)), beforeItems: items(...have) } })
+const addPlan = (ref, name, have, add, extra = {}) => ({ kind: 'watchlist', ref, changed: true, before: { name, items: items(...have) }, patch: { add, beforeItems: items(...have), ...extra } })
+const SWING = (gone = ['MSFT']) => rmPlan('w2', 'Swing', ['AAPL', 'MSFT'], gone)
+const refused = (words, plans) => stateRailRefusal({ ok: true, plans }, { words })
+
+describe('state rail: "move / transfer X from A to B"', () => {
+  it('permitted: exactly X, from the named A, beside the add of exactly X to the named B', () => {
+    expect(refused('move MSFT from Swing to Momentum', [SWING(), addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'])])).toBe(null)
+    expect(refused('transfer MSFT out of my Swing list into the Momentum watchlist', [SWING(), addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'])])).toBe(null)
+  })
+  it('refused: no add to B in the plan', () => {
+    expect(refused('move MSFT from Swing to Momentum', [SWING()])).toMatch(/didn.t ask for that/)
+  })
+  it('refused: the add goes to a list the words did not name', () => {
+    expect(refused('move MSFT from Swing to Momentum', [SWING(), addPlan('w3', 'Semis', ['AVGO'], ['MSFT'])])).toMatch(/didn.t ask/)
+  })
+  it('refused: exactly A — a longer list name holding A is not A', () => {
+    expect(refused('move MSFT from Swing Trades to Momentum', [SWING(), addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'])])).toMatch(/didn.t ask/)
+    expect(refused('move MSFT from Tech and the Swing list to Momentum', [SWING(), addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'])])).toMatch(/didn.t ask/)
+  })
+  it('refused: the add to B must be exactly X (not X and more)', () => {
+    expect(refused('move MSFT from Swing to Momentum', [SWING(), addPlan('w1', 'Momentum', ['NVDA'], ['MSFT', 'AAPL'])])).toMatch(/didn.t ask/)
+  })
+  it('refused: a B plan that also removes from B is no plain add', () => {
+    const b = addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'], { remove: items('NVDA') })
+    expect(refused('move MSFT from Swing to Momentum', [SWING(), b])).toMatch(/didn.t ask/)
+  })
+  it('refused: no "from A" / no B / negated / Y ≠ X', () => {
+    const add = addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'])
+    expect(refused('move MSFT to Momentum', [SWING(), add])).toMatch(/didn.t ask/)
+    expect(refused('move MSFT out of Swing', [SWING(), add])).toMatch(/didn.t ask/)
+    expect(refused('don\'t move MSFT from Swing to Momentum', [SWING(), add])).toMatch(/didn.t/)
+    expect(refused('move MSFT from Swing to Momentum', [SWING(['AAPL']), addPlan('w1', 'Momentum', ['NVDA'], ['AAPL'])])).toMatch(/didn.t ask/)
+  })
+  it('CONTROL: "move" alone is still no destroy verb ("move MSFT on Swing to the top" removes nothing it may)', () => {
+    expect(refused('move MSFT on Swing to the top', [SWING()])).toMatch(/didn.t ask/)
+  })
+})
+
+describe('runtime.transferOrder: the add commits before the removal it pairs with', () => {
+  it('a removal of a symbol another list in the plan adds goes after that add; others keep their order', () => {
+    const a = SWING(), b = addPlan('w1', 'Momentum', ['NVDA'], ['MSFT']), c = { kind: 'board', ref: 'board', patch: {} }
+    expect(transferOrder([a, c, b])).toEqual([c, b, a])
+    const d = rmPlan('w3', 'Semis', ['AVGO'], ['AVGO'])
+    expect(transferOrder([d, b])).toEqual([d, b])
+  })
+})
+
+describe('compound.listStepTickers: only a step whose every op is a list add / remove', () => {
+  it('reads the tickers, else null', () => {
+    expect(listStepTickers([{ action: 'watchlist.remove', args: { symbols: ['msft'] } }, { action: 'watchlist.add', args: { symbols: ['MSFT', 'AMD'] } }])).toEqual(['MSFT', 'AMD'])
+    expect(listStepTickers([{ action: 'watchlist.add', args: { symbols: ['MSFT'] } }, { action: 'chart.setTimeframe', args: {} }])).toBe(null)
+    expect(listStepTickers([])).toBe(null)
+  })
+})
