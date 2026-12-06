@@ -9791,7 +9791,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // this run prints (`str.tostring`), which the columnar lane refuses.
         && !objectAllName(node)
         && !((objectsInRun || !atObjectDoor) && containsRunTostring(node))
-        && !containsServedText(node)
+        // ⛔ not at the object door, which keeps master's route (objectDoorGate.test.js)
+        && !(!atObjectDoor && containsServedText(node))
         && !(objectsInRun && containsObjectEnum(node))
         // ⭐ AND A SORT DIRECTION IS A STRING, NOT A COLUMN — same reason as the
         // drawing enums one line up. Handling `order.*` in the name branch is
