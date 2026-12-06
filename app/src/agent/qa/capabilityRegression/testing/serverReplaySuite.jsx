@@ -92,6 +92,8 @@ export function serverReplaySuite(slice) {
         return
       }
       expect(fs.existsSync(file), `${file} is missing: run this slice with UPDATE_CAPREG_SERVER_REPLAY=1`).toBe(true)
+      // CAPREG_SERVER_REPLAY_ACTUAL=1: also write what this run recorded beside it (<slice>.actual.json), to diff a stale slice
+      if ((globalThis.process?.env?.CAPREG_SERVER_REPLAY_ACTUAL || '') === '1') fs.writeFileSync(file.replace(/\.json$/, '.actual.json'), text)
       expect(JSON.parse(fs.readFileSync(file, 'utf8')), 'the server replay fixture is stale: rerun this slice with UPDATE_CAPREG_SERVER_REPLAY=1').toEqual(JSON.parse(text))
     })
   })

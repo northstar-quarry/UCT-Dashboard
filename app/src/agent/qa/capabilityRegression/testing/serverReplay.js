@@ -25,6 +25,17 @@ export function refsOnly(context) {
   return out
 }
 
+// an id minted at run time (a drawing's UUID, read from the context by a "$ctx:" arg) differs on every run: each distinct one
+// becomes a stable placeholder of the same type ("uuid-1", "uuid-2", … in order of appearance), so the recording is
+// deterministic. The server checks an id's TYPE (a string), never its value.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function stableIds(v, seen) {
+  if (typeof v === 'string' && UUID.test(v)) { if (!seen.has(v)) seen.set(v, `uuid-${seen.size + 1}`); return seen.get(v) }
+  if (Array.isArray(v)) return v.map(x => stableIds(x, seen))
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, stableIds(x, seen)]))
+  return v
+}
+
 /** Record one answered plan (called by `faithful` with the turn request's body and the envelope it returns). */
 export function recordServerReplay(body, env) {
   if (!replayLog.label) return
@@ -36,6 +47,6 @@ export function recordServerReplay(body, env) {
     context: refsOnly(body?.context),
     // the capabilities the request SENT for the plan's actions (their arg schemas: what expand_compact_ops checks against)
     capabilities: (body?.capabilities || []).filter(c => acts.has(c.name)),
-    envelope: { disposition: env.disposition, ops: (env.ops || []).map(o => ({ action: o.action, target: o.target, args: o.args ?? {} })) },
+    envelope: { disposition: env.disposition, ops: stableIds((env.ops || []).map(o => ({ action: o.action, target: o.target, args: o.args ?? {} })), new Map()) },
   })
 }

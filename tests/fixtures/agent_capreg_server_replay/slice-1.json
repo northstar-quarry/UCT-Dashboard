@@ -3834,7 +3834,7 @@
       "action": "drawing.remove",
       "target": "d2",
       "args": {
-       "drawing": "c1b5f9a4-cac4-4c12-b9b5-de18db2d8a36"
+       "drawing": "uuid-1"
       }
      }
     ]

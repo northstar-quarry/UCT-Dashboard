@@ -7261,7 +7261,7 @@
       "action": "drawing.setAnchors",
       "target": "d2",
       "args": {
-       "drawing": "a8909f74-3d0c-4fea-8e4d-7371d055b8e5",
+       "drawing": "uuid-1",
        "points": [
         {
          "point": 2,
@@ -7491,7 +7491,7 @@
       "action": "drawing.duplicate",
       "target": "d2",
       "args": {
-       "drawing": "0e8292b7-1117-418c-b74d-27345b8ed48b"
+       "drawing": "uuid-1"
       }
      }
     ]

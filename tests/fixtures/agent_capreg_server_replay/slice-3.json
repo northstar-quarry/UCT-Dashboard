@@ -4152,7 +4152,7 @@
       "action": "drawing.setLevel",
       "target": "d2",
       "args": {
-       "drawing": "98d20007-ba79-4ece-b12b-d1a3ad05576e",
+       "drawing": "uuid-1",
        "price": 210
       }
      }
@@ -7501,7 +7501,7 @@
       "action": "drawing.setProps",
       "target": "d2",
       "args": {
-       "drawing": "6d4c60c3-a897-4bc8-af96-91d2fdb09c6c",
+       "drawing": "uuid-1",
        "set": [
         {
          "prop": "arrowSize",
@@ -7756,7 +7756,7 @@
       "target": "d3",
       "args": {
        "from": "d2",
-       "drawing": "7c3f8136-3339-471e-a756-99b60de367a1",
+       "drawing": "uuid-1",
        "kind": null
       }
      }
@@ -8456,7 +8456,7 @@
       "action": "drawing.saveDefaults",
       "target": "c1",
       "args": {
-       "drawing": "2d6a6992-9c0b-4722-a2e7-c40f9133f0c5"
+       "drawing": "uuid-1"
       }
      }
     ]

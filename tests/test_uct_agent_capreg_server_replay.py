@@ -28,7 +28,7 @@ import pytest
 from api.services.uct_agent import turn
 
 ROOT = Path(__file__).resolve().parents[1]
-SLICES = sorted((ROOT / "tests/fixtures/agent_capreg_server_replay").glob("slice-*.json"))
+SLICES = sorted(f for f in (ROOT / "tests/fixtures/agent_capreg_server_replay").glob("slice-*.json") if f.stem.split("-")[-1].isdigit())
 SLICE_COUNT = 4                                           # testing/serverReplaySuite.jsx SLICES
 
 
