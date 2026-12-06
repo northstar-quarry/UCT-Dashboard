@@ -72,8 +72,10 @@ function researchView(r, title) {
   // silently), and the criteria lines the server moved to Details itself (criteria_details) go there
   const facts = [typeof r.window?.text === 'string' && r.window.text ? r.window.text : null, ...strs(r.proxies, STUDY_FACTS_HELD), ...strs(r.alignment, STUDY_FACTS_HELD), ...strs(r.criteria, STUDY_FACTS_HELD)].filter(Boolean)
   const moreFacts = strs(r.criteria_details, STUDY_FACTS_HELD)
-  const view = { kind: 'study', ...(title ? { title } : {}), facts, ...(moreFacts.length ? { moreFacts } : {}), interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
-  return view.facts.length || view.interpretation.length || summary ? view : null
+  // SO-1 (2026-12-06): every step that did NOT run, in the server's words, shown first (present.py not_run_lines; ≤ 12 steps)
+  const notRun = strs(r.not_run, 12)
+  const view = { kind: 'study', ...(title ? { title } : {}), ...(notRun.length ? { notRun } : {}), facts, ...(moreFacts.length ? { moreFacts } : {}), interpretation: strs(r.interpretation, 6), caveats: strs(r.caveats, 8), ...(summary ? { summary } : {}) }
+  return notRun.length || view.facts.length || view.interpretation.length || summary ? view : null
 }
 
 /** The symbols a plan ACTUALLY reads, in plan order: every series reference's `key.symbol` and every step's `args.symbols`.
@@ -111,7 +113,8 @@ export async function answerStudy(args) {
   }
   const studied = symbolsStudied(plan)
   // (the server's template lines are a LIST: present.summary; a string is kept for an older answer)
-  const lines = [a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), ...(Array.isArray(a.text) ? a.text : [a.text]), ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
+  // SO-1 (2026-12-06): a step that did not run is said FIRST, never left out (present.py for_member: answer.refused)
+  const lines = [...(Array.isArray(a.refused) ? a.refused : []), a.header, ...(studied.length ? [`Symbols studied: ${studied.join(', ')}.`] : []), ...(Array.isArray(a.text) ? a.text : [a.text]), ...(Array.isArray(a.notes) ? a.notes : [])].filter(x => typeof x === 'string' && x)
   const studyRefs = studyRefsOf((env.data.nodes || []).filter(n => n && n.status === 'ok').map(n => n?.handle?.ref))
   const table = tableOf((a.tables || [])[0])
   const present = researchView(a.research, studied.length ? `Study: ${studied.join(', ')}` : null)

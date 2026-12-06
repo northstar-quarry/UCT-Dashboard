@@ -517,6 +517,13 @@ def _measure(kind: str, p0, p1) -> Optional[float]:
     return p1 - p0
 
 
+def late_entry_detail(late: list) -> str:
+    """The member's sentence for an entry at the event session's close on data published after the close: the SAME words
+    at run time (entry_rule) and before anything runs (plan.validate, SO-1 2026-12-06)."""
+    return (f"{' and '.join(late)} {'is' if len(late) == 1 else 'are'} published after the close, so an outcome can't "
+            "start at the event session's close; it starts at the next session's close (entry next_close)")
+
+
 def entry_rule(a: dict, s: Table, at: Table) -> tuple:
     """KNOWABILITY (2026-12-05): (entry mode, meta["entry_rule"] or None). Events from data published AFTER the close
     (catalog known_after_close: UCT breadth) measured on a series known AT the close (price) enter at the NEXT
@@ -529,9 +536,7 @@ def entry_rule(a: dict, s: Table, at: Table) -> tuple:
     if not late or out_late:
         return asked or "event_close", None
     if asked == "event_close":
-        raise OpRefused("entry_after_close", f"{' and '.join(late)} {'is' if len(late) == 1 else 'are'} published after "
-                        "the close, so an outcome can't start at the event session's close; it starts at the next "
-                        "session's close (entry next_close)", "refused", "rail")
+        raise OpRefused("entry_after_close", late_entry_detail(late), "refused", "rail")
     return "next_close", {"after_close": late, "entry": "next_close"}
 
 

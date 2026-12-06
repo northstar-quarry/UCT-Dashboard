@@ -489,13 +489,52 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     # EVENTS vs ALL SESSIONS (2026-12-05): the baseline the outcome step kept, on its own row after each event row,
     # and at most one comparison line (both n's, comparative words only, both samples of 30 or more)
     base = D.baseline_summary(src, summ)
-    lines = D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None) + D.baseline_lines(summ, rows, base)
+    # Q-1 (2026-12-06 fulfilment audit): events SELECTED by their own outcome are higher (or lower) than all sessions by
+    # construction, so no comparison line is drawn for them; the "All sessions" row stays, and the selection caveat says why
+    lines = (D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None)
+             + ([] if sel else D.baseline_lines(summ, rows, base)))
     return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "criteria_details": crit_more,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS],
                         "rows": D.summary_with_baseline(summ, base)},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
             "interpretation": [x["text"] for x in lines if D.grounded_line(x["text"], x["figures"], x["names"])],
             "caveats": caveats}
+
+
+#: SO-1 (2026-12-06 fulfilment audit; the owner's "silent omission = failure"): a step that did not run is SAID, first on
+#: the card, in the step's own member words (value-free: the refusal sentences name rules, datasets and columns, never a
+#: value). A step that did not run only because an earlier one did not is folded into one count.
+NOT_RUN = "Not run: {detail}."
+NOT_RUN_EMPTY = "Not run: {n} step(s) had nothing to work on, because the step before them found no rows in these dates."
+NOT_RUN_AFTER = "{n} later step(s) that needed it did not run either."
+NOT_RUN_WORDS = {"deadline": "the study took too long, so it stopped before this step",
+                 "scan_budget": "no scan is left for this turn"}
+NOT_RUN_SAME = "one step could not run"
+
+
+def not_run_lines(nodes: list) -> list:
+    """The member's lines for every step that did not run (status other than ok / asked), in plan order."""
+    out, deps, empty = [], 0, 0
+    for n in nodes:
+        if n.get("status") in ("ok", "asked"):
+            continue
+        code = n.get("code")
+        if code in ("dependency", "anchor"):
+            deps += 1
+            continue
+        if code == "empty":
+            empty += 1
+            continue
+        d = str(n.get("detail") or "").strip().rstrip(".") or NOT_RUN_WORDS.get(code, NOT_RUN_SAME)
+        line = NOT_RUN.format(detail=d)
+        if line not in out:
+            out.append(line)
+    if empty:
+        out.append(NOT_RUN_EMPTY.format(n=empty))
+    if deps:
+        out.append(NOT_RUN_AFTER.format(n=deps) if out else NOT_RUN.format(
+            detail=f"{deps} step(s), because an earlier step did not run"))
+    return out
 
 
 def for_member(result: dict, plan: dict, tables: dict) -> dict:
@@ -531,6 +570,13 @@ def for_member(result: dict, plan: dict, tables: dict) -> dict:
     answer = {"header": " ".join(header), "text": summary(plan["show"]["summary"], nodes, tables),
               "notes": notes, "tables": shown, "template": plan["show"]["summary"]}
     rs = research(plan, nodes, tables, result.get("window"))
+    not_run = not_run_lines(nodes)
+    if not_run:
+        # SO-1: said first (the browser renders research.not_run above everything else on the card)
+        answer["refused"] = not_run
+        rs = rs if rs is not None else {"window": None, "proxies": [], "alignment": [], "criteria": [],
+                                        "criteria_details": [], "summary": None, "interpretation": [], "caveats": []}
+        rs["not_run"] = not_run
     if rs is not None:
         answer["research"] = rs
     # S5: a step that ASKS (scan.find: several close names, or none) puts its question to the member, with the names

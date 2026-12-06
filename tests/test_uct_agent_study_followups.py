@@ -9,6 +9,7 @@ Invented data only (the multi suite's fixture world).
 from __future__ import annotations
 
 import pytest
+from tests._study_fixtures import refused_before_and_at_run
 
 from api.services.uct_agent.study import display as D
 from api.services.uct_agent.study import guide
@@ -27,9 +28,8 @@ def _research(norm, res):
 # ── (1) a rule is stated only for a step that ran ─────────────────────────────────────────────────────────────
 
 def test_a_refused_split_is_never_stated_as_applied(fworld):
-    norm, res = _run(PROBE)
-    assert _rec(res, "n3").get("code") == "split_after_event"
-    assert present.ALIGN_SPLIT not in _research(norm, res)["alignment"]
+    res, _rec3 = refused_before_and_at_run(PROBE, "n3", "split_after_event")   # SO-1: before, and at run time
+    assert present.ALIGN_SPLIT not in _research(PROBE, res)["alignment"]
 
 
 def test_a_split_that_ran_is_stated(fworld):

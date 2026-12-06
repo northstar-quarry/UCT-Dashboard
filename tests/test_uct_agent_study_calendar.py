@@ -23,6 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from tests._study_fixtures import refused_before_and_at_run
 
 from api.services.uct_agent.study import exec as X
 from api.services.uct_agent.study import guide
@@ -548,8 +549,7 @@ def test_the_window_return_is_an_outcome_a_split_can_never_use(world):
     plan = _plan({"rule": "month", "month": 12}, then=[
         {"id": "n2", "op": "stats", "in": {"t": "$n1"},
          "args": {"of": "close.window", "split": {"s": "close.window", "op": "gt", "v": 0}}}])
-    norm, res = _run(plan)
-    assert _rec(res, "n2")["code"] == "split_after_event"
+    refused_before_and_at_run(plan, "n2", "split_after_event")        # SO-1: before anything runs, and at run time
 
 
 def test_a_calendar_study_needs_a_close_series(world):

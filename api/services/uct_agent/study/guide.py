@@ -191,7 +191,9 @@ JOIN_RULE = (
     "two regimes, values_at the regime series at the same events, join on date, and stats {of, split: <condition>}. "
     + SPLIT_KNOWN + (
         " Leave forward / event_study / similar entry out: UCT picks it (events from data published after the close, "
-        "like breadth, enter at the next session's close; event_close is refused there). For \"what happened after "
+        "like breadth, enter at the next session's close; event_close is refused there). When the member names an "
+        "entry, carry it as written (entry event_close for the event day's close, next_close for the next session's "
+        "close): UCT refuses one it can't use before anything runs, and tells the member which entry it used. For \"what happened after "
         "X\", forward keeps an all-sessions baseline by default (event_study and similar too; baseline false leaves it out): UCT shows it beside the events. UCT "
         "states these alignment rules in the answer."))
 

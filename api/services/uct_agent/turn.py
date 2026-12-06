@@ -1705,8 +1705,27 @@ def hidden_screen_request(message: str) -> bool:
 #: (turn.study_dates_problem). The study runs; UCT says so, and its answer states the dates it covers (study/bounds.py).
 STUDY_DATES_NOT_DONE = ("Your question limits the dates, but this study could not be limited to them; the dates it covers "
                         "are stated with the answer.")
-LOCAL_NOTICES = frozenset({LOCAL_NEWS_NOT_DONE, LOCAL_EXPLAIN_NOT_DONE, LOCAL_NEWS_AND_EXPLAIN_NOT_DONE,
-                           STUDY_DATES_NOT_DONE})
+_BASE_NOTICES = (LOCAL_NEWS_NOT_DONE, LOCAL_EXPLAIN_NOT_DONE, LOCAL_NEWS_AND_EXPLAIN_NOT_DONE, STUDY_DATES_NOT_DONE)
+
+
+def _told_tails() -> list:
+    """Every ordered set of validate.KNOWABILITY_TOLD lines (KNOWABILITY_TOLD order), as one sentence each."""
+    import itertools
+    lines = list(V.KNOWABILITY_TOLD.values())
+    return [" ".join(c) for r in range(1, len(lines) + 1) for c in itertools.combinations(lines, r)]
+
+
+#: SO-1 (2026-12-06): the knowability lines (entry changed / split not made) alone, or after any one notice above
+LOCAL_NOTICES = frozenset(_BASE_NOTICES + tuple(_told_tails()) + tuple(f"{n} {t}" for n in _BASE_NOTICES for t in _told_tails()))
+
+
+def local_notice_with_told(notice: str | None, usage: dict) -> str | None:
+    """UCT's fixed notice, followed by the line for each knowability refusal the repair round cleared (SO-1: the asked
+    entry was changed; the asked split was not made). Never the model's words."""
+    told = " ".join(V.knowability_lines(usage.get("knowability_told")))
+    if not told:
+        return notice
+    return f"{notice} {told}" if notice else told
 #: News / current-events words in the MEMBER's message (not "today": "breadth today" is a breadth question).
 _NEWS_WORDS = re.compile(r"\b(news|headlines?|catalysts?|press releases?|announce\w*|why (is|are)\b.{0,40}\b"
                          r"(moving|up|down|falling|rising|dropping|ripping|tanking|soaring))\b", re.I)
@@ -3169,6 +3188,14 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 usage["validation_unrepaired"] = sorted({p.code for p in problems if p.code != V.DATES_UNBOUNDED})
             if dated:
                 usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
+            # (only for a study that will RUN: a plan still refused for any reason is refused in its own words instead)
+            told = [c for c in V.KNOWABILITY_TOLD if repaired and c in (usage.get("validation") or ())
+                    and not any(p.code.startswith("plan.") for p in problems)]
+            if told and any(isinstance(o, dict) and o.get("action") == "study.run" for o in env.get("ops") or ()):
+                # SO-1 (2026-12-06): the repaired study is not the one first asked for (its entry starts at the next
+                # session's close; its split by an outcome was not made); the member is told in UCT's fixed words (the
+                # local notice below; never the model's, which a study's reply never shows)
+                usage["knowability_told"] = told
             if any(p.code == V.STEP_DUPLICATE for p in problems):
                 # #3984 B2 (A3): a repeated change still in the plan after its repair round is applied ONCE, never twice;
                 # the reply says so in UCT's fixed words
@@ -3236,6 +3263,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             notice = local_notice_for(news=news, explain=explain)
             if notice is None and usage.get("study_dates") == "unbounded":
                 notice = STUDY_DATES_NOT_DONE
+            notice = local_notice_with_told(notice, usage)
             if news:
                 wants = False
                 usage["local_research_skipped"] = True

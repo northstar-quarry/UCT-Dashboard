@@ -34,8 +34,16 @@ REF_RE = re.compile(r"^\$(n[1-9][0-9]?)$")
 INPUT_RE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 
 
-def _refusal(code: str, detail: str) -> tuple:
-    return None, {"code": code, "detail": detail}
+def _refusal(code: str, detail: str, hint: Optional[str] = None) -> tuple:
+    return None, {"code": code, "detail": detail, **({"hint": hint} if hint else {})}
+
+
+#: SO-1 (2026-12-06 fulfilment audit): the repair round's fix for the two KNOWABILITY refusals, which were found only at
+#: run time (after the browser had run the plan) and so never reached the one repair round
+ENTRY_HINT = "Leave entry out: UCT starts at the next session's close and tells the member so."
+SPLIT_HINT = ("Remove the split: a split by an outcome can't be made, and UCT tells the member so. Split by a reading "
+              "known on each event's own session (values_at at the events, joined on date) ONLY when the member asked "
+              "for that reading.")
 
 
 def _rs_keys() -> frozenset:
@@ -226,6 +234,14 @@ def validate(plan: Any) -> tuple:
         why = _window_column_refusal(n, nodes)
         if why:
             return _refusal("bad_args", f"step {nid}: {why}")
+        # ⛔ KNOWABILITY before anything runs (SO-1 2026-12-06): the same rules, in the same words, as the run-time checks
+        # (series_ops.entry_rule, outcomes._stats), which stay as the backstop
+        why = _late_entry_refusal(n, nodes)
+        if why:
+            return _refusal("entry_after_close", f"step {nid}: {why}", ENTRY_HINT)
+        why = _split_after_event_refusal(n, nodes)
+        if why:
+            return _refusal("split_after_event", f"step {nid}: {why}", SPLIT_HINT)
         why = access_refusal(n)                     # every dataset this step reads is LISTED and armed (fails closed)
         if why:
             return _refusal("dataset_unavailable", f"step {nid}: {why}")
@@ -271,6 +287,76 @@ def validate(plan: Any) -> tuple:
         n.setdefault("in", {})
         n.setdefault("args", {})
     return norm, None
+
+
+def _upstream(ref: Any, nodes: list) -> list:
+    """The steps a "$nK" input comes from, itself first, then everything it reads (in plan order of discovery)."""
+    by_id = {x.get("id"): x for x in nodes if isinstance(x, dict)}
+    out, todo = [], [ref]
+    while todo:
+        r = todo.pop()
+        m = REF_RE.match(r) if isinstance(r, str) else None
+        node = by_id.get(m.group(1)) if m else None
+        if node is None or node in out:
+            continue
+        out.append(node)
+        todo.extend(v for v in (node.get("in") or {}).values() if isinstance(v, str))
+    return out
+
+
+def _datasets_in(x: Any, nodes: list) -> list:
+    """The dataset ids behind one input: an inline series reference's own, or every dataset its upstream steps read."""
+    if isinstance(x, dict):
+        return [x.get("ds")] if isinstance(x.get("ds"), str) else []
+    return [d for u in _upstream(x, nodes) for d in datasets_of(u)]
+
+
+def _late_entry_refusal(n: dict, nodes: list) -> Optional[str]:
+    """An explicit entry at the event session's close, for events from data published AFTER the close measured on a series
+    known at the close: series_ops.entry_rule's refusal, before anything runs."""
+    from api.services.uct_agent.study import catalog
+    from api.services.uct_agent.study.ops import series_ops as SO
+    a, ins = n.get("args") or {}, n.get("in") or {}
+    if n.get("op") not in ("forward", "event_study", "similar") or a.get("entry") != "event_close":
+        return None
+    if n["op"] == "similar":
+        if "fwd" not in ins:
+            return None
+        events = [d for k, x in ins.items() if k != "fwd" for d in _datasets_in(x, nodes)]
+        outcome = _datasets_in(ins["fwd"], nodes)
+    else:
+        events, outcome = _datasets_in(ins.get("at"), nodes), _datasets_in(ins.get("s"), nodes)
+    late = catalog.after_close_sources(events)
+    if not late or catalog.after_close_sources(outcome):
+        return None
+    return SO.late_entry_detail(late)
+
+
+def _split_after_event_refusal(n: dict, nodes: list) -> Optional[str]:
+    """A stats split whose condition names a column an upstream step measured AFTER the event (a forward / event_study /
+    analog outcome per horizon; a calendar window's close.window or exit): outcomes._stats's refusal, before anything runs."""
+    from api.services.uct_agent.study import where as W
+    from api.services.uct_agent.study.ops import calendar as CAL
+    from api.services.uct_agent.study.ops import outcomes as OC
+    from api.services.uct_agent.study.ops import series_ops as SO
+    a = n.get("args") or {}
+    if n.get("op") != "stats" or a.get("split") is None:
+        return None
+    codes, window = set(), False
+    for u in _upstream((n.get("in") or {}).get("t"), nodes):
+        ua = u.get("args") or {}
+        if u.get("op") in ("forward", "event_study", "similar"):
+            for h in ua.get("horizons") or ():
+                try:
+                    codes.add(SO._hl(h)[0])
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    continue
+        if u.get("op") == "calendar_events" and ua.get("rule") != "weekday":
+            window = True
+    bad = [k for k in W.columns_of(a["split"]) if isinstance(k, str)
+           and (("." in k and k.rsplit(".", 1)[1] in codes)
+                or (window and k in (CAL.WINDOW_KEY, "exit")))]
+    return OC.SPLIT_AFTER_EVENT if bad else None
 
 
 def _window_column_refusal(n: dict, nodes: list) -> Optional[str]:

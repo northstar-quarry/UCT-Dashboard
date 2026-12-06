@@ -22,6 +22,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 import pytest
+from tests._study_fixtures import refused_before_and_at_run
 
 from api.services.market_intel import price_reads
 from api.services.uct_agent.marketdata import gateway as gw
@@ -414,9 +415,8 @@ PROBE = {"v": 1, "nodes": [
 
 
 def test_a_split_over_the_forward_outcome_is_refused_never_a_look_ahead(fworld):
-    _norm, res = _run(PROBE)
+    res, rec = refused_before_and_at_run(PROBE, "n3", "split_after_event")     # SO-1: before, and at run time
     assert _rec(res, "n2")["status"] == "ok"
-    rec = _rec(res, "n3")
     assert rec["status"] != "ok" and rec.get("code") == "split_after_event", rec
     assert "after the event" in rec.get("detail", "") and "close.20s" not in rec.get("detail", "")
     assert "n3" not in res["tables"]

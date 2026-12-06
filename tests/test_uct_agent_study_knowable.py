@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 
 import pytest
+from tests._study_fixtures import refused_before_and_at_run
 
 from api.services.uct_agent.study import catalog
 from api.services.uct_agent.study import present
@@ -78,8 +79,7 @@ def test_a_breadth_event_measured_on_spy_enters_at_the_next_close_by_default(tw)
 
 
 def test_an_explicit_event_close_on_a_breadth_event_is_refused_with_the_reason(tw):
-    _norm, res = _run(_plan(entry="event_close"))
-    rec = _rec(res, "n2")
+    _res, rec = refused_before_and_at_run(_plan(entry="event_close"), "n2", "entry_after_close")   # SO-1
     assert rec["status"] == "refused" and rec["code"] == "entry_after_close", rec
     assert "UCT breadth is published after the close" in rec["detail"] and "next session's close" in rec["detail"]
 
@@ -130,8 +130,7 @@ def test_event_study_on_a_breadth_event_enters_at_the_next_close(tw):
 
 
 def test_event_study_refuses_an_explicit_event_close_on_a_breadth_event(tw):
-    _norm, res = _run(_plan(op="event_study", entry="event_close"))
-    rec = _rec(res, "n2")
+    _res, rec = refused_before_and_at_run(_plan(op="event_study", entry="event_close"), "n2", "entry_after_close")
     assert rec["status"] == "refused" and rec["code"] == "entry_after_close", rec
 
 

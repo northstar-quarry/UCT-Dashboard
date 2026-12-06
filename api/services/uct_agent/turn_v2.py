@@ -458,6 +458,9 @@ def _final(state: dict, reply: str, usage_note: str | None = None) -> dict:
         usage["stopped"] = usage_note
     applied = any(s["status"] == "done" and s["mode"] != "query" for s in state["steps"])
     text = _clean(reply, 6000)
+    told = " ".join(V.knowability_lines(state.get("knowability_told")))
+    if told and any(s["action"] == "study.run" and s["status"] in ("done", "query") for s in state["steps"]):
+        text = f"{text} {told}".strip()                  # SO-1: UCT's fixed words, after the model's reply
     if not applied and t1._CLAIMS_WITHOUT_ACTION.match(text):
         text = t1.NOTHING_DONE                          # nothing ran: a claim never reaches the member
     if undo_claim_unbacked(state["steps"], text):
@@ -678,6 +681,14 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         _rails(state)["validation"] += 1
         return ("result", _tool_result(uid, V.tool_error(dup), True))
     problems = V.validate_op(cap["name"], args, V.Ctx(text=state.get("member_text"), caller=t1._GUIDE_CALLER.get()), uid)
+    # SO-1 (2026-12-06): a study refused for a knowability rule (entry at the event session's close; a split by an outcome)
+    # and then sent without it is not the study first asked for: _final tells the member in UCT's fixed words
+    if cap["name"] == "study.run":
+        now = {p.code for p in problems if p.code in V.KNOWABILITY_TOLD}
+        asked = state.setdefault("knowability_asked", set())
+        if not any(p.code.startswith("plan.") for p in problems):      # only a study that will RUN is told
+            state["knowability_told"] = sorted(set(state.get("knowability_told") or ()) | (asked - now))
+        asked |= now
     dates = [p for p in problems if p.code == V.DATES_UNBOUNDED] if not state.get("study_dates_asked") else []
     others = ([p for p in problems if p.code != V.DATES_UNBOUNDED]
               if not state.get("validation_asked") and not _committed(state) else [])
