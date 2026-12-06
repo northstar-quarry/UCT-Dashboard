@@ -20,7 +20,6 @@ import { keepIndicatorState } from '../components/chart/indicatorPreservation'
 import { averageSlotView, writeAverageSlot } from '../components/chart/maAdoption'
 import { MA_TYPES } from '../components/chart/movingAverages'
 import useTagColors from '../hooks/useTagColors'
-import { ALERT_SOUNDS, previewSound } from '../utils/alertSound'
 import VoiceMemoryPanel from '../components/voice/VoiceMemoryPanel'
 import VoiceTelemetryPanel from '../components/voice/VoiceTelemetryPanel'
 import VoiceSessionsPanel from '../components/voice/VoiceSessionsPanel'
@@ -50,6 +49,8 @@ import { useVoice } from '../context/VoiceContext'
 import { formatETDate } from '../utils/timeAgo'
 import UIcon from '../components/ui/UIcon'
 import SettingsHome from './settings/SettingsHome'
+import SoundPicker from './settings/SoundPicker'
+import ChartPreview from './settings/ChartPreview'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
@@ -270,59 +271,52 @@ function CompassVoicePicker({ value, onChange, enabled }) {
   // Stop on unmount
   useEffect(() => () => stopPreview(), [])
 
+  // Owner's pick B (2026-12-06): voices are cards in a grid; ▶ plays a sample with a moving waveform.
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-      {COMPASS_VOICES.map((v) => {
+    <div className={styles.voiceGrid}>
+      {COMPASS_VOICES.map((v, vi) => {
         const selected = value === v.id
         const isPlaying = previewing === v.id
         return (
           <div
             key={v.id}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '6px 10px',
-              border: `1px solid ${selected ? 'var(--ut-gold, #c9a84c)' : 'var(--border)'}`,
-              borderRadius: 4,
-              background: selected ? 'rgba(201, 168, 76, 0.08)' : 'transparent',
-              cursor: enabled ? 'pointer' : 'not-allowed',
-              opacity: enabled ? 1 : 0.5,
-            }}
+            className={`${styles.voiceCard} ${selected ? styles.voiceCardOn : ''} ${isPlaying ? styles.voiceCardPlaying : ''}`}
+            data-disabled={String(!enabled)}
             onClick={() => enabled && onChange(v.id)}
           >
-            <Radio
-              name="compass-voice"
-              aria-label={v.label}
-              checked={selected}
-              onChange={() => enabled && onChange(v.id)}
-              disabled={!enabled}
-              onClick={(e) => e.stopPropagation()}
-            />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{v.label}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.blurb}</div>
+            <div className={styles.voiceCardTop}>
+              <Radio
+                name="compass-voice"
+                aria-label={v.label}
+                checked={selected}
+                onChange={() => enabled && onChange(v.id)}
+                disabled={!enabled}
+                onClick={(e) => e.stopPropagation()}
+              />
+              <span className={styles.voiceName}>{v.label}</span>
+              <button
+                type="button"
+                className={styles.voicePlay}
+                onClick={(e) => { e.stopPropagation(); preview(v.id) }}
+                disabled={!enabled}
+                title={isPlaying ? 'Stop preview' : 'Hear this voice'}
+                aria-label={isPlaying ? `Stop ${v.label}` : `Hear ${v.label}`}
+              >
+                {isPlaying ? '■' : '▶'}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); preview(v.id) }}
-              disabled={!enabled}
-              style={{
-                padding: '4px 10px', fontSize: 11,
-                background: isPlaying ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-                color: isPlaying ? '#000' : 'var(--ut-gold, #c9a84c)',
-                border: '1px solid var(--ut-gold, #c9a84c)',
-                borderRadius: 3, cursor: enabled ? 'pointer' : 'not-allowed',
-              }}
-              title={isPlaying ? 'Stop preview' : 'Hear this voice'}
-            >
-              {isPlaying ? '■ Stop' : '▶ Preview'}
-            </button>
+            <div className={styles.voiceBlurb}>{v.blurb}</div>
+            <div className={styles.voiceWave} aria-hidden="true">
+              {Array.from({ length: 14 }, (_, k) => (
+                <i key={k} style={{ '--h': `${6 + ((k * 7 + vi * 3) % 12)}px`, animationDelay: `${k * 0.05}s` }} />
+              ))}
+            </div>
           </div>
         )
       })}
     </div>
   )
 }
-
 
 // ── Voice Panel ──
 function VoicePanel() {
@@ -1711,12 +1705,15 @@ const SEARCH_INDEX = [
   { card: 'subscription',   section: 'billing',     title: 'Subscription & Billing',     keywords: 'plan pro upgrade cancel invoice payment card stripe renewal price free' },
   { card: 'aiMeters',       section: 'billing',     title: 'AI Allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
   { card: 'referral',       section: 'billing',     title: 'Referral Program',           keywords: 'referral invite share friends rewards link' },
-  { card: 'notifications',  section: 'notifications', title: 'Alert sound, push & routing', keywords: 'alert sound tone browser desktop notification push phone mobile device email webhook routing suspend standing list 52 week highs' },
+  { card: 'notifications',  section: 'notifications', title: 'Alert sound & this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
+  { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
+  { card: 'notifyLists',    section: 'notifications', title: 'Screener & list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
   { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
   { card: 'deviceSync',     section: 'privacy',     title: 'What Syncs Across Your Devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
   { card: 'prefsBackup',    section: 'privacy',     title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
   { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
   { card: 'appearance',     section: 'appearance',  title: 'App Theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
+  { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
   { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
   { card: 'chartSettings',  section: 'charts',      title: 'Chart Settings',             keywords: 'candles hollow bars line area colors indicators sma ema volume hvc crosshair watermark drawing preset background grid reset' },
   { card: 'fasterCharts',   section: 'charts',      title: 'Faster charts on this device', keywords: 'faster charts speed instant load device on-device store storage disk space 80 mb download data cache automatic off turn off remove delete browser computer' },
@@ -2226,72 +2223,34 @@ export default function Settings() {
         </TileCard>
   )
 
+  // Notifications (owner's pick B, 2026-12-06): the tones are a click-to-hear picker; this browser's permission is
+  // stated in place (no alert() dialogs); routing, standing and list alerts are their own cards below.
   const notificationsCard = (
-        <TileCard icon="bell" title="Notifications">
+        <TileCard icon="bell" title="Sound & this browser">
           <div className={styles.section}>
-            <div className={styles.prefRow}>
-              <div className={styles.prefLabelGroup}>
-                <span className={styles.prefLabel}>Alert Sound</span>
-                <span className={styles.prefDesc}>Play a sound when new price alerts trigger</span>
-              </div>
-              <Select
-                aria-label="Alert sound"
-                className={styles.select}
-                value={prefs.alert_sound || 'on'}
-                onChange={e => setPref('alert_sound', e.target.value)}
-              >
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </Select>
-            </div>
-            {prefs.alert_sound !== 'off' && (
-              <div className={styles.prefRow}>
-                <div className={styles.prefLabelGroup}>
-                  <span className={styles.prefLabel}>Sound Type</span>
-                  <span className={styles.prefDesc}>Choose your alert tone</span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <Select
-                    aria-label="Alert sound type"
-                    className={styles.select}
-                    value={prefs.alert_sound_type || 'chime'}
-                    onChange={e => setPref('alert_sound_type', e.target.value)}
-                  >
-                    {ALERT_SOUNDS.map(s => (
-                      <option key={s.key} value={s.key}>{s.label}</option>
-                    ))}
-                  </Select>
-                  <button
-                    className={styles.btn}
-                    onClick={() => previewSound(prefs.alert_sound_type || 'chime')}
-                    style={{ whiteSpace: 'nowrap' }}
-                  >Preview</button>
-                </div>
-              </div>
-            )}
-            <div className={styles.prefRow}>
-              <div className={styles.prefLabelGroup}>
-                <span className={styles.prefLabel}>Browser Notifications</span>
-                <span className={styles.prefDesc}>Show desktop notifications when alerts fire (even when tab is in background)</span>
-              </div>
-              <button
-                className={styles.btn}
-                onClick={async () => {
-                  if (!('Notification' in window)) { alert('Your browser does not support notifications'); return }
-                  const perm = await Notification.requestPermission()
-                  if (perm === 'granted') alert('Notifications enabled!')
-                  else if (perm === 'denied') alert('Notifications blocked. Enable in browser settings.')
-                }}
-              >
-                {typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'Enabled' : 'Enable'}
-              </button>
-            </div>
+            <SoundPicker
+              enabled={prefs.alert_sound !== 'off'}
+              value={prefs.alert_sound_type || 'chime'}
+              onPick={k => setPref('alert_sound_type', k)}
+              onToggle={on => setPref('alert_sound', on ? 'on' : 'off')}
+            />
+            <BrowserAlertsRow />
             <PushNotificationsRow />
-            <AlertRoutingPanel />
-            <StandingAlertsPanel />
-            {/* The Terminal list alerts (H52, CONFL, ACCUM). Renders nothing while the server setting is off. */}
-            <ListAlertsPanel />
           </div>
+        </TileCard>
+  )
+
+  const notifyRoutingCard = (
+        <TileCard icon="link" title="Where alerts go">
+          <AlertRoutingPanel />
+        </TileCard>
+  )
+
+  const notifyListsCard = (
+        <TileCard icon="flag" title="Screener & list alerts">
+          <StandingAlertsPanel />
+          {/* The Terminal list alerts (H52, CONFL, ACCUM). Renders nothing while the server setting is off. */}
+          <ListAlertsPanel />
         </TileCard>
   )
 
@@ -2515,6 +2474,8 @@ export default function Settings() {
     ],
     notifications: [
       card('notifications', notificationsCard),
+      card('notifyRouting', notifyRoutingCard),
+      card('notifyLists', notifyListsCard),
     ],
     privacy: [
       card('privacy', privacyCard),
@@ -2527,6 +2488,7 @@ export default function Settings() {
       card('appearance', appearanceCard),
     ],
     charts: [
+      card('chartPreview', <TileCard icon="chart" title="Your charts"><div className={styles.chartPreview}><ChartPreview settings={mergeChartSettings(prefs.chart_settings)} /></div><p className={styles.prefDesc}>Drawn from your settings below: change a colour, the type, grid or volume and it redraws here. The ⚙ on any chart edits the same settings.</p></TileCard>),
       card('chartDefaults', chartDefaultsCard),
       card('chartSettings', <ChartSettingsSection prefs={prefs} setPref={setPref} />),
       // The on-device bar store's own switch, per browser (never a server preference): Automatic / Off.
@@ -2703,6 +2665,29 @@ export default function Settings() {
       )}
       {helpOpen && <ShortcutHelpModal onClose={() => setHelpOpen(false)} />}
       <SaveToast msg={toast.msg} />
+    </div>
+  )
+}
+
+// This browser's notification permission, said in place (it replaced two alert() dialogs). A blocked browser can only
+// be unblocked by the member in the browser's own site settings, so that state explains instead of offering a button.
+function BrowserAlertsRow() {
+  const supported = typeof window !== 'undefined' && 'Notification' in window
+  const [perm, setPerm] = useState(supported ? window.Notification.permission : 'unsupported')
+  const ask = async () => {
+    try { setPerm(await window.Notification.requestPermission()) } catch { /* the browser refused to ask */ }
+  }
+  const text = perm === 'granted' ? 'Allowed. Alerts show even when UCT is in a background tab.'
+    : perm === 'denied' ? 'Blocked by this browser. Allow notifications for this site in the browser settings (the padlock by the address).'
+      : perm === 'unsupported' ? 'This browser cannot show notifications.'
+        : 'Not allowed yet. Alerts only show while UCT is open and in front.'
+  return (
+    <div className={styles.prefRow}>
+      <div className={styles.prefLabelGroup}>
+        <span className={styles.prefLabel}>Notifications on this browser</span>
+        <span className={styles.prefDesc} role="status">{text}</span>
+      </div>
+      {perm === 'default' && <button type="button" className={styles.btn} onClick={ask}>Allow</button>}
     </div>
   )
 }
