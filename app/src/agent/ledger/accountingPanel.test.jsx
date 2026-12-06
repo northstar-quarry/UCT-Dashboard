@@ -24,8 +24,13 @@ vi.mock('./flag', async (orig) => {
 registerBuiltins()
 
 let p
-beforeEach(() => { p = setupPanel(); clearLedgerRows() })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
+// ONE fixed local day for every render compared (the CI flake of 2026-12-05: a run that crossed midnight UTC stamped one
+// transcript "Yesterday at", the other not). Only Date is faked and it still advances, so the harness's real timers run;
+// the day label stays IN the comparison — it is the same day for both renders, never stripped.
+const NOON = new Date(2026, 5, 15, 12, 0, 0, 0)
+const pinClock = () => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(NOON) }
+beforeEach(() => { pinClock(); p = setupPanel(); clearLedgerRows() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); cleanup(); _setLedgerTestMode(null) })
 const setMode = (m) => _setLedgerTestMode(m === 'off' ? null : m)
 const blocks = () => screen.queryAllByTestId('agent-accounting').map(n => n.textContent)
 const ema = (n) => ({ defId: 'movingAverage', inputs: [{ key: 'period', value: n }, { key: 'maType', value: 'ema' }] })
@@ -126,9 +131,9 @@ describe.skipIf(!!process.env.UCT_TEST_LEDGER)('M1 PR3 · accounting through the
   for (const name of Object.keys(CASES)) {
     it(`${name}: on → the block says what every step came to; off → no block; shadow → transcript and records equal off`, async () => {
       const off = await run(name, 'off')
-      cleanup(); p = setupPanel(); clearLedgerRows()
+      cleanup(); pinClock(); p = setupPanel(); clearLedgerRows()
       const sh = await run(name, 'shadow')
-      cleanup(); p = setupPanel(); clearLedgerRows()
+      cleanup(); pinClock(); p = setupPanel(); clearLedgerRows()
       const on = await run(name, 'on')
       expect(off.blocks).toEqual([])
       expect(sh.blocks).toEqual([])
