@@ -177,6 +177,7 @@ export const CALL_WORDS = Object.freeze({
   // 2026-11-18: "Fisher Transform 9", "Laguerre RSI 0.5", not "FISHER 9" or "LAGUERRERSI 0.5".
   fisher: 'Fisher Transform', laguerre: 'Laguerre Filter', laguerreRsi: 'Laguerre RSI',
   dpo: 'Detrended Price Oscillator',
+  releaseAverage: 'Release average',
   // 2026-11-17 — the regular session's own values: "Opening range high 30", not "OPENINGRANGEHIGH 30".
   sessionOpen: 'Session open', sessionHigh: 'Session high', sessionLow: 'Session low',
   openingRangeHigh: 'Opening range high', openingRangeLow: 'Opening range low',

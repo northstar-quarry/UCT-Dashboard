@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-06 door stability A1443: releaseAverage(source, count), the average of a release series' last n releases.",
+  "mutants": [
+    {
+      "id": "RA-1",
+      "mutant": "the n-th most recent release is read one too far back",
+      "file": "api/services/call_expansions.py",
+      "from": "before = _call(\"valuewhenOccurrence\", [is_new, {\"type\": \"offset\", \"value\": 1, \"args\": [total]}, _num(n - 1)])",
+      "to": "before = _call(\"valuewhenOccurrence\", [is_new, {\"type\": \"offset\", \"value\": 1, \"args\": [total]}, _num(n)])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_call_expansions_parity.py",
+      "expectRed": "release_average"
+    },
+    {
+      "id": "RA-2",
+      "mutant": "every bar counts, not every release",
+      "file": "api/services/call_expansions.py",
+      "from": "total = _call(\"cum\", [_call(\"nz\", [_op(\"?:\", [is_new, src, _num(0)]), _num(0)])])",
+      "to": "total = _call(\"cum\", [_call(\"nz\", [src, _num(0)])])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_call_expansions_parity.py",
+      "expectRed": "release_average"
+    }
+  ]
+}
