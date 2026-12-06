@@ -14,6 +14,7 @@ import { UPGRADE_PATH } from './constants/freePages'
 import { isDiscordLaunch } from './utils/discordLaunch'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import PublicOnly from './components/auth/PublicOnly'
 import { VoiceProvider } from './context/VoiceContext'
 // ⭐ W2-C1: UCT Agent's app-level host (admin + per-browser switch; dark otherwise) — the panel on pages that register a host
 import AgentProvider from './agent/AgentProvider'
@@ -298,14 +299,6 @@ function GlobalVoiceGateForUser() {
   )
 }
 
-/** Show Landing only if NOT logged in; otherwise redirect to the user's home
- *  (dashboard for paid/admin, first free page for free users). */
-function PublicOnly({ children }) {
-  const { user, isPaid, loading } = useAuth()
-  if (loading) return null
-  if (user) return <Navigate to={isPaid ? '/charts' : UPGRADE_PATH} replace />
-  return children
-}
 
 /** Pre-launch: send every marketing / account-creation route back to the
  *  COMING SOON page. Logged-in members bypass it entirely and go to their home,

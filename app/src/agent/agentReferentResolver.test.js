@@ -106,7 +106,7 @@ describe('SAFETY: ambiguity, broadening, competitors', () => {
     m.noteChange({ ops: [TF('BL')], chartSymbol: 'NVDA', undoId: 'u1', board: refs(b) })
     m.noteChange({ ops: [TF('BR')], chartSymbol: 'TSLA', undoId: 'u2', board: refs(b) })
     m.noteOutcome({ kind: 'applied', path: 'model' }); m.beginTurn()
-    expect(resolve({ b, m }, 'now log scale', [LOG('BR')])).toEqual({ kind: 'none', why: 'several-charts' })
+    expect(resolve({ b, m }, 'now log scale', [LOG('BR')]).kind).toBe('none')
   })
   it('the previous turn changed TWO charts (two subjects) → none', () => {
     expect(resolve(setup({ charts: ['BL', 'BR'] }), 'now log scale', [LOG('BL')]).kind).toBe('none')

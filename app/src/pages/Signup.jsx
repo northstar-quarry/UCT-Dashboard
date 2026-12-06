@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import AuthShell from '../components/auth/AuthShell'
+import PasswordField from './PasswordField'
 import styles from './AuthForm.module.css'
 
 export default function Signup() {
@@ -29,59 +31,61 @@ export default function Signup() {
   }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <Link to="/" className={styles.brand}>UCT</Link>
-        <h1 className={styles.title}>Create your account</h1>
-        <p className={styles.subtitle}>Create a free account to get started</p>
+    <AuthShell>
+      <h1 className={styles.title}>Create your account</h1>
+      <p className={styles.subtitle}>It takes a minute. You'll choose your plan next.</p>
 
-        {error && <div className={styles.error}>{error}</div>}
+      {error && <div className={styles.error} role="alert">{error}</div>}
 
-        <form onSubmit={handleSubmit} className={styles.form}>
-          <label className={styles.label}>
-            Display Name <span className={styles.optional}>(optional)</span>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className={styles.input}
-              placeholder="How you want to be known"
-              autoComplete="name"
-            />
+      <form onSubmit={handleSubmit} className={styles.form}>
+        <div className={styles.field}>
+          <label htmlFor="signup-name" className={styles.label}>
+            <span>Name <span className={styles.optional}>(optional)</span></span>
           </label>
-          <label className={styles.label}>
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={styles.input}
-              required
-              autoComplete="email"
-            />
-          </label>
-          <label className={styles.label}>
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={styles.input}
-              required
-              minLength={8}
-              placeholder="Min 8 characters"
-              autoComplete="new-password"
-            />
-          </label>
-          <button type="submit" className={styles.submit} disabled={loading}>
-            {loading ? 'Creating account...' : 'Create Free Account'}
-          </button>
-        </form>
-
-        <p className={styles.switchText}>
-          Already have an account? <Link to="/login" className={styles.switchLink}>Log in</Link>
+          <input
+            id="signup-name"
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            className={styles.input}
+            placeholder="How you'd like to be known"
+            autoComplete="name"
+            autoFocus
+          />
+        </div>
+        <div className={styles.field}>
+          <label htmlFor="signup-email" className={styles.label}>Email</label>
+          <input
+            id="signup-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className={styles.input}
+            required
+            autoComplete="email"
+            placeholder="you@example.com"
+          />
+        </div>
+        <PasswordField
+          id="signup-password"
+          label="Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
+          minLength={8}
+          lengthHint
+        />
+        <button type="submit" className={styles.submit} disabled={loading} aria-busy={loading}>
+          {loading ? <><span className={styles.spin} aria-hidden="true" />Creating your account…</> : 'Create account'}
+        </button>
+        <p className={styles.legal}>
+          By creating an account you agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy policy</Link>.
         </p>
-      </div>
-    </div>
+      </form>
+
+      <p className={styles.switchText}>
+        Already a member? <Link to="/login" className={styles.switchLink}>Log in</Link>
+      </p>
+    </AuthShell>
   )
 }

@@ -36,7 +36,7 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
-import { resolveReferent } from './referents'
+import { resolveReferent, liveReferent } from './referents'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -493,7 +493,8 @@ function rememberChange(memory, host, ops, undoId = null, created = null) {
     const refs = [...new Set(clean.map(o => o.target))]
     const sym = refs.length === 1 ? host?.charts?.read?.(refs[0])?.symbol || null : null
     memory?.seeBoard(visitOf(host))       // refs from an earlier visit go first; this change is on THIS one
-    memory?.noteChange({ ops: clean, epoch: epochOf(host), chartSymbol: sym, undoId, board: (host?.charts?.list?.() || []).map(c => c.ref) })
+    memory?.noteChange({ ops: clean, epoch: epochOf(host), chartSymbol: sym, undoId, board: (host?.charts?.list?.() || []).map(c => c.ref),
+      symbols: Object.fromEntries(refs.map(r => [r, host?.charts?.read?.(r)?.symbol || null]).filter(([, s]) => s)) })
     // the indicator a confirmed add / edit touched ("make it a 9"), taken from Indicators' own receipt —
     // ⭐ PHASE 2: every one this plan confirmed, in order (the last is the subject, as before)
     for (const t of takeIndicatorTouches()) memory?.noteIndicator({ chart: t.chartRef, instanceId: t.instanceId, defId: t.defId, label: t.name, epoch: epochOf(host) })
@@ -3628,7 +3629,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // LT-6: the model's last question was set aside by this message — it is a NEW request (turn.py OPEN QUESTION rule)
         const aside = questionSetAsideRef.current ? { question_set_aside: true } : null
         if (!m) return aside
-        return { ...withModelRefs(m, back), ...(aside || {}) }
+        // ⭐ REFERENT RESOLVER family 2: the chart(s) the PREVIOUS message changed, only while that referent is valid (the browser's
+        // own rule — immediately previous, landed, the live board unchanged); the browser rails stay the authority (AUDIT R4)
+        let subjectCharts = null
+        try { const lr = liveReferent({ host, memory: memoryRef.current, epoch: epochOf(host) }); subjectCharts = lr.refs ? [...lr.refs].map(r => back[r]).filter(Boolean) : null } catch { subjectCharts = null }
+        return { ...withModelRefs(m, back), ...(subjectCharts?.length ? { subject_charts: subjectCharts } : {}), ...(aside || {}) }
       }
       const ask = (r, extra = {}) => {
         const mem = memoryFor()

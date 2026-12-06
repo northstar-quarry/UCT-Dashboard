@@ -302,7 +302,7 @@ const REL_CLICK = /\b(beside|next to|alongside|above|over|on top of|below|under(
 /** The target-bearing clauses: inert ones ("… looks fine", "leave … alone", "not …") dropped. */
 // "everything BUT the bottom row" is an exclusion, never a clause boundary (read as "except")
 // ("every chart but the bottom row": a forced question offered the excluded row — the singular "every / each chart" is a set too)
-const exceptForm = (t) => String(t || '').replace(/\b(everything|all|charts|ones|them|these|row|column|board|(?:every|each)\s+chart)\s+but\b(?!\s+not\b)/gi, '$1 except')
+export const exceptForm = (t) => String(t || '').replace(/\b(everything|all|charts|ones|them|these|row|column|board|(?:every|each)\s+chart)\s+but\b(?!\s+not\b)/gi, '$1 except')
 function targetClauses(text) {
   return exceptForm(text).split(CLAUSES).map(s => s.trim()).filter(s => s && !INERT.test(s))
 }
@@ -411,7 +411,7 @@ export const exceptMatches = (text) => [...exceptForm(text).matchAll(EXCEPT)]
 // "instead of / rather than / besides / aside from X", a clause-leading "not X" ("…weekly, not the bottom-left", "not the
 // bottom-left — …"), and any operator on the click named by the ACT ("other than the one I'm looking at": its apostrophe is
 // outside EXCEPT's phrase). An "X" the board cannot place excludes nothing.
-const NEG_EXCEPT = new RegExp('(?:\\b(?:instead\\s+of|rather\\s+than|besides|aside\\s+from|other\\s+than|except(?:\\s+for)?|excluding|apart\\s+from)'
+export const NEG_EXCEPT = new RegExp('(?:\\b(?:instead\\s+of|rather\\s+than|besides|aside\\s+from|other\\s+than|except(?:\\s+for)?|excluding|apart\\s+from)'
   + '|(?:^|[,;:—–]|\\b(?:and|but))\\s*not(?!\\s+(?:just|only|merely|simply|sure|yet|now|too|so)\\b))\\s+('
   // (AUDIT #1143 T2, subject position) the click named by the ACT is a complete phrase in itself: it ends where the act ends,
   // whatever follows ("…except the one I'm on flips to weekly") — no list of the verbs that may come next
@@ -548,8 +548,8 @@ export function negTickerRefs(text, charts = []) {
 // Ticker objects stay with negTickerRefs. What is UNRESOLVED (→ UNPLACED, the plan is asked) is decided in excludedCharts.
 // The cue governs a LIST of references ("leave the top one and the bottom one alone") up to its clause's end; the list ends at
 // the first piece that is not a reference ("skip the first chart and make the rest weekly": "make the rest weekly" ends it).
-const NEG_GEN_RE = new RegExp(String.raw`${NEG_START}(${NEG_CUE}|without|with\s+the\s+exception\s+of)\s+([^,;:.!?—–()]{1,90})`, 'gi')
-const NEG_GEN_STAY_RE = new RegExp(String.raw`${NEG_START}((?:(?:the|this|that|these|those|my|both)\s+[^,;:.!?—–()]{1,60}?|chart\s+(?:#\s*)?[A-Za-z0-9]{1,6}(?:\s+(?:and|&)\s+(?:the\s+)?[^,;:.!?—–()]{1,40}?)?|mine|my\s+own))\s+(?:${NEG_STAY}|stay(?:\s+(?:as\s+(?:they\s+)?are|the\s+same|unchanged|untouched|put))?|are\s+(?:fine|good|ok(?:ay)?)(?:\s+as\s+(?:they\s+)?are)?)${NEG_END}`, 'gi')
+export const NEG_GEN_RE = new RegExp(String.raw`${NEG_START}(${NEG_CUE}|without|with\s+the\s+exception\s+of)\s+([^,;:.!?—–()]{1,90})`, 'gi')
+export const NEG_GEN_STAY_RE = new RegExp(String.raw`${NEG_START}((?:(?:the|this|that|these|those|my|both)\s+[^,;:.!?—–()]{1,60}?|chart\s+(?:#\s*)?[A-Za-z0-9]{1,6}(?:\s+(?:and|&)\s+(?:the\s+)?[^,;:.!?—–()]{1,40}?)?|mine|my\s+own))\s+(?:${NEG_STAY}|stay(?:\s+(?:as\s+(?:they\s+)?are|the\s+same|unchanged|untouched|put))?|are\s+(?:fine|good|ok(?:ay)?)(?:\s+as\s+(?:they\s+)?are)?)${NEG_END}`, 'gi')
 // where a cue's clause ends inside the run the regex took (a clause conjunction; "and" is a list word, read piece by piece)
 const GEN_CLAUSE_END = /\s+(?:but|then|though|although|while|so|because|since|plus|also)\b/i
 // a piece's trailing tail words ("alone", "as it is", "the same", "out of it", "on daily" …)

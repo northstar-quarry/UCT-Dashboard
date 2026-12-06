@@ -78,7 +78,7 @@ export function createMemory({ now = () => Date.now() } = {}) {
 
     /** A committed change. `ops` carry their resolved target refs; `epoch` = the board it ran on;
      *  `undoId` = the id of the Undo entry that reverses exactly this change (null: it has none). */
-    noteChange({ ops, epoch = null, chartSymbol = null, undoId = null, board = null }) {
+    noteChange({ ops, epoch = null, chartSymbol = null, undoId = null, board = null, symbols = null }) {
       const clean = (ops || []).filter(o => o?.action).map(o => ({ action: o.action, args: o.args || {}, target: o.target || null }))
       if (!clean.length) return
       last = { ops: clean, at: now(), epoch, undoId: undoId || null }
@@ -86,6 +86,10 @@ export function createMemory({ now = () => Date.now() } = {}) {
       // ⭐ PHASE 2: the steps of ONE member message are one turn ("add the 9 and 20" commits two steps)
       if (!turn || turn.id !== turnId || !sameBoard(turn, epoch)) turn = { id: turnId, steps: [], at: now(), epoch }
       if (turn.steps.length < MAX_TURN_STEPS) turn.steps.push({ ops: clean, undoId: undoId || null })
+      // (referent resolver family 2, AUDIT R2) the board when this landed and each written chart's symbol then — compared with the
+      // LIVE board before the turn's SET is a referent
+      if (Array.isArray(board)) turn.board = [...board]
+      if (symbols && typeof symbols === 'object') turn.symbols = { ...(turn.symbols || {}), ...symbols }
       turn.at = now()
       const charts = [...new Set(clean.map(o => o.target).filter(t => typeof t === 'string'))]
       // ⛔ P2-B F10: a change on SEVERAL charts leaves no single subject — "it" afterwards is a question,
@@ -189,7 +193,7 @@ export function createMemory({ now = () => Date.now() } = {}) {
       const ops = turn.steps.flatMap(s => s.ops)
       const charts = [...new Set(ops.map(o => o.target).filter(t => typeof t === 'string'))]
       // `id`: the member message (beginTurn) that committed it — NLM-1's referent tracker reads which message that was
-      return { id: turn.id, ops, charts, undoIds: turn.steps.map(s => s.undoId).filter(Boolean) }
+      return { id: turn.id, ops, charts, undoIds: turn.steps.map(s => s.undoId).filter(Boolean), board: turn.board ? [...turn.board] : null, symbols: turn.symbols ? { ...turn.symbols } : null }
     },
     recentCorrections() { return corrections.filter(c => fresh(c)) },
 
