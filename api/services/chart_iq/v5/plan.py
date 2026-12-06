@@ -84,7 +84,9 @@ def build(S, cur, watch, levels, downtrend, risk_pct=RISK_PCT, max_position=MAX_
     elif cur is not None and trig["kind"] == "pivot":
         target, target_why = cur.pivot + (cur.pivot - cur.low), "the measured move (the base's depth over the pivot)"
     else:
-        target, target_why = entry + TARGET_R * risk, "%.0fR (no resistance overhead)" % TARGET_R
+        near = [lv.price for lv in levels if lv.role == "resistance" and entry < lv.price < entry + risk]
+        target, target_why = entry + TARGET_R * risk, ("%.0fR (resistance at %.2f is under 1R: expect a stall there)" % (TARGET_R, min(near))
+                                                       if near else "%.0fR (no resistance overhead)" % TARGET_R)
     stop_pct = 100 * risk / entry
     pos = min(max_position, risk_pct / (stop_pct / 100)) if stop_pct > 0 else 0.0
     if pos >= max_position:

@@ -598,6 +598,9 @@ def test_the_plan_sizes_by_the_uct_formula_and_caps_a_wide_stop():
     assert wide["stop"] == round(140.0 * (1 - PL.MAX_STOP), 4) and any("capped" in f for f in wide["flags"]), wide
     res = [LVm.Level(115.0, "level", 115.0, 115.0, "swing", role="resistance")]
     assert PL.build(S, None, watch, res, False)["target"] == 115.0, "the nearest resistance at least 1R up"
+    near = PL.build(S, None, watch, [LVm.Level(100.5, "level", 100.5, 100.5, "swing", role="resistance")], False)
+    assert "100.50 is under 1R" in near["target_why"], near["target_why"]
+    assert "no resistance overhead" in PL.build(S, None, watch, [], False)["target_why"]
     today = [STm.Setup(k, "UnR at 20EMA", "x", "20 EMA", round(S.c[k] * 0.97, 4))]
     t = PL.build(S, None, watch, [], False, today=today)
     assert t["trigger"] == "UnR at 20EMA" and t["entry"] == round(S.c[k], 4) and t["stop"] == today[0].stop, t
