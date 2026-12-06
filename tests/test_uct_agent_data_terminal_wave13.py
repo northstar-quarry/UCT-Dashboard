@@ -591,8 +591,7 @@ def test_the_member_paths_own_readers_do_that_work_in_the_same_state_so_the_rail
     pages = _hold_feed(monkeypatch)                                               # the INS route pages the vendor
     assert pages == [0]
     started = []
-    real_start = threading.Thread.start
-    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self.name) or real_start(self))
+    record_thread_starts(monkeypatch, started)                                    # only this test's own starts (tests/_thread_starts.py)
     monkeypatch.setattr(MH, "index_closes", lambda sym, now: {"state": "not_held"})
     assert _read(mhr.KIND)["status"] == "unavailable" and started == []
     MH.get_market_history(wait_s=5)                                               # the MKTH route starts the build

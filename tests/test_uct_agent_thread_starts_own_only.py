@@ -10,6 +10,7 @@ or on a thread it (transitively) started. A foreign background thread's starts a
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from tests._thread_starts import record_thread_starts
 
@@ -64,3 +65,39 @@ def test_the_old_count_everything_hook_records_the_foreign_start(monkeypatch):
     window_open.set()
     assert done.wait(5)
     assert seen["threads"] == ["flow-conviction-refresh"]
+
+
+def test_work_the_test_hands_to_a_PRE_EXISTING_pool_worker_is_still_counted(monkeypatch):
+    """AUDIT-1 / AUDIT-2 (#4109): a module-level pool whose idle worker existed before the test picks up the test's task;
+    the worker is foreign, the task is the test's: what the task starts is counted (and the pool's own new workers too)."""
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="module-pool")
+    pool.submit(lambda: None).result(5)                          # the worker exists BEFORE the window (like an import-time pool)
+    names: list[str] = []
+    record_thread_starts(monkeypatch, names)
+    started = threading.Event()
+
+    def task():
+        threading.Thread(target=started.set, name="task-build", daemon=True).start()
+    pool.submit(task).result(5)
+    assert started.wait(5)
+    assert names == ["task-build"]
+    list(pool.map(lambda _: task(), [1]))                          # map submits too
+    assert names == ["task-build", "task-build"]
+    pool.shutdown(wait=True)
+
+
+def test_a_foreign_thread_using_the_same_pool_for_its_own_work_is_not_counted(monkeypatch):
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="module-pool")
+    pool.submit(lambda: None).result(5)
+    window_open, done = threading.Event(), threading.Event()
+
+    def foreign():
+        window_open.wait(5)
+        pool.submit(lambda: threading.Thread(target=done.set, name="flow-conviction-refresh", daemon=True).start()).result(5)
+    threading.Thread(target=foreign, daemon=True, name="flow-conviction-warmer").start()
+    names: list[str] = []
+    record_thread_starts(monkeypatch, names)
+    window_open.set()
+    assert done.wait(5)
+    assert names == []
+    pool.shutdown(wait=True)

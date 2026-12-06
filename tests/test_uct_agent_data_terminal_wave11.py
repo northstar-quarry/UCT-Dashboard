@@ -732,8 +732,7 @@ def test_no_read_of_this_wave_builds_starts_a_thread_reads_a_store_or_downloads_
 def test_the_member_paths_own_readers_do_that_work_in_the_same_state_so_the_rail_can_fail(world, tmp_path, monkeypatch):
     """The contrast: where the adapter answers from what is held, the reader the member path uses starts the work."""
     started = []
-    real_start = threading.Thread.start
-    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self.name) or real_start(self))
+    record_thread_starts(monkeypatch, started)                                    # only this test's own starts (tests/_thread_starts.py)
     assert _read(grr.KIND)["status"] == "unavailable" and started == []
     monkeypatch.setattr(GS, "build", lambda: (_ for _ in ()).throw(RuntimeError("an invented failure")))
     assert GS.refresh_if_due(EVENING) is True and started == ["group-stats-build"]
