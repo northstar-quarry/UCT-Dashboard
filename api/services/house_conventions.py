@@ -30,7 +30,8 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "is named; a daily horizon on an intraday chart reads the daily ATR of the last finished day), two dashed lines."),
     ("release_average", re.compile(r"\b(?:cot|commitments? of traders|release|cpi|payrolls?|gdp|fred:|econ:)\b", re.I),
      "AN AVERAGE OF A RELEASE SERIES (one value per week, month or quarter, held flat between releases): \"its N-bar "
-     "average\" is the average of its last N RELEASES, never of N chart bars, and the reply says so."),
+     "average\" is the average of its last N RELEASES, never of N chart bars, and the reply says so. In a chart "
+     "formula write it releaseAverage(source, N), never by hand."),
     ("label_changes", re.compile(r"\blabel\w*\s+(?:each|every)\s+change\b|\bmark\w*\s+(?:each|every)\s+change\b", re.I),
      "LABEL EACH CHANGE of a series: draw the series as a line in its own pane AND a label on each bar where its value "
      "differs from the bar before, showing the new value."),
