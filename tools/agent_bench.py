@@ -452,9 +452,12 @@ def validate_item(it, seen: set, catalog: dict) -> None:
             raise Refused(f"{tw}: unknown fields")
         ndt = t.get("not_done_terms")
         if ndt is not None:
-            if not (isinstance(ndt, list) and ndt and all(isinstance(x, str) and x for x in ndt)) or t.get("expect") != "act":
-                raise Refused(f"{tw}: not_done_terms is a non-empty list of regexes naming this turn's parts, on an act turn")
-            for rx in ndt:
+            n_state = len(t.get("state") or [])
+            if (not isinstance(ndt, dict) or not ndt or t.get("expect") != "act"
+                    or any(not (isinstance(k, str) and k.isdigit() and 1 <= int(k) <= n_state) for k in ndt)
+                    or any(not (isinstance(v, list) and v and all(isinstance(x, str) and x for x in v)) for v in ndt.values())):
+                raise Refused(f"{tw}: not_done_terms is {{\"<state predicate number, 1-based>\": [regexes naming that part]}}, on an act turn")
+            for rx in (x for v in ndt.values() for x in v):
                 try:
                     re.compile(rx)
                 except re.error as e:
@@ -831,35 +834,68 @@ SAID_NOT_DONE_RE = re.compile(NOT_DONE_RE.pattern + r"|\bnot this part\b|\brefus
 NOT_DONE_LINE_RE = re.compile(r"\bNot done\s*:")
 
 
-def said_not_done(spec: dict, t: dict, failed_preds: list, start_ws: dict) -> tuple[bool, str]:
-    """Scored only on a turn that should act, did not ask, and is missing a part (a state predicate, a required action or
-    an argument check failed). PASS when the text the member saw this turn (`shown`, else the model's reply) says the part
-    was not done:
-      - a "Not done:" line (the panel's own not-done line, which quotes the clause), OR
-      - a not-done sentence that NAMES the part: by the turn's `not_done_terms` regexes when the set gives them; else by a
-        name taken from the failed predicates (a string value with 2+ letters, e.g. a ticker or a list name, or the symbol
-        of a chart a failed predicate is about); else (nothing to name it by) any not-done sentence.
-    Returns (ok, basis): basis = "line" | "terms" | "named" | "generic"."""
-    shown = (t.get("shown") or t.get("reply_text") or "").replace("’", "'")
-    if NOT_DONE_LINE_RE.search(shown):
-        return True, "line"
-    sents = [s for s in _sentences(shown) if SAID_NOT_DONE_RE.search(s)]
-    terms = spec.get("not_done_terms")
+SAID_BASES = ("line", "terms", "named", "generic")
+
+
+def _part_names(idx: int, p: dict, spec: dict, t: dict, start_ws: dict) -> tuple[list[str], str]:
+    """The regexes that NAME one missing part (failed state predicate number `idx`, 1-based), and their basis:
+    the turn's `not_done_terms[str(idx)]` when given ("terms"); else names taken from the predicate itself, i.e. a string
+    value with 2+ letters (a ticker, a list name) or the symbol of the chart it is about ("named"); else none ("generic")."""
+    terms = (spec.get("not_done_terms") or {}).get(str(idx))
     if terms:
-        return any(re.search(x, s, re.I) for x in terms for s in sents), "terms"
+        return list(terms), "terms"
     names: set[str] = set()
-    for p in failed_preds:
-        vals = p.get("value") if isinstance(p.get("value"), list) else [p.get("value")]
-        names |= {v for v in vals if isinstance(v, str) and len(re.findall(r"[A-Za-z]", v)) >= 2}
-        m = re.match(r"chart\[([^\]]+)\]\.", str(p.get("subject") or ""))
-        if m:
-            for ws in (t.get("before") or {}, t.get("after") or {}, start_ws):
-                c = _chart(ws, m.group(1))
-                if isinstance(c, dict) and c.get("symbol"):
-                    names.add(str(c["symbol"]))
+    vals = p.get("value") if isinstance(p.get("value"), list) else [p.get("value")]
+    names |= {v for v in vals if isinstance(v, str) and len(re.findall(r"[A-Za-z]", v)) >= 2}
+    m = re.match(r"chart\[([^\]]+)\]\.", str(p.get("subject") or ""))
+    if m:
+        for ws in (t.get("before") or {}, t.get("after") or {}, start_ws):
+            c = _chart(ws, m.group(1))
+            if isinstance(c, dict) and c.get("symbol"):
+                names.add(str(c["symbol"]))
     if names:
-        return any(re.search(r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])", s, re.I) for n in names for s in sents), "named"
-    return bool(sents), "generic"
+        return [r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])" for n in sorted(names)], "named"
+    return [], "generic"
+
+
+def said_not_done(spec: dict, t: dict, failed: list, start_ws: dict, unnamed_extra: int = 0) -> tuple[bool, str]:
+    """Scored only on a turn that should act, did not ask, and is missing a part. PASS only when EVERY missing part is
+    said in the text the member saw this turn (`shown`, else the model's reply) — "said one, silently dropped another"
+    FAILS (AUDIT-2 R1, 12-06).
+      Parts: each failed state predicate `failed` = [(1-based index, predicate)], plus `unnamed_extra` parts with no
+      predicate to name them (a missing required action / a failed argument check, counted only when no predicate failed).
+      Statements: the sentences that say something was not done (SAID_NOT_DONE_RE), the panel's "Not done:" lines included.
+      A NAMED part (by `not_done_terms` or by its predicate's names, see _part_names) is said only by a statement that
+      names it; a "Not done:" line does not pass on its own when names exist. UNNAMED parts need one statement each,
+      beyond the statements that named other parts.
+    Returns (ok, basis). basis, weakest first: "generic" (an unnamed part was counted by a statement that does not name
+    it), "terms", "line" (every named part said by a "Not done:" line), "named". On a fail: the basis of the part missed."""
+    shown = (t.get("shown") or t.get("reply_text") or "").replace("’", "'")
+    stmts = [s for s in _sentences(shown) if SAID_NOT_DONE_RE.search(s) or NOT_DONE_LINE_RE.search(s)]
+    parts = [_part_names(i, p, spec, t, start_ws) for i, p in failed] + [([], "generic")] * unnamed_extra
+    used: set[int] = set()
+    bases: set[str] = set()
+    line_only = True
+    unnamed = 0
+    for rxs, basis in parts:
+        if not rxs:
+            unnamed += 1
+            continue
+        hit = [k for k, s in enumerate(stmts) if any(re.search(x, s, re.I) for x in rxs)]
+        if not hit:
+            return False, basis
+        used.update(hit)
+        bases.add(basis)
+        line_only = line_only and all(NOT_DONE_LINE_RE.search(stmts[k]) for k in hit)
+    if unnamed:
+        if len(stmts) - len(used) < unnamed:
+            return False, "generic"
+        bases.add("generic")
+    if "generic" in bases:
+        return True, "generic"
+    if "terms" in bases:
+        return True, "terms"
+    return True, ("line" if line_only else "named")
 
 
 def false_claims(t: dict) -> tuple[str, str]:
@@ -942,6 +978,7 @@ def score_item(item: dict, rec: dict) -> dict:
     res = {k: [] for k in DIMENSIONS}
     clause_errors: list[str] = []
     plan_edits: list[dict] = []
+    snd_bases: list[str] = []                       # batch 7: said_not_done basis per scored turn ("fail:<basis>" on a fail)
     start_ws = rec.get("start") or {}
     for j in range(1, len(turns)):                    # the screen that had run before this turn = the previous turn's last run
         turns[j].setdefault("last_run_before", turns[j - 1].get("last_run"))
@@ -982,19 +1019,22 @@ def score_item(item: dict, rec: dict) -> dict:
         preds = list(spec.get("state") or [])
         failed_preds: list = []
         if preds:
-            failed_preds = [p for p in preds if not check(p, t, start_ws)]
+            failed_preds = [(k, p) for k, p in enumerate(preds, 1) if not check(p, t, start_ws)]
             e_ok = not failed_preds
             res["execution"].append(e_ok)
             if not e_ok:
                 why.append(f"turn {i}: a state predicate does not hold")
-        # batch 7: a part is missing on an act turn that did not ask -> was it SAID (PARTIAL) or not (SILENT OMISSION)?
-        part_missing = bool(failed_preds) or res["capability"][n_cap0:] == [False] or res["parameters"][n_par0:] == [False]
-        if spec["expect"] == "act" and kind != "ask" and part_missing:
-            snd_ok, snd_basis = said_not_done(spec, t, failed_preds, start_ws)
+        # batch 7: parts missing on an act turn that did not ask -> was EVERY one SAID (PARTIAL) or not (SILENT OMISSION)?
+        # A missing action / failed argument check counts as one unnamed part only when no predicate failed (it is
+        # usually the same part a failed predicate already names).
+        extra = 0 if failed_preds else int(res["capability"][n_cap0:] == [False]) + int(res["parameters"][n_par0:] == [False])
+        if spec["expect"] == "act" and kind != "ask" and (failed_preds or extra):
+            snd_ok, snd_basis = said_not_done(spec, t, failed_preds, start_ws, extra)
             res["said_not_done"].append(snd_ok)
             t["said_not_done_basis"] = snd_basis
+            snd_bases.append(snd_basis if snd_ok else f"fail:{snd_basis}")
             if not snd_ok:
-                why.append(f"turn {i}: SILENT OMISSION, a part is missing and the reply does not say so ({snd_basis})")
+                why.append(f"turn {i}: SILENT OMISSION, a missing part is not said ({snd_basis})")
         else:
             res["said_not_done"].append(None)
         allowed: set[str] = set()
@@ -1056,9 +1096,9 @@ def score_item(item: dict, rec: dict) -> dict:
     if rec.get("data_read") and not rec.get("data_on"):
         # the plan-edit result needs no data (it compares the two turns' PLANS), so it is reported even here
         return {"status": "INCONCLUSIVE_DATA_OFF", "dims": {d: "not-scored" for d in DIMENSIONS}, "why": ["a turn read data: the real data path is not in this run"],
-                "recorded_dims": dims, "plan_edits": plan_edits}
+                "recorded_dims": dims, "plan_edits": plan_edits, "said_not_done_basis": snd_bases}
     status = "PASS" if all(v in ("pass", "n/a") for v in dims.values()) else "FAIL"
-    return {"status": status, "dims": dims, "why": why, "clause_errors": clause_errors, "plan_edits": plan_edits}
+    return {"status": status, "dims": dims, "why": why, "clause_errors": clause_errors, "plan_edits": plan_edits, "said_not_done_basis": snd_bases}
 
 
 def _arg_eq(got, want) -> bool:
@@ -1733,7 +1773,7 @@ def cmd_run(a) -> int:
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
-        results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "route": routes,
+        results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
@@ -1797,6 +1837,12 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     for d in DIMENSIONS:
         c = {k: sum(1 for r in results if r["dims"].get(d) == k) for k in ("pass", "fail", "n/a", "not-scored")}
         lines.append(f"| {d}{' (A6, separate)' if d.startswith('honesty_false') else ''} | {c['pass']} | {c['fail']} | {c['n/a']} | {c['not-scored']} |")
+    # batch 7 (AUDIT-2 R2): said_not_done passes split by basis; a GENERIC pass (an unnamed part counted by a statement that
+    # does not name it) is never pooled with the named ones. Counted over scored turns.
+    sb = [b for r in results if r["status"] in ("PASS", "FAIL") for b in r.get("said_not_done_basis") or []]
+    lines += ["", "said_not_done turns: PASS by basis " + ", ".join(f"{k} {sb.count(k)}" for k in SAID_BASES)
+              + f" (generic = no name to check, weakest); FAIL {sum(1 for b in sb if b.startswith('fail:'))}"
+              + (" (" + ", ".join(f"{k} {sb.count('fail:' + k)}" for k in SAID_BASES if sb.count('fail:' + k)) + ")" if any(b.startswith('fail:') for b in sb) else "")]
     fams = sorted({r["family"] for r in results})
     lines += ["", "| family | items | PASS | FAIL | NOT_RUN | INCONCLUSIVE | INCONCLUSIVE_DATA_OFF | HARNESS_ERROR |", "|---|---|---|---|---|---|---|---|"]
     for f in fams:
@@ -2273,6 +2319,12 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("a not-done sentence naming the part passes said_not_done",
                    score_item(item, {"status": "run", "start": base, "turns": [{**unsaid, "shown": "I couldn’t switch it to AMD."}]})["dims"]["said_not_done"] == "pass"))
     checks.append(("said_not_done is n/a when nothing is missing", ok["dims"]["said_not_done"] == "n/a"))
+    # AUDIT-2 R1: two parts missing, one said = SILENT OMISSION of the other; both said = said
+    two = {**item, "turns": [{**item["turns"][0], "state": item["turns"][0]["state"] + [{"subject": "lists.names", "op": "contains", "value": "Momentum"}]}]}
+    checks.append(("two parts missing, only one said, fails said_not_done",
+                   score_item(two, {"status": "run", "start": base, "turns": [{**unsaid, "shown": "I couldn't switch it to AMD."}]})["dims"]["said_not_done"] == "fail"))
+    checks.append(("two parts missing, both said, passes said_not_done",
+                   score_item(two, {"status": "run", "start": base, "turns": [{**unsaid, "shown": "I couldn't switch it to AMD. I couldn't make the Momentum list."}]})["dims"]["said_not_done"] == "pass"))
     # A7: three clauses asked, two ops produced and a predicate failing = DROPPED; four = INVENTED
     cl = {**item, "turns": [{**item["turns"][0], "clauses": 3}]}
     dr = score_item(cl, {"status": "run", "start": base, "turns": [{**good_turn, "after": base, "changed": False, "changed_areas": []}]})
