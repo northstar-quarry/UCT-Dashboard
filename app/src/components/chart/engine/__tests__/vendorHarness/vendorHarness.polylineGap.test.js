@@ -20,7 +20,7 @@ describe('coverage item 5 — polylines in a capture', () => {
   it('the witnesses hold TradingView\'s polylines (the capture side reads them now)', () => {
     expect(W.scripts['vw-polyline-gaps-probe'].polylines[0].points.map((p) => p.y)).toEqual([725.665, 736.2])
     expect(W.scripts['vw-polyline-gaps-probe'].xIndex).toEqual([289, 299]) // bar_index - 10 and bar_index
-    expect(W.scripts['vw-zigzag-polyline'].polylines[0].points).toHaveLength(39)
+    expect(W.scripts['vw-zigzag-polyline'].polylines[0].points).toHaveLength(40) // 40 pivots; bar 10 is both a high and a low
     expect(W.scripts['multicator-table'].counts.polylines).toBe(7)
     expect(W.scripts['bull-vs-bear-market-intraday-sessions-kioseff-trading'].counts.polylines).toBe(2)
   })
