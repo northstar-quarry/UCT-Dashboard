@@ -17,6 +17,7 @@ const MAP = {
   i1: { kind: 'indicators', ref: 'ind:c0' }, i2: { kind: 'indicators', ref: 'ind:c1' },
   i3: { kind: 'indicatorEdits', ref: 'ixe:c0' }, i4: { kind: 'indicatorEdits', ref: 'ixe:c1' },
 }
+const drop = (map, ...keys) => Object.fromEntries(Object.entries(map).filter(([k]) => !keys.includes(k)))
 const one = (action, target, args = { instance: 'ovl:3' }, map = MAP) => translateRefs([{ action, target, args }], map)[0].target
 
 describe('RC-B: an edit aimed at a chart\'s read-only indicators ref lands on that chart\'s indicatorEdits ref', () => {
@@ -42,19 +43,19 @@ describe('RC-B guardrails: never another chart, never a missing or ambiguous twi
     expect(one('chart.setTimeframe', 'i2', { timeframe: 'W' })).toBe('ind:c1')
   })
   it('no published twin → as sent (refused as today)', () => {
-    const { i3, i4, ...noTwins } = MAP
-    expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, noTwins)).toBe('ind:c1')
+    expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, drop(MAP, 'i3', 'i4'))).toBe('ind:c1')
   })
   it('only ANOTHER chart\'s twin published → as sent, never that other chart', () => {
-    const { i4, ...onlyC0 } = MAP
-    expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, onlyC0)).toBe('ind:c1')
+    expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, drop(MAP, 'i4'))).toBe('ind:c1')
   })
   it('two published twins for the same chart (ambiguous) → as sent', () => {
     expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, { ...MAP, i9: { kind: 'indicatorEdits', ref: 'ixe:c1' } })).toBe('ind:c1')
   })
   it('a twin of another KIND with the right chart ref is not a twin', () => {
-    const { i4, ...rest } = MAP
-    expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, { ...rest, z1: { kind: 'chart', ref: 'ixe:c1' } })).toBe('ind:c1')
+    expect(one('indicator.remove', 'i2', { instance: 'ovl:3' }, { ...drop(MAP, 'i4'), z1: { kind: 'chart', ref: 'ixe:c1' } })).toBe('ind:c1')
+  })
+  it('a ref of another kind is never redirected, even one spelled like an indicators ref', () => {
+    expect(one('indicator.remove', 'z2', { instance: 'ovl:3' }, { ...MAP, z2: { kind: 'drawings', ref: 'ind:c1' } })).toBe('ind:c1')
   })
   it('an unknown short ref stays as sent', () => {
     expect(one('indicator.remove', 'i7')).toBe('i7')
