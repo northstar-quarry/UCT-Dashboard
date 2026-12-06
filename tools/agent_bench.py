@@ -43,6 +43,29 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
+
+
+def _argv_product_root(argv: list[str]) -> str | None:
+    """`--product-root DIR` / `--product-root=DIR` from a command line, else None. Read when this file runs as a script, so
+    the module-level census below pins THAT head's own conftest (its census walks that head's api/). Anything it misses
+    (an abbreviation) imports this checkout's conftest instead, and cmd_run's product-root check then refuses."""
+    for i, v in enumerate(argv):
+        if v == "--product-root" and i + 1 < len(argv):
+            return os.path.abspath(argv[i + 1])
+        if v.startswith("--product-root="):
+            return os.path.abspath(v.split("=", 1)[1])
+    return None
+
+
+# the census and the tripwire (every *_DB_PATH into a sandbox) at MODULE level, before any api.* import
+# (tests/test_tools_pin_the_root.py). A `run --product-root DIR` imports DIR's conftest; the product root leaves the
+# path again at once, so the bench's own tools still come from this checkout.
+_CENSUS_ROOT = _argv_product_root(sys.argv[1:]) if __name__ == "__main__" else None
+if _CENSUS_ROOT:
+    sys.path.insert(0, _CENSUS_ROOT)
+import conftest  # noqa: E402,F401
+if _CENSUS_ROOT:
+    sys.path.remove(_CENSUS_ROOT)
 SELF = os.path.abspath(__file__)
 TEST_REL = "src/agent/qa/agentBench/bench.live.test.jsx"
 TEST_FILE = os.path.join(REPO, "app", *TEST_REL.split("/"))
@@ -260,19 +283,32 @@ def vendor_key_control(keep: str) -> dict:
     return out
 
 
+#: The model-guard control's made-up key. A module constant (never a parameter, never read from the environment), so the
+#: probes below can never carry a real key: a failed guard sends nothing billable.
+GUARD_PROBE_KEY = "bench-guard-control-not-a-key"
+
+
+def _guard_probe_client(asynchronous: bool = False):
+    """The ONLY client this runner builds with anything but the eval key: the guard control's probes, on GUARD_PROBE_KEY.
+    Each probe must be refused by the guard (Unmetered) before any request leaves. The real client is Model's, on the eval
+    key with max_retries=0."""
+    import anthropic
+    if asynchronous:
+        return anthropic.AsyncAnthropic(api_key=GUARD_PROBE_KEY, max_retries=0)
+    return anthropic.Anthropic(api_key=GUARD_PROBE_KEY, max_retries=0)
+
+
 def model_guard_control(turn, engine, model_id: str) -> dict:
     """Runs BEFORE the first item: each unmetered path must raise Unmetered (never reach the network). Any path that does
     not = the run is refused. The direct-client probes use a made-up key, so even a failed guard sends nothing billable."""
-    import anthropic
     msgs = [{"role": "user", "content": "bench guard control"}]
-    fake = "bench-guard-control-not-a-key"
     probes = {
         "streamed call (turn._default_stream_caller)": lambda: turn._default_stream_caller(lambda _t: None, model=model_id, max_tokens=1, messages=msgs),
         "engine client (engine._get_anthropic_client)": lambda: engine._get_anthropic_client(),
-        "direct client messages.create": lambda: anthropic.Anthropic(api_key=fake, max_retries=0).messages.create(model=model_id, max_tokens=1, messages=msgs),
-        "direct client messages.stream": lambda: anthropic.Anthropic(api_key=fake, max_retries=0).messages.stream(model=model_id, max_tokens=1, messages=msgs).__enter__(),
-        "direct client raw post": lambda: anthropic.Anthropic(api_key=fake, max_retries=0).post("/v1/messages", body={"model": model_id, "max_tokens": 1, "messages": msgs}, cast_to=object),
-        "direct async client messages.create": lambda: anthropic.AsyncAnthropic(api_key=fake, max_retries=0).messages.create(model=model_id, max_tokens=1, messages=msgs),
+        "direct client messages.create": lambda: _guard_probe_client().messages.create(model=model_id, max_tokens=1, messages=msgs),
+        "direct client messages.stream": lambda: _guard_probe_client().messages.stream(model=model_id, max_tokens=1, messages=msgs).__enter__(),
+        "direct client raw post": lambda: _guard_probe_client().post("/v1/messages", body={"model": model_id, "max_tokens": 1, "messages": msgs}, cast_to=object),
+        "direct async client messages.create": lambda: _guard_probe_client(asynchronous=True).messages.create(model=model_id, max_tokens=1, messages=msgs),
     }
     out = {}
     for name, probe in probes.items():
@@ -1643,7 +1679,7 @@ def cmd_run(a) -> int:
     vendor_control = vendor_key_control(keep=ledger.EVAL_KEY_ENV)
     if PRODUCT != REPO:
         sys.path.insert(0, PRODUCT)
-    import conftest  # noqa: F401 -- the census + tripwire: every *_DB_PATH into a sandbox, before any api.* import
+    import conftest  # noqa: F401 -- imported at module level (the census + tripwire); here only for the product-root check
     if not os.path.abspath(conftest.__file__).lower().startswith(PRODUCT.lower()):
         raise Refused(f"conftest came from {conftest.__file__}, not the product root {PRODUCT}")
     users = {it["id"]: 10_000 + i for i, it in enumerate(doc["items"])}
