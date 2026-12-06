@@ -34,7 +34,7 @@ import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
 import { currentScriptOf, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
-import { logStudioAction } from '../authoring/studioTelemetry'
+import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
 // ⭐ M3 S1 — the turn / Undo / Save / restore steps live in `authoring/authoringSession.js`
 // (moved verbatim) so the dock and UCT Agent run ONE pipeline. This hook is the React
@@ -47,7 +47,7 @@ import {
 
 // Re-exported for existing importers (the functions moved with the pipeline).
 export { typeWord, replyLines } from '../authoring/authoringSession'
-import { settingTurn, settingsTurn } from '../authoring/authoringSession'
+import { settingTurn, settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { settingsOf } from '../authoring/derivedSettings'
 import { savedVersionRows, restoreTurn } from '../authoring/restoreVersion'
 // ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
@@ -289,6 +289,15 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out
   }, [busy, saving, gateCtx, take])
 
+  /** ⭐ Design A: a reading chip's sibling, applied with no model call (`readingTurn`): one Undo step. */
+  const readingTo = useCallback((reading, choiceKey) => {
+    const cur = stateRef.current
+    if (busy || saving || !cur.working) return { ok: false, message: 'Wait for the current step to finish.' }
+    const out = readingTurn(cur, reading, choiceKey, { gateCtx })
+    if (out.ok) { take(out); logReadingFlip(cur.lineage, reading.id, choiceKey) }
+    return out
+  }, [busy, saving, gateCtx, take])
+
   /** ⭐ (2026-12-02) One output's look (the settings window's Style rows): `set_style`, one Undo step, no model call. */
   const setStyle = useCallback((output, change) => {
     const cur = stateRef.current
@@ -427,7 +436,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, flipTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),

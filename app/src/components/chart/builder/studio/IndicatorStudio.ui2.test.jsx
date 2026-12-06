@@ -346,3 +346,23 @@ describe('the settings window, in the generated shape (item 6)', () => {
     expect(added.visibility).toEqual({ preset: 'intraday' })
   })
 })
+
+describe('Design A2: a "how I read your ask" chip', () => {
+  it('a press applies the sibling reading with no model call, and Undo takes it back (mutant: send it through flipTo)', async () => {
+    const { converse } = mount()
+    await say(STEM)
+    const calls = converse.mock.calls.length
+    const chip = () => screen.getAllByTestId('create-indicator-reading').find((c) => c.dataset.reading === 'window_inclusive')
+    expect(chip().textContent).toBe('window = the 10 bars before today')
+    fireEvent.click(chip())
+    const options = screen.getAllByTestId('create-indicator-flip-option')
+    expect(options[1].textContent).toContain('the last 10 bars including today')
+    await act(async () => { fireEvent.click(options[1]) })
+    await act(async () => {})
+    expect(converse.mock.calls.length).toBe(calls)
+    expect(chip().textContent).toBe('window = the last 10 bars including today')
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-strip-undo')) })
+    expect(chip().textContent).toBe('window = the 10 bars before today')
+    expect(screen.getByTestId('create-indicator-readback')).toBeTruthy()
+  })
+})

@@ -134,7 +134,7 @@ export const READING_CHIP_CAP = 6
  */
 export function readingGroups(readings) {
   const list = Array.isArray(readings) ? readings : []
-  const chip = (r) => ({ id: `read:${r.uid}`, kind: r.kind, text: r.says, pressable: (r.choices || []).length > 0, reading: r })
+  const chip = (r) => ({ id: `read:${r.uid}`, kind: r.kind, text: r.says, topic: r.topic, pressable: (r.choices || []).length > 0, reading: r })
   const readAs = list.filter((r) => r.kind === 'interpretation').map(chip)
   const defaults = list.filter((r) => r.kind === 'default').map(chip)
   const limits = list.filter((r) => r.kind === 'limit').map(chip)

@@ -32,6 +32,7 @@ import { stampSemantics } from '../../engine/definitionSemantics'
 import { OUTPUT_TYPES } from '../../engine/outputType'
 import { STUDIO_PREVIEW_DEF_ID } from '../studio/chartPreview'
 import { memberError, memberSaveError, memberRefusal, chartRefusalWords } from './memberWords'
+import { readingPatch } from './readings'
 import { logStudioAction, definitionKinds, clientFailureOf } from './studioTelemetry'
 import { outputNamer, slotWords } from './readback'
 import { soleCueName, memberCueNames, derivedRowName } from './derivedName'
@@ -307,6 +308,28 @@ export function settingTurn(before, setting, value, { gateCtx = {} } = {}) {
   return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
     entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true,
       lines: [`Set ${setting.caption} ${setting.role} from ${setting.value} to ${value}.`] }] }
+}
+
+/**
+ * ⭐ DESIGN A (2026-12-05) — A "HOW I READ YOUR ASK" CHIP CHANGED BY A PRESS. The reading's sibling shape
+ * (`readings.js`) as one compare-and-set `set_output_tree` through the same engine door as every turn:
+ * one revision, one Undo step, NO model call. A choice that needs judgement (a `message`) is not a
+ * reading turn: the caller sends it as a flip. The engine refusing the sibling changes nothing.
+ * @returns `{ok, state: next|null, changed, entries, stale?: true, message?}`
+ */
+export function readingTurn(before, reading, choiceKey, { gateCtx = {} } = {}) {
+  const choice = reading && (reading.choices || []).find((c) => c.key === choiceKey)
+  if (!choice || !choice.tree) return { ok: false, state: null, changed: false, entries: [], message: 'That reading needs a message turn.' }
+  const patch = readingPatch(before, reading, choice)
+  if (!patch) return { ok: false, state: null, changed: false, entries: [], stale: true }
+  const out = applyTurn(before, patch, { gateCtx })
+  if (out.result.status !== 'applied') {
+    return { ok: false, state: null, changed: false, entries: [], errors: out.result.errors || [],
+      message: "I couldn't build that reading, so nothing changed." }
+  }
+  return { ok: true, state: out.state, changed: true, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true, bySetting: true, byReading: reading.id,
+      lines: [`Changed: ${reading.topic || 'the reading'} is now ${choice.label}.`] }] }
 }
 
 /**
