@@ -35,7 +35,9 @@ describe('reading the answer', () => {
     expect(vfpRead({ status: 'busy', detail: 'x' }).state).toBe('busy')
     expect(vfpRead({ status: 'unavailable', detail: 'y' }).state).toBe('unavailable')
     expect(vfpRead({ status: 'refused' }).state).toBe('unavailable')
-    for (const b of [null, [], 'ok', { status: 'computing' }, { items: [] }]) expect(vfpRead(b).state).toBe('failed')
+    // `computing` became its own state on 2026-11-24 (the first ask of a stock is worked out off the request)
+    expect(vfpRead({ status: 'computing' })).toEqual({ state: 'computing' })
+    for (const b of [null, [], 'ok', { status: 'bogus' }, { items: [] }]) expect(vfpRead(b).state).toBe('failed')
   })
 
   it('an earnings mark is true, false or not known, never guessed from a missing value', () => {

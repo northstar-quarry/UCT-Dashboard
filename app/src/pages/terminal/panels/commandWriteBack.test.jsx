@@ -5,7 +5,7 @@
 //   * the hook re-runs in the panel's own slot, and is a no-op outside the shell.
 //   * a per-stock panel passes its security: the TICKER variant is asked, and the command is
 //     `SYM CODE TOKEN`; a market-only code given a security gives null.
-// The registered codes used here are existing ones (THMS takes a window, INS takes nothing, GP is
+// The registered codes used here are existing ones (THMS takes a window, REGM takes nothing (INS took nothing until it gained a window, 2026-11-28), GP is
 // per-stock and takes a timeframe, MYH is per-stock and takes a Journal account).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
@@ -46,7 +46,7 @@ describe('writeBackCommand (pure)', () => {
   it('a token the variant does not take gives null, never a command that would not apply', () => {
     expect(writeBackCommand('THMS', ['BOGUS'])).toBeNull()
     expect(writeBackCommand('THMS', ['1W', 'LOWS'])).toBeNull()
-    expect(writeBackCommand('INS', ['1W'])).toBeNull()
+    expect(writeBackCommand('REGM', ['1W'])).toBeNull()
   })
 
   it('an unknown code, an empty code and a code that needs a ticker give null', () => {
