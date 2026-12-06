@@ -73,6 +73,10 @@ def build(bars) -> Series:
                   av50=sma(v, 50))
 
 
+SPIKE = 1.25          # a wick 25%+ past its body and past both neighbours is a bad print ...
+QUIET = 0.05          # ... when the body itself stayed within 5% of the prior close
+
+
 def clean(bars):
     """Drop bars without a positive open/close or with an inverted range; repair h/l to contain o/c (vendor glitches)."""
     out = []
@@ -81,4 +85,15 @@ def clean(bars):
         if not (o and c and h and l) or o <= 0 or c <= 0:
             continue
         out.append({"t": b["t"], "o": o, "c": c, "h": max(h, o, c), "l": min(l, o, c), "v": b.get("v") or 0})
+    # A lone wick far outside a quiet body AND both neighbours is a vendor print, not a trade (NVDA 2024-06-10, the split day:
+    # open 120.37, close 121.79, high 195.95). Clip it to the neighbours so it cannot stretch the chart or become a level.
+    for i in range(1, len(out) - 1):
+        b, p, n = out[i], out[i - 1], out[i + 1]
+        top, bot = max(b["o"], b["c"]), min(b["o"], b["c"])
+        if abs(b["o"] / p["c"] - 1) > QUIET or abs(b["c"] / p["c"] - 1) > QUIET:
+            continue                    # the body moved: an event day (squeeze, earnings, debut), its wick is real
+        if b["h"] > top * SPIKE and b["h"] > max(p["h"], n["h"]) * SPIKE:
+            b["h"] = max(top, p["h"], n["h"])
+        if b["l"] < bot / SPIKE and b["l"] < min(p["l"], n["l"]) / SPIKE:
+            b["l"] = min(bot, p["l"], n["l"])
     return out

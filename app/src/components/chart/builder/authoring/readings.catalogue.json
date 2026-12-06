@@ -1,0 +1,122 @@
+{
+  "_": "Design A (2026-12-05): the closed catalogue of 'how I read your ask' shapes. Each entry is a family of SIBLING shapes; variants of one `form` are each other's alternatives. Shapes are s-expressions: [\"s\",name] series, [\"n\",v] number, [\"off\",k,x] x[k], [op,a,b] for + - * / > < >= <=, [\"call\",fn,...args], [\"?X\"] any sub-tree (one bind = one sub-tree everywhere), [\"#n\"] any number. `says` may use {n} and {X}. A variant with `message` and no `shape` is a choice that needs judgement (the model is asked, as a flip does).",
+  "contract": "uct.readings/1",
+  "entries": [
+    {
+      "id": "gap_reference", "kind": "interpretation", "topic": "gap measured from",
+      "variants": [
+        { "key": "prior_close", "form": "diff", "label": "prior close", "says": "gap = open vs prior close",
+          "shape": ["-", ["s", "open"], ["off", 1, ["s", "close"]]] },
+        { "key": "prior_high", "form": "diff", "label": "prior high (gap above the whole prior bar)", "says": "gap = open vs prior high",
+          "shape": ["-", ["s", "open"], ["off", 1, ["s", "high"]]] },
+        { "key": "prior_close", "form": "above", "label": "prior close", "says": "gap = open above prior close",
+          "shape": [">", ["s", "open"], ["off", 1, ["s", "close"]]] },
+        { "key": "prior_high", "form": "above", "label": "prior high (gap above the whole prior bar)", "says": "gap = open above prior high",
+          "shape": [">", ["s", "open"], ["off", 1, ["s", "high"]]] },
+        { "key": "prior_low", "form": "below", "label": "prior low (gap below the whole prior bar)", "says": "gap down = open below prior low",
+          "shape": ["<", ["s", "open"], ["off", 1, ["s", "low"]]] },
+        { "key": "prior_close", "form": "below", "label": "prior close", "says": "gap down = open below prior close",
+          "shape": ["<", ["s", "open"], ["off", 1, ["s", "close"]]] }
+      ]
+    },
+    {
+      "id": "avg_type", "kind": "interpretation", "topic": "average type",
+      "variants": [
+        { "key": "sma", "form": "avg", "memory": { "question": "average_kind", "value": "sma" }, "label": "simple average (SMA)", "says": "average {X} = {n}-bar SMA",
+          "shape": ["call", "sma", ["?X"], ["#n"]] },
+        { "key": "ema", "form": "avg", "memory": { "question": "average_kind", "value": "ema" }, "label": "exponential average (EMA)", "says": "average {X} = {n}-bar EMA",
+          "shape": ["call", "ema", ["?X"], ["#n"]] },
+        { "key": "wma", "form": "avg", "memory": { "question": "average_kind", "value": "wma" }, "label": "weighted average (WMA)", "says": "average {X} = {n}-bar WMA",
+          "shape": ["call", "wma", ["?X"], ["#n"]] }
+      ]
+    },
+    {
+      "id": "cross_vs_above", "kind": "interpretation", "topic": "when it fires",
+      "variants": [
+        { "key": "above", "form": "up", "label": "every bar the close is above", "says": "fires on every bar above, not only the cross",
+          "shape": [">", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
+        { "key": "cross", "form": "up", "label": "only the bar it crosses above", "says": "fires only on the bar it crosses above",
+          "shape": ["call", "crossOver", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
+        { "key": "below", "form": "down", "label": "every bar the close is below", "says": "fires on every bar below, not only the cross",
+          "shape": ["<", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
+        { "key": "cross", "form": "down", "label": "only the bar it crosses below", "says": "fires only on the bar it crosses below",
+          "shape": ["call", "crossUnder", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] }
+      ]
+    },
+    {
+      "id": "close_vs_touch", "kind": "interpretation", "topic": "what has to get there",
+      "variants": [
+        { "key": "close", "form": "up", "memory": { "question": "cross_meaning", "value": "close" }, "label": "the close", "says": "the close must be above, a touch does not count",
+          "shape": [">", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
+        { "key": "touch", "form": "up", "memory": { "question": "cross_meaning", "value": "touch" }, "label": "any touch (the high)", "says": "a touch counts: the high above",
+          "shape": [">", ["s", "high"], ["call", "?F", ["?X"], ["#n"]]] },
+        { "key": "close", "form": "down", "memory": { "question": "cross_meaning", "value": "close" }, "label": "the close", "says": "the close must be below, a touch does not count",
+          "shape": ["<", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
+        { "key": "touch", "form": "down", "memory": { "question": "cross_meaning", "value": "touch" }, "label": "any touch (the low)", "says": "a touch counts: the low below",
+          "shape": ["<", ["s", "low"], ["call", "?F", ["?X"], ["#n"]]] }
+      ]
+    },
+    {
+      "id": "atr_type", "kind": "interpretation", "topic": "average range smoothing",
+      "variants": [
+        { "key": "wilder", "form": "atr", "label": "Wilder smoothing (the standard ATR)", "says": "ATR = {n}-bar Wilder",
+          "shape": ["call", "atr", ["s", "high"], ["s", "low"], ["s", "close"], ["#n"]] },
+        { "key": "sma", "form": "atr", "label": "simple average of the true range", "says": "ATR = {n}-bar simple average of true range",
+          "shape": ["call", "sma", ["call", "max", ["-", ["s", "high"], ["s", "low"]], ["call", "max", ["call", "abs", ["-", ["s", "high"], ["off", 1, ["s", "close"]]]], ["call", "abs", ["-", ["s", "low"], ["off", 1, ["s", "close"]]]]]], ["#n"]] }
+      ]
+    },
+    {
+      "id": "bars_vs_days", "kind": "interpretation", "topic": "window counted in",
+      "variants": [
+        { "key": "bars", "form": "hi", "label": "bars (trading sessions)", "says": "{n} = bars, not calendar days",
+          "shape": ["call", "highest", ["?X"], ["#n"]] },
+        { "key": "bars", "form": "lo", "label": "bars (trading sessions)", "says": "{n} = bars, not calendar days",
+          "shape": ["call", "lowest", ["?X"], ["#n"]] },
+        { "key": "days", "form": "hi", "label": "calendar days", "message": "Count the {n} as calendar days, not bars." },
+        { "key": "days", "form": "lo", "label": "calendar days", "message": "Count the {n} as calendar days, not bars." }
+      ]
+    },
+    {
+      "id": "window_inclusive", "kind": "interpretation", "topic": "does today count",
+      "variants": [
+        { "key": "exclusive", "form": "hi", "label": "the {n} bars before today", "says": "window = the {n} bars before today",
+          "shape": ["off", 1, ["call", "highest", ["?X"], ["#n"]]] },
+        { "key": "inclusive", "form": "hi", "label": "the last {n} bars including today", "says": "window = the last {n} bars including today",
+          "shape": ["call", "highest", ["?X"], ["#n"]] },
+        { "key": "exclusive", "form": "lo", "label": "the {n} bars before today", "says": "window = the {n} bars before today",
+          "shape": ["off", 1, ["call", "lowest", ["?X"], ["#n"]]] },
+        { "key": "inclusive", "form": "lo", "label": "the last {n} bars including today", "says": "window = the last {n} bars including today",
+          "shape": ["call", "lowest", ["?X"], ["#n"]] }
+      ]
+    },
+    {
+      "id": "new_high_basis", "kind": "interpretation", "topic": "new high measured on",
+      "variants": [
+        { "key": "close_over_highs", "form": "nh", "label": "close above the prior highs", "says": "new high = close above the {n}-bar high",
+          "shape": [">", ["s", "close"], ["off", 1, ["call", "highest", ["s", "high"], ["#n"]]]] },
+        { "key": "high_over_highs", "form": "nh", "label": "intrabar high above the prior highs", "says": "new high = high above the {n}-bar high",
+          "shape": [">", ["s", "high"], ["off", 1, ["call", "highest", ["s", "high"], ["#n"]]]] },
+        { "key": "close_over_closes", "form": "nh", "label": "highest close of the window", "says": "new high = close above the {n}-bar highest close",
+          "shape": [">", ["s", "close"], ["off", 1, ["call", "highest", ["s", "close"], ["#n"]]]] }
+      ]
+    },
+    {
+      "id": "rising_basis", "kind": "interpretation", "topic": "rising means",
+      "variants": [
+        { "key": "each_bar", "form": "up", "label": "up on each of the last {n} bars", "says": "rising = up on each of the last {n} bars",
+          "shape": ["call", "rising", ["?X"], ["#n"]] },
+        { "key": "net", "form": "up", "label": "higher than {n} bars ago", "says": "rising = higher than {n} bars ago",
+          "shape": [">", ["?X"], ["off", "#n", ["?X"]]] }
+      ]
+    },
+    {
+      "id": "percent_base", "kind": "interpretation", "topic": "percent of",
+      "variants": [
+        { "key": "of_reference", "form": "pct", "label": "of the earlier value", "says": "% = of the earlier value",
+          "shape": ["*", ["/", ["-", ["?A"], ["?B"]], ["?B"]], ["n", 100]] },
+        { "key": "of_current", "form": "pct", "label": "of the later value", "says": "% = of the later value",
+          "shape": ["*", ["/", ["-", ["?A"], ["?B"]], ["?A"]], ["n", 100]] }
+      ]
+    }
+  ]
+}

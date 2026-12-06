@@ -774,7 +774,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              complete: Optional[Callable[[str, str], bool]] = None, wm_read=wm_store_read,
              wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None,
              quiet: Optional[Callable[[str], Optional[date]]] = None,
-             complete_1m: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
+             complete_1m: Optional[Callable[[str], bool]] = None,
+             packed: Optional[set] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -878,6 +879,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["inexact"] += 1
             continue
         stats["bars"] += facts["bars"]
+        if packed is not None:
+            packed.add(str(sym).upper())             # (2026-12-06) `build`: the `absent` list never names one of these
         if full and not whole:
             pb.mark_partial(sym)
             stats["partial"] += 1
@@ -957,7 +960,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           splits: Optional[Callable[[date, List[str]], Optional[dict]]] = None,
           complete: Optional[Callable[[str, str], bool]] = None,
           ext_symbols: Optional[List[str]] = None,
-          on_ext: Optional[Callable[[str, bytes, dict], None]] = None) -> dict:
+          on_ext: Optional[Callable[[str, bytes, dict], None]] = None,
+          absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -987,6 +991,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         from api.services import ffseed_onemin
         one_min = ffseed_onemin.known_complete(asof)
     refused: Dict[str, dict] = {}
+    packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
     # ⛔ (review of #3716) THE W / M SPLIT LIST IS READ ONCE, HERE, BEFORE ANY PACK IS BUILT OR UPLOADED, and shared by W
     # and M: a read that fails or times out (None) costs the W / M packs their cold symbols, never the build.
     tfs = tuple(tfs)
@@ -1036,8 +1041,9 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                 log.exception("[ffseed] tf=%s failed (the other timeframes are published without it)", tf)
                 refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
             continue
+        in_claim = packed if tf in GATED_TFS else None     # the `absent` claim covers these timeframes and no other
         data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
-                                complete_1m=one_min if tf == "1" else None)
+                                complete_1m=one_min if tf == "1" else None, packed=in_claim)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
         if done is not None:
@@ -1070,7 +1076,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
             xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete,
-                                      complete_1m=one_min if tf == "1" else None)
+                                      complete_1m=one_min if tf == "1" else None, packed=in_claim)
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
                 log.info("[ffseed] tf=%s ext %d symbols %d bars %d bytes", tf, xstats["symbols"], xstats["bars"], len(xdata))
@@ -1078,6 +1084,23 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                     on_ext(tf, xdata, xe)
                 else:
                     packs[f"{EXT_DIR}/{tf}"] = xdata
+    # ABSENT (2026-12-06): the symbols of this build's universe PROVEN to have no intraday bars
+    # (`ffseed_intraday.proved_absent`), so a device can say "no data" for one at once instead of waiting on the
+    # network. After every pack: a symbol a main or ext pack of this build holds AT ONE OF THE CLAIM'S TIMEFRAMES
+    # (5m / 15m / 30m / 60m) is never named. One held only by the D, W, M or 1m pack stays: most symbols with no
+    # intraday bars do have daily bars, and the claim says nothing about those timeframes. The field is OMITTED, never
+    # empty in its place, when the proof cannot be read or the feature is off.
+    try:
+        if absent is None:
+            from api.services import ffseed_intraday
+            absent = ffseed_intraday.proved_absent
+        gone = absent(asof, sorted(set(symbols) | set(ext_syms)))
+        if gone is not None:
+            manifest["absent"] = {"asof": asof.isoformat(), "tfs": list(GATED_TFS),
+                                  "symbols": sorted({str(s).upper() for s in gone if s} - packed)}
+    except Exception:  # noqa: BLE001 - no proof, no claim: the build is published without the field
+        log.exception("[ffseed] the absent list could not be read (published without it)")
+        manifest.pop("absent", None)
     if ext_syms:
         manifest["universe"]["ext"] = len(ext_syms)
     if refused:
@@ -1312,6 +1335,21 @@ def build_and_publish(**kw) -> dict:
             return held
         return sp
 
+    # (2026-12-06) The same for the `absent` list: a rebuild whose proof ledger cannot be read keeps the list the
+    # SAME session published (never another session's, and never with the feature off).
+    held_absent = published.get("absent") if rebuild else None
+    read_absent = kw.pop("absent", None)
+
+    def absent(a: date, syms: List[str]) -> Optional[List[str]]:
+        from api.services import ffseed_intraday
+        gone = (read_absent or ffseed_intraday.proved_absent)(a, syms)
+        if (gone is None and ffseed_intraday.absent_enabled() and isinstance(held_absent, dict)
+                and isinstance(held_absent.get("symbols"), list)):
+            log.warning("[ffseed] as-of %s: the absent ledger could not be read; keeping the list %s published",
+                        a, published.get("build"))
+            return [str(s) for s in held_absent["symbols"]]
+        return gone
+
     def on_pack(tf, data, entry):
         _upload_pack(entry, data)
         cands = bases_for(tf)
@@ -1323,7 +1361,7 @@ def build_and_publish(**kw) -> dict:
                 log.warning("[ffseed] tf=%s: no delta from %s; trying %s", tf, base_m["build"], cands[i + 1]["build"])
         _cache_pack(entry["key"].split("/")[1], tf, data)
 
-    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, **kw)
+    built = build(on_pack=on_pack, on_ext=lambda tf, data, entry: _upload_pack(entry, data), asof=asof, splits=splits, absent=absent, **kw)
     m = _publish_manifest(built["manifest"], [first_base["build"]] if first_base else [])
     _prune_cache(m["build"])
     return m
@@ -1410,6 +1448,13 @@ def _write_forced(asof_iso: str) -> None:
         pass
 
 
+def force_token(raw: str, want: date) -> str:
+    """What the forced marker records for `FFSEED_FORCE_ASOF=raw`: the session's date, or the whole value when it
+    carries a `#suffix` (a second force of the same session)."""
+    raw = (raw or "").strip()
+    return raw if "#" in raw else want.isoformat()
+
+
 def forced_rebuild_due(now: Optional[datetime] = None) -> Optional[date]:
     """The session `FFSEED_FORCE_ASOF` asks to rebuild, when that is due: it must BE the newest closed
     session (an older build published after a newer one would roll every device back), must not have
@@ -1421,7 +1466,10 @@ def forced_rebuild_due(now: Optional[datetime] = None) -> Optional[date]:
     if not raw:
         return None
     try:
-        want = date.fromisoformat(raw)
+        # `YYYY-MM-DD#again`: the same session forced ONCE MORE (2026-12-05). The marker records the whole value, so a
+        # new suffix is a force not yet spent; without it a second force of a session needed the marker file removed
+        # on the volume by hand.
+        want = date.fromisoformat(raw.split("#", 1)[0].strip())
     except ValueError:
         log.warning("[ffseed] FFSEED_FORCE_ASOF=%r is not YYYY-MM-DD: ignored", raw)
         return None
@@ -1430,7 +1478,7 @@ def forced_rebuild_due(now: Optional[datetime] = None) -> Optional[date]:
     if want != target:
         log.warning("[ffseed] FFSEED_FORCE_ASOF=%s is not the newest closed session (%s): ignored", raw, target)
         return None
-    if _read_forced() == want.isoformat():
+    if _read_forced() == force_token(raw, want):
         global _force_spent_said
         if _force_spent_said != raw:                 # once per process: the variable may stay set
             _force_spent_said = raw
@@ -1702,7 +1750,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     forced = forced_rebuild_due(now)
     if forced is not None:
         m = nightly(forced, forced=True)
-        _write_forced(forced.isoformat())
+        _write_forced(force_token(os.environ.get("FFSEED_FORCE_ASOF", ""), forced))
         if m.get("refused"):
             from api.services import ffseed_intraday as intraday
             left = _retries_left(_read_retry())

@@ -21,6 +21,7 @@ import { looksLikeFormula } from '../../../capabilities/indicatorAuthoring'
 import { listDrafts } from '../../../../components/chart/builder/agentAuthoring'
 import { readFavoriteTools } from '../../../../components/chart/drawToolFavorites'
 import { normalizeDock } from '../../../../pages/charts/widgets/chartDock'
+import { replayLog } from './serverReplay'
 
 /** A hex colour's hue family (red / green / blue / yellow / …) — a colour word maps to a palette shade, never one exact hex. */
 export function hueFamily(hex) {
@@ -336,6 +337,7 @@ export async function replay({ board: boardName = 'ONE', steps, seed = {}, kinds
       for (const a of s.routes) expect(got, `${label} · step ${i + 1}: "${s.say}" routes ${a}`).toContain(a)
     }
     if (s.model) p.st.envelopes.push(faithful(p, s.model))
+    replayLog.step = i                                 // testing/serverReplay.js: which step a recorded plan answered
     await say(s.say)
     const ctx = { ...m, start, before, since, undone }
     undone = beforeExact

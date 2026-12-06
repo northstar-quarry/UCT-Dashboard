@@ -16,6 +16,7 @@ import TimeSalesPanel, { tasStreamUrl } from './TimeSalesPanel'
 import { mergePrints, tickOf, sessionLine, sizeLabel, printTimeEt, TAS_CAP, unavailableText } from './timeSalesModel'
 import { BY_CODE, variantFor } from '../functions'
 import { PANEL_IMPORTERS } from '../panels'
+import { __flushNotifySoonForTests } from '../../../lib/pageUnloading'
 
 class FakeEventSource {
   static all = []
@@ -38,7 +39,8 @@ class FakeEventSource {
       else (this.listeners[name] || []).forEach((fn) => fn(e))
     })
   }
-  fail(readyState) { act(() => { this.readyState = readyState; this.onerror?.({}) }) }
+  // (2026-11-30) an error's listeners are told in a task of their own (lib/pageUnloading.js notifySoon): the task, run here
+  fail(readyState) { act(() => { this.readyState = readyState; this.onerror?.({}); __flushNotifySoonForTests() }) }
 }
 
 const P = (seq, p, s, d = 'up', extra = {}) => ({ seq, t: Date.UTC(2026, 9, 12, 14, 30, seq), p, s, d, b: 0, o: 0, c: [], ...extra })

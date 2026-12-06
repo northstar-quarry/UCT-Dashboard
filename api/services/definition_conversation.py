@@ -6573,6 +6573,11 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- the served reads (``_served_data_turn_notes``) and, by name, what the request asks for that a formula
     cannot read (``data_refused_notes``)."""
     out = _served_data_turn_notes(chart, message)
+    # ⭐⭐ (2026-12-06, stability round) one house reading per under-specified word (`house_conventions`)
+    from api.services import house_conventions
+    conventions = house_conventions.conventions_for(message)
+    if conventions:
+        out = {**out, "house_conventions": conventions}
     refused = data_refused_notes(message)
     if refused:
         out = {**out, "data_reads_refused": refused}
@@ -10472,9 +10477,27 @@ def script_definitions(message: Any, chart: Any) -> List[str]:
             tree = trader_terms.firm_tree(hit["term"])
             out.append(f"“{hit['wrote']}” is read as UCT's definition: {definition}"
                        + (f" (as a formula: {dc.formula_for(tree)})" if tree is not None else ""))
+        if THREE_WEEKS_TIGHT_ASK.search(str(message or "")):
+            out.append(THREE_WEEKS_TIGHT_SCRIPT_RULE)
+        from api.services import house_conventions               # (2026-12-06) the same readings the formula lane gets
+        out.extend(house_conventions.conventions_for(message))
     except Exception:                              # noqa: BLE001 -- the turn goes without them
         logger.exception("[converse] the script lane's definitions could not be read")
     return out
+
+
+#: ⭐⭐ (2026-12-06, Deepvue h2h round 2: its 3 weeks tight used a midpoint denominator, the highest CLOSE as the pivot,
+#: and on a daily chart read the new week's first close as the third weekly close; a run of 4+ marked every week).
+#: UCT's screener reader (`screener/base_catalog.three_weeks_tight_state`): the step test against the PRIOR close, the
+#: pivot off the three weeks' intraday HIGHS, a week's close the last session inside it.
+THREE_WEEKS_TIGHT_ASK = re.compile(r"\b(?:three|3)[\s-]*weeks?[\s-]*tight\b|\b3wt\b", re.I)
+THREE_WEEKS_TIGHT_SCRIPT_RULE = (
+    "Three weeks tight is UCT's screener reading: three COMPLETED weekly closes, each within 1.5% of the close BEFORE it "
+    "(that prior close is the denominator, never a midpoint or an average). A week's close is the last session inside "
+    "that week; the week still trading is not one, so on a daily chart a week counts only once the next week has begun, "
+    "read from the bars already closed, never by reading a later bar. The pivot (buy point) is the highest intraday "
+    "HIGH of those three weeks, never the highest close. A run of four or more tight weeks marks once, on the week it "
+    "first qualifies, not every week after.")
 
 
 def without_acronyms(message: Any, acronyms: Mapping[str, str]) -> str:
@@ -12122,6 +12145,25 @@ def _refuse_edits_inside_linked(envelope: Mapping[str, Any], view: Any) -> None:
                 member="one number inside its linked running values was changed on its own")
 
 
+def _compounds_on_a_series(node: Mapping[str, Any]) -> bool:
+    """⭐⭐ (2026-12-05, capability matrix value oracle IM069) DOES A ONE-VALUE ``accum`` COMPOUND ON A SERIES? Its update
+    multiplies (or divides) ``self`` by something that reads bars (``self * close / close[1]``). The formula lane
+    restarts every running value ``warmup`` bars back on every bar, so that is a rolling product (100 x close / close
+    750 bars ago), while the reply said "starting at 100". A plain-number gain (``self * 0.9``) settles and is not this."""
+    args = node.get("args") or []
+    if len(args) != 3:
+        return False
+    for n in _walk(args[1]):
+        a = n.get("args") or []
+        # self TIMES a series, or self DIVIDED by one (never a series divided by self: McGinley's close / self)
+        if n.get("type") == "op" and len(a) == 2 and (
+                (n.get("name") == "*" and any(_is_self(x) for x in a)) or (n.get("name") == "/" and _is_self(a[0]))):
+            other = a[1] if _is_self(a[0]) else a[0]
+            if any(m.get("type") in ("series", "offset", "call", "sym") and not _is_self(m) for m in _walk(other)):
+                return True
+    return False
+
+
 def _refuse_closed_running_values(where: str, tree: Any, inputs: frozenset = frozenset()) -> None:
     """The forms that stay closed, refused by name with the way out for the model. `tree` is what
     the model WROTE (a setting still reads as a setting: `_refuse_unsettled_running_values`)."""
@@ -12137,6 +12179,14 @@ def _refuse_closed_running_values(where: str, tree: Any, inputs: frozenset = fro
         if several and not inside:
             _refuse_unsettled_running_values(where, node, inputs)
         here = several or _is_call(node, (RUNNING_VALUE_FN,))
+        if _is_call(node, (RUNNING_VALUE_FN,)) and not inside and _compounds_on_a_series(node):
+            raise _Refused(
+                RUNNING_VALUE_GATE,
+                f"{where}: this accum multiplies itself by a series each bar (an equity or a growth of 100). The formula "
+                "lane restarts it a fixed number of bars back on EVERY bar, so it is a rolling product over that "
+                "window, never an equity from one start, and its level never forgets where it started. It is built in "
+                "a script, which compounds from the first bar.",
+                member="an equity compounded from one start, which a formula restarts on every bar")
         if here and inside:
             raise _Refused(
                 RUNNING_VALUE_GATE,

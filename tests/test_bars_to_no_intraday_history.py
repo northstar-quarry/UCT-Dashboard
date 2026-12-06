@@ -11,7 +11,7 @@ import pytest
 
 from api.services import bars_fetch
 from api.services.cache import cache
-from tests.test_bars_to_window_short import TO, ASK, _body, store  # noqa: F401
+from tests.test_bars_to_window_short import TO, ASK, END, _body, _rth, store  # noqa: F401
 
 
 def _settled_jobs(timeout=3.0):
@@ -62,6 +62,54 @@ def test_a_temporary_gap_where_the_vendor_has_earlier_bars_stays_warming(win, mo
     for _ in range(3):
         r = bars_fetch._get_bars_to_response("TMPGAP", "15", ASK, TO)
         assert r.status_code == 503 and r.headers.get("x-bars-shed") == "warming"
+
+
+def _first_session(sym):
+    """One stored session ending the window: a listing's first day (26 of the 1,000 rows asked)."""
+    rows = _rth(END)
+    bars_fetch._sqlite.put_bars(sym, "15", rows)
+    return rows
+
+
+def test_a_short_window_that_holds_a_listings_first_session_settles_on_nothing_older_than_its_run(win, monkeypatch):
+    """(2026-12-06, production BLZRU 5m) the probe is asked BEFORE THE RUN'S OLDEST ROW, never at the cutoff."""
+    rows = _first_session("FIRSTA")
+    probes = []
+    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a: probes.append(a) or False)
+    r1 = bars_fetch._get_bars_to_response("FIRSTA", "15", ASK, TO)
+    _settled_jobs()
+    assert _body(r1).get("filling") is True and probes == []      # the first gap alone proves nothing
+    r2 = bars_fetch._get_bars_to_response("FIRSTA", "15", ASK, TO)
+    _settled_jobs()
+    r3 = bars_fetch._get_bars_to_response("FIRSTA", "15", ASK, TO)
+    b = _body(r3)
+    assert len(probes) == 1 and probes[0][2] == rows[0]["t"] - 1, probes
+    assert r3.status_code == 200 and not b.get("filling") and b.get("window_complete") is True, {k: b.get(k) for k in ("filling", "window_complete")}
+    assert len(b["bars"]) == len(rows) and not b.get("no_data")
+    assert not any((cache.get(k) or {}).get("none") for k in _keys("towin_"))   # it holds rows: never the empty answer
+    del r2
+
+
+def test_a_short_window_stays_filling_while_the_vendor_holds_bars_older_than_its_run(win, monkeypatch):
+    _first_session("FIRSTB")
+    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", lambda *a: True)
+    for _ in range(3):
+        r = bars_fetch._get_bars_to_response("FIRSTB", "15", ASK, TO)
+        _settled_jobs()
+    b = _body(r)
+    assert b.get("filling") is True and b.get("window_complete") is not True
+
+
+def test_a_short_window_stays_filling_when_the_probe_cannot_answer(win, monkeypatch):
+    _first_session("FIRSTC")
+
+    def boom(*a):
+        raise RuntimeError("vendor probe status ERROR")
+    monkeypatch.setattr(bars_fetch, "_vendor_has_intraday_before", boom)
+    for _ in range(3):
+        r = bars_fetch._get_bars_to_response("FIRSTC", "15", ASK, TO)
+        _settled_jobs()
+    assert _body(r).get("filling") is True and not any((cache.get(k) or {}).get("final") for k in _keys("towin_"))
 
 
 def test_B1_a_storm_of_warmings_on_a_window_that_later_fills_is_never_terminal_nor_cached(win, monkeypatch):

@@ -48,17 +48,23 @@ function settingOfLabel(label, settings, used) {
  * @param {string} [p.tf]
  * @returns {{lead: string, chips: {id: string, kind: 'plain'|'setting'|'flip', text: string, value?: number, unit?: string, setting?: object, flip?: object}[]}}
  */
-export function ruleChips({ def = null, outputs = [], settings = [], flips = [], tf = 'D' } = {}) {
-  if (!def) return { lead: '', chips: [] }
+export function ruleChips({ def = null, outputs = [], settings = [], flips = [], tf = 'D', readings = [] } = {}) {
+  if (!def) return { lead: '', chips: [], groups: readingGroups([]), unsited: [] }
   const hidden = new Set(((def.plots) || []).filter((p) => p && p.hidden).map((p) => p.key))
   const used = new Set()
   const chips = []
   const list = Array.isArray(settings) ? settings : []
   // flips first decide which numbers they speak for
   const flipChips = []
+  const unsited = []
+  const built = numbersOfDef(def)
   for (const f of Array.isArray(flips) ? flips : []) {
     const w = flipWords(f)
     if (!w.current) continue
+    // ⭐ Design A3: a door flip is shown only where a built node backs it. A flip naming a number the
+    // formula does not hold is a claim about code that is not there: dropped, and logged `flip_without_site`.
+    const said = (w.current.match(/\d+(?:\.\d+)?/g) || []).map(Number)
+    if (said.length && !said.some((n) => built.has(n))) { unsited.push(f.id); continue }
     for (const c of f.choices || []) {
       const swap = numberSwap(w.current, c.label)
       if (!swap) continue
@@ -121,7 +127,41 @@ export function ruleChips({ def = null, outputs = [], settings = [], flips = [],
     const p = plainSetting(s, { tf })
     chips.push({ id: `set:${s.id}`, kind: 'setting', text: `${p.name}: ${s.value}${p.unit === 'x' ? 'x' : ''}`, value: s.value, unit: p.unit, setting: s, name: p.name })
   }
-  return { lead: ruleLead(def), chips }
+  return { lead: ruleLead(def), chips, groups: readingGroups(readings), unsited }
+}
+
+/** Every number written in the definition's output trees (literals and bars-back counts). */
+function numbersOfDef(def) {
+  const out = new Set()
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return
+    if ((n.type === 'num' || n.type === 'offset') && typeof n.value === 'number') out.add(n.value)
+    for (const a of Array.isArray(n.args) ? n.args : []) walk(a)
+  }
+  for (const p of (def && def.plots) || []) {
+    try { walk(outputTreeOf(def, p && p.key)) } catch { /* an output with no tree holds no number */ }
+  }
+  return out
+}
+
+/** ⭐ Design A: at most this many "Read as" + "Defaults" chips; the rest are "+N more". Limits are never cut. */
+export const READING_CHIP_CAP = 6
+
+/**
+ * ⭐ DESIGN A (2026-12-05): the read-back chips, grouped. `readings` from `authoring/readings.readingsOf`
+ * (derived from the definition, never model text). Read-as chips first, then defaults, at most
+ * READING_CHIP_CAP between them; every limit is shown.
+ */
+export function readingGroups(readings) {
+  const list = Array.isArray(readings) ? readings : []
+  const chip = (r) => ({ id: `read:${r.uid}`, kind: r.kind, text: r.says, topic: r.topic, pressable: (r.choices || []).length > 0, reading: r })
+  const readAs = list.filter((r) => r.kind === 'interpretation').map(chip)
+  const defaults = list.filter((r) => r.kind === 'default').map(chip)
+  const limits = list.filter((r) => r.kind === 'limit').map(chip)
+  const keepRead = readAs.slice(0, READING_CHIP_CAP)
+  const keepDefaults = defaults.slice(0, Math.max(0, READING_CHIP_CAP - keepRead.length))
+  return { readAs: keepRead, defaults: keepDefaults, limits,
+    more: readAs.length + defaults.length - keepRead.length - keepDefaults.length }
 }
 
 /** "View code": each output as `label = formula`, in the canonical formula language. [] when none prints. */

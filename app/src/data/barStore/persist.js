@@ -54,6 +54,7 @@ import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from
 import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing } from './reducer'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh } from '../deviceStore/fresh'
+import { isRthBar } from '../../components/chart/barTime'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { registerBarHolder } from '../../lib/barBudget'
@@ -427,8 +428,29 @@ export function createPersist({
     if (before.developing && !_devEq(before.developing, ownDev)) return stamped ? 'stamped' : 'forming'
     if (!deviceCopyFresh(got.through, p.tf, now())) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
-    const tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
-    if (stamped) return last > tail ? null : 'stamped'
+    // ⭐ (2026-12-05) THE TAIL THE DEVICE COPY IS HELD TO IS THE HELD COPY'S NEWEST REGULAR-SESSION ROW. The device packs
+    // hold the regular session only; a held intraday copy (the lake's rows, a saved answer) ends with that day's
+    // after-hours rows, so its tail read "newer" than a device copy complete through the same close and every such key
+    // refused it ('held-newer' / 'stamped', measured: held 17 rows 12-04 09:00..12-05 00:00 UTC against a device copy
+    // ending 12-04 20:30). Rows after the close are not rows the device copy could hold or replace: the join keeps them.
+    // Only where the device copy vouches past them (`through`), and never a forming bar.
+    let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    if (isIntradayTf(p.tf) && !before.developing && tail > last && Number.isFinite(got.through) && tail < got.through) {
+      let i = before.bars.length - 1
+      while (i >= 0 && before.bars[i].t > last && !isRthBar(before.bars[i].t)) i--
+      if (i < 0 || before.bars[i].t <= last) tail = i < 0 ? -Infinity : before.bars[i].t
+    }
+    // ⭐ (2026-12-05) ...OR AS NEW AND NO DEEPER. A ticker opened earlier the same evening leaves a saved answer that ends on
+    // the device copy's own last row and holds the answer's first page only (measured on a returning profile: 16, 77, 104
+    // and 144 rows on keys whose device copy held 616 to 1,138). It took the key, was short of the view, and the switch
+    // waited for the server with the whole view on the device (5 of 10 late first visits, 105-280 ms). A saved answer that
+    // ends where the device copy ends and starts no earlier holds nothing the device copy lacks: joined like one behind it.
+    // One that is deeper stays its own (its own paint rule).
+    if (stamped) {
+      if (last > tail) return null
+      const first = before.bars.length ? before.bars[0].t : Infinity
+      return last === tail && normT(got.rows[0].t, p.tf) <= first ? null : 'stamped'
+    }
     if (!(last >= tail)) return 'held-newer'
     return null
   }
@@ -602,6 +624,25 @@ export function createPersist({
     }
     return after !== before
   }
+  /**
+   * (2026-12-06) THE BUILD PROVED `p.sym` HAS NO INTRADAY BARS: the entry says "no data" now, ahead of the server's answer
+   * (ACTION.DEVICE_ABSENT, reducer applyAbsent: provisional, never `restSeen`, never saved; the request still leaves).
+   * Asked of the device source SYNCHRONOUSLY (`absent`: the list the page already holds; deviceStore/client.isAbsent), at
+   * the two doors a switch looks through (hydrateMem, refreshDevice), after the device copy had its turn.
+   * ⛔ FAIL CLOSED: only a key the device serves (`_devKey`: never W / M, a window or the extended 60m grid), only an
+   * entry the device may answer that holds nothing and no error, never once this page saw a kill, and only on the
+   * source's own yes (which holds the list to its build, its day and its timeframes). Anything else: nothing happens.
+   */
+  function _deviceAbsent(key, p, gen) {
+    if (!_devKey(p) || deviceStoreKillSeen()) return false
+    const s = registry.peek(key)
+    if (!_deviceMay(s) || (s && (!_empty(s) || s.error != null))) return false
+    let absent = false
+    try { absent = DEV.absent?.(p.sym, p.cacheTf) === true } catch { absent = false }
+    if (!absent) return false
+    registry.dispatch(key, { type: ACTION.DEVICE_ABSENT, key, gen })
+    return registry.peek(key) !== s
+  }
   /** A saved copy just landed on a key the device copy held: when it JOINED it (the entry is now 'idb' / 'mem'),
    *  the device copy is applied again, as a join (`_joinRefused`), so the key and its saved time stay the
    *  device's: synchronously from the device's recent-read cache, else by one read. `ownDev`: the forming bar the
@@ -760,6 +801,8 @@ export function createPersist({
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
       try { _deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf)) } catch { /* a device copy is optional */ }
     }
+    // (2026-12-06) nothing held after both: a symbol the build proved has no intraday bars says so now (_deviceAbsent)
+    try { _deviceAbsent(key, p, gen) } catch { /* the server's answer says it */ }
     return m?.bars?.length ? m : null
   }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
@@ -918,6 +961,9 @@ export function createPersist({
       if (!p || p.window || !_devKey(p) || !_deviceMay(registry.peek(key))) return Promise.resolve(false)
       const gen = registry.getSnapshot(key).gen
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf))) return Promise.resolve(true) } catch { /* optional */ }
+      // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes
+      let claimed = false
+      try { claimed = _deviceAbsent(key, p, gen) } catch { claimed = false }
       const held = newer === true ? devThrough.get(key) : null
       if (Number.isFinite(held)) {
         const m = newerMiss.get(key)
@@ -926,8 +972,8 @@ export function createPersist({
       return Promise.resolve().then(() => _devRead(p, urgent, held)).then((got) => {
         const moved = _deviceHit(key, p, gen, got)
         if (Number.isFinite(held)) { if (moved) newerMiss.delete(key); else _noteMiss(key, held) }
-        return moved
-      }).catch(() => false)
+        return moved || claimed
+      }).catch(() => claimed)
     },
     /** Stop listening for a kill (the store's dispose). */
     dispose() {

@@ -42,7 +42,7 @@ import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
-  tailRetriesExhausted,
+  tailRetriesExhausted, livePollOf,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
@@ -54,6 +54,7 @@ import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHist
 import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
+import { pairCandidate } from '../../lib/cryptoPairs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
@@ -91,6 +92,13 @@ export const ERROR_RETRY_MAX_MS = 30_000
  *  the key counts as answered with the error: meanwhile a display holding for the key's answer keeps waiting (inside its
  *  hang guard) instead of committing a lake / device copy without its tail as current. */
 export const RATE_LIMIT_HOLD_ROUNDS = 3
+/** The server's "nothing older than this bar" for a key is not asked again for this long (`olderDone`). */
+export const OLDER_DONE_MS = 10 * 60_000
+/** ...for at most this many (key, oldest bar) notes (the oldest note goes first). */
+export const OLDER_DONE_MAX = 500
+/** A window answered `filling` with nothing added this many times running at one oldest bar is taken as nothing older
+ *  (2026-12-06, production: the 5m window at a ticker's first-ever session answered `filling` every time, for good). */
+export const OLDER_FILLING_TRIES = 3
 /** A terminal `no_data` key is re-asked this rarely (a listing can start trading). */
 export const NO_DATA_POLL_MS = 300_000
 /**
@@ -458,6 +466,14 @@ export function createNetwork({
   const limitTimers = new Map()
   // (review of #3445, P2) key -> the floor pager's chain for the key's staged rise ({ rev, floor, pages, to, done, chain })
   const pageRuns = new Map()
+  // ⚡ (2026-12-06, a wide view of ~1,150 bars on a ticker listed in 2024: 54 server windows asked at the SAME oldest
+  // bar over 40 warm switches, each answering "nothing older") THE SERVER'S "NOTHING OLDER THAN THIS BAR" IS REMEMBERED.
+  // The chart's scroll rule asks an urgent window whenever its left edge is within two screens of the oldest bar
+  // (historyPrepend.wantsOlder), which on a history shorter than that is every draw of every switch. The answer for an
+  // oldest bar is kept OLDER_DONE_MS (by key: it outlives the key's record, which is dropped when no chart holds it);
+  // a window still filling is held to its Retry-After (see OLDER_FILLING_TRIES), and a key whose oldest bar changed
+  // asks again.
+  const olderDone = new Map()
   // key -> the Set of live waiters' signals (deepPrime wantSignal). Cleared with deepWanted (the join settled, the want
   // expired), so a waiter that finished without aborting leaves nothing behind; at most WANT_HOLDERS_MAX keys.
   const wantHolders = new Map()
@@ -1524,9 +1540,28 @@ export function createNetwork({
     const gen = s.gen
     const url = historyUrl(r.key, oldest, { bars: opts.bars, session: _session(r) })
     if (!url) return Promise.resolve({ empty: true })
+    // (noted per oldest bar, a few per key, and not per life: a crypto key's answers replaced its history on every
+    // poll, its oldest bar alternating between two sessions, and asked 60 windows over 100 switches)
+    const noteKey = `${r.key}@${oldest}`
+    const same = olderDone.get(noteKey) || null
+    if (same && now() < same.until) {
+      return Promise.resolve(same.final ? { ok: true, added: 0, refused: true }
+        : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - now()) })
+    }
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
-      return _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      if (res?.added > 0) olderDone.delete(noteKey)
+      else if (res?.ok && (res.refused || res.filling)) {
+        // a window still filling that added nothing is not asked again before its Retry-After, and after
+        // OLDER_FILLING_TRIES such answers at one oldest bar it is taken as nothing older (for OLDER_DONE_MS)
+        const fills = res.filling ? (same?.fills || 0) + 1 : 0
+        const final = !res.filling || fills >= OLDER_FILLING_TRIES
+        olderDone.delete(noteKey)
+        olderDone.set(noteKey, { fills, final, until: now() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
+        if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
+      }
+      return res
     })
   }
 
@@ -1800,7 +1835,14 @@ export function createNetwork({
     // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it).
     if (res?.delta && s.needsFull) return 0
     // a windowed (replay / at-a-date) key is read ONCE, whole (a `filling` answer is asked again by `_armFillRetry`)
-    if (!isIntradayTf(p.tf) || p.window) return p.window ? Infinity : dailyPollMs
+    // ⭐ (2026-12-05) A CRYPTO PAIR'S DAY BAR FOLLOWS ITS SERVER'S LIVE CADENCE. A pair's D/W/M answer carries
+    // `live_poll_ms` while its forming bar is fed by the live price (api/crypto_bars.py `_live_fields`); without this the
+    // pair's day candle moved once every 5 min (the cadence lived only in the legacy hook, `_pairDailyLive`). Only a
+    // pair-shaped symbol may follow it: a stock's daily cadence never moves, whatever an answer carries.
+    if (!isIntradayTf(p.tf) || p.window) {
+      if (p.window) return Infinity
+      return (pairCandidate(p.sym) && livePollOf(res?.livePollMs)) || dailyPollMs
+    }
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
     const livePollMs = res?.livePollMs ?? null

@@ -24,7 +24,9 @@ describe('fctxRead', () => {
     expect(fctxRead({ status: 'busy', detail: 'x' })).toEqual({ state: 'busy', detail: 'x' })
     expect(fctxRead({ status: 'unavailable', reason: 'no_market_fund', detail: 'The market fund (SPY or IVV) is not held.' }).state).toBe('unavailable')
     expect(fctxRead({ status: 'refused' }).state).toBe('unavailable')
-    for (const b of [null, [], 'ok', { status: 'computing' }, { items: [] }]) expect(fctxRead(b)).toEqual({ state: 'failed' })
+    // `computing` became its own state on 2026-11-24 (the first ask of a stock is worked out off the request)
+    expect(fctxRead({ status: 'computing' })).toEqual({ state: 'computing' })
+    for (const b of [null, [], 'ok', { status: 'bogus' }, { items: [] }]) expect(fctxRead(b)).toEqual({ state: 'failed' })
   })
 
   it('reads the whole answer: both windows, the change, the two readings, the factors and the funds', () => {

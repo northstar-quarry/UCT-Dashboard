@@ -211,6 +211,20 @@ function _splitsOf(m) {
   return { session: sp.session, symbols: new Set(Object.keys(sp.symbols).map((x) => x.toUpperCase().replace(/\./g, '-'))) }
 }
 
+/**
+ * (2026-12-06) THE ABSENT LIST of the manifest, as the engine keeps it: {asof, tfs: Set, symbols: string[]} or null.
+ * `absent: {asof, tfs, symbols}` names the symbols the nightly build PROVED have no intraday bars at the provider (about
+ * one in ten of its universe), as of its session `asof`, for the timeframes `tfs`. A malformed field is no list at all.
+ */
+export const ABSENT_FILE = 'absent.json'
+function _absentOf(m) {
+  const a = m?.absent
+  if (!a || typeof a.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.asof) || !Array.isArray(a.tfs) || !Array.isArray(a.symbols)) return null
+  const symbols = a.symbols.filter((x) => typeof x === 'string' && x).map((x) => x.toUpperCase())
+  const tfs = new Set(a.tfs.map(String))
+  return symbols.length && tfs.size ? { asof: a.asof, tfs, symbols } : null
+}
+
 /** `codeId`: the client code running this engine (deviceStore.worker.js passes its own chunk's path; '' unknown). */
 export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEvent = null, flushEvery = 8 << 20, now = () => Date.now(), deltaSliceMs = DELTA_SLICE_MS,
   estimate = _estimate, headroomBytes = HEADROOM_MARGIN_BYTES, codeId = '' } = {}) {
@@ -224,6 +238,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
    *  is used on a later date only when that list covers the session after its `asof` and does not name
    *  the symbol. No list, or one for another session: no device copy past `asof` (fail closed). */
   let splits = null
+  /** (2026-12-06) THE ABSENT LIST (_absentOf, ABSENT_FILE): the symbols the build proved have no intraday bars. Handed out
+   *  only by `absentFor`, under its guards; no read of a pack ever looks at it. */
+  let absent = null
   /** tf → { gen, build, handle, index, bytes, scratch, bad } */
   const live = new Map()
   /** live.js overlay of today's bars (attachLive), or null */
@@ -515,6 +532,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         if (all.includes(SPLITS_FILE)) {
           try { const j = await _readJson(SPLITS_FILE); splits = _splitsOf({ splits: j && { session: j.session, symbols: Object.fromEntries((j.symbols || []).map((x) => [x, 1])) } }) } catch { splits = null }
         }
+        if (all.includes(ABSENT_FILE)) {
+          try { absent = _absentOf({ absent: await _readJson(ABSENT_FILE) }) } catch { absent = null }
+        }
         if (all.includes(INGEST_STATE_FILE)) {
           try { state = _stateOf(await _readJson(INGEST_STATE_FILE), now()) } catch { state = _emptyState() }
         }
@@ -567,6 +587,55 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const sp = _splitsOf(manifest)
       splits = sp
       try { await _writeJson(SPLITS_FILE, sp ? { session: sp.session, symbols: [...sp.symbols] } : null) } catch { /* memory still holds it */ }
+    },
+
+    /** (2026-12-06) The manifest's absent list (see ABSENT_FILE); kept on disk so a reload keeps it. A manifest without
+     *  the field (the build could not prove it, or the feature is off) clears the one held: never yesterday's list.
+     *  Tells the page (`{type: 'absent'}`) only when the list held changed. */
+    async setAbsent(manifest) {
+      const a = _absentOf(manifest)
+      const same = (!a && !absent) || (!!a && !!absent && a.asof === absent.asof && a.symbols.length === absent.symbols.length
+        && a.tfs.size === absent.tfs.size && a.symbols.every((x, i) => x === absent.symbols[i]) && [...a.tfs].every((t) => absent.tfs.has(t)))
+      absent = a
+      if (same) return
+      try { await _writeJson(ABSENT_FILE, a ? { asof: a.asof, tfs: [...a.tfs], symbols: a.symbols } : null) } catch { /* memory still holds it */ }
+      try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
+    },
+
+    /**
+     * (2026-12-06) THE SYMBOLS PROVED TO HAVE NO BARS AT `tf`, as this engine can vouch for them NOW:
+     * {asof, until, symbols} or null. ⛔ FAIL CLOSED, every guard or nothing:
+     *   - `tf` is one the list covers (the build's `absent.tfs`: never 1m, D, W or M);
+     *   - the MAIN pack of `tf` is held and its newest as-of session IS the list's `asof` (the list and the pack are of one
+     *     build's session: a list beside an older or newer pack, or beside none, claims nothing);
+     *   - today (ET) is no later than the session after `asof` (the next build re-proves it; a browser that missed that
+     *     build stops claiming, exactly when its packs stop serving);
+     *   - a symbol the main pack or the held ext pack of `tf` holds, in either spelling, is never listed (the build drops
+     *     those itself; held here too, against a list and a pack that disagree).
+     * `until` (epoch ms): 04:00 UTC after the next session's date, at or before that day's end in New York in either
+     * season, so a page that asks nothing again stops claiming no later than this engine would.
+     */
+    absentFor(tf) {
+      const T = String(tf)
+      if (!absent || !absent.tfs.has(T)) return null
+      const M = live.get(T)
+      if (!M || M.asofMax !== absent.asof) return null
+      const next = nextSessionISO(absent.asof)
+      const today = etDateLabel(Math.floor(now() / 1000))
+      if (!next || today > next) return null
+      const X = EXT_TFS.includes(T) ? live.get(extSlot(T)) : null
+      const symbols = absent.symbols.filter((s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null))
+      if (!symbols.length) return null
+      const until = Date.UTC(+next.slice(0, 4), +next.slice(5, 7) - 1, +next.slice(8, 10)) + 28 * 3600_000
+      return { asof: absent.asof, until, symbols }
+    },
+    /** (2026-12-06) `absentFor` of every timeframe the list covers, as the page keeps it: {tfs: {tf: {asof, until,
+     *  symbols}}} (a timeframe that claims nothing is left out), or null with no list. */
+    absentAll() {
+      if (!absent) return null
+      const tfs = {}
+      for (const tf of absent.tfs) { const a = api.absentFor(tf); if (a) tfs[tf] = a }
+      return { tfs }
     },
 
     /**
@@ -676,6 +745,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const blocked = api.ingestBlocked()
       if (blocked) return [blocked]                       // M5: nothing at all until the marker expires
       await api.setSplits(manifest)
+      await api.setAbsent(manifest)   // (2026-12-06) beside the splits: the list of this manifest, or none
       const out = []
       for (const tf of SLOTS) {
         const x = isExtSlot(tf)
