@@ -7,6 +7,7 @@
 //   S3 ANOTHER copy (other columns) is dispatched: nothing is remembered across copies
 //   S4 the next MINUTE: dispatched again (the reducer reads the clock at a bucket's end)
 //   S5 the ENTRY changed (another state object): dispatched again, and a copy that now adds rows lands
+//   S6 the entry changed UNDER the same copy (another action moved it): that copy is dispatched again
 // All prices are synthetic.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
@@ -108,5 +109,15 @@ describe('the same device copy on the same entry in the same minute is dispatche
     expect(await r.look(), 'the copy with one more candle lands').toBe(true)
     expect(r.registry.peek(K)).not.toBe(r.entry)
     expect(r.registry.peek(K).bars.at(-1).t).toBe(T(690))
+  })
+
+  it('S6 the entry changed under the same copy: that copy is dispatched again', async () => {
+    const r = await held()
+    await r.look(); await r.look()
+    expect(r.B.built).toBe(1)
+    r.registry.dispatch(K, { type: ACTION.DEVICE_KILLED, key: K })
+    expect(r.registry.peek(K), 'CONTROL: the action moved the entry').not.toBe(r.entry)
+    await r.look()
+    expect(r.B.built, 'remembered for the entry it was answered on, not for the key').toBeGreaterThanOrEqual(2)
   })
 })
