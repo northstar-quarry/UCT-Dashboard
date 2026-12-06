@@ -38,6 +38,7 @@ import { ECON_SYMBOLS } from '../../../../pages/terminal/panels/economyModel'
 import { LIQ_SYMBOLS } from '../../../../pages/terminal/panels/liquidityModel'
 import { OIL_SYMBOLS } from '../../../../pages/terminal/panels/oilModel'
 import { terminalStandIn } from './terminalStandIn'
+import { recordServerReplay } from './serverReplay'
 
 const chart = (id, x, y, w, h) => ({ id, type: 'chart', x, y, w, h, color: 'N', opts: { settings: bareSettings() } })
 // C5: the product's board geometry (ChartsWorkspace's resolveResize + repackAroundMoved), imported ONLY when a *_GEOM board
@@ -1440,7 +1441,7 @@ export function faithful(p, plan) {
   return (body) => {
     const have = new Set((body.capabilities || []).map(c => c.name))
     const missing = plan.ops.map(o => o.action).filter(a => !have.has(a))
-    if (!missing.length) return p.env(disposition, resolveOps(plan.ops, body), '')
+    if (!missing.length) { const env = p.env(disposition, resolveOps(plan.ops, body), ''); recordServerReplay(body, env); return env }   // testing/serverReplay.js
     if (!body.reroute && body.routing) {
       const groups = [...new Set(missing.map(groupOfAction).filter(Boolean))]
       p.st.envelopes.unshift(faithful(p, plan))           // the reroute's answer
