@@ -215,4 +215,24 @@ describe('compound list steps: "it / them" = the tickers of the IMMEDIATELY prev
     await settle(m)
     expect(syms(m, 'Momentum')).toEqual(['NVDA', 'AMD', 'TSLA'])
   }, 40000)
+
+  it('PIN (review T13): a carried "them" substituted into a NON-list reading fails closed — the step reads exactly as without a carry', async () => {
+    const m = board()
+    const out = await m.say('add MSFT and NVDA to Swing, then make them weekly')
+    await settle(m)
+    expect(syms(m, 'Swing'), out).toEqual(['AAPL', 'MSFT', 'NVDA'])
+    // never re-read as "make MSFT and NVDA weekly" (a CHART change the carry made up): the step stops exactly where it stops
+    // without a carry (its own "which chart" question), and the NVDA chart's timeframe is untouched
+    expect(out).toMatch(/stopped at “make them weekly”: Which chart should/)
+    expect(m.board.state.widgets.find(w => w.id === 'c1')?.opts?.tf ?? null, out).toBe(null)
+    expect(m.board.state.groupSyms['N:c1'], out).toBe('NVDA')
+  }, 40000)
+
+  it('PIN (review T15): a carry never crosses a step that continues without setting it — "add MSFT to Swing, then undo that, then add it to Semis" binds nothing', async () => {
+    const m = board()
+    const out = await m.say('add NFLX to Swing, then undo that, then add it to Semis')
+    await settle(m)
+    expect(syms(m, 'Swing'), out).toEqual(['AAPL', 'MSFT'])                       // the first step was taken back
+    expect(syms(m, 'Semis'), out).toEqual(['AVGO'])                               // "it" is NOT NFLX (the step before was an Undo)
+  }, 40000)
 })

@@ -62,6 +62,16 @@ describe('state rail: "move / transfer X from A to B"', () => {
     expect(refused('don\'t move MSFT from Swing to Momentum', [SWING(), add])).toMatch(/didn.t/)
     expect(refused('move MSFT from Swing to Momentum', [SWING(['AAPL']), addPlan('w1', 'Momentum', ['NVDA'], ['AAPL'])])).toMatch(/didn.t ask/)
   })
+  it('PIN (review T7): a NEGATED transfer licenses nothing — the transfer licence has its own negation check', () => {
+    const core = addPlan('w9', 'Core', ['SPY'], ['MSFT'])
+    // "never / not" pass the clause-start verb anchor (one word before the verb), so only the negation check refuses them
+    expect(refused('never move MSFT from Swing to Core', [SWING(), core])).toMatch(/didn.t/)
+    expect(refused('not move MSFT from Swing to Core', [SWING(), core])).toMatch(/didn.t/)
+    // ("don't move …" is refused too — the anchor alone already keeps it out)
+    expect(refused("don't move MSFT from Swing to Core", [SWING(), core])).toMatch(/didn.t/)
+    // control: the same plan, not negated, is the licensed transfer
+    expect(refused('move MSFT from Swing to Core', [SWING(), core])).toBe(null)
+  })
   it('CONTROL: "move" alone is still no destroy verb ("move MSFT on Swing to the top" removes nothing it may)', () => {
     expect(refused('move MSFT on Swing to the top', [SWING()])).toMatch(/didn.t ask/)
   })
