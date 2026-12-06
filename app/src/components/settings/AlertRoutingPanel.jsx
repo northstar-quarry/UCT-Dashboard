@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import styles from '../../pages/Settings.module.css'
+import QuietHoursRow from './QuietHoursRow'
 
 // ── FT-036 + FT-033 — where your alerts go, and your webhooks ───────────
 // Two dark surfaces, each probed on mount: /api/alerts/routing answers 404
@@ -133,6 +134,7 @@ export default function AlertRoutingPanel({ fetcher }) {
   return (
     <>
       <RoutingRow fetcher={fetcher} />
+      <QuietHoursRow fetcher={fetcher} />
       <WebhooksRow fetcher={fetcher} />
     </>
   )

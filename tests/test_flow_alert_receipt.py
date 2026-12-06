@@ -1,0 +1,419 @@
+"""The receipt behind the Discord alert link — the tier split, and the OCC trap.
+
+WHAT THIS FILE EXISTS TO MAKE IMPOSSIBLE
+----------------------------------------
+`tests/test_flow_alert_link.py` proves the token is sound. This file proves the
+thing that READS it does not give away more than the owner decided, and does not
+silently read the wrong contract:
+
+1. ⛔⛔ **THE SILENT OCC TRAP.** The token's canonical scope stores `Y-M-D`;
+   `flow_print_conditions.occ_symbol` parses `M/D/Y`. Handing it the scope value
+   directly does NOT raise -- it builds a DIFFERENT, non-existent contract, the
+   vendor answers 200 with zero trades, and a $12.5M alert renders "0 prints".
+   The rail pins the conversion AND pins that the unconverted form produces a
+   different symbol, so the bug cannot come back as a refactor.
+2. ⛔ **THE TIER SPLIT IS THE PAYWALL.** Summary free, per-print rows paid
+   (owner decision, 2026-12-05). A rail asserts `prints is None` for an
+   unpaid caller -- `is None`, not "falsy", because `[]` is falsy too and would
+   mean "we looked and there were none", which is a different claim.
+3. ⛔ **A VALID TOKEN IS NOT A PAID CREDENTIAL.** The token says WHAT, the
+   session says WHO. A rail holds that a perfectly valid token on its own never
+   yields a print row.
+4. ⛔ **THE PAID CHECK FAILS CLOSED.** An auth.db failure must downgrade to the
+   summary, never raise and never open.
+5. ⛔ **THE REFUSAL PAGE REFLECTS CALLER-CONTROLLED QUERY PARAMETERS** before
+   any token has been verified, so an unescaped one is reflected XSS on an
+   anonymous surface. A rail feeds it a `<script>` tag.
+6. ⛔ **THE PAGE MUST OUTRANK `spa_fallback`**, which answers any unmatched GET
+   with index.html. A rail reads the real app's route table.
+
+Every rail here was mutation-proved: see the module docstring note in
+`api/routers/flow_alert_receipt.py` for which edits turn which test red.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from api import flow_alert_link as fal            # noqa: E402
+from api import flow_print_conditions as fpc      # noqa: E402
+from api.routers import flow_alert_receipt as far  # noqa: E402
+
+SECRET = "unit-test-alert-link-secret"
+PUSH = "unit-test-push-secret"
+
+SYM, CP, K, X = "NVDA", "C", "950", "2027-06-18"
+DAY = "2026-12-02"
+
+#: Two prints: one ordinary, one multi-leg (a spread leg) carrying most of the
+#: premium. That asymmetry is the point of the summary band -- see
+#: `flow_print_conditions.summarize`'s own note on premium vs count.
+PRINTS = [
+    {"ts_ns": 1_764_700_000_000_000_000, "price": 12.50, "size": 100,
+     "premium": 125_000.0, "exchange": 1, "conditions": [219],
+     "is_cancel": False, "is_multi_leg": False, "is_single_leg": False,
+     "is_iso": True, "is_extended_hours": False},
+    {"ts_ns": 1_764_700_500_000_000_000, "price": 13.00, "size": 900,
+     "premium": 1_170_000.0, "exchange": 2, "conditions": [233],
+     "is_cancel": False, "is_multi_leg": True, "is_single_leg": False,
+     "is_iso": False, "is_extended_hours": False},
+]
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("FLOW_ALERT_LINK_SECRET", SECRET)
+    monkeypatch.delenv("FLOW_ALERT_LINK_TTL_SECONDS", raising=False)
+    monkeypatch.delenv("PUSH_SECRET", raising=False)
+    # A key, so `fpc.enabled()` is True; every test stubs the fetch itself.
+    monkeypatch.setattr(fpc, "API_KEY", "unit-test-key", raising=False)
+
+
+@pytest.fixture
+def tape(monkeypatch):
+    """The vendor tape, stubbed. Returns the mutable list the route will read."""
+    box = {"prints": list(PRINTS)}
+
+    def _contract_prints(symbol, cp, strike, exp_mdy, date_iso):
+        box["calls"] = box.get("calls", []) + [(symbol, cp, strike, exp_mdy, date_iso)]
+        return box["prints"]
+
+    monkeypatch.setattr(fpc, "contract_prints", _contract_prints)
+    return box
+
+
+@pytest.fixture
+def client(monkeypatch):
+    """A bare app carrying ONLY this router, so nothing else can answer."""
+    app = FastAPI()
+    app.include_router(far.router)
+    return TestClient(app)
+
+
+def _token(scope_day=DAY, sym=SYM, cp=CP, k=K, x=X, ttl=None):
+    return fal.mint(fal.scope_key(sym, cp, k, x, scope_day), ttl=ttl)
+
+
+def _qs(**over):
+    q = {"s": SYM, "cp": CP, "k": K, "x": X, "d": DAY, "t": _token()}
+    q.update(over)
+    return q
+
+
+def _paid(monkeypatch, value: bool):
+    monkeypatch.setattr(far, "_viewer_is_paid", lambda request: value)
+
+
+# ── 1. The OCC date trap ────────────────────────────────────────────────────
+
+def test_mdy_from_iso_converts_the_scope_date_to_the_form_occ_symbol_parses():
+    assert far.mdy_from_iso("2027-06-18") == "6/18/2027"
+    assert far.mdy_from_iso("2027-01-02") == "1/2/2027"
+
+
+def test_the_UNCONVERTED_iso_date_builds_a_DIFFERENT_contract_and_does_not_raise():
+    """⛔⛔ The whole reason `mdy_from_iso` exists. This is the bug's signature:
+    no exception, just a different symbol the vendor has no trades for."""
+    right = fpc.occ_symbol(SYM, CP, K, far.mdy_from_iso(X))
+    wrong = fpc.occ_symbol(SYM, CP, K, X)          # the ISO string, straight in
+    assert right == "O:NVDA270618C00950000"
+    assert wrong != right                           # it "works", and it is wrong
+    assert wrong == "O:NVDA18202706C00950000"
+
+
+def test_the_route_hands_the_tape_the_MDY_form_not_the_scope_form(client, tape, monkeypatch):
+    _paid(monkeypatch, False)
+    r = client.get("/api/alert-receipt", params=_qs())
+    assert r.status_code == 200
+    assert tape["calls"] == [(SYM, CP, K, "6/18/2027", DAY)]
+
+
+# ── 2 & 3. The tier split ──────────────────────────────────────────────────
+
+def test_an_UNPAID_caller_with_a_valid_token_gets_the_summary_and_NO_prints(
+        client, tape, monkeypatch):
+    _paid(monkeypatch, False)
+    b = client.get("/api/alert-receipt", params=_qs()).json()
+    assert b["ok"] is True
+    assert b["tier"] == "summary"
+    assert b["summary"]["prints"] == 2
+    # ⛔ `is None`, not falsy: `[]` would mean "we looked and found none".
+    assert b["prints"] is None
+    assert b["locked"]
+
+
+def test_a_PAID_caller_gets_the_per_print_rows(client, tape, monkeypatch):
+    _paid(monkeypatch, True)
+    b = client.get("/api/alert-receipt", params=_qs()).json()
+    assert b["tier"] == "prints"
+    assert "locked" not in b
+    assert len(b["prints"]) == 2
+    assert b["prints"][1]["is_multi_leg"] is True
+
+
+def test_the_summary_reports_the_spread_leg_share_BY_PREMIUM(client, tape, monkeypatch):
+    """⭐ 2 prints, 1 multi-leg: by COUNT that is 50%, by PREMIUM it is 90%. The
+    band must quote the premium share, which is the starker and truer number."""
+    _paid(monkeypatch, False)
+    sm = client.get("/api/alert-receipt", params=_qs()).json()["summary"]
+    assert sm["ml_prints"] == 1
+    assert round(sm["ml_premium_pct"]) == 90
+    assert round(sm["ml_size_pct"]) == 90
+
+
+# ── 4. The paid check is a separate question, and fails closed ─────────────
+
+def test_a_VALID_TOKEN_ALONE_never_yields_a_print_row(client, tape, monkeypatch):
+    """⛔ No session, no bearer, a perfect token. `_viewer_is_paid` is NOT stubbed
+    here: this is the real predicate answering for an anonymous caller."""
+    b = client.get("/api/alert-receipt", params=_qs()).json()
+    assert b["ok"] is True and b["tier"] == "summary" and b["prints"] is None
+
+
+def test_the_paid_check_FAILS_CLOSED_when_auth_db_raises(client, tape, monkeypatch):
+    import api.services.auth_service as auth_service
+
+    def _boom(_token):
+        raise RuntimeError("auth.db is locked")
+
+    monkeypatch.setattr(auth_service, "validate_session", _boom)
+    r = client.get("/api/alert-receipt", params=_qs(),
+                   cookies={"uct_session": "whatever"})
+    assert r.status_code == 200                 # not a 500 for a paying member
+    assert r.json()["prints"] is None           # and not the tape, either
+
+
+def test_the_PUSH_SECRET_bearer_reads_the_full_payload(client, tape, monkeypatch):
+    monkeypatch.setenv("PUSH_SECRET", PUSH)
+    b = client.get("/api/alert-receipt", params=_qs(),
+                   headers={"Authorization": f"Bearer {PUSH}"}).json()
+    assert b["tier"] == "prints" and len(b["prints"]) == 2
+
+
+def test_a_WRONG_bearer_does_not(client, tape, monkeypatch):
+    monkeypatch.setenv("PUSH_SECRET", PUSH)
+    b = client.get("/api/alert-receipt", params=_qs(),
+                   headers={"Authorization": "Bearer not-the-secret"}).json()
+    assert b["prints"] is None
+
+
+# ── 5. Refusals ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("over,kind,status", [
+    ({"t": ""}, fal.MISSING, 401),
+    ({"t": "v1.garbage.signature"}, fal.INVALID, 403),
+    ({"s": "AMD"}, fal.SCOPE_MISMATCH, 403),     # signed for NVDA, asked for AMD
+    ({"k": "960"}, fal.SCOPE_MISMATCH, 403),
+    ({"cp": "P"}, fal.SCOPE_MISMATCH, 403),
+    ({"d": "2026-12-01"}, fal.SCOPE_MISMATCH, 403),
+])
+def test_a_refused_link_carries_the_classification_and_NO_data(
+        client, tape, over, kind, status):
+    r = client.get("/api/alert-receipt", params=_qs(**over))
+    assert r.status_code == status
+    b = r.json()
+    assert b["ok"] is False and b["error"] == kind
+    assert "summary" not in b and "prints" not in b
+
+
+def test_an_EXPIRED_link_is_410_and_says_so_rather_than_refusing(client, tape):
+    token = fal.mint(fal.scope_key(SYM, CP, K, X, DAY),
+                     now=int(time.time()) - 100, ttl=1)
+    r = client.get("/api/alert-receipt", params=_qs(t=token))
+    assert r.status_code == 410
+    assert r.json()["error"] == fal.EXPIRED
+    assert "expired" in r.json()["message"].lower()
+
+
+def test_a_token_minted_under_a_DIFFERENT_secret_is_INVALID(client, tape, monkeypatch):
+    monkeypatch.setenv("FLOW_ALERT_LINK_SECRET", "somebody-elses-key")
+    forged = _token()
+    monkeypatch.setenv("FLOW_ALERT_LINK_SECRET", SECRET)
+    assert client.get("/api/alert-receipt", params=_qs(t=forged)).status_code == 403
+
+
+# ── 6. The vendor cannot 500 a member's page ───────────────────────────────
+
+def test_a_vendor_failure_reads_as_UNAVAILABLE_not_as_a_confident_zero(
+        client, tape, monkeypatch):
+    """⚠️ `contract_prints` returns None on every failure path. The receipt must
+    say "could not read", never render a confident 0 for a $12.5M alert."""
+    tape["prints"] = None
+    b = client.get("/api/alert-receipt", params=_qs()).json()
+    assert b["ok"] is True
+    assert b["available"] is False
+    assert "summary" not in b
+    assert b["reason"]
+
+
+def test_an_EMPTY_tape_is_available_and_reports_zero(client, tape):
+    tape["prints"] = []
+    b = client.get("/api/alert-receipt", params=_qs()).json()
+    assert b["available"] is True and b["summary"]["prints"] == 0
+
+
+def test_no_vendor_key_says_NOT_CONFIGURED_rather_than_zero(client, monkeypatch):
+    monkeypatch.setattr(fpc, "API_KEY", "", raising=False)
+    b = client.get("/api/alert-receipt", params=_qs()).json()
+    assert b["available"] is False and "configured" in b["reason"]
+
+
+# ── 7. The page ────────────────────────────────────────────────────────────
+
+def test_the_page_renders_the_band_and_a_TEASER_for_an_unpaid_caller(
+        client, tape, monkeypatch):
+    _paid(monkeypatch, False)
+    r = client.get("/flow/alert", params=_qs())
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/html")
+    body = r.text
+    assert "NVDA $950 Call" in body
+    assert "Spread-leg premium" in body
+    assert "Sign in" in body
+    # ⛔ The print table must not be on an unpaid page at all.
+    assert "<table" not in body
+
+
+def test_the_page_renders_the_TABLE_for_a_paid_caller(client, tape, monkeypatch):
+    _paid(monkeypatch, True)
+    body = client.get("/flow/alert", params=_qs()).text
+    assert "<table" in body
+    assert "SPREAD LEG" in body and "ISO" in body
+    assert "Sign in" not in body
+
+
+def test_the_SUCCESS_page_escapes_the_symbol_it_reflects(client, tape, monkeypatch):
+    """⛔ Reflected-XSS rail, aimed at the path that actually reflects.
+
+    ⚰️ This test used to hit the REFUSED page and was VACUOUS: that page renders
+    only the fixed strings in `_MESSAGE`, never `s`, so "no <script> in the body"
+    held for every implementation and the rail stayed green with `_esc` gutted
+    (caught by mutation, 2026-12-05). The reflection is on the SUCCESS page,
+    through `_contract_label`.
+
+    `scope_key` puts no character restriction on the symbol, so a hostile one is
+    a mintable scope -- which is why this test can hold the secret and build the
+    link the page must survive.
+    """
+    _paid(monkeypatch, False)
+    hostile = "<script>alert(1)</script>"
+    r = client.get("/flow/alert", params=_qs(s=hostile, t=_token(sym=hostile)))
+    assert r.status_code == 200, "the hostile symbol must reach the SUCCESS page"
+    assert "<script>" not in r.text and "</script>" not in r.text
+    assert "&lt;script&gt;" in r.text          # present, and inert
+
+
+def test_a_refused_page_reflects_nothing_the_caller_controls(client, tape):
+    """The other half of the pair: the refusal page is fixed copy by design, so
+    it cannot carry an injection whatever the query said."""
+    r = client.get("/flow/alert", params=_qs(s="<script>alert(1)</script>", t=""))
+    assert r.status_code == 401
+    assert "script" not in r.text.lower()
+    assert "This link cannot be opened" in r.text
+
+
+def test_both_routes_refuse_to_be_cached_indexed_or_to_leak_the_token_as_a_referer(
+        client, tape, monkeypatch):
+    _paid(monkeypatch, False)
+    for path in ("/api/alert-receipt", "/flow/alert"):
+        h = client.get(path, params=_qs()).headers
+        assert "no-store" in h["cache-control"]
+        # ⭐ The token is in the QUERY STRING, so this header is what stops a
+        # click off the page handing the whole signed link to a third party.
+        assert h["referrer-policy"] == "no-referrer"
+        assert "noindex" in h["x-robots-tag"]
+
+
+# ── 8. Wiring in the REAL app ──────────────────────────────────────────────
+
+@pytest.fixture(scope="module")
+def real_app():
+    from api.main import app
+    return app
+
+
+def test_both_routes_are_SERVED_by_the_real_app(real_app):
+    served = {(r.path, m) for r in real_app.routes
+              for m in (getattr(r, "methods", None) or set())}
+    assert ("/api/alert-receipt", "GET") in served
+    assert ("/flow/alert", "GET") in served
+
+
+def test_the_page_is_registered_AHEAD_of_the_spa_catch_all(real_app):
+    """⛔ `spa_fallback` answers ANY unmatched GET with index.html. Registered
+    after it, /flow/alert would hand the member an SPA shell that renders
+    nothing for that URL."""
+    paths = [getattr(r, "path", "") for r in real_app.routes]
+    assert "/{full_path:path}" in paths, "the SPA catch-all moved; re-derive this rail"
+    assert paths.index("/flow/alert") < paths.index("/{full_path:path}")
+
+
+def test_the_page_is_passed_through_by_the_FRONT_DOOR_not_answered_with_the_shell():
+    """⛔ THE SECOND LAYER, and the one this suite originally missed.
+
+    `api/front_app.py` is a separate service in front of `web`: it serves the
+    built frontend itself and passes everything else through. A GET outside
+    `/api` that is neither a file it serves nor listed in `PROXY_PATHS` gets the
+    APP SHELL, so a member tapping an alert card would land on an SPA with no
+    route for this URL and see nothing.
+
+    ⚰️ Caught by CI, not here, on 2026-12-06 (`Front door / parity`).
+    `test_the_page_is_registered_AHEAD_of_the_spa_catch_all` passes and is about
+    ordering INSIDE `api.main`; the front door sits ABOVE that, so the in-app
+    rail cannot see this and the two facts need two tests.
+
+    The JSON read needs no entry: it is under `/api`, which is passed through
+    wholesale.
+    """
+    from api import front_app
+    assert "/flow/alert" in front_app.PROXY_PATHS
+    assert not any(p == "/api/alert-receipt" for p in front_app.PROXY_PATHS), (
+        "/api/* is already passed through wholesale; listing it would be noise")
+
+
+def test_the_receipt_path_is_NOT_under_the_flow_proxy_prefixes():
+    """⛔ `/api/flow...` is forwarded to the flow-worker by plain prefix match,
+    and that pod cannot answer "is this member paid" (the vouch carries no
+    plan). A path under those prefixes would be proxied away from the only pod
+    that can serve the paid tier."""
+    from api import flow_proxy
+    for path in ("/api/alert-receipt", "/flow/alert"):
+        assert not any(path.startswith(p) for p in flow_proxy.PROXY_PREFIXES), path
+
+
+def test_neither_route_is_classified_by_the_staged_read_gate():
+    """⚠️ Deliberate: the staged gate would 401 the anonymous SUMMARY the link
+    exists to serve. The paid tier is gated in-handler instead. If somebody adds
+    these to GATED_READS, that is a product decision and this rail should be the
+    thing that makes them say so."""
+    from api import open_reads_gate as org
+    assert org.family_of("/api/alert-receipt") is None
+    assert org.family_of("/flow/alert") is None
+
+
+def test_both_routes_are_RECORDED_in_the_read_baseline_with_a_live_marker():
+    """⛔ The auditor counts an inline-gated read as gated only while its marker
+    is in the handler's comment-stripped code, so deleting the verify call turns
+    tests/test_auth_surface_reads.py red. This rail pins that the recorded
+    marker is the real function name, which is what makes that work."""
+    from api import auth_surface_check as asc
+    baseline = asc.load_read_baseline()
+    for path in ("/api/alert-receipt", "/flow/alert"):
+        entry = baseline[("GET", path)]
+        assert entry["kind"] == "inline"
+        assert entry["marker"] == "verify_scope_token"
+        assert entry["reason"].strip()
+        assert hasattr(far, entry["marker"])
+
+
+def test_the_handlers_really_CALL_the_marker_so_the_audit_is_not_vacuous():
+    import inspect
+    for fn in (far.alert_receipt, far.alert_receipt_page):
+        assert "verify_scope_token(" in inspect.getsource(fn)

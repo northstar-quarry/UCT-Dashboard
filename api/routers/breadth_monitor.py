@@ -1995,7 +1995,8 @@ def get_breadth_live_tip(user: dict = Depends(require_paid)):
         except Exception:                            # noqa: BLE001 - the built-in tip still answers
             mine = {}
     return {"ok": True, "session_date": tip["session_date"], "t": tip["t"], "as_of": tip.get("as_of"),
-            "data_as_of": tip.get("data_as_of"), "row": tip.get("row") or {}, "custom": mine}
+            "data_as_of": tip.get("data_as_of"), "row": tip.get("row") or {}, "custom": mine,
+            "universes": tip.get("universes") or {}}
 
 
 @router.get("/api/breadth-monitor/live/drill/{metric_key}")
@@ -2383,6 +2384,7 @@ async def post_breadth_custom_compile(request: Request, user: dict = Depends(req
     out = bc.compile_text(text)
     if out.get("ok"):
         out["now"] = _custom_now(out["rule"])
+        out["better"] = bc.better_of(out["rule"])
     return out
 
 
@@ -2395,7 +2397,8 @@ async def post_breadth_custom_preview(request: Request, _user: dict = Depends(re
         rule = bc.validate(body.get("rule"))
     except bc.RuleError as e:
         return {"ok": False, "reason": str(e)}
-    return {"ok": True, "rule": rule, "readback": bc.readback(rule), "now": _custom_now(rule)}
+    return {"ok": True, "rule": rule, "readback": bc.readback(rule), "now": _custom_now(rule),
+            "better": bc.better_of(rule)}
 
 
 @router.get("/api/breadth-monitor/custom")

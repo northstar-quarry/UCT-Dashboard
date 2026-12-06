@@ -685,7 +685,7 @@ def _snapshot():
     from api.services.massive import _get_client
     client = _get_client()
     snap = client.get_full_market_snapshot() or {}
-    return ({t: d["last_price"] for t, d in snap.items() if d.get("last_price")},
+    return ({t: px for t, d in snap.items() if (px := bl.engine_price(d))},
             {t: d["today_vol"] for t, d in snap.items() if d.get("today_vol")},
             {t: d["day_open"] for t, d in snap.items() if d.get("day_open")},
             {t: d["day_high"] for t, d in snap.items() if d.get("day_high")},

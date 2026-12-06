@@ -163,7 +163,7 @@ import EvidenceTab from './EvidenceTab'
 import ProofBadges from '../proof/ProofBadges'
 import MemberDataPanel from './MemberDataPanel'
 // G15 — LazyFindMore: "find more like this" for the open saved indicator (lazy, in the same door).
-import { LazySignalBacktest, LazyFindMore } from '../proof/signalBacktestDoor'
+import { LazySignalBacktest, LazyFindMore, BACKTEST_ASK } from '../proof/signalBacktestDoor'
 // ⭐⭐ G13 — the draft as a Pine v6 script, checked against UCT's Pine engine first (lazy: `pineExportDoor`)
 import { LazyPineExport } from '../pineExport/pineExportDoor'
 import SharePanel from './SharePanel'
@@ -1089,6 +1089,9 @@ export default function BuilderSheet({
   /** P2 — `{defId, version}` the conversation box last saved, or null. Cleared
    *  whenever the sheet (re)opens a definition, i.e. the form is fresh again. */
   const [conversationSaved, setConversationSaved] = useState(null)
+  // ⭐ coverage C — the member's last ask in the conversation; a backtest ask opens the backtest card (G7) at once
+  const [lastAsk, setLastAsk] = useState('')
+  const backtestAsked = BACKTEST_ASK.test(lastAsk)
   useEffect(() => { setConversationSaved(null) }, [editing])
   // ⭐⭐ H5 — THE MARKS THIS DRAFT CARRIES: the stored document's own (`meta.expectations`) when one is
   // opened (and again from the store's copy after a save), none for a new formula.
@@ -2651,6 +2654,7 @@ export default function BuilderSheet({
                   workingScript={editing && editing.runtime && pineText.trim() ? { lane: 'pine', source: pineText, name } : null}
                   onAttachScript={(definition) => attachPineCopy(definition)}
                   onCommitState={setConverseCommit} commitRef={converseCommitRef}
+                  onAsk={setLastAsk}
                   onSaved={(defId, version) => setConversationSaved({ defId, version, formPrint: formPrintRef.current })} />
               )}
               {/* ── THE AI DOOR, ONE-SHOT (Phase D Task 13) — the same slot, while the
@@ -2858,7 +2862,8 @@ export default function BuilderSheet({
           {previewDefinition ? <ProofBadges def={previewDefinition} /> : null}
           {/* ⭐⭐ G7 — how the draft's signal did on this chart's history, against its base rate (closed until opened) */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (
-            <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym} />
+            <LazySignalBacktest def={previewDefinition} bars={bars} tf={tf} sym={sym}
+              key={backtestAsked ? 'asked' : 'closed'} initialOpen={backtestAsked} />
           ) : null}
           {/* ⭐ H11 — one refinement from the backtest, against the base rate, applied only on the member's press */}
           {result?.ok && previewDefinition && Array.isArray(bars) && bars.length > 0 ? (

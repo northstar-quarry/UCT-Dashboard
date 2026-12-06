@@ -393,13 +393,13 @@ describe('⛔ the manager is REACHABLE — mounted on the settings page', () => 
     expect(mountedInSection(stringOnly, args).found).toBe(false)
   })
 
-  it('⭐ `/settings` imports the manager and renders it inside a Preferences card', () => {
+  it('⭐ `/settings` imports the manager and renders it inside an Alerts & watches card', () => {
     const src = readSrc(SETTINGS)
     const name = defaultImportName(src, SPEC)
     expect(name, `Settings.jsx no longer imports ${SPEC} — the alert manager is unreachable again`)
       .toBeTruthy()
     const { found, reason } = mountedInSection(src, {
-      key: 'preferences', cardId: 'indicatorAlerts', name,
+      key: 'alerts', cardId: 'indicatorAlerts', name,
     })
     expect(found,
       'the alert manager is not mounted on /settings: ' + reason + '. A member with alerts on '
