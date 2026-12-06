@@ -68,7 +68,7 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: E402,F401 -- fixtur
 RANGE_14 = RANGE_JS.replace("name: 'Range %'", "name: 'Range 14'")
 RANGE_LOOPS = RANGE_JS.replace(
     "inputs: { len: { type: 'int', default: 14, label: 'Length' } },",
-    "inputs: { len: { type: 'int', default: 600, label: 'Length' }, rows: { type: 'int', default: 30, label: 'Rows' } },"
+    "inputs: { len: { type: 'int', default: 50, label: 'Length' }, rows: { type: 'int', default: 12, label: 'Rows' } },"
 ).replace("    return { r:", "    let s = 0\n    for (let i = 0; i < bar.input.len; i++) {\n"
           "      for (let k = 0; k < bar.input.rows; k++) { s += 1 }\n    }\n    return { r:")
 
@@ -83,4 +83,4 @@ def test_THE_WIRE_an_edited_programs_title_follows_its_setting(conv, clean_env, 
 def test_THE_WIRE_loops_near_the_run_deadline_are_said(conv, clean_env, model, lane):
     model([writes_js(RANGE_LOOPS, reply="Draws the range.", name="Range %")])
     r = ask(conv, "draw the range with a heavy loop", accepts=ACCEPTS_JS)
-    assert r["ok"] is True and "18,000 steps on every bar" in r["reply"]
+    assert r["ok"] is True and "600 steps on every bar" in r["reply"]
