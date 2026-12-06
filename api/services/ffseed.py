@@ -1410,6 +1410,13 @@ def _write_forced(asof_iso: str) -> None:
         pass
 
 
+def force_token(raw: str, want: date) -> str:
+    """What the forced marker records for `FFSEED_FORCE_ASOF=raw`: the session's date, or the whole value when it
+    carries a `#suffix` (a second force of the same session)."""
+    raw = (raw or "").strip()
+    return raw if "#" in raw else want.isoformat()
+
+
 def forced_rebuild_due(now: Optional[datetime] = None) -> Optional[date]:
     """The session `FFSEED_FORCE_ASOF` asks to rebuild, when that is due: it must BE the newest closed
     session (an older build published after a newer one would roll every device back), must not have
@@ -1421,7 +1428,10 @@ def forced_rebuild_due(now: Optional[datetime] = None) -> Optional[date]:
     if not raw:
         return None
     try:
-        want = date.fromisoformat(raw)
+        # `YYYY-MM-DD#again`: the same session forced ONCE MORE (2026-12-05). The marker records the whole value, so a
+        # new suffix is a force not yet spent; without it a second force of a session needed the marker file removed
+        # on the volume by hand.
+        want = date.fromisoformat(raw.split("#", 1)[0].strip())
     except ValueError:
         log.warning("[ffseed] FFSEED_FORCE_ASOF=%r is not YYYY-MM-DD: ignored", raw)
         return None
@@ -1430,7 +1440,7 @@ def forced_rebuild_due(now: Optional[datetime] = None) -> Optional[date]:
     if want != target:
         log.warning("[ffseed] FFSEED_FORCE_ASOF=%s is not the newest closed session (%s): ignored", raw, target)
         return None
-    if _read_forced() == want.isoformat():
+    if _read_forced() == force_token(raw, want):
         global _force_spent_said
         if _force_spent_said != raw:                 # once per process: the variable may stay set
             _force_spent_said = raw
@@ -1702,7 +1712,7 @@ def tick(now: Optional[datetime] = None) -> Optional[dict]:
     forced = forced_rebuild_due(now)
     if forced is not None:
         m = nightly(forced, forced=True)
-        _write_forced(forced.isoformat())
+        _write_forced(force_token(os.environ.get("FFSEED_FORCE_ASOF", ""), forced))
         if m.get("refused"):
             from api.services import ffseed_intraday as intraday
             left = _retries_left(_read_retry())

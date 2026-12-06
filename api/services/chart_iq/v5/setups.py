@@ -16,7 +16,9 @@ zone, or the 10/20 EMA / 50-day): a pattern in empty space is noise. Each carrie
   Pocket pivot        an up close on volume over every down-day volume of the prior 10 sessions, within 1.5 ATR of the 10 EMA,
                       over the 50-day
   MA remount          the first close back over the 50-day after 5+ closes under it
-  Launch pad          10/20 EMA and 50-day within 4% of each other, price over all three, a 10-session range <= 10%
+  Launch pad          10/20 EMA and 50-day within 3% of each other with the 50-day rising, price over all three, a 10-session
+                      range <= 8%, after a 20%+ run in the prior 60 sessions; marked on the FIRST day of a pad only (the
+                      looser rule fired on 23% of random charts, every day of every pad)
   Breakout            the close that takes a base's pivot, on >= 1.4x volume ("Breakout (light volume)" under that)
 The Kell events (Wedge pop, EMA crossback, Reversal extension) come from cycle.py and are added by read.py.
 """
@@ -42,6 +44,16 @@ def _upper(S, k, frac=0.5):
 
 def _near(x, y, a, m=0.5):
     return y is not None and abs(x - y) <= m * a
+
+
+def _pad(S, k):
+    """10/20 EMA and a rising 50-day within 3%, price over all three, a tight 10 sessions, after a 20%+ run."""
+    if k < 70 or not S.s50[k] or not S.s50[k - 10]:
+        return False
+    mas = (S.e10[k], S.e20[k], S.s50[k])
+    rng = max(S.h[k - 9:k + 1]) / min(S.l[k - 9:k + 1]) - 1
+    run = max(S.h[k - 60:k - 9]) / min(S.l[k - 70:k - 9]) - 1
+    return max(mas) / min(mas) - 1 <= 0.03 and S.s50[k] > S.s50[k - 10] and S.c[k] > max(mas) and rng <= 0.08 and run >= 0.20
 
 
 def anchor_at(S, k, bases, levels, gaps_open):
@@ -129,10 +141,10 @@ def find(S, bases, levels, gaps_list, swing_lows, look=120):
                 cand.append(("MA remount", "first close back over the 50-day after %d under it" % below50, l, False))
             below50 = below50 + 1 if c < S.s50[k] else 0
         # launch pad
-        if S.s50[k] and k >= 10:
+        pad = _pad(S, k)
+        if pad and not _pad(S, k - 1):
             mas = (S.e10[k], S.e20[k], S.s50[k])
-            rng = max(S.h[k - 9:k + 1]) / min(S.l[k - 9:k + 1]) - 1
-            if max(mas) / min(mas) - 1 <= 0.04 and c > max(mas) and rng <= 0.10:
+            if True:
                 cand.append(("Launch pad", "10/20 EMA and 50-day within %.1f%%, price over all three" % (100 * (max(mas) / min(mas) - 1)), min(mas), True))
         # breakouts
         for b in bases:
