@@ -117,8 +117,8 @@ def test_S1_config_body_has_master_keys_when_off(monkeypatch):
 
 def test_S1_schema_and_prompt_hashes_are_masters():
     assert H(turn.envelope_schema([])) == "a06696e16c8fabff4fbf9d914c8e35379b250c15afad29631c8e07bdd20ec575"
-    assert H(turn.system_parts([])) == "262862fce22ec8344eb729d9d250a873fb90644d2510cfb9059b102502d35c3e"
-    assert H(turn.nl1_system_texts([])) == "a7fdf2fec46077d484c25505a797896d7253c1a29144248f1c4188d6b5a5ac0f"
+    assert H(turn.system_parts([])) == "477d38f3fe48714649b6733512a84e3b43d49483f511d82728d001b53dd7c2cf"
+    assert H(turn.nl1_system_texts([])) == "b9f8d3cc4f83898bc400352dbf717680f8aa430b0b81f88a824fca8a06b50965"
 
 
 def test_S1_off_the_ledger_route_does_not_exist(monkeypatch):
