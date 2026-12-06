@@ -1268,6 +1268,8 @@ def runtime_output_keys(definition: Mapping[str, Any]) -> list:
 ALERT_CALLS_KEY = "__alert"
 ALERT_CALLS_MESSAGE_MAX = 512
 _ALERT_CALL_RE = re.compile(r"(?<![\w.])alert\s*\(")
+#: (coverage item 2) a JavaScript document's alert call: ``bar.alert(message)`` (`jsLane/prelude.js`)
+_SCRIPT_ALERT_CALL_RE = re.compile(r"(?<!\w)bar\s*\.\s*alert\s*\(")
 
 
 def is_alert_calls_address(address: Any) -> bool:
@@ -1279,14 +1281,17 @@ def is_alert_calls_address(address: Any) -> bool:
 def runtime_offers_alert_calls(definition: Mapping[str, Any]) -> bool:
     """Does this runtime document's source call ``alert()``? Read off the source with its ``//``
     comments cut (``alertcondition`` is not ``alert``). It decides only whether the target is
-    OFFERED: the run's own record decides whether it ever fires."""
-    if not is_runtime_document(definition):
+    OFFERED: the run's own record decides whether it ever fires.
+    (coverage item 2, 2026-12-06) A JavaScript document offers it when its source calls ``bar.alert(``."""
+    from api.services import script_definitions as _sd
+    script = _sd.is_script(definition)
+    if not script and not is_runtime_document(definition):
         return False
     src = (definition.get("compute") or {}).get("source")
     if not isinstance(src, str):
         return False
     code = "\n".join(line.split("//", 1)[0] for line in src.splitlines())
-    return bool(_ALERT_CALL_RE.search(code))
+    return bool((_SCRIPT_ALERT_CALL_RE if script else _ALERT_CALL_RE).search(code))
 
 
 def runtime_alert_keys(definition: Mapping[str, Any]) -> list:
@@ -1607,6 +1612,9 @@ def _admit_script_definition(row: Mapping[str, Any], def_id: str, definition: Ma
         if not key or key not in probe["columns"]:
             continue
         out.append((f"{def_id}.{key}", _make_script_value_fn(def_id, key, definition)))
+    if runtime_offers_alert_calls(definition):
+        # (coverage item 2) the script's bar.alert() calls: an event per closed bar, with its message
+        out.append((f"{def_id}.{ALERT_CALLS_KEY}", _make_script_value_fn(def_id, ALERT_CALLS_KEY, definition)))
     if not out:
         raise AdmissionRefused("plot", f"{def_id!r}: the script returns none of its declared plots")
     return out, (probe.get("drawings") or {}).get("note")
@@ -1632,6 +1640,18 @@ def _make_script_value_fn(def_id: str, plot_key: str, definition: Mapping[str, A
             return [None] * len(rows)
         r = ssl.run(source, rows, _inputs_for(definition, params), _script_reads_supply(definition, read_fns, rows, tf),
                     _script_data_supply(data_fns, rows, tf, sym))
+        if plot_key == ALERT_CALLS_KEY:
+            # (coverage item 2) 1.0 on a bar the script called bar.alert() on, else 0.0, with each bar's message
+            ran = min(len(rows), ssl.MAX_BARS)
+            pad = len(rows) - ran
+            values: list = [None] * pad + [0.0] * ran
+            messages: dict = {}
+            for at, said in (r.get("alerts") or {}).items():
+                if 0 <= at < ran:
+                    values[pad + at] = 1.0
+                    texts = [m for m in said if m]
+                    messages[pad + at] = "; ".join(texts)[:ALERT_CALLS_MESSAGE_MAX] if texts else None
+            return RuntimeAlertColumn(values, messages)
         col = r["columns"].get(plot_key)
         if col is None:
             raise AssertionError(f"{address}: the script no longer returns {plot_key!r}")
@@ -2590,6 +2610,11 @@ def user_value_function(user_id: Any, address: str
         made = (_make_runtime_alert_fn(row, def_id, definition) if plot_key == ALERT_CALLS_KEY
                 else _make_runtime_value_fn(row, def_id, plot_key, definition))
         return _with_line(made, user_id, def_id, plot_key, row.get("version"))
+    from api.services import script_definitions as _sd
+    if _sd.is_script(definition) and plot_key == ALERT_CALLS_KEY and runtime_offers_alert_calls(definition):
+        # (coverage item 2) a JavaScript document's bar.alert() target
+        return _with_line(_make_script_value_fn(def_id, ALERT_CALLS_KEY, definition), user_id, def_id,
+                          plot_key, row.get("version") if isinstance(row, Mapping) else None)
     keys = {str(p.get("key")) if isinstance(p, dict) else str(p)
             for p in (definition.get("plots") or [])}
     if plot_key not in keys:
