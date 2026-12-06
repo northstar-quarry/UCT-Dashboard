@@ -162,7 +162,7 @@ export function readingsOf(def, { request = '', tf = 'D' } = {}) {
             const label = sayReading(s.label, binds)
             if (!s.shape) return { key: s.key, label, message: sayReading(s.message, binds) }
             const t = fillShape(patternOf(s.shape), binds)
-            return t ? { key: s.key, label, tree: t } : null
+            return t ? { key: s.key, label, tree: t, ...(s.memory ? { memory: { ...s.memory } } : {}) } : null
           })
           .filter(Boolean)
         out.push({ id: entry.id, uid: id, kind: entry.kind, topic: entry.topic, site: { output: key, path },

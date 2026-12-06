@@ -264,6 +264,8 @@ STUDIO_ACTIONS = frozenset({
     # The member pressed Undo on a preview at least once in this conversation: the answer
     # drew, and was not what they wanted (plan section 7, L7).
     "undone",
+    # Design A3: a door flip naming a number no built node holds was dropped from the chips.
+    "flip_without_site",
 })
 #: Output/presentation kinds a saved conversation's definition carries (shape).
 _KINDS = frozenset({

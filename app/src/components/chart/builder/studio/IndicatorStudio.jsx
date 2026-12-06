@@ -58,6 +58,18 @@ import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRef
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { readingsOf } from '../authoring/readings'
+import { sparkPath } from '../authoring/assumptionFlips'
+import { logStudioAction } from '../authoring/studioTelemetry'
+
+/** ⭐ Design A3: the member's "always read it this way" (the existing remembered-choice store, off by default). */
+export const READING_MEMORY_URL = '/api/user-definitions/assistant-memory'
+async function rememberReading(memory) {
+  try {
+    const r = await fetch(READING_MEMORY_URL, { method: 'PUT', credentials: 'include', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: memory.question, value: memory.value }) })
+    return r.ok
+  } catch { return false }
+}
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
 import MicButton from './MicButton'
 import CodeView, { codeLines } from './CodeView'
@@ -139,7 +151,7 @@ function saidParts(said) {
 const meaningOf = (said) => saidParts(said).meaning
 
 /** A chip popover: alternatives of a flip, or a number to change. */
-function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, problem: pickProblem = null }) {
+function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, problem: pickProblem = null, remember = null }) {
   const ref = useRef(null)
   const [draft, setDraft] = useState(chip && chip.kind === 'setting' ? String(chip.value) : '')
   const [problem, setProblem] = useState(null)
@@ -187,6 +199,11 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, pr
               disabled={busy || r.current} aria-pressed={r.current}
               onClick={() => !r.current && onPick(r.choice)}>
               <span className={styles.optionText}>{r.label}{r.current ? <span className={styles.optionNow}> (now)</span> : null}</span>
+              {r.spark ? (
+                <svg className={styles.optionSpark} width="60" height="14" viewBox="0 0 60 14" aria-hidden="true" data-testid="create-indicator-reading-spark">
+                  <path d={r.spark} fill="none" stroke="currentColor" strokeWidth="1.2" />
+                </svg>
+              ) : null}
               <span className={styles.optionCount} data-testid="create-indicator-flip-count">
                 {Number.isInteger(r.count) ? r.count.toLocaleString('en-US') : (r.current ? '' : 'tap to try')}
               </span>
@@ -194,6 +211,11 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, pr
           </li>
         ))}
       </ul>
+      {remember && (
+        <label className={styles.popNote} data-testid="create-indicator-reading-remember">
+          <input type="checkbox" checked={remember.on} onChange={(e) => remember.set(e.target.checked)} /> Always read it this way for me
+        </label>
+      )}
       {pickProblem && <p className={styles.popProblem} role="alert" data-testid="create-indicator-reading-refused">{pickProblem}</p>}
       <p className={styles.popNote}>Counts are arrows in the last year on this chart. Your pick redraws it; Undo takes it back.</p>
     </div>
@@ -555,6 +577,13 @@ export default function IndicatorStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read at the build only
   }, [buildEntry, stacked])
 
+  // ⭐ Design A3: a door flip no built node backs is dropped from the chips and logged once per build
+  const unsitedKey = (rule.unsited || []).join(',')
+  useEffect(() => {
+    if (!unsitedKey) return
+    logStudioAction(state.lineage, 'flip_without_site', { surface: 'studio' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per set of dropped flips
+  }, [unsitedKey])
   const [openChip, setOpenChip] = useState(null)
   useEffect(() => { setOpenChip(null) }, [state.revision])
   const chipNow = rule.chips.find((c) => c.id === openChip)
@@ -563,15 +592,17 @@ export default function IndicatorStudio({
     if (chipNow && chipNow.reading) {
       // ⭐ Design A: each sibling reading counted on this chart by applying it locally (no request)
       const r = chipNow.reading
-      const rows = [{ label: r.current.label.charAt(0).toUpperCase() + r.current.label.slice(1), current: true, count: fire ? fire.count : null }]
+      const spark = (f) => (f && f.values ? sparkPath(f.values, { w: 60, h: 14 }) : '')
+      const rows = [{ label: r.current.label.charAt(0).toUpperCase() + r.current.label.slice(1), current: true, count: fire ? fire.count : null, spark: spark(fire) }]
       for (const c of r.choices) {
         let count = null
+        let line = ''
         if (c.tree && compute && bars) {
           const out = readingTurn(state, r, c.key, { gateCtx: { tf, symbol: sym } })
           const f = out && out.ok ? countFires(compute, out.state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null
-          if (f) count = f.count
+          if (f) { count = f.count; line = spark(f) }
         }
-        rows.push({ label: c.label, choice: c, current: false, count: Number.isInteger(count) ? count : null })
+        rows.push({ label: c.label, choice: c, current: false, count: Number.isInteger(count) ? count : null, spark: line })
       }
       return rows
     }
@@ -598,12 +629,15 @@ export default function IndicatorStudio({
   // "Done. 5 arrows this year instead of 159." after a pick
   const [flipNote, setFlipNote] = useState(null)   // {from: count|null, revision}
   const [readProblem, setReadProblem] = useState(null)
+  const [rememberPick, setRememberPick] = useState(false)
+  useEffect(() => { setRememberPick(false) }, [openChip])
   useEffect(() => { setReadProblem(null) }, [openChip])
   const pickFlip = useCallback(async (choice) => {
     if (chipNow && chipNow.reading) {
       const r = chipNow.reading
       if (choice && choice.tree) {
         const out = conv.readingTo(r, choice.key) || { ok: false }
+        if (out.ok && rememberPick && choice.memory) void rememberReading(choice.memory)
         if (out.ok) { setFlipNote({ from: fire ? fire.count : null, revision: state.revision }); setOpenChip(null) }
         else if (out.stale) setOpenChip(null)
         else setReadProblem(plainText(out.message || "I couldn't build that reading, so nothing changed."))
@@ -618,7 +652,7 @@ export default function IndicatorStudio({
     setOpenChip(null)
     setFlipNote({ from: fire ? fire.count : null, revision: state.revision })
     await conv.flipTo(buildEntry, chipNow.flip, choice, { working: state.working })
-  }, [chipNow, buildEntry, conv, fire, state.revision, state.working])
+  }, [chipNow, buildEntry, conv, fire, state.revision, state.working, rememberPick])
 
   // ─── FOCUS (the 2026-10-06 contract): the box takes focus on open and after a turn ───
   const panelRef = useRef(null)
@@ -1097,7 +1131,8 @@ export default function IndicatorStudio({
       <RuleStrip rule={rule} built={!!state.working} onChip={setOpenChip} openChipId={openChip} busy={busy || saving}
         compact={floating} standInName={standIn ? plainText((standIn.meta && standIn.meta.name) || 'Stand-in') : null}
         popover={chipNow ? <ChipPopover chip={chipNow} rows={flipRows} onPick={pickFlip} busy={busy || saving}
-          onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} problem={readProblem} /> : null}
+          onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} problem={readProblem}
+          remember={chipNow.reading && chipNow.reading.choices.some((c) => c.memory) ? { on: rememberPick, set: setRememberPick } : null} /> : null}
         canUndo={conv.canUndo} onUndo={conv.undo} primary={primary} />
     </div>
   )
