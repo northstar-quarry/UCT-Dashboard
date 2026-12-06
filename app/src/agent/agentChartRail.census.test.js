@@ -47,7 +47,7 @@ function fixture() {
 // ── arguments from the capability's own schema ──
 const STRINGS = ['c1', 'c2', 'wl', 'AAPL', 'main', '1', 'Swing', 'Tech', 'Semis', 'grid', 'D', 'g0', '12', 'ovl:0', '#ff0000', '2026-01-02', '3M', 'W', 'in', 'companyOpen']
 const ARRAYS = [['AAPL'], ['AAPL', 'MSFT'], ['SPY', 'NVDA', 'AAPL', 'MSFT'], ['c1'], ['c1', 'c2']]
-function candidates(prop) {
+function candidates(prop, absent = false) {
   const types = [].concat(prop?.type || [])
   const out = []
   if (Array.isArray(prop?.enum)) out.push(...prop.enum)
@@ -59,6 +59,9 @@ function candidates(prop) {
     if (types.includes('object')) out.push({})
   }
   if (types.includes('null') && !out.includes(null)) out.push(null)
+  // an arg ADDED after the fact (`absentAsNull`) is enumerated ABSENT only — exactly as every plan written before it existed
+  // reads it — so adding one never shrinks the reach of the capability's other args inside the cap (the census stays what it was)
+  if (absent && types.includes('null')) return [null]
   return out.length ? out : [null]
 }
 // the capability's own one-line example (its manifest `shape`), when it has one, is tried first
@@ -69,12 +72,12 @@ function shapeArgs(cap) {
 function* argSets(cap) {
   const ex = shapeArgs(cap)
   if (ex) yield ex
-  yield* combos(cap.args)
+  yield* combos(cap.args, 4000, cap.absentAsNull || [])
 }
-function* combos(schema, cap = 4000) {
+function* combos(schema, cap = 4000, absent = []) {
   // enum properties vary fastest (an op / mode enum reaches every value inside the cap)
   const keys = Object.keys(schema?.properties || {}).sort((a, b) => Number(Array.isArray(schema.properties[a]?.enum)) - Number(Array.isArray(schema.properties[b]?.enum)))
-  const lists = keys.map(k => candidates(schema.properties[k]))
+  const lists = keys.map(k => candidates(schema.properties[k], absent.includes(k)))
   let n = 0
   const idx = keys.map(() => 0)
   while (n++ < cap) {
@@ -220,3 +223,46 @@ describe('CHART RAIL census — by tool, from the registry', () => {
   })
 })
 
+
+// ── chartGrid.set's args added after the fact (`timeframes`, `as`): the fuzz enumerates them ABSENT only (above), so these FIXED
+// cases put them through the real planner here. The rail sees the same effects as without them (a cell timeframe is no chart
+// effect: never a re-symbol, a removal or a switch), and the refusals stand.
+describe('CHART RAIL census — chartGrid.set with its per-cell args (fixed cases)', () => {
+  const SYMS = ['SPY', 'NVDA', 'AAPL', 'MSFT']
+  const base = { symbols: SYMS, timeframe: null, layout: 'grid', new_charts: null, watchlist: null, replace: null }
+  const run = (ops) => {
+    const { host } = fixture()
+    const kinds = [...new Set(ops.map(o => getCapability(o.action).target))]
+    const plan = planOps(collectTargets(host, kinds), ops, ENV, { surface: 'charts' })
+    return { plan, effects: plan.ok ? [...new Set(chartEffects(plan, host).map(e => e.type))].sort() : null }
+  }
+  const cellTfs = (plan) => { const g = plan.plans[0].after.grid; return [...g.reuse.map(r => r.tf), ...g.add.map(a => a.tf)] }
+  const PLAIN = () => run([{ action: 'chartGrid.set', target: 'board', args: { ...base } }]).effects
+
+  it('valid per-ticker timeframes → planned; each cell gets its own; the effects are exactly the plain grid\'s', () => {
+    const { plan, effects } = run([{ action: 'chartGrid.set', target: 'board', args: { ...base, timeframes: ['W', null, '60', 'D'] } }])
+    expect(plan.ok, JSON.stringify(plan.refusals)).toBe(true)
+    expect(cellTfs(plan)).toEqual(['W', null, '60', 'D'])   // SPY / NVDA reuse the board's charts (NVDA none given: unchanged); AAPL / MSFT are new
+    expect(effects).toEqual(PLAIN())
+  })
+  it('a timeframes list of another length → refused', () => {
+    const { plan } = run([{ action: 'chartGrid.set', target: 'board', args: { ...base, timeframes: ['W', '60'] } }])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toBe('Give one timeframe per chart, in the order of the tickers.')
+  })
+  it('an `as` cell ref, then chart.setTimeframe on it → absorbed into the ONE grid plan; the same effects', () => {
+    const { plan, effects } = run([
+      { action: 'chartGrid.set', target: 'board', args: { ...base, as: ['a', 'b', 'c', 'd'] } },
+      { action: 'chart.setTimeframe', target: 'c', args: { timeframe: '60' } },
+    ])
+    expect(plan.ok, JSON.stringify(plan.refusals)).toBe(true)
+    expect(plan.plans).toHaveLength(1)
+    expect(cellTfs(plan)[2]).toBe('60')
+    expect(effects).toEqual(PLAIN())
+  })
+  it('an unknown timeframe in the list → refused', () => {
+    const { plan } = run([{ action: 'chartGrid.set', target: 'board', args: { ...base, timeframes: ['W', 'Q', null, null] } }])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).toMatch(/is not a timeframe UCT charts/)
+  })
+})

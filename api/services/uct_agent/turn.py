@@ -2525,9 +2525,7 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
     for o in ops:
         if o.get("target") not in known:
             bad_targets.append(o)
-        alias = (o.get("args") or {}).get("as") if isinstance(o.get("args"), dict) else None
-        if isinstance(alias, str) and alias:
-            known.add(alias)
+        known.update(alias_names(o.get("args")))
     if disp in MUTATING and not ops:
         disp = "answer"               # a plan with nothing in it is just a reply
     if disp == "answer" and not bad_targets and not str(env.get("reply") or "").strip():
@@ -2688,6 +2686,17 @@ def study_dates_problem(env: Any, msg: str | None) -> str | None:
     return None
 
 
+def alias_names(args: Any) -> list[str]:
+    """The transaction-local aliases an op's args declare through `as`: a non-empty string, or (#3997: chartGrid.set names
+    each cell) every non-empty string in a list. Anything else declares none."""
+    a = args.get("as") if isinstance(args, dict) else None
+    if isinstance(a, str):
+        return [a] if a else []
+    if isinstance(a, list):
+        return [x for x in a if isinstance(x, str) and x]
+    return []
+
+
 def nl1_plan_problems(env: Any, capabilities: list[dict], valid_refs: set[str]) -> list[str]:
     """Why the server would reject this (compact) plan, as sentences the model can act on — without raising.
     Empty = nothing the server rejects (the browser's planner still checks everything)."""
@@ -2715,9 +2724,7 @@ def nl1_plan_problems(env: Any, capabilities: list[dict], valid_refs: set[str]) 
         target = str(o.get("target") or "")
         if target not in known:
             out.append(f"{name} targets {_clean(target, 24)!r}, which is not a ref in <workspace_context> (use a ref of a {cap['target']} target listed there).")
-        alias = args.get("as") if isinstance(args, dict) else None
-        if isinstance(alias, str) and alias:
-            known.add(alias)
+        known.update(alias_names(args))
     return out[:MAX_REPAIR_ERRORS]
 
 

@@ -92,8 +92,11 @@ export function planOps(targets, opsIn, env = {}, ctx = null) {
   const created = []                                   // [{ alias, kind, index, op }]
   ops.forEach((op, index) => {
     const cap = getCapability(op?.action)
-    const c = cap?.creates && op?.args ? cap.creates(op.args) : null
-    if (!c) return
+    const made = cap?.creates && op?.args ? cap.creates(op.args) : null
+    // fix 3: a creator may make SEVERAL targets in one op (chartGrid.set: a ref per cell)
+    for (const c of (Array.isArray(made) ? made : made ? [made] : [])) addCreated(c, op, index)
+  })
+  function addCreated(c, op, index) {
     if (all.has(c.alias)) {
       refusals.push({ index, action: op.action, target: op.target, reason: `“${c.alias}” is used twice in one request.` })
       return
@@ -105,11 +108,35 @@ export function planOps(targets, opsIn, env = {}, ctx = null) {
     }
     created.push({ alias: c.alias, kind: c.kind, index, op })
     all.set(c.alias, { kind: c.kind, snap: kind.virtual({ alias: c.alias, n: created.length, spec: c.spec }), virtual: true, createdBy: index })
-  })
+  }
+
+  // ── fix 3 (owner live test (f), 2026-12-05): ABSORB — the generic creator hook (AGENT-COMMON-ARCHITECTURE.md §1 step 4:
+  // create → refer to the created ids). A creator that declares `absorb(args, alias, ops)` takes every LATER op aimed at a
+  // target it makes into its OWN op (one write, one receipt, one Undo): the returned args replace the creator's, and those ops
+  // are not planned on their own. `null` = it cannot: the ops are refused with the existing reason, never run beside it. An op
+  // aimed at the alias BEFORE its creator is left for the used-before-created refusal below. Nothing is absorbed unless the
+  // creator declares it (widget.add's virtual charts are unchanged).
+  const absorbed = new Set()
+  for (const c of created) {
+    const cap = getCapability(c.op?.action)
+    if (typeof cap?.absorb !== 'function') continue
+    const later = []
+    ops.forEach((o, i) => { if (i > c.index && o?.target === c.alias) later.push(i) })
+    if (!later.length) continue
+    let next = null
+    try { next = cap.absorb(ops[c.index].args, c.alias, later.map(i => ops[i])) } catch { next = null }
+    if (!next) {
+      for (const i of later) refusals.push({ index: i, action: ops[i]?.action, target: c.alias, reason: 'That new widget cannot be configured in the same request yet.' })
+      continue
+    }
+    ops[c.index] = { ...ops[c.index], args: next }
+    for (const i of later) absorbed.add(i)
+  }
 
   const order = []
   const groups = new Map()
   ops.forEach((op, index) => {
+    if (absorbed.has(index)) return
     const t = op && op.target
     if (!groups.has(t)) { groups.set(t, []); order.push(t) }
     groups.get(t).push({ op, index })
