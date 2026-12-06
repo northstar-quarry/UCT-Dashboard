@@ -58,4 +58,18 @@ describe('the store never ingests a bar outside the session', () => {
     const kept = [...c.bars.map((b) => b.t), c.developing?.t].filter(Boolean)
     expect(kept).toHaveLength(3)
   })
+  // (2026-12-06, production, a Sunday) BTCUSD is the shape the site serves a pair under: it was judged as a stock, so
+  // every weekend and overnight one-minute bar the server sent was dropped, and the chart held only the candles formed
+  // since it opened.
+  it('a currency pair (BTCUSD, ETHUSD, SOLUSD) keeps its weekend and its night', () => {
+    for (const s of ['BTCUSD', 'ETHUSD', 'SOLUSD', 'btcusd']) expect(sessionClampApplies(s), s).toBe(false)
+    const rows = [bar(at('2026-12-06T00:53')), bar(at('2026-12-06T08:52')), bar(at('2026-11-11T23:00'))]
+    const p = reduce(initialState(keyOf({ sym: 'BTCUSD', tf: '1' }), ctx), { type: 'rest-full', payload: { bars: rows } }, ctx)
+    expect([...p.bars.map((b) => b.t), p.developing?.t].filter(Boolean)).toHaveLength(3)
+  })
+  it('CONTROL: a stock still loses the same Sunday rows', () => {
+    const rows = [bar(at('2026-12-06T00:53')), bar(at('2026-12-06T08:52'))]
+    const s = reduce(initialState(keyOf({ sym: 'SPY', tf: '1' }), ctx), { type: 'rest-full', payload: { bars: rows } }, ctx)
+    expect([...s.bars.map((b) => b.t), s.developing?.t].filter(Boolean)).toHaveLength(0)
+  })
 })
