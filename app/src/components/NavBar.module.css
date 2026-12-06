@@ -64,7 +64,15 @@
   opacity: 0.9;
   filter: brightness(1.12);
 }
+.brandMark {
+  position: relative;
+  flex-shrink: 0;
+  display: block;
+  width: 46px;
+  height: 46px;
+}
 .brandLogo {
+  display: block;
   width: 46px;
   height: auto;
   /* (2026-11-30, zero shifts) square before the image loads (the width/height attributes say so too) */
@@ -72,6 +80,10 @@
   flex-shrink: 0;
   object-fit: contain;
 }
+/* The intro's live 3D mark lands on this spot; until it has, the still stays hidden so there are never two. */
+:global(html[data-intro-mark]) .brandLogo { visibility: hidden; }
+/* While the baked turn plays over it (MarkTurn), the still hides: frame 0 is the still, so the swap is seamless. */
+.brandMark[data-turning='true'] .brandLogo { visibility: hidden; }
 .brandName {
   display: flex;
   flex-direction: column;
