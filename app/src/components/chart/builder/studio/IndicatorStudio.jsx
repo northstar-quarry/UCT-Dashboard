@@ -57,6 +57,7 @@ import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, friendlyRefusal, consolidatedNotes, splitDoesNot, looksLikeScript } from './plainWords'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
+import { readingsOf } from '../authoring/readings'
 import { GOALS, EXAMPLE_IDEAS, THINKING_STEPS, THINKING_AT_MS } from './goals'
 import MicButton from './MicButton'
 import CodeView, { codeLines } from './CodeView'
@@ -198,6 +199,32 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy }) 
   )
 }
 
+/** ⭐ Design A: how the tool read the ask, as chips derived from the definition (Read as / Defaults / Limits). */
+const READING_ROWS = [['readAs', 'Read as'], ['defaults', 'Defaults'], ['limits', 'Limits']]
+function ReadingRows({ groups }) {
+  if (!groups) return null
+  const rows = READING_ROWS.filter(([k]) => groups[k] && groups[k].length)
+  if (!rows.length) return null
+  return (
+    <div className={styles.readings} data-testid="create-indicator-readings">
+      {rows.map(([k, title]) => (
+        <div key={k} className={styles.readingRow} data-group={k}>
+          <span className={styles.lead}>{title}:</span>
+          {groups[k].map((c) => (
+            <span key={c.id} className={`${styles.chip} ${k === 'limits' ? styles.chipGhost : ''}`} data-testid="create-indicator-reading"
+              data-kind={c.kind} data-reading={c.reading.id}>
+              {c.pressable && <span className={styles.goldDot} aria-label="Has other readings" />}
+              {c.text}
+            </span>
+          ))}
+          {k !== 'limits' && k === rows.filter(([g]) => g !== 'limits').slice(-1)[0][0] && groups.more > 0
+            && <span className={`${styles.chip} ${styles.chipGhost}`} data-testid="create-indicator-readings-more">+{groups.more} more</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** The rule as chips (above the chart, or at the top of the column where there is no pane). */
 function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, primary, busy, compact, standInName = null }) {
   // the popover hangs from the ROW (never inside the chips, which scroll sideways on a phone), under the chip pressed
@@ -245,6 +272,7 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
                 )}
               </span>
             ))}
+            <ReadingRows groups={rule.groups} />
           </>
         )}
       </div>
@@ -488,8 +516,11 @@ export default function IndicatorStudio({
   }, [transcript, state.revision, state.working])
   const flips = useMemo(() => ((buildEntry && Array.isArray(buildEntry.flips) && state.working) ? buildEntry.flips : []), [buildEntry, state.working])
   const settingsList = conv.settings
-  const rule = useMemo(() => ruleChips({ def: state.working, outputs: rb.outputs, settings: settingsList, flips, tf }),
-    [state.working, rb, settingsList, flips, tf])
+  // ⭐ Design A: the member's own words, ONLY to tell a default from a number they said (never the assistant's reply)
+  const memberAsk = useMemo(() => transcript.filter((t) => t && t.role === 'member').map((t) => t.text).join(' '), [transcript])
+  const readings = useMemo(() => (state.working ? readingsOf(state.working, { request: memberAsk, tf }) : []), [state.working, memberAsk, tf])
+  const rule = useMemo(() => ruleChips({ def: state.working, outputs: rb.outputs, settings: settingsList, flips, tf, readings }),
+    [state.working, rb, settingsList, flips, tf, readings])
   useEffect(() => {
     if (!fire || !Number.isInteger(fire.count)) return
     for (const f of flips) { const w = flipWords(f); if (w.current) knownCounts.current.set(norm(w.current), fire.count) }
