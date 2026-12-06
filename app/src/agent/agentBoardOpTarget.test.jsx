@@ -11,6 +11,11 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { resolveResize } from '../pages/charts/ChartsWorkspace'
 import { repackAroundMoved } from '../pages/charts/repackAroundMoved'
+import { makeBoard } from './__fixtures__/board'
+import { mergeChartSettings } from '../components/chart/chartDefaults'
+import { getCapability, getTargetKind } from './capabilities'
+import { screenUnnamedTargets } from './deixis'
+import { withoutExcludedCharts } from './spatialCheck'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -98,5 +103,84 @@ describe('W3 exclusion: a board op on the chart the words set aside is never app
   it.each(EXCL)('"%s" (%s): the plan on the meant chart (not %s, but %s) runs', async (say, verb, aside, meant) => {
     const r = await run(say, verb, meant)
     expect(r.changed.includes(meant), r.out).toBe(true)
+  }, 60000)
+})
+
+// ── #4004 review pins (combined list): each guards one structural line of W3; every pin's mutant is shown killed in the PR ─────
+// a general runner: the board, the words, the scripted ops (each an op or a list), an optional click and an optional host wrap
+async function runOps(say, opsOf, { select = null, wrap = null } = {}) {
+  const widgets = THREE.map((s, i) => chartW(`w${i}`, i, THREE.length))
+  const m = p.mount(widgets, Object.fromEntries(widgets.map((w, i) => [`N:${w.id}`, THREE[i]])), { geometry: GEOM })
+  if (wrap) wrap(m.h)
+  if (select) p.select(select)
+  const snap = () => widgets.map(w => { const x = m.board.state.widgets.find(y => y.id === w.id) || null; return JSON.stringify([x, m.board.state.groupSyms[x && x.color !== 'N' ? x.color : `N:${w.id}`]]) })
+  const before = snap()
+  p.st.envelopes.push((b) => p.env('apply', opsOf(b)))
+  const out = String(await m.say(say) || '')
+  const after = snap()
+  return { out, text: screen.queryByTestId('agent-transcript')?.textContent || '', changed: after.map((x, i) => (x !== before[i] ? i : null)).filter(x => x != null) }
+}
+const askedR = (r) => /\?/.test(r.out || r.text.slice(-400))
+const resizeOp = (i) => VERBS.resize.op(i, `w${i}`)
+const linkOp = (i) => VERBS.link.op(i, `w${i}`)
+
+describe('#4004 pins', () => {
+  // 1 (`!board` in screenDeicticOps): a board op is never RE-AIMED onto the click — its chart is an arg, not its target
+  it('1 · a board op with a click elsewhere ("make this one 4 columns wider", AMD clicked, plan on NVDA) → asked, nothing written', async () => {
+    const r = await runOps('make this one 4 columns wider', () => [resizeOp(0)], { select: 'w1' })
+    expect(r.changed, r.out).toEqual([])
+    expect(askedR(r), r.out).toBe(true)
+  }, 60000)
+  // 2 (spatialCheck withoutExcludedCharts' board drop): "…everything except the AMD chart" never touches AMD
+  it('2 · "link everything to group B except the AMD chart" — a plan linking all three → AMD never linked', async () => {
+    const r = await runOps('link everything to group B except the AMD chart', () => [linkOp(0), linkOp(1), linkOp(2)])
+    expect(r.changed.includes(1), r.out).toBe(false)
+  }, 60000)
+  // …and at the GATE itself (withoutExcludedCharts: the applied path's last screen — after an Apply, the only one): the board op on
+  // AMD is dropped, the others kept (the panel's question above comes first, so the panel alone cannot show the gate's drop)
+  it('2 · the gate: "link everything to group B except the AMD chart" — the op linking AMD is dropped, NVDA / TSLA kept', () => {
+    const fb = makeBoard(THREE.map((s, i) => ({ id: `w${i}`, type: 'chart', x: i * 8, y: 0, w: 8, h: 20, color: 'N', opts: { settings: mergeChartSettings(null), tf: 'D' } })), Object.fromEntries(THREE.map((s, i) => [`N:w${i}`, s])))
+    const host = { ...fb.host, charts: { ...fb.host.charts, selected: () => null } }
+    const g = withoutExcludedCharts([linkOp(0), linkOp(1), linkOp(2)], ['link everything to group B except the AMD chart'], { host, getCapability, getTargetKind })
+    expect(g.dropped).toBe(1)
+    expect(g.ops.map(o => o.args.widget)).toEqual(['w0', 'w2'])
+  })
+  it('2 · "resize everything except the AMD chart" — a plan resizing AMD → AMD never resized', async () => {
+    const r = await runOps('make everything 4 columns wider except the AMD chart', () => [resizeOp(1)])
+    expect(r.changed.includes(1), r.out).toBe(false)
+  }, 60000)
+  // 3 (opCharts `split('~')[0]`): an EXTRA TAB's chart ref is "<widget>~<tab>" — a board op on that widget maps to it and is screened
+  it('3 · AMD\'s widget showing an extra tab (ref w1~t2): "link the NVDA chart to group B", plan linking w1 → asked, nothing written', async () => {
+    const tab = (h) => {
+      const base = h.charts
+      const re = (s) => (s && s.ref === 'w1' ? { ...s, ref: 'w1~t2' } : s)
+      h.charts = { ...base, list: () => base.list().map(re), read: (ref) => re(base.read(ref === 'w1~t2' ? 'w1' : ref)) }
+    }
+    const r = await runOps('link the NVDA chart to group B', () => [linkOp(1)], { wrap: tab })
+    expect(r.changed, r.out).toEqual([])
+    expect(askedR(r), r.out).toBe(true)
+  }, 60000)
+  // 4 (screenUnnamedTargets' ordinal keep is for BOARD ops only): "<ordinal> one" on a CHART op still asks
+  // (asserted at the screen itself: in the panel an instant reader settles "<ordinal> one" chart requests before any model plan, so
+  //  the panel cannot show which screen decided; the screen's own verdict is the line under test)
+  it('4 · "<ordinal> one" + a CHART op on the chart it places → screenUnnamedTargets asks; + a BOARD op there → passes', () => {
+    const fb = makeBoard(THREE.map((s, i) => ({ id: `w${i}`, type: 'chart', x: i * 8, y: 0, w: 8, h: 20, color: 'N', opts: { settings: mergeChartSettings(null), tf: 'D' } })), Object.fromEntries(THREE.map((s, i) => [`N:w${i}`, s])))
+    const host = { ...fb.host, charts: { ...fb.host.charts, selected: () => null } }
+    const chartOp = screenUnnamedTargets({ host, ops: [{ action: 'chart.setScale', target: 'w2', args: { scale: 'log' } }], text: 'put the third one on a log scale', getCapability, getTargetKind })
+    expect(chartOp?.ask, 'a chart op on "the third one" is asked').toBeTruthy()
+    const boardOp = screenUnnamedTargets({ host, ops: [linkOp(2)], text: 'link the third one to group B', getCapability, getTargetKind })
+    expect(boardOp).toBeNull()
+  })
+  // 5 (clauseTargets `on.size > 1 → null`): a swap's two charts are never read as its first chart
+  it('5 · "put the TSLA chart where the NVDA chart is" — a board.swap of NVDA and TSLA → both move, no question', async () => {
+    const r = await runOps('put the TSLA chart where the NVDA chart is', () => [{ action: 'board.swap', target: 'board', args: { a: 'w0', b: 'w2' } }])
+    expect(r.changed.sort(), r.out).toEqual([0, 2])
+    expect(askedR(r), r.out).toBe(false)
+  }, 60000)
+  // 6 (RAIL_OWNED): a chart REMOVAL is screened only by the chart rail (its own target identity), never by the deixis screens
+  it.each(['close the rightmost chart', 'remove the chart on the right'])('6 · "%s" — a plan closing chart 2 → closed, no question (the chart rail reads the place; the deixis screens would ask)', async (say) => {
+    const r = await runOps(say, () => [{ action: 'widget.remove', target: 'board', args: { widget: 'w2' } }])
+    expect(r.changed, r.out).toEqual([2])
+    expect(askedR(r), r.out).toBe(false)
   }, 60000)
 })
