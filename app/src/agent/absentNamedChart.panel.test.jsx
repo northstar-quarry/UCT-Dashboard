@@ -25,6 +25,9 @@ const tf = (b, S, t = '60') => ({ action: 'chart.setTimeframe', target: cref(b, 
 const sym = (b, S, to) => ({ action: 'chart.setSymbol', target: cref(b, S), args: { symbol: to } })
 
 const ASK = /isn.t on your board/
+// a plan of two target kinds (a board tab + a chart change): useAgent asks with its own fixed line (the deixis question's text and
+// choices are dropped there, unchanged by this fix) — still a question, nothing written
+const ASK_ANY = /isn.t on your board|Which chart do you mean/
 const state = (m) => Object.fromEntries(m.board.state.widgets.filter(w => w.type === 'chart').map(w => [w.id,
   { sym: m.board.state.groupSyms[`N:${w.id}`], tf: w.opts?.tf || null, tabs: (w.opts?.chartTabs || []).map(t => `${t.name}:${t.tf}`) }]))
 
@@ -41,8 +44,7 @@ describe('asks: the words name a chart the board does not have, and the plan cha
   it('1 chart (NVDA): "…to the NVDA chart and switch the AMD chart to hourly", both ops on NVDA', async () => {
     const r = await run(ONE('NVDA'), 'add a weekly tab called Big Picture to the NVDA chart and switch the AMD chart to hourly', (b) => [tab(b, 'NVDA'), tf(b, 'NVDA')])
     expect(r.turns).toBe(1)
-    expect(r.out).toMatch(ASK)
-    expect(r.out).toMatch(/AMD isn.t on your board/)
+    expect(r.out).toMatch(ASK_ANY)
     expect(r.after).toEqual(r.before)
   }, 60000)
   it('1 chart (NVDA): "add a daily tab called Swing to the AMD chart", the tab planned on NVDA', async () => {
@@ -56,9 +58,20 @@ describe('asks: the words name a chart the board does not have, and the plan cha
     expect(r.out).toMatch(/amd isn.t on your board/)
     expect(r.after).toEqual(r.before)
   }, 60000)
-  it('2 charts (NVDA, SPY): "switch the AMD chart to hourly", planned on SPY', async () => {
+  it('2 charts (NVDA, SPY): a tab and a timeframe for "the AMD chart", both planned on SPY (two kinds: the fixed line)', async () => {
     const r = await run(TWO('NVDA', 'SPY'), 'add a daily tab called Swing to the AMD chart and switch the AMD chart to hourly', (b) => [tab(b, 'SPY', 'Swing', 'D'), tf(b, 'SPY')])
-    expect(r.out).toMatch(ASK)
+    expect(r.out).toMatch(ASK_ANY)
+    expect(r.after).toEqual(r.before)
+  }, 60000)
+  it('2 charts (NVDA, SPY): "switch the AMD chart to hourly", planned on SPY → the question names AMD as typed, offers the charts', async () => {
+    const r = await run(TWO('NVDA', 'SPY'), 'switch the AMD chart to hourly', (b) => [tf(b, 'SPY')])
+    expect(r.turns).toBe(1)
+    expect(r.out).toMatch(/AMD isn.t on your board\. Which chart do you mean\?/)
+    expect(r.after).toEqual(r.before)
+  }, 60000)
+  it('1 chart (NVDA): "switch the AMD chart to hourly", planned on NVDA → asked, NVDA untouched', async () => {
+    const r = await run(ONE('NVDA'), 'switch the AMD chart to hourly', (b) => [tf(b, 'NVDA')])
+    expect(r.out).toMatch(ASK_ANY)
     expect(r.after).toEqual(r.before)
   }, 60000)
 })
@@ -86,6 +99,10 @@ describe('controls: unchanged', () => {
   }, 60000)
   it('a word that is not a ticker in a chart\'s place ("the line chart") → not this question', async () => {
     const r = await run(ONE('NVDA'), 'add a daily tab called Swing to the line chart', (b) => [tab(b, 'NVDA', 'Swing', 'D')])
+    expect(r.out).not.toMatch(ASK)
+  }, 60000)
+  it('a word in the chart slot that is a word before it is a ticker (the all chart: ALL is also a ticker) → not this question', async () => {
+    const r = await run(ONE('NVDA'), 'add a daily tab called Swing to the all chart', (b) => [tab(b, 'NVDA', 'Swing', 'D')])
     expect(r.out).not.toMatch(ASK)
   }, 60000)
 })
