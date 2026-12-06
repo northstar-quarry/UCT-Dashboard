@@ -247,12 +247,16 @@ export const STATE_KINDS = Object.keys(READERS)
 
 /** Every destroying effect a planned change has on existing state: [{ state, type, name, kind, via? }]. A reader that
  *  throws yields an 'unreadable' effect (refused when the words are additive). */
+// (wa5 transfer, 12-06) what THIS plan adds to the member's OTHER existing lists — a removal from one list is a transfer only
+// beside an add of exactly those symbols to the list the words name as its destination (permits: transferNamed)
+const listAddsOf = (plan, from) => (plan?.plans || []).filter(q => q.kind === from.kind && !q.virtual && q.ref !== from.ref && q.patch?.add?.length && !q.patch.remove)
+  .map(q => ({ name: nm(q.before?.name || q.patch.name), syms: q.patch.add.map(s => String(s).toUpperCase()) }))
 export function stateEffects(plan, scope = null) {
   const out = []
   for (const p of plan?.plans || []) {
     const f = READERS[p.kind]
     if (!f) continue
-    try { for (const e of f(p)) out.push({ ...e, kind: p.kind, ...(e.state === 'watchlist' && scope?.watchlists != null ? { inScope: scope.watchlists } : {}), ...(e.state === 'watchlist' && e.syms && Array.isArray(scope?.lists) ? { holders: scope.lists.filter(l => (l.symbols || []).some(x => e.syms.includes(String(x).toUpperCase()))).map(l => ({ ref: l.ref, name: l.name })) } : {}) }) } catch { out.push({ state: p.kind, type: 'unreadable', name: 'a change I could not read', kind: p.kind }) }
+    try { for (const e of f(p)) out.push({ ...e, kind: p.kind, ...(READERS.watchlist === f && e.syms ? { addsTo: listAddsOf(plan, p) } : {}), ...(e.state === 'watchlist' && scope?.watchlists != null ? { inScope: scope.watchlists } : {}), ...(e.state === 'watchlist' && e.syms && Array.isArray(scope?.lists) ? { holders: scope.lists.filter(l => (l.symbols || []).some(x => e.syms.includes(String(x).toUpperCase()))).map(l => ({ ref: l.ref, name: l.name })) } : {}) }) } catch { out.push({ state: p.kind, type: 'unreadable', name: 'a change I could not read', kind: p.kind }) }
   }
   return out
 }
@@ -518,6 +522,23 @@ function targetMismatch(e, c) {
   }
   return false
 }
+// ⛔ (wa5 TRANSFER, 12-06; AUDIT-1 + AUDIT-2 conditions) "move / transfer X from A to B" licenses removing EXACTLY X from EXACTLY A —
+// both lists named, A holding X — and ONLY when this same plan adds exactly X to the list B the words name (stateEffects:
+// addsTo). "move" alone stays a non-destroying verb (a widget / drawing move); no B, no add, another symbol or list → refused.
+// (The add commits BEFORE the removal: runtime.transferOrder.) The verb is the exact word at the CLAUSE START (after at most one
+// word: "please move …", "you transfer …") — never a noun or adjective inside an add ("add the movers / movement names / transferable
+// ones from Swing to Core" only adds).
+const TRANSFER = /^(?:\w+\s+)?(?:move|transfer)\s+(.+?)\s+(?:from|out of)\s+(.+?)\s+(?:over\s+)?(?:in)?to\s+(.+)$/i
+// exactly that list: its name alone, or said as a list ("my Swing list", "list Swing") — never a longer name holding it
+const listIs = (span, name) => !!phrase(name) && (phrase(span) === phrase(name) || (SAID_LIST(span, name) && tokens(span).length <= tokens(name).length + 2))
+const transferNamed = (e, c) => {
+  const m = TRANSFER.exec(c)
+  if (!m || !e.syms?.length || !e.listName || !Array.isArray(e.addsTo)) return false
+  const rows = e.listSyms || []
+  const said = [...new Set([...tickersIn(m[1]), ...tokens(m[1]).map(t => t.toUpperCase()).filter(t => rows.includes(t))])]
+  if (!sameSet(said, e.syms) || !e.syms.every(s => rows.includes(s)) || !listIs(m[2], e.listName)) return false
+  return e.addsTo.some(a => listIs(m[3], a.name) && sameSet(a.syms, e.syms))
+}
 // (an earlier clause that MAKES a thing — "add an RSI", "draw a trendline" — is what a destroying pronoun after it stands for)
 // a clause that ADDS (an add verb, or "a new / another …"), its negations aside — the thing it names is the thing being added
 const ADDITIVE_CLAUSE = (c) => MADE_NOW.test(String(c || '')) || STATE_ADDITIVE.test(strip(c))
@@ -552,6 +573,7 @@ export function permits(e0, words, subjects = null, previous = null, previousSet
     // a display switch named by the list it shows (never a symbol; a homograph is asked: stateRailRefusal)
     if (!negated && e.type === 'replace' && e.to && PUT_IN.test(c) && has(c, e.to) && (SAID_LIST(c, e.to) || !tickersIn(c).includes(String(e.to).toUpperCase()))) return true
     if (!negated && e.via === 'save' && KEEP_IN_LAYOUT.test(c)) return true
+    if (!negated && e.addsTo && transferNamed(e, c)) return true
     if (!negated && e.state === 'watchlist' && e.syms && e.listSyms) {
       // "remove all five": the count IS the list's size, and the change removes every one
       const an = ALL_N.exec(c)

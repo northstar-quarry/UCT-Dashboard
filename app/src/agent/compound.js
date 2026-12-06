@@ -30,6 +30,7 @@ import { labelMap } from '../widgets/registry'
 import { followUpShape, resolveFollowUp } from './conversation'
 import { getCapability, getTargetKind } from './capabilities'
 import { chartRefOf } from './deixis'
+import { isPronounToken } from './nl/tickers'
 import { subjectChart } from './references'
 import { settingsOfWords, defIdOfWords, indicatorRowsOf, indicatorEditsRef } from './capabilities/indicatorEdits'
 import * as nativeRegistry from '../components/chart/engine/nativeRegistry'
@@ -236,11 +237,31 @@ function aim(ops, charts, host) {
   return out
 }
 
+// ── (wa5, 12-06; AUDIT-1 condition 4) A LIST STEP'S "it / them": "take MSFT off Swing and add it to Momentum" — the tickers the
+// IMMEDIATELY previous step put on or took off a list (`carry`: runCompound hands only that step's, never an earlier one's).
+// Fail-closed: no list step just before, the word said twice, "it" for two or more tickers, a ticker spelled IT / $IT, or a
+// reading that is not a list change on its own → no carry (the step is read exactly as before).
+const CARRY_WORD = /\b(?:(it)|them)\b/gi
+/** The tickers a step's ops put on / took off a list — null unless EVERY op is a list add / remove. */
+export function listStepTickers(ops) {
+  if (!Array.isArray(ops) || !ops.length || !ops.every(o => o?.action === 'watchlist.add' || o?.action === 'watchlist.remove')) return null
+  const syms = [...new Set(ops.flatMap(o => (Array.isArray(o.args?.symbols) ? o.args.symbols : [])).map(s => String(s).toUpperCase()))]
+  return syms.length ? syms : null
+}
+function carriedListStep(t, carry, host) {
+  const hits = [...String(t).matchAll(CARRY_WORD)]
+  if (!carry?.length || hits.length !== 1 || !isPronounToken(hits[0][0], t) || (hits[0][1] && carry.length !== 1)) return null
+  const f = fastParse(String(t).replace(CARRY_WORD, carry.join(' and ')), { host })
+  if (!f?.ops?.length || !f.ops.every(o => o.target && listStepTickers([o]))) return null
+  return { ops: f.ops }
+}
+
 /**
  * One clause, read against the board as it is NOW. → { ops, charts? } | { say }.
  * `charts`: the charts this step set up (a grid) — the next steps' working set.
+ * `carry`: the tickers of the immediately previous LIST step (runCompound), for this step's "it / them" — or null.
  */
-export function resolveStep(step, { host, memory, epoch = null, working = null } = {}) {
+export function resolveStep(step, { host, memory, epoch = null, working = null, carry = null } = {}) {
   const t = step.text
   // a step already planned (the model's plan, screened — screenChartGrid): the grid as planned, then each change aimed at
   // the chart that NOW shows its ticker (one of the working set's)
@@ -290,6 +311,8 @@ export function resolveStep(step, { host, memory, epoch = null, working = null }
     // nothing to do on any chart: said, and the step counts as done (it is)
     return ops.length ? { ops, note: already.length ? `${already.join('; ')}.` : null } : { noop: true, note: `${already.join('; ')}.` }
   }
+  const listed = carry ? carriedListStep(t, carry, host) : null
+  if (listed) return listed
   if (step.kind === 'follow') {
     const r = resolveFollowUp(t, { host, memory, epoch, working })
     if (r?.kind === 'ops') return { ops: r.ops, pick: r.pick }
