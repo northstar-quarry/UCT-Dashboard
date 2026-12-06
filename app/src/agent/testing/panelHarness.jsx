@@ -83,7 +83,7 @@ export function setupPanel({ tickerEcho = false, tickers = [] } = {}) {
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (url === '/api/agent/turn') {
       const e = st.envelopes.shift() || env('answer', [], MODEL_SENTINEL)
-      return json({ conversationId: 'ac_1', envelope: typeof e === 'function' ? e(body) : e, usage: { research_calls: 0, citations: [] } })
+      return json({ conversationId: 'ac_1', envelope: typeof e === 'function' ? e(body) : e, usage: { research_calls: 0, citations: [], ...(st.usage || {}) } })
     }
     if (url === '/api/agent/record') return json({ conversationId: 'ac_1' })
     if (String(url).startsWith('/api/user-definitions')) return json({ definitions: [] })
