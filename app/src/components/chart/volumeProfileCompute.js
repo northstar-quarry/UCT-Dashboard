@@ -31,25 +31,24 @@ function addBar(rows, b, minP, step, n) {
   }
 }
 
-/** TradingView's value area: from the POC, add the larger of the next TWO rows above or below, until
- *  `pct` of the volume is inside. Returns [lowRow, highRow]. */
+/** TradingView's value area, as its Visible Range Volume Profile draws it (measured 2026-12-06 on AMEX:SPY 1D,
+ *  `vendorVolumeProfile.test.js`): from the POC, step ONE row at a time towards the larger neighbouring row (a tie
+ *  steps up), and add it only while the value area stays within `pct` of the volume. TradingView's 70% area on that
+ *  capture holds 66.75% of its own rows' volume: the next row would have made it 72.57%, and it was not added.
+ *  ⚰️ The first cut added the larger of the next TWO rows until `pct` was reached (the CBOT Market Profile rule); on
+ *  the same capture that drew rows 12..22 where TradingView draws 14..23. Returns [lowRow, highRow]. */
 export function valueAreaRows(rows, poc, pct = DEFAULT_VALUE_AREA_PCT) {
   const total = rows.reduce((s, x) => s + x, 0)
   const target = total * (pct / 100)
   let lo = poc, hi = poc, inside = rows[poc]
-  while (inside < target && (lo > 0 || hi < rows.length - 1)) {
-    const up = (hi + 1 < rows.length ? rows[hi + 1] : 0) + (hi + 2 < rows.length ? rows[hi + 2] : 0)
-    const dn = (lo - 1 >= 0 ? rows[lo - 1] : 0) + (lo - 2 >= 0 ? rows[lo - 2] : 0)
+  while (lo > 0 || hi < rows.length - 1) {
     const canUp = hi < rows.length - 1, canDn = lo > 0
-    if (canUp && (!canDn || up >= dn)) {
-      const k = Math.min(2, rows.length - 1 - hi)
-      for (let j = 1; j <= k; j++) inside += rows[hi + j]
-      hi += k
-    } else {
-      const k = Math.min(2, lo)
-      for (let j = 1; j <= k; j++) inside += rows[lo - j]
-      lo -= k
-    }
+    const up = canUp ? rows[hi + 1] : -Infinity, dn = canDn ? rows[lo - 1] : -Infinity
+    const next = up >= dn ? up : dn
+    if (inside + next > target) break
+    inside += next
+    if (up >= dn) hi += 1
+    else lo -= 1
   }
   return [lo, hi]
 }
@@ -78,14 +77,17 @@ export function volumeNodes(rows) {
 }
 
 /** The profile of `bars`. `null` when there is nothing to profile. */
-export function volumeProfile(bars, { bins = 24, valueAreaPct = DEFAULT_VALUE_AREA_PCT } = {}) {
+export function volumeProfile(bars, { bins = 24, valueAreaPct = DEFAULT_VALUE_AREA_PCT, tick = null } = {}) {
   const use = (bars || []).filter((b) => b && finite(b.h) && finite(b.l) && finite(b.v) && b.v > 0)
   if (!use.length) return null
   let minP = Infinity, maxP = -Infinity
   for (const b of use) { minP = Math.min(minP, b.l, b.h); maxP = Math.max(maxP, b.l, b.h) }
   if (!(maxP > minP)) return null
   const n = Math.max(8, Math.min(200, Math.round(bins) || 24))
-  const step = (maxP - minP) / n
+  // ⭐ With the symbol's tick, a row is a whole number of ticks, rounded UP, as TradingView sizes it: SPY's 94.87
+  // range in 24 rows is 3.9529, and TradingView's rows are 3.96 tall, from the low (the top row ends above the high).
+  const raw = (maxP - minP) / n
+  const step = finite(tick) && tick > 0 ? Math.ceil(raw / tick - 1e-9) * tick : raw
   const rows = new Array(n).fill(0)
   for (const b of use) addBar(rows, b, minP, step, n)
   let poc = 0

@@ -3320,7 +3320,10 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
   // (coverage item 9) visible, fixed (anchored at `anchorTime`) or the newest session; computed by
   // `volumeProfileCompute.js` (POC, 70% value area, HVN / LVN as local extrema)
   const rangeBars = profileRange(filteredBars, vpCfg, filteredBars.slice(startIdx, endIdx + 1))
-  const prof = volumeProfile(rangeBars, { bins: Math.max(8, Math.min(50, vpCfg.bins || 24)), valueAreaPct: vpCfg.valueAreaPct || 70 })
+  // the price scale's own tick sizes the rows in whole ticks, as TradingView does (`volumeProfileCompute.js`)
+  let tick = null
+  try { tick = series.options()?.priceFormat?.minMove ?? null } catch { /* no options: exact rows */ }
+  const prof = volumeProfile(rangeBars, { bins: Math.max(8, Math.min(50, vpCfg.bins || 24)), valueAreaPct: vpCfg.valueAreaPct || 70, tick })
   if (!prof) return
   const { rows: bins, minP, step: bucketSize, poc } = prof
   const N = bins.length

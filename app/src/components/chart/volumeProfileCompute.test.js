@@ -20,13 +20,20 @@ describe('volume profile (coverage item 9)', () => {
     p.rows.forEach((r, i) => expect(r).toBeCloseTo(ROWS[i], 3))
   })
 
-  it('finds the POC and the 70% value area (TradingView two-row rule)', () => {
-    // hand-derived: POC row 6; then down 5+4 (50 > 25), down 3+2 (35 > 25), up 7+8 (25 > 15): 160 of 200
+  it('finds the POC and the 70% value area (TradingView one-row rule, never past 70%)', () => {
+    // hand-derived: POC row 6 (50); up/down one row at a time to the larger neighbour, while <= 140 of 200:
+    // row 5 (45 > 20) 95, row 7 (20 > 5) 115, row 8 (5 = 5, a tie steps up) 120; row 9 (25) would make 145: stop
     expect(p.poc).toBe(6)
     expect(p.pocPrice).toBeCloseTo(106.5, 3)
-    expect([p.vaLow, p.vaHigh]).toEqual([2, 8])
-    expect(p.val).toBeCloseTo(102, 3)
+    expect([p.vaLow, p.vaHigh]).toEqual([5, 8])
+    expect(p.val).toBeCloseTo(105, 3)
     expect(p.vah).toBeCloseTo(109, 3)
+  })
+
+  it('sizes rows in whole ticks when given the tick, rounded up', () => {
+    const q = volumeProfile([{ t: 1, h: 109.5, l: 100, c: 104, v: 80 }], { bins: 4, tick: 0.25 })
+    expect(q.step).toBeCloseTo(2.5, 12) // 9.5 / 4 = 2.375 -> 10 ticks of 0.25
+    expect(volumeProfile([{ t: 1, h: 108, l: 100, c: 104, v: 80 }], { bins: 8, tick: 0.01 }).step).toBeCloseTo(1, 12)
   })
 
   it('marks HVN / LVN as local extrema, not as rows above a threshold', () => {
