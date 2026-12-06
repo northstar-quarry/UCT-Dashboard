@@ -77,6 +77,33 @@ describe('a whole plan refused names what was not done (atomic, one reply)', () 
     expect(out).not.toMatch(/Not done either/)
   }, 40000)
 
+  // the PROTECTED-TARGET refusal (useAgent: protectionRefusal → "I didn't change anything: <why>" + notRunLine): the open layout is
+  // Main Trading (protected), so a plan with ANY on-the-board change is refused whole — the watchlist add beside it never ran either
+  const protectedBoard = () => open([chart('c1', 0, 0, 24, 20)], { 'N:c1': 'NVDA' }, { extra: { watchlists: LISTS,
+    layouts: { entries: [{ id: 1, name: 'Main Trading' }], boards: { 1: [chart('c1', 0, 0, 24, 20)] }, active: 1 } } })
+  const weekly = (c) => ({ action: 'chart.setTimeframe', target: must((c.charts || [])[0], 'chart').ref, args: { timeframe: 'W' } })
+  it('protected layout — a 2-op plan refused by the protection guard names the OTHER change ("Add NVDA to “Swing”") as not done; no commit', async () => {
+    const m = protectedBoard()
+    const spies = commits()
+    const out = await m.say('could you get NVDA onto my Swing list and also switch this chart to weekly', (c) => [add(c, 'Swing', ['NVDA']), weekly(c)])
+    expect(out).toMatch(/I didn't change anything: “Main Trading” is a protected layout/)
+    expect(out).toMatch(/Not done either: .*Add NVDA to “Swing”/)
+    expect(count(out, /didn.t change anything/g)).toBe(1)
+    expect(commitCalls(spies)).toBe(0)
+    expect(syms(m, 'Swing')).toEqual(['AAPL', 'MSFT'])
+    expect(writes(m)).toEqual([])
+    expect(recorded(m)).toEqual(['refused-protected'])
+  }, 40000)
+
+  it('protected layout — NEVER after anything ran: a compound whose first step landed, then a 2-change step refused by the guard — no "Not done either"', async () => {
+    const m = protectedBoard()
+    const out = await m.say('Add NFLX to Swing. Switch the chart to weekly and add TSLA to Momentum.')
+    await waitFor(() => expect(syms(m, 'Swing')).toContain('NFLX'))
+    expect(out, out).toMatch(/protected layout/)
+    expect(out).not.toMatch(/Not done either/)
+    expect(syms(m, 'Momentum')).toEqual(['NVDA', 'AMD'])
+  }, 40000)
+
   it('CONTROL: a single-op validation refusal is unchanged (no not-done line)', async () => {
     const m = board()
     const out = await m.say('could you ping me if AMD gets above 200', (c) => [badAlert(c)])
