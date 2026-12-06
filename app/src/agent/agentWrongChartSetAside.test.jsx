@@ -304,22 +304,29 @@ describe('X3: an indefinite THING beside a definite chart removal is not W1 — 
   }, 60000)
 })
 
-// ── MIXED (#3995 review nit): a "that isn't" set-aside PLUS a plain exclusion in one request. The plain exclusion is read by the
-//    existing rules, so the words are not "set-aside only": the one chart left (AMD) is named as the all-plain form names it, and
-//    the plan on it acts (no confirm). Neither excluded chart is ever written. Parity control: the all-plain form acts on AMD too.
-describe('mixed: a set-aside plus a plain exclusion is read by the existing rules — the one chart left acts, the excluded never', () => {
+// ── MIXED (#3995 review, both AUDITs 12-05): a "that isn't" set-aside PLUS a plain exclusion in one request. NVDA is removed only
+//    by the relative-clause set-aside (master read no such clause, and ASKED for this sentence, offering NVDA and AMD), so the one
+//    chart left (AMD) is identified through a set-aside: confirmed — asked, AMD the only choice, nothing written (C1 not decided).
+//    Neither excluded chart is ever written. PARITY (its own pin): the all-plain form names AMD by plain exclusions alone and acts,
+//    as master does.
+describe('mixed: a set-aside plus a plain exclusion — the chart left is confirmed (asked, AMD only); the excluded never written', () => {
   const MIXED = 'make the one that isn\'t NVDA hourly, but leave TSLA alone'
-  it(`"${MIXED}" — the plan on AMD (the one left) → AMD hourly, no question`, async () => {
+  it(`"${MIXED}" — the plan on AMD (the one left) → asked, AMD the only choice, nothing written`, async () => {
     const r = await run(THREE, MIXED, 'interval', 1)
-    expect(r.changed, r.out).toEqual([1])
-    expect(asked(r), r.out).toBe(false)
+    expect(r.changed, r.out).toEqual([])
+    expect(asked(r), r.out).toBe(true)
+    const choices = [...(screen.queryByTestId('agent-transcript')?.querySelectorAll('button') || [])].map(b => b.textContent.trim())
+    expect(choices, r.out).toEqual(['Chart (AMD)'])
   }, 60000)
   it.each([[0], [2]])(`"${MIXED}" — the plan on excluded chart %i → never written`, async (at) => {
     const r = await run(THREE, MIXED, 'interval', at)
     expect(r.changed.includes(at), r.out).toBe(false)
   }, 60000)
-  it('parity: the all-plain form "make the chart hourly, not NVDA, and leave TSLA alone" — the plan on AMD → AMD hourly', async () => {
+})
+describe('parity: the all-plain exclusion form names the one chart left and acts (as on master)', () => {
+  it('"make the chart hourly, not NVDA, and leave TSLA alone" — the plan on AMD → AMD hourly, no question', async () => {
     const r = await run(THREE, 'make the chart hourly, not NVDA, and leave TSLA alone', 'interval', 1)
     expect(r.changed, r.out).toEqual([1])
+    expect(asked(r), r.out).toBe(false)
   }, 60000)
 })

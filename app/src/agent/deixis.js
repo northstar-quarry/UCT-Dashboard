@@ -726,9 +726,10 @@ function offBoardTickerOf(text, charts) {
   }
   return null
 }
-/** Every exclusion the words hold was read from a relative-clause set-aside ("the one that is not NVDA"): it removes charts, and
- *  names none by what is left. */
-const asideOnly = (text, charts) => { const sp = exclusionObjectSpans(text, charts); return sp.length > 0 && sp.every(x => x.aside) }
+/** ANY exclusion the words hold was read from a relative-clause set-aside ("the one that is not NVDA"): that set-aside removes
+ *  charts but names none by what is left, so a chart identified through it is confirmed (both AUDITs 12-05: also when a plain
+ *  exclusion sits beside it — "…the one that isn't NVDA, but leave TSLA alone" — master asked there; acting would be C1). */
+const asideOnly = (text, charts) => exclusionObjectSpans(text, charts).some(x => x.aside)
 function theOneLeft(ex, backed, text = '', charts = []) {
   if (!ex.size || offBoardTicker(text, charts)) return null
   const rest = backed.filter(b => !ex.has(b.chart))
