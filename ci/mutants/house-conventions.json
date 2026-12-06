@@ -37,6 +37,15 @@
       "to": "    (\"question\", re.compile(r\"^\\s*(?:how|what|which|is|are|does|do|where|when)\\b\", re.I),",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
       "expectRed": "build_word"
+    },
+    {
+      "id": "HC-5",
+      "mutant": "extras may be built unasked",
+      "file": "api/services/house_conventions.py",
+      "from": "offered in one sentence, never built unasked.",
+      "to": "offered in one sentence.",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_house_conventions.py",
+      "expectRed": "only_what_asked"
     }
   ]
 }
