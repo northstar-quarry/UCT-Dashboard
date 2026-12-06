@@ -581,3 +581,78 @@ def test_volume_gaps_draw_their_open_and_low_lines():
     quiet = base + [_day(base[-1], o=84.0, h=86.0, l=83.5, c=85.8, v=1_000_000)]
     assert lines(quiet) == {}, "control: a gap without volume draws nothing"
     assert lines(gap) and not [o for o in read.analyze_bars(gap, "T", opts={"er_gaps": False})["clean"] if o["ptype"].startswith("Volume gap")]
+
+
+def test_the_plan_sizes_by_the_uct_formula_and_caps_a_wide_stop():
+    """position % = account risk % / stop %; a right side wider than 8% is capped and flagged; a setup that fired today is the
+    entry at the close on its own stop, ahead of a far pivot."""
+    from api.services.chart_iq.v5 import plan as PL, levels as LVm, setups as STm
+    bars = path((120, 60), (30, 100), (10, 92), start=40.0)
+    S = S_of(bars)
+    k = S.n - 1
+    watch = [{"kind": "pivot", "price": 100.0, "text": "buy over the 100.00 pivot on volume"}]
+    p = PL.build(S, None, watch, [], False, risk_pct=1.0)
+    assert p["entry"] == 100.0 and p["trigger"] == "pivot"
+    assert abs(p["position_pct"] - min(PL.MAX_POSITION, 1.0 / (p["stop_pct"] / 100))) < 0.11, p
+    wide = PL.build(S, None, [{"kind": "pivot", "price": 140.0, "text": "x"}], [], False)
+    assert wide["stop"] == round(140.0 * (1 - PL.MAX_STOP), 4) and any("capped" in f for f in wide["flags"]), wide
+    res = [LVm.Level(115.0, "level", 115.0, 115.0, "swing", role="resistance")]
+    assert PL.build(S, None, watch, res, False)["target"] == 115.0, "the nearest resistance at least 1R up"
+    today = [STm.Setup(k, "UnR at 20EMA", "x", "20 EMA", round(S.c[k] * 0.97, 4))]
+    t = PL.build(S, None, watch, [], False, today=today)
+    assert t["trigger"] == "UnR at 20EMA" and t["entry"] == round(S.c[k], 4) and t["stop"] == today[0].stop, t
+    assert PL.build(S, None, watch, [], True)["entry"] is None, "control: a downtrend has no pivot long"
+    assert PL.build(S, None, [], [], False)["entry"] is None, "no trigger, no plan"
+
+
+def test_the_weekly_trend_reads_the_weekly_bars():
+    from api.services.chart_iq.v5 import plan as PL
+    assert PL.weekly(S_of(path((300, 140), start=40.0)))["state"] == "agrees"
+    assert PL.weekly(S_of(path((300, 40), start=140.0)))["state"] == "against"
+    assert PL.weekly(S_of(path((60, 50), start=40.0)))["state"] == "unknown", "under 31 weeks"
+    bounce = PL.weekly(S_of(path((300, 40), (15, 70), start=140.0)))
+    assert bounce["state"] == "mixed", ("a bounce over the 10-week inside a weekly downtrend is not agreement", bounce)
+
+
+def test_the_read_carries_the_plan_and_draws_its_stop_and_target():
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    r = read.analyze_bars(bars, "T")
+    p = r["read"]["plan"]
+    assert p is not None
+    if p["entry"] is not None:
+        ptypes = [o["ptype"] for o in r["clean"]]
+        assert any(x.startswith("Plan stop") for x in ptypes) and any(x.startswith("Plan target") for x in ptypes)
+        assert "Plan" in dict(r["card"]) and "Plan: enter at" in r["thesis"]
+    assert read.analyze_bars(bars, "T", opts={"plan": False})["read"]["plan"] is None
+
+
+def test_a_style_lens_draws_only_its_families_and_every_lens_is_in_the_read():
+    from api.services.chart_iq.v5 import styles as SY
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    full = read.analyze_bars(bars, "T")
+    assert set(full["read"]["lenses"]) == set(SY.STYLES) - {"all"}
+    assert sum(1 for k, _ in full["card"] if k.startswith("Lens: ")) == len(SY.STYLES) - 1
+    fam = lambda r: {SY.family(o) for o in r["clean"]}
+    assert fam(read.analyze_bars(bars, "T", opts={"style": "drendel"})) <= {"gap", "gapline", "setup"}
+    sw = read.analyze_bars(bars, "T", opts={"style": "swing"})
+    assert "setup" not in fam(sw) and "base" not in fam(sw) and sw["card"][0][0] == "Lens"
+    assert sw["thesis"].startswith("Through the Swing")
+    assert read.analyze_bars(bars, "T", opts={"style": "nope"})["read"]["style"] == "all", "an unknown style is everything"
+    kell = read.analyze_bars(bars, "T", opts={"style": "kell"})
+    assert all(o["ptype"].startswith(SY.KELL_SETUPS) for o in kell["clean"] if o["kind"] == "candle")
+
+
+def test_the_minervini_trend_template_and_drendel_draw_every_open_gap():
+    from api.services.chart_iq.v5 import styles as SY
+    up = SY.trend_template(S_of(path((300, 140), start=40.0)))
+    assert len(up) == 7 and all(x["ok"] for x in up)
+    down = SY.trend_template(S_of(path((300, 40), start=140.0)))
+    assert not any(x["ok"] for x in down[:5])
+    bars = _flat(80, 80.0)
+    for i in range(7):                                  # seven small gaps up, each left open (more than the ranked levels keep)
+        p0 = bars[-1]["c"]
+        bars.append(_day(bars[-1], o=p0 * 1.02, h=p0 * 1.03, l=p0 * 1.015, c=p0 * 1.025))
+        for _ in range(4):
+            bars.append(_day(bars[-1], o=bars[-1]["c"], h=bars[-1]["c"] * 1.004, l=bars[-1]["c"] * 0.999, c=bars[-1]["c"] * 1.002))
+    zones = lambda st: [o for o in read.analyze_bars(bars, "T", opts={"style": st})["clean"] if o["kind"] == "zone"]
+    assert len(zones("drendel")) >= 3 and len(zones("drendel")) > len(zones("all")), (len(zones("drendel")), len(zones("all")))

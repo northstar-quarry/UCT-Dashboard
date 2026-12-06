@@ -39,9 +39,11 @@ from . import cycle as CY
 from . import gaps as GP
 from . import grade as GR
 from . import levels as LV
+from . import plan as PL
 from . import series as SE
 from . import setups as ST
 from . import structure as SR
+from . import styles as SY
 from . import swings as SW
 
 VERSION = "v5.0"
@@ -190,8 +192,12 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     o = dict(levels_per_side=4, level_range=0.20, show_common_gaps=False, extension_atr=CY.EXT, history="current", marks=4,
              recent=5, pivots=6, pivot_look=40,
              trendlines=3, tl_near_atr=1.5, sl_near_atr=3.0, flags=4,
-             flat_tops=True, er_gaps=True)
+             flat_tops=True, er_gaps=True, plan=True, risk_pct=PL.RISK_PCT, style="all")
+    if (opts or {}).get("style") == "drendel" and "show_common_gaps" not in (opts or {}):
+        o["show_common_gaps"] = True                  # the gap trader sees every open gap
     o.update(opts or {})
+    if o["style"] not in SY.STYLES:
+        o["style"] = "all"
     bars = SE.clean(bars)
     if len(bars) < 60:
         return {"error": "%s: not enough daily bars (%d)" % (ticker, len(bars))}
@@ -322,6 +328,13 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
         watch.append({"kind": "inside day", "price": round(S.h[k], 4), "stop": round(S.l[k], 4),
                       "text": "inside day: buy over %.2f, stop under %.2f" % (S.h[k], S.l[k])})
 
+    plan = PL.build(S, cur, watch, lvls, downtrend, float(o["risk_pct"]), today=shown) if o["plan"] else None
+    if plan and plan["entry"] is not None:
+        clean.append({"kind": "hline", "ptype": "Plan stop %.2f (-%.1f%%)" % (plan["stop"], plan["stop_pct"]), "price": plan["stop"],
+                      "start": S.t(max(0, k - 10)), "src": "v5", "role": "Support", "why": plan["stop_why"]})
+        clean.append({"kind": "hline", "ptype": "Plan target %.2f (%.1fR)" % (plan["target"], plan["rr"] or 0), "price": plan["target"],
+                      "start": S.t(max(0, k - 10)), "src": "v5", "role": "Resistance", "why": plan["target_why"]})
+
     # ---- card + thesis, rendered from the read ----
     def pct(a, b):
         return 100.0 * (a / b - 1)
@@ -342,6 +355,12 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     if shown or watch:
         card.append(["Setup", "; ".join(["%s %s at %s" % (x.name, S.t(x.k), x.anchor) for x in shown] +
                                         ["watch: " + w["text"] for w in watch])])
+    if plan and plan["entry"] is not None:
+        card.append(["Plan", "%s %.2f, stop %.2f (-%.1f%%), target %.2f (%.1fR); risk %.1f%% of the account = %.1f%% position; weekly %s%s" % (
+            plan["trigger"], plan["entry"], plan["stop"], plan["stop_pct"], plan["target"], plan["rr"] or 0, plan["risk_pct"],
+            plan["position_pct"], plan["weekly"]["state"], ("; " + "; ".join(plan["flags"])) if plan["flags"] else "")])
+    elif plan:
+        card.append(["Plan", "%s; weekly %s" % (plan["why"], plan["weekly"]["state"])])
     sup = sorted((lv for lv in lvls if lv.role == "support"), key=lambda lv: -lv.price)
     res = sorted((lv for lv in lvls if lv.role == "resistance"), key=lambda lv: lv.price)
     card.append(["Levels", "support %s; resistance %s" % (", ".join("%.2f" % lv.price for lv in sup) or "-",
@@ -369,6 +388,13 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
                                                              ", ".join("%.2f" % lv.price for lv in res) or "none close"))
     if watch:
         parts.append("Watch: " + "; ".join(w["text"] for w in watch) + ".")
+    if plan and plan["entry"] is not None:
+        parts.append("Plan: enter at %.2f (%s), stop %.2f (%s, -%.1f%%), target %.2f (%s), %.1f to 1; risking %.1f%% of the account is a "
+                     "%.1f%% position. The weekly trend %s (%s)." % (
+                         plan["entry"], plan["trigger"], plan["stop"], plan["stop_why"], plan["stop_pct"], plan["target"],
+                         plan["target_why"], plan["rr"] or 0, plan["risk_pct"], plan["position_pct"],
+                         {"agrees": "agrees", "against": "is against it", "mixed": "is mixed", "unknown": "is unknown"}[plan["weekly"]["state"]],
+                         plan["weekly"]["why"]))
     thesis = " ".join(parts)
 
     shown = [b for b in bases if b.kend >= k - 260]      # current_base indexes THIS list, the one the read carries
@@ -386,8 +412,28 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
         "setups": [{"d": S.t(x.k), "name": x.name, "why": x.why, "anchor": x.anchor, "stop": x.stop} for x in sets if x.k >= k - 260],
         "downtrend": downtrend,
         "watch": watch,
+        "plan": plan,
         "opts": o,
     }
+    if o["style"] == "drendel":                       # every open gap in view, not only the ranked levels
+        drawn = {(x.get("bot"), x.get("top")) for x in clean if x["kind"] == "zone"}
+        for g in gl:
+            if g.open and g.k >= k - 260 and (round(g.bot, 4), round(g.top, 4)) not in drawn and g.top - g.bot >= 0.05 * S.atr[k]:
+                above = g.bot >= S.c[k]
+                clean.append({"kind": "zone", "ptype": "%s gap %s %s (%s)" % (g.cls.title(), "up" if g.up else "down",
+                              S.t(g.k)[5:].replace("-", "/"), "resistance" if above else "support"),
+                              "top": round(g.top, 4), "bot": round(g.bot, 4), "start": S.t(g.k), "src": "v5",
+                              "role": "Resistance" if above else "Support", "why": "%s gap, %.1f%%, %.1fx volume, %s" % (g.cls, g.pct, g.vm, g.state)})
+    read["lenses"] = SY.lenses(S, read)
+    read["style"] = o["style"]
+    if o["style"] != "all":
+        cur_start = S.t(cur.k0) if cur else None
+        clean = [x for x in clean if SY.keep(o["style"], x, cur_start)]
+        card.insert(0, ["Lens", "%s: %s" % (SY.STYLES[o["style"]], read["lenses"][o["style"]]["text"])])
+        thesis = "Through the %s lens: %s %s" % (SY.STYLES[o["style"]], read["lenses"][o["style"]]["text"], thesis)
+    else:
+        for st in ("team", "kell", "minervini", "qullamaggie", "drendel", "swing"):
+            card.append(["Lens: " + SY.STYLES[st], read["lenses"][st]["text"]])
     label = {
         "bases": [b.label(S) for b in bases if b.kend >= k - 260],
         "levels": [{"kind": "gap", "lo": lv.lo, "hi": lv.hi} if lv.src == "gap" else {"kind": "level", "p": lv.price} for lv in lvls],
