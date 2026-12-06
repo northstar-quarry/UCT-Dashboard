@@ -133,6 +133,54 @@ describe('PR-A: an apply/propose the model left empty is said, and accounted not
   })
 })
 
+describe('PR-A (AUDIT-2): planner v2 — a turn that ends with only a bare acknowledgement and nothing landed is said', () => {
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+  const tfOf = (board) => board.state.widgets[0]?.opts?.tf || 'D'
+
+  it('pin v2-bare-ack: a bare "Sure." with no step → UCT\u2019s fixed sentence once (it showed NOTHING before); ONE not-planned step', async () => {
+    srv = installStepServer(p, [{ reply: 'Sure.' }])
+    const { say } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    expect(p.turns()).toBe(0)
+    expect(count(p.transcript(), FAILED)).toBe(1)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
+    const r = rows().find(x => x.paths.includes('v2'))
+    expect(accountingSide(r.id)?.view?.templates).toEqual(['not-planned'])          // shadow attribution
+    expect(recorded().some(b => String(b?.outcome || '').includes(FAILED))).toBe(false)
+  })
+
+  it('pin v2-bare-ack-after-landed (control): a bare "Sure." after a step that DID land stays as today: no sentence, the change stands', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chart.setTimeframe', target: c.body.context.charts[0].ref, args: { timeframe: 'W' } }),
+      { reply: 'Sure.' },
+    ])
+    const { say, board } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    expect(tfOf(board)).toBe('W')
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf().flat()).not.toContain(NOT_PLANNED_CAUSE)
+  })
+
+  it.each([['do it', 'approved'], ['no', 'refused (said on its card)']])('pin v2-bare-ack-after-card (control): "%s" on a card, then a bare "Sure." → no sentence (the card’s outcome was %s)', async (answer) => {
+    const LISTS = [{ id: 'wl1', name: 'Swing', symbols: ['AAPL'] }]
+    srv = installStepServer(p, [
+      (c) => ({ action: 'watchlist.create', target: [].concat(c.body.context.watchlistLibrary)[0].ref, args: { name: 'Momentum Review', as: null }, mode: 'propose' }),
+      { reply: 'Sure.' },
+    ])
+    const { say } = p.mount(...TWO(), { watchlists: LISTS })
+    await say('curate a momentum review collection')
+    await settled()
+    expect(p.proposals()).toHaveLength(1)
+    await say(answer)
+    await settled()
+    expect(srv.resumes).toHaveLength(1)
+    expect(count(p.transcript(), FAILED)).toBe(0)
+  }, 30000)
+
+})
+
 describe('PR-A: the not-planned cause is in every list that counts or renders a cause (no drift)', () => {
   it('ENVELOPE_MAP.unplanned, CAUSES under its outcome, the row schema, the server\u2019s accepted causes, the template and its line', () => {
     expect(NOT_PLANNED_OUTCOME).toBe('unsupported')

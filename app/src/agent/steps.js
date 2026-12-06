@@ -18,7 +18,7 @@
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
 import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
-import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
+import { agentTurnV2, agentResumeV2, agentStepResult, FAILED } from './agentClient'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps } from './useAgent'
 import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
@@ -304,6 +304,7 @@ export function createStepRunner() {
   async function runStep(ev, deps) {
     if (ev.action === UNDO_ACTION && typeof deps.doUndo === 'function') {
       const res = await runUndoStep(ev, deps)
+      if (active) active.results.push(res.status)
       await agentStepResult({ turnId: ev.turnId, id: ev.id, ...res })
       return
     }
@@ -400,7 +401,7 @@ export function createStepRunner() {
         if (o.status === 'done' && res.added && !addedSent) { out.set(r.ev.id, o); addedSent = true } else out.set(r.ev.id, o === res && res.added ? { ...res, added: undefined } : o)
       })
     }
-    for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id) })
+    for (const ev of evs) { if (active) active.results.push(out.get(ev.id)?.status); await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id) }) }
   }
 
   function onEvent(deps) {
@@ -443,6 +444,16 @@ export function createStepRunner() {
         for (const line of rb.lines) push({ role: 'outcome', text: line })
       } catch { /* a read-back never breaks the panel; nothing is claimed */ }
     }
+    // PR-A (AUDIT-2): a turn that ends with only a bare acknowledgement ("Sure.") or nothing, and in which NO step ran at
+    // all, showed the member NOTHING. Any step result was shown or said where it happened (a receipt, a query's result
+    // card, a refusal, a card), so only a turn with none gets UCT's fixed sentence; useAgent accounts it as ONE
+    // not-planned step (ENVELOPE_MAP.unplanned).
+    const results = turn?.results || []
+    if ((!reply || BARE_ACK.test(reply)) && !results.length) {
+      push({ role: 'refusal', text: FAILED })
+      return { unplanned: true }
+    }
+    return null
   }
 
   return {
@@ -468,13 +479,13 @@ export function createStepRunner() {
         // V2-G2: this browser runs a plan group as ONE plan (runGroup); the server groups steps only when told so
         stepGroups: true,
       }
-      active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0,
+      active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0, results: [],
         undoBefore: (deps.undoRef?.current || []).map(e => e.id) }
       if (routingV2Active()) { active.stepRefs = true; active.stepLog = []; active.before = snapshotInstances(host) }
       mark?.('turn:sent')
       const res = await agentTurnV2(body, onEvent(deps))
       mark?.('turn:received', res.ok ? 'ok' : res.status || 'error')
-      await finish(res, deps)
+      return finish(res, deps)
     },
     /** The paused turn's card was applied or dismissed: resume the server's loop with its outcome. */
     async afterCard(deps) {
@@ -486,6 +497,9 @@ export function createStepRunner() {
       const res = outcomeOf(bodies.length ? bodies : [{ outcome: 'the member dismissed the card', outcomeData: { kind: 'dismissed' } }], null)
       const status = res.status === 'done' ? 'done' : (res.status === 'failed' ? 'failed' : 'refused')
       if (!active) active = resumedTurn(p, deps)
+      // the card's own outcome (PR-A). Defensive: on the paused turn itself its 'proposed' result is already recorded; this
+      // matters only for a turn rebuilt by resumedTurn (active lost while the card waited)
+      active.results = [...(active.results || []), status]
       active.chain = Promise.resolve()
       const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap) : []
       if (status === 'done') bindAlias(active, p.alias, added)      // the approved creator's alias names what it made
