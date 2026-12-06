@@ -167,7 +167,7 @@ describe('AUDIT-2 (1): with the ticker search FORCED to time out, no position, t
   // ("the daily chart": TF_NAMED) or a state ("the empty chart": STATE_NAMED) is not a name; any other word must not be plainly a
   // word (reserved, a pronoun, or one of UCT's lexicon words) to count with no verdict
   it.each(['daily', 'weekly', 'monthly', 'hourly', 'main', 'big', 'small', 'left', 'right', 'top', 'bottom', 'new', 'old', 'other', 'first',
-    'last', 'current', 'active', 'selected', 'same', 'whole', 'empty', 'blank', 'line', 'candle', 'log', 'price', 'volume', 'all', 'one', 'both'])('"switch the %s chart to hourly" → never this question', async (w) => {
+    'last', 'current', 'active', 'selected', 'same', 'whole', 'empty', 'blank', 'line', 'candle', 'log', 'price', 'volume', 'all', 'one', 'both', 'ytd', 'ttm'])('"switch the %s chart to hourly" → never this question', async (w) => {
     const r = await run(ONE('NVDA'), `switch the ${w} chart to hourly`, (b) => [tf(b, 'NVDA')], { search: 'never' })
     expect(r.out).not.toMatch(ASK)
   }, 60000)

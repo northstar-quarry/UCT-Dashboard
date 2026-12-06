@@ -22,6 +22,11 @@ describe('absentNamedChartAsk', () => {
   it('NO verdict (the search did not answer) for a word that could be a ticker → asked (fail closed, AUDIT-1 F1)', () => {
     expect(ask('switch the zqzq chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])?.ask?.text).toBe("zqzq isn't on your board. Which chart do you mean?")
   })
+  it('NO verdict, but plainly a word by its own class — a reserved period word ("ytd") or a pronoun ("one") — never asks, even where the UCT lexicon is not loaded', () => {
+    const op = [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }]
+    expect(ask('switch the ytd chart to hourly', op)).toBeNull()
+    expect(ask('switch the one chart to hourly', op)).toBeNull()
+  })
   it('the search ANSWERED: no such security, no near ticker, in lower case → not asked', async () => {
     await groundSymbols(['zqzq'], { fetchFn })
     expect(ask('switch the zqzq chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])).toBeNull()
@@ -48,6 +53,13 @@ describe('absentNamedChartAsk', () => {
     await groundSymbols(['ZQHTTP'], { fetchFn: async () => ({ ok: false, status: 500, json: async () => ({}) }) })
     expect(groundingOf('ZQFAIL')).toBeNull()
     expect(groundingOf('ZQHTTP')).toBeNull()
+  })
+  it('a failed NEAR-ticker lookup (the main search answered) is not remembered either, and suggests nothing (AUDIT-1 F3)', async () => {
+    _resetGrounding()
+    const nearFails = async (u) => { if (/q=ZQN(?:&|$)/i.test(u)) throw new Error('network'); return { ok: true, json: async () => ({ results: [] }) } }
+    const out = await groundSymbols(['ZQNN'], { fetchFn: nearFails })
+    expect(out.unknown.has('ZQNN')).toBe(true)
+    expect(groundingOf('ZQNN')).toBeNull()
   })
   it('an op on no existing chart (a board op without a chart widget) → not asked', () => {
     expect(ask('add a tab to the AMD chart', [{ action: 'chart.addTab', target: 'b1', args: { widget: 'w9', name: 'Swing' } }])).toBeNull()
