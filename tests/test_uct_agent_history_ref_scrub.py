@@ -263,3 +263,16 @@ def test_the_shift_fixture_is_a_real_same_kind_collision():
             r = R[section]
             assert {e["ref"]: e["label"] for e in before}[r] == "X" and {e["ref"]: e["label"] for e in after}[r] == "Y"
             assert source == "manual" or any(e["label"] == "X" and e["ref"] != r for e in after)
+
+
+def test_a_three_digit_current_ref_is_scrubbed_and_a_three_digit_token_not_published_stays():
+    """AUDIT-2 (#4050): refs reach 3 digits (turn_v2._SHORT_REF ^[a-z]{1,3}\d{1,3}$; a book of 100+ alerts has "a100"). A
+    narrower token pattern (\d{1,2}) would leave "a100" in the replayed text and miss its tail ("a10" + "0")."""
+    assert v2._SHORT_REF.match("a100") and v2._SHORT_REF.match("ind123")
+    refs = turn.history_refs({"alerts": [{"ref": f"a{i}"} for i in range(1, 121)], "indicatorEdits": [{"ref": "ind123"}]})
+    rows = [{"role": "member", "text": "the a100 one"},
+            {"role": "agent", "text": "Removed a100 and ind123; a999, b100 and ind124 were never shown."}]
+    S = turn.STALE_REF
+    msgs = turn.scrub_history(turn.history_messages(rows), refs)
+    assert msgs[1]["content"] == f"Removed {S} and {S}; a999, b100 and ind124 were never shown."
+    assert msgs[0]["content"] == "the a100 one"
