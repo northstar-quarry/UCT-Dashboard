@@ -31,13 +31,27 @@ const ASK_ANY = /isn.t on your board|Which chart do you mean/
 const state = (m) => Object.fromEntries(m.board.state.widgets.filter(w => w.type === 'chart').map(w => [w.id,
   { sym: m.board.state.groupSyms[`N:${w.id}`], tf: w.opts?.tf || null, tabs: (w.opts?.chartTabs || []).map(t => `${t.name}:${t.tf}`) }]))
 
-async function run(board, say, plan) {
+// `search`: how UCT's ticker search answers this request ('never' = no answer in time, 'reject' = a network error, 'http500')
+async function run(board, say, plan, { search = null, then = null } = {}) {
   const p = setupPanel()
   const m = p.mount(board.widgets, Object.fromEntries(board.widgets.map((w, i) => [`N:${w.id}`, board.syms[i]])))
+  const base = globalThis.fetch
+  if (search) {
+    globalThis.fetch = (u, o) => (!String(u).startsWith('/api/ticker-search') ? base(u, o)
+      : search === 'never' ? new Promise(() => {})
+        : search === 'reject' ? Promise.reject(new Error('network'))
+          : Promise.resolve(new Response('{}', { status: 500 })))
+  }
   const before = state(m)
   if (plan) p.st.envelopes.push((b) => p.env('apply', plan(b)))
   const out = String(await m.say(say) || '')
-  return { out, before, after: state(m), turns: p.turns() }
+  let again = null
+  if (then) {                                       // a second request, the search answering normally again
+    globalThis.fetch = base
+    p.st.envelopes.push((b) => p.env('apply', then.plan(b)))
+    again = { out: String(await m.say(then.say) || ''), after: state(m) }
+  }
+  return { out, before, after: state(m), turns: p.turns(), again }
 }
 
 describe('asks: the words name a chart the board does not have, and the plan changes another chart', () => {
@@ -104,5 +118,30 @@ describe('controls: unchanged', () => {
   it('a word in the chart slot that is a word before it is a ticker (the all chart: ALL is also a ticker) → not this question', async () => {
     const r = await run(ONE('NVDA'), 'add a daily tab called Swing to the all chart', (b) => [tab(b, 'NVDA', 'Swing', 'D')])
     expect(r.out).not.toMatch(ASK)
+  }, 60000)
+})
+
+describe('fails CLOSED when the ticker search cannot answer (AUDIT-1 F1) — and a typo-shaped ticker asks (F2)', () => {
+  const AMD_HOURLY = (b) => [tf(b, 'NVDA')]
+  it.each([['never answers in time', 'never'], ['errors (network)', 'reject'], ['answers with an HTTP error', 'http500']])('the search %s → asked, NVDA untouched', async (_n, search) => {
+    // lower case: the target-ticker rail asks about an unknown word in CAPITALS by itself; in lower case only this gate can
+    const r = await run(ONE('NVDA'), 'switch the amd chart to hourly', AMD_HOURLY, { search })
+    expect(r.out).toMatch(ASK_ANY)
+    expect(r.after).toEqual(r.before)
+  }, 60000)
+  it('a search error is not remembered as "not a security": the next request (search back) still asks', async () => {
+    const r = await run(ONE('NVDA'), 'switch the amd chart to hourly', AMD_HOURLY, { search: 'reject', then: { say: 'switch the amd chart to hourly please', plan: AMD_HOURLY } })
+    expect(r.again.out).toMatch(ASK)
+    expect(r.again.after).toEqual(r.before)
+  }, 60000)
+  it('the search answers that the word is no security ("the swing chart") → as before, no question about it', async () => {
+    const r = await run(ONE('NVDA'), 'add a daily tab called Big Picture to the swing chart', (b) => [tab(b, 'NVDA', 'Big Picture', 'D')])
+    expect(r.out).not.toMatch(ASK)
+  }, 60000)
+  // (in capitals, "AMDD" is asked about by the target-ticker rail already: pinned here as the real behaviour)
+  it.each([['typed as a ticker ("AMDD")', 'switch the AMDD chart to hourly'], ['one edit from a real ticker ("the amdd chart")', 'switch the amdd chart to hourly']])('a ticker typo %s → asked, NVDA untouched', async (_n, say) => {
+    const r = await run(ONE('NVDA'), say, AMD_HOURLY)
+    expect(r.out).toMatch(ASK_ANY)
+    expect(r.after).toEqual(r.before)
   }, 60000)
 })
