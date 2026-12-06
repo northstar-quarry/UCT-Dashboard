@@ -261,6 +261,12 @@
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
 /** 99 = (engine 99; feat/coverage-c-strategy-exits, coverage C audit item 6) THE TRAILING STOP AND THE PARTIAL EXITS SERVE. Six broker rules are pinned (brokerPins.lock.json 99): B-TRAIL and two readings W9-X1 witnesses (B-ROUND-TRAIL, a long's off-grid trailing level fills the tick below; B-TRAIL-PLACED, an exit placed on a bar whose close is past its activation starts trailing from that close), and B-EXIT-QTY with two readings W9-X2 witnesses (B-EXIT-QTY-BASE, qty_percent is of the trade's entry size; B-EXIT-GAP-ORDER, two take-profits one open gaps through fill the last-placed first). Both captures now MATCH every trade, fill and value (vendorHarness/strategyExitsX1X2.test.js). A strategy that used a trailing stop or a partial exit refused by name (runtime:strategy-unpinned) and now runs on the simulated broker. */
+/** NUMBER PENDING = (engine train after e103; fix/coverage-b3-timestamp7, coverage-b3) A SEVEN-ARGUMENT `timestamp` READS
+ *  ITS FIRST ARGUMENT AS THE ZONE (Pine has no other 7-argument form), so a zone held by a `simple string` parameter
+ *  (jason5480/chrono_utils/7 `init`) is no longer refused `runtime:builtin-args`; a zone not fixed before bar 0 still
+ *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
+ *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
+ *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
 export const SCRIPT_ENGINE_VERSION = 99
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
