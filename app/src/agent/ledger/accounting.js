@@ -28,7 +28,7 @@ const STOP_KINDS = new Set(['compound-stopped', 'split-stopped', 'followups-stop
 // for the parts it names, each its own unsupported step (accountingRun.notDoneSteps); "partial" (a deferred step the
 // pre-check dropped — "I'll do the rest, but not this part") speaks for that one step (accountingRun.droppedStep)
 const ROW_KINDS = new Set(['not-done', 'partial'])
-const DONE_CAUSES = new Set(['applied', 'noop', 'answered', 'undone'])
+const DONE_CAUSES = new Set(['applied', 'noop', 'answered', 'undone', 'undeclared'])
 
 /** The record() kinds of ONE step → { outcome, cause, saved?, kinds } | null (no mapped kind). Worst outcome wins; on a
  *  tie the first kind recorded names the cause. A kind with no OUTCOME_MAP entry is kept in `unmapped` (the kind census

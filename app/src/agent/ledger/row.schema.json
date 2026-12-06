@@ -79,6 +79,7 @@
         "noop",
         "answered",
         "undone",
+        "undeclared",
         "question",
         "card",
         "pick",

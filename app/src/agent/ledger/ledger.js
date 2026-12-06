@@ -443,7 +443,8 @@ const live = {
     const row = state.open
     if (!row) return
     addPath(row, path || 'model')
-    const m = ENVELOPE_MAP[env?.unplanned ? 'unplanned' : env?.disposition]     // PR-A: an `unplanned` answer is not answered
+    // PR-A: an `unplanned` answer is not answered; PR-B: an answer whose intent was not declared is `undeclared`
+    const m = ENVELOPE_MAP[env?.unplanned ? 'unplanned' : env?.undeclared && env?.disposition === 'answer' ? 'undeclared' : env?.disposition]
     if (m) addEvidence(row, { src: 'envelope', outcome: m.outcome, cause: m.cause })
     // PR2b: the model's step items (only an `on` request: the listed admin, env on — ON-2): each becomes a step (source 1),
     // its ops tagged to it, its claimed targets kept for T2. Items that fail the checks → none: the derived steps, as before.
