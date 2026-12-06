@@ -902,11 +902,12 @@ def test_the_promotion_check_defaults_to_this_servers_store(root, capsys):
 # Production held 42 versions on no list and one held-out version, each answered `ok` and linked into a
 # member's chart with no grade (docs/pine/evidence/2026-11-17-library-store-fail-closed/EVIDENCE.md).
 
-HELD_PATH = "PineCoders/ConditionalAverages/2"      # a `heldOut` row of the committed allowlist
+HELD_PATH = "PineCoders/VisibleChart/3"      # a `heldOut` row of the committed allowlist (ConditionalAverages/2 was
+# the example until it was promoted runtime-only on 2026-12-06)
 # on no list. It was `TradingView/ta/7` (production held it, served `ok`) until ta/7 was promoted on 2026-11-19;
 # `TradingView/ta/9` is another version production's store holds that no list names.
 UNLISTED_PATH = "TradingView/ta/9"
-STAND_IN = {HELD_PATH: "//@version=5\nlibrary(\"ConditionalAverages\")\nexport f() => 1\n",
+STAND_IN = {HELD_PATH: "//@version=5\nlibrary(\"VisibleChart\")\nexport f() => 1\n",
             UNLISTED_PATH: "//@version=5\nlibrary(\"ta\")\nexport f() => 1\n"}
 SENTENCE = "this library version is withheld until its drawing is verified against TradingView"
 
