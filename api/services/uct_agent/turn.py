@@ -1876,11 +1876,49 @@ def outcome_for_model(t: dict) -> str:
     return f"{label} {t['text']}"
 
 
+# ⛔ REF-SHIFT-1206 (stale refs in replayed text): the browser numbers a request's refs afresh in provider order, so a
+# section that arrives between turns (an alert made from a chart menu) renumbers the rest — "a2" was the AAPL alert in
+# one request and is the NVDA alert in the next. Everything the browser carries across requests is re-mapped by the
+# object's identity; the ONE carrier that is not is UCT's own earlier text (the model's reply or question, a receipt),
+# replayed verbatim below. So before an earlier non-member row reaches the model, every token in it that is a ref of
+# THIS request's context is replaced by a neutral placeholder: a ref the model takes from history can then never name
+# a different object now. A ref-like token this request does not publish is left alone (the target check refuses it,
+# and prose such as "ema21" is never touched); the member's own words are never rewritten. Refs inside the current
+# request (its context, a step's results in a v2 turn) are not history and are not touched.
+STALE_REF = "[an item named earlier]"
+_REF_TOKEN = re.compile(r"(?<![A-Za-z0-9_])([a-z]{1,3}\d{1,4})(?![A-Za-z0-9_])")
+
+
+def history_refs(context: Any) -> frozenset[str]:
+    """Every short ref the request's context publishes: a list section's entries and an object section's own ref."""
+    refs: set[str] = set()
+    for section in (context.values() if isinstance(context, dict) else ()):
+        for e in (section if isinstance(section, list) else [section]):
+            if isinstance(e, dict) and isinstance(e.get("ref"), str) and e["ref"]:
+                refs.add(e["ref"])
+    return frozenset(refs)
+
+
+def scrub_stale_refs(text: str, refs: frozenset[str] | set[str]) -> str:
+    """`text` with every token that is one of `refs` replaced by STALE_REF (see REF-SHIFT-1206 above)."""
+    if not text or not refs:
+        return text
+    return _REF_TOKEN.sub(lambda m: STALE_REF if m.group(1) in refs else m.group(0), text)
+
+
+def scrub_history(msgs: list[dict], refs: frozenset[str] | set[str]) -> list[dict]:
+    """history_messages' output with every CURRENT ref (history_refs) scrubbed out of UCT's own (assistant) messages;
+    the member's (user) messages are returned as they are (REF-SHIFT-1206 above)."""
+    return [{**m, "content": scrub_stale_refs(m["content"], refs)} if m.get("role") == "assistant" and isinstance(m.get("content"), str) else m
+            for m in msgs]
+
+
 def history_messages(turns: list[dict]) -> list[dict]:
     """Rebuild alternating user/assistant messages from stored rows. An
     `outcome` row (what UCT actually did) is appended to the agent side, so
     the model's memory of a turn is the receipt, not its own request.
-    ⛔ Local-only results never pass (outcome_for_model / is_local_row)."""
+    ⛔ Local-only results never pass (outcome_for_model / is_local_row).
+    Every model request passes the result through scrub_history (REF-SHIFT-1206)."""
     msgs: list[dict] = []
     for t in turns[-HISTORY_TURNS * 3:]:
         role = "user" if t["role"] == "member" else "assistant"
@@ -3001,7 +3039,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     if conversation_title:
         blocks.append(_block("conversation_title", conversation_title))
     blocks.append(_block("member_request", msg))
-    messages = history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
+    messages = scrub_history(history_messages(history), history_refs(context)) + [{"role": "user", "content": "\n".join(blocks)}]
 
     started = time.monotonic()
     usage = {"model": model(), "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0,
