@@ -80,6 +80,8 @@
 .cited li a { min-width: 0; color: var(--text-bright); text-decoration: none; overflow-wrap: break-word; }
 .cited li a:hover { text-decoration: underline; }
 .cited .meta { flex: 0 0 auto; white-space: nowrap; }
+/* a date, a sample size or a figure with its unit, inside a STUDY line: one line (AgentResult.jsx unbroken) */
+.keep { white-space: nowrap; }
 
 /* details: the full answer, one tap away */
 .details { margin-top: 8px; font-size: 12px; }
