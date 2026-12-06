@@ -6573,6 +6573,11 @@ def data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     """⭐⭐ E106 -- the served reads (``_served_data_turn_notes``) and, by name, what the request asks for that a formula
     cannot read (``data_refused_notes``)."""
     out = _served_data_turn_notes(chart, message)
+    # ⭐⭐ (2026-12-06, stability round) one house reading per under-specified word (`house_conventions`)
+    from api.services import house_conventions
+    conventions = house_conventions.conventions_for(message)
+    if conventions:
+        out = {**out, "house_conventions": conventions}
     refused = data_refused_notes(message)
     if refused:
         out = {**out, "data_reads_refused": refused}
@@ -10474,6 +10479,8 @@ def script_definitions(message: Any, chart: Any) -> List[str]:
                        + (f" (as a formula: {dc.formula_for(tree)})" if tree is not None else ""))
         if THREE_WEEKS_TIGHT_ASK.search(str(message or "")):
             out.append(THREE_WEEKS_TIGHT_SCRIPT_RULE)
+        from api.services import house_conventions               # (2026-12-06) the same readings the formula lane gets
+        out.extend(house_conventions.conventions_for(message))
     except Exception:                              # noqa: BLE001 -- the turn goes without them
         logger.exception("[converse] the script lane's definitions could not be read")
     return out
