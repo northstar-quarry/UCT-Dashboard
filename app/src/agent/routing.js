@@ -976,11 +976,27 @@ export function selectGroups(message, { pendingActions = [], recentActions = [],
   // first-call routing: a member's multi-word name is not vocabulary — group words are matched on the text without it
   const spans = texts.flatMap(t => memberNames(t, names).spans)
   const bare = spans.length ? texts.map(t => withoutNames(t, spans)) : texts
-  for (const g of GROUPS) {
-    if (g.always) continue
-    if (bare.some(t => g.words.some(re => re.test(t)))) hits.add(g.id)
+  const hitsOf = (bareTexts, rawTexts) => {
+    const out = new Set()
+    for (const g of GROUPS) {
+      if (g.always) continue
+      if (bareTexts.some(t => g.words.some(re => re.test(t)))) out.add(g.id)
+    }
+    for (const t of rawTexts) for (const id of namedGroups(t, names)) out.add(id)
+    return out
   }
-  for (const t of texts) for (const id of namedGroups(t, names)) hits.add(id)
+  // ⛔ A CORRECTION NEVER NARROWS (backlog #3, 2026-12-06): the corrector rewrites real words it does not know ("drag" →
+  // "draw", "review" → "preview", "stale" → "scale"; 323 of 3,024 measured rewrites). When the words AS TYPED match no
+  // group, a corrected reading used to make the request "recognised" and cut it from every group to the corrected word's
+  // one. Now a correction only ADDS: with a match as typed, its groups join (as before); with none, every group stays a
+  // candidate and the corrected readings' groups only go FIRST in the packing order (like the soft vocabulary below).
+  const typed = hitsOf([bare[0]], [texts[0]])
+  const typedMatched = [...typed].some(id => !GROUPS.find(g => g.id === id)?.addOnly)
+  const fromCorrections = new Set()
+  for (const id of hitsOf(bare, texts)) {
+    if (typedMatched || typed.has(id)) hits.add(id)
+    else fromCorrections.add(id)
+  }
   // "put NVDA on the left", "Switch to AMD": a ticker-shaped word (case-sensitive, on the raw
   // text) after a show/switch verb is a chart symbol request.
   if (SYMBOL_VERB.test(q) && tickerWords(raw).length) hits.add('charts')
@@ -1005,9 +1021,11 @@ export function selectGroups(message, { pendingActions = [], recentActions = [],
   // `wordsOnly` (Lead 2026-11-09): a NICHE group is sent only when the words name it — never as filler for a message nothing
   // recognised (or a knowledge-only one), so adding one never displaces what such a request packs
   const filler = GROUPS.filter(g => !g.wordsOnly || hits.has(g.id)).map(g => g.id)
-  const own = matched ? GROUPS.map(g => g.id).filter(id => hits.has(id)) : [...addOnlyHits, ...soft, ...filler]
+  const corrected = GROUPS.map(g => g.id).filter(id => fromCorrections.has(id))
+  const own = matched ? GROUPS.map(g => g.id).filter(id => hits.has(id)) : [...addOnlyHits, ...corrected, ...soft, ...filler]
   const priority = [...new Set([...always, ...followUps, ...own])]
-  return { selected: GROUPS.map(g => g.id).filter(id => priority.includes(id)), priority, matched, soft }
+  // a corrected reading's groups pack first when nothing was recognised as typed (routeManifest packs `soft` first)
+  return { selected: GROUPS.map(g => g.id).filter(id => priority.includes(id)), priority, matched, soft: [...new Set([...corrected, ...soft])] }
 }
 
 /**
