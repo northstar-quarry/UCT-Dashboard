@@ -5700,7 +5700,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** `<family>.all` — the family's live objects, oldest first. */
   const objectAllName = (node) => (objectsInRun && node && node.type === 'name'
-    && /^(line|label|box|table|linefill)\.all$/.test(String(node.name || '')) ? String(node.name) : null)
+    && /^(line|label|box|table|linefill|polyline)\.all$/.test(String(node.name || '')) ? String(node.name) : null)
 
   /** Does this subtree evaluate to a COLLECTION?
    *
