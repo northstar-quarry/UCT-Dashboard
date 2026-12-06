@@ -105,3 +105,58 @@ describe('not read here (null): master decides', () => {
     expect(r).toEqual({ ok: true })
   })
 })
+
+// ONE guard at a time: each starts from a sentence and plan that bind ({ ok }) and adds exactly one thing that guard refuses.
+// The trigger goes into the tab clause (said by the tab's NAME), so the rest of the reading is unchanged.
+describe('each guard alone', () => {
+  const AMD_HOURLY = 'switch the AMD chart to hourly'
+  const tabClause = (extra) => `add a weekly tab called Big Picture to the NVDA chart${extra} and ${AMD_HOURLY}`
+  const PLAN = [tab('w1'), tf('w2')]
+  it('the base reads', () => {
+    expect(bind(H, tabClause(''), PLAN)).toEqual({ ok: true })
+    expect(bind(H, tabClause(' straight away'), PLAN)).toEqual({ ok: true })
+  })
+  it.each([
+    ['an exclusion word (NEGATION)', ' without delay'],
+    ['"the other" (OTHER_IN_CLAUSE)', ' like the other'],
+    ['a set word (MANY_COUNT)', ' for both'],
+    ['"other charts" (OTHER_CHARTS)', ' like my other charts'],
+    ['"the rest" (REST_OF_BOARD)', ' before the rest'],
+  ])('%s → not read here', (_n, extra) => {
+    expect(bind(H, tabClause(extra), PLAN)).toBeNull()
+  })
+  it('another chart-naming word in the clause (an ordinal, read by chartsNamedBy) → not read here', () => {
+    const placed = { charts: { list: () => [
+      { ref: 'w1', symbol: 'NVDA', label: 'Chart (NVDA)', position: 'left', cell: { x: 0, y: 0, w: 12, h: 20 } },
+      { ref: 'w2', symbol: 'AMD', label: 'Chart (AMD)', position: 'right', cell: { x: 12, y: 0, w: 12, h: 20 } }] } }
+    const b = (extra) => symbolClauseBinding({ host: placed, ops: PLAN, text: tabClause(extra), getTargetKind: (k) => KINDS[k] || null, getCapability: (a) => CAPS[a] || null, parse })
+    expect(b('')).toEqual({ ok: true })
+    expect(b(' after the second chart')).toBeNull()
+  })
+  it('one clause and one op → not read here', () => {
+    expect(bind(H, 'add a weekly tab called Big Picture to the NVDA chart', [tab('w1')])).toBeNull()
+  })
+  it('a ticker shown on two charts beside the clause ticker → not read here', () => {
+    const syms = ['NVDA', 'NVDA', 'AMD', 'SPY']
+    const text = 'add a weekly tab called Big Picture to the SPY chart with NVDA and switch the AMD chart to hourly'
+    expect(bind(syms, text.replace(' with NVDA', ''), [tab('w4'), tf('w3')])).toEqual({ ok: true })
+    expect(bind(syms, text, [tab('w4'), tf('w3')])).toBeNull()
+  })
+  it('a query op is never the change of a clause', () => {
+    expect(bind(H, BD10, [tab('w1'), { action: 'chart.read', target: 'w2', args: { what: 'hourly' } }])).toBeNull()
+  })
+  it('a widget that two chart refs share (two tabs of one widget) is not one chart', () => {
+    const h2 = { charts: { list: () => [{ ref: 'w1~t1', symbol: 'NVDA', label: 'Chart (NVDA)' }, { ref: 'w1~t2', symbol: 'ZQA', label: 'Chart (ZQA)' }, { ref: 'w2', symbol: 'AMD', label: 'Chart (AMD)' }] } }
+    const r = symbolClauseBinding({ host: h2, ops: [tab('w1'), tf('w2')], text: BD10, getTargetKind: (k) => KINDS[k] || null, getCapability: (a) => CAPS[a] || null, parse })
+    expect(r).toBeNull()
+  })
+  it('an instant read says the op only when it IS the op (same arguments, not just the same action)', () => {
+    expect(bind(H, BD10, [tab('w1'), tf('w2', 'D')])).toBeNull()
+  })
+  it('the arguments that name a target (widget …) are never words of a clause', () => {
+    const h3 = { charts: { list: () => [{ ref: 'nvda', symbol: 'NVDA', label: 'Chart (NVDA)' }, { ref: 'amd', symbol: 'AMD', label: 'Chart (AMD)' }] } }
+    // the Big Picture tab planned on the AMD chart: its name says clause 1 (NVDA) → asked; never "said" by clause 2 through "amd"
+    const r = symbolClauseBinding({ host: h3, ops: [tab('amd'), tf('amd')], text: BD10, getTargetKind: (k) => KINDS[k] || null, getCapability: (a) => CAPS[a] || null, parse })
+    expect(r?.ask?.text).toBe('Which chart do you mean for that change?')
+  })
+})
