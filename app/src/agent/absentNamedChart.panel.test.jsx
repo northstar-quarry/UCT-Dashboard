@@ -184,3 +184,27 @@ describe('AUDIT-1 F3: the near-ticker lookup fails (the main search answers) →
     expect(r.again.after).toEqual(r.before)
   }, 60000)
 })
+
+describe('blind review 12-06: each guard of the rule has its own pin', () => {
+  it('A2: a company name the search grounds to ONE ticker not on the board ("the apple chart" → AAPL) → THIS question, NVDA untouched', async () => {
+    const r = await run(ONE('NVDA'), 'switch the apple chart to hourly', (b) => [tf(b, 'NVDA')])
+    expect(r.out).toMatch(/apple isn.t on your board/)
+    expect(r.after).toEqual(r.before)
+  }, 60000)
+  it('A8: a ticker on the CLOSED tab of a chart gets the closed-tab sentence, never this question', async () => {
+    const p = setupPanel()
+    const w = { id: 'c1', x: 0, y: 0, w: 24, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings(), chartTabs: [{ id: 'x1', tf: 'D', color: 'B' }] } }
+    const m = p.mount([w], { 'N:c1': 'NVDA', B: 'TSLA' })
+    p.st.envelopes.push((b) => p.env('apply', [tf(b, 'NVDA', 'W')]))
+    const out = String(await m.say('kindly flip the TSLA tab over to the weekly view') || '')
+    expect(out).toMatch(/TSLA tab isn.t the open tab/)
+    expect(out).not.toMatch(ASK)
+    expect(m.board.state.widgets[0].opts?.tf).toBe('D')
+  }, 60000)
+  it('A13: every name word is searched — a second name that is a shown chart by its company ("the nvidia chart", NVDA shown) after a first that is no security → no question', async () => {
+    const r = await run(ONE('NVDA'), 'add a daily tab called Big Picture to the zqzq chart and switch the nvidia chart to hourly', (b) => [tab(b, 'NVDA', 'Big Picture', 'D'), tf(b, 'NVDA')],
+      { search: (u, normal) => (/q=nvidia/i.test(u) ? Promise.resolve(new Response(JSON.stringify({ results: [{ ticker: 'NVDA', name: 'NVIDIA Corporation' }] }), { status: 200, headers: { 'content-type': 'application/json' } })) : normal()) })
+    expect(r.out).not.toMatch(ASK_ANY)
+    expect(r.after.c1.tf).toBe('60')
+  }, 60000)
+})

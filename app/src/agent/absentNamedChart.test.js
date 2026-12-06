@@ -27,6 +27,11 @@ describe('absentNamedChartAsk', () => {
     expect(ask('switch the ytd chart to hourly', op)).toBeNull()
     expect(ask('switch the one chart to hourly', op)).toBeNull()
   })
+  it('A9: a timeframe or state description in a chart’s place ("the weekly chart", "the empty chart") never asks with no verdict, even where the UCT lexicon is not loaded', () => {
+    const op = [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }]
+    expect(ask('switch the weekly chart to hourly', op)).toBeNull()
+    expect(ask('switch the empty chart to hourly', op)).toBeNull()
+  })
   it('the search ANSWERED: no such security, no near ticker, in lower case → not asked', async () => {
     await groundSymbols(['zqzq'], { fetchFn })
     expect(ask('switch the zqzq chart to hourly', [{ action: 'chart.setTimeframe', target: 'w1', args: { timeframe: '60' } }])).toBeNull()
