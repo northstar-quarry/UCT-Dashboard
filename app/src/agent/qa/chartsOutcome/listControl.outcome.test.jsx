@@ -766,20 +766,15 @@ describe('3. move a column, set its width (the header drag and the gridline)', (
     await waitFor(() => expect(cols() ?? {}).toEqual({}))
     expect(headers()).toEqual(before)
   })
-  // ⛔ KNOWN GAP (found by this held-out set, not tuned away): "narrow the price column to 50" is answered BEFORE the model by the
-  // quote fast path, which reads "narrow" as a ticker ("I'm not sure which instrument …"). Pinned both ways: the outcome fails today,
-  // and today's exact answer is asserted, so a fix flips the first and breaks the second on purpose. Owner of the fix: the Lead (useAgent).
+  // FIXED (backlog #2, stale #1038): "narrow the price column to 50" was answered BEFORE the model by the quote fast path, which
+  // read "narrow" as a ticker ("I'm not sure which instrument …"): "price" there modifies the column, it asks no price — the
+  // price reader no longer claims it (marketDataPhrases.parsePriceSentence), so the plan runs.
   const GAP = (c) => /^narrow the price column/.test(c.text)
-  it.fails.each(WIDTH_HELD_OUT.filter(GAP).map(c => [c.text, c]))('GAP held-out "%s": the stored width is that (fails today: the quote fast path answers first)', async (text, c) => {
-    const m = board()
-    await m.say(text, (ctx) => [op('watchlist.arrangeColumns', only(ctx), c.args)])
-    await waitFor(() => expect(cols()?.widths?.[c.key]).toBe(c.px), { timeout: 1500 })
-  })
-  it.each(WIDTH_HELD_OUT.filter(GAP).map(c => [c.text, c]))('GAP held-out "%s": today the quote fast path answers, and nothing is written', async (text, c) => {
+  it.each(WIDTH_HELD_OUT.filter(GAP).map(c => [c.text, c]))('FIXED held-out "%s": the stored width is that, and no "which instrument" ask', async (text, c) => {
     const m = board()
     const out = await m.say(text, (ctx) => [op('watchlist.arrangeColumns', only(ctx), c.args)])
-    expect(out).toMatch(/not sure which instrument “?"?narrow/i)
-    expect(cols()).toBe(null)
+    await waitFor(() => expect(cols()?.widths?.[c.key]).toBe(c.px), { timeout: 1500 })
+    expect(String(out || '')).not.toMatch(/which instrument/i)
   })
   it.each(WIDTH_HELD_OUT.filter(c => !GAP(c)).map(c => [c.text, c]))('held-out "%s": the stored width is that; Undo restores the columns exactly', async (text, c) => {
     const m = board()
