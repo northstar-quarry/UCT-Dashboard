@@ -356,6 +356,8 @@ export function nameOfTree(node, parentPrec = 0, mode = 'plain') {
 }
 
 const clip = (s, max) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`)
+/** Was this name cut short by `clip` (a maths name too long to be one)? */
+export const isClipped = (s) => typeof s === 'string' && s.endsWith('…')
 
 /** The formula-derived label of ONE output row (`{key, ast}`) — the P2 rule. */
 function formulaRowName(row, mode = 'plain') {
@@ -587,7 +589,12 @@ export function applyDerivedNaming(model, before, explicit) {
   const nameIsAuto = !explicit.renamedDefinition && (!before || before.nameAuto || claimLost)
   if (nameIsAuto) {
     const next = derivedDefName(model)
-    if (next && next !== model.name) {
+    // ⭐⭐ (2026-12-06, value oracle IM069) A MATHS NAME THAT DOES NOT FIT IS NO NAME: "100 times EXP (CUM (NZ (…" was
+    // put over the assistant's "Strategy (long above 200 SMA)". On a NEW definition the assistant's own name is kept
+    // when the derived one had to be cut short; a name that fits still follows the maths, as before.
+    if (next && isClipped(next) && !before && model.name) {
+      // keep the assistant's name
+    } else if (next && next !== model.name) {
       changes.push({ kind: 'name-derived', from: model.name, to: next })
       model.name = next
     }
@@ -609,6 +616,7 @@ export function applyDerivedNaming(model, before, explicit) {
       if (row.label) row.label = ''
     } else {
       const next = derivedRowName(row, model)
+      if (isClipped(next) && isNew && row.label) return  // (IM069) the assistant's label over a maths name cut short
       if (next !== row.label) row.label = next
     }
   })
