@@ -15,7 +15,7 @@ import { PANEL_ABOUT } from './panelAbout'
 import {
   SESSION_SECONDS, OPT_LABELS, TITLE_MAX,
   clipToSession, axisTicks, clockLabel, seriesStats, niceTicks, yDomain, indexAt, spreadTags,
-  fmtPanel, fmtChange, fmtAxis, changeTone, panelOpts, panelColor, smoothForDisplay, lightSmooth, monotonePath, linearPath,
+  fmtPanel, fmtChange, fmtAxis, changeTone, changeToneOf, panelOpts, panelColor, smoothForDisplay, lightSmooth, monotonePath, linearPath,
   pairNet, NET_KEY, netPath, UP_KEY, DOWN_KEY, toneVars, universeShort,
 } from './intradayPanels'
 import styles from './IntradayGrid.module.css'
@@ -231,10 +231,12 @@ function IntradayPanel({
       const hv = hoverFor(s.key)
       const shown = shownOf(s)
       const chg = shown - s.stats.base
-      const tone = changeTone(chg, s.tone)
+      const tone = changeTone(chg, changeToneOf(s))
       value = <span className={styles.bigValue} data-testid="panel-now">{fmtPanel(vdef.kind, shown)}</span>
-      change = changeEl(unsigned(fmtChange(vdef.kind, chg)), tone, s.stats.baseIsPrior ? null : 'since open',
-        s.stats.baseIsPrior ? 'Change vs the prior close' : 'Change since the open')
+      const since = vdef.lateStart ? 'since 9:35' : 'since open'
+      change = changeEl(unsigned(fmtChange(vdef.kind, chg)), tone, s.stats.baseIsPrior ? null : since,
+        s.stats.baseIsPrior ? 'Change vs the prior close'
+          : vdef.lateStart ? 'Change since 9:35 (the line starts once the day has a range)' : 'Change since the open')
       detail = hv ? (
         <span className={styles.faint}>at {clockLabel(hv.t)}</span>
       ) : asNet ? (
