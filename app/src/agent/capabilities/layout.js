@@ -35,7 +35,7 @@
 // ⛔ Not here, deliberately: deleting the open layout, and overwrite of any kind.
 
 import { namesAnotherKind } from '../nl/collisions'
-import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, getOutputSource } from '../capabilities'
 import { hasUsableDraft } from './indicatorAuthoring'
 import { afterRender } from '../frames'
 import { matchName } from '../nl/match'
@@ -457,6 +457,13 @@ export function registerLayoutCapabilities() {
   // layout.saveAs fast-path guards (see its matcher): a default-shaped name, and a trailing chart /
   // symbol target ("… on the tsla chart", "… on TSLA", "… for $NVDA"). Case-sensitive on purpose: a
   // bare ticker counts only as typed in capitals (or $-prefixed), as tickersIn reads tickers.
+  // ⛔ 12-06 (scorecard sc3): "save it as Strong Month 50" right after a screen ran was read here as a LAYOUT save (and
+  // refused), so the screen was not saved and the reply never said so. "it" / "this" / a bare "save as" names no layout, and
+  // a standing result of this conversation — an open indicator draft (S6 F2), or the last screen run in this chat (the
+  // registry's own `lastScreen` output source, the same one "put the top 10 in Momentum" reads) — is a thing it may name: the
+  // fast path then never claims it, and the planner decides (it saves that screen, or asks). Explicit layout / workspace /
+  // board wording still fast-paths. Only narrows the claim.
+  const anotherReferent = (host) => hasUsableDraft(host) || !!getOutputSource('lastScreen')?.available?.()
   const SAVE_AS_DEFAULT_NAME = /^(?:the |my |a )?default\b/i
   const SAVE_AS_CHART_TARGET = /\s(?:on|for|in|to)\s+(?:the\s+|this\s+|that\s+|my\s+)?(?:\$[A-Za-z][\w.]{0,9}|[A-Z][A-Z0-9.]{0,9}|[\w$.-]+\s+[Cc]hart)[.!?]?\s*$/
 
@@ -483,7 +490,7 @@ export function registerLayoutCapabilities() {
       // draft is open the referent is not clear, so the fast path never claims it — the planner
       // (and its "which one?" question) decides. Explicit layout/workspace/board wording still fast-paths.
       const saysLayout = /\b(layout|workspace|board|setup)\b/i.test(String(raw))
-      if (!saysLayout && hasUsableDraft(host)) return null
+      if (!saysLayout && anotherReferent(host)) return null
       const name = m[1].replace(/^[“"'‘]|[”"'’]$/g, '').trim()
       // ⛔ "save it as the default on the tsla chart" / "save as default on TSLA": a chart's DEFAULT
       // (a drawing / style default for that chart), not a layout called "the default". Without explicit
@@ -524,7 +531,7 @@ export function registerLayoutCapabilities() {
       // ⛔ S6 F2b: "save it" / "save the changes" name no layout. With an indicator draft open the
       // indicator rule decides (saveReferent: the selected draft, or a question) — only explicit
       // layout / workspace / board wording still means this layout's Save.
-      if (!/\b(layout|workspace|board|setup|arrangement)\b/i.test(String(raw)) && hasUsableDraft(host)) return null
+      if (!/\b(layout|workspace|board|setup|arrangement)\b/i.test(String(raw)) && anotherReferent(host)) return null
       return {}
     },
     check(st) {

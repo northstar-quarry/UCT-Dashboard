@@ -88,7 +88,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols, FAILED } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -3696,6 +3696,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // the final reply replaces whatever streamed (or the streamed line goes, for anything else)
       const streamed = live.settle(talk ? { text: env.reply, sources } : null)
       if (talk) {
+        // 12-06 (sc3 pin): an answer with NO words and no change is never a blank, silent reply: the member is told plainly
+        // that nothing was done (the same fixed sentence as any reply that cannot run)
+        if (!streamed && !String(env.reply || '').trim() && !(env.ops || []).length) { push({ role: 'error', text: FAILED }); return }
         if (!streamed) push({ role: 'agent', text: env.reply, sources })
         return
       }
