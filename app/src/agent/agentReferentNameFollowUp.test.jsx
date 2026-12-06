@@ -54,6 +54,7 @@ const ROWS = {
   netflix: [{ ticker: 'NFLX', name: 'Netflix Inc' }],
   microsoft: [{ ticker: 'MSFT', name: 'Microsoft Corporation' }],
   zentra: [{ ticker: 'ZENA', name: 'Zentra Inc' }, { ticker: 'ZENB', name: 'Zentra Corp' }],
+  couple: [{ ticker: 'COUPLE' }],                          // an everyday word the search ALSO knows as a ticker (no company name)
 }
 const grid = (syms) => makeBoard(Object.keys(syms).map((id, i) => ({ id, type: 'chart', x: (i % 2) * 12, y: Math.floor(i / 2) * 10, w: 12, h: 10, color: 'N' })),
   Object.fromEntries(Object.entries(syms).map(([k, v]) => [`N:${k}`, v])))
@@ -159,4 +160,11 @@ describe('family 3 MUST ASK (nothing written; never a guess)', () => {
       cleanup()
     }
   }, 60000)
+  it('AUDIT-2 #4015: an everyday word the search knows only as a TICKER ("couple") is no company name — the unnamed 2-chart plan is still PROPOSED, never "You named couple"', async () => {
+    const { b, n0, kinds } = await run({ text: 'could you make a couple of these a bit slower for me', ops: [TF('SPY', 'W'), TF('QQQ', 'W')] })
+    expect(kinds, JSON.stringify(kinds)).not.toContain('clarify-target-ticker')
+    expect(screen.getByTestId('agent-transcript').textContent).not.toMatch(/You named couple/)
+    expect(asked(n0)).toBe(true)
+    expect(tfOf(b, 'SPY')).not.toEqual(['W'])
+  }, 40000)
 })
