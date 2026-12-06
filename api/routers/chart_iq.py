@@ -9,8 +9,9 @@ Gates, read per call (docs/feature_flags.json):
   * CHART_IQ_ENABLED=1          the route answers at all; admins only. Unset: 404 for everyone.
   * CHART_IQ_MEMBERS_ENABLED=1  paid members too (only while CHART_IQ_ENABLED is also on).
 
-?engine=v5 serves the rebuilt engine (api/services/chart_iq/v5) to ADMINS only; a member asking for it gets v4, the same as
-not asking. v5 never reads or writes the nightly pack, and its cache keys are its own.
+?engine=v5 serves the rebuilt engine (api/services/chart_iq/v5) to everyone the route admits (owner, 2026-12-05: there are no
+members, so nothing is admin-only); the app asks for it by default. No parameter is v4 and its nightly pack. v5 never reads or
+writes the nightly pack, and its cache keys are its own.
 
 The web pod is one process on one event loop: the engine runs in a worker thread, at most CHART_IQ_MAX_CONCURRENT (2) at once,
 each bounded by a timeout, and every answer is cached (a past day for a day, the latest session for 15 minutes).
@@ -150,14 +151,14 @@ async def chart_iq_feedback(sym: str, body: FeedbackIn, user: dict = Depends(req
 
 @router.get("/{sym}")
 async def chart_iq(sym: str, date: str | None = Query(default=None, description="YYYY-MM-DD; default the latest session"),
-                   engine: str | None = Query(default=None, description="v5: the rebuilt engine (admins only)"),
+                   engine: str | None = Query(default=None, description="v5: the rebuilt engine (the app's default)"),
                    user: dict = Depends(require_paid)):
     admin = _gate(user)
     sym = _clean_sym(sym)
     if date is not None and not _DATE.match(date):
         raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
     from api.services.chart_iq import pipeline   # lazy: the engine loads on first use, never at boot
-    v5 = admin and engine == "v5"
+    v5 = engine == "v5"
     key = "chart_iq:%s%s:%s" % ("v5:" if v5 else "", sym, date or "latest")
     res = _CACHE.get(key)
     t_req = time.perf_counter(); served = "cache" if res is not None else None
