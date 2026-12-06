@@ -113,7 +113,7 @@ describe('fresh or absent: AUDIT pins (#4069 T3)', () => {
     const m = mountCase('ONE', { seed: { alerts: [AAPL] } })
     await refreshContext(1500, { groups: ['alerts'], host: m.h })
     expect((buildContext(m.h, { surface: 'charts', message: '' }).context.alerts || []).map(a => a.symbol)).toEqual(['AAPL'])
-    await new Promise(r => setTimeout(r, 5))
+    vi.setSystemTime(Date.now() + 1000)                             // deterministic: never the same instant as the read (see 5b)
     await refreshContext(1500, { groups: ['calendar'], host: m.h })   // another re-read, alerts not in it
     const { context } = buildContext(m.h, { surface: 'charts', message: '' })
     expect(context.alerts).toBeUndefined()
@@ -123,14 +123,19 @@ describe('fresh or absent: AUDIT pins (#4069 T3)', () => {
   it('(5b) a re-read that misses its budget leaves the book out (it is never shown as of the last read)', async () => {
     const m = mountCase('ONE', { seed: { alerts: [AAPL] } })
     await refreshContext(1500, { groups: ['alerts'], host: m.h })
+    // DETERMINISTIC (CI flake on c554f550d20): the pinned Date only advances in timer ticks, so a 5 ms wait could leave the
+    // second re-read starting at the SAME instant the first read landed — the old book then counted as read for it. The
+    // clock is moved on explicitly, and the slow read is held by a gate this test releases (no wall-clock race with 40 ms)
+    vi.setSystemTime(Date.now() + 1000)
     const base = globalThis.fetch
-    globalThis.fetch = async (u, i) => { if (String(u).startsWith('/api/watchlist-alerts')) await new Promise(r => setTimeout(r, 300)); return base(u, i) }
-    await new Promise(r => setTimeout(r, 5))
-    await refreshContext(40, { groups: ['alerts'], host: m.h })
+    let release
+    const gate = new Promise(r => { release = r })
+    globalThis.fetch = async (u, i) => { if (String(u).startsWith('/api/watchlist-alerts')) await gate; return base(u, i) }
+    await refreshContext(40, { groups: ['alerts'], host: m.h })      // the read is still held: the budget is missed
     const { context } = buildContext(m.h, { surface: 'charts', message: '' })
     expect(context.alerts).toBeUndefined()
-    await new Promise(r => setTimeout(r, 400))                      // the late read lands: fresh for the next build
-    expect((buildContext(m.h, { surface: 'charts', message: '' }).context.alerts || []).map(a => a.symbol)).toEqual(['AAPL'])
+    release()                                                       // the late read lands: fresh for the next build
+    await vi.waitFor(() => expect((buildContext(m.h, { surface: 'charts', message: '' }).context.alerts || []).map(a => a.symbol)).toEqual(['AAPL']), { timeout: 5000 })
     globalThis.fetch = base
   }, 30000)
 })
