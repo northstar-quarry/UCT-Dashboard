@@ -1,0 +1,40 @@
+{
+ "about": "agentAlertsRefShiftChain.test.jsx: turn 1 reply (names refs) + turn 3 context (refs + fixture symbols only)",
+ "turn1Reply": "Your AAPL price alert is a2 and your AAPL RSI alert is i2.",
+ "turn1Refs": {
+  "alerts": "a2",
+  "indicatorAlerts": "i2"
+ },
+ "turn3Context": {
+  "alertLibrary": [
+   {
+    "ref": "a1"
+   }
+  ],
+  "alerts": [
+   {
+    "ref": "a2",
+    "symbol": "NVDA"
+   },
+   {
+    "ref": "a3",
+    "symbol": "AAPL"
+   }
+  ],
+  "indicatorAlertLibrary": [
+   {
+    "ref": "i1"
+   }
+  ],
+  "indicatorAlerts": [
+   {
+    "ref": "i2",
+    "symbol": "NVDA"
+   },
+   {
+    "ref": "i3",
+    "symbol": "AAPL"
+   }
+  ]
+ }
+}

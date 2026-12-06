@@ -542,7 +542,7 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     if pending:
         blocks.append(t1._block("pending_proposal", pending))
     blocks.append(t1._block("member_request", msg))
-    messages = t1.history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
+    messages = t1.scrub_history(t1.history_messages(history), t1.history_refs(context)) + [{"role": "user", "content": "\n".join(blocks)}]
     guarded = {c["name"] for c in caps if c["name"] not in t1.EXPLICIT_OK_ACTIONS
                and (c["risk"] == "confirm" or c.get("reversible") is False)}
     return {
