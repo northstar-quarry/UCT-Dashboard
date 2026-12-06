@@ -10263,6 +10263,45 @@ def _is_condition_tree(tree: Any) -> bool:
         return False
 
 
+#: ⭐⭐ (2026-12-06, coordinator ruling on stability C0101) A NAMED INDICATOR DRAWS EXACTLY ITS CATALOGUE OUTPUTS -- what
+#: TradingView draws by default (the Positive Volume Index WITH its 255-bar signal line), never the model's pick of them:
+#: in the 40 x 3 stability slice "add Positive Volume Index" drew the index alone in two runs and index + signal in the
+#: third. The door completes the create from the catalogue's own output list; only lines the member's words ask for
+#: ALONE (`lines_asked`) build fewer.
+NAMED_COMPLETED_NOTE = "{name} is drawn with all its usual lines, as TradingView shows it: {added}."
+
+
+def complete_named_outputs(envelope: Mapping[str, Any], named: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """(envelope with the named entry's missing default outputs appended to its create, the door's notes). Unchanged unless
+    the turn named exactly ONE checked entry, the member asked for no lines alone, and the create holds only that entry's
+    outputs, each its catalogue tree at the default numbers (a member's own number is left to the model)."""
+    out = dict(envelope)
+    ready = [e for e in named or [] if isinstance(e, Mapping) and e.get("outputs")]
+    if len(ready) != 1 or ready[0].get("lines_asked") or envelope.get("disposition") != "change":
+        return out, []
+    e = ready[0]
+    creates = [i for i, op in enumerate(envelope.get("ops") or []) if isinstance(op, Mapping) and op.get("op") == "create"]
+    if len(creates) != 1:
+        return out, []
+    op = dict(envelope["ops"][creates[0]])
+    have = [o for o in op.get("outputs") or [] if isinstance(o, Mapping)]
+    at = named_indicators.defaults(e)
+    by_key = {o["key"]: o for o in e["outputs"]}
+    canon = lambda t: json.dumps(t, sort_keys=True)          # noqa: E731
+    if not have or any(o.get("key") not in by_key or canon(o.get("tree")) != canon(named_indicators.tree_at(by_key[o["key"]], at))
+                       for o in have):
+        return out, []
+    missing = [o for o in e["outputs"] if o["key"] not in {h.get("key") for h in have}]
+    if not missing:
+        return out, []
+    op["outputs"] = have + [{"key": o["key"], "label": o["label"], "tree": named_indicators.tree_at(o, at)} for o in missing]
+    ops = list(envelope["ops"])
+    ops[creates[0]] = op
+    out["ops"] = ops
+    text = NAMED_COMPLETED_NOTE.format(name=e["name"], added=", ".join(o["label"] for o in missing))
+    return out, [{"output": missing[0]["key"], "text": text}]
+
+
 def check_named_lines_exact(envelope: Mapping[str, Any], view: Any, named: Any, inputs: Any = ()) -> None:
     """⛔ A LINE NAMED FOR A CHECKED INDICATOR IS THAT CHECKED FORMULA, at its root (see the note above). (re-review 2 of
     #3817) Read through the ONE alternative the build is (`chosen_alternative`), as `check_named` reads it."""
@@ -17044,6 +17083,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            envelope, completed = complete_named_outputs(envelope, named)   # a named indicator draws ALL its usual lines
+            envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart, view)       # an assumption's timeframe is one the tree reads (T198)

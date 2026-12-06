@@ -34,7 +34,7 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "formula write it releaseAverage(source, N), never by hand."),
     ("label_changes", re.compile(r"\blabel\w*\s+(?:each|every)\s+change\b|\bmark\w*\s+(?:each|every)\s+change\b", re.I),
      "LABEL EACH CHANGE of a series: draw the series as a line in its own pane AND a label on each bar where its value "
-     "differs from the bar before, showing the new value."),
+     "differs from the bar before, showing the new value. The labels ARE the marks: no separate marker or mark series."),
     ("question", re.compile(r"^\s*(?:how|what|which|is|are|does|do|where|when)\b(?!.*\b(?:show|plot|draw|add|build|mark|chart|colou?r|highlight|label|shade|make|create|give me)\b)", re.I),
      "A QUESTION about the chart with no build word (show, plot, draw, add, build, mark, colour, label) is ANSWERED, not "
      "built: say in a few sentences how UCT reads it (the indicator and its usual levels) and offer to build it in one "
@@ -46,7 +46,8 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
     ("only_what_asked", re.compile(r"^\s*(?:add|plot|show|draw|colou?r|shade|highlight)\b", re.I),
      "DRAW ONLY WHAT WAS ASKED. A shading or colouring request draws the shading alone (its inputs are NOT also drawn "
      "as lines); \"add <series>\" draws that one line alone (no change markers, labels or extra lines). Anything more is "
-     "offered in one sentence, never built unasked. A request that names extras (\"and label each change\") gets them."),
+     "offered in one sentence, never built unasked. A request that names extras (\"and label each change\") gets them. A "
+     "NAMED indicator (Positive Volume Index, MACD) is all its usual lines, as TradingView draws it by default."),
 )
 
 

@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-06 coordinator ruling (stability C0101, A0032): a named indicator draws all its catalogue outputs; label each change is line + labels.",
+  "mutants": [
+    {
+      "id": "NC-1",
+      "mutant": "the missing outputs are never added",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if not missing:\n        return out, []\n    op[\"outputs\"]",
+      "to": "    if True:\n        return out, []\n    op[\"outputs\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_completes_outputs.py",
+      "expectRed": "completed"
+    },
+    {
+      "id": "NC-2",
+      "mutant": "lines the member asked for alone are completed anyway",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if len(ready) != 1 or ready[0].get(\"lines_asked\") or",
+      "to": "    if len(ready) != 1 or",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_completes_outputs.py",
+      "expectRed": "lines_asked"
+    },
+    {
+      "id": "NC-3",
+      "mutant": "a member's own number is overwritten by defaults",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if not have or any(o.get(\"key\") not in by_key or canon(o.get(\"tree\")) != canon(named_indicators.tree_at(by_key[o[\"key\"]], at))",
+      "to": "    if not have or any(o.get(\"key\") not in by_key",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_completes_outputs.py",
+      "expectRed": "own number"
+    },
+    {
+      "id": "NC-4",
+      "mutant": "label each change may add a mark series",
+      "file": "api/services/house_conventions.py",
+      "from": " The labels ARE the marks: no separate marker or mark series.",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_completes_outputs.py",
+      "expectRed": "label_each_change"
+    }
+  ]
+}
