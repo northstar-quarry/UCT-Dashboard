@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { correctTypos, lexiconFor } from './nl/lexicon'
 import { selectGroups, routeManifest, groupOfAction, GROUPS } from './routing'
@@ -97,5 +98,40 @@ describe('a correction never narrows routing', () => {
       expect(r.manifest.length, w).toBeLessThanOrEqual(Math.max(neutral.manifest.length, opts.budget))
       if (full.some(c => groupOfAction(c.name) === group)) expect(r.manifest.some(c => groupOfAction(c.name) === group), w).toBe(true)
     }
+  })
+})
+
+describe('a message that matched as typed routes exactly as before', () => {
+  // tests/fixtures/agent_routing_matched_golden.json: selectGroups (with the production `correct`) of every corpus phrasing
+  // that matches a group as typed, recorded on master 6c8d4b82cd9 BEFORE this change (keyed by the phrasing's sha256 prefix:
+  // no phrasing text in the fixture). The same groups, the same priority order, the same soft list, the same `matched`.
+  const GOLDEN = JSON.parse(readFileSync(resolve(__dirname, '../../../tests/fixtures/agent_routing_matched_golden.json'), 'utf8'))
+  const corpus = JSON.parse(readFileSync(resolve(__dirname, 'qa/capabilityRegression/baseline/corpus.json'), 'utf8'))
+  it(`every corpus phrasing matched as typed (${Object.keys(GOLDEN).length}) routes identically to master`, () => {
+    const diff = []
+    const seen = new Set()
+    for (const i of corpus.intents) for (const p of i.phrasings || []) {
+      const msg = typeof p === 'string' ? p : p.text
+      const key = msg && createHash('sha256').update(msg).digest('hex').slice(0, 16)
+      if (!key || !GOLDEN[key]) continue
+      if (seen.has(key)) continue
+      seen.add(key)
+      const g = selectGroups(msg, { correct })
+      const now = { selected: g.selected, priority: g.priority, soft: g.soft, matched: g.matched }
+      if (JSON.stringify(now) !== JSON.stringify(GOLDEN[key])) diff.push(`${i.id}: ${JSON.stringify(GOLDEN[key].priority)} -> ${JSON.stringify(g.priority)}`)
+    }
+    expect(seen.size).toBe(Object.keys(GOLDEN).length)
+    expect(diff).toEqual([])
+  })
+
+  it('a corrected reading still ADDS a group when the typed words already matched one', () => {
+    const msg = 'set the timeframe to weekly and show my wachlist'
+    const typed = selectGroups(msg, {})
+    const both = selectGroups(msg, { correct })
+    expect(typed.matched).toBe(true)
+    const added = both.selected.filter(g => !typed.selected.includes(g))
+    expect(correct(msg).some(t => /watchlist/.test(t))).toBe(true)
+    expect(added.length).toBeGreaterThan(0)                                    // the misspelled word's group joins
+    expect(both.selected).toEqual(expect.arrayContaining(typed.selected))       // and nothing typed is lost
   })
 })
