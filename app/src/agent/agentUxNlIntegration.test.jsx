@@ -17,16 +17,16 @@ registerBuiltins()
 const SEARCH = {
   NVIDIA: [{ ticker: 'NVDA', name: 'NVIDIA Corporation', type: 'stock' }, { ticker: 'NVDL', name: 'GraniteShares 2x Long NVDA Daily ETF', type: 'etf' }],
 }
-let turns, records
+let turns, records, plan   // plan: a test's scripted model reply (#4096), else the default answer
 beforeEach(() => {
-  turns = []; records = []
+  turns = []; records = []; plan = null
   _resetGrounding()
   try { localStorage.clear() } catch { /* */ }
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (url === '/api/agent/turn') {
       turns.push(JSON.parse(init.body))
-      return json({ conversationId: 'c1', envelope: { disposition: 'answer', reply: 'Which stock do you mean by “it”?', question: null, ops: [], unsupported_category: null }, usage: {} })
+      return json({ conversationId: 'c1', envelope: plan ? plan(turns.at(-1)) : { disposition: 'answer', reply: 'Which stock do you mean by “it”?', question: null, ops: [], unsupported_category: null }, usage: {} })
     }
     if (url === '/api/agent/record') { records.push(JSON.parse(init.body)); return json({ conversationId: 'c1' }) }
     if (String(url).startsWith('/api/ticker-search')) {
@@ -51,6 +51,8 @@ function mount({ charts = 1, selected = null, lists = null } = {}) {
   const say = async (t) => { await waitFor(() => expect(box.disabled).toBe(false), { timeout: 6000 }); fireEvent.change(box, { target: { value: t } }); fireEvent.keyDown(box, { key: 'Enter' }) }
   return { ...b, say }
 }
+// #4096 (backlog #3): a misspelled command goes to the model; this is the model's plan for "swtich to weeky"
+const weeklyPlan = (body) => ({ disposition: 'apply', reply: '', question: null, ops: [{ action: 'chart.setTimeframe', target: body.context.charts[0].ref, args: { timeframe: 'W' } }], unsupported_category: null })
 const tf = (b, id) => b.state.widgets.find(w => w.id === id).opts?.tf || 'D'
 const emptyContainers = () => {
   const t = document.querySelector('[data-testid="agent-transcript"]')
@@ -61,13 +63,15 @@ const emptyContainers = () => {
 }
 
 describe('the combined panel: NL resolution × response presentation', () => {
-  it('a MISSPELLED command → the right change and a concise receipt (no model call)', async () => {
+  it('a MISSPELLED command → the model reads it (one call, never an instant guess); its change and a concise receipt', async () => {
     const b = mount()
+    plan = weeklyPlan
     await b.say('swtich to weeky')
     const r = await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
     expect(r.textContent).toMatch(/^Switched timeframe to Weekly/)
     expect(tf(b, 'c1')).toBe('W')
-    expect(turns).toHaveLength(0)
+    expect(turns).toHaveLength(1)
+    expect(turns[0].message).toBe('swtich to weeky')        // the member's own words reach the model
     expect(emptyContainers()).toBe(0)
   })
 
@@ -116,6 +120,7 @@ describe('the combined panel: NL resolution × response presentation', () => {
 
   it('a receipt from a corrected command is saved with its lines, so it restores as a receipt card', async () => {
     const b = mount()
+    plan = weeklyPlan                                         // #4096: the model reads the misspelling
     await b.say('swtich to weeky')
     await waitFor(() => expect(records.some(r => r.outcomeData?.kind === 'applied')).toBe(true), { timeout: 6000 })
     const row = records.find(r => r.outcomeData?.kind === 'applied')
