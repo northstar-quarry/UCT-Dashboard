@@ -13,9 +13,8 @@
 //   * the trailing stop's off-grid level rounded to the NEAREST tick (47.639 -> 47.64): X1 DIVERGE;
 //   * B-TRAIL-PLACED removed (a stop waits for the path to reach its activation again): X1 DIVERGE;
 //   * qty_percent of what is left, not of the entry size: X2 DIVERGE (46 trades against 40);
-// NOT railed: the ORDER of two take-profits filled on one open (B-EXIT-GAP-ORDER). Both fill the same units at the
-// same price on the same tick, and the grade does not tell the two trade rows apart by their order: the call-order
-// mutant stays green. The order served is the one TradingView's own report lists (P2, then P1).
+//   * the gapped take-profits filled in CALL order (P1 first): X2 DIVERGE, "fill sequence differs" (the grade's
+//     fill-sequence check, compare.mjs compareTrades, added for it: same-price fills are told apart by trade number).
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
