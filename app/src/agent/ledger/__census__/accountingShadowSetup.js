@@ -19,7 +19,7 @@ if (out) {
   const crypto = (await import('node:crypto')).default
   const { ledgerCensus } = await import('../ledger')
   const { accountingSide } = await import('../accountingRun')
-  const acc = { tests: 0, rows: 0, multiStep: 0, shown: 0, templates: {}, notActedOn: 0, notActedOnRows: 0, notPlanned: 0, dependencyWould: 0, remainderRows: 0, remainderSpans: 0, s2Violations: 0, finals: {}, samples: [] }
+  const acc = { tests: 0, rows: 0, multiStep: 0, shown: 0, templates: {}, notActedOn: 0, notActedOnRows: 0, notPlanned: 0, partialPlanned: 0, dependencyWould: 0, remainderRows: 0, remainderSpans: 0, s2Violations: 0, finals: {}, samples: [] }
 
   afterEach((ctx) => {
     acc.tests += 1
@@ -38,6 +38,7 @@ if (out) {
       const nao = ts.filter(t => t === 'not-acted-on').length
       acc.notActedOn += nao
       acc.notPlanned += ts.filter(t => t === 'not-planned').length      // PR-A: a plan with no op left, said (shadow attribution)
+      acc.partialPlanned += ts.filter(t => t === 'partial-planned').length      // PR-B: fewer changes planned than declared, said
       if (nao) { acc.notActedOnRows += 1; if (acc.samples.length < 30) acc.samples.push({ test: name, kind: 'not-acted-on', paths: r.paths, steps: r.steps.map(s => [s.spanSource, s.outcome?.outcome || null, s.outcome?.kinds || []]) }) }
       if (v.remainder) { acc.remainderRows += 1; acc.remainderSpans += v.remainder; if (acc.samples.length < 30) acc.samples.push({ test: name, kind: 'remainder', paths: r.paths, n: v.remainder }) }
       if (r.steps.some(s => s.saved === false) && /All \d+ steps done/.test(String(v.text || ''))) acc.s2Violations += 1

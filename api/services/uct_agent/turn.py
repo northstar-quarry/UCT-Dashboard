@@ -1729,6 +1729,8 @@ ACTIONLESS_OUTCOME_KINDS = frozenset({
     "undo-unsaved", "unsupported",
     # W2: UCT's own fixed sentences — what part of a request was not done; where a split request stopped
     "split-stopped",
+    # PR-B (12-06): UCT's own fixed "Not done: not every part of that request was planned …" line (server partial_planned)
+    "partial-planned",
     # INV2: UCT's own fixed sentence where a request's sequential follow-up steps stopped after a step that failed or was
     # not saved ("I stopped there, so I didn't start the next N steps …") — the failed step has its own row, with its actions
     "followups-stopped",

@@ -14,6 +14,10 @@ const o = (outcome, cause, extra = {}) => Object.freeze({ outcome, cause, ...ext
 // CAUSES list it; a pin holds the three together).
 export const NOT_PLANNED_OUTCOME = 'unsupported'
 export const NOT_PLANNED_CAUSE = 'not-planned'
+// PR-B (AUDIT-1 12-06): the not-done line for a plan with fewer changes than its planner declared (server `partial_planned`)
+export const PARTIAL_PLANNED_OUTCOME = 'unsupported'
+export const PARTIAL_PLANNED_CAUSE = 'partial-planned'
+export const PARTIAL_PLANNED_KIND = 'partial-planned'
 
 export const OUTCOME_MAP = Object.freeze({
   // done
@@ -79,6 +83,8 @@ export const OUTCOME_MAP = Object.freeze({
   'authoring-cancelled': o('refused', 'member-cancelled'),
   // unsupported
   'not-done': o('unsupported', 'no-capability'),
+  // PR-B: the fixed "not every part was planned" line's own step (useAgent records it under this kind, never 'not-done')
+  'partial-planned': o('unsupported', 'partial-planned'),
   // RESERVED for PR3's accounting (assign(step, kind)): outcomes decided by the accounting, with no record() of their own
   'dependency-stopped': o('refused', 'dependency'),
   'step-refused': o('refused', 'rail'),

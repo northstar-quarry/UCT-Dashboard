@@ -12,7 +12,14 @@ import { _resetAgentConfig, FAILED } from './agentClient'
 import { ledgerCensus, _resetLedger } from './ledger/ledger.js'
 import { _clearAccountingSide } from './ledger/accountingRun.js'
 import { _setLedgerTestMode } from './ledger/flag.js'
-import { ENVELOPE_MAP, NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE } from './ledger/outcomes'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { ENVELOPE_MAP, OUTCOME_MAP, NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE, PARTIAL_PLANNED_OUTCOME, PARTIAL_PLANNED_CAUSE, PARTIAL_PLANNED_KIND } from './ledger/outcomes'
+import { templateOf } from './ledger/accounting'
+import { lineText } from './ledger/accountingView'
 import { CAUSES } from './ledger/types'
 import { isDone } from './ledger/accounting'
 import SCHEMA from './ledger/row.schema.json'
@@ -56,7 +63,18 @@ describe('PR-B: the declared intent, as the server marks it (flag on)', () => {
     expect(board.state.widgets[0].opts.settings?.chartType).toBe('line')          // the planned part ran
     expect(count(t, PARTIAL_PLANNED)).toBe(1)
     expect(PARTIAL_PLANNED.startsWith('Not done:')).toBe(true)
-    expect(stepsOf().some(([o]) => o === 'unsupported')).toBe(true)            // the missing part is its own not-done step
+    // the missing part is its OWN step under its OWN cause (AUDIT-1): never the generic no-capability bucket
+    expect(stepsOf().filter(([o, c]) => o === PARTIAL_PLANNED_OUTCOME && c === PARTIAL_PLANNED_CAUSE)).toHaveLength(1)
+    expect(stepsOf().some(([, c]) => c === 'no-capability')).toBe(false)
+  })
+
+  it('a generic not-done line (a part no action can do) keeps its own cause, never partial-planned', async () => {
+    const { say } = p.mount(...ONE())
+    p.st.envelopes.push(p.env('apply', [LINE]))
+    await say('make it a line chart and email me a screenshot of it')
+    await applyAll(p)
+    expect(stepsOf().some(([, c]) => c === 'no-capability')).toBe(true)
+    expect(stepsOf().some(([, c]) => c === PARTIAL_PLANNED_CAUSE)).toBe(false)
   })
 
   it('control: a full plan (no partial mark) says no extra line', async () => {
@@ -91,6 +109,31 @@ describe('PR-B: the declared intent, as the server marks it (flag on)', () => {
     p.st.envelopes.push(p.env('answer', [], 'Bars draw the session range.'))
     await say(MODEL_ONLY)
     expect(stepsOf()).toEqual([['done', 'answered']])
+  })
+
+  it('partial-planned is its own cause in every list that counts or renders a cause (no drift, client and server)', () => {
+    expect([PARTIAL_PLANNED_OUTCOME, PARTIAL_PLANNED_CAUSE, PARTIAL_PLANNED_KIND]).toEqual(['unsupported', 'partial-planned', 'partial-planned'])
+    expect(OUTCOME_MAP[PARTIAL_PLANNED_KIND]).toEqual({ outcome: PARTIAL_PLANNED_OUTCOME, cause: PARTIAL_PLANNED_CAUSE })
+    expect(OUTCOME_MAP['not-done'].cause).not.toBe(PARTIAL_PLANNED_CAUSE)
+    expect(CAUSES[PARTIAL_PLANNED_OUTCOME]).toContain(PARTIAL_PLANNED_CAUSE)
+    expect(SCHEMA.$defs.cause.enum).toContain(PARTIAL_PLANNED_CAUSE)
+    const here = path.dirname(fileURLToPath(import.meta.url))
+    const stats = fs.readFileSync(path.join(here, '..', '..', '..', 'api', 'services', 'uct_agent', 'ledger_stats.py'), 'utf8')
+    expect(stats.match(/\nCAUSES = \(([^)]*)\)/)[1]).toContain(`"${PARTIAL_PLANNED_CAUSE}"`)
+    const turnPy = fs.readFileSync(path.join(here, '..', '..', '..', 'api', 'services', 'uct_agent', 'turn.py'), 'utf8')
+    expect(turnPy.match(/ACTIONLESS_OUTCOME_KINDS = frozenset\(\{([\s\S]*?)\}\)/)[1]).toContain(`"${PARTIAL_PLANNED_KIND}"`)
+    expect(templateOf({ outcome: { outcome: PARTIAL_PLANNED_OUTCOME, cause: PARTIAL_PLANNED_CAUSE } })).toBe('partial-planned')
+    expect(lineText({ step: 's1', span: null, template: 'partial-planned' }, '', null, new Map([['s1', 'that request']])))
+      .toBe('Not done: that request — not every part of it was planned.')
+    // the shadow report prints its own count line, beside not-planned (never inside the unsupported bucket)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asked-for-'))
+    const step = (o, c) => ({ spanSource: 'whole', outcome: { outcome: o, cause: c } })
+    fs.writeFileSync(path.join(dir, 'f.json'), JSON.stringify({ file: 'f', tests: 1, orphans: 0, unmapped: 0, openAtEnd: 0, schemaProblems: 0,
+      rows: [{ entry: 'send', final: { outcome: 'partial' }, census: { unattributed: 0, late: 0 }, paths: ['model'],
+        steps: [step('done', 'applied'), step('unsupported', 'partial-planned'), step('unsupported', 'no-capability')] }] }))
+    const out = execFileSync(process.execPath, [path.join(here, 'ledger', '__census__', 'shadowReport.mjs'), dir], { encoding: 'utf8' })
+    fs.rmSync(dir, { recursive: true, force: true })
+    expect(out).toMatch(/\n {2}partial-planned \(fewer changes planned than the planner declared; counted not done\) 1\n/)
   })
 
   it('the ledger vocabulary: undeclared is a done cause everywhere it is listed', () => {

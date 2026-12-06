@@ -28,7 +28,7 @@
  *   | 'question' | 'card' | 'pick'
  *   | 'rail' | 'policy' | 'protected' | 'stale' | 'excluded' | 'failed' | 'limit'
  *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back' | 'abandoned'
- *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on' | 'not-planned'} Cause
+ *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on' | 'not-planned' | 'partial-planned'} Cause
  */
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
 /** @typedef {{ row: string, step: StepId }} OpTag  the value under STEP_TAG */
@@ -255,7 +255,9 @@ export const CAUSES = Object.freeze({
   asked: Object.freeze(['question', 'card', 'pick']),
   refused: Object.freeze(['rail', 'policy', 'protected', 'stale', 'excluded', 'failed', 'limit', 'dependency', 'stopped',
     'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back', 'abandoned']),
-  unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on', 'not-planned']),
+  // 'partial-planned' (PR-B, AUDIT-1): the part of a request its own planner declared but never planned — its OWN cause, never
+  // folded into the generic no-capability bucket (which it would inflate)
+  unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on', 'not-planned', 'partial-planned']),
 })
 export const ALL_CAUSES = Object.freeze(Object.values(CAUSES).flat())
 export const STEP_KINDS = Object.freeze(['write', 'read', 'query', 'compute', 'answer', 'undo', 'control', 'correction'])
