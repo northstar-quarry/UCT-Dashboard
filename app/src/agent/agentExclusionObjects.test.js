@@ -385,7 +385,12 @@ describe('(g) counted absolute lines ("the top two", "the upper pair") and a deg
   it('controls: a timeframe word is never stripped as an adverb; a 5-letter -ly TICKER is never stripped (XLY)', () => {
     expect(read(XLYB, 'set every chart to monthly but leave SPY and XLY as they are')).toEqual({ ex: ['x0', 'x1'], unplaced: false, unoffered: [] })
     expect(read(XLYB, 'set every chart to monthly, leave the XLY chart exactly as it is')).toEqual({ ex: ['x1'], unplaced: false, unoffered: [] })
+    // the 6+-letter floor: "the XLY" directly before the tail is a ticker object, never an adverb (a shorter floor read it as one
+    // and excluded nothing — XLY written)
+    expect(read(XLYB, 'set every chart to monthly, leave the XLY untouched')).toEqual({ ex: ['x1'], unplaced: false, unoffered: [] })
+    expect(read(XLYB, 'set every chart to monthly but leave the SPY and the XLY as they are')).toEqual({ ex: ['x0', 'x1'], unplaced: false, unoffered: [] })
     // "weekly" directly before the stay tail stays in the object (the relative reader reads it): the weekly chart, exactly
     expect(read(AUDIT, 'set every chart to monthly but leave the charts that are weekly as they are')).toEqual({ ex: ['TL'], unplaced: false, unoffered: [] })
+    expect(read(AUDIT, 'set every chart to monthly but leave anything weekly alone')).toEqual({ ex: ['TL'], unplaced: false, unoffered: [] })
   })
 })
