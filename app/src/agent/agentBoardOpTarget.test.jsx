@@ -14,7 +14,8 @@ import { repackAroundMoved } from '../pages/charts/repackAroundMoved'
 import { makeBoard } from './__fixtures__/board'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { getCapability, getTargetKind } from './capabilities'
-import { screenUnnamedTargets } from './deixis'
+import { screenUnnamedTargets, screenDeicticOps } from './deixis'
+import { fastParse } from './fastPath'
 import { withoutExcludedCharts } from './spatialCheck'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -177,6 +178,19 @@ describe('#4004 pins', () => {
     expect(r.changed.sort(), r.out).toEqual([0, 2])
     expect(askedR(r), r.out).toBe(false)
   }, 60000)
+  // 5 at the screen (screenDeicticOps, exported): a swap whose FIRST chart is the set-aside one is not read as "an op on the set-aside
+  // chart" — the per-clause reader steps aside (on.size > 1 → null) and the later screens decide; read as one chart it would answer
+  // "You asked me to leave that chart alone" about the swap. (The panel asks either way, nothing written; the screen's verdict is the
+  // line under test.)
+  it.each([[1, 2], [1, 0]])(`5 · the screen: a swap of w%i and w%i beside "…but don't touch the AMD chart" is never read as one op on AMD`, (a, b) => {
+    const fb = makeBoard(THREE.map((s, i) => ({ id: `w${i}`, type: 'chart', x: i * 8, y: 0, w: 8, h: 20, color: 'N', opts: { settings: mergeChartSettings(null), tf: 'D' } })), Object.fromEntries(THREE.map((s, i) => [`N:w${i}`, s])))
+    const host = { ...fb.host, charts: { ...fb.host.charts, selected: () => 'w0' } }
+    const tf = (i) => ({ action: 'chart.setTimeframe', target: `w${i}`, args: { timeframe: 'W' } })
+    const r = screenDeicticOps({ host, ops: [tf(0), tf(2), { action: 'board.swap', target: 'board', args: { a: `w${a}`, b: `w${b}` } }], text: "make this one weekly, make the TSLA chart weekly, but don't touch the AMD chart", getCapability, getTargetKind, parse: fastParse })
+    expect(r?.ask, 'the plan is still asked about').toBeTruthy()
+    expect(r.ask.action).not.toBe('board.swap')
+    expect(r.ask.text).not.toMatch(/leave that chart alone/)
+  })
   // 6 (RAIL_OWNED): a chart REMOVAL is screened only by the chart rail (its own target identity), never by the deixis screens
   it.each(['close the rightmost chart', 'remove the chart on the right'])('6 · "%s" — a plan closing chart 2 → closed, no question (the chart rail reads the place; the deixis screens would ask)', async (say) => {
     const r = await runOps(say, () => [{ action: 'widget.remove', target: 'board', args: { widget: 'w2' } }])
