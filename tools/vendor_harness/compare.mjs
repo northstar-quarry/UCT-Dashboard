@@ -1941,6 +1941,9 @@ function gradeObjectsBeforePolylines(vendorObjs, ourObjs, colour = null, records
       rows.push({ family: f, vendor: v ?? null, ours: null, agree: null, withheld: true })
       continue
     }
+    // ⭐ ENGINE 102 — a capture taken before `dwgpolylines()` was read and a side that draws none hold no polyline
+    // count at all: no row, so every signature written before polylines were graded stands as written.
+    if (f === 'polylines' && v === undefined && o === undefined) continue
     if (v === undefined || o === undefined) { rows.push({ family: f, vendor: v ?? null, ours: o ?? null, agree: null }); continue }
     const agree = v === o
     if (!agree && o < v && PARTIAL_GRADED.has(f) && partialOf(f)) {
