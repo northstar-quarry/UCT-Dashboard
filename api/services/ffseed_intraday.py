@@ -291,14 +291,24 @@ def _stored_last_ts(sym: str, tf: str) -> Optional[int]:
     return bars_sqlite.get_last_ts(sym, tf)
 
 
+class CleanEmpty(list):
+    """An EMPTY provider answer that was clean and complete: one page, status OK, a result count of zero, no further
+    page (`bars_fetch._fetch_intraday_range`, `facts`). Any other empty list (a 200 body carrying an error or delayed
+    status, a body with no count) is a plain `[]`: it is no rows, and it is NOT a statement that the provider holds
+    nothing. Only this one is ever recorded in the absent ledger (2026-12-06)."""
+
+
 def _fetch(sym: str, tf: str, frm: date, to: date) -> list:
     """The provider's split-adjusted aggregates AT `tf` for [frm, to] (whole ET days); raises on failure.
     Only ever called with a provider timeframe: `_fetch_intraday_range` resamples 30 / 60 in memory, which
-    is not the stored-base derivation the serve path keeps."""
+    is not the stored-base derivation the serve path keeps. An empty answer the provider gave cleanly and
+    completely comes back as `CleanEmpty`."""
     from api.services import bars_fetch
     if tf in bars_fetch._DERIVED_TFS:
         raise ValueError(f"tf {tf} is derived, never fetched")
-    return bars_fetch._fetch_intraday_range(sym, tf, frm.isoformat(), to.isoformat(), raise_errors=True)
+    facts: dict = {}
+    rows = bars_fetch._fetch_intraday_range(sym, tf, frm.isoformat(), to.isoformat(), raise_errors=True, facts=facts)
+    return CleanEmpty() if (not rows and facts.get("clean_empty") is True) else rows
 
 
 def _derive(sym: str, tf: str, from_ts: int) -> list:
@@ -728,7 +738,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             stats["requests"] += 1
         rows = fetch(sym, tf, frm, asof)                 # raises on a failed read: nothing below is then recorded
         if absent_on:
-            note_absent(sym, tf, frm, lt is None and not rows, held)
+            # no rows, and not the provider's clean "I hold nothing" (`CleanEmpty`): it says nothing either way
+            if rows or lt is not None or isinstance(rows, CleanEmpty):
+                note_absent(sym, tf, frm, lt is None and not rows, held)
         if deep is not None:
             # asked, whatever it holds: a symbol that trades little is not asked that far back again
             note_depth(sym, tf, deep)

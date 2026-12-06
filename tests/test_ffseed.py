@@ -400,11 +400,18 @@ def test_the_manifest_carries_the_absent_list_for_the_intraday_timeframes():
     assert _absent_build(absent=lambda asof, syms: [])["absent"]["symbols"] == []  # a readable proof naming nobody
 
 
-def test_a_symbol_any_pack_of_the_build_holds_is_never_listed_absent():
-    # AAA is in the 60m and D packs, BBB in the D pack alone: neither may be named, whatever the proof says
-    m = _absent_build(absent=lambda asof, syms: ["AAA", "BBB", "GONE"])
-    assert m["tfs"]["60"]["symbols"] == 1 and m["tfs"]["D"]["symbols"] == 2
+def test_a_symbol_an_intraday_pack_of_the_build_holds_is_never_listed_absent():
+    # AAA is in the 60m pack (one of the claim's timeframes): never named, whatever the proof says
+    m = _absent_build(absent=lambda asof, syms: ["AAA", "GONE"])
+    assert m["tfs"]["60"]["symbols"] == 1
     assert m["absent"]["symbols"] == ["GONE"]
+
+
+def test_a_symbol_held_only_by_the_daily_pack_is_still_listed_absent():
+    # BBB has daily bars and no intraday ones (most absent symbols do): the claim is about 5m / 15m / 30m / 60m
+    m = _absent_build(absent=lambda asof, syms: ["BBB", "GONE"])
+    assert m["tfs"]["D"]["symbols"] == 2 and m["tfs"]["60"]["symbols"] == 1
+    assert m["absent"]["symbols"] == ["BBB", "GONE"]
 
 
 def test_the_absent_list_is_omitted_when_the_proof_cannot_be_read_or_the_feature_is_off(monkeypatch, tmp_path):

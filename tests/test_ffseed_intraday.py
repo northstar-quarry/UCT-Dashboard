@@ -87,17 +87,20 @@ def day_bars(d: date, step: int, first: int = 4 * 60, last: int = 20 * 60, v: in
     return [bar(et(d, m // 60, m % 60), 100 + m / 1000, v) for m in range(first, last, step)]
 
 
-def provider(calls: list, fail=(), empty=(), cut=None, quiet=(), fail_tf=()):
+def provider(calls: list, fail=(), empty=(), cut=None, quiet=(), fail_tf=(), soft=()):
     """The vendor's aggregates at a timespan for whole ET days: every bucket of 04:00-20:00. `cut` =
-    {(symbol, tf): ET minute}: that answer's last day stops BEFORE that minute (a truncated answer)."""
+    {(symbol, tf): ET minute}: that answer's last day stops BEFORE that minute (a truncated answer).
+    `empty`: the provider's clean "I hold nothing"; `soft`: no rows, without that statement (a plain list)."""
     cut = cut or {}
 
     def fetch(sym, tf, frm, to):
         calls.append((sym, tf, frm, to))
         if sym in fail or (sym, tf) in fail_tf:
             raise RuntimeError("provider down")
-        if sym in empty:
+        if sym in soft:
             return []
+        if sym in empty:
+            return intraday.CleanEmpty()
         out, d = [], frm
         while d <= to:
             if ffseed.is_trading_day(d) and not (d == to and sym in quiet):   # `quiet`: no trade on the last day
@@ -515,7 +518,8 @@ def test_a_provider_answer_that_never_reached_the_store_proves_nothing():
 def test_the_default_read_is_the_range_read_and_never_a_derived_timeframe(monkeypatch):
     seen = []
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range",
-                        lambda sym, tf, frm, to, raise_errors=False: seen.append((sym, tf, frm, to, raise_errors)) or [])
+                        lambda sym, tf, frm, to, raise_errors=False, facts=None:
+                        seen.append((sym, tf, frm, to, raise_errors)) or [])
     assert _REAL_FETCH("ZZ", "15", THU, FRI) == []
     assert seen == [("ZZ", "15", "2026-11-19", "2026-11-20", True)]
     for tf in ("30", "60"):
@@ -1653,6 +1657,67 @@ def test_an_empty_answer_for_the_as_of_day_alone_records_nothing():
     assert sorted(calls) == [("NONE", "15", FRI, FRI), ("NONE", "5", FRI, FRI)]
     assert intraday.load_absent() is None
     assert intraday.proved_absent(FRI, ["NONE"], last_ts=st.last_ts, days=DEEP) is None
+
+
+class _Body:
+    """The vendor client as `_fetch_intraday_range` uses it: one JSON body a request."""
+    _api_key = "k"
+
+    def __init__(self, *bodies):
+        self.bodies, self.urls = list(bodies), []
+
+    def _get(self, url):
+        self.urls.append(url)
+        b = self.bodies.pop(0)
+        if isinstance(b, Exception):
+            raise b
+        return b
+
+
+_NOTHING = {"ticker": "ZZ", "queryCount": 0, "resultsCount": 0, "adjusted": True, "status": "OK"}
+
+
+@pytest.mark.parametrize("body, clean", [
+    (_NOTHING, True),
+    (dict(_NOTHING, results=[]), True),
+    (dict(_NOTHING, status="ERROR", error="something went wrong"), False),     # a 200 body that is an error
+    (dict(_NOTHING, status="DELAYED"), False),
+    ({"ticker": "ZZ", "adjusted": True}, False),                              # no status, no count
+    ({"status": "OK"}, False),                                                # no count: not a statement of zero
+    (dict(_NOTHING, resultsCount=3), False),                                  # says it has rows and sends none
+    (dict(_NOTHING, next_url="https://x/next?cursor=1"), False),              # more to read (and the next page empty)
+    ({}, False),
+])
+def test_only_a_clean_complete_empty_answer_from_the_real_read_is_marked_as_one(monkeypatch, body, clean):
+    client = _Body(body, _NOTHING)
+    monkeypatch.setattr(bars_fetch, "_get_client", lambda: client)
+    rows = _REAL_FETCH("ZZ", "5", THU, FRI)
+    assert rows == [] and isinstance(rows, intraday.CleanEmpty) is clean
+    # rows are rows, and a fault raises (a non-200 raises inside the client: `resp.raise_for_status()`)
+    bars = _Body({"status": "OK", "resultsCount": 1, "results": [{"t": et(FRI, 10, 0) * 1000, "o": 1, "h": 1, "l": 1,
+                                                                   "c": 1, "v": 5}]})
+    monkeypatch.setattr(bars_fetch, "_get_client", lambda: bars)
+    got = _REAL_FETCH("ZZ", "5", THU, FRI)
+    assert len(got) == 1 and not isinstance(got, intraday.CleanEmpty)
+    down = _Body(RuntimeError("429"))
+    monkeypatch.setattr(bars_fetch, "_get_client", lambda: down)
+    with pytest.raises(RuntimeError):
+        _REAL_FETCH("ZZ", "5", THU, FRI)
+
+
+def test_an_empty_list_that_is_not_the_providers_clean_nothing_records_nothing_and_leaves_an_entry():
+    st = FakeStore()
+    stats = _night(st, FRI, provider([], soft={"NONE"}), depth=DEEP)       # asked the whole window; no rows; no statement
+    assert intraday.load_absent() is None and stats["tfs"]["5"]["absent"] == 0 and stats["tfs"]["5"]["empty"] == 1
+    _night(st, FRI, provider([], empty={"NONE"}), depth=DEEP)
+    held = intraday.load_absent()
+    assert held["5"]["NONE"][1] == FRI.isoformat()
+    calls = []
+    _night(st, MON, provider(calls, soft={"NONE"}), depth=DEEP)           # the chain's request, answered softly
+    assert intraday.load_absent() == held                                  # neither extended nor deleted
+    _night(st, TUE, provider(calls, empty={"NONE"}), depth=DEEP)
+    assert ("NONE", "5", SAT, TUE) in calls                                # ...so the next night still covers Monday
+    assert intraday.load_absent()["5"]["NONE"][1] == TUE.isoformat()
 
 
 def test_a_failed_read_records_nothing_and_leaves_an_entry_as_it_was():

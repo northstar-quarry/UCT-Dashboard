@@ -3356,7 +3356,7 @@ def _grid_from(frm: str, multiplier: int) -> str:
 
 
 def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
-                          raise_errors: bool = False) -> list[dict]:
+                          raise_errors: bool = False, facts: "dict | None" = None) -> list[dict]:
     """Deep intraday OHLCV for an EXPLICIT date range [from_ymd, to_ymd] (YYYY-MM-DD),
     split-ADJUSTED, next_url-paginated. Unlike `_fetch_intraday_massive` there is NO per-TF
     lookback ceiling — the date range IS the bound — so Replay Mode can reach the provider's
@@ -3401,6 +3401,14 @@ def _fetch_intraday_range(ticker: str, tf: str, from_ymd: str, to_ymd: str,
             sep = "&" if "?" in next_url else "?"
             url = f"{next_url}{sep}apiKey={client._api_key}"
         if not all_results:
+            if facts is not None:
+                # (2026-12-06) AN EMPTY LIST IS NOT ALWAYS AN EMPTY ANSWER. `data.get("results") or []` above reads a
+                # 200 body with no `results` as no rows whatever else it says (an error or delayed status, a message, a
+                # page cap reached). A caller that RECORDS emptiness (ffseed_intraday's absent ledger) is told here
+                # whether the provider answered cleanly and completely that it holds nothing: one page, status OK, a
+                # result count of zero, nothing more to read.
+                facts["clean_empty"] = bool(_page == 0 and not next_url and data.get("status") == "OK"
+                                            and data.get("resultsCount") == 0 and data.get("results") in (None, []))
             return []
         return [
             {"t": int(bar["t"] / 1000), "o": _px(bar["o"]), "h": _px(bar["h"]),
