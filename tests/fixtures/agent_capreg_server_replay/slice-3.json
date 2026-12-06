@@ -2156,7 +2156,7 @@
    "domain": "settings",
    "target": "settings",
    "summary": "Change the WHOLE APP's color theme (sidebar, panels, pages) — e.g. \"switch to dark mode / light mode\". Not a chart's colors: for one chart use chart.applyTheme.",
-   "hints": "target = the ref of the settings entry. theme: dark = Graphite (the default dark), oled = OLED Black, light = Light; or one of UCT's themes: slate (Slate, dark), graphite (Graphite, dark), carbon (Carbon, dark), navy (Midnight Navy, dark), forest (Deep Forest, dark), espresso (Espresso, dark), plum (Plum, dark), nord (Nord, dark), gunmetal (Gunmetal, dark), bordeaux (Bordeaux, dark), storm (Storm, dark), umber (Umber, dark), paper (Paper, light), cream (Cream, light), coolgray (Cool Gray, light), softblue (Soft Blue, light), sand (Sand, light), mint (Mint, light). \"Dark mode\" = dark; \"light mode\" = light.",
+   "hints": "target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light; or one of UCT's themes: slate (Slate, dark), graphite (Graphite, dark), carbon (Carbon, dark), navy (Midnight Navy, dark), forest (Deep Forest, dark), espresso (Espresso, dark), plum (Plum, dark), nord (Nord, dark), gunmetal (Gunmetal, dark), bordeaux (Bordeaux, dark), storm (Storm, dark), umber (Umber, dark), paper (Paper, light), cream (Cream, light), coolgray (Cool Gray, light), softblue (Soft Blue, light), sand (Sand, light), mint (Mint, light). \"Dark mode\" = dark; \"light mode\" = light.",
    "args": {
     "type": "object",
     "properties": {
