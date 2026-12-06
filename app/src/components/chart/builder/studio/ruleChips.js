@@ -49,16 +49,22 @@ function settingOfLabel(label, settings, used) {
  * @returns {{lead: string, chips: {id: string, kind: 'plain'|'setting'|'flip', text: string, value?: number, unit?: string, setting?: object, flip?: object}[]}}
  */
 export function ruleChips({ def = null, outputs = [], settings = [], flips = [], tf = 'D', readings = [] } = {}) {
-  if (!def) return { lead: '', chips: [], groups: readingGroups([]) }
+  if (!def) return { lead: '', chips: [], groups: readingGroups([]), unsited: [] }
   const hidden = new Set(((def.plots) || []).filter((p) => p && p.hidden).map((p) => p.key))
   const used = new Set()
   const chips = []
   const list = Array.isArray(settings) ? settings : []
   // flips first decide which numbers they speak for
   const flipChips = []
+  const unsited = []
+  const built = numbersOfDef(def)
   for (const f of Array.isArray(flips) ? flips : []) {
     const w = flipWords(f)
     if (!w.current) continue
+    // ⭐ Design A3: a door flip is shown only where a built node backs it. A flip naming a number the
+    // formula does not hold is a claim about code that is not there: dropped, and logged `flip_without_site`.
+    const said = (w.current.match(/\d+(?:\.\d+)?/g) || []).map(Number)
+    if (said.length && !said.some((n) => built.has(n))) { unsited.push(f.id); continue }
     for (const c of f.choices || []) {
       const swap = numberSwap(w.current, c.label)
       if (!swap) continue
@@ -121,7 +127,21 @@ export function ruleChips({ def = null, outputs = [], settings = [], flips = [],
     const p = plainSetting(s, { tf })
     chips.push({ id: `set:${s.id}`, kind: 'setting', text: `${p.name}: ${s.value}${p.unit === 'x' ? 'x' : ''}`, value: s.value, unit: p.unit, setting: s, name: p.name })
   }
-  return { lead: ruleLead(def), chips, groups: readingGroups(readings) }
+  return { lead: ruleLead(def), chips, groups: readingGroups(readings), unsited }
+}
+
+/** Every number written in the definition's output trees (literals and bars-back counts). */
+function numbersOfDef(def) {
+  const out = new Set()
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return
+    if ((n.type === 'num' || n.type === 'offset') && typeof n.value === 'number') out.add(n.value)
+    for (const a of Array.isArray(n.args) ? n.args : []) walk(a)
+  }
+  for (const p of (def && def.plots) || []) {
+    try { walk(outputTreeOf(def, p && p.key)) } catch { /* an output with no tree holds no number */ }
+  }
+  return out
 }
 
 /** ⭐ Design A: at most this many "Read as" + "Defaults" chips; the rest are "+N more". Limits are never cut. */

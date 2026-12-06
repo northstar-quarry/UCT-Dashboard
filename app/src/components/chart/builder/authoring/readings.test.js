@@ -111,3 +111,12 @@ describe('reading chip groups', () => {
     expect(readingGroups(mk('interpretation', 9)).readAs).toHaveLength(6)
   })
 })
+
+describe('A3 memory', () => {
+  it('a reading backed by a remembered question carries it on each choice (mutant: drop choice.memory)', () => {
+    const r = readingsOf(defOf('volume > sma(volume, 50)')).find((x) => x.id === 'avg_type')
+    expect(r.choices.find((c) => c.key === 'ema').memory).toEqual({ question: 'average_kind', value: 'ema' })
+    const g = readingsOf(defOf('open > close[1]')).find((x) => x.id === 'gap_reference')
+    expect(g.choices.every((c) => !c.memory)).toBe(true)
+  })
+})

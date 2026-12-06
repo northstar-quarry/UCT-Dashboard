@@ -22,11 +22,11 @@
     {
       "id": "avg_type", "kind": "interpretation", "topic": "average type",
       "variants": [
-        { "key": "sma", "form": "avg", "label": "simple average (SMA)", "says": "average {X} = {n}-bar SMA",
+        { "key": "sma", "form": "avg", "memory": { "question": "average_kind", "value": "sma" }, "label": "simple average (SMA)", "says": "average {X} = {n}-bar SMA",
           "shape": ["call", "sma", ["?X"], ["#n"]] },
-        { "key": "ema", "form": "avg", "label": "exponential average (EMA)", "says": "average {X} = {n}-bar EMA",
+        { "key": "ema", "form": "avg", "memory": { "question": "average_kind", "value": "ema" }, "label": "exponential average (EMA)", "says": "average {X} = {n}-bar EMA",
           "shape": ["call", "ema", ["?X"], ["#n"]] },
-        { "key": "wma", "form": "avg", "label": "weighted average (WMA)", "says": "average {X} = {n}-bar WMA",
+        { "key": "wma", "form": "avg", "memory": { "question": "average_kind", "value": "wma" }, "label": "weighted average (WMA)", "says": "average {X} = {n}-bar WMA",
           "shape": ["call", "wma", ["?X"], ["#n"]] }
       ]
     },
@@ -46,13 +46,13 @@
     {
       "id": "close_vs_touch", "kind": "interpretation", "topic": "what has to get there",
       "variants": [
-        { "key": "close", "form": "up", "label": "the close", "says": "the close must be above, a touch does not count",
+        { "key": "close", "form": "up", "memory": { "question": "cross_meaning", "value": "close" }, "label": "the close", "says": "the close must be above, a touch does not count",
           "shape": [">", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
-        { "key": "touch", "form": "up", "label": "any touch (the high)", "says": "a touch counts: the high above",
+        { "key": "touch", "form": "up", "memory": { "question": "cross_meaning", "value": "touch" }, "label": "any touch (the high)", "says": "a touch counts: the high above",
           "shape": [">", ["s", "high"], ["call", "?F", ["?X"], ["#n"]]] },
-        { "key": "close", "form": "down", "label": "the close", "says": "the close must be below, a touch does not count",
+        { "key": "close", "form": "down", "memory": { "question": "cross_meaning", "value": "close" }, "label": "the close", "says": "the close must be below, a touch does not count",
           "shape": ["<", ["s", "close"], ["call", "?F", ["?X"], ["#n"]]] },
-        { "key": "touch", "form": "down", "label": "any touch (the low)", "says": "a touch counts: the low below",
+        { "key": "touch", "form": "down", "memory": { "question": "cross_meaning", "value": "touch" }, "label": "any touch (the low)", "says": "a touch counts: the low below",
           "shape": ["<", ["s", "low"], ["call", "?F", ["?X"], ["#n"]]] }
       ]
     },
