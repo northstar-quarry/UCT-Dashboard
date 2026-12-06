@@ -304,10 +304,10 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
                 )}
               </span>
             ))}
-            <ReadingRows groups={rule.groups} press={press} openChipId={openChipId} busy={busy} />
           </>
         )}
       </div>
+      {built && <ReadingRows groups={rule.groups} press={press} openChipId={openChipId} busy={busy} />}
       {popover && <div className={styles.popHost} style={{ left: popLeft }}>{popover}</div>}
       <div className={styles.stripActions} data-studio-part="strip-actions">
         {built && <button type="button" className={styles.ghost} disabled={!canUndo} onClick={onUndo} data-testid="create-indicator-strip-undo">Undo</button>}
