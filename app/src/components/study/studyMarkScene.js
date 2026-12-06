@@ -1,5 +1,5 @@
 // The Study mark's three.js scene (the compass + candle, extruded and lit), shared by the live mark (StudyMark3D),
-// the weekly intro (components/intro/IntroMark3D) and tools/render_mark3d_sprites.py, which bakes the sidebar logo
+// the weekly intro (components/intro/introMarkScene.js) and tools/render_mark3d_sprites.py, which bakes the sidebar logo
 // from THIS file so the still, the hover turn and the live mark can never drift apart. `variant` is the twelve-step
 // ladder (see StudyMark3D); the product renders 12. `halo` and `floor` default on; the sidebar bake turns both off
 // (a glow and a floor shadow are noise at 46 px).

@@ -26,7 +26,9 @@ export function _resetTurnSprite() { sheetReady = null }
 /** `start` on hover; `on` while the turn plays; `stop` when it ends. A hover mid-turn does nothing. */
 export function useMarkTurn() {
   const [on, setOn] = useState(false)
-  const start = useCallback(() => {
+  const start = useCallback((e) => {
+    // a mouse pointing at it; a touch tap is navigating away, so it fetches nothing
+    if (e?.pointerType && e.pointerType !== 'mouse') return
     if (prefersReducedMotion()) return
     loadSheet().then(() => setOn(true), () => {})
   }, [])

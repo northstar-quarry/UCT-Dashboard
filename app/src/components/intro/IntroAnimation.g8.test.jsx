@@ -27,6 +27,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  delete Element.prototype.animate
   document.body.innerHTML = ''
 })
 
@@ -109,7 +110,32 @@ describe('G8: the 3D mark intro', () => {
     expect(film()).not.toBeNull()
     expect(document.documentElement.hasAttribute('data-intro-mark')).toBe(false)
     expect(animate.mock.calls.some(([kf]) => kf.at(-1).opacity === 0)).toBe(true)
-    delete Element.prototype.animate
+    // the overlay stops catching presses once the app is showing (review minor 2)
+    expect(screen.getByRole('dialog', { name: 'Welcome' }).style.pointerEvents).toBe('none')
+  })
+
+  it('skipped before three.js arrives: the live mark is never built', async () => {
+    render(<IntroAnimation />)
+    fireEvent.click(screen.getByRole('button', { name: 'Skip intro' }))
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve() })
+    expect(mountIntroMark).not.toHaveBeenCalled()
+  })
+
+  it('three.js arriving after the turn to face: the baked face plays the part (never lands edge-on)', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    render(<IntroAnimation />)
+    now.mockReturnValue(1000 + FACE_AT_MS + 1)
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve() })
+    expect(mountIntroMark).not.toHaveBeenCalled()
+  })
+
+  it('reduced motion: no live mark, the sidebar logo is never hidden', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((q) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} })))
+    render(<IntroAnimation />)
+    expect(film()).not.toBeNull()
+    await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve() })
+    expect(mountIntroMark).not.toHaveBeenCalled()
+    expect(document.documentElement.hasAttribute('data-intro-mark')).toBe(false)
   })
 })
 

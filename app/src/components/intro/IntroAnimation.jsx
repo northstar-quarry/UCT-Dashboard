@@ -63,6 +63,8 @@ export default function IntroAnimation() {
   const fadeRef = useRef(null)
   const hostRef = useRef(null)
   const timerRef = useRef(null)
+  // The address the page LOADED at: the intro now waits for sign-in, and by then the member may have navigated.
+  const loadedPathRef = useRef(typeof window !== 'undefined' ? window.location.pathname : '')
 
   const firstName = user?.display_name?.trim().split(/\s+/)[0] || ''
   const greeting = firstName ? `Welcome back, ${firstName}` : 'Welcome back'
@@ -91,7 +93,7 @@ export default function IntroAnimation() {
       // Fix round 1 (review Minor 12): the 0.6 s fade is the phone Notebook mockup's (M9), so it plays on a load of the
       // Notebook only; any other page between two films opens straight to the app, as it did. Read from the address
       // the page LOADED at -- the intro never replays on in-app navigation.
-      const onNotebook = typeof window !== 'undefined' && isCompactHeaderRoute(window.location.pathname)
+      const onNotebook = typeof window !== 'undefined' && isCompactHeaderRoute(loadedPathRef.current)
       setPhase(reducedMotion || !onNotebook ? 'done' : 'fading')
       return
     }
@@ -117,8 +119,12 @@ export default function IntroAnimation() {
     root.setAttribute('data-intro-mark', '')
     let ctl = null
     let gone = false
+    const started = performance.now()
     import('./introMarkScene').then(({ mountIntroMark }) => {
       if (gone || !hostRef.current) return
+      // Arrived after the turn to face (a slow connection): the baked face, already facing you, plays the part, so the
+      // mark never swaps to a live one mid-turn and lands edge-on.
+      if (performance.now() - started >= FACE_AT_MS) return
       ctl = mountIntroMark(hostRef.current, () => { if (!gone) setLive(true) })
     }).catch(() => {})   // no three.js, no WebGL: the baked face plays the part
     const timers = [
@@ -139,6 +145,8 @@ export default function IntroAnimation() {
       }, FLY_AT_MS),
       setTimeout(() => {
         root.removeAttribute('data-intro-mark')
+        // the app is showing now: a press goes to it, not to the overlay's skip
+        if (stageRef.current) stageRef.current.style.pointerEvents = 'none'
         const el = fadeRef.current
         if (el && typeof el.animate === 'function') el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: HANDOFF_MS, fill: 'forwards' })
       }, FLY_AT_MS + FLY_MS - HANDOFF_MS),
@@ -252,7 +260,7 @@ export default function IntroAnimation() {
       </div>
 
       <div className={styles.hello}>
-        <h1 className={styles.helloLine}>{greeting}</h1>
+        <p className={styles.helloLine}>{greeting}</p>
         <p className={styles.dateLine} data-intro-date="">{introDateLine()}</p>
       </div>
     </div>
