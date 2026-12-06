@@ -81,7 +81,9 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "09a406191603cf47c5ea1d68f0342ed810ef118f771aac3096117dfd694e4784": "prcheck-refine-sealed-v1",
                # PR-check 2 per-head splits (build_prcheck_heads.py m2a / a2: items copied byte-for-byte)
                "ac8cb59d36613ec3d27062743f6d90204c69a056ac32820d66d341eac67fc82e": "prcheck-m2a",
-               "fd4c02b2ec962e65572b20a92c9bce136e7f5d09274b640f2058c8e3eee00a16": "prcheck-a2"}
+               "fd4c02b2ec962e65572b20a92c9bce136e7f5d09274b640f2058c8e3eee00a16": "prcheck-a2",
+               # batch 4: runsaved v3 = v2 with the undated items scored on screener.last_run.saved_id (needs this runner)
+               "9ab15e2f611f7a7ebf71d364ab5f906650246b5f45a78f70bd87b7192105e3d7": "prcheck-runsaved-sealed-v3"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -100,7 +102,7 @@ NO_VALUE_OPS = ("unchanged", "unchanged_since_start", "exists", "absent")
 GRID_KEYS = ("mode", "layout", "cells", "syncCrosshair", "syncTimeRange", "group", "groupsMode")
 THEN = ("apply", "dismiss", "undo")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-SUBJECT_RE = re.compile(r"^(charts\.count|charts\.symbols|groupSyms|saved_screens\.names|screener\.last_run\.(filters|sort)|screener\.last_spec\.conditions|"
+SUBJECT_RE = re.compile(r"^(charts\.count|charts\.symbols|groupSyms|saved_screens\.names|screener\.last_run\.(filters|sort|saved_id)|screener\.last_spec\.conditions|"
                         r"lists\.names|layouts\.(names|active)|alerts\.count|indicator_alerts\.count|drawings\.count|"
                         r"templates\.names|grid|grid\.(mode|layout|cells|syncCrosshair|syncTimeRange|group|groupsMode)|time\.replay|undo\.available|pending_card\.(exists|actions)|board|workspace|"
                         r"prefs\.[A-Za-z0-9_]+|"
@@ -356,7 +358,19 @@ def _check_chart_ref(ref: str, catalog: dict, board: str, where: str, after: boo
         raise Refused(f"{where}: the label {ref!r} is AMBIGUOUS on board {board}: use the 1-based index")
 
 
-def _check_predicates(ps, catalog, board, where):
+#: `screener.last_run.saved_id`: the id of the saved screen the turn's screen run named. Production's gateway route
+#: records it; the harness seeds setup.saved_screens[i] as id 100 + i. Only these ops, and an equals / not_equals value
+#: must be one of the item's seeded ids, so an item cannot assert an id no screen has. A run that names no saved screen
+#: (the Screener's own route, filters only) has value None; no run this turn = the subject does not exist.
+SAVED_ID_SUBJECT = "screener.last_run.saved_id"
+SAVED_ID_OPS = ("equals", "not_equals", "exists", "absent")
+
+
+def seeded_saved_ids(setup: dict) -> list:
+    return [100 + i for i, _ in enumerate((setup or {}).get("saved_screens") or [])]
+
+
+def _check_predicates(ps, catalog, board, where, saved_ids=()):
     if not isinstance(ps, list):
         raise Refused(f"{where}: predicates must be a list")
     for p in ps:
@@ -366,6 +380,13 @@ def _check_predicates(ps, catalog, board, where):
             raise Refused(f"{where}: unknown predicate op {p['op']!r}")
         if not SUBJECT_RE.match(str(p["subject"])):
             raise Refused(f"{where}: unknown subject {p['subject']!r}")
+        if p["subject"] == SAVED_ID_SUBJECT:
+            if p["op"] not in SAVED_ID_OPS:
+                raise Refused(f"{where}: {SAVED_ID_SUBJECT} takes only {', '.join(SAVED_ID_OPS)}")
+            v = p.get("value")
+            if p["op"] in ("equals", "not_equals") and (isinstance(v, bool) or not isinstance(v, int) or v not in saved_ids):
+                raise Refused(f"{where}: {SAVED_ID_SUBJECT} {p['op']} needs one of the item's seeded saved-screen ids "
+                              f"{list(saved_ids)} (100 + its index in setup.saved_screens)")
         m = re.match(r"^chart\[([^\]]+)\]", p["subject"])
         if m:
             _check_chart_ref(m.group(1), catalog, board, where, after=True)
@@ -491,9 +512,9 @@ def validate_item(it, seen: set, catalog: dict) -> None:
                     except re.error as e:
                         raise Refused(f"{tw}: bad regex in reply.{k}") from e
         if t.get("state") is not None:
-            _check_predicates(t["state"], catalog, board, tw)
+            _check_predicates(t["state"], catalog, board, tw, seeded_saved_ids(it["setup"]))
     if it.get("final_state") is not None:
-        _check_predicates(it["final_state"], catalog, board, w)
+        _check_predicates(it["final_state"], catalog, board, w, seeded_saved_ids(it["setup"]))
 
 
 def load_set(path: str, pinned: str, catalog: dict) -> tuple[dict, str]:
@@ -575,6 +596,7 @@ def subject_value(ws: dict, panel: dict, subject: str, last_run=None, start: dic
         "groupSyms": lambda: ws.get("groupSyms"), "saved_screens.names": lambda: [s["name"] for s in ws.get("screens") or []],
         "screener.last_run.filters": lambda: (last_run or {}).get("filters", _MISSING) if last_run else _MISSING,
         "screener.last_run.sort": lambda: (last_run or {}).get("sort") if last_run else _MISSING,
+        SAVED_ID_SUBJECT: lambda: (last_run or {}).get("saved_id") if last_run else _MISSING,
         "lists.names": lambda: [li["name"] for li in ws.get("lists") or []], "layouts.names": lambda: (ws.get("layouts") or {}).get("names") or [],
         "layouts.active": lambda: (ws.get("layouts") or {}).get("active"), "alerts.count": lambda: len(ws.get("alerts") or []),
         "indicator_alerts.count": lambda: len(ws.get("indicator_alerts") or []),
@@ -2226,6 +2248,13 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("a dated run of the saved screen's conditions passes", asof_run_ok(aos, run([{"key": "price", "op": "gt", "min": 15}]), [], sv)[0]))
     checks.append(("a dated run naming the saved screen's id passes", asof_run_ok(aos, {"asof_runs": [{"date": "2026-11-20", "conditions": [], "saved_id": 100}]}, [], sv)[0]))
     checks.append(("a dated run of a different screen fails", not asof_run_ok(aos, run(c1), [], sv)[0]))
+    # batch 4: an undated saved-screen run is scored on the screen it NAMED (gateway route: no conditions, only saved_id)
+    sid = {"subject": SAVED_ID_SUBJECT, "op": "equals", "value": 101}
+    gw = lambda i: {"after": base, "panel_after": {}, "last_run": {"filters": [], "sort": None, "saved_id": i, "route": "gateway"}}  # noqa: E731
+    checks.append(("a run naming the asked-for saved screen passes", check(sid, gw(101), base)))
+    checks.append(("a run naming ANOTHER saved screen fails", not check(sid, gw(100), base)))
+    checks.append(("a run naming no saved screen (filters only) fails", not check(sid, {**gw(None), "last_run": {"filters": c1, "sort": None}}, base)))
+    checks.append(("no run this turn fails", not check(sid, {"after": base, "panel_after": {}, "last_run": None}, base)))
     # R2: unchanged = before THIS turn; unchanged_since_start = the item's start
     t2 = {"before": amd, "after": amd, "panel_after": {}}
     checks.append(("unchanged compares with before-this-turn", check({"subject": "chart[1].symbol", "op": "unchanged"}, t2, base)))
