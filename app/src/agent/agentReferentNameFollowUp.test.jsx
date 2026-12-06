@@ -151,4 +151,13 @@ describe('family 3 MUST ASK (nothing written; never a guess)', () => {
     expect(tfOf(b, 'TSLA')).not.toEqual(['W'])
     expect(asked(n0)).toBe(true)
   }, 40000)
+  it('a chart-writing plan whose words name NO company triggers zero ticker searches (no name lookup is added to the turn)', async () => {
+    for (const text of ['make the chart weekly', 'switch it to weekly', 'weekly please']) {
+      queried = []
+      const { b } = await run({ board: 'amd', text, ops: [TF('AMD', 'W')] })
+      expect(queried, text).toEqual([])
+      expect(tfOf(b, 'AMD'), text).toEqual(['W'])
+      cleanup()
+    }
+  }, 60000)
 })

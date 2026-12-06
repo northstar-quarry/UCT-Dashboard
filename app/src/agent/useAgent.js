@@ -36,7 +36,7 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
-import { resolveReferent, liveReferent, nameLookups, nameConflict, NAME_LOOKUPS_MAX } from './referents'
+import { resolveReferent, liveReferent, nameLookups, nameConflict, NAME_LOOKUPS_MAX, opCharts } from './referents'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf, groundSpans } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -3895,8 +3895,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (nameWord && !lexiconFor(host).words.has(nameWord.toLowerCase())) tasks.push(groundSymbols([nameWord]))      // "price" is a word, not a name
         // ⭐ family 3 (AUDIT R3): ONE lookup per SPAN that could be a company name ("put tesla on…", "the nvidia one", "bank of america"
         // from its span "america", read in these words), at most NAME_LOOKUPS_MAX lookups per turn in all (the "<name> chart" word
-        // counted), ALL in one round inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before
-        if (screened.ops.length) {
+        // counted), ALL in one round inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before.
+        // Only for a plan that WRITES a chart (a name identifies a chart; a screen, a list or a breadth question never waits on it)
+        if (screened.ops.some(o => opCharts(host, o)?.size > 0)) {
           const nl = nameLookups(text, host)
           if (!nl.ceiling && nl.lookups.length && nl.lookups.length + tasks.length <= NAME_LOOKUPS_MAX) tasks.push(groundSpans(nl.lookups, text))
         }
