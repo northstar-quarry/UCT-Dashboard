@@ -194,3 +194,38 @@ def test_a_write_op_whose_args_are_not_an_object_never_gives_a_false_partial_lin
         op = {"action": "chart.setType", "target": "c1", "args": args}
         e = turn.mark_intent({"disposition": "apply", "ops": [op], "reply": ""}, decl(env("apply", ops=[op]), "change", 2))
         assert "partial_planned" not in e, args
+
+
+# ── the research-return path (blind review, #4095): the PLANNING reply's declaration governs the plan it made ────────────
+def _research_turn(monkeypatch, planning, answer):
+    monkeypatch.setattr(turn, "_research", lambda q, r: {"answer": "a", "citations": []})
+    c = caller_of(_resp(planning), _resp(answer))
+    out = turn.run_turn(message="what are bar charts, and can you make it bars and hide volume?", context=CTX, history=[],
+                        capabilities=ALL, caller=c)
+    assert len(c.calls) == 2 and out["usage"]["research_calls"] == 1     # it returned via the pre-research plan
+    return out["envelope"]
+
+
+RESEARCH = {"query": "what are bar charts", "recency": "any"}
+
+
+def test_research_return_marks_come_from_the_planning_reply_not_the_post_research_one(on, monkeypatch):
+    # the planning reply declares 2 changes and plans 1 (unbatched) write: a true partial — whatever the answer declares
+    planning = {**decl(env("apply", ops=[BARS], reply="Switching."), "change", 2), "research": RESEARCH}
+    for answer in (decl(env("answer", reply="Bars show the range."), "change", 1),        # declares a full plan
+                   decl(env("answer", reply="Bars show the range."), "information"),      # declares no change
+                   env("answer", reply="Bars show the range.")):                          # declares nothing
+        e = _research_turn(monkeypatch, planning, answer)
+        assert e["ops"] == [BARS] and e["partial_planned"] is True and "undeclared" not in e, answer
+
+
+def test_research_return_an_undeclared_planning_reply_stays_undeclared_whatever_the_answer_says(on, monkeypatch):
+    planning = {**env("apply", ops=[BARS], reply="Switching."), "research": RESEARCH}      # the plan carries no declaration
+    e = _research_turn(monkeypatch, planning, decl(env("answer", reply="Bars show the range."), "change", 3))
+    assert e["undeclared"] is True and "partial_planned" not in e
+
+
+def test_research_return_a_full_plan_declared_by_its_planning_reply_gets_no_line(on, monkeypatch):
+    planning = {**decl(env("apply", ops=[BARS, VOL], reply="Switching."), "change", 2), "research": RESEARCH}
+    e = _research_turn(monkeypatch, planning, decl(env("answer", reply="Bars show the range."), "change", 5))
+    assert "partial_planned" not in e and "undeclared" not in e

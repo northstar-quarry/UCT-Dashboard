@@ -3322,6 +3322,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             if env.get("disposition") in MUTATING and env.get("ops"):
                 planned = expand_compact_ops(env, caps, message=msg, context=context) if compact else normalize_embedded_ops(env, caps)
                 pre_research = {"disposition": env["disposition"], "ops": list(planned.get("ops") or [])}
+                if asked_for_enabled():
+                    # PR-B: the declaration that goes with THESE ops is this (planning) reply's, never the post-research answer's
+                    pre_research["declared"] = {k: env[k] for k in ("asked_for", "changes") if k in env}
             usage["research_calls"] += 1
             if researched is not None:
                 r = researched                    # metered above
@@ -3364,7 +3367,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             envelope = enforce_approval(finish(sanitize_envelope(env, valid_refs, cap_names, unselected_ids,
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
-            envelope = mark_intent(envelope, env)
+            envelope = mark_intent(envelope, pre_research.get("declared") or {})
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
             usage["latency_ms"] = int((time.monotonic() - started) * 1000)
