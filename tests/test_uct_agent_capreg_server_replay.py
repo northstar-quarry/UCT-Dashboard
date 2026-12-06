@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from api.services.uct_agent import turn
+from api.services.uct_agent import turn, turn_v2
 
 ROOT = Path(__file__).resolve().parents[1]
 SLICES = sorted(f for f in (ROOT / "tests/fixtures/agent_capreg_server_replay").glob("slice-*.json") if f.stem.split("-")[-1].isdigit())
@@ -93,6 +93,46 @@ def test_the_recording_is_value_free():
         for k, v in r["context"].items():
             entries = v if isinstance(v, list) else [v]
             assert all(isinstance(e, dict) and set(e) == {"ref"} for e in entries), (r["case"], k)
+
+
+def _ref_shape_violations(row: dict) -> list[str]:
+    """Every recorded context ref, and every op target / arg value that names one, must be shaped like a production short
+    ref (turn_v2._SHORT_REF): the server gates on that shape in places, so a replayed name it could never send proves nothing."""
+    refs = set()
+    for v in row["context"].values():
+        refs |= {e["ref"] for e in (v if isinstance(v, list) else [v])}
+    bad = [r for r in refs if not turn_v2._SHORT_REF.match(r)]
+
+    def walk(x):
+        if isinstance(x, str):
+            return [x] if x in refs and not turn_v2._SHORT_REF.match(x) else []
+        if isinstance(x, list):
+            return [y for i in x for y in walk(i)]
+        if isinstance(x, dict):
+            return [y for i in x.values() for y in walk(i)]
+        return []
+    for o in row["envelope"]["ops"]:
+        bad += walk(o.get("target")) + walk(o.get("args"))
+    return bad
+
+
+def test_every_recorded_ref_is_shaped_like_a_production_ref():
+    """AUDIT-1 #4014: canonical() renames refs by position; the names must match the production pattern."""
+    assert ROWS
+    bad = {_id(r): v for r in ROWS if (v := _ref_shape_violations(r))}
+    assert not bad, bad
+
+
+def test_control_a_dotted_ref_fails_the_shape_check():
+    """The shape check is not vacuous: the dotted positional names of 5e24bc65ee7 ("charts.0") are caught."""
+    row = next(r for r in EXPECT_ACT if r["context"] and r["envelope"]["ops"])
+    k, v = next(iter(row["context"].items()))
+    old = (v[0] if isinstance(v, list) else v)["ref"]
+    dotted = f"{k}.0"
+    ctx = {**row["context"], k: [{"ref": dotted}, *v[1:]] if isinstance(v, list) else {"ref": dotted}}
+    ops = [{**o, "target": dotted if o["target"] == old else o["target"]} for o in row["envelope"]["ops"]]
+    assert _ref_shape_violations({**row, "context": ctx, "envelope": {**row["envelope"], "ops": ops}})
+    assert not turn_v2._SHORT_REF.match("charts.0") and not turn_v2._SHORT_REF.match("multiChart")
 
 
 def _params():

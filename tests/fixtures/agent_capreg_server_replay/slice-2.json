@@ -2616,14 +2616,14 @@
    "step": 0,
    "interpreter": null,
    "context": {
-    "workspace": [
-     {
-      "ref": "workspace.0"
-     }
-    ],
     "board": [
      {
-      "ref": "board.0"
+      "ref": "a1"
+     }
+    ],
+    "workspace": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -2632,7 +2632,7 @@
     "ops": [
      {
       "action": "widget.add",
-      "target": "workspace.0",
+      "target": "b1",
       "args": {
        "type": "chart",
        "as": "new1"
@@ -2640,7 +2640,7 @@
      },
      {
       "action": "widget.add",
-      "target": "workspace.0",
+      "target": "b1",
       "args": {
        "type": "chart",
        "as": "new2"
@@ -2648,7 +2648,7 @@
      },
      {
       "action": "widget.add",
-      "target": "workspace.0",
+      "target": "b1",
       "args": {
        "type": "chart",
        "as": "new3"
@@ -2656,7 +2656,7 @@
      },
      {
       "action": "widget.arrange",
-      "target": "board.0",
+      "target": "a1",
       "args": {
        "widgets": null,
        "pattern": "grid"
@@ -2676,7 +2676,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2685,7 +2685,7 @@
     "ops": [
      {
       "action": "chart.setTimeframe",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "timeframe": "5"
       }
@@ -2703,7 +2703,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2712,7 +2712,7 @@
     "ops": [
      {
       "action": "chart.describeSetup",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "symbol": null,
        "timeframe": null
@@ -2731,7 +2731,7 @@
    "context": {
     "stockData": [
      {
-      "ref": "stockData.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2740,7 +2740,7 @@
     "ops": [
      {
       "action": "news.latest",
-      "target": "stockData.0",
+      "target": "a1",
       "args": {
        "symbol": "TSLA",
        "limit": null
@@ -2759,7 +2759,7 @@
    "context": {
     "stockData": [
      {
-      "ref": "stockData.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2768,7 +2768,7 @@
     "ops": [
      {
       "action": "stock.dailyBars",
-      "target": "stockData.0",
+      "target": "a1",
       "args": {
        "symbol": "NVDA",
        "measure": "offHigh",
@@ -2790,7 +2790,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2799,7 +2799,7 @@
     "ops": [
      {
       "action": "chartSetup.compareDisplay",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "symbols": [
         "QQQ"
@@ -2822,7 +2822,7 @@
    "context": {
     "workspace": [
      {
-      "ref": "workspace.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2831,7 +2831,7 @@
     "ops": [
      {
       "action": "widget.add",
-      "target": "workspace.0",
+      "target": "a1",
       "args": {
        "type": "news",
        "as": null
@@ -2850,7 +2850,7 @@
    "context": {
     "indicatorEdits": [
      {
-      "ref": "indicatorEdits.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2859,7 +2859,7 @@
     "ops": [
      {
       "action": "indicator.show",
-      "target": "indicatorEdits.0",
+      "target": "a1",
       "args": {
        "instance": "ovl:2"
       }
@@ -2877,7 +2877,7 @@
    "context": {
     "stockData": [
      {
-      "ref": "stockData.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2886,7 +2886,7 @@
     "ops": [
      {
       "action": "stock.quote",
-      "target": "stockData.0",
+      "target": "a1",
       "args": {
        "symbols": [
         "NVDA"
@@ -2906,7 +2906,7 @@
    "context": {
     "stockData": [
      {
-      "ref": "stockData.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2915,7 +2915,7 @@
     "ops": [
      {
       "action": "news.catalysts",
-      "target": "stockData.0",
+      "target": "a1",
       "args": {
        "symbol": "NVDA"
       }
@@ -2933,7 +2933,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2942,7 +2942,7 @@
     "ops": [
      {
       "action": "screener.runSaved",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "screen": "7",
        "show": null,
@@ -2964,7 +2964,7 @@
    "context": {
     "watchlists": [
      {
-      "ref": "watchlists.0"
+      "ref": "a1"
      }
     ]
    },
@@ -2973,7 +2973,7 @@
     "ops": [
      {
       "action": "watchlist.add",
-      "target": "watchlists.0",
+      "target": "a1",
       "args": {
        "symbols": [
         "AMD"
@@ -2993,7 +2993,7 @@
    "context": {
     "watchlists": [
      {
-      "ref": "watchlists.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3002,7 +3002,7 @@
     "ops": [
      {
       "action": "watchlist.remove",
-      "target": "watchlists.0",
+      "target": "a1",
       "args": {
        "symbols": [
         "TSLA"
@@ -3022,7 +3022,7 @@
    "context": {
     "indicatorAlertLibrary": [
      {
-      "ref": "indicatorAlertLibrary.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3031,7 +3031,7 @@
     "ops": [
      {
       "action": "indicatorAlert.create",
-      "target": "indicatorAlertLibrary.0",
+      "target": "a1",
       "args": {
        "instance": "ovl:0",
        "plot": null,
@@ -3053,7 +3053,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3062,7 +3062,7 @@
     "ops": [
      {
       "action": "drawing.addLevel",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "price": 200,
        "color": null,
@@ -3082,7 +3082,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3091,7 +3091,7 @@
     "ops": [
      {
       "action": "drawing.list",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {}
      }
     ]
@@ -3107,7 +3107,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3116,7 +3116,7 @@
     "ops": [
      {
       "action": "drawing.addLevel",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "price": 200,
        "color": null,
@@ -3136,7 +3136,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3145,7 +3145,7 @@
     "ops": [
      {
       "action": "drawing.clear",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {}
      }
     ]
@@ -3161,7 +3161,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3170,7 +3170,7 @@
     "ops": [
      {
       "action": "chart.applyTheme",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "theme": "nord"
       }
@@ -3186,9 +3186,14 @@
    "step": 0,
    "interpreter": null,
    "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ],
     "indicatorDrafts": [
      {
-      "ref": "indicatorDrafts.0"
+      "ref": "b1"
      }
     ]
    },
@@ -3197,10 +3202,10 @@
     "ops": [
      {
       "action": "indicator.draft",
-      "target": "indicatorDrafts.0",
+      "target": "b1",
       "args": {
        "message": "Create a custom indicator that shows the difference between the 9ema and 20ema as a percentage. Put it in a separate pane.",
-       "chart": "charts.0",
+       "chart": "a1",
        "edit": null
       }
      }
@@ -3217,7 +3222,12 @@
    "context": {
     "chartTemplateLibrary": [
      {
-      "ref": "chartTemplateLibrary.0"
+      "ref": "a1"
+     }
+    ],
+    "charts": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -3226,10 +3236,10 @@
     "ops": [
      {
       "action": "chartSetup.saveTemplate",
-      "target": "chartTemplateLibrary.0",
+      "target": "a1",
       "args": {
        "name": "Swing",
-       "chart": "charts.0"
+       "chart": "b1"
       }
      }
     ]
@@ -3245,7 +3255,7 @@
    "context": {
     "savedScreenLibrary": [
      {
-      "ref": "savedScreenLibrary.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3254,7 +3264,7 @@
     "ops": [
      {
       "action": "screener.renameSaved",
-      "target": "savedScreenLibrary.0",
+      "target": "a1",
       "args": {
        "screen": "7",
        "name": "Momentum Leaders"
@@ -3271,14 +3281,14 @@
    "step": 0,
    "interpreter": null,
    "context": {
-    "screener": [
-     {
-      "ref": "screener.0"
-     }
-    ],
     "savedScreenLibrary": [
      {
-      "ref": "savedScreenLibrary.0"
+      "ref": "a1"
+     }
+    ],
+    "screener": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -3287,7 +3297,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "b1",
       "args": {
        "filters": [
         {
@@ -3315,7 +3325,7 @@
      },
      {
       "action": "screener.saveAs",
-      "target": "savedScreenLibrary.0",
+      "target": "a1",
       "args": {
        "name": "Swing"
       }
@@ -3334,7 +3344,7 @@
    "context": {
     "watchlists": [
      {
-      "ref": "watchlists.1"
+      "ref": "a2"
      }
     ]
    },
@@ -3343,7 +3353,7 @@
     "ops": [
      {
       "action": "watchlist.delete",
-      "target": "watchlists.1",
+      "target": "a2",
       "args": {}
      }
     ]
@@ -3359,7 +3369,7 @@
    "context": {
     "layouts": [
      {
-      "ref": "layouts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3368,7 +3378,7 @@
     "ops": [
      {
       "action": "layout.rename",
-      "target": "layouts.0",
+      "target": "a1",
       "args": {
        "layout": "2",
        "name": "Momentum Trades"
@@ -3387,7 +3397,7 @@
    "context": {
     "breadth": [
      {
-      "ref": "breadth.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3396,7 +3406,7 @@
     "ops": [
      {
       "action": "breadth.show",
-      "target": "breadth.0",
+      "target": "a1",
       "args": {
        "mode": "value",
        "universe": "us",
@@ -3425,7 +3435,7 @@
    "context": {
     "indicators": [
      {
-      "ref": "indicators.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3434,7 +3444,7 @@
     "ops": [
      {
       "action": "indicator.list",
-      "target": "indicators.0",
+      "target": "a1",
       "args": {
        "filter": null
       }
@@ -3452,7 +3462,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3461,7 +3471,7 @@
     "ops": [
      {
       "action": "drawing.addRay",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "from": {
         "date": "2026-10-09",
@@ -3488,7 +3498,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3497,7 +3507,7 @@
     "ops": [
      {
       "action": "drawing.addText",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "text": "breakout",
        "date": "2026-10-15",
@@ -3518,7 +3528,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3527,7 +3537,7 @@
     "ops": [
      {
       "action": "chart.replay",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "date": "2026-03-02"
       }
@@ -3545,7 +3555,7 @@
    "context": {
     "comparePanel": [
      {
-      "ref": "comparePanel.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3554,7 +3564,7 @@
     "ops": [
      {
       "action": "compare.openView",
-      "target": "comparePanel.0",
+      "target": "a1",
       "args": {
        "tab": "overlay",
        "symbol": null,
@@ -3575,7 +3585,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3584,7 +3594,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "filters": [
         {
@@ -3616,7 +3626,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3625,7 +3635,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "filters": [
         {
@@ -3671,7 +3681,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3680,7 +3690,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "filters": [
         {
@@ -3726,7 +3736,7 @@
    "context": {
     "watchlists": [
      {
-      "ref": "watchlists.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3735,7 +3745,7 @@
     "ops": [
      {
       "action": "watchlist.add",
-      "target": "watchlists.0",
+      "target": "a1",
       "args": {
        "symbols": {
         "from": "lastScreen",
@@ -3754,9 +3764,14 @@
    "step": 0,
    "interpreter": null,
    "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ],
     "indicatorDrafts": [
      {
-      "ref": "indicatorDrafts.0"
+      "ref": "b1"
      }
     ]
    },
@@ -3765,10 +3780,10 @@
     "ops": [
      {
       "action": "indicator.draft",
-      "target": "indicatorDrafts.0",
+      "target": "b1",
       "args": {
        "message": "draft an indicator that marks days where close is above the 21 EMA and volume is 1.5x the 50-day average",
-       "chart": "charts.0",
+       "chart": "a1",
        "edit": null
       }
      }
@@ -3783,9 +3798,14 @@
    "step": 0,
    "interpreter": null,
    "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ],
     "indicatorDrafts": [
      {
-      "ref": "indicatorDrafts.0"
+      "ref": "b1"
      }
     ]
    },
@@ -3794,10 +3814,10 @@
     "ops": [
      {
       "action": "indicator.draft",
-      "target": "indicatorDrafts.0",
+      "target": "b1",
       "args": {
        "message": "draft an indicator that marks days where close is above the 21 EMA and volume is 1.5x the 50-day average",
-       "chart": "charts.0",
+       "chart": "a1",
        "edit": null
       }
      }
@@ -3814,7 +3834,7 @@
    "context": {
     "indicatorDrafts": [
      {
-      "ref": "indicatorDrafts.1"
+      "ref": "a2"
      }
     ]
    },
@@ -3823,7 +3843,7 @@
     "ops": [
      {
       "action": "indicator.discardDraft",
-      "target": "indicatorDrafts.1",
+      "target": "a2",
       "args": {}
      }
     ]
@@ -3839,7 +3859,7 @@
    "context": {
     "indicatorEdits": [
      {
-      "ref": "indicatorEdits.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3848,7 +3868,7 @@
     "ops": [
      {
       "action": "indicatorStyle.placeIn",
-      "target": "indicatorEdits.0",
+      "target": "a1",
       "args": {
        "instance": "ovl:2",
        "place": "pane"
@@ -3867,7 +3887,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3876,7 +3896,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "filters": [
         {
@@ -3922,7 +3942,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -3931,7 +3951,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "filters": [
         {
@@ -3963,9 +3983,14 @@
    "step": 0,
    "interpreter": null,
    "context": {
+    "charts": [
+     {
+      "ref": "a1"
+     }
+    ],
     "indicatorTemplateLibrary": [
      {
-      "ref": "indicatorTemplateLibrary.0"
+      "ref": "b1"
      }
     ]
    },
@@ -3974,10 +3999,10 @@
     "ops": [
      {
       "action": "indicatorTemplate.save",
-      "target": "indicatorTemplateLibrary.0",
+      "target": "b1",
       "args": {
        "name": "Momentum",
-       "chart": "charts.0"
+       "chart": "a1"
       }
      }
     ]
@@ -3993,7 +4018,7 @@
    "context": {
     "listViews": [
      {
-      "ref": "listViews.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4002,7 +4027,7 @@
     "ops": [
      {
       "action": "watchlist.step",
-      "target": "listViews.0",
+      "target": "a1",
       "args": {
        "direction": "next",
        "by": null
@@ -4021,7 +4046,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4030,7 +4055,7 @@
     "ops": [
      {
       "action": "drawing.add",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "tool": "arrow",
        "points": [
@@ -4060,7 +4085,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4069,7 +4094,7 @@
     "ops": [
      {
       "action": "drawing.setAnchors",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "drawing": "uuid-1",
        "points": [
@@ -4094,7 +4119,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4103,7 +4128,7 @@
     "ops": [
      {
       "action": "drawing.addTrendline",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "from": {
         "date": "2026-09-02",
@@ -4130,7 +4155,7 @@
    "context": {
     "drawings": [
      {
-      "ref": "drawings.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4139,7 +4164,7 @@
     "ops": [
      {
       "action": "drawing.duplicate",
-      "target": "drawings.0",
+      "target": "a1",
       "args": {
        "drawing": "uuid-1"
       }
@@ -4157,7 +4182,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4166,7 +4191,7 @@
     "ops": [
      {
       "action": "chartSetup.resetView",
-      "target": "charts.0",
+      "target": "a1",
       "args": {}
      }
     ]
@@ -4182,7 +4207,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4191,7 +4216,7 @@
     "ops": [
      {
       "action": "chartMenu.askAi",
-      "target": "charts.0",
+      "target": "a1",
       "args": {}
      }
     ]
@@ -4207,7 +4232,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4216,7 +4241,7 @@
     "ops": [
      {
       "action": "chartSetup.stepBars",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "direction": "back",
        "bars": 5
@@ -4235,7 +4260,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4244,7 +4269,7 @@
     "ops": [
      {
       "action": "chartSetup.setIndicatorsHidden",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "hidden": true
       }
@@ -4262,7 +4287,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4271,7 +4296,7 @@
     "ops": [
      {
       "action": "uctIntelligence.set",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "op": "off",
        "layer": "autoPatterns"
@@ -4290,7 +4315,12 @@
    "context": {
     "board": [
      {
-      "ref": "board.0"
+      "ref": "a1"
+     }
+    ],
+    "charts": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -4299,9 +4329,9 @@
     "ops": [
      {
       "action": "widget.readOptions",
-      "target": "board.0",
+      "target": "a1",
       "args": {
-       "widget": "charts.0"
+       "widget": "b1"
       }
      }
     ]
@@ -4317,7 +4347,7 @@
    "context": {
     "charts": [
      {
-      "ref": "charts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4326,7 +4356,7 @@
     "ops": [
      {
       "action": "drawing.positionCalculator",
-      "target": "charts.0",
+      "target": "a1",
       "args": {
        "entry": 50,
        "stop": 48,
@@ -4347,7 +4377,7 @@
    "context": {
     "terminalBoard": [
      {
-      "ref": "terminalBoard.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4356,7 +4386,7 @@
     "ops": [
      {
       "action": "terminal.board",
-      "target": "terminalBoard.0",
+      "target": "a1",
       "args": {}
      }
     ]
@@ -4372,7 +4402,12 @@
    "context": {
     "board": [
      {
-      "ref": "board.0"
+      "ref": "a1"
+     }
+    ],
+    "charts": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -4381,9 +4416,9 @@
     "ops": [
      {
       "action": "chart.addTab",
-      "target": "board.0",
+      "target": "a1",
       "args": {
-       "widget": "charts.0",
+       "widget": "b1",
        "timeframe": null,
        "name": "Swing"
       }
@@ -4401,7 +4436,12 @@
    "context": {
     "board": [
      {
-      "ref": "board.0"
+      "ref": "a1"
+     }
+    ],
+    "charts": [
+     {
+      "ref": "b1"
      }
     ]
    },
@@ -4410,9 +4450,9 @@
     "ops": [
      {
       "action": "chart.linkTab",
-      "target": "board.0",
+      "target": "a1",
       "args": {
-       "widget": "charts.0",
+       "widget": "b1",
        "tab": "Swing",
        "color": "B"
       }
@@ -4430,7 +4470,7 @@
    "context": {
     "screener": [
      {
-      "ref": "screener.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4439,7 +4479,7 @@
     "ops": [
      {
       "action": "screener.run",
-      "target": "screener.0",
+      "target": "a1",
       "args": {
        "filters": [
         {
@@ -4471,7 +4511,7 @@
    "context": {
     "savedScreenLibrary": [
      {
-      "ref": "savedScreenLibrary.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4480,7 +4520,7 @@
     "ops": [
      {
       "action": "screener.saveAs",
-      "target": "savedScreenLibrary.0",
+      "target": "a1",
       "args": {
        "name": "ADR Leaders"
       }
@@ -4498,7 +4538,7 @@
    "context": {
     "layouts": [
      {
-      "ref": "layouts.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4507,7 +4547,7 @@
     "ops": [
      {
       "action": "layout.delete",
-      "target": "layouts.0",
+      "target": "a1",
       "args": {
        "layout": "2"
       }
@@ -4546,7 +4586,7 @@
    "context": {
     "board": [
      {
-      "ref": "board.0"
+      "ref": "a1"
      }
     ]
    },
@@ -4555,7 +4595,7 @@
     "ops": [
      {
       "action": "watchlist.exportList",
-      "target": "board.0",
+      "target": "a1",
       "args": {
        "widget": "wl1",
        "format": "csv"
