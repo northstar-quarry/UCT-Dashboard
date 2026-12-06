@@ -39,3 +39,19 @@ class WaitSpyPool:
 
     def __getattr__(self, name):
         return getattr(self.real, name)
+
+
+def refused_before_and_at_run(plan, nid, code, turn="t-so1"):
+    """SO-1 (2026-12-06): a knowability refusal is made BEFORE anything runs (plan.validate, so the planner's repair round
+    sees it) and, as the backstop, AT run time for a plan that reached exec unvalidated: the same code, the same words.
+    Returns (run result, the step's record)."""
+    import json as _json
+    from api.services.uct_agent.study import exec as _X
+    from api.services.uct_agent.study import plan as _P
+    _norm, why = _P.validate(_json.loads(_json.dumps(plan)))
+    assert why is not None and why["code"] == code, why
+    res = _X.run(_json.loads(_json.dumps(plan)), user_id=7, turn_id=turn)
+    rec = next(n for n in res["nodes"] if n["id"] == nid)
+    assert rec["status"] != "ok" and rec.get("code") == code, rec
+    assert why["detail"] == f"step {nid}: {rec['detail']}", (why["detail"], rec["detail"])
+    return res, rec

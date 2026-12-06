@@ -167,6 +167,10 @@ function Study({ view }) {
   return (
     <div className={styles.research} data-testid="agent-result-study">
       {view.title && <div className={styles.title}>{view.title}</div>}
+      {/* SO-1 (2026-12-06): what did NOT run comes first, in the server's words; never left out */}
+      {view.notRun?.length > 0 && (
+        <ul className={styles.sectionList} data-testid="agent-study-not-run">{view.notRun.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      )}
       {view.interpretation?.length > 0 && (
         <section className={styles.section} data-testid="agent-study-interpretation">
           {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}

@@ -292,6 +292,12 @@ def summarize(pairs: list, qs: list, hit: dict) -> dict:
     return out
 
 
+#: the member's sentence for a split by a value measured after the event: the SAME words at run time (_stats) and before
+#: anything runs (plan.validate, SO-1 2026-12-06)
+SPLIT_AFTER_EVENT = ("a split can only use what was known on each event's own session; this condition uses a value "
+                     "measured after the event (an outcome), so the groups would look ahead")
+
+
 def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
     t = inputs["t"]
     _cap(t)
@@ -325,9 +331,7 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
             # ⛔ TIMING (AUDIT-2 NO-GO 2026-12-04): the groups are the condition AS IT STOOD ON EACH EVENT'S SESSION
             # (present.ALIGN_SPLIT), so a column measured after the event (an outcome) is never a split: a look-ahead
             if after_event(c):
-                raise OpRefused("split_after_event", "a split can only use what was known on each event's own session; "
-                                "this condition uses a value measured after the event (an outcome), so the groups "
-                                "would look ahead", "refused", "rail")
+                raise OpRefused("split_after_event", SPLIT_AFTER_EVENT, "refused", "rail")
             srcs.add(tuple(c["source"]) if c.get("source") else UNKNOWN_LINEAGE)
         split_truth = {id(r): W.evaluate(split, r) for r in t.rows}
     rows, unknown = [], {}

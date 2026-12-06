@@ -37,7 +37,12 @@ PLAN_CODES = frozenset({
     "bad_args", "bad_dates", "bad_id", "bad_inputs", "bad_node", "bad_plan", "bad_ref", "bad_series", "bad_show",
     "bad_template", "bad_version", "dataset_unavailable", "dates_unsupported", "duplicate_id", "one_event_rule",
     "too_big", "too_many_loads", "too_many_nodes", "too_many_scans", "type_mismatch", "unknown_op", "hidden_field",
-    "rs_pending", "refused"})
+    "rs_pending", "refused", "entry_after_close", "split_after_event"})
+#: SO-1 / 8b (2026-12-06): a study plan repaired after an entry at the event session's close on data published after the
+#: close starts at the next session's close; the member is told in UCT's fixed words (value-free), never only by the model
+ENTRY_LATE = "plan.entry_after_close"
+ENTRY_CHANGED = ("You asked for an entry at the event session's close; that data is published after the close, so the "
+                 "study starts at the next session's close.")
 #: THE CLOSED Problem.code vocabulary (AGENT-COMMON-ARCHITECTURE §3.1). The browser's pre-commit planOps refusals
 #: (exec.*) arrive in the same vocabulary as repair.errors, into the same single repair slot (commitPlan failures never).
 CODES = frozenset({

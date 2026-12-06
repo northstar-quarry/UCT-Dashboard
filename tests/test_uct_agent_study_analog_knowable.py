@@ -83,10 +83,16 @@ def test_what_followed_a_breadth_analog_on_spy_starts_at_the_next_close(world):
 
 
 def test_an_explicit_event_close_on_an_analog_study_is_refused_with_the_reason(world):
-    _norm, res = _exec(analog_plan({"entry": "event_close"}))
+    # SO-1 (2026-12-06): refused BEFORE anything runs (plan.validate: the repair round sees it), in the run-time words
+    _norm, why = P.validate(analog_plan({"entry": "event_close"}))
+    assert why["code"] == "entry_after_close" and "UCT breadth is published after the close" in why["detail"], why
+    # the run-time check stays the backstop: a plan that reached exec unvalidated is refused there, in the same words
+    plan = analog_plan({"entry": "event_close"})
+    plan["show"] = {"tables": ["$n1"], "summary": "similar.v1"}
+    res = X.run(plan, user_id=7, turn_id="t-ak-backstop")
     rec = res["nodes"][0]
     assert rec["status"] == "refused" and rec["code"] == "entry_after_close", rec
-    assert "UCT breadth is published after the close" in rec["detail"]
+    assert why["detail"] == f"step n1: {rec['detail']}"
 
 
 def test_an_explicit_next_close_is_the_same_as_the_default(world):

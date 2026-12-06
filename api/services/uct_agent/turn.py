@@ -1705,8 +1705,16 @@ def hidden_screen_request(message: str) -> bool:
 #: (turn.study_dates_problem). The study runs; UCT says so, and its answer states the dates it covers (study/bounds.py).
 STUDY_DATES_NOT_DONE = ("Your question limits the dates, but this study could not be limited to them; the dates it covers "
                         "are stated with the answer.")
-LOCAL_NOTICES = frozenset({LOCAL_NEWS_NOT_DONE, LOCAL_EXPLAIN_NOT_DONE, LOCAL_NEWS_AND_EXPLAIN_NOT_DONE,
-                           STUDY_DATES_NOT_DONE})
+_BASE_NOTICES = (LOCAL_NEWS_NOT_DONE, LOCAL_EXPLAIN_NOT_DONE, LOCAL_NEWS_AND_EXPLAIN_NOT_DONE, STUDY_DATES_NOT_DONE)
+#: SO-1 / 8b (2026-12-06): the entry-changed line alone, or after any one of the notices above (local_notice_with)
+LOCAL_NOTICES = frozenset(_BASE_NOTICES + (V.ENTRY_CHANGED,) + tuple(f"{n} {V.ENTRY_CHANGED}" for n in _BASE_NOTICES))
+
+
+def local_notice_with_entry(notice: str | None, usage: dict) -> str | None:
+    """UCT's fixed notice, followed by the 8b line when the repaired study's entry is not the one first asked for."""
+    if not usage.get("entry_changed"):
+        return notice
+    return f"{notice} {V.ENTRY_CHANGED}" if notice else V.ENTRY_CHANGED
 #: News / current-events words in the MEMBER's message (not "today": "breadth today" is a breadth question).
 _NEWS_WORDS = re.compile(r"\b(news|headlines?|catalysts?|press releases?|announce\w*|why (is|are)\b.{0,40}\b"
                          r"(moving|up|down|falling|rising|dropping|ripping|tanking|soaring))\b", re.I)
@@ -3169,6 +3177,12 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 usage["validation_unrepaired"] = sorted({p.code for p in problems if p.code != V.DATES_UNBOUNDED})
             if dated:
                 usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
+            if (repaired and V.ENTRY_LATE in (usage.get("validation") or ())
+                    and not any(p.code == V.ENTRY_LATE for p in problems)
+                    and any(isinstance(o, dict) and o.get("action") == "study.run" for o in env.get("ops") or ())):
+                # SO-1 / 8b (2026-12-06): the repaired study starts at the next session's close, not the entry the plan
+                # first asked for; the member is told in UCT's fixed words (the local notice below; never the model's)
+                usage["entry_changed"] = True
             if any(p.code == V.STEP_DUPLICATE for p in problems):
                 # #3984 B2 (A3): a repeated change still in the plan after its repair round is applied ONCE, never twice;
                 # the reply says so in UCT's fixed words
@@ -3236,6 +3250,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             notice = local_notice_for(news=news, explain=explain)
             if notice is None and usage.get("study_dates") == "unbounded":
                 notice = STUDY_DATES_NOT_DONE
+            notice = local_notice_with_entry(notice, usage)
             if news:
                 wants = False
                 usage["local_research_skipped"] = True
