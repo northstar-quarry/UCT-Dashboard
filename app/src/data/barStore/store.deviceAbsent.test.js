@@ -12,6 +12,8 @@
 //       serve (the extended 60m grid, W, a window), a page that saw a kill, an entry that holds rows: no claim
 //   SA8 a list that reaches the page AFTER the entry was made is found by the next look (noDataNow, refreshDevice)
 //   SA9 noDataNow is the entry's status: true for the server's own no_data too, false for rows and for nothing known
+//   SA10 an entry the server has ANSWERED is never put to the list, even one whose answer held nothing (persist
+//        `_deviceMay`, the rule of every device read: the device has no word once the server spoke)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -243,5 +245,32 @@ describe('the provisional no-data state in the BarStore', () => {
     expect(pf.noDataNow('', '5')).toBe(false)
     expect(pf.noDataNow(SYM, '')).toBe(false)
     store.dispose()
+  })
+
+  it('SA10 an entry the server has answered with nothing is never put to the list', async () => {
+    let has = false
+    const device = fakeDevice((s, t) => has && listed(s, t))
+    // the server's answer: 200, no rows, and no no_data (so the entry holds nothing and no error, but IS answered)
+    const request = vi.fn(async () => ({ ...answer(), bars: [] }))
+    const { store, key } = boot({ device, request })
+    const off = store.subscribe(key, () => {})
+    await vi.advanceTimersByTimeAsync(20)
+    const s0 = store.peek(key)
+    expect(s0.restSeen, 'NON-VACUITY: the server answered').toBe(true)
+    expect(s0.bars.length + (s0.developing ? 1 : 0), 'NON-VACUITY: with nothing').toBe(0)
+    expect(s0.error, 'NON-VACUITY: and no error').toBeNull()
+    has = true                                              // the list reaches the page now
+    device.absent.mockClear()
+    store.persist.hydrateMem(key)                           // the door that asks the list (a switch's look)
+    expect(device.absent, 'the list was asked about an answered entry').not.toHaveBeenCalled()
+    expect(store.peek(key)).toBe(s0)
+    expect(store.peek(key).absentProvisional).toBeFalsy()
+    off()
+    store.dispose()
+    // CONTROL: the same door, the same list, an entry the server has NOT answered: asked, and claimed
+    const c = boot({ device: fakeDevice(listed) })
+    c.store.persist.hydrateMem(c.key)
+    expect(c.store.peek(c.key).absentProvisional).toBe(true)
+    c.store.dispose()
   })
 })
