@@ -10271,15 +10271,20 @@ def _is_condition_tree(tree: Any) -> bool:
 NAMED_COMPLETED_NOTE = "{name} is drawn with all its usual lines, as TradingView shows it: {added}."
 
 
-def complete_named_outputs(envelope: Mapping[str, Any], named: Any) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+def complete_named_outputs(envelope: Mapping[str, Any], named: Any, message: Any = "") -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """(envelope with the named entry's missing default outputs appended to its create, the door's notes). Unchanged unless
     the turn named exactly ONE checked entry, the member asked for no lines alone, and the create holds only that entry's
-    outputs, each its catalogue tree at the default numbers (a member's own number is left to the model)."""
+    outputs, each its catalogue tree at the default numbers (a member's own number is left to the model). A member whose
+    words name one of its lines by its label ("the Elder Ray bull power") asked for that line: left as built."""
     out = dict(envelope)
     ready = [e for e in named or [] if isinstance(e, Mapping) and e.get("outputs")]
     if len(ready) != 1 or ready[0].get("lines_asked") or envelope.get("disposition") != "change":
         return out, []
     e = ready[0]
+    words = str(message or "").lower()
+    if any(str(o.get("label") or "").lower() not in ("", str(e.get("name") or "").lower())
+           and str(o.get("label")).lower() in words for o in e["outputs"]):
+        return out, []
     creates = [i for i, op in enumerate(envelope.get("ops") or []) if isinstance(op, Mapping) and op.get("op") == "create"]
     if len(creates) != 1:
         return out, []
@@ -17083,7 +17088,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
-            envelope, completed = complete_named_outputs(envelope, named)   # a named indicator draws ALL its usual lines
+            envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
             envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)

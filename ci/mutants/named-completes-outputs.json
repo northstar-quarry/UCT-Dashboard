@@ -37,6 +37,15 @@
       "to": "",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_completes_outputs.py",
       "expectRed": "label_each_change"
+    },
+    {
+      "id": "NC-5",
+      "mutant": "a line named by its label is completed anyway",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return out, []\n    creates = [i for i",
+      "to": "        pass\n    creates = [i for i",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_completes_outputs.py tests/test_named_indicators.py",
+      "expectRed": "bull power"
     }
   ]
 }

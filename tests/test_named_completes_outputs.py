@@ -44,3 +44,10 @@ def test_label_each_change_is_the_line_and_its_labels_only():
     assert "no separate marker or mark series" in rule
     assert "NAMED indicator" in next(r for cid, r in zip(hc.ids_for("add PVI"), hc.conventions_for("add PVI"))
                                      if cid == "only_what_asked")
+
+
+def test_a_line_named_by_its_label_is_that_line_alone():
+    elder = ni.entry("elder_ray")
+    env = _envelope(["bull"], entry=elder)
+    assert dconv.complete_named_outputs(env, [elder], "show the Elder Ray bull power")[1] == []
+    assert [o["key"] for o in dconv.complete_named_outputs(env, [elder], "show the Elder Ray")[0]["ops"][0]["outputs"]] == ["bull", "bear"]
