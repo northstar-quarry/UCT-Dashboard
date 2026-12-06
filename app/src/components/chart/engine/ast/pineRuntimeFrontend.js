@@ -8434,6 +8434,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ? { yes: { lo: 0, hi: k.hi }, no: { lo: k.lo, hi: Infinity } }
       : { yes: { lo: k.lo, hi: Infinity }, no: { lo: 0, hi: k.hi } }
   }
+  /** coverage-b3: the arms of the `if` chain `list[from..to]` when each is ONE expression line
+   *  (no nested block), else `null`. `na` is true when no final `else` (an unmatched chain is `na`). */
+  const blockArmExprs = (list, from, to) => {
+    const exprs = []
+    let finalElse = false
+    for (let k = from; k <= to; k += 1) {
+      const st = list[k]
+      if (!st || !Array.isArray(st.sub) || st.sub.length !== 1) return null
+      const line = st.sub[0]
+      if (!line || !Array.isArray(line.header) || (line.sub && line.sub.length)) return null
+      if (k > from) {
+        const h = st.header || []
+        if (!(h[0] && h[0].kind === 'ident' && h[0].value === 'else')) return null
+        if (!(h[1] && h[1].kind === 'ident' && h[1].value === 'if')) finalElse = true
+      }
+      let e
+      try { e = parseWholeExpression(line.header) } catch { return null }
+      if (!e) return null
+      exprs.push(e)
+    }
+    return { exprs, na: !finalElse }
+  }
   const offsetRange = (e, at, scope, depth = 0, refine = null) => {
     if (!e || typeof e !== 'object' || depth > 32) return null
     if (e.type === 'number') return Number.isFinite(e.value) ? { lo: e.value, hi: e.value } : null
@@ -8470,6 +8492,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (e.type === 'name' && scope) {
       const s = scope.lookup(e.name)
+      // coverage-b3: a block-valued `if` binding is the union of its arms (an unmatched chain is `na`,
+      // which reads the current bar, C29). Test + mutant: runtime/__tests__/blockIfOffsetRange.test.js.
+      if (s !== null && blockArmDefs.has(s) && !loopRanges.has(s)) {
+        const def = blockArmDefs.get(s)
+        const rs = def.exprs.map((x) => offsetRange(x, at, def.scope, depth + 1, refine))
+        if (rs.some((r) => !r)) return null
+        const u = { lo: Math.min(...rs.map((r) => r.lo)), hi: Math.max(...rs.map((r) => r.hi)) }
+        return def.na ? { ...mayNa(u, ...rs), na: true } : mayNa(u, ...rs)
+      }
       // ⭐⭐ A1 — A PARAMETER ITS CALL SITE PASSES PER BAR may hold any number, or `na`: the whole
       // line, marked `series` so only `boundedSlotOffset`'s A1 branch can size a ring on it; a
       // frame local bound once to an expression over such parameters (`frameLocalDefs`, never
@@ -8775,6 +8806,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  function body binds `name = expr` (never `var`, never reassigned anywhere in
    *  the script; `/` and `%` are refused downstream by the fold: T17), and read only by `frameSubstitute`. */
   const frameLocalDefs = new Map()
+  /** coverage-b3: a name bound ONCE to a block-valued `if` whose every arm is one expression line
+   *  (`ix2 = if c1 \n i + p + 1 \n else \n i + p`, reees/TA/11 `div_bull`), by slot: the arms'
+   *  parse expressions, the scope they were written in, and whether no final `else` leaves it `na`.
+   *  Read only by `offsetRange` (the union of the arms' ranges). Never reassigned anywhere. */
+  const blockArmDefs = new Map()
 
   /** ⭐⭐ W4-T9 — THE FRAME'S NAMES, ANSWERED IN ONE PLACE (`constValueOf`'s and
    *  `foldConstNode`'s substitution, which were two copies). A parameter the call
@@ -15967,9 +16003,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐ THE CHAIN IS `lowerIfChainInto`'S — collection, source-ordered
           // lowering and the nested-never-flattened shape all live there, shared
           // with the function-body form. This site owns only the loop index.
+          const chainAt = i
           const chain = lowerIfChainInto(list, i, toks.slice(eqBlk + 2), scope, mkArm)
           i = chain.next
           blk = [chain.stmt]
+          if (!once && !mut.mutated.has(nameTok.value)) {
+            const armDef = blockArmExprs(list, chainAt, chain.next)
+            if (armDef) blockArmDefs.set(slot, { ...armDef, scope })
+          }
         } else {
           // ⭐ THE SWITCH IS `lowerSwitchInto`'S — shared with the `:=` form.
           blk = lowerSwitchInto(st.sub, toks.slice(eqBlk + 2), scope, mkArm,
