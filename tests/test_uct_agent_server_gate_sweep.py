@@ -31,7 +31,6 @@ from tools import agent_server_gate_sweep as sw  # noqa: E402
 
 CAPS = sw.load_manifest()
 BY = {c["name"]: c for c in CAPS}
-FIX_4008 = "#4008: a ref in a single-object context section is not a valid target"
 FIX_3997 = "#3997: an array `as` alias (chartGrid.set) is not read by the server's target check"
 # capability → the fix PR (strict xfail). #4011 (screener.runSaved's nullable `compare`) landed 2026-12-06: its entry is gone.
 KNOWN_CAPS: dict[str, str] = {}
@@ -87,7 +86,6 @@ def test_every_valid_variant_acts_on_both_paths(cap):
 
 
 @pytest.mark.parametrize("path", sw.PATHS)
-@_strict(FIX_4008)
 def test_a_target_in_a_single_object_section_acts(path):
     bad = []
     for c in CAPS:
