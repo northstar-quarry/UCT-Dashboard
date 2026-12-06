@@ -72,8 +72,11 @@ export function loadAlerts({ force = false } = {}) {
 const rows = () => cache.rows || []
 // the book was read for THIS request (at or after the latest context re-read began): see capabilities.js FRESH OR ABSENT
 const freshForRequest = () => !!cache.rows && cache.at >= lastRefreshStartedAt()
-// ⛔ the omission note: a FIXED string, value-free, in the library entry only (never a count, symbol or id)
-export const NOT_REREAD = 'not read for this request (alert.list reads it now)'
+// ⛔ the omission note: a FIXED string, value-free, in the library entry only (never a count, symbol or id). Its KEY says the
+// book was not read for this request, its value names the action that reads it: `"unread":"alert.list"` (21 bytes) is never
+// larger than the counts it replaces (`"active":0,"wentOff":0`, 22) — the fullest screen contexts sit ~10 bytes under
+// CONTEXT_BUDGET_BYTES, and a longer note compacted the screener's field notes away (SAT-1 capture, #4069)
+export const NOT_REREAD = 'alert.list'
 // Every Alerts surface (widget, bell, chart menus) re-reads after an Agent write.
 const revalidateAlertViews = () => { try { globalMutate(k => typeof k === 'string' && k.startsWith(ROUTE)) } catch { /* never breaks a write */ } }
 
@@ -215,7 +218,7 @@ function libraryEntry(refFor) {
   return {
     ref: refFor('alertLibrary', 'alerts'),
     label: 'Price alerts (create new alerts here)',
-    ...(!cache.rows ? { status: 'loading' } : !freshForRequest() ? { status: NOT_REREAD }
+    ...(!cache.rows ? { status: 'loading' } : !freshForRequest() ? { unread: NOT_REREAD }
       : { active: all.filter(a => a.active).length, wentOff: all.filter(a => !a.active && a.triggeredAt).length }),
   }
 }

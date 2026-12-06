@@ -43,7 +43,7 @@ describe('alert books in the model context are fresh or absent', () => {
     expect(syms(b1)).toEqual(['AAPL'])
     // before: ['AAPL'] (NVDA missing, shown as the member's book). Now: left out, and the library says it was not read
     expect(b2.context.alerts).toBeUndefined()
-    expect(library(b2)).toMatchObject({ status: NOT_REREAD })
+    expect(library(b2)).toMatchObject({ unread: NOT_REREAD })
     expect(library(b2)).not.toHaveProperty('active')
   }, 30000)
 
@@ -82,11 +82,11 @@ describe('fresh or absent: AUDIT pins (#4069 T3)', () => {
   }
 
   it('(3) the omission note is ONE fixed, value-free string, in the library entry only', async () => {
-    expect(NOT_REREAD).toBe('not read for this request (alert.list reads it now)')
+    expect(NOT_REREAD).toBe('alert.list')                          // as the key `unread` (#4069 bytes: never above the counts it replaces)
     expect(IA_NOT_REREAD).toBe('not read for this request (indicatorAlert.list reads it now)')
     for (const note of [NOT_REREAD, IA_NOT_REREAD]) expect(note).not.toMatch(/\d|\$|[A-Z]{2,}/)       // no count, price or symbol
     const [, b2] = await twoTurns(OTHER_TURN, { board: 'ONE_DEFAULT_IA', seed: { alerts: [AAPL], indicatorAlerts: [RSI] }, arrive: arriveBoth })
-    expect(library(b2)).toEqual({ ref: library(b2).ref, label: library(b2).label, status: NOT_REREAD })
+    expect(library(b2)).toEqual({ ref: library(b2).ref, label: library(b2).label, unread: NOT_REREAD })
     expect(library(b2, 'indicatorAlertLibrary')).toEqual({ ref: library(b2, 'indicatorAlertLibrary').ref, label: library(b2, 'indicatorAlertLibrary').label, status: IA_NOT_REREAD })
     const all = JSON.stringify(b2.context)
     expect(all.split(NOT_REREAD).length - 1).toBe(1)
@@ -117,7 +117,7 @@ describe('fresh or absent: AUDIT pins (#4069 T3)', () => {
     await refreshContext(1500, { groups: ['calendar'], host: m.h })   // another re-read, alerts not in it
     const { context } = buildContext(m.h, { surface: 'charts', message: '' })
     expect(context.alerts).toBeUndefined()
-    expect(library({ context })).toMatchObject({ status: NOT_REREAD })
+    expect(library({ context })).toMatchObject({ unread: NOT_REREAD })
   }, 30000)
 
   it('(5b) a re-read that misses its budget leaves the book out (it is never shown as of the last read)', async () => {
