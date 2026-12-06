@@ -32,11 +32,11 @@ from tools import agent_server_gate_sweep as sw  # noqa: E402
 CAPS = sw.load_manifest()
 BY = {c["name"]: c for c in CAPS}
 FIX_4008 = "#4008: a ref in a single-object context section is not a valid target"
-FIX_4011 = "#4011: a nullable object argument refuses its own null"
 FIX_3997 = "#3997: an array `as` alias (chartGrid.set) is not read by the server's target check"
-KNOWN_CAPS = {"screener.runSaved": FIX_4011}
-# #4011's defect is in the COMPACT path's args check (expand_compact_ops → args_match); the embedded path never raises there
-COMPACT_ONLY = {FIX_4011}
+# capability → the fix PR (strict xfail). #4011 (screener.runSaved's nullable `compare`) landed 2026-12-06: its entry is gone.
+KNOWN_CAPS: dict[str, str] = {}
+# a KNOWN fix whose defect is only on the COMPACT path (expand_compact_ops → args_match); the embedded path never raises there
+COMPACT_ONLY: set[str] = set()
 
 
 def _strict(reason: str):
