@@ -735,7 +735,7 @@ export function registerWatchlistCapabilities() {
       properties: { name: { type: 'string' }, as: { type: ['string', 'null'] } },
       required: ['name', 'as'], additionalProperties: false,
     },
-    creates: (args) => (args.as ? { kind: 'watchlist', alias: String(args.as), spec: { name: String(args.name || '').trim() } } : null),
+    creates: (args) => (args.as ? { kind: 'watchlist', alias: String(args.as), spec: { name: String(args.name || '').trim() }, ident: { name: String(args.name || '').trim() } } : null),
     check(st, { name, as }) {
       const n = String(name || '').trim()
       if (!n) return 'A watchlist needs a name.'

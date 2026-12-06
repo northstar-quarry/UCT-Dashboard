@@ -263,7 +263,7 @@ export function registerWorkspaceCapabilities() {
       properties: { type: { type: 'string', enum: [...WORKSPACE_MENU_TYPES] }, as: { type: ['string', 'null'] } },
       required: ['type', 'as'], additionalProperties: false,
     },
-    creates: (args) => (args.as && CONFIGURABLE_KIND[args.type] ? { kind: CONFIGURABLE_KIND[args.type], alias: String(args.as), spec: { type: args.type } } : null),
+    creates: (args) => (args.as && CONFIGURABLE_KIND[args.type] ? { kind: CONFIGURABLE_KIND[args.type], alias: String(args.as), spec: { type: args.type }, ident: {} } : null),
     fast: ({ lower }) => {
       const m = /^add (?:a |an |another |one more |a new |new )?(.+?)(?: widget)?$/.exec(lower)
       if (!m) return null
