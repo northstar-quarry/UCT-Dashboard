@@ -365,6 +365,8 @@ export function registerIndicatorControlCapabilities() {
   registerCapability({
     ...common,
     name: 'pane.move',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: { to: ['up', 'down'] },   // one place from where the pane is (top / bottom / above / below are absolute)
     summary: 'Reorder ONE chart\'s panes (Chart Data → Arrange): move a pane up, down, to the top or bottom, or above / below another pane ("move RSI above price"). Undo puts the order back.',
     hints: 'target = the chart\'s indicatorEdits entry; pane = price | volume | an indicator drawn in its own pane (its id, name or kind, e.g. "rsi"); to = up | down | top | bottom | above | below; relativeTo = the other pane for above / below, else null.',
     args: { type: 'object', properties: { pane: { type: 'string' }, to: { type: 'string', enum: POSITIONS }, relativeTo: { type: ['string', 'null'] } }, required: ['pane', 'to', 'relativeTo'], additionalProperties: false },
@@ -393,6 +395,8 @@ export function registerIndicatorControlCapabilities() {
   registerCapability({
     ...common,
     name: 'indicatorCopy.duplicate',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     addsIndicators: true,
     summary: 'Add a second copy of ONE indicator on the same chart, with everything it is configured with (the legend\'s Duplicate). Undo removes only the copy.',
     hints: 'target = the chart\'s indicatorEdits entry; instance = the indicator to copy. To put indicators on ANOTHER chart use indicatorCopy.copyTo.',

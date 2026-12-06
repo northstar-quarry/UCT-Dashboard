@@ -329,6 +329,8 @@ export function registerListViewCapabilities() {
 
   registerCapability({
     name: 'watchlist.step',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: { direction: ['next', 'previous'] },   // from the current row (first / last are absolute)
     surfaces: ['charts'],
     target: 'listView',
     summary: 'Move to the next or previous ticker in a Watchlist or Scanner widget, in the order it shows them (the arrow keys; the linked chart follows). Also first / last. Undo goes back to the ticker before.',

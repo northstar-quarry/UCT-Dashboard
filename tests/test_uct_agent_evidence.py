@@ -407,10 +407,11 @@ def test_mixed_without_knowledge_offered_keeps_the_chart_change_and_says_so(monk
 
 def test_mixed_over_the_op_limit_keeps_the_chart_changes_only(monkeypatch):
     use(monkeypatch, cls(evidence="mixed", chart_ask=True))
-    ops = [OP] * turn.MAX_OPS
-    # identical changes: step.duplicate's one repair round, then the same plan back is served (AUDIT-2 A3)
-    e = run("lots of changes and what is an EP", caller=caller_of(_resp(env("apply", ops, reply=INVENTED)),
-                                                                _resp(env("apply", ops, reply=INVENTED))))["envelope"]
+    # MAX_OPS DISTINCT changes (one per chart): an identical repeat would be applied once (#3984 B2), never padding
+    many = {**KCTX, "charts": [{"ref": f"c{i}", "label": f"Chart {i}"} for i in range(1, turn.MAX_OPS + 1)]}
+    ops = [{**OP, "target": f"c{i}"} for i in range(1, turn.MAX_OPS + 1)]
+    e = run("lots of changes and what is an EP", ctx=many,
+            caller=caller_of(_resp(env("apply", ops, reply=INVENTED))))["envelope"]
     assert len(e["ops"]) == turn.MAX_OPS and all(o["action"] == "chart.setType" for o in e["ops"])
     assert e["reply"] == ev.MIXED_TOO_MANY
 

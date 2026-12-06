@@ -353,6 +353,8 @@ export function registerChartSetupCapabilities() {
   registerCapability({
     ...chartCommon,
     name: 'chartSetup.stepBars',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: true,   // relative (OP-LEDGER F): bars from the current view
     summary: `Step ONE chart's view back (older bars) or forward (newer bars) by whole bars: the Time Navigator's ◀ / ▶ buttons, one bar per click, up to ${MAX_STEP} bars at once. A view change: nothing is drawn, removed or saved. Undo puts the previous view back.`,
     hints: `direction = back | forward; bars = how many bars, 1 to ${MAX_STEP} ("a bar" = 1). For a date use chart.goToDate; for a span, chartSetup.setRange. Not Replay Mode's cutoff (chart.replay).`,
     args: { type: 'object', properties: { direction: { type: 'string', enum: ['back', 'forward'] }, bars: { type: 'integer' } }, required: ['direction', 'bars'], additionalProperties: false },
@@ -379,6 +381,8 @@ export function registerChartSetupCapabilities() {
   registerCapability({
     ...chartCommon,
     name: 'chartSetup.zoom',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: true,   // relative (OP-LEDGER F): key presses from the current zoom
     summary: `Zoom ONE chart's time axis in (fewer, wider bars) or out (more, narrower bars), like pressing + or - on the chart, 1 to ${MAX_ZOOM_STEPS} presses at once. A view change: nothing is drawn, removed or saved. Undo puts the previous view back.`,
     hints: `direction = in | out; steps = key presses, 1 to ${MAX_ZOOM_STEPS} (1 when they don't say; "a lot" = 3). For a named span (3M, 1Y…) use chartSetup.setRange; "zoom out to weekly / monthly bars" is a timeframe (chart.setTimeframe); the price axis is chartSetup.autoScale.`,
     args: { type: 'object', properties: { direction: { type: 'string', enum: ['in', 'out'] }, steps: { type: 'integer' } }, required: ['direction', 'steps'], additionalProperties: false },

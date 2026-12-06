@@ -242,6 +242,8 @@ export function registerDrawingBoardCapabilities() {
 
   registerCapability({
     name: 'drawing.createBoard',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     target: 'drawingBoards',
     surfaces: ['charts'],
     summary: 'Make a new Drawing Board and switch to it, exactly like "New board" in Drawing Boards: new drawings go on it, and the other boards keep theirs. Not a new layout or a blank workspace.',

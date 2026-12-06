@@ -182,6 +182,106 @@ def test_v2_a_change_already_sent_this_turn_is_refused_every_time():
     assert turn_v2._prepare(state, _use("candles", "tu3"), None)[0] == "step"
 
 
+# ── #3984 AUDIT: a REPEATABLE step (creator, relative step) is intended each time; declared by its capability ──
+GOLDEN = json.loads((ROOT / "app/src/agent/contract/manifest.golden.json").read_text(encoding="utf-8"))
+GOLDEN_CAPS = {c["name"]: c for c in GOLDEN["capabilities"]}
+#: the per-value declarations of the shipped manifest (relative values of an otherwise set-style capability)
+PER_VALUE = {"chart.setTimeframe": {"timeframe": ["next", "previous"]},
+             "watchlist.step": {"direction": ["next", "previous"]},
+             "multiChart.set": {"direction": ["next", "previous"]},
+             "chartReplay.playback": {"op": ["forward", "back"]},
+             "pane.move": {"to": ["up", "down"]},
+             "widget.resize": {"edge": ["left", "right", "top", "bottom"]}}
+CTX_R = {**CTX, "workspace": [{"ref": "workspace", "label": "Workspace"}], "board": [{"ref": "board", "label": "Board"}]}
+#: AUDIT's reproductions, exactly as each capability's own hint writes them, plus "go up two timeframes"
+REPEATS = {"add two charts": ("widget.add", "workspace", {"type": "chart", "as": None}),
+           "zoom in twice": ("chartSetup.zoom", "c1", {"direction": "in", "steps": 1}),
+           "two new chart tabs": ("chart.addTab", "board", {"widget": "w1", "timeframe": None, "name": None}),
+           "go up two timeframes": ("chart.setTimeframe", "c1", {"timeframe": "next"})}
+
+
+def _caps(*names):
+    return CAPS + [GOLDEN_CAPS[n] for n in names]
+
+
+def test_the_shipped_manifest_carries_each_declaration_through_the_server():
+    per_value = {n: c["repeatable"] for n, c in GOLDEN_CAPS.items() if isinstance(c.get("repeatable"), dict)}
+    assert per_value == PER_VALUE
+    for n in ("widget.add", "chart.addTab", "chartSetup.zoom", "chartSetup.stepBars", "indicator.add", "board.swap"):
+        assert GOLDEN_CAPS[n]["repeatable"] is True, n
+    for n, c in GOLDEN_CAPS.items():
+        if c.get("repeatable"):
+            assert turn.validate_manifest([c])[0]["repeatable"] == c["repeatable"], n
+    assert GOLDEN_CAPS["chart.setType"].get("repeatable") is None and GOLDEN_CAPS["chart.setSymbol"].get("repeatable") is None
+
+
+@pytest.mark.parametrize("words", list(REPEATS))
+def test_v1_an_intended_repeat_is_planned_as_asked_never_repaired(words):
+    action, target, args = REPEATS[words]
+    op = {"action": action, "target": target, "args": args}
+    c = caller_of(_resp(env("apply", ops=[op, op])))
+    out = turn.run_turn(message=words, context=CTX_R, history=[], capabilities=_caps(action), caller=c)
+    assert out["usage"]["model_calls"] == 1 and "validation" not in out["usage"] and "duplicate_dropped" not in out["usage"]
+    assert len(out["envelope"]["ops"]) == 2
+
+
+@pytest.mark.parametrize("words", list(REPEATS))
+def test_v2_the_second_of_an_intended_repeat_is_served(words):
+    action, target, args = REPEATS[words]
+    state = turn_v2._start(words, CTX_R, [], _caps(action), None, None, None, None, None)
+    state["steps"].append({"id": "s1", "action": action, "target": target, "args": args, "mode": "apply", "status": "done"})
+    use = {"id": "tu2", "name": turn_v2.tool_name(action), "input": {"target": target, "args": args}}
+    assert turn_v2._prepare(state, use, None)[0] == "step"
+    assert state["usage"]["rails"]["validation"] == 0
+
+
+def test_a_set_style_repeat_is_still_one_change_v1_and_v2():
+    w = {"action": "chart.setTimeframe", "target": "c1", "args": {"timeframe": "W"}}
+    c = caller_of(_resp(env("apply", ops=[w, w])), _resp(env("apply", ops=[w])))
+    out = turn.run_turn(message="make it weekly", context=CTX, history=[], capabilities=_caps("chart.setTimeframe"), caller=c)
+    assert out["usage"]["validation"] == [V.STEP_DUPLICATE] and len(out["envelope"]["ops"]) == 1
+    state = turn_v2._start("make it weekly", CTX, [], _caps("chart.setTimeframe"), None, None, None, None, None)
+    state["steps"].append({"id": "s1", **w, "mode": "apply", "status": "done"})
+    use = {"id": "tu2", "name": turn_v2.tool_name("chart.setTimeframe"), "input": {"target": "c1", "args": w["args"]}}
+    assert turn_v2._prepare(state, use, None)[0] == "result"
+
+
+def test_the_exemption_is_the_capabilitys_declaration_not_the_validators():
+    undeclared = {k: v for k, v in GOLDEN_CAPS["widget.add"].items() if k != "repeatable"}
+    op = {"action": "widget.add", "target": "workspace", "args": {"type": "chart", "as": None}}
+    c = caller_of(_resp(env("apply", ops=[op, op])), _resp(env("apply", ops=[op])))
+    out = turn.run_turn(message="add a chart", context=CTX_R, history=[], capabilities=CAPS + [undeclared], caller=c)
+    assert out["usage"]["validation"] == [V.STEP_DUPLICATE]
+    assert not any(isinstance(v, (set, frozenset, dict)) and "widget.add" in v for v in vars(V).values())   # no list in validate.py
+
+
+@pytest.mark.parametrize("decl", [{"timeframe": ["sideways"]}, {"nope": ["next"]}, {"timeframe": []}, ["next"], "yes"])
+def test_a_malformed_repeatable_declaration_is_dropped_to_set_style(decl):
+    kept = turn.validate_manifest(CAPS + [{**GOLDEN_CAPS["chart.setTimeframe"], "repeatable": decl}])
+    assert next(c for c in kept if c["name"] == "chart.setTimeframe")["repeatable"] is None
+
+
+# ── #3984 AUDIT B2: a duplicate the repair did not remove is applied ONCE (planner v1) ───────────────────────
+
+def test_v1_an_unrepaired_duplicate_is_applied_once_and_the_reply_says_so():
+    """B2: the repair returned the duplicate again; the LATER identical set-style op is dropped (deterministic)."""
+    c = caller_of(_resp(env("apply", ops=[_op("line"), _op("line")], reply="Done.")),
+                  _resp(env("apply", ops=[_op("line"), _op("line")], reply="Done.")))
+    out = turn.run_turn(message="make it a line", context=CTX, history=[], capabilities=CAPS, caller=c)
+    assert out["usage"]["model_calls"] == 2 and out["usage"]["duplicate_dropped"] == 1
+    assert [o["args"] for o in out["envelope"]["ops"]] == [{"type": "line"}]
+    assert out["envelope"]["reply"] == "Done. That change was asked for twice; I applied it once."      # value-free
+
+
+def test_v1_a_duplicate_with_no_repair_left_is_applied_once_too(monkeypatch):
+    monkeypatch.setattr(turn, "_affords_next", lambda *a, **k: False)
+    c = caller_of(_resp(env("apply", ops=[_op("line"), _op("line"), _op("bars")])))
+    out = turn.run_turn(message="make it a line", context=CTX, history=[], capabilities=CAPS, caller=c)
+    assert out["usage"]["model_calls"] == 1
+    assert [o["args"] for o in out["envelope"]["ops"]] == [{"type": "line"}, {"type": "bars"}]
+    assert out["envelope"]["reply"].endswith(V.DUPLICATE_DROPPED)
+
+
 # ── the CLOSED code vocabulary (routing design: the browser's planOps refusals arrive as exec.*) ─────────────
 
 def test_problem_codes_are_a_closed_list():

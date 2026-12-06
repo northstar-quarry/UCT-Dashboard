@@ -303,6 +303,8 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
             # W1.1 R-01 (LT-3): the capability's OWN tolerance declarations, honoured by normalize_args — never
             # invented here. A malformed declaration is dropped (logged), never the capability.
             **_tolerance_of(name, args, c),
+            # #3984: the capability's OWN declaration that every repeat of its step is intended (creators, relative steps)
+            "repeatable": _repeatable_of(name, args, c),
         })
     return out
 
@@ -322,6 +324,42 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
 _ALIAS_PATH = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$")
 MAX_ALIASES = 16
 MAX_COERCE_WORDS = 48
+
+
+#: a manifest's `repeatable` {arg: [values]} declaration names at most this many args
+MAX_REPEATABLE_ARGS = 4
+
+
+def _repeatable_of(name: str, args: dict, c: dict):
+    """The capability's OWN declaration that every repeat of its step is intended (#3984 AUDIT): True (a creator, an
+    always-relative step), {arg: [values]} (only those values step from the current state: timeframe "next"), or None
+    (set-style: validate.step_duplicate folds an identical repeat into one change). A malformed declaration is dropped
+    (logged), which is the set-style side."""
+    decl = c.get("repeatable")
+    if decl is None or decl is False:
+        return None
+    if decl is True:
+        return True
+    props = (args or {}).get("properties") or {}
+    ok = isinstance(decl, dict) and 0 < len(decl) <= MAX_REPEATABLE_ARGS and all(
+        isinstance(a, str) and isinstance(props.get(a), dict) and isinstance(vals, list) and vals
+        and all(v in (props[a].get("enum") or ()) for v in vals) for a, vals in decl.items())
+    if not ok:
+        log.warning("[uct-agent] capability %s: repeatable declaration dropped (not true or {arg: [enum values]})", name)
+        return None
+    return {a: list(vals) for a, vals in decl.items()}
+
+
+def repeatable_decls(caps) -> dict:
+    """{action: True | {arg: frozenset(values)}} of the validated manifest (validate.Ctx.repeatable)."""
+    out = {}
+    for c in caps or ():
+        r = c.get("repeatable") if isinstance(c, dict) else None
+        if r is True:
+            out[c["name"]] = True
+        elif isinstance(r, dict):
+            out[c["name"]] = {a: frozenset(v) for a, v in r.items()}
+    return out
 
 
 def _tolerance_of(name: str, args: dict, c: dict) -> dict:
@@ -3111,9 +3149,10 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # served as it came, and its run-time check refuses it in the same member words. ⛔ A repair never repeats a
         # mutation: this checks the ENVELOPE, before the browser executes any op of it (nothing is committed yet).
         if not asks_groups and isinstance(env, dict):
-            problems = V.validate_plan(env, V.Ctx(text=msg, caller=_GUIDE_CALLER.get(),
-                                                  mutating=frozenset(c["name"] for c in caps
-                                                                     if not c.get("query") and c["name"] != UNDO_ACTION)))
+            vctx = V.Ctx(text=msg, caller=_GUIDE_CALLER.get(),
+                         mutating=frozenset(c["name"] for c in caps if not c.get("query") and c["name"] != UNDO_ACTION),
+                         repeatable=repeatable_decls(caps))
+            problems = V.validate_plan(env, vctx)
             dated = any(p.code == V.DATES_UNBOUNDED for p in problems)
             if problems and round_ == 0 and not repaired and (meter is None or meter.calls_left() >= 1):
                 extra = [{"role": "assistant", "content": text},
@@ -3130,6 +3169,13 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 usage["validation_unrepaired"] = sorted({p.code for p in problems if p.code != V.DATES_UNBOUNDED})
             if dated:
                 usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
+            if any(p.code == V.STEP_DUPLICATE for p in problems):
+                # #3984 B2 (A3): a repeated change still in the plan after its repair round is applied ONCE, never twice;
+                # the reply says so in UCT's fixed words
+                env, dropped = V.drop_duplicates(env, vctx)
+                if dropped:
+                    usage["duplicate_dropped"] = dropped
+                    env = {**env, "reply": f"{str(env.get('reply') or '').strip()} {V.DUPLICATE_DROPPED}".strip()}
         if nl1 and round_ == 0 and not repaired and not asks_groups:
             problems = nl1_plan_problems(env, caps, valid_refs)
             extra = [{"role": "assistant", "content": text},

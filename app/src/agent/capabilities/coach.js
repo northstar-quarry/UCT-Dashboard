@@ -309,7 +309,7 @@ export function registerCoachCapabilities() {
   }))
 
   disposers.push(registerCapability({
-    ...common, name: 'journal.proposeNote', risk: 'confirm', reversible: false, undo: 'none',
+    ...common, name: 'journal.proposeNote', risk: 'confirm', reversible: false, undo: 'none', repeatable: true,   // a creator (createsResource): every repeat is intended
     summary: 'COACH: PROPOSE a short review note for the member’s journal (a title and a few plain sentences about their process, written from the review and the concept they discussed). Always a proposal the member approves; saved through the journal’s own notes route only then.',
     hints: 'target = the coach entry. title ≤ 120 chars; body ≤ 2000 chars, plain sentences (no markdown), descriptive and educational: no buy/sell, no targets, no figure that is not in the review or the member’s own words.',
     args: { type: 'object', properties: { title: { type: 'string' }, body: { type: 'string' } }, required: ['title', 'body'], additionalProperties: false },
