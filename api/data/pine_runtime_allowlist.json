@@ -750,11 +750,15 @@
       "note": "strategy() declarations, the strategy run by the simulated broker (simulated fills, never an order): admitted on the one evidence rule (owner ruling 2026-11-17: Strategy Tester reports served through the broker emulator only where TradingView captures witness them). Evidence: supertrend-strategy (corpus/committed, MPL-2.0, community) on NYSE:RDDT 1D (Q-SD1, 11 trades) and NASDAQ:ALAB 1D (Q-SD2, 13 trades), and our probe W9-Q-S1p (B-WHEN) on NYSE:RDDT 1D: each MATCH in the runtime-on harness at engine 73 (PREP) with the strategy broker gate ON, drawn by the runtime lane (its broker document; laneEvidence brokerRuns), the fold of the indicator grade (every plot, the barcolor paint, objects) and the strategy grade (every trade and fill, every stated report slot, every value series): rows replaced in docs/pine/vendor-harness/runtime-on/verdicts.json. Admission is a door, not a pin: a strategy's backtest is still served only where every broker rule it rests on is pinned (brokerPins.resolved.json), and refused by name otherwise (strategyServeCensus.test.js, tests/test_strategy_serve_arming.py)."
     },
     "request-events": {
-      "status": "pending",
-      "admitted": false,
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 98, "rowSha256": "da6a9af212baa45c60443795fdbed200fb3c2fe7e60f5da4d3c6e55f00c42f62"},
+      "admissionPath": "uct-data",
+      "uctDataLabel": ["UCT earnings data", "UCT dividend data", "UCT split data"],
+      "ruling": "coordinator ruling 2026-12-06 (owner-delegated, coverage item 4, extension): admit request.earnings / dividends / splits as UCT data, labelled per family; splits and dividends graded MATCH where they do (AAPL, TSLA splits; COST, META dividends), earnings never MATCH by ruling",
       "scope": "closed-bar-history",
       "evidence": [],
-      "note": "T4 E2 (2026-11-22): `request.earnings` / `request.dividends` / `request.splits` on the chart's own symbol, served from UCT's event data (E1, GET /api/pine/events/<symbol>, dark behind PINE_EVENTS_SUPPLY_ENABLED) and placed as TradingView places them on daily and weekly charts (E0, docs/pine/evidence/2026-11-22-t4-e0-event-placement/EVIDENCE.md). NOT ADMITTED until two scripts (one community) grade MATCH with the runtime pane on against our production supply; history-only (rollout_gate.PINE_CAPABILITY_FORMING_UNGRADED) until the forming-bar witness W-E5. The coordinator admits it with the flag."
+      "note": "ADMITTED 2026-12-06 on the uct-data path (rollout_gate.PINE_ADMISSION_UCT_DATA). T4 E2 (2026-11-22): `request.earnings` / `request.dividends` / `request.splits` on the chart's own symbol, served from UCT's event data (E1, GET /api/pine/events/<symbol>, dark behind PINE_EVENTS_SUPPLY_ENABLED) and placed as TradingView places them on daily and weekly charts (E0, docs/pine/evidence/2026-11-22-t4-e0-event-placement/EVIDENCE.md). NOT ADMITTED until two scripts (one community) grade MATCH with the runtime pane on against our production supply; history-only (rollout_gate.PINE_CAPABILITY_FORMING_UNGRADED) until the forming-bar witness W-E5. The coordinator admits it with the flag."
     },
     "request-financial": {
       "status": "conformant",

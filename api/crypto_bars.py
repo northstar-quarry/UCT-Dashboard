@@ -1059,6 +1059,7 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     if live:
         _live_fields(body, pair, prov_from, False,
                      entry["series"][-1].get("c") if entry.get("series") else None)
+        _refreshing_cadence(body, key)
     return 200, body
 
 
@@ -1381,7 +1382,26 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     if live:
         _live_fields(body, pair, prov_from, True,
                      entry["series"][-1].get("c") if entry.get("series") else None)
+        _refreshing_cadence(body, pair)
     return 200, body
+
+
+#: (2026-12-06, production) While a viewed pair's stale copy is being re-read, the chart asks again this soon.
+#: Seen on BTCUSD: the first answer after hours unviewed served a 7-hour-old day bar (close 43,746, high 44,387) while
+#: the live price was 45,824 and the day's high 47,126; the refresh it started landed within a second, but the chart
+#: kept the old bar until its next 5 s poll. The bars it re-reads cost no vendor call (the copy is in memory once read).
+REFRESHING_POLL_MS = 1000
+
+
+def _refreshing_cadence(body: dict, key: str) -> None:
+    """A viewed pair's answer served from a stale copy whose refresh is running: ask again in `REFRESHING_POLL_MS`."""
+    if body.get("refresh_state") != "stale":
+        return
+    with _lock:
+        running = key in _inflight
+    if running:
+        cur = body.get("live_poll_ms")
+        body["live_poll_ms"] = min(int(cur), REFRESHING_POLL_MS) if isinstance(cur, (int, float)) else REFRESHING_POLL_MS
 
 
 # ── the live feed (CoinGecko, `api/services/crypto_live.py`) ─────────────────────────────

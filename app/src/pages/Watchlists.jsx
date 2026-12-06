@@ -3540,19 +3540,23 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // pointerdown, so nothing could paint until it was done, and Event Timing counts the press. Now the press's task only
   // schedules; the draw (~35 ms) is done well before a member's release (~100 ms). A press whose click already switched
   // the charts names nothing (the centre moved: the name would be a stale one).
-  const pressNameRef = useRef(0)
-  useEffect(() => () => clearTimeout(pressNameRef.current), [])
+  // ⚡ (2026-12-06, per-press CPU profiles, 37 presses: the zero timer ran BEFORE the pointerdown's frame, its draw took
+  // up to 34 ms, and the pointerdown's own interaction read 64 ms with a handler of 0 ms) AFTER THE PRESS'S PAINT
+  // (utils/afterPaint: the frame, then a task of its own), as the timeframe buttons' preparation does (useDoubleBuffer
+  // prepareTf). A click that arrives while the hidden layer's split is still running finishes it (finishSplit, #4059).
+  const pressNameRef = useRef(null)
+  useEffect(() => () => { pressNameRef.current?.() }, [])
   const onRowPress = useCallback((sym) => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const cur = rowStateRef.current.hubSym
     if (!sym || !cur || sym === cur) return
-    clearTimeout(pressNameRef.current)
-    pressNameRef.current = setTimeout(() => {
-      pressNameRef.current = 0
+    pressNameRef.current?.()
+    pressNameRef.current = afterPaint(() => {
+      pressNameRef.current = null
       // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
       // timer's update would wait at default priority, behind whatever else is queued, until the click
       if (rowStateRef.current.hubSym === cur) flushSync(() => nameRowNext(cur, sym))
-    }, 0)
+    })
   }, [])
   // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
   // hidden layer ~80-120 ms before the click) A MOUSE RESTING ON A ROW (ROW_HOVER_REST_MS) names it the next symbol, as the

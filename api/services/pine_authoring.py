@@ -128,6 +128,8 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     # `request.financial` through its own staged reads (`FINANCIAL_READS`), never through the capability words
     "request-financial": ("admitted as UCT data (company filings) for closed-bar history only; the assistant is handed "
                           "`request.financial` by its own staged rule, never as a capability"),
+    "request-events": ("admitted as UCT data (earnings, dividends, splits) for closed-bar history only; the assistant is "
+                       "handed the event reads by their own staged rule, never as a capability"),
 }
 
 #: ⭐ AND ONE OPEN FAMILY, named once, never one entry per id: `library:Author/Library/N` (U15, the libraries

@@ -8,6 +8,7 @@ found the same request built two ways in different runs where the words leave a 
     (E0034, E0037);
   * a weekly/monthly RELEASE read with an "N-bar average": N releases in two runs, N chart bars in the third (A0832);
   * "label each change": a line plus labels in two runs, labels only in the third (A0032).
+  * extras nobody asked for: the shading's inputs drawn as lines (A2262), change markers on an "add" (A1364), at a24f8b1.
 
 Each is pinned here to ONE house reading, said in the member's terms, and handed to every lane with the request
 (the formula lane's language notes, both script lanes' definitions). A member who names their own rule gets theirs:
@@ -29,7 +30,8 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "is named; a daily horizon on an intraday chart reads the daily ATR of the last finished day), two dashed lines."),
     ("release_average", re.compile(r"\b(?:cot|commitments? of traders|release|cpi|payrolls?|gdp|fred:|econ:)\b", re.I),
      "AN AVERAGE OF A RELEASE SERIES (one value per week, month or quarter, held flat between releases): \"its N-bar "
-     "average\" is the average of its last N RELEASES, never of N chart bars, and the reply says so."),
+     "average\" is the average of its last N RELEASES, never of N chart bars, and the reply says so. In a chart "
+     "formula write it releaseAverage(source, N), never by hand."),
     ("label_changes", re.compile(r"\blabel\w*\s+(?:each|every)\s+change\b|\bmark\w*\s+(?:each|every)\s+change\b", re.I),
      "LABEL EACH CHANGE of a series: draw the series as a line in its own pane AND a label on each bar where its value "
      "differs from the bar before, showing the new value."),
@@ -41,6 +43,10 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "A PRICE THE MEMBER'S BROKER HOLDS (open orders, a resting stop, a position, fills) is never read by UCT. The house "
      "build is a chart formula: ONE price setting the member types in (default 0, drawn as nothing until set), drawn as "
      "a flat red dashed line over the candles; the reply says the broker is not read and where to type the price."),
+    ("only_what_asked", re.compile(r"^\s*(?:add|plot|show|draw|colou?r|shade|highlight)\b", re.I),
+     "DRAW ONLY WHAT WAS ASKED. A shading or colouring request draws the shading alone (its inputs are NOT also drawn "
+     "as lines); \"add <series>\" draws that one line alone (no change markers, labels or extra lines). Anything more is "
+     "offered in one sentence, never built unasked. A request that names extras (\"and label each change\") gets them."),
 )
 
 

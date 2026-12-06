@@ -108,6 +108,14 @@ export const NO_DATA_POLL_MS = 300_000
  * anything older changes only with `history_rev` (P1 §2), which forces a full read.
  */
 export const MUTABLE_WINDOW_S = 8 * 3600
+/**
+ * ⭐ (2026-12-06, production) A LIVE CURRENCY PAIR RE-READS ONE HOUR, NOT EIGHT. A pair's tail is asked every 3 s while its
+ * live price forms the candle (`live_poll_ms`), and every ask re-read the 8 h window: 482 one-minute bars, ~45 KB, per
+ * open chart every 3 s. The pair's server (api/crypto_bars.py) keeps no 8 h repair window: what still changes is the
+ * live-built stretch FMP's own bars replace, about 10 minutes behind (and it re-sends `LIVE_RESEND_S` itself). Only for
+ * a pair-shaped symbol whose last answer carried `live_poll_ms`; everything else keeps the window above.
+ */
+export const PAIR_MUTABLE_WINDOW_S = 3600
 
 /**
  * Where the next `since=` delta of snapshot `s` starts, or null for a FULL read.
@@ -125,12 +133,12 @@ export const MUTABLE_WINDOW_S = 8 * 3600
  * overwrote no longer counts; that only moves the start earlier — a wider, still-correct
  * window.) No server row held → a full read.
  */
-export function deltaStartFor(s, p = parseKey(s.key)) {
+export function deltaStartFor(s, p = parseKey(s.key), windowS = MUTABLE_WINDOW_S) {
   if (!p || !isIntradayTf(p.tf) || p.window || s.needsFull) return null
   if (s.sealedSpans.length && s.deltaFrom != null) return s.deltaFrom
   if (!s.restSeen) return null
   const tail = serverTailOf(s)
-  return finite(tail) ? tail - MUTABLE_WINDOW_S : null
+  return finite(tail) ? tail - windowS : null
 }
 
 /** Newest bucket `t` a server (REST) answer supplied to `s`: its developing bar while that is
@@ -378,6 +386,8 @@ export function createNetwork({
   if (lastPress === lastPagePress) _ensurePressClock()
   /** key -> was its last tail request a `since=` delta (bounded, oldest out): `askedDelta` */
   const lastDelta = new Map()
+  /** keys whose last answer was a live pair's (pair-shaped, `live_poll_ms` present): `PAIR_MUTABLE_WINDOW_S` (bounded) */
+  const livePairKeys = new Set()
   // key -> bars its entry held when its lake load finished on this page (whatever it added). A copy
   // now shallower than that was evicted and rebuilt, so its depth is due again; a load that found no
   // entry to join into never settles (review of #1795).
@@ -606,7 +616,7 @@ export function createNetwork({
       // origin is asked, and no history follows (`_whole`), so there is nothing to fall back for
       bars = Math.min(bars, EDGE_TAIL_BARS)
     }
-    const from = deltaStartFor(s, p)
+    const from = deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
     const delta = !full && from != null && deltaWithinBudget(p.tf, from, now(), bars)
     lastDelta.delete(r.key)
     lastDelta.set(r.key, !!delta)
@@ -682,6 +692,10 @@ export function createNetwork({
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
       const filling = json.filling === true
+      if (pairCandidate(p.sym) && Number(json.live_poll_ms) > 0) {
+        livePairKeys.add(r.key)
+        if (livePairKeys.size > 1000) livePairKeys.delete(livePairKeys.values().next().value)
+      } else livePairKeys.delete(r.key)
       return { ok: true, delta, retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}),
         // (2026-12-04) the server's live cadence for THIS answer (breadth intraday): present only while its candle forms
         livePollMs: json.live_poll_ms ?? null }

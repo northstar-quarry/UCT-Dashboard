@@ -21,6 +21,37 @@ export const STARTERS = [
   'New 52-week highs',
 ]
 const SHOW_AS = [{ value: 'count', label: 'Count' }, { value: 'pct', label: '% of stocks' }]
+/** (owner 2026-12-05) which way the line is good news: read off the rule by the server, the member can turn it. */
+const GOOD_WHEN = [{ value: 'higher', label: 'Higher' }, { value: 'lower', label: 'Lower' }]
+
+/** A Signature dropdown (never a segmented control): a labelled button, a listbox, gold only on the chosen ✓. */
+function Choice({ label, options, value, onPick, disabled, open, setOpen, testId }) {
+  const id = useId()
+  return (
+    <div className={styles.field}>
+      <span className={styles.label} id={id}>{label}</span>
+      <button type="button" className={styles.choice} aria-haspopup="listbox" aria-expanded={open}
+              aria-labelledby={id} disabled={disabled} onClick={() => setOpen(o => !o)} data-testid={testId}>
+        <span>{options.find(o => o.value === value)?.label}</span>
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
+             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <ul className={styles.choiceList} role="listbox" aria-labelledby={id}>
+          {options.map(o => (
+            <li key={o.value}>
+              <button type="button" role="option" aria-selected={o.value === value} className={styles.option}
+                      onClick={() => { setOpen(false); onPick(o.value) }}>
+                <span className={styles.check} aria-hidden="true">{o.value === value ? '✓' : ''}</span>
+                {o.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const fmtNow = (now, measure) => {
@@ -42,8 +73,8 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
   const textId = useId()
   const nameId = useId()
   const errId = useId()
-  const showId = useId()
   const [showOpen, setShowOpen] = useState(false)
+  const [goodOpen, setGoodOpen] = useState(false)
   const full = !editing && metrics.length >= max
 
   useEffect(() => {
@@ -61,14 +92,16 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
     try {
       const out = await compileMetric(q)
       if (!out?.ok) { setErr(out?.reason || 'That one could not be built. Try wording it differently.'); return }
-      setDraft({ ...out, text: q })
+      // an edited metric keeps the member's own "good when" while its wording is unchanged
+      const kept = editing?.rule?.better && q === (editing.text || '').trim() ? editing.rule.better : null
+      setDraft({ ...out, text: q, ...(kept ? { better: kept, rule: { ...out.rule, better: kept } } : {}) })
       setName(editing?.name || out.name || '')
     } catch (e) {
       setErr(e.message || 'The metric builder is unavailable right now.')
     } finally {
       setBusy(false)
     }
-  }, [text, busy])
+  }, [text, busy, editing])
 
   const setMeasure = useCallback(async measure => {
     if (!draft || busy || draft.rule.measure === measure) return
@@ -84,6 +117,10 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
       setBusy(false)
     }
   }, [draft, busy])
+
+  const setBetter = useCallback(better => {
+    setDraft(d => (d && d.better !== better ? { ...d, better, rule: { ...d.rule, better } } : d))
+  }, [])
 
   const add = useCallback(async () => {
     if (!draft || busy) return
@@ -102,7 +139,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
   const onKeyDown = useCallback(e => {
     if (e.key === 'Escape') {
       e.stopPropagation(); e.preventDefault()
-      if (showOpen) setShowOpen(false)            // the open dropdown closes first
+      if (showOpen || goodOpen) { setShowOpen(false); setGoodOpen(false) }   // an open dropdown closes first
       else onClose?.()
       return
     }
@@ -115,7 +152,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
     const here = root.ownerDocument.activeElement
     if (e.shiftKey && (here === first || here === root)) { e.preventDefault(); last.focus() }
     else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus() }
-  }, [onClose, showOpen])
+  }, [onClose, showOpen, goodOpen])
 
   const measure = draft?.rule?.measure
   const nowText = fmtNow(draft?.now, measure)
@@ -187,30 +224,12 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
                        onChange={e => setName(e.target.value)} data-testid="custom-metric-name" />
               </div>
               {measure !== 'net' && (
-                <div className={styles.field}>
-                  <span className={styles.label} id={showId}>Show as</span>
-                  <button type="button" className={styles.choice} aria-haspopup="listbox" aria-expanded={showOpen}
-                          aria-labelledby={showId} disabled={busy} onClick={() => setShowOpen(o => !o)}
-                          data-testid="custom-metric-show">
-                    <span>{SHOW_AS.find(o => o.value === measure)?.label}</span>
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
-                         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-                  </button>
-                  {showOpen && (
-                    <ul className={styles.choiceList} role="listbox" aria-labelledby={showId}>
-                      {SHOW_AS.map(o => (
-                        <li key={o.value}>
-                          <button type="button" role="option" aria-selected={o.value === measure} className={styles.option}
-                                  onClick={() => { setShowOpen(false); setMeasure(o.value) }}>
-                            <span className={styles.check} aria-hidden="true">{o.value === measure ? '✓' : ''}</span>
-                            {o.label}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                <Choice label="Show as" options={SHOW_AS} value={measure} onPick={setMeasure} disabled={busy}
+                        open={showOpen} setOpen={o => { setGoodOpen(false); setShowOpen(o) }} testId="custom-metric-show" />
               )}
+              <Choice label="Good when it is" options={GOOD_WHEN} value={draft.better ?? 'higher'} onPick={setBetter}
+                      disabled={busy} open={goodOpen} setOpen={o => { setShowOpen(false); setGoodOpen(o) }}
+                      testId="custom-metric-better" />
             </div>
             <div className={styles.now} data-testid="custom-metric-now">
               {nowText != null ? (

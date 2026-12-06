@@ -193,6 +193,13 @@ PROXY_PATHS = (
     "/Darkpool-data.csv", "/Indexes-data.csv",
     "/pip-embed",
     "/internal/leader-latency",          # PUSH_SECRET-gated diagnostic (api/debug_dump_router.py); never the shell
+    # The Discord flow alert's receipt (api/routers/flow_alert_receipt.py). `web` renders
+    # this page server-side and gates it on the signed scope token in the query string, so
+    # the front door must PASS IT THROUGH. Answered with the app shell instead, a member
+    # tapping an alert card would get an SPA that has no route for this URL and renders
+    # nothing. ⛔ The in-app rail (registered ahead of `spa_fallback`) does NOT cover this:
+    # that one is about ordering INSIDE `api.main`, and the front door sits above it.
+    "/flow/alert",
 )
 
 PUBLIC_NOTE_PATH_PREFIXES = ("/share/n", "/p")

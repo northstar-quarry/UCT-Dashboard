@@ -176,7 +176,9 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         "library:TradingView/ta/7",
         # coverage item 4c (coordinator ruling 2026-12-06): request.financial as UCT data on the separately named
         # uct-data path (never MATCH, Studio ruling 2026-11-14): tests/test_pine_financial_uct_data_admission.py
-        "request-financial"])
+        "request-financial",
+        # extension (coordinator ruling 2026-12-06): request.earnings / dividends / splits as UCT data, same path
+        "request-events"])
 
 
 # ═══ flag OFF: the answers before Part 2 ═══════════════════════════════════════
@@ -617,7 +619,7 @@ def test_G6_the_admitted_set_names_it_history_only(tmp_path, monkeypatch):
     _with_realtime_row(tmp_path, monkeypatch, scope="closed-bar-history")
     rep = rt.admitted_capabilities()
     # (2026-11-19) request-other is admitted for closed-bar history too (admit:request-other, G6)
-    assert "realtime-state" in rep["admitted"] and rep["historyOnly"] == ["realtime-state", "request-financial", "request-other"]
+    assert "realtime-state" in rep["admitted"] and rep["historyOnly"] == ["realtime-state", "request-events", "request-financial", "request-other"]
 
 
 def test_G6_the_door_answers_history_only_for_a_script_that_reads_bar_state(tmp_path, monkeypatch, store, on):

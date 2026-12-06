@@ -442,6 +442,19 @@ def _laguerre_rsi(a: List[Any]) -> Optional[Dict[str, Any]]:
     return _op("+", [_num(0.5), _op("/", [_op("*", [_num(0.5), _op("-", [L(1), L(4)])]), gaps])])
 
 
+def _release_average(a: List[Any]) -> Optional[Dict[str, Any]]:
+    """(2026-12-06, door stability A1443) The average of a release series' last n releases, each new value counted
+    once however many bars it is held (`callExpansions.js::releaseAverage`, byte-identical)."""
+    n = _window(a[1], 1)
+    if n is None:
+        return None
+    src = a[0]
+    is_new = _op("!=", [src, {"type": "offset", "value": 1, "args": [src]}])
+    total = _call("cum", [_call("nz", [_op("?:", [is_new, src, _num(0)]), _num(0)])])
+    before = _call("valuewhenOccurrence", [is_new, {"type": "offset", "value": 1, "args": [total]}, _num(n - 1)])
+    return _op("/", [_op("-", [total, before]), _num(n)])
+
+
 #: name -> (min args, max args, signature, builder). Same order and words as the JS module.
 CALL_EXPANSIONS: Dict[str, tuple] = {
     "roc": (2, 2, "roc(source, length)", _roc),
@@ -463,6 +476,7 @@ CALL_EXPANSIONS: Dict[str, tuple] = {
     "fisher": (1, 1, "fisher(length)", _fisher),
     "laguerre": (2, 2, "laguerre(source, gamma)", _laguerre),
     "laguerreRsi": (2, 2, "laguerreRsi(source, gamma)", _laguerre_rsi),
+    "releaseAverage": (2, 2, "releaseAverage(source, count)", _release_average),
 }
 
 EXPANSION_NAMES = tuple(CALL_EXPANSIONS)

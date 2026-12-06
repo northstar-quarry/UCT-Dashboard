@@ -229,7 +229,7 @@ describe('app.open — allow-listed pages, router navigation AFTER the receipt',
   it('Settings section and a stock\'s Research page; their arguments are checked', async () => {
     const h = host()
     const go = async (args) => (await plan(h.host, [{ action: 'app.open', target: 'app', args }], K)).p
-    expect((await go({ page: 'settings', section: 'preferences', symbol: null })).plans[0].after.go.path).toBe('/settings?section=preferences')
+    expect((await go({ page: 'settings', section: 'notifications', symbol: null })).plans[0].after.go.path).toBe('/settings?section=notifications')
     expect((await go({ page: 'research', section: null, symbol: 'nvda' })).plans[0].after.go.path).toBe('/research/NVDA')
     expect(why(await go({ page: 'research', section: null, symbol: 'ZZZQ' }))).toMatch(/UCT has no symbol “ZZZQ”/)
     expect(why(await go({ page: 'research', section: null, symbol: null }))).toMatch(/Which stock/)
