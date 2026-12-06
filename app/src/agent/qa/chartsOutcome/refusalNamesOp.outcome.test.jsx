@@ -45,6 +45,18 @@ describe('a validation refusal names the change it refuses (structurally; value-
     expect(syms(m, 'Swing')).toEqual(['AAPL', 'MSFT'])
   }, 40000)
 
+  it('pl-a1 THROUGH THE PANEL (an unknown capability — its action names no target kind): "for the change to “Swing” (NVDA), UCT Agent can\'t …"', async () => {
+    const m = board()
+    // the model's envelope as it wrote it (the outcome script refuses an action it was not given, so it is queued raw: `say` empties
+    // the queue synchronously, before the request goes out). The target is Swing's ref as the REQUEST's context gives it.
+    const pending = m.say('could you get NVDA onto my Swing list for me')
+    m.p.st.envelopes.push((body) => m.p.env('apply', [{ action: 'watchlist.addSymbols', target: listRef(body.context, 'Swing'), args: { symbols: ['NVDA'] } }], ''))
+    const out = await pending
+    expect(out, out).toMatch(/I didn't change anything: for the change to “Swing” \(NVDA\), UCT Agent can't “watchlist\.addSymbols” here\./)
+    expect(syms(m, 'Swing')).toEqual(['AAPL', 'MSFT'])
+    expect(writes(m)).toEqual([])
+  }, 40000)
+
   it('pl-a1 (an unknown capability, through the real planner and targets): "for the change to “Swing” (NVDA), UCT Agent can\'t …"', async () => {
     const m = board()
     const targets = collectTargets(m.h, ['watchlist'])

@@ -64,7 +64,7 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
@@ -1255,6 +1255,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
     // first, so "save + apply" reads as ONE confirmation; `lead.used` tells the caller it was said.
     const leadLines = lead && !lead.used ? lead.lines : []
+    // (12-06) which change a validation refusal is about: its target among the plan's own targets, else — an op whose action
+    // names no kind (an unknown capability) — among every kind's targets, read once and only when a refusal needs it
+    let everyTarget = null
+    const namerFor = (tg, list) => (r) => refusedOpName(tg, list[r.index]) || refusedOpName((everyTarget ||= collectTargets(host, allTargetKindNames())), list[r.index])
     const refusalPush = (text, { onScreen = false } = {}) => {
       const full = boardRefusalIn(text)
       if (full) { try { host?.widgets?.raiseBound?.(full) } catch { /* the words below still say it */ } }
@@ -1398,7 +1402,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
             const gateTargets = collectTargets(host, kindsOf(rest))
             const gate = planOps(gateTargets, rest, await prepareOps(rest), capCtx)
             if (!gate.ok) {
-              const text = refusalText(gate.refusals, (r) => refusedOpName(gateTargets, rest[r.index]))
+              const text = refusalText(gate.refusals, namerFor(gateTargets, rest))
               refusalPush(text)
               record({ member, outcome: text, outcomeData: { kind: 'refused', actions: rest.map(o => o.action) }, telemetry: { path, refused: true, voice } })
               return
@@ -1506,7 +1510,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const guard = one.ok ? protectionRefusal(host, one, one.normalizedOps || [o]) : null   // W1.1 review NB-3: normalized
         // ⛔ CHART RAIL (hotfix 11-13): each chart's plan, before anything is proposed or written
         const railed = one.ok && !guard ? railOf(one, suggested === 'approved' ? 'approved' : decideMode(suggested, one)) : null
-        const why = !one.ok ? refusalText(one.refusals, (r) => refusedOpName(oneTargets, [o][r.index])) : (guard ? `I didn't change anything: ${guard}` : railed)
+        const why = !one.ok ? refusalText(one.refusals, namerFor(oneTargets, [o])) : (guard ? `I didn't change anything: ${guard}` : railed)
         if (why) {
           refusalPush(why)
           record({ member, outcome: why, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
@@ -1569,7 +1573,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           for (const part of sp.parts) {
             const ppTargets = collectTargets(host, kindsOf(part.ops))
             const pp = planOps(ppTargets, part.ops, env, capCtx)
-            if (!pp.ok) return { text: refusalText(pp.refusals, (r) => refusedOpName(ppTargets, part.ops[r.index])) }
+            if (!pp.ok) return { text: refusalText(pp.refusals, namerFor(ppTargets, part.ops)) }
             const g = protectionRefusal(host, pp, pp.normalizedOps || part.ops)
             if (g) return { text: `I didn't change anything: ${g}` }
             const rg = railOf(pp, 'apply', suggested === 'approved' ? 'approved' : 'apply')
@@ -1591,7 +1595,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
-      const why0 = refusalText(plan.refusals, (r) => refusedOpName(planTargets, ops[r.index]))
+      const why0 = refusalText(plan.refusals, namerFor(planTargets, ops))
       const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
