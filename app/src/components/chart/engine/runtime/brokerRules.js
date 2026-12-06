@@ -123,6 +123,11 @@ export const BROKER_RULES = Object.freeze({
   'B-MARGIN-ZERO': Object.freeze({ capture: 'Q-S1b', what: 'at a margin of 0 for the position\'s direction nothing is margin-called or refused: an equity below zero is carried as it is' }),
   // ── 2026-11-19, the strategy-only daily window (coordinator ruling D9). APPENDED, never inserted.
   'B-START-DEEP': Object.freeze({ capture: 'Q-S1n', what: 'a daily chart holding the whole history of a symbol from its listing, deeper than the window a run was served at before (bars_window.HISTORY_WINDOW_BARS): the TradingView backtest starts at the listing, so the run takes every bar from it (capture rows Q-SU-7, AMEX:SPY 1D, and Q-SU-8, NASDAQ:AAPL 1D, docs/pine/capture-queue-2026-11-19-strategy-unit.md)' }),
+  // ── 2026-12-06, coverage C (audit item 6): the trailing stop's off-grid level, witnessed by W9-X1. APPENDED, never inserted.
+  'B-ROUND-TRAIL': Object.freeze({ capture: 'W9-X1', what: 'the trailing stop of a long (strategy.exit trail_*) whose level is off the tick grid (its best price an off-grid high) and that the path of the bar reaches fills at the first tick at or past it in the direction the price travels, the tick below (w9-x1-trail: level 47.639 fills at 47.63, the nearest tick would be 47.64)' }),
+  'B-TRAIL-PLACED': Object.freeze({ capture: 'W9-X1', what: 'a strategy.exit trailing stop placed on a bar whose close is already at or past its activation level starts there: its best price is that close, and the stop is live from the next tick (the next open)' }),
+  'B-EXIT-GAP-ORDER': Object.freeze({ capture: 'W9-X2', what: 'the take-profits of several exit commands on one trade, each with its reserved part, that one opening tick gaps through fill the last-placed command first; served only where that is also the level nearest the open first' }),
+  'B-EXIT-QTY-BASE': Object.freeze({ capture: 'W9-X2', what: 'strategy.exit qty_percent on a trade another exit command has already partly closed is a percentage of the trade size at its entry fill, capped at what is left' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))

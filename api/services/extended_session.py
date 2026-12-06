@@ -53,7 +53,21 @@ def applies(ticker: str | None) -> bool:
         return False
     if tk in _CRYPTO_NAMES or "-USD" in tk:
         return False
+    if tk.endswith("USD") and _is_pair(tk):
+        return False
     return not _is_breadth(tk)
+
+
+def _is_pair(tk: str) -> bool:
+    """(2026-12-06) A currency pair the site serves (`BTCUSD`, `ETHUSD`: `crypto_bars.is_pair`) trades around the clock.
+    Production, a Sunday: the client's copy of this rule took `BTCUSD` for a stock and dropped every one-minute bar of
+    the weekend, so a crypto chart showed only the candles formed since it opened. Lazy, and only for a name ending in
+    USD, so the module stays light; `is_pair` never waits on a vendor. Unknown: clamp as an equity."""
+    try:
+        from api import crypto_bars
+        return bool(crypto_bars.is_pair(tk))
+    except Exception:                      # noqa: BLE001 - unknown: clamp as an equity
+        return False
 
 
 def _is_breadth(tk: str) -> bool:
