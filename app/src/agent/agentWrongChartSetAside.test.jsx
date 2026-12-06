@@ -303,3 +303,23 @@ describe('X3: an indefinite THING beside a definite chart removal is not W1 — 
     expect(/Which chart should I close\?/.test(r.out || r.text), r.out).toBe(true)
   }, 60000)
 })
+
+// ── MIXED (#3995 review nit): a "that isn't" set-aside PLUS a plain exclusion in one request. The plain exclusion is read by the
+//    existing rules, so the words are not "set-aside only": the one chart left (AMD) is named as the all-plain form names it, and
+//    the plan on it acts (no confirm). Neither excluded chart is ever written. Parity control: the all-plain form acts on AMD too.
+describe('mixed: a set-aside plus a plain exclusion is read by the existing rules — the one chart left acts, the excluded never', () => {
+  const MIXED = 'make the one that isn\'t NVDA hourly, but leave TSLA alone'
+  it(`"${MIXED}" — the plan on AMD (the one left) → AMD hourly, no question`, async () => {
+    const r = await run(THREE, MIXED, 'interval', 1)
+    expect(r.changed, r.out).toEqual([1])
+    expect(asked(r), r.out).toBe(false)
+  }, 60000)
+  it.each([[0], [2]])(`"${MIXED}" — the plan on excluded chart %i → never written`, async (at) => {
+    const r = await run(THREE, MIXED, 'interval', at)
+    expect(r.changed.includes(at), r.out).toBe(false)
+  }, 60000)
+  it('parity: the all-plain form "make the chart hourly, not NVDA, and leave TSLA alone" — the plan on AMD → AMD hourly', async () => {
+    const r = await run(THREE, 'make the chart hourly, not NVDA, and leave TSLA alone', 'interval', 1)
+    expect(r.changed, r.out).toEqual([1])
+  }, 60000)
+})
