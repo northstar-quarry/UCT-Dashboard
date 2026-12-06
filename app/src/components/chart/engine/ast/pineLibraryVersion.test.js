@@ -26,7 +26,7 @@ import { buildRuntimeIr } from './pineRuntimeFrontend.js'
 import { runtimeClockOpts } from './pineRuntimeClock.js'
 import { lowerIrProgram } from '../runtime/lowerIr.js'
 import { execute } from '../runtime/vm.js'
-import { ARRAY_FNS } from '../runtime/collections.js'
+import { ARRAY_FNS, CallSiteRunsStop } from '../runtime/collections.js'
 import { lexPine, blockStatements } from './pine.js'
 import {
   crossVersionDifference, crossVersionAdmitted, admissionTableOf, LIBRARY_VERSION, versionAt, stampLibraryVersion,
@@ -340,7 +340,14 @@ function runtimeRun(src) {
   const b = buildRuntimeIr(src, { ...runtimeClockOpts(false), bars: BARS, inputs: {}, libraries: LIBS, libraryCrossVersion: ADMIT })
   if (!b.ok) return { b, cols: null, why: `${b.refusal.guard}: ${b.refusal.message}` }
   const p = lowerIrProgram(b.ir)
-  const { outputs } = execute(p, { bars: N, series: SERIES, columns: p.columns, confirmed: true })
+  let outputs
+  try {
+    ({ outputs } = execute(p, { bars: N, series: SERIES, columns: p.columns, confirmed: true }))
+  } catch (e) {
+    // a by-name run stop is a refusal (434306ad24: v6 and/or with history on the right is the lazy ?: arm)
+    if (e instanceof CallSiteRunsStop) return { b, cols: null, why: `run stop: ${e.message}` }
+    throw e
+  }
   return { b, cols: outputs.map((o) => Array.from(o)) }
 }
 function expectSameColumns(ra, rb) {

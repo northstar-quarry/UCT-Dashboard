@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import './chart/engine/jsLane/install.js'
+import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
@@ -3316,25 +3317,18 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
 
   const startIdx = Math.max(0, Math.floor(visRange.from))
   const endIdx = Math.min(filteredBars.length - 1, Math.ceil(visRange.to))
-  const visBars = filteredBars.slice(startIdx, endIdx + 1)
-  if (!visBars.length) return
-
-  let minP = Infinity, maxP = -Infinity
-  for (const b of visBars) { if (b.l < minP) minP = b.l; if (b.h > maxP) maxP = b.h }
-  if (maxP <= minP) return
-
-  const N = Math.max(8, Math.min(50, vpCfg.bins || 24))
-  const bucketSize = (maxP - minP) / N
-  const bins = new Float64Array(N)
-  for (const b of visBars) {
-    const tp = (b.h + b.l + b.c) / 3
-    const idx = Math.min(N - 1, Math.floor((tp - minP) / bucketSize))
-    bins[idx] += b.v
-  }
-
+  // (coverage item 9) visible, fixed (anchored at `anchorTime`) or the newest session; computed by
+  // `volumeProfileCompute.js` (POC, 70% value area, HVN / LVN as local extrema)
+  const rangeBars = profileRange(filteredBars, vpCfg, filteredBars.slice(startIdx, endIdx + 1))
+  // the price scale's own tick sizes the rows in whole ticks, as TradingView does (`volumeProfileCompute.js`)
+  let tick = null
+  try { tick = series.options()?.priceFormat?.minMove ?? null } catch { /* no options: exact rows */ }
+  const prof = volumeProfile(rangeBars, { bins: Math.max(8, Math.min(50, vpCfg.bins || 24)), valueAreaPct: vpCfg.valueAreaPct || 70, tick })
+  if (!prof) return
+  const { rows: bins, minP, step: bucketSize, poc } = prof
+  const N = bins.length
   let maxVol = 0
-  let poc = 0
-  for (let i = 0; i < N; i++) { if (bins[i] > maxVol) { maxVol = bins[i]; poc = i } }
+  for (let i = 0; i < N; i++) if (bins[i] > maxVol) maxVol = bins[i]
   if (!maxVol) return
 
   const maxBarW = width * 0.15
@@ -3347,8 +3341,29 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
     if (yTop == null || yBot == null) continue
     const barH = Math.max(1, Math.abs(yBot - yTop))
     const barW = (bins[i] / maxVol) * maxBarW
+    ctx.globalAlpha = i >= prof.vaLow && i <= prof.vaHigh ? 1 : 0.55
     ctx.fillStyle = i === poc ? (vpCfg.pocColor || 'rgba(200,160,40,0.65)') : (vpCfg.color || 'rgba(120,160,100,0.25)')
     ctx.fillRect(width - barW, Math.min(yTop, yBot), barW, barH)
+  }
+  ctx.globalAlpha = 1
+  // value area high / low: dashed edges of the profile
+  ctx.strokeStyle = vpCfg.pocColor || 'rgba(200,160,40,0.65)'
+  ctx.setLineDash?.([4, 3])
+  for (const p of [prof.vah, prof.val]) {
+    const y = series.priceToCoordinate(p)
+    if (y == null) continue
+    ctx.beginPath(); ctx.moveTo(width - maxBarW, y); ctx.lineTo(width, y); ctx.stroke()
+  }
+  ctx.setLineDash?.([])
+  // HVN / LVN: a short tick at the profile's inner edge
+  if (vpCfg.showNodes !== false) {
+    for (const [prices, colour] of [[prof.hvnPrices, 'rgba(240,240,240,0.7)'], [prof.lvnPrices, 'rgba(120,120,120,0.7)']]) {
+      ctx.fillStyle = colour
+      for (const p of prices) {
+        const y = series.priceToCoordinate(p)
+        if (y != null) ctx.fillRect(width - maxBarW - 6, y - 1, 5, 2)
+      }
+    }
   }
 }
 
@@ -6479,6 +6494,21 @@ function StockChartBody({
   const heldPushRef = useRef(null)      // { key: `${sym}|${tf}`, frames: Map<bar.t, frame> } — push frames held during a tf-switch hold
   // (2026-11-28) a HIDDEN layer's full pass, split: the series still to apply in their own tasks (see updateChart)
   const splitApplyRef = useRef(null)
+  // (2026-12-06) the frame a finished split stated (`restate` in updateChart) and what the library read back at that
+  // moment: the library applies it at its next draw, and until then getDateMeta reports THIS frame (`_viewNow`). Dropped
+  // the moment the library reads anything else (the draw applied it, or anything moved the view), on any new frame of a
+  // pass, on restoreView, and when the rows are no longer the ones it was counted in.
+  const splitStatedRef = useRef(null)
+  const _viewNow = (ts) => {
+    const cur = ts?.getVisibleLogicalRange()
+    const st = splitStatedRef.current
+    if (!st) return cur
+    let pos = null
+    try { pos = ts.scrollPosition() } catch { /* disposed */ }
+    if (cur && cur.from === st.seen.from && cur.to === st.seen.to && pos === st.seen.pos && filteredBarsRef.current?.length === st.n) return { from: st.from, to: st.to }
+    splitStatedRef.current = null
+    return cur
+  }
   // (an unmount mid-split applies nothing more and reports nothing)
   useEffect(() => () => { if (splitApplyRef.current) { splitApplyRef.current.cancel(); splitApplyRef.current = null } }, [])
   const tfSwitchHoldRef = useRef(false)  // render → updateChart: a tf-switch hold is active (keep the old series)
@@ -12798,7 +12828,7 @@ function StockChartBody({
       try { series.setData(lwcSafeData(data)); _applied.set(series, data); return true } catch { _applied.delete(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
-      const report = { sym, tf: resolvedTf, ext: !!showExtended, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
+      const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
         anchor: reportAnchorRef.current }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
@@ -12821,7 +12851,31 @@ function StockChartBody({
       // reports in the press's own task, and the decision reads this pass's report. Taken away when it is done or cancelled.
       let unpend = () => {}
       // (`state.report`: this pass's report, or a newer same-row pass's that kept the split: see below)
-      const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; state.report?.() }
+      // ⭐ (2026-12-06, measured: a hidden chart whose symbol's last bar is k buckets behind the previous symbol's ended
+      // its split k bars left of its frame, and a press before the mirror repaired it was refused 'view-frame') THE FRAME
+      // THIS PASS SET IS RESTATED ON THE FINAL AXIS BEFORE THE LAYER REPORTS, always. The pass stated its right offset
+      // (scrollToPosition) while the axis still held the previous symbol's later series, whose newer points the offset
+      // counted (or stated none: a frame numerically equal to the range before it); when the last of them is replaced
+      // the axis's newest point moves and the library keeps the offset. The library applies an offset at its next draw,
+      // after any still waiting from the pass, so this one is the last word whether or not a draw came in between; the
+      // axis's base is read from the library's own current pair (visible `to` less its offset), which a waiting write
+      // does not move. Only a split (hidden) pass ends here; a show mid-split ends it in the show's own task.
+      // ...and until that draw the library still reads back the view before it: `splitStatedRef` holds the frame for
+      // getDateMeta (`_viewNow`), so a press that ends the split in its own task decides on the frame the layer reports
+      // with, not on the previous one.
+      const restate = () => {
+        try {
+          if (!_framedRange) return
+          const ts = chart?.timeScale()
+          const want = _logicalOffsetOf(ts, _framedRange)
+          if (want == null) return
+          ts.scrollToPosition(want, false)
+          const seen = ts.getVisibleLogicalRange()
+          const n = filteredBarsRef.current?.length
+          splitStatedRef.current = seen && n > 0 ? { from: _framedRange.from, to: _framedRange.to, n, seen: { from: seen.from, to: seen.to, pos: ts.scrollPosition() } } : null
+        } catch { /* a pass that returned before it framed anything: nothing to restate */ }
+      }
+      const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; restate(); state.report?.() }
       const step = () => {
         timer = null
         const it = _splitQ.items.shift()
@@ -15348,7 +15402,7 @@ function StockChartBody({
       const base = cur.to - rightOffset
       return (r.to - a + la) - base
     }
-    const _setFrame = (r) => { chart.timeScale().setVisibleLogicalRange(r); _framedRange = r }
+    const _setFrame = (r) => { chart.timeScale().setVisibleLogicalRange(r); _framedRange = r; splitStatedRef.current = null }
     // View handling on initial load / timeframe change / ticker switch.
     // (NOT on SWR refetches — those keep zoomKey stable so the user never loses position.)
     //
@@ -15759,8 +15813,14 @@ function StockChartBody({
     // visible — a legitimately scrolled-back or zoomed view always shows bars and is
     // left untouched. Recovers what previously required a manual "Reset view".
     if (!entryDate && !exactDateRange && __heavy.committed.filteredBars.length > 1) {
-      let fr = null
-      try { fr = chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
+      // (2026-12-06, measured on a zoomed-out board: 105 of 226 locked frames this pass had just set were replaced by the
+      // pin here) THE FRAME THIS PASS SET IS THE ONE JUDGED, never a read-back: the library applies
+      // setVisibleLogicalRange at its next draw, so a read-back in the same pass is still the PREVIOUS symbol's range,
+      // and when that lay past the new symbol's last bar this net took the correct frame for a blank one and pinned over
+      // it (a view-locked hidden chart ended a bar off its lock, and its flip was refused 'view-frame'). With no frame
+      // set this pass the read-back is the view that stands, as before.
+      let fr = _framedRange
+      if (!fr) { try { fr = chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ } }
       if (fr) {
         const lastIdx2 = __heavy.committed.filteredBars.length - 1
         const visibleReal = Math.min(fr.to, lastIdx2) - Math.max(fr.from, 0)
@@ -21165,7 +21225,7 @@ function StockChartBody({
     let atDefaultView = false
     let frame = null
     try {
-      const cur = chartRef.current?.timeScale()?.getVisibleLogicalRange()
+      const cur = _viewNow(chartRef.current?.timeScale())
       if (cur && Number.isFinite(cur.to)) {
         // floor, not round: the right-edge date is the LAST bar actually on screen
         // (round could pick the just-off-screen next bar — e.g. Jan-next after a
@@ -21247,6 +21307,21 @@ function StockChartBody({
     else if (activeToolRef.current === 'position') setActiveTool(null)
   }
   // UCT Agent's Undo of a range button: the `frame` getDateMeta read before it, and the view lock as it was (storage too).
+  // ⭐ (2026-12-06, measured: 26 of 26 presses refused 'shadow-unreported' had this layer's pass of the pressed row
+  // already started, its report 28-65 ms AFTER the click, 0-7 of its 7-9 split steps applied) THE REST OF A HIDDEN PASS'S
+  // SPLIT, APPLIED NOW. A hidden full pass applies candles and volume in its task and every other series in a task of
+  // its own (updateChart `_split`), reporting after the last; between those tasks the layer is complete but for series
+  // already computed and waiting to be set. The press that wants this row applies them in its own task and gets the
+  // report (the double buffer's flip probe), then decides exactly as before: every series is on the chart before the
+  // flip, so the flip shows what the normal switch shows. Not the freshener deleted 2026-12-02 (8b8813ddd3: a stale layer's
+  // whole re-render inside the click): nothing is rendered or computed here, only set. true when there was a remainder.
+  const finishSplit = () => {
+    const sp = splitApplyRef.current
+    if (!sp) return false
+    splitApplyRef.current = null
+    try { sp.flush() } catch { return false }
+    return true
+  }
   const restoreView = (f) => {
     try {
       const ts = chartRef.current?.timeScale()
@@ -21255,6 +21330,7 @@ function StockChartBody({
       const lastIdx = bars.length - 1
       const from = lastIdx - f.fromRight, to = lastIdx - f.toRight
       ts.setVisibleLogicalRange({ from, to })
+      splitStatedRef.current = null   // (this frame is the view now; a finished split's is not)
       // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
       // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
       // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
@@ -21277,7 +21353,7 @@ function StockChartBody({
   }
   useEffect(() => {
     if (typeof onDateNavApi !== 'function') return undefined
-    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, resetView: () => resetViewRef.current?.(), setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
+    onDateNavApi({ goToDate, goToYear, stepBar, ensureFullHistory, getDateMeta, applyRange, restoreView, finishSplit, resetView: () => resetViewRef.current?.(), setIndicatorsHidden, autoScale: () => autoScaleRef.current?.(), zoom: (z) => zoomTimeAxis(chartRef.current, !!z?.out, z?.steps), positionCalc, replay: replayDo })
     return () => onDateNavApi(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onDateNavApi, barCount, isValidating, fetchDepth, originLoading])

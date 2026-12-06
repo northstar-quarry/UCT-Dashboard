@@ -148,3 +148,34 @@ def test_the_route_serves_the_tip_with_only_the_members_own_metrics(monkeypatch)
         assert TestClient(main.app).get("/api/breadth-monitor/live/tip").json() == {"ok": False}
     finally:
         main.app.dependency_overrides.pop(rm.require_paid, None)
+
+
+# ── (owner 2026-12-05) live updates for every universe ─────────────────────────────────────────────
+
+def _tick_env(monkeypatch, payload, universes):
+    from api.services import breadth_monitor as svc
+    from api.services import breadth_intraday as bi
+    from api.routers import breadth_monitor as rm
+    monkeypatch.setattr(tip, "in_session", lambda *a: True)
+    monkeypatch.setattr(live, "refresh_from_shared_snapshot", lambda now=None: payload)
+    monkeypatch.setattr(svc, "get_history", lambda n: [{"date": "2026-12-03"}])
+    monkeypatch.setattr(svc, "derive_live_row", lambda m, recent: dict(m))
+    monkeypatch.setattr(tip, "_custom_values", lambda: {})
+    monkeypatch.setattr(tip, "_universe_rows", lambda p: universes)
+    monkeypatch.setattr(rm, "sample_live_for_scheduler", lambda: None)
+    monkeypatch.setattr(bi, "_last_sample_at", lambda c, d: 1)
+
+
+def test_the_tip_carries_every_reconciled_universe(monkeypatch):
+    _tick_env(monkeypatch, _payload(), {"us": {"advancing": 7}, "nyse": {"advancing": 3}})
+    t = tip.tick(now=3_000)
+    assert t["universes"] == {"us": {"advancing": 7}, "nyse": {"advancing": 3}}
+    assert tip.read()["universes"]["us"] == {"advancing": 7}
+
+
+def test_a_universe_still_ticks_when_ucts_read_is_withheld(monkeypatch):
+    _tick_env(monkeypatch, _payload(degraded=True), {"us": {"advancing": 7}})
+    t = tip.tick(now=3_000)
+    assert t["row"] == {} and t["universes"] == {"us": {"advancing": 7}}
+    _tick_env(monkeypatch, _payload(degraded=True), {})
+    assert tip.tick(now=3_002) is None                       # nothing to publish → nothing written

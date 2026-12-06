@@ -260,7 +260,30 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
-export const SCRIPT_ENGINE_VERSION = 98
+/** 99 = (engine 99; feat/coverage-c-strategy-exits, coverage C audit item 6) THE TRAILING STOP AND THE PARTIAL EXITS SERVE. Six broker rules are pinned (brokerPins.lock.json 99): B-TRAIL and two readings W9-X1 witnesses (B-ROUND-TRAIL, a long's off-grid trailing level fills the tick below; B-TRAIL-PLACED, an exit placed on a bar whose close is past its activation starts trailing from that close), and B-EXIT-QTY with two readings W9-X2 witnesses (B-EXIT-QTY-BASE, qty_percent is of the trade's entry size; B-EXIT-GAP-ORDER, two take-profits one open gaps through fill the last-placed first). Both captures now MATCH every trade, fill and value (vendorHarness/strategyExitsX1X2.test.js). A strategy that used a trailing stop or a partial exit refused by name (runtime:strategy-unpinned) and now runs on the simulated broker. */
+/** 103 = (engine 103 train, #4090 + #4091 + #4097 + #4098; fix/coverage-b-udt-param-arity; reserved for coverage-b, the coordinator numbers the train) A FUNCTION PARAMETER IS `[qualifier] [type] name`: any word followed
+ *  directly by another word in a parameter list is a qualifier or a type, never a name (pine.js functionParams). Only the
+ *  built-in TYPE_WORDS were skipped, so a user type (`T t`) or a library type (`tl.Trendline this`) counted as a name and
+ *  the call was refused as `pine:arity` on both lanes (HoanGhetti SimpleTrendlines importers, volume-suite-by-leviathan).
+ *  Scripts refused that way now translate. Test + mutant: ast/udtParamArity.test.js. */
+/** 103 = (engine 103 train, #4090 + #4091 + #4097 + #4098; fix/coverage-b-history-dynamic-offset, coverage-b item 4a; the coordinator numbers the train) A CALL SITE FIXES WHAT IT FIXES, three ways the
+ *  runtime frontend refused `runtime:history-dynamic-offset` for a value fixed before bar 0: (1) a held definition is
+ *  kept with its FOLDED header (`T[] name`), so its call sites can specialise it (smc-structures findFVGs); (2) a
+ *  top-level `var x = input.*()` nothing writes is bound as the plain input it is (`unpersistFixedVarInputs`,
+ *  strength-of-divergence ppLength into reees/TA/11 `simple int pivot_length`); (3) a `series string` parameter
+ *  passed a fixed text is fixed for that call (TradingView/ta/10 checkLTF). Rails + mutants:
+ *  ast/historyDynamicOffsetCallSite.test.js. */
+/** 103 = (engine 103 train, #4090 + #4091 + #4097 + #4098; fix/coverage-b-v6-and-history, coverage-b item 4b; the coordinator numbers the train)
+ *  v6 `a and b` / `a or b` WITH HISTORY ON THE RIGHT is the lazy `?:` arm it means (`a ? b : false`, `a ? true : b`),
+ *  respelled in place by the runtime frontend and served under the `?:` rules (W4 T4 / HIST-S3), where it was refused
+ *  `runtime:conditional-history`. Q-CT1 (vw-andor-history, RDDT 667 + SPY 8,508 bars) B01 / B02 / B04: 0 differing
+ *  bars; B03 / B05 (crossover, rising: not served in an arm) stop by name. runtime/__tests__/v6AndOrHistory.test.js. */
+/** 103 = (engine 103 train, #4090 + #4091 + #4097 + #4098; fix/coverage-b-method-overloads, coverage-b item 4c; the coordinator numbers the train)
+ *  METHOD OVERLOADS ON ONE RECEIVER TYPE, TOLD APART BY ARGUMENT COUNT: where the counts each declaration accepts
+ *  (defaults counted) are pairwise disjoint, the call's count picks it (`sameTyByArity`, `resolveMethod`), where every
+ *  such script refused `runtime:udt-method` (jason5480/chrono_utils/7 `init`; trailing-take-profit). Overlapping or
+ *  equal counts and a count none takes still refuse by name. runtime/__tests__/methodOverloadArity.test.js. */
+export const SCRIPT_ENGINE_VERSION = 103
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -9,7 +9,7 @@
  * A metric with no daily history (an intraday-only count, or a universe whose daily rows this page
  * does not hold) falls back to today's own intraday range, and says so.
  */
-import { panelDef, clipToSession, seriesStats, dayRange } from './intradayPanels'
+import { panelDef, clipToSession, seriesStats, dayRange, changeTone, changeToneOf } from './intradayPanels'
 
 export const TYPICAL_SESSIONS = 60
 export const CAP = 3
@@ -98,6 +98,7 @@ export function meterRow(panel, reading, dailyRows) {
   return {
     ...reading, def, typical, unit, scale,
     basis: typical != null ? 'typical' : unit != null ? 'range' : null,
-    tone: reading.change > 0 ? 'gain' : reading.change < 0 ? 'loss' : null,
+    // (owner 2026-12-05) a lower-is-better custom metric falling is a gain
+    tone: changeTone(reading.change, def.series.length === 1 ? changeToneOf(def.series[0]) : undefined),
   }
 }

@@ -89,8 +89,9 @@ function Result({ result }) {
  * @param {string} [props.sym]
  * @param {Function} [props.compute] `computeHeadless` (tests); loaded on demand otherwise
  */
-export default function SignalBacktest({ def, bars, tf = null, sym = null, compute = null, where = "this chart's history" }) {
-  const [open, setOpen] = useState(false)
+export default function SignalBacktest({ def, bars, tf = null, sym = null, compute = null, where = "this chart's history", initialOpen = false }) {
+  // ⭐ coverage C (2026-12-06): a "backtest" ask opens the card at once (BACKTEST_ASK); otherwise closed until opened
+  const [open, setOpen] = useState(Boolean(initialOpen))
   const [result, setResult] = useState(null)
   const proof = useMemo(() => proofOf(def), [def])
   useEffect(() => {
@@ -117,7 +118,7 @@ export default function SignalBacktest({ def, bars, tf = null, sym = null, compu
   }, [open, def, bars, tf, sym, compute, proof])
   if (!def) return null
   return (
-    <details style={S.box} data-signal-backtest="" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details style={S.box} data-signal-backtest="" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary style={S.summary}>How it did on {where}</summary>
       {open && result ? <Result result={result} /> : null}
     </details>

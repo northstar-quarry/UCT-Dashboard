@@ -143,12 +143,12 @@ describe('a press on a watchlist row', () => {
   it('P3 the name is withdrawn once the charts leave the centre it was named from', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
-    await act(async () => { await sleep(5) })
+    await act(async () => { await sleep(60) })
     await act(async () => { view.store.set('D3') })     // the click flipped to it
     expect(hoisted.named).toEqual([['D0', 'D3'], ['D0', null]])
     hoisted.named.length = 0
     await act(async () => { pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 0 }) })
-    await act(async () => { await sleep(5) })
+    await act(async () => { await sleep(60) })
     await act(async () => { view.store.set('D8') })     // the charts went elsewhere (an arrow, another list)
     expect(hoisted.named).toEqual([['D3', 'D5'], ['D3', null]])
   })
@@ -156,7 +156,7 @@ describe('a press on a watchlist row', () => {
   it('P4 not while the charts still show the centre', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
-    await act(async () => { await sleep(30) })
+    await act(async () => { await sleep(60) })
     expect(hoisted.named).toEqual([['D0', 'D3']])
     expect(hoisted.typed.get('D0')).toBe('D3')
   })
@@ -164,7 +164,7 @@ describe('a press on a watchlist row', () => {
   it('P5 never a name someone else published since', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
-    await act(async () => { await sleep(5) })
+    await act(async () => { await sleep(60) })
     hoisted.typed.set('D0', 'ZZZ')                      // a typed search named the centre's next since
     await act(async () => { view.store.set('D3') })
     expect(hoisted.named).toEqual([['D0', 'D3']])
@@ -178,7 +178,10 @@ describe('a press on a watchlist row', () => {
     // the check would read the name the press's own task never published, and fail on correct code
     act(() => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
     expect(hoisted.named, 'not in the pointerdown task').toEqual([])
-    await act(async () => { await sleep(5) })
+    // (2026-12-06) nor in a zero timer ahead of the press's own frame: after that frame (utils/afterPaint)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(hoisted.named, 'not before the press has painted').toEqual([])
+    await act(async () => { await sleep(60) })
     expect(hoisted.named).toEqual([['D0', 'D3']])
   })
 
@@ -186,7 +189,7 @@ describe('a press on a watchlist row', () => {
     const view = await mount()
     act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
     const before = hoisted.flushed
-    await act(async () => { await sleep(5) })
+    await act(async () => { await sleep(60) })
     expect(hoisted.named).toEqual([['D0', 'D4']])
     expect(hoisted.flushed - before, 'the naming ran in flushSync').toBeGreaterThan(0)
   })
@@ -194,7 +197,7 @@ describe('a press on a watchlist row', () => {
   it('P6b a press whose click switched the charts before its task names nothing', async () => {
     const view = await mount()
     await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }); view.store.set('D3') })
-    await act(async () => { await sleep(5) })
+    await act(async () => { await sleep(60) })
     expect(hoisted.named).toEqual([])
   })
 

@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import SignalBacktest from './SignalBacktest'
+import { BACKTEST_ASK } from './signalBacktestDoor'
 
 const close = { type: 'series', name: 'close' }
 const num = (value) => ({ type: 'num', value })
@@ -44,6 +45,21 @@ describe('G7 SignalBacktest panel', () => {
     expect(calls).toBe(0)
     openPanel(container)
     await waitFor(() => expect(calls).toBe(1))
+  })
+
+  // ⭐ coverage C (2026-12-06, audit item 6): a "backtest" ask opens the card at once and it computes; the mutant that
+  // ignores `initialOpen` (useState(false)) leaves it closed, with no result, and turns this red
+  it('a backtest ask opens the card at once: computed with no press', async () => {
+    let calls = 0
+    const { container } = render(<SignalBacktest def={CLEAN} bars={bars} initialOpen
+      compute={(...a) => { calls += 1; return computeWith(series(10))(...a) }} />)
+    expect(container.querySelector('details[data-signal-backtest]').open).toBe(true)
+    await waitFor(() => expect(container.querySelector('[data-backtest-trust="trusted"]')).toBeTruthy())
+    expect(calls).toBe(1)
+  })
+  it('BACKTEST_ASK reads the asks that mean a backtest, and not others', () => {
+    for (const ask of ['backtest the 20/50 EMA cross', 'Back-test it on this chart', 'how would this have backtested?']) expect(BACKTEST_ASK.test(ask), ask).toBe(true)
+    for (const ask of ['plot the 20 EMA', 'color the bars when RSI > 70', 'test it']) expect(BACKTEST_ASK.test(ask), ask).toBe(false)
   })
 
   it('opened on a clean signal: every rate beside its base rate', async () => {

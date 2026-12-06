@@ -1870,7 +1870,23 @@ export function compareObjects(vendorObjs, ourObjs, colour = null, records = nul
   return { ...graded, reason: `${graded.reason}; ${said}`, ...named }
 }
 
+/** ⭐ COVERAGE ITEM 5 (2026-12-06) — A POLYLINE TRADINGVIEW DRAWS IS NEVER GRADED AWAY. Until `tv_capture.js` read
+ *  `graphics().dwgpolylines()` no capture held a polyline, so a script whose drawing is a polyline graded on its other
+ *  families alone (multicator-table's seven HUD polylines were never seen). This chart draws no polyline yet: when the
+ *  capture holds one, the object verdict is a DIVERGE that names them, never a MATCH. */
+export function polylineGap(vendorObjs) {
+  const n = vendorObjs && vendorObjs.counts && Number.isFinite(vendorObjs.counts.polylines) ? vendorObjs.counts.polylines : 0
+  return n > 0 ? `TradingView draws ${n} polyline(s) and this chart draws no polyline` : null
+}
+
 function gradeObjects(vendorObjs, ourObjs, colour = null, records = null) {
+  const graded = gradeObjectsBeforePolylines(vendorObjs, ourObjs, colour, records)
+  const gap = polylineGap(vendorObjs)
+  if (!gap || graded.verdict === 'INCONCLUSIVE') return graded
+  return { ...graded, verdict: 'DIVERGE', polylines: vendorObjs.counts.polylines, reason: graded.verdict === 'MATCH' ? gap : `${graded.reason}; ${gap}` }
+}
+
+function gradeObjectsBeforePolylines(vendorObjs, ourObjs, colour = null, records = null) {
   if (!vendorObjs) return { verdict: 'INCONCLUSIVE', reason: 'our side draws objects but the capture recorded none — re-capture with graphics' }
   // ⭐ OUR SCRIPT HAS NO DRAWING PROGRAM AT ALL. That is an answer, not a missing
   // one: if TradingView drew nothing either, the two agree; if it drew something,
@@ -1878,7 +1894,7 @@ function gradeObjects(vendorObjs, ourObjs, colour = null, records = null) {
   // plot-only live capture read INCONCLUSIVE here while both sides drew zero.)
   if (ourObjs && ourObjs.drawsObjects === false) {
     const vc = vendorObjs.counts || {}
-    const vendorTotal = ['lines', 'labels', 'boxes', 'tables', 'tableCells', 'linefills']
+    const vendorTotal = ['lines', 'labels', 'boxes', 'tables', 'tableCells', 'linefills', 'polylines']
       .reduce((n, f) => n + (Number.isFinite(vc[f]) ? vc[f] : 0), 0)
     const unreadable = Array.isArray(vendorObjs.unreadable) && vendorObjs.unreadable.length
     if (unreadable) return { verdict: 'INCONCLUSIVE', reason: `our script draws no objects; the capture could not read ${vendorObjs.unreadable.join(', ')}` }
@@ -2864,6 +2880,29 @@ function compareTrades(refTrades, ourTrades, tick) {
         !sameCurrency(o.profit, r.profit) && 'profit',
       ].find(Boolean)
       if (bad) return { verdict: 'DIVERGE', reason: `${bad} differs at ${r.entryTime}`, first: { time: r.entryTime, rule: ruleOf(r) } }
+    }
+  }
+  // ⭐ (2026-12-06, coverage C) THE FILL SEQUENCE. Trades the canonical order cannot tell apart (one entry bar, one
+  // exit bar, one exit price, one size: w9-x2-partial's two take-profits one open gaps through) are still listed in
+  // the order their exits FILLED. Within each such tie, the exit ids both sides name are compared in list order (`n`,
+  // the trade number), so a run that fills the same two orders the other way round is a DIVERGE.
+  const tieKey = (t) => `${t.entryTime}|${t.exitTime}|${t.exitPrice}|${t.qty}`
+  const seqOf = (list) => {
+    const m = new Map()
+    for (const t of [...list].sort((x, y) => (x.n ?? 0) - (y.n ?? 0))) {
+      if (!m.has(tieKey(t))) m.set(tieKey(t), [])
+      m.get(tieKey(t)).push(t)
+    }
+    return m
+  }
+  const ourSeq = seqOf(ourTrades)
+  for (const [k, refTie] of seqOf(refTrades)) {
+    const ourTie = ourSeq.get(k) || []
+    if (refTie.length < 2 || ourTie.length !== refTie.length) continue
+    if (!refTie.every((t) => typeof t.exitLabel === 'string') || !ourTie.every((t) => typeof t.exitLabel === 'string')) continue
+    if (refTie.some((t, i) => t.exitLabel !== ourTie[i].exitLabel)) {
+      const r = refTie[0]
+      return { verdict: 'DIVERGE', reason: `fill sequence differs at ${r.entryTime} (reference ${refTie.map((t) => t.exitLabel).join(' > ')}, ours ${ourTie.map((t) => t.exitLabel).join(' > ')})`, first: { time: r.entryTime, rule: ruleOf(ourTie[0]) } }
     }
   }
   return { verdict: 'MATCH', reason: 'every trade and value equal', first: null }

@@ -1,0 +1,17 @@
+//@version=5
+indicator("ZigZag polyline probe", overlay=true, max_polylines_count=10)
+n = input.int(5, "Bars each side")
+ph = ta.pivothigh(high, n, n)
+pl = ta.pivotlow(low, n, n)
+var pts = array.new<chart.point>()
+if not na(ph)
+    pts.push(chart.point.from_index(bar_index - n, ph))
+if not na(pl)
+    pts.push(chart.point.from_index(bar_index - n, pl))
+if pts.size() > 40
+    pts.shift()
+var polyline zz = na
+if barstate.islast
+    polyline.delete(zz)
+    zz := polyline.new(pts, false, false, xloc.bar_index, color.orange, line_width = 2)
+plot(close, "close", display = display.none)
