@@ -1,10 +1,12 @@
 // M1 PR2b — under `on`, the NLM-1 INSTANT gate HONOURS a step-target decline (AUDIT-2 round 2: the line
 // `if (rails.steps(…instant…)?.decline) return 'step-target'` had no test — a mutant removing it survived every ledger test).
-// The instant coverage case (deixis#60, routing v2): "make TSLA 60m, also swtich this to 1M" with a chart clicked — the instant
+// The instant coverage case (deixis#60, routing v2): "make TSLA 60m, also switch this to 1M" with a chart clicked — the instant
 // reader writes TSLA alone (with the other clause's value) and never the clicked chart. Under `on` the step check DECLINES that
 // reading: the message goes to the MODEL (one turn) and NOTHING is written instantly. The model here answers with no plan, so the
 // board is exactly as it was. Shadow: the decline is counted only — the instant write is master's.
 // `on` through the flag's test seam, cap lifted in this file only.
+// #4096 (backlog #3): spelled "switch" (was the corpus's "swtich") — a misspelling now goes to the model before any instant
+// reading, so the gate's decline is exercised on the correctly spelled phrasing (the same instant reading).
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import process from 'node:process'
 import { cleanup } from '@testing-library/react'
@@ -21,7 +23,7 @@ vi.mock('../flag', async (orig) => {
 afterEach(() => { cleanup(); _setLedgerTestMode(null); _resetLedger() })
 
 const SYMS = ['SPY', 'QQQ', 'NVDA', 'TSLA']
-const TEXT = 'make TSLA 60m, also swtich this to 1M'
+const TEXT = 'make TSLA 60m, also switch this to 1M'
 async function run(mode) {
   _resetLedger(); _setLedgerTestMode(mode === 'off' ? null : mode)
   const p = setupPanel()
