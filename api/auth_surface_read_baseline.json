@@ -772,6 +772,62 @@
    "kind": "inline",
    "marker": "verify_scope_token",
    "reason": "Gated INLINE in the handler body by verify_scope_token (not a Depends), module api.routers.flow_alert_receipt: the server-rendered page for the same receipt, on the exact URL api/flow_alert_link.alert_detail_url mints. Same two tiers and same reasoning as /api/alert-receipt; it renders a paywall teaser in place of the print table for a caller without a paid session. Server-rendered rather than an SPA route because the summary tier must answer a caller with NO session, so it cannot sit behind AuthGuard."
+  },
+  {
+   "method": "GET",
+   "path": "/live-trading-room/terms",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Public terms of service page for the live trading room, the sibling of /live-trading-room and served exactly like it: static HTML (app/public/live-trading-room/terms.html) via FileResponse with Cache-Control public, max-age=300. No member data, no query, nothing read from a database, and it must be crawlable: a terms of service page behind a login would defeat its purpose. Registered before the /live-trading-room static mount, which would otherwise look for a file called `terms` and 404. Recorded 2026-12-05: the routes shipped in 8026284830 without a baseline entry, so the auditor counted all 8 (GET+HEAD x no-slash+slash) as new unrecorded open reads and both test_auth_surface_reads and test_open_reads_gate's census were red on master."
+  },
+  {
+   "method": "GET",
+   "path": "/live-trading-room/terms/",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Trailing-slash form of /live-trading-room/terms: answers a 301 RedirectResponse to the no-slash URL and serves no content at all, so there is nothing here to gate. Same provenance as its target, recorded 2026-12-05."
+  },
+  {
+   "method": "HEAD",
+   "path": "/live-trading-room/terms",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Public terms of service page for the live trading room, the sibling of /live-trading-room and served exactly like it: static HTML (app/public/live-trading-room/terms.html) via FileResponse with Cache-Control public, max-age=300. No member data, no query, nothing read from a database, and it must be crawlable: a terms of service page behind a login would defeat its purpose. Registered before the /live-trading-room static mount, which would otherwise look for a file called `terms` and 404. Recorded 2026-12-05: the routes shipped in 8026284830 without a baseline entry, so the auditor counted all 8 (GET+HEAD x no-slash+slash) as new unrecorded open reads and both test_auth_surface_reads and test_open_reads_gate's census were red on master."
+  },
+  {
+   "method": "HEAD",
+   "path": "/live-trading-room/terms/",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Trailing-slash form of /live-trading-room/terms: answers a 301 RedirectResponse to the no-slash URL and serves no content at all, so there is nothing here to gate. Same provenance as its target, recorded 2026-12-05."
+  },
+  {
+   "method": "GET",
+   "path": "/live-trading-room/privacy",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Public privacy policy page for the live trading room, the sibling of /live-trading-room and served exactly like it: static HTML (app/public/live-trading-room/privacy.html) via FileResponse with Cache-Control public, max-age=300. No member data, no query, nothing read from a database, and it must be crawlable: a privacy policy page behind a login would defeat its purpose. Registered before the /live-trading-room static mount, which would otherwise look for a file called `privacy` and 404. Recorded 2026-12-05: the routes shipped in 8026284830 without a baseline entry, so the auditor counted all 8 (GET+HEAD x no-slash+slash) as new unrecorded open reads and both test_auth_surface_reads and test_open_reads_gate's census were red on master."
+  },
+  {
+   "method": "GET",
+   "path": "/live-trading-room/privacy/",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Trailing-slash form of /live-trading-room/privacy: answers a 301 RedirectResponse to the no-slash URL and serves no content at all, so there is nothing here to gate. Same provenance as its target, recorded 2026-12-05."
+  },
+  {
+   "method": "HEAD",
+   "path": "/live-trading-room/privacy",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Public privacy policy page for the live trading room, the sibling of /live-trading-room and served exactly like it: static HTML (app/public/live-trading-room/privacy.html) via FileResponse with Cache-Control public, max-age=300. No member data, no query, nothing read from a database, and it must be crawlable: a privacy policy page behind a login would defeat its purpose. Registered before the /live-trading-room static mount, which would otherwise look for a file called `privacy` and 404. Recorded 2026-12-05: the routes shipped in 8026284830 without a baseline entry, so the auditor counted all 8 (GET+HEAD x no-slash+slash) as new unrecorded open reads and both test_auth_surface_reads and test_open_reads_gate's census were red on master."
+  },
+  {
+   "method": "HEAD",
+   "path": "/live-trading-room/privacy/",
+   "kind": "public",
+   "requires_dist": true,
+   "reason": "Trailing-slash form of /live-trading-room/privacy: answers a 301 RedirectResponse to the no-slash URL and serves no content at all, so there is nothing here to gate. Same provenance as its target, recorded 2026-12-05."
   }
  ]
 }
