@@ -354,6 +354,8 @@ export function registerLayoutCapabilities() {
   // ── layout.open ──
   registerCapability({
     name: 'layout.open',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits', 'listView', 'gridCell', 'multiChart', 'comparePanel', 'journal', 'periodSort', 'flaggedList', 'calendar', 'newsLibrary', 'terminalBoard', 'drawingBoards', 'screener', 'breadth'],
     target: 'layouts',
     surfaces: ['charts'],
     exclusive: true,

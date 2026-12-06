@@ -350,6 +350,8 @@ export function registerRecentlyDeletedCapabilities() {
   // ── recentlyDeleted.restore ──
   registerCapability({
     name: 'recentlyDeleted.restore',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits', 'watchlist', 'drawing', 'alert', 'indicatorAlert'],
     surfaces: ['charts'],
     target: 'recentlyDeleted',
     risk: 'confirm',

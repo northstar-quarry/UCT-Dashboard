@@ -302,6 +302,8 @@ export function registerAlertCapabilities() {
   // ── alert.create ──
   registerCapability({
     name: 'alert.create',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['alert'],
     surfaces: ['charts'],
     target: 'alertLibrary',
     risk: 'confirm',
