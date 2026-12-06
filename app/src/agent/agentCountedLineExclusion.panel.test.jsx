@@ -15,6 +15,9 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import { _resetAgentConfig } from './agentClient'
+import { makeBoard } from './__fixtures__/board'
+import { mergeChartSettings } from '../components/chart/chartDefaults'
+import { wholeLinesNamed } from './spatialCheck'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -147,5 +150,44 @@ describe('(g) planner v2 (installStepServer): the same outcomes through v2 steps
   it('control: owner sentence — a SPLIT step on a top chart → never written', async () => {
     const r = await runV2(GRID, OWNER, [tf(2), tf(0), { reply: '' }])
     expect(r.changed.includes(0), r.text.slice(-300)).toBe(false)
+  }, 60000)
+})
+
+// ── #4019 review pins (C2, C3): the counted-line reader's two guards ────────────────────────────────────────────────────
+// C2 — countedLine's ORD_W guard: an ORDINAL count ("the first two", "the last two") is a reading-order count (the ordinal
+// reader's), never a whole line. Without it the line resolver maps first→top / last→bottom and names that line's charts.
+// C3 — the PLACE_BEFORE / NOT_TARGET_PREP skip on the counted TARGET reader: a counted line that is the frame of a place
+// ("the middle one of the top two") or a preposition's object ("onto the top two") is not itself the target.
+const R23 = { widgets: [W('w0', 0, 0, 12, 10), W('w1', 12, 0, 12, 10), W('w2', 0, 10, 8, 10), W('w3', 8, 10, 8, 10), W('w4', 16, 10, 8, 10)], syms: ['SPY', 'QQQ', 'NVDA', 'AAPL', 'TSLA'] }
+const linesNamed = (board, t) => {
+  const fb = makeBoard(board.widgets.map(w => ({ ...w, opts: { settings: mergeChartSettings(null), tf: 'D' } })), Object.fromEntries(board.widgets.map((w, i) => [`N:${w.id}`, board.syms[i]])))
+  return [...wholeLinesNamed(t, fb.host.charts.list())]
+}
+describe('#4019 C2: an ordinal count is never a whole line', () => {
+  it.each([['GRID', 'make the first two weekly'], ['GRID', 'make the last two weekly'], ['R23', 'make the first two weekly']])('%s: "%s" names no line', (bn, t) => {
+    expect(linesNamed({ GRID, R23 }[bn], t)).toEqual([])
+  })
+  it('control: "make the top two weekly" names the top row', () => { expect(linesNamed(GRID, 'make the top two weekly')).toEqual(['w0', 'w1']) })
+  // through the panel: on a row of two over a row of three, "the first two" with a plan on SPY + NVDA (not the reading-order
+  // pair) is confirmed with BOTH charts named as unsure — the words name neither as a line — and nothing is written
+  it('panel: R23 "make the first two weekly", plan on SPY + NVDA → nothing written, both named as unsure', async () => {
+    const m = p.mount(R23.widgets, Object.fromEntries(R23.widgets.map((w, i) => [`N:${w.id}`, R23.syms[i]])))
+    const snap = () => R23.widgets.map(w => JSON.stringify(m.board.state.widgets.find(x => x.id === w.id) || null))
+    const before = snap()
+    p.st.envelopes.push((b) => p.env('apply', [0, 2].map(i => ({ action: 'chart.setTimeframe', target: refOf(b, i), args: { timeframe: 'W' } }))))
+    const out = String(await m.say('make the first two weekly') || '')
+    expect(snap()).toEqual(before)
+    expect(out).toMatch(/sure you meant Chart \(SPY\) and Chart \(NVDA\)/)
+  }, 60000)
+})
+describe('#4019 C3: a counted line that frames a place or is a preposition\'s object is not the target', () => {
+  it.each(['make the middle one of the top two weekly', 'make the left one of the top two weekly', 'make the first chart in the top two weekly', 'put AAPL onto the top two'])('"%s" names no line', (t) => {
+    expect(linesNamed(GRID, t)).toEqual([])
+  })
+  // (a move clause is skipped before either guard: not a C3 kill, kept as a control)
+  it('control: "move AAPL to the top two" names no line', () => { expect(linesNamed(GRID, 'move AAPL to the top two')).toEqual([]) })
+  it('panel: GRID "make the middle one of the top two weekly", plan on both top charts → nothing written', async () => {
+    const r = await runV1(GRID, 'make the middle one of the top two weekly', [0, 1])
+    expect(r.changed, r.out).toEqual([])
   }, 60000)
 })
