@@ -125,6 +125,7 @@ import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
 import { setterPineParams, setterPineParamsOfAny } from '../objectSetterParams.js'
 // ⭐⭐ ENGINE 54 — the source call a drawing is made at, as the host object pass names it
 import { objectSiteKey } from './objectProgram.js'
+import { pointFieldsOf } from './pineObjects.js'
 
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
@@ -724,6 +725,35 @@ function readTypeFields(toks) {
  * otherwise depend on walk order. Pine forbids the duplicate outright; keeping
  * the first is the stable answer, and it is recorded rather than assumed.
  */
+/** ⭐⭐ ENGINE 102 — the built-in `chart.point` record (see its registration in `buildRuntimeIr`). */
+export const CHART_POINT_TYPE = 'chart.point'
+const CHART_POINT_SHORTHANDS = new Set(['chart.point.from_index', 'chart.point.from_time', 'chart.point.now'])
+function chartPointType() {
+  const f = (name, type) => ({ name, type, typeArgs: null, def: null, tok: null })
+  return { name: CHART_POINT_TYPE, fields: [f('time', 'int'), f('index', 'int'), f('price', 'float')], tok: null, builtin: true }
+}
+function scriptNamesChartPoint(stmts) {
+  for (const st of stmts) {
+    for (const t of st.header || []) {
+      if (t && t.kind === 'ident' && /^chart\.point(\.|$)/.test(String(t.value))) return true
+      if (t && Array.isArray(t.typeArgs) && t.typeArgs.some((a) => /chart\.point/.test(JSON.stringify(a)))) return true
+    }
+    if (st.sub && st.sub.length && scriptNamesChartPoint(st.sub)) return true
+  }
+  return false
+}
+/** A `chart.point.from_index/from_time/now(…)` call → the same point as `chart.point.new(time=, index=,
+ *  price=)` (named), through `pineObjects.js::pointFieldsOf`, the table the host lane reads; any other
+ *  call is returned as it is; a shorthand whose arguments are not Pine's → null. */
+function chartPointAsNew(node) {
+  if (!node || !CHART_POINT_SHORTHANDS.has(String(node.name || ''))) return node
+  const f = pointFieldsOf(node)
+  if (!f) return null
+  const tok = node.tok
+  return { type: 'call', name: 'chart.point.new', tok,
+    args: ['time', 'index', 'price'].map((name) => ({ name, value: f[name], tok })) }
+}
+
 export function collectUdtTypes(stmts, out) {
   const acc = out || new Map()
   for (const st of stmts) {
@@ -2492,6 +2522,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ EVERY `type Foo` THIS SCRIPT DECLARES, collected before the walk — see
    *  `collectUdtTypes` for why the order matters. `typeName → {name, fields}`. */
   const udtTypes = collectUdtTypes(stmts)
+  // ⭐⭐ ENGINE 102 — `chart.point` IS A BUILT-IN RECORD: Pine's reference gives it three fields,
+  // `time` (int), `index` (int) and `price` (float), and every constructor is `.new` with some of
+  // them `na` (`chart.point.from_index` leaves `time` na, `from_time` leaves `index` na, `now` reads
+  // `time` / `bar_index`). Registered only when the script names it, so no other script's type
+  // table changes; a script's own `type` of the same name is not legal Pine and is never overwritten.
+  if (!udtTypes.has(CHART_POINT_TYPE) && scriptNamesChartPoint(stmts)) udtTypes.set(CHART_POINT_TYPE, chartPointType())
 
   // The resolver's environment holds ONLY pure bindings. A mutable name never
   // enters it — that is what keeps the two lanes from disagreeing about a name.
@@ -5714,6 +5750,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  its own declaration is what Pine means too. */
   const udtCtorOf = (node) => {
     if (!node || node.type !== 'call') return null
+    if (CHART_POINT_SHORTHANDS.has(String(node.name || ''))) return udtTypes.get(CHART_POINT_TYPE) || null
     const split = splitMethodName(String(node.name || ''))
     if (!split || split.method !== 'new') return null
     return udtTypes.get(split.recv) || null
@@ -5874,7 +5911,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    * ⭐ A FIELD WITH NO DEFAULT IS `na`, which is Pine's own rule and the same
    * answer `var float x = na` already gives in this lane.
    */
-  const lowerRecordNew = (ctor, node, scope) => {
+  const lowerRecordNew = (ctor, nodeIn, scope) => {
+    const node = chartPointAsNew(nodeIn)
+    if (!node) {
+      note('runtime:udt')
+      throw new RuntimeRefusal('runtime:udt',
+        `\`${nodeIn.name}\` — its arguments are not the ones Pine's reference gives it`, locate(nodeIn.tok))
+    }
     const fields = ctor.fields
     if (!fields.length) {
       // ⛔ A TYPE WHOSE FIELDS THIS LANE COULD NOT READ IS REFUSED, NOT BUILT
