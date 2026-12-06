@@ -368,3 +368,47 @@ def test_a_cup_starts_at_its_peak_not_a_lower_left_lip():
     # end to end: the lower lip would win the overlap on fit; with the rule the drawn cup starts at the peak
     assert [b.k0 for b in structure._suppress(structure._true_left_lip([peak, lower]), 200)] == [10]
     assert [b.k0 for b in structure._suppress([peak, lower], 200)] == [20], "control: without the rule the lower lip wins"
+
+
+def test_a_lone_bad_print_wick_is_clipped_to_its_neighbours():
+    """NVDA 2024-06-10 (split day) carries a high of 195.95 on a 120-122 candle; that print must not reach the read."""
+    from api.services.chart_iq.v5 import series
+    bar = lambda t, o, h, l, c: {"t": t, "o": o, "h": h, "l": l, "c": c, "v": 1}
+    out = series.clean([bar("a", 118, 121, 117, 120), bar("b", 120.37, 195.95, 117.01, 121.79), bar("c", 121, 123, 119, 122)])
+    assert out[1]["h"] == 123 and out[1]["l"] == 117.01
+    low = series.clean([bar("a", 50, 51, 49, 50), bar("b", 50, 51, 20, 50.5), bar("c", 50, 52, 49.5, 51)])
+    assert low[1]["l"] == 49
+    real = series.clean([bar("a", 100, 102, 99, 101), bar("b", 101, 130, 100, 128), bar("c", 128, 131, 125, 130)])
+    assert real[1]["h"] == 130, "control: a big move whose body follows the wick is real and untouched"
+    squeeze = series.clean([bar("a", 14, 14.1, 13.5, 14), bar("b", 16.7, 25.85, 16.24, 20.08), bar("c", 19, 19, 17, 18)])
+    assert squeeze[1]["h"] == 25.85, "an event day (DJT 2023-07-21: body +43%) keeps its wick"
+
+
+def test_v5_sends_the_cycle_and_the_trigger_stop_to_the_chart():
+    """The cycle of price action and the setting-up trigger / stop are DRAWN (v4 shape), not only named in the text."""
+    from api.services.chart_iq import pipeline as P
+    ev = [{"d": "2024-01-02", "state": "EMA crossback"}, {"d": "2024-02-01", "state": "Wedge drop"},
+          {"d": "2024-02-05", "state": "Reversal extension"}, {"d": "2024-02-09", "state": "Reversal extension"},
+          {"d": "2024-02-20", "state": "Wedge pop"}] + [{"d": "2024-03-%02d" % i, "state": s} for i, s in
+                                                         enumerate(["EMA crossback", "Wedge drop", "Wedge pop", "EMA crossback", "Wedge drop", "Wedge pop", "Wedge pop"], 1)]
+    cyc = P._v5_cycle({"cycle": {"events": ev}}, "2024-01-15")
+    assert all(c["d"] >= "2024-01-15" for c in cyc), "only the chart window"
+    assert all(a["stage"] != b["stage"] for a, b in zip(cyc, cyc[1:])), "a repeat of the same state is not a new leg"
+    assert len(cyc) == P.CYCLE_LEGS and cyc[-1]["d"] == "2024-03-06"
+    assert [c["bear"] for c in cyc if c["stage"] == "Wedge drop"] == [True, True] and not cyc[-1]["bear"]
+    w = P._v5_watches({"watch": [{"kind": "pivot", "price": 50.0}, {"kind": "inside day", "price": 51.234, "stop": 49.5},
+                                 {"kind": "UnR", "price": 48.0}]})
+    assert w == [{"kind": "inside day", "trigger": 51.23, "stop": 49.5}, {"kind": "UnR", "trigger": 48.0, "stop": None}]
+
+
+def test_v5_payload_carries_cycle_markers(monkeypatch):
+    """End to end through pipeline.analyze_v5: a real read's cycle reaches the payload the overlay draws."""
+    from api.services.chart_iq import pipeline as P
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78), (20, 70), (20, 90))
+    monkeypatch.setattr(P, "_daily", lambda t, a, n=520: [dict(b, v=b.get("v", 1000)) for b in bars])
+    monkeypatch.setattr(P, "latest_day", lambda: bars[-1]["t"])
+    r = P.analyze_v5("T", bars[-1]["t"])
+    assert "error" not in r, r
+    want = [e for e in r["read"]["cycle"]["events"] if e["d"] >= r["window"][0]]
+    assert want, "control: the fixture has cycle events in the window"
+    assert r["cycle"] and {c["stage"] for c in r["cycle"]} <= {e["state"] for e in want}
