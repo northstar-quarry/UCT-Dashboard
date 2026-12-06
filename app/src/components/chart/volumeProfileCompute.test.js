@@ -31,8 +31,8 @@ describe('volume profile (coverage item 9)', () => {
   })
 
   it('sizes rows in whole ticks when given the tick, rounded up', () => {
-    const q = volumeProfile([{ t: 1, h: 109.5, l: 100, c: 104, v: 80 }], { bins: 4, tick: 0.25 })
-    expect(q.step).toBeCloseTo(2.5, 12) // 9.5 / 4 = 2.375 -> 10 ticks of 0.25
+    const q = volumeProfile([{ t: 1, h: 109.5, l: 100, c: 104, v: 80 }], { bins: 8, tick: 0.25 })
+    expect(q.step).toBeCloseTo(1.25, 12) // 9.5 / 8 = 1.1875 -> 5 ticks of 0.25
     expect(volumeProfile([{ t: 1, h: 108, l: 100, c: 104, v: 80 }], { bins: 8, tick: 0.01 }).step).toBeCloseTo(1, 12)
   })
 
