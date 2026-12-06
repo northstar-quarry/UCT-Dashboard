@@ -32,8 +32,11 @@ const stored = (b, id) => JSON.stringify(b.state.widgets.find(w => w.id === id))
 const symOf = (b, id) => b.state.groupSyms[`N:${id}`]
 const snapshot = (b, ids) => ids.map(id => [stored(b, id), symOf(b, id)])
 const spyRef = (body) => body.context.charts.find(c => c.label === 'Chart (SPY)').ref
+// The scripted plan sets the timeframe the member's words ask for ("…to 1h" → 60, every other shape weekly): a plan that set
+// WEEKLY for "SPY to 1h" contradicted the request, and #4033's timeframe accounting truthfully said no chart became hourly.
+const planTf = (t) => (/\b1h\b/i.test(String(t || '')) ? '60' : 'W')
 const OPS = {
-  timeframe: (b) => ({ action: 'chart.setTimeframe', target: spyRef(b), args: { timeframe: 'W' } }),
+  timeframe: (b, t) => ({ action: 'chart.setTimeframe', target: spyRef(b), args: { timeframe: planTf(t) } }),
   ema: (b) => ({ action: 'indicator.add', target: b.context.indicatorEdits.find(x => x.symbol === 'SPY').ref, args: { defId: 'ema', inputs: [{ key: 'period', value: 20 }] } }),
 }
 const CONTEXTS = [
@@ -60,7 +63,7 @@ describe('TARGET-SHAPED, any verb position: an off-board ticker as the subject �
   it.each(CASES)('"%s" (%s)', async (t, ctx, syms, sel, op) => {
     const m = mount(syms, sel)
     const before = snapshot(m.board, ids(syms))
-    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body)]))
+    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body, t)]))
     await m.say(t)
     expect(asked(), transcript()).toBe(true)
     expect(snapshot(m.board, ids(syms)), transcript()).toEqual(before)
@@ -101,7 +104,7 @@ describe('ON-BOARD SUBJECT: the ticker IS the target chart → the change runs',
     const m = mount(syms, sel)
     const others = ids(syms).filter(id => id !== 'w0')
     const before = snapshot(m.board, others), spy0 = stored(m.board, 'w0')
-    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body)]))
+    p.st.envelopes.push((body) => p.env('apply', [OPS[op](body, t)]))
     await m.say(t)
     expect(asked(), transcript()).toBe(false)
     expect(stored(m.board, 'w0'), transcript()).not.toBe(spy0)
