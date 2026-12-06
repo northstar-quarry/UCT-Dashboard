@@ -186,7 +186,9 @@ function readNames(host, text, ops) {
     const v = groundingOf(w)
     if (!v) out.unanswered.push(w)
     else if (v.kind === 'ambiguous') out.ambiguous.push(w)
-    else if ((v.kind === 'name' || v.kind === 'ticker') && v.ticker && !values.has(upper(v.ticker))) out.names.push({ word: w, ticker: upper(v.ticker) })
+    // ⛔ only a COMPANY NAME (AUDIT-2 #4015): a word the search knows only as a ticker ("couple" → COUPLE, "now" → NOW) is an everyday
+    // word here — a ticker typed as a ticker is the target-ticker rail's own (targetTickerConflict), never this reader's
+    else if (v.kind === 'name' && v.ticker && !values.has(upper(v.ticker))) out.names.push({ word: w, ticker: upper(v.ticker) })
   }
   return out
 }
