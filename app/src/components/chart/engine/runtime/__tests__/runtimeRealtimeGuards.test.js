@@ -108,9 +108,10 @@ describe('⭐ an objects run falling back to its plain run is named by the plain
   const OBJ = {
     id: 'rt-obj', meta: { runtimeHistory: 'listing' },
     compute: { kind: 'runtime', fn: 'runtime:rt-obj', outputs: { v: 0 }, objects: true,
-      // ⭐ a drawing wall the objects run names (`polyline.all` as a value). It was
-      // `calc_bars_count = 50` until WS-E (#556) started serving that by a window.
-      source: '//@version=6\nindicator("w", overlay = true)\nplot(ta.ema(close, 10))\nb = box.new(bar_index, high, bar_index, low)\nbox.set_text(b, polyline.all)\n' },
+      // ⭐ a drawing wall the objects run names (a drawing operation this lane does not run). It was
+      // `calc_bars_count = 50` until WS-E (#556), then `polyline.all` as a value until engine 102 made
+      // `polyline.all` a live list (a collection handed to `box.set_text` then fails at RUN time).
+      source: '//@version=6\nindicator("w", overlay = true)\nplot(ta.ema(close, 10))\nb = box.new(bar_index, high, bar_index, low)\nbox.set_top_left_point(b, chart.point.now(high))\n' },
   }
   const CLOSED = { tf: 'D', newestBarIsForming: false, historyFromListing: true }
   it('control: with time to spare, the drawings are withheld by their own name and the plots draw', async () => {
