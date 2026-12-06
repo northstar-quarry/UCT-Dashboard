@@ -193,7 +193,8 @@ def analyze_bars(bars, ticker="", bench=None, opts=None):
     if cur and cur.status in ("forming", "retest"):
         watch.append({"kind": "pivot", "price": round(cur.pivot, 4), "text": "buy over the %.2f pivot on volume" % cur.pivot})
     if S.h[k] <= S.h[k - 1] and S.l[k] >= S.l[k - 1] and not downtrend:
-        watch.append({"kind": "inside day", "price": round(S.h[k], 4), "text": "inside day: buy over %.2f, stop under %.2f" % (S.h[k], S.l[k])})
+        watch.append({"kind": "inside day", "price": round(S.h[k], 4), "stop": round(S.l[k], 4),
+                      "text": "inside day: buy over %.2f, stop under %.2f" % (S.h[k], S.l[k])})
 
     # ---- card + thesis, rendered from the read ----
     def pct(a, b):
