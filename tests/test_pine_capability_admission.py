@@ -174,6 +174,9 @@ def test_the_committed_admitted_set_is_the_evidence_supported_one():
         # (the generic `import` is met by its libraries, never a row: `missing_capabilities`); KPSaR [BackQuant]
         # (community) + vw-library-import, MATCH runtime-on at engine 85 graded WITH production's store (A8: store-held)
         "library:TradingView/ta/7",
+        # coverage item 3 (coordinator ruling 2026-12-06): PineCoders/ConditionalAverages/2 pinned at its sha, runtime-only;
+        # Rolling VWAP (community, RDDT + SPY 1D) + vw-lib-conditional-averages, MATCH runtime-on at engine 98, store-held
+        "library:PineCoders/ConditionalAverages/2",
         # coverage item 4c (coordinator ruling 2026-12-06): request.financial as UCT data on the separately named
         # uct-data path (never MATCH, Studio ruling 2026-11-14): tests/test_pine_financial_uct_data_admission.py
         "request-financial",
@@ -1506,6 +1509,25 @@ def test_A8_a_library_rows_evidence_was_graded_with_that_version(monkeypatch):
     assert why_not in whys(sha)               # graded without the store at all
 
 
+def test_CA2_library_row_is_admitted_only_at_the_graded_sha():
+    """(coverage item 3, 2026-12-06) The CA2 row admits on its three store-held MATCH captures at ITS sha; the same
+    row naming any other sha (row and entries alike) is refused, since no snapshot row was graded with that code."""
+    cap = "library:PineCoders/ConditionalAverages/2"
+    doc = json.loads(Path(rt.ALLOWLIST_PATH).read_text(encoding="utf-8"))
+    row = doc["capabilities"][cap]
+    assert row["admitted"] is True and len(row["evidence"]) == 3
+    assert cap in set(rt.admitted_capabilities()["admitted"])
+    assert _phantoms({cap: row}) == [] and rg.pine_capability_admission(cap, row) == []
+    # MUTANT: a wrong sha must be refused
+    bad = copy.deepcopy(row)
+    bad["sha256"] = "0" * 64
+    for e in bad["evidence"]:
+        e["library"]["sha256"] = "0" * 64
+    why = "its snapshot row was not graded with that library version at the row's sha"
+    assert {w for _c, _i, w in _phantoms({cap: bad})} >= {why}
+    assert len([1 for _c, _i, w in _phantoms({cap: bad}) if w == why]) == 3
+
+
 def test_A8_the_rail_can_fail():
     """CONTROL: an invented id, a DIVERGE capture, a wrong script and an unused capability."""
     v = _verdicts()
@@ -1951,16 +1973,14 @@ WITHHELD_WHOLE: dict = {}
 #: ⚰️ rs-rating-fred6724-pc-nvda-1d-2026-11-17 (the same, NASDAQ:NVDA 1D): INCONCLUSIVE, by the Fred RS ruling (b).
 #: ⚰️ rs-rating-fred6724-pc-rddt-1d-2026-11-17 (the same, NYSE:RDDT 1D): INCONCLUSIVE, by the Fred RS ruling (b).
 #: ⚰️ rs-rating-fred6724-pm-alab-1d-2026-11-16 (objectsV2, a label y after the close): INCONCLUSIVE, otherSymbolUnsettled.
-_FRED_2893_WHY = ("drawings withheld (pine:object-removal-lost) since #2893 switched off the off-listing curtain; "
-                  "restored by #2919 in e100, which must remove these 4 entries")
-#: ⭐ (2026-11-27, coordinator ruling (c)) four runtime-on DIVERGEs of the allowlisted sha, family `objects`: the plots
-#: are served and agree (MATCH_SUBSTITUTED), the drawing program is withheld by name; TradingView holds 2 objects.
-SERVED_BY_OWN_SHA: dict = {
-    "rs-rating-fred6724-m-nvda-1m-2026-11-18": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-m-rddt-1m-2026-11-18": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-w-nvda-1w-2026-11-17": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-w-rddt-1w-2026-11-17": ("objects", _FRED_2893_WHY),
-}
+#: ⚰️ Removed 2026-12-06 (the CA2 re-land, #4100's runtime-on regeneration), as `_FRED_2893_WHY` asked ("restored by #2919 in
+#: e100, which must remove these 4 entries"): the drawing program is no longer withheld (pine:object-removal-lost gone). Measured
+#: in docs/pine/vendor-harness/runtime-on/verdicts.json: m-nvda-1m MATCH_SUBSTITUTED (objects MATCH: "object counts and texts
+#: agree; colours agree on 3 paired slots", TradingView's 2 objects drawn); m-rddt-1m INCONCLUSIVE (objects MATCH, one other item
+#: not comparable); w-nvda-1w and w-rddt-1w INCONCLUSIVE (objects: both drawings on the forming newest bar, which the SPX supply
+#: recorded beside the capture cannot answer). None DIVERGEs, so none is named; the PROTECTIVE direction still binds.
+#: ⚰️ rs-rating-fred6724-m-nvda-1m-2026-11-18, -m-rddt-1m-2026-11-18, -w-nvda-1w-2026-11-17, -w-rddt-1w-2026-11-17 ("objects").
+SERVED_BY_OWN_SHA: dict = {}
 
 
 def _allowlisted_shas() -> set:
