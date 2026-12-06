@@ -1037,6 +1037,56 @@ export function declarationPersists(headerToks) {
  *  lazily — as each statement is reached — would classify its first read as pure
  *  and fold it, which is the silent-wrong-result shape this whole program exists
  *  to prevent. */
+/** ⭐ coverage-b (2026-12-06) — `var n = input.int(4, …)` AT THE TOP LEVEL, NEVER REASSIGNED, IS `n = input.int(4, …)`.
+ *  An input holds one value for the whole run, so keeping it from the first bar changes nothing, and TradingView
+ *  compiles it as the `simple` value it is (strength-of-divergence passes `var ppLength = input.int(…)` to
+ *  `reees/TA/11`'s `simple int pivot_length`). Declared `var`, it became a persistent SLOT that no call site could
+ *  fold, and the call refused `runtime:history-dynamic-offset` ("passes a value only known while the bar is running").
+ *  The `var` is dropped from the header in place, before `scanMutability`, so ONE binding path reads it.
+ *  ⛔ Only a bare `input` / `input.*` initialiser (no `varip`, no block value), only at the top level, and only when
+ *  nothing in the script writes the name (`:=`, a compound op) and no second declaration of it exists anywhere.
+ *  @returns {Set<string>} the names it unpersisted (for rails) */
+export function unpersistFixedVarInputs(stmts) {
+  const done = new Set()
+  if (!Array.isArray(stmts)) return done
+  const declared = new Map()
+  const writes = new Set()
+  const walk = (list) => {
+    for (const st of list || []) {
+      const toks = st.header || []
+      const eq = findTop(toks, (t) => isPunct(t, '='))
+      const nameTok = eq > 0 ? boundName(toks, eq) : null
+      if (nameTok) declared.set(nameTok.value, (declared.get(nameTok.value) || 0) + 1)
+      for (const seg of [toks, inlineArmStatement(toks)]) {
+        const op = seg && seg[1]
+        if (seg && seg[0] && seg[0].kind === 'ident' && op && op.kind === 'punct'
+            && (op.value === ':=' || (op.value.length === 2 && op.value.endsWith('=') && MUTATOR_OPS.has(op.value[0])))) {
+          writes.add(seg[0].value)
+        }
+      }
+      const walrus = findTop(toks, (t) => isPunct(t, ':='))
+      if (walrus > 0 && toks[walrus - 1] && toks[walrus - 1].kind === 'ident') writes.add(toks[walrus - 1].value)
+      walk(st.sub)
+    }
+  }
+  walk(stmts)
+  for (const st of stmts) {
+    const toks = st.header || []
+    if (!toks[0] || toks[0].kind !== 'ident' || toks[0].value !== 'var' || (st.sub && st.sub.length)) continue
+    const eq = findTop(toks, (t) => isPunct(t, '='))
+    const nameTok = eq > 0 ? boundName(toks, eq) : null
+    const init = eq > 0 ? toks[eq + 1] : null
+    if (!nameTok || !init || init.kind !== 'ident' || !(init.value === 'input' || init.value.startsWith('input.'))) continue
+    const close = toks.length - 1
+    if (!isPunct(toks[eq + 2], '(') || !isPunct(toks[close], ')')) continue
+    if (findTop(toks.slice(eq + 1), (t) => isPunct(t, '?') || isPunct(t, ':')) >= 0) continue
+    if (writes.has(nameTok.value) || declared.get(nameTok.value) !== 1) continue
+    st.header = toks.slice(1)
+    done.add(nameTok.value)
+  }
+  return done
+}
+
 /** The statement after a top-level `=>` (an inline arm), for `scanMutability`.
  *  ⚰️ P3 WS-A (review L-1) — a comma split lived here too; a mutation removing
  *  it kept every rail green (the walk already resolves a later segment's write),
@@ -2488,6 +2538,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         `\`${hit.value}\``, locate(hit)), diagnostics)
     }
   }
+  unpersistFixedVarInputs(stmts)
   const mut = scanMutability(stmts)
   /** ⭐⭐ EVERY `type Foo` THIS SCRIPT DECLARES, collected before the walk — see
    *  `collectUdtTypes` for why the order matters. `typeName → {name, fields}`. */
@@ -15424,7 +15475,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               else if (functions[idx]) functions[idx].compiling = false
             }
             deferredFnRefusals.set(fname, err)
-            deferredFnDefs.set(fname, { st, toks, arrow })
+            // ⭐ coverage-b (2026-12-06): kept with the header `defineFunction` reads, `T[] name` folded to
+            // `array<T> name` (`foldBracketParamTypes`). Kept raw, every call-site reader of this record
+            // (`functionParams`: null at the `[`) found no parameters, so NO call site could settle the held
+            // refusal: smc-structures' `findFVGs(…, FVG[] fvgBox)` refused on `tf`, a constant at every call.
+            deferredFnDefs.set(fname, { st, ...foldBracketParamTypes(toks, arrow) })
             const at = locate(nameTok)
             skippedFunctions.push(
               `${fname}@${at ? at.line : '?'} ${err && err.guard ? err.guard : 'refused'}`)
@@ -16885,8 +16940,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     /** parameter → the CALLER's frame name that kept its argument from folding */
     const blockedBy = new Map()
     params.forEach((p, i) => {
-      if (quals.get(p) === 'series') return
       const c = constantArgOf(args[i], scope)
+      // ⭐ coverage-b (2026-12-06) — a `series string` parameter this call passes a TEXT fixed before bar 0 holds
+      // that text on every bar, so it is fixed for this call site like any other (TradingView/ta/10's
+      // `checkLTF(series string lowerTimeframe)` measures it with `timeframe.in_seconds`). Only text: a series
+      // NUMBER keeps the per-bar path (`seriesParamOf`), whose history reads are what the qualifier promises.
+      if (quals.get(p) === 'series') {
+        if (typeof c.text === 'string') consts.set(p, c.text)
+        else if (c.frameName) blockedBy.set(p, c.frameName)   // the caller's call site may fix it in turn
+        return
+      }
       if (c.value !== null) consts.set(p, c.value)
       // ⭐ C47 — a text argument fixed before bar 0 (a quoted string, an
       // `input.string` at the value in force, a text this frame's own call site
