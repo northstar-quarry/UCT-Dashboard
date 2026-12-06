@@ -200,3 +200,36 @@ describe('every instant name reader declines a second request (AUDIT-1 b)', () =
     expect(r?.ops?.map(o => o.action)).toEqual(['guide.show'])
   })
 })
+
+describe('"save it as …" after a screen saves the screen, never a layout (sc3)', () => {
+  it('sc3 exact: screen, refine, "save it as Strong Month 50" saves the screen through the planner', async () => {
+    const r = await drive(SCANBOARD, [
+      ['show me stocks up more than 25% over the last month', (c) => [run(c, [F('chg_pct_1m', 'gt', 25)])]],
+      ['now only the ones above $50', (c) => [run(c, [F('chg_pct_1m', 'gt', 25), F('price', 'gt', 50)], 'refine')]],
+      ['save it as Strong Month 50', (c) => [{ action: 'screener.saveAs', target: savedLib(c), args: { name: 'Strong Month 50' } }]]], { sortRows: true })
+    expect(r.errs).toEqual([])
+    expect(r.modelTurns[2]).toBeGreaterThan(0)
+    expect(r.screens['Strong Month 50']).toMatch(/chg_pct_1m/)
+    expect(r.screens['Strong Month 50']).toMatch(/"price"/)
+    expect(r.text).not.toMatch(/Layouts aren.t available/i)
+  }, 60000)
+
+  it('a standing screen result: "save it as X" / "save as X" / "save it" are not instant layout saves; explicit layout wording still is', () => {
+    const h = mountCase('LAYOUTS').h
+    const real = getOutputSource('lastScreen')
+    const read = (t) => (fastParse(t, { host: h })?.ops || []).map(o => o.action)
+    try {
+      registerOutputSource({ ...(real || { ref: 'lastScreen', type: 'symbols', summary: () => '', resolve: () => [] }), available: () => false })
+      expect(read('save it as Focus')).toEqual(['layout.saveAs'])          // no screen: as before
+      expect(read('save it')).toEqual(['layout.saveCurrent'])
+      registerOutputSource({ ...(real || { ref: 'lastScreen', type: 'symbols', summary: () => '', resolve: () => [] }), available: () => true })
+      expect(read('save it as Focus')).toEqual([])
+      expect(read('save as Focus')).toEqual([])
+      expect(read('save it')).toEqual([])
+      expect(read('save this layout as Focus')).toEqual(['layout.saveAs'])  // control: the member said layout
+      expect(read('save the layout')).toEqual(['layout.saveCurrent'])
+    } finally {
+      if (real) registerOutputSource(real)
+    }
+  })
+})
