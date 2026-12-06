@@ -327,3 +327,70 @@ describe('(4) every mutation family the targeting layer serves (registry-enumera
     if (rest.length) expect(checkSpatialConstraints({ ...d, ops: famOps(f, rest), text: t })).toBeNull()
   })
 })
+
+// ── (g) COUNTED ABSOLUTE LINES as exclusion objects, and a degree adverb before the stay tail (owner 12-05: "Change the bottom
+//    two charts to hourly timeframes and leave the top two exactly as they are" — a correct plan on the bottom two was vetoed).
+//    Class-generated from the board's own geometry: side word (top / upper / bottom / lower / left / right) × count (two / 2 /
+//    pair / three) × noun × cue form (stay tails with and without a degree adverb, except / but not). The line that side names
+//    holds exactly that many charts → those charts, exactly (the plan on the others PASSES untouched — golden pass-through; a
+//    plan on all is asked, the line never offered); any other count → UNPLACED (asked). ────────────────────────────────────────
+const COL3 = boardOf('1x3 column', [['k0', 0, 0, 24, 7, 'SPY', 'D'], ['k1', 0, 7, 24, 7, 'QQQ', 'D'], ['k2', 0, 14, 24, 6, 'NVDA', 'D']])
+const XLYB = boardOf('2x2 with XLY', [['x0', 0, 0, 12, 10, 'SPY', 'D'], ['x1', 12, 0, 12, 10, 'XLY', 'D'], ['x2', 0, 10, 12, 10, 'NVDA', 'D'], ['x3', 12, 10, 12, 10, 'AAPL', 'D']])
+const LINE_OF = { top: ['y', 0], upper: ['y', 0], bottom: ['y', -1], lower: ['y', -1], left: ['x', 0], right: ['x', -1] }
+function countedLine(b, side, n) {
+  const [k, at] = LINE_OF[side]
+  const keys = [...new Set(b.meta.map(m => m[k]))].sort((p, q) => p - q)
+  const line = b.meta.filter(m => m[k] === keys.at(at)).map(m => m.ref).sort()
+  return line.length === n ? { exact: line } : { unplaced: true }
+}
+const COUNTS = [['two', 2], ['2', 2], ['pair', 2], ['three', 3]]
+const G_FORMS = [
+  (x) => `set every chart to monthly and leave ${x} alone`,
+  (x) => `set every chart to monthly, leave ${x} exactly as they are`,
+  (x) => `set every chart to monthly but keep ${x} precisely as they are`,
+  (x) => `set every chart to monthly and leave ${x} completely untouched`,
+  (x) => `set every chart to monthly but leave ${x} entirely the same`,
+  (x) => `set every chart to monthly except ${x}`,
+  (x) => `set every chart to monthly but not ${x}`,
+]
+const G_ROWS = [AUDIT, MIXED, COL3, ROW].flatMap(b => Object.keys(LINE_OF).flatMap(side => COUNTS.flatMap(([w, n]) =>
+  (w === 'pair' ? [`the ${side} pair`] : [`the ${side} ${w}`, `the ${side} ${w} charts`]).flatMap(x => G_FORMS.map(f => ({ b, t: f(x), v: countedLine(b, side, n) }))))))
+describe('(g) counted absolute lines ("the top two", "the upper pair") and a degree adverb before the stay tail', () => {
+  it('generated', () => {
+    expect(G_ROWS.length).toBe(4 * 6 * 7 * 7)
+    expect(G_ROWS.filter(r => !r.v.unplaced).length).toBeGreaterThan(50)
+    expect(G_ROWS.filter(r => r.v.unplaced).length).toBeGreaterThan(50)
+  })
+  it('exact: the line is excluded; the plan on the others passes untouched (golden), a plan on all is asked, the line never offered', () => {
+    const miss = []
+    for (const { b, t, v } of G_ROWS.filter(r => !r.v.unplaced)) {
+      const r = read(b, t)
+      if (r.unplaced || JSON.stringify(r.ex) !== JSON.stringify(v.exact)) { miss.push(`${b.name} · "${t}": read ${JSON.stringify(r)}`); continue }
+      const other = b.meta.map(m => m.ref).filter(x => !v.exact.includes(x))
+      const k0 = checkSpatialConstraints({ ...deps(b), ops: opsOn(other), text: t })
+      const g = withoutExcludedCharts(opsOn(other), [t], deps(b))
+      if (k0 || g.dropped) miss.push(`${b.name} · "${t}": golden plan ${k0 ? 'asked' : ''} ${g.dropped ? `dropped ${g.dropped}` : ''}`)
+      const k = checkSpatialConstraints({ ...deps(b), ops: opsOn(b.meta.map(m => m.ref)), text: t })
+      if (!k?.ask || k.ask.choices.some(c => v.exact.includes(c.ref))) miss.push(`${b.name} · "${t}": plan on all ${k?.ask ? 'offered the line' : 'RAN'}`)
+    }
+    expect(miss.slice(0, 40), `${miss.length} misses`).toEqual([])
+  }, CLASS_LOOP_MS)
+  it('a count the line has not ("the top three" on a 2x2, "the top two" on a column of 3): UNPLACED — a plan on any chart is asked', () => {
+    const miss = []
+    for (const { b, t } of G_ROWS.filter(r => r.v.unplaced)) {
+      for (const m of b.meta) if (!checkSpatialConstraints({ ...deps(b), ops: opsOn([m.ref]), text: t })?.ask) miss.push(`${b.name} · "${t}": plan on ${m.ref} RAN`)
+    }
+    expect(miss.slice(0, 40), `${miss.length} misses`).toEqual([])
+  }, CLASS_LOOP_MS)
+  it('controls: a timeframe word is never stripped as an adverb; a 5-letter -ly TICKER is never stripped (XLY)', () => {
+    expect(read(XLYB, 'set every chart to monthly but leave SPY and XLY as they are')).toEqual({ ex: ['x0', 'x1'], unplaced: false, unoffered: [] })
+    expect(read(XLYB, 'set every chart to monthly, leave the XLY chart exactly as it is')).toEqual({ ex: ['x1'], unplaced: false, unoffered: [] })
+    // the 6+-letter floor: "the XLY" directly before the tail is a ticker object, never an adverb (a shorter floor read it as one
+    // and excluded nothing — XLY written)
+    expect(read(XLYB, 'set every chart to monthly, leave the XLY untouched')).toEqual({ ex: ['x1'], unplaced: false, unoffered: [] })
+    expect(read(XLYB, 'set every chart to monthly but leave the SPY and the XLY as they are')).toEqual({ ex: ['x0', 'x1'], unplaced: false, unoffered: [] })
+    // "weekly" directly before the stay tail stays in the object (the relative reader reads it): the weekly chart, exactly
+    expect(read(AUDIT, 'set every chart to monthly but leave the charts that are weekly as they are')).toEqual({ ex: ['TL'], unplaced: false, unoffered: [] })
+    expect(read(AUDIT, 'set every chart to monthly but leave anything weekly alone')).toEqual({ ex: ['TL'], unplaced: false, unoffered: [] })
+  })
+})

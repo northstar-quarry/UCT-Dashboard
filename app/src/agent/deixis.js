@@ -1310,7 +1310,10 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   const absLine = ordinalChart(words, charts)
   // AUDIT probe 17 (F-a): a WHOLE absolute line ("the top row", "the left column") names every cell in it — a set, like "both
   // charts" — and, like a place, it is never a bare command the click answers
-  const lineSet = wholeLinesNamed(words, charts)
+  // ⛔ (g, owner 12-05) and in the words with their exclusions taken out (`kept`): "change the bottom two … AND leave the top two
+  // as they are" is ONE clause (no clause break before "and leave"), which the inert-clause filter drops whole, so the target
+  // line was never read and the correct plan was only proposed. `kept` blanks exactly the exclusion.
+  const lineSet = new Set([...wholeLinesNamed(words, charts), ...(kept !== words ? wholeLinesNamed(kept, charts) : [])])
   for (const r of lineSet) named.add(r)
   // C2 family: "all the daily charts" names exactly the charts on that timeframe (and, like a line, the click never answers for it)
   const tfSet = timeframeSetOf(words, charts)
