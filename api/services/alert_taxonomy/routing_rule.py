@@ -18,6 +18,12 @@ THE RULES.
     `effective()` answers None and delivery is byte-identical to before --
     a stored rule is kept, never applied, never deleted.
   * A missing row is the default rule (everything on, not suspended).
+  * QUIET HOURS (Settings > Notifications, 2026-12-06): an optional daily window,
+    minutes after midnight US/Eastern, that may cross midnight. Inside it
+    `channels_allowed()` drops push and email, the interruptions; the fire is
+    still recorded, the in-app copy still lands, webhooks (machines) still go.
+    Every delivery path already filters through `channels_allowed()`, so this
+    is the one place the window applies. Off by default (both NULL).
 
 Stored in `alert_taxonomy.db` beside the fires it governs.
 """
@@ -43,6 +49,16 @@ CREATE TABLE IF NOT EXISTS alert_routing_rule (
     updated_at    REAL NOT NULL
 );
 """
+QUIET_HELD = ("email", "push")
+_ET = None
+
+
+def _et():
+    global _ET
+    if _ET is None:
+        from zoneinfo import ZoneInfo
+        _ET = ZoneInfo("America/New_York")
+    return _ET
 
 
 def is_enabled() -> bool:
@@ -55,22 +71,38 @@ class Rule:
     push: bool = True
     webhook: bool = True
     suspended_at: Optional[float] = None
+    quiet_start: Optional[int] = None   # minutes after midnight, US/Eastern
+    quiet_end: Optional[int] = None
+
+    def in_quiet_hours(self, now: float | None = None) -> bool:
+        s, e = self.quiet_start, self.quiet_end
+        if s is None or e is None or s == e:
+            return False
+        from datetime import datetime
+        t = datetime.fromtimestamp(time.time() if now is None else now, _et())
+        m = t.hour * 60 + t.minute
+        return s <= m < e if s < e else (m >= s or m < e)
 
     @property
     def suspended(self) -> bool:
         return self.suspended_at is not None
 
-    def channels_allowed(self) -> frozenset:
-        return frozenset(c for c in ROUTABLE if getattr(self, c))
+    def channels_allowed(self, now: float | None = None) -> frozenset:
+        held = QUIET_HELD if self.in_quiet_hours(now) else ()
+        return frozenset(c for c in ROUTABLE if getattr(self, c) and c not in held)
 
     def as_dict(self) -> dict:
-        return {**asdict(self), "suspended": self.suspended}
+        return {**asdict(self), "suspended": self.suspended, "quiet_now": self.in_quiet_hours()}
 
 
 def _conn(db_path: str | None):
     c = _db.connect(db_path)
     _db.init_db(c)
     c.executescript(_DDL)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(alert_routing_rule)")}
+    for col in ("quiet_start", "quiet_end"):
+        if col not in cols:
+            c.execute(f"ALTER TABLE alert_routing_rule ADD COLUMN {col} INTEGER")
     return c
 
 
@@ -82,19 +114,22 @@ def get(user_id: str, *, db_path: str | None = None) -> Rule:
         c.close()
     if not r:
         return Rule()
-    return Rule(bool(r["email"]), bool(r["push"]), bool(r["webhook"]), r["suspended_at"])
+    return Rule(bool(r["email"]), bool(r["push"]), bool(r["webhook"]), r["suspended_at"],
+                r["quiet_start"], r["quiet_end"])
 
 
 def _upsert(user_id: str, rule: Rule, db_path: str | None) -> Rule:
     c = _conn(db_path)
     try:
         c.execute(
-            "INSERT INTO alert_routing_rule (user_id, email, push, webhook, suspended_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET"
+            "INSERT INTO alert_routing_rule (user_id, email, push, webhook, suspended_at,"
+            " quiet_start, quiet_end, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET"
             " email=excluded.email, push=excluded.push, webhook=excluded.webhook,"
-            " suspended_at=excluded.suspended_at, updated_at=excluded.updated_at",
+            " suspended_at=excluded.suspended_at, quiet_start=excluded.quiet_start,"
+            " quiet_end=excluded.quiet_end, updated_at=excluded.updated_at",
             (str(user_id), int(rule.email), int(rule.push), int(rule.webhook),
-             rule.suspended_at, time.time()))
+             rule.suspended_at, rule.quiet_start, rule.quiet_end, time.time()))
         c.commit()
     finally:
         c.close()
@@ -110,6 +145,20 @@ def set_channels(user_id: str, *, email: bool | None = None, push: bool | None =
         rule.push = bool(push)
     if webhook is not None:
         rule.webhook = bool(webhook)
+    return _upsert(user_id, rule, db_path)
+
+
+def set_quiet_hours(user_id: str, start: int | None, end: int | None, *,
+                    db_path: str | None = None) -> Rule:
+    """Both None clears the window; otherwise both are minutes 0..1439 (US/Eastern)."""
+    if (start is None) != (end is None):
+        raise ValueError("Give both a start and an end, or neither")
+    for v in (start, end):
+        if v is not None and not (0 <= int(v) <= 1439):
+            raise ValueError("Times are minutes after midnight, 0 to 1439")
+    rule = get(user_id, db_path=db_path)
+    rule.quiet_start = None if start is None else int(start)
+    rule.quiet_end = None if end is None else int(end)
     return _upsert(user_id, rule, db_path)
 
 

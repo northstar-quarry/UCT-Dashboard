@@ -6,7 +6,7 @@ import {
 } from '../components/feedbackDoor'
 import { useAuth } from '../context/AuthContext'
 import usePreferences from '../hooks/usePreferences'
-import { beginPrefsOp } from '../lib/prefsSession'
+import { beginPrefsOp, prefsUser } from '../lib/prefsSession'
 import TileCard from '../components/TileCard'
 import JoystickSettingsCard from './settings/JoystickSettingsCard'
 // TERM-078: member-visible AI meters (read-only; GET /api/ai-search/meters).
@@ -51,6 +51,9 @@ import UIcon from '../components/ui/UIcon'
 import SettingsHome from './settings/SettingsHome'
 import SoundPicker from './settings/SoundPicker'
 import ChartPreview from './settings/ChartPreview'
+import ShortcutsCard from './settings/ShortcutsCard'
+import { useSaveToast, SaveToast } from './settings/SaveToast'
+import { readPoints, addPoint } from './settings/restorePoints'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
@@ -1404,28 +1407,6 @@ function DangerZonePanel() {
 // A single hook wraps setPref so every preference control benefits without
 // per-control state.
 
-function useSaveToast() {
-  const [msg, setMsg] = useState(null)
-  const timer = useRef(null)
-  const trigger = useCallback((text = 'Saved') => {
-    setMsg(text)
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setMsg(null), 1800)
-  }, [])
-  return { msg, trigger }
-}
-
-function SaveToast({ msg }) {
-  if (!msg) return null
-  return (
-    <div className={styles.saveToast} role="status" aria-live="polite">
-      <UIcon name="check" size={12} />
-      {msg}
-    </div>
-  )
-}
-
-
 // ── Preferences backup (client-side JSON export/import) ────────────────
 //
 // Exports the caller's preference dict wrapped in a versioned envelope so
@@ -1439,6 +1420,20 @@ const BACKUP_ENVELOPE_VERSION = 1
 export const RESTORE_STOPPED_SWITCH = 'Restore stopped: the signed-in account changed. Nothing more was written.'
 
 export function PreferencesBackupCard() {
+  // The member the preferences session belongs to (lib/prefsSession), the same identity every preference write checks.
+  const uid = prefsUser() || null
+  const [points, setPoints] = useState([])
+  // A daily restore point, taken when this card opens (at most one a day, only if something changed).
+  useEffect(() => {
+    if (!uid) return
+    let live = true
+    setPoints(readPoints(window.localStorage, uid))
+    fetch('/api/auth/preferences', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(p => {
+      if (!live || !p) return
+      if (addPoint(window.localStorage, uid, p)) setPoints(readPoints(window.localStorage, uid))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [uid])
   const [exportBusy, setExportBusy] = useState(false)
   const [importBusy, setImportBusy] = useState(false)
   const [confirmData, setConfirmData] = useState(null)
@@ -1519,6 +1514,8 @@ export function PreferencesBackupCard() {
       let base = null
       try {
         const head = await fetch('/api/auth/preferences', { cache: 'no-store' })
+        // A restore point of what is about to be overwritten, so the restore itself can be undone.
+        try { const cur = await head.clone().json(); if (uid) addPoint(window.localStorage, uid, cur, { force: true, label: 'Before restore' }) } catch { /* no point taken */ }
         const m = /\bv=(\d+)/.exec(head.headers.get('X-Workspace-Doc') || '')
         base = m ? Number(m[1]) : (/reason=absent/.test(head.headers.get('X-Workspace-Doc') || '') ? 0 : null)
       } catch { base = null }
@@ -1577,6 +1574,26 @@ export function PreferencesBackupCard() {
             aria-label="Choose a preferences backup file"
           />
         </div>
+        {points.length > 0 && (
+          <div className={styles.prefRow} style={{ alignItems: 'flex-start' }}>
+            <div className={styles.prefLabelGroup} style={{ flex: 1 }}>
+              <span className={styles.prefLabel}>Restore points</span>
+              <span className={styles.prefDesc}>Saved automatically on this device: once a day and before every restore.</span>
+              <div className={styles.restoreList}>
+                {points.map(p => (
+                  <div key={p.at} className={styles.restoreItem}>
+                    <span>{new Date(p.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                    <span className={styles.prefDesc}>{p.label} · {Object.keys(p.prefs).length} settings</span>
+                    <button type="button" className={styles.btnMuted} disabled={importBusy}
+                      onClick={() => setConfirmData({ prefs: p.prefs, count: Object.keys(p.prefs).length, exported_at: new Date(p.at).toISOString() })}>
+                      Restore
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         {msg && <div className={styles.success}>{msg}</div>}
         {err && <div className={styles.error}>{err}</div>}
       </div>
@@ -1713,6 +1730,7 @@ const SEARCH_INDEX = [
   { card: 'prefsBackup',    section: 'privacy',     title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
   { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
   { card: 'appearance',     section: 'appearance',  title: 'App Theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
+  { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool' },
   { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
   { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
   { card: 'chartSettings',  section: 'charts',      title: 'Chart Settings',             keywords: 'candles hollow bars line area colors indicators sma ema volume hvc crosshair watermark drawing preset background grid reset' },
@@ -1746,10 +1764,15 @@ export default function Settings() {
   const { user, plan, subscription, trial, logout, startCheckout, openPortal, refetch } = useAuth()
   const { prefs, setPref: setPrefRaw } = usePreferences()
   const toast = useSaveToast()
-  // Wrap setPref so every preference write flashes a small "Saved" toast.
+  // Every preference write saves at once and flashes "Saved"; when there was an earlier value the toast offers
+  // Undo for a few seconds (owner's pick B, 2026-12-06: autosave + undo, no confirm dialogs). A key that had no
+  // value gets no Undo: writing '' is not the same as never set for every reader.
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   const setPref = useCallback((key, value) => {
+    const prev = prefsRef.current?.[key]
     setPrefRaw(key, value)
-    toast.trigger('Saved')
+    toast.trigger('Saved', prev !== undefined && prev !== value ? () => { setPrefRaw(key, prev); toast.trigger('Put back') } : null)
   }, [setPrefRaw, toast])
   const { tagColors, setTagLabel } = useTagColors()
   const navigate = useNavigate()
@@ -2496,6 +2519,7 @@ export default function Settings() {
       // Phase 2.5: the ONE Phase 4 control pulled forward, so a persistent
       // "Hide joystick" has a real re-enable path beside it.
       card('joystick', <JoystickSettingsCard />),
+      card('shortcuts', <TileCard icon="document" title="Keyboard shortcuts"><ShortcutsCard /></TileCard>),
     ],
     alerts: [
       card('indicatorAlerts', indicatorAlertsCard),
@@ -2664,7 +2688,7 @@ export default function Settings() {
         <CommandPalette index={searchIndex} onClose={() => setPaletteOpen(false)} onPick={goResult} />
       )}
       {helpOpen && <ShortcutHelpModal onClose={() => setHelpOpen(false)} />}
-      <SaveToast msg={toast.msg} />
+      <SaveToast toast={toast} />
     </div>
   )
 }

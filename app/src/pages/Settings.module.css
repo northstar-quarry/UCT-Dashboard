@@ -884,3 +884,14 @@
 @keyframes voiceWave { from { height: 4px; } to { height: var(--h); } }
 @media (max-width: 1100px) { .voiceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { .voiceCardPlaying .voiceWave i { animation: none; } }
+
+/* Undo in the Saved toast; restore points list (owner's pick B, 2026-12-06) */
+.toastUndo {
+  margin-left: 6px; padding: 2px 8px; border-radius: 6px; cursor: pointer; font: inherit; font-weight: 600;
+  color: var(--text-heading); background: transparent; border: 1px solid var(--border-accent);
+}
+.restoreList { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.restoreItem {
+  display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 10px;
+  padding: 6px 10px; border-radius: 8px; background: var(--bg-elevated); font-size: 12.5px;
+}
