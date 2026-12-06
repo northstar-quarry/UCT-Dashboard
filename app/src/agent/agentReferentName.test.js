@@ -122,3 +122,17 @@ describe('family 3 MUST ASK: never a guess between candidates', () => {
     expect(nameConflict({ host: b.host, text: 'change nvidia to tesla', ops: [SYM('BL', 'TSLA')] })).toBe(null)
   })
 })
+
+describe('family 3: nameConflict leaves alone a write the words already account for (the target-ticker rail\'s rule)', () => {
+  it('a chart named by its place beside an unrelated company word → no question', async () => {
+    const b = board(); await ground(['microsoft'])
+    expect(nameConflict({ host: b.host, text: 'make the top left chart weekly and tell me about microsoft', ops: [TF('TL')] })).toBe(null)
+  })
+  it('a chart named by its ticker ("the SPY chart … and then buy microsoft") → no question', async () => {
+    const b = board(); await ground(['microsoft'])
+    expect(nameConflict({ host: b.host, text: 'put my SPY chart on the weekly and then buy microsoft', ops: [TF('TL')] })).toBe(null)
+  })
+  it('the words outside the change ("…, not netflix") are never a candidate', () => {
+    expect(nameCandidates('make tesla weekly, not netflix', board().host)).toEqual(['tesla'])
+  })
+})

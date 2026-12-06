@@ -33,7 +33,7 @@
 // ("change nvidia to tesla") is never a target. nameConflict: a plan that writes a chart NOT showing the named company is asked.
 
 import { getCapability, getTargetKind } from './capabilities'
-import { chartsNamedBy, chartRefOf, pointsAtChart, wordsNameASet, saysOtherChart, chartishWord, POS_WORDS, MANY_COUNT, OTHER_CHARTS, REST_OF_BOARD, COUNT_WORDS, isOrdinary, valuesOf, TARGET_CHECK_FAILED } from './deixis'
+import { chartsNamedBy, chartRefOf, pointsAtChart, wordsNameASet, saysOtherChart, chartishWord, POS_WORDS, MANY_COUNT, OTHER_CHARTS, REST_OF_BOARD, COUNT_WORDS, isOrdinary, valuesOf, TARGET_CHECK_FAILED, changeWordsOf, targetTickers } from './deixis'
 import { plainSymbolWord } from './nl/lexicon'
 import { groundingOf, candidatesText } from './nl/tickers'
 import { excludedCharts, spatialConstraints, UNPLACED, XO_INDEF_BEFORE, bareQuantifier, exceptMatches, exceptForm, NEG_EXCEPT, NEG_GEN_RE, NEG_GEN_STAY_RE } from './spatialCheck'
@@ -160,11 +160,12 @@ export function hasExclusionCue(text) {
 /** Family 3 (AUDIT R3): at most this many words are grounded per turn, inside the one NAME_SEARCH_MS bound. */
 export const NAME_WORDS_MAX = 3
 
-/** The words that could be a company name: not a board symbol, not one of the app's own words (the lexicon) or an ordinary word. */
+/** The words that could be a company name: in the CHANGE words (deixis' own reader, as the target-ticker rail reads them: "…and email
+ *  me a screenshot" is no chart's name), not a board symbol, not one of the app's own words (the lexicon) or an ordinary word. */
 export function nameCandidates(text, host) {
   const on = new Set((host?.charts?.list?.() || []).map(c => upper(c.symbol)))
   const out = []
-  for (const m of String(text || '').matchAll(/[A-Za-z]+/g)) {
+  for (const m of changeWordsOf(text).matchAll(/[A-Za-z]+/g)) {
     const w = m[0], lw = w.toLowerCase()
     if (on.has(upper(w)) || isOrdinary(lw) || out.includes(lw)) continue
     if (plainSymbolWord(lw, host, w)) out.push(lw)
@@ -237,18 +238,21 @@ export function nameConflict({ host, text, ops, pickedRefs = [] }) {
     if (!n || n.ceiling) return null
     const written = planCharts(host, ops, opCharts)
     if (!written || !written.size) return null
+    // the target-ticker rail's own rule: a written chart the words already account for — it shows a ticker or a name they say, or
+    // they name it another way ("the SPY chart … and then buy 100 shares") — is never asked about here
+    const said = new Set([...n.names.map(x => x.ticker), ...targetTickers(text, live, new Map(), null)])
+    const named = chartsNamedBy(changeWordsOf(text), live, null)
+    const unexplained = [...written].map(r => live.find(c => c.ref === r)).filter(c => c && !said.has(upper(c.symbol)) && !named.has(c.ref))
+    if (!unexplained.length) return null
+    const c = unexplained[0]
     if (n.ambiguous.length) {
       const w = n.ambiguous[0]
       return { ticker: null, ask: { text: `Which ${w} do you mean: ${candidatesText(w)}? Nothing has changed yet.` } }
     }
-    const shown = [...written].map(r => upper(live.find(c => c.ref === r)?.symbol))
-    for (const { word, ticker } of n.names) {
-      if (shown.includes(ticker)) continue
-      const c = live.find(x => x.ref === [...written][0])
-      const where = live.some(x => upper(x.symbol) === ticker) ? '' : ` ${ticker} isn't on a chart here.`
-      return { ticker, ask: { text: `You named ${word} (${ticker}), but ${c?.label || 'that chart'} shows ${upper(c?.symbol) || 'something else'}.${where} Which chart do you mean? Nothing has changed yet.` } }
-    }
-    return null
+    const first = n.names[0]
+    if (!first) return null
+    const where = live.some(x => upper(x.symbol) === first.ticker) ? '' : ` ${first.ticker} isn't on a chart here.`
+    return { ticker: first.ticker, ask: { text: `You named ${first.word} (${first.ticker}), but ${c.label || 'that chart'} shows ${upper(c.symbol) || 'something else'}.${where} Which chart do you mean? Nothing has changed yet.` } }
   } catch {
     return { ticker: null, failed: true, ask: { text: TARGET_CHECK_FAILED } }          // ⛔ fail closed: an unread check never writes
   }
