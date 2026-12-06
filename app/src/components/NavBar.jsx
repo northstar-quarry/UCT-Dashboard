@@ -10,7 +10,8 @@ import { FREE_PAGES } from '../constants/freePages'
 import { useTerminalNavPath } from '../pages/terminal/TerminalRoutes'
 import { TERMINAL_PATH } from '../pages/terminal/terminalGate'
 import styles from './NavBar.module.css'
-import uctLogo from './intro/assets/compass-mark.webp'
+import uctLogo from './brand/assets/mark3d-still.webp'
+import { useMarkTurn, MarkTurn } from './brand/MarkTurn'
 
 const fetcher = (url) =>
   fetch(url, { credentials: 'include' }).then((r) => (r.ok ? r.json() : null))
@@ -191,17 +192,25 @@ export default function NavBar({ onOpenPalette }) {
     )
   }
 
+  const markTurn = useMarkTurn()
+
   return (
     <nav data-testid="nav-sidebar" className={styles.nav}>
       <Link
         to="/landing"
         className={styles.brand}
+        onPointerEnter={markTurn.start}
         title="UCT Intelligence — home"
         aria-label="UCT Intelligence — go to landing page"
       >
         {/* (2026-11-30, zero shifts) the logo's own size (400 x 400) on the element: its box is 46 x 46 before the image
             loads (it was 0 px tall until then, and the whole nav moved 46 px down when it arrived, rig 46411551551) */}
-        <img className={styles.brandLogo} src={uctLogo} alt="UCT" width={400} height={400} />
+        {/* (2026-12-05, owner's pick) the 3D course mark, baked: still, and it turns once when pointed at (MarkTurn).
+            The intro flies its live mark onto this exact spot, so the still hides while it does (html[data-intro-mark]). */}
+        <span className={styles.brandMark} data-turning={String(markTurn.on)}>
+          <img className={styles.brandLogo} src={uctLogo} alt="UCT" width={138} height={138} data-brand-logo="" />
+          {markTurn.on && <MarkTurn onDone={markTurn.stop} />}
+        </span>
         <span className={styles.brandName}>
           <span className={styles.brandNameTop}>UCT</span>
           <span className={styles.brandNameSub}>INTELLIGENCE</span>
