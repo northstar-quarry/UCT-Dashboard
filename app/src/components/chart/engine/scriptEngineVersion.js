@@ -260,14 +260,14 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
-/** 104 = (coverage-b item 4a, fix/coverage-b-history-dynamic-offset) A CALL SITE FIXES WHAT IT FIXES, three ways the
+/** NUMBER PENDING = (engine e103 train; fix/coverage-b-history-dynamic-offset, coverage-b item 4a; the coordinator numbers the train) A CALL SITE FIXES WHAT IT FIXES, three ways the
  *  runtime frontend refused `runtime:history-dynamic-offset` for a value fixed before bar 0: (1) a held definition is
  *  kept with its FOLDED header (`T[] name`), so its call sites can specialise it (smc-structures findFVGs); (2) a
  *  top-level `var x = input.*()` nothing writes is bound as the plain input it is (`unpersistFixedVarInputs`,
  *  strength-of-divergence ppLength into reees/TA/11 `simple int pivot_length`); (3) a `series string` parameter
  *  passed a fixed text is fixed for that call (TradingView/ta/10 checkLTF). Rails + mutants:
  *  ast/historyDynamicOffsetCallSite.test.js. */
-export const SCRIPT_ENGINE_VERSION = 104
+export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
