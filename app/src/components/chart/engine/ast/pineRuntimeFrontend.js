@@ -4772,6 +4772,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⛔ A BINDING WINS — the `if (bound)` above returns before this — for the
       // same reason `ownTimeframeOf` consults one first: `period = "60"` is a
       // legal v2/v3 line and means hourly.
+      if (node.name === 'timeframe.main_period') return true
       return OWN_TF_NAMES.has(node.name) && !legacyPeriodUndeclared(node.name, pineVersion)
     }
     // ⛔ A `str.*` THAT RETURNS A STRING IS TEXT; one that returns a NUMBER is
@@ -5664,6 +5665,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (containsRunTostring(node[k], depth + 1)) return true
     }
     for (const a of node.args || []) if (containsRunTostring(a && a.value !== undefined ? a.value : a, depth + 1)) return true
+    return false
+  }
+  /** ⭐ coverage C item 8 (2026-12-06) — A SERVED `str.*` THE COLUMNAR LANE CANNOT FOLD.
+   *  `TEXT_FNS` is served by this lane's call arm, but a subtree reading no slot was routed to the
+   *  columnar lane first, which refused `str.length(str.substring(…))` and `str.tonumber("1.5")`
+   *  as `pine:builtin` before the arm that serves them was reached. ⛔ The one case the columnar
+   *  lane DOES answer — `str.length` / `contains` / `startswith` / `endswith` over string literals,
+   *  folded statically — keeps its route, so no build it already served changes. */
+  const COLUMNAR_FOLDED_STR = new Set(['str.length', 'str.contains', 'str.startswith', 'str.endswith'])
+  const containsServedText = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 32) return false
+    // `timeframe.main_period` is text this lane serves and the columnar lane does not hold
+    if (node.type === 'name' && node.name === 'timeframe.main_period' && !env.has(node.name)) return true
+    if (node.type === 'call' && Object.prototype.hasOwnProperty.call(TEXT_FNS, node.name)
+        && !definedNames.has(node.name)) {
+      const given = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
+      if (!(COLUMNAR_FOLDED_STR.has(node.name) && given.every((g) => g && g.type === 'string'))) return true
+    }
+    for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
+      if (containsServedText(node[k], depth + 1)) return true
+    }
+    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1)) return true
     return false
   }
   /** `<family>.all` — the family's live objects, oldest first. */
@@ -9768,6 +9791,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // this run prints (`str.tostring`), which the columnar lane refuses.
         && !objectAllName(node)
         && !((objectsInRun || !atObjectDoor) && containsRunTostring(node))
+        // ⛔ not at the object door, which keeps master's route (objectDoorGate.test.js)
+        && !(!atObjectDoor && containsServedText(node))
         && !(objectsInRun && containsObjectEnum(node))
         // ⭐ AND A SORT DIRECTION IS A STRING, NOT A COLUMN — same reason as the
         // drawing enums one line up. Handling `order.*` in the name branch is
@@ -10032,6 +10057,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const atVersion = versionAt(node.tok, pineVersion)
           notePeriodRead('timeframe.period', atVersion)
           return str(periodTextOf(lanePeriod, atVersion))
+        }
+        // ⭐ coverage C item 8 (2026-12-06) — `timeframe.main_period` (v6) is THE CHART'S timeframe
+        // in every context, a requested one included: the same text `timeframe.period` reads on the
+        // chart, from the same reader. ⛔ v6 only — below v6 the name is not Pine's and stays refused.
+        if (node.name === 'timeframe.main_period' && versionAt(node.tok, pineVersion) >= 6
+            && scope.lookup(node.name) === null && !env.has(node.name)) {
+          const mainVersion = versionAt(node.tok, pineVersion)
+          notePeriodRead('timeframe.period', mainVersion)
+          return str(periodTextOf(lanePeriod, mainVersion))
         }
         const slot = scope.lookup(node.name)
         if (slot !== null) return read(slot)
