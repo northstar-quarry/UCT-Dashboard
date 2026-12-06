@@ -46,6 +46,15 @@
       "to": "for r = 0 to rows - 1",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
       "expectRed": "only_the_rows"
+    },
+    {
+      "id": "OC-6",
+      "mutant": "profit factor may show infinity again",
+      "file": "api/services/strategy_authoring.py",
+      "from": "    \"winning returns over gross losing returns, shown blank (never infinity) with no losing trade, and any reference \"",
+      "to": "    \"winning returns over gross losing returns, and any reference \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "one_simulation_rule"
     }
   ]
 }

@@ -54,6 +54,7 @@ def test_the_js_lane_carries_the_one_simulation_rule():
     text = sjs.js_simulation_facts("backtest RSI(2) under 10 buy, exit above 70, show max drawdown")
     assert strategy_authoring.SIMULATION_RULES in text
     assert "NEXT bar's open" in text and "no new entry on the bar a trade exits" in text
+    assert "blank (never infinity)" in text and "at 1.0" in text   # (Deepvue round 2, item 7)
     assert sjs.js_simulation_facts("plot a 20-day average of close") == ""
     assert strategy_authoring.SIMULATION_RULES in strategy_authoring.SIMULATION_FALLBACK
 

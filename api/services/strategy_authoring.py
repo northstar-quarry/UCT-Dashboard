@@ -75,7 +75,9 @@ SIMULATION_RULES = (
     "an entry signalled on one bar's close fills at the NEXT bar's open (never at the signal bar's close); stops, "
     "targets and a trailing stop are checked against each bar's low and high, the stop first when one bar reaches "
     "both; no new entry on the bar a trade exits; equity starts at its stated value on the first bar and compounds "
-    "every bar from there, the exit bar's move included (never a rolling window of bars)"
+    "every bar from there, the exit bar's move included (never a rolling window of bars); profit factor is gross "
+    "winning returns over gross losing returns, shown blank (never infinity) with no losing trade, and any reference "
+    "line for it sits at 1.0; say each stat's formula in reply"
 )
 #: ⭐⭐ (2026-12-05, capability matrix value oracle IM070_t3 / IM069) THE ONE SIMULATION RULE, read by the Pine brief
 #: below and by the JavaScript lane (`script_js_conversation._request_text`): a JS backtest filled at the signal
