@@ -81,6 +81,10 @@ def test_THE_WIRE_an_edited_programs_title_follows_its_setting(conv, clean_env, 
 
 
 def test_THE_WIRE_loops_near_the_run_deadline_are_said(conv, clean_env, model, lane):
+    from api.services import definition_conversation as dc
+    from api.services import script_js_conversation as sjs
     model([writes_js(RANGE_LOOPS, reply="Draws the range.", name="Range %")])
-    r = ask(conv, "draw the range with a heavy loop", accepts=ACCEPTS_JS)
-    assert r["ok"] is True and "600 steps on every bar" in r["reply"]
+    r = sjs.js_turn("draw the range with a heavy loop", user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=5.0,
+                    calls=[], revision=0, contract_id=dc.PATCH_CONTRACT)
+    assert r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "600 steps on every bar" in r["reply"]
