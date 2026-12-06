@@ -38,6 +38,7 @@ async function run(board, say, plan, { search = null, then = null } = {}) {
   const base = globalThis.fetch
   if (search) {
     globalThis.fetch = (u, o) => (!String(u).startsWith('/api/ticker-search') ? base(u, o)
+      : typeof search === 'function' ? search(String(u), () => base(u, o))
       : search === 'never' ? new Promise(() => {})
         : search === 'reject' ? Promise.reject(new Error('network'))
           : Promise.resolve(new Response('{}', { status: 500 })))
@@ -157,5 +158,29 @@ describe('fails CLOSED when the ticker search cannot answer (AUDIT-1 F1) — and
     const r = await run(ONE('NVDA'), say, AMD_HOURLY)
     expect(r.out).toMatch(ASK_ANY)
     expect(r.after).toEqual(r.before)
+  }, 60000)
+})
+
+describe('AUDIT-2 (1): with the ticker search FORCED to time out, no position, timeframe, state or chart word ever asks', () => {
+  // which words reach the check at all: NAMED's own lookahead never reads left/right/top/bottom/upper/lower/middle/center/other/
+  // first/second/third/last/main/new/old/big/small/current/active/selected/focused/same/whole/entire as a name; a timeframe
+  // ("the daily chart": TF_NAMED) or a state ("the empty chart": STATE_NAMED) is not a name; any other word must not be plainly a
+  // word (reserved, a pronoun, or one of UCT's lexicon words) to count with no verdict
+  it.each(['daily', 'weekly', 'monthly', 'hourly', 'main', 'big', 'small', 'left', 'right', 'top', 'bottom', 'new', 'old', 'other', 'first',
+    'last', 'current', 'active', 'selected', 'same', 'whole', 'empty', 'blank', 'line', 'candle', 'log', 'price', 'volume'])('"switch the %s chart to hourly" → never this question', async (w) => {
+    const r = await run(ONE('NVDA'), `switch the ${w} chart to hourly`, (b) => [tf(b, 'NVDA')], { search: 'never' })
+    expect(r.out).not.toMatch(ASK)
+  }, 60000)
+})
+
+describe('AUDIT-1 F3: the near-ticker lookup fails (the main search answers) → asks, and is not remembered', () => {
+  // the main search for "amdd" answers (no such ticker); the near-ticker search ("AMD…") errors
+  const nearFails = (u, normal) => (/q=amd(?:&|$)/i.test(u) ? Promise.reject(new Error('network')) : normal())
+  it('"switch the amdd chart to hourly" → asked, NVDA untouched; the next request still asks', async () => {
+    const r = await run(ONE('NVDA'), 'switch the amdd chart to hourly', (b) => [tf(b, 'NVDA')], { search: nearFails, then: { say: 'switch the amdd chart to hourly please', plan: (b) => [tf(b, 'NVDA')] } })
+    expect(r.out).toMatch(ASK_ANY)
+    expect(r.after).toEqual(r.before)
+    expect(r.again.out).toMatch(ASK_ANY)
+    expect(r.again.after).toEqual(r.before)
   }, 60000)
 })
