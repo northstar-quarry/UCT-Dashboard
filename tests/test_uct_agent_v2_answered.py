@@ -87,3 +87,57 @@ def test_a_stop_before_any_step_is_never_answered():
 def test_an_empty_reply_is_never_answered():
     e = _env(run(scripted(resp(text("")))))
     assert "answered" not in e
+
+
+# ── AUDIT-2 (#4110, survivor W1): a FAILED non-capability call is never a refused capability call ────────────────────
+# The model may call research, load_actions, a domain listing tool or the tool search and get an ERROR back (no meter,
+# names not in the index, a domain name the index mode doesn't serve, a stray client-side tool_search). None of those is
+# the model trying to change anything: an information question answered after one stays `answered`, never `unplanned`
+# ("couldn't complete… No changes were made" + a not-done step). Each exclusion in _count_refused is pinned by its own
+# case; the control is a refused CAPABILITY call.
+def _stepless_after(call, monkeypatch=None, env=None, **kw):
+    if monkeypatch is not None and env:
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+    c = scripted(resp(call), resp(text("An EMA weights recent prices more heavily.")))
+    out = run(c, waiter({"status": "done"}), message="what is an ema", **kw)
+    result = c.calls[1]["messages"][-1]["content"][0]
+    return out["envelope"], result
+
+
+def test_an_errored_research_call_then_an_answer_is_answered():
+    e, r = _stepless_after(tool_use("research__web", {"query": "ema", "recency": "any"}, "r1"))       # no meter: not available
+    assert r["is_error"] is True and "research is not available" in r["content"]
+    assert e["answered"] is True and "unplanned" not in e
+
+
+def test_an_errored_load_actions_call_then_an_answer_is_answered(monkeypatch):
+    monkeypatch.delenv(v2.TOOLS_ENV, raising=False)                                                   # index mode (default)
+    e, r = _stepless_after(tool_use(v2.LOAD_TOOL, {"names": ["nope__nothing"]}, "l1"))
+    assert r["is_error"] is True and "not in this member's action index" in r["content"]
+    assert e["answered"] is True and "unplanned" not in e
+
+
+def test_an_errored_domain_tool_call_then_an_answer_is_answered(monkeypatch):
+    monkeypatch.delenv(v2.TOOLS_ENV, raising=False)                                                   # index mode: no domain listing
+    e, r = _stepless_after(tool_use("chart", {}, "d1"))
+    assert r["is_error"] is True
+    assert e["answered"] is True and "unplanned" not in e
+
+
+def test_an_errored_tool_search_call_then_an_answer_is_answered():
+    e, r = _stepless_after(tool_use("tool_search_tool_regex", {"pattern": "ema"}, "t1"))
+    assert r["is_error"] is True
+    assert e["answered"] is True and "unplanned" not in e
+
+
+def test_control_an_errored_capability_call_is_unplanned():
+    e, r = _stepless_after(tool_use("chart__setTimeframe", {"target": "nope", "args": {"timeframe": "W"}}, "s1"))
+    assert r["is_error"] is True and "unknown target" in r["content"]
+    assert e["unplanned"] is True and "answered" not in e
+
+
+def test_control_an_unknown_action_is_unplanned():
+    e, r = _stepless_after(tool_use("chart__doesNotExist", {"target": "c1", "args": {}}, "s1"))
+    assert r["is_error"] is True and "unknown action" in r["content"]
+    assert e["unplanned"] is True and "answered" not in e
