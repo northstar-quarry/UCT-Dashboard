@@ -78,7 +78,10 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "9ab315a49edd2617a53669708145a1c1512e30d5fd613943deeb2eb6dd0f520f": "prcheck-refcompany-sealed-v1",
                "3e37a03cf3eca38bc97e279f1bfde90446e9ccecd5e87c58b58ebf8a351cebf8": "prcheck-refplural-sealed-v1",
                "67f60e337bda119addf2af429cfa80db51977db84c6e40871bedc9926ca94f35": "prcheck-runsaved-sealed-v2",
-               "09a406191603cf47c5ea1d68f0342ed810ef118f771aac3096117dfd694e4784": "prcheck-refine-sealed-v1"}
+               "09a406191603cf47c5ea1d68f0342ed810ef118f771aac3096117dfd694e4784": "prcheck-refine-sealed-v1",
+               # PR-check 2 per-head splits (build_prcheck_heads.py m2a / a2: items copied byte-for-byte)
+               "ac8cb59d36613ec3d27062743f6d90204c69a056ac32820d66d341eac67fc82e": "prcheck-m2a",
+               "fd4c02b2ec962e65572b20a92c9bce136e7f5d09274b640f2058c8e3eee00a16": "prcheck-a2"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
