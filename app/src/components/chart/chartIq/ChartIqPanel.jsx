@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { mutate } from 'swr'
 import { LAYERS } from './chartIqPlan'
-import { setChartIqEngine } from '../../../hooks/useChartIq'
+import { setChartIqEngine, chartIqKey, getChartIqEngine, getChartIqStyle, setChartIqStyle, CHART_IQ_STYLES } from '../../../hooks/useChartIq'
 
 export const VOTES = [['useful', 'Useful'], ['partly', 'Partly'], ['noise', 'Noise']]
 
@@ -30,7 +30,7 @@ export function ChartIqFeedback({ data }) {
       })
       if (!r.ok) throw new Error(r.status === 429 ? 'Daily limit reached' : `HTTP ${r.status}`)
       const saved = await r.json()
-      mutate(`/api/chart-iq/${encodeURIComponent(data.ticker)}${data.engine === 'v5' ? '?engine=v5' : ''}`, (d) => (d ? { ...d, my_feedback: saved } : d), { revalidate: false })
+      mutate(chartIqKey(data.ticker, 'D', true, getChartIqEngine(), getChartIqStyle()), (d) => (d ? { ...d, my_feedback: saved } : d), { revalidate: false })
       setState('Saved, thank you')
     } catch (e) {
       setState(`Not saved: ${e.message}`)
@@ -106,13 +106,68 @@ export function closeLabel(asof) {
   return `${MONTHS[Number(m[2]) - 1] || m[2]} ${Number(m[3])} close`
 }
 
-// Admins only (the read carries the admin-only `raw` layer): which engine draws this chart. v5 is the rebuild, served on
-// ?engine=v5 to admins alone (api/routers/chart_iq.py) until it beats v4 on the sealed answer key.
+// "Chart like XYZ trader" (v5): the style picker, the trade plan and each style's lens. Every value comes from the read
+// (read.plan, read.lenses, read.style: api/services/chart_iq/v5/plan.py and styles.py); nothing is computed here.
+export function StylePicker({ style }) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 6px' }} data-testid="chart-iq-style">
+      <span style={{ ...tag, fontSize: 11 }}>Chart like</span>
+      <select value={style || ''} onChange={(e) => setChartIqStyle(e.target.value)} aria-label="Chart like"
+        style={{ fontSize: 12, padding: '1px 4px', borderRadius: 4, background: 'transparent', color: 'inherit',
+          border: '1px solid var(--border, #2a2f36)' }}>
+        {CHART_IQ_STYLES.map(([id, label]) => <option key={id || 'all'} value={id}>{label}</option>)}
+      </select>
+    </label>
+  )
+}
+
+const pct = (r) => `${Math.round(100 * r)}%`
+
+export function PlanBox({ plan }) {
+  if (!plan) return null
+  if (plan.entry == null) {
+    return <p style={{ ...sub, margin: '0 0 6px' }} data-testid="chart-iq-plan">Trade plan: {plan.why}{plan.weekly?.state ? ` · weekly ${plan.weekly.state}` : ''}</p>
+  }
+  const row = (k, v, s) => [<dt key={`k${k}`} style={{ color: 'var(--gold, #e3b341)' }}>{k}</dt>,
+    <dd key={`v${k}`} style={{ margin: 0 }}>{v}{s ? <span style={sub}> · {s}</span> : null}</dd>]
+  return (
+    <div style={{ margin: '0 0 6px' }} data-testid="chart-iq-plan">
+      <div style={{ ...tag, fontSize: 11 }}>Trade plan</div>
+      <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '2px 8px', margin: '2px 0 0' }}>
+        {row('Entry', plan.entry.toFixed(2), plan.trigger)}
+        {row('Stop', `${plan.stop.toFixed(2)} (-${plan.stop_pct}%)`, plan.stop_why)}
+        {row('Target', `${plan.target.toFixed(2)} (${plan.rr}R)`, plan.target_why)}
+        {row('Size', `${plan.position_pct}% of the account`, `risking ${plan.risk_pct}%`)}
+        {row('Weekly', plan.weekly?.state || '-', plan.weekly?.why)}
+        {plan.odds ? row('Record', `${pct(plan.odds.rate)} vs ${pct(plan.odds.baseline)} random`, plan.odds.both_halves) : null}
+      </dl>
+      {plan.flags?.length ? <div style={{ ...sub, marginTop: 2 }}>{plan.flags.join(' · ')}</div> : null}
+    </div>
+  )
+}
+
+const STYLE_NAMES = Object.fromEntries(CHART_IQ_STYLES.filter(([id]) => id))
+
+export function LensBox({ read }) {
+  const L = read?.lenses
+  if (!L) return null
+  const keys = read.style && read.style !== 'all' ? [read.style] : Object.keys(L)
+  if (!keys.length) return null
+  return (
+    <div style={{ margin: '0 0 6px' }} data-testid="chart-iq-lenses">
+      <div style={{ ...tag, fontSize: 11 }}>{read.style && read.style !== 'all' ? `Through the eyes of ${STYLE_NAMES[read.style] || read.style}` : 'Through each style'}</div>
+      {keys.map((k) => <div key={k} style={{ margin: '2px 0' }}><b>{STYLE_NAMES[k] || k}</b>: {L[k]?.text}</div>)}
+    </div>
+  )
+}
+
+// Which engine draws this chart (shown with the `raw` layer). v5, the rebuild, is the default (owner, 2026-12-05); v4 stays
+// one click away to compare.
 export function EngineSwitch({ engine, version }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0 0' }} data-testid="chart-iq-engine">
-      <span style={sub}>Engine (admin)</span>
-      {[['', 'v4'], ['v5', 'v5 (rebuild)']].map(([id, label]) => (
+      <span style={sub}>Engine</span>
+      {[['v5', 'v5'], ['', 'v4 (old)']].map(([id, label]) => (
         <button key={label} type="button" aria-pressed={engine === id} onClick={() => setChartIqEngine(id)}
           style={{ padding: '1px 8px', minHeight: 24, borderRadius: 4, cursor: 'pointer', fontSize: 11,
             border: `1px solid ${engine === id ? 'var(--gold, #e3b341)' : 'var(--border, #2a2f36)'}`,
@@ -171,7 +226,10 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
       </div>
       {open && data ? (
         <div style={{ padding: '0 10px 8px' }}>
+          {data.engine === 'v5' ? <StylePicker style={data.read?.style === 'all' ? '' : data.read?.style} /> : null}
           <p style={{ margin: '2px 0 6px' }} data-testid="chart-iq-thesis">{data.thesis}</p>
+          {data.engine === 'v5' ? <PlanBox plan={data.read?.plan} /> : null}
+          {data.engine === 'v5' ? <LensBox read={data.read} /> : null}
           {data.context ? <p style={{ ...sub, margin: '0 0 6px' }}>{data.context}</p> : null}
           {data.watches?.length ? (
             <div style={{ margin: '0 0 6px' }}>
@@ -186,7 +244,8 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           ) : null}
           {data.card?.length ? (
             <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '2px 8px', margin: '0 0 6px' }}>
-              {data.card.map(([k, v]) => [
+              {/* v5: the plan and the lenses have their own boxes above; the card keeps every other row */}
+              {data.card.filter(([k]) => !(data.engine === 'v5' && (k === 'Plan' || String(k).startsWith('Lens')))).map(([k, v]) => [
                 <dt key={`k${k}`} style={{ color: 'var(--gold, #e3b341)' }}>{k}</dt>,
                 <dd key={`v${k}`} style={{ margin: 0 }}>{v}</dd>,
               ])}

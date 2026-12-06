@@ -55,6 +55,24 @@
       "to": "    \"winning returns over gross losing returns, and any reference \"",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
       "expectRed": "one_simulation_rule"
+    },
+    {
+      "id": "OC-7",
+      "mutant": "the exit signal's fill is not said",
+      "file": "api/services/strategy_authoring.py",
+      "from": "    \"SIGNAL (a rule read on the close, a time stop) fills at that bar's close, as the worked example does; stops, \"",
+      "to": "    \"SIGNAL; stops, \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "one_simulation_rule"
+    },
+    {
+      "id": "OC-8",
+      "mutant": "the equity may stay a hidden value",
+      "file": "api/services/strategy_authoring.py",
+      "from": "    \"percent; the equity is DRAWN as a line in its own pane (never only a hidden value); say each stat's formula in reply\"",
+      "to": "    \"percent; say each stat's formula in reply\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "one_simulation_rule"
     }
   ]
 }

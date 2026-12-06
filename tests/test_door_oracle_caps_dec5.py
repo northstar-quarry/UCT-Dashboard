@@ -55,6 +55,9 @@ def test_the_js_lane_carries_the_one_simulation_rule():
     assert strategy_authoring.SIMULATION_RULES in text
     assert "NEXT bar's open" in text and "no new entry on the bar a trade exits" in text
     assert "blank (never infinity)" in text and "at 1.0" in text   # (Deepvue round 2, item 7)
+    # (2026-12-06, IM070_t3) the exit signal fills at its close (the worked example's rule, the oracle's), the equity is
+    # drawn, and max drawdown is defined
+    assert "fills at that bar's close" in text and "DRAWN as a line" in text and "running peak" in text
     assert sjs.js_simulation_facts("plot a 20-day average of close") == ""
     assert strategy_authoring.SIMULATION_RULES in strategy_authoring.SIMULATION_FALLBACK
 

@@ -67,6 +67,8 @@ describe('the intro film skips the public share/publish pages', () => {
   // CONTROL — proves the skip is scoped to these paths and not a global
   // regression that silenced IntroAnimation everywhere.
   it('CONTROL: still plays on an ordinary route', async () => {
+    // (2026-12-05) the intro greets a signed-in member by name, so the control signs one in.
+    vi.stubGlobal('fetch', vi.fn((url) => (String(url).includes('/api/auth/me') ? json({ user: { id: 1, display_name: 'Pat Smith' } }) : json({}))))
     open('/dashboard')
     expect(await findIntroDialog()).toBeInTheDocument()
   }, 20000)

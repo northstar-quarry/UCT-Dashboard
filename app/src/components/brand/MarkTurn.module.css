@@ -1,0 +1,17 @@
+/* One full turn of the baked 3D mark: the sheet is one row of --frames squares. A percentage position on an image
+   wider than its box moves it by (box - image) x %, so 0% -> 100% walks frame 0 -> frame (--frames - 1), and
+   steps(--frames, jump-none) lands on every frame exactly once. The layer is removed when it ends, uncovering the
+   still (frame 0) beneath: the turn finishes facing you. */
+.turn {
+  position: absolute;
+  inset: 0;
+  background-image: var(--sheet);
+  background-repeat: no-repeat;
+  background-size: calc(var(--frames) * 100%) 100%;
+  animation: turn 1.1s steps(var(--frames), jump-none) 1 both;
+  pointer-events: none;
+}
+@keyframes turn {
+  from { background-position: 0% 0; }
+  to { background-position: 100% 0; }
+}

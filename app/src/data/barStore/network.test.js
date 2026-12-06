@@ -139,6 +139,39 @@ describe('S9 poll budget per simulated hour', () => {
     expect(rec.calls.every((c) => !/since=/.test(c.url) && !/session=/.test(c.url))).toBe(true)
   })
 
+  // (2026-12-05) a crypto pair's day candle moved once every 5 min on the BarStore path: the live cadence its answer
+  // carries (api/crypto_bars.py `_live_fields`) lived only in the legacy hook
+  const dayAnswer = (sym, extra = {}) => async () => ({ bars: [{ t: '2026-11-09', o: 1, h: 2, l: 0.5, c: 1.5, v: 9 }], contract: 1, grid: 'plain', cache_key: `b1:${sym}:D:plain`, series_rev: 1, history_rev: 1, complete_through: null, ...extra })
+  for (const tf of ['D', 'W', 'M']) {
+    it(`a crypto pair's ${tf} poll follows the server's live cadence while its answer carries one`, async () => {
+      const key = keyOf({ sym: 'BTCUSD', tf })
+      const rec = recorder(dayAnswer('BTCUSD', { live_poll_ms: 5000 }))
+      const w = world({ request: rec.fn })
+      w.net.start(key)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(rec.calls.length).toBeGreaterThanOrEqual(10)
+      expect(rec.calls.length).toBeLessThanOrEqual(60_000 / 5000 + 1)
+    })
+  }
+
+  it('a pair with no live cadence on its answer keeps the daily cadence', async () => {
+    const key = keyOf({ sym: 'BTCUSD', tf: 'D' })
+    const rec = recorder(dayAnswer('BTCUSD'))
+    const w = world({ request: rec.fn })
+    w.net.start(key)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(rec.calls.length).toBeLessThanOrEqual(HOUR / DAILY_POLL_MS + 1)
+  })
+
+  it("a stock's daily cadence never moves, whatever its answer carries", async () => {
+    const key = keyOf({ sym: 'SIM', tf: 'D' })
+    const rec = recorder(dayAnswer('SIM', { live_poll_ms: 1000 }))
+    const w = world({ request: rec.fn })
+    w.net.start(key)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(rec.calls.length).toBeLessThanOrEqual(HOUR / DAILY_POLL_MS + 1)
+  })
+
   it('pauses while hidden and resumes on visible', async () => {
     const key = keyOf({ sym: 'SIM', tf: '5' })
     const rec = recorder(async () => answer(key))

@@ -161,6 +161,16 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
         })
         .catch(_readFailed)
     },
+    /** (2026-12-06) SYNCHRONOUS: did the nightly build prove `sym` has no bars at `tf` (client.isAbsent)? False on any
+     *  doubt: a timeframe the device does not serve, no client yet (it is started, as for a peek), a client without the
+     *  list, a throw. The bar store's provisional no-data state asks this (barStore/persist.js `_deviceAbsent`). */
+    absent(sym, tf) {
+      const T = String(tf)
+      if (!sym || !tfs.has(T)) return false
+      const c = current()
+      if (!c) { load(); return false }
+      try { return typeof c.isAbsent === 'function' && c.isAbsent(sym, T) === true } catch { return false }
+    },
     /** Diagnostics: the client's worker requests in flight (client.inFlight), 0 before it loaded. */
     inFlight() {
       const c = current()

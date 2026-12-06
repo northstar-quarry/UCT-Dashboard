@@ -64,9 +64,18 @@ AUTH_BACKOFF_S = 600.0
 STABLE_SESSION_S = 60.0
 #: A price further than this fraction from FMP's own newest close is never folded into a bar.
 MAX_JUMP = 0.10
+#: (2026-12-06) The band used when the only reference is an OLD close (a daily row before FMP has started today, an
+#: intraday copy held long after its bar): it measured the day's real move, not a wrong match, so on any day a coin
+#: moved over 10% every live price was refused and the forming candle froze. Against an old close only a price
+#: this far away is refused: still far wider than any wrong-coin match it exists to catch (they are off by multiples).
+STALE_REF_BAND = 0.50
 #: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
 LIVE_POLL_MS = 3000
 LIVE_POLL_DAILY_MS = 5000
+#: (2026-12-05) A coin first watched this recently with no price yet is CONNECTING (`connecting`): the answer still
+#: carries the live cadence, so the chart asks again in seconds and picks up the first price the moment it lands
+#: (it waited the ordinary 30 s before). A coin still unpriced after this long falls back to the ordinary cadence.
+CONNECT_GRACE_S = 30.0
 #: The coin names list: the biggest coins by market value, read again about once a day.
 MAP_PAGES = 4
 MAP_TTL_S = 86400
@@ -81,6 +90,7 @@ _FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
 
 _lock = threading.Lock()
 _viewed: Dict[str, float] = {}               # coin id -> last time a pair of it was asked for
+_first_viewed: Dict[str, float] = {}         # coin id -> when this viewing of it began (`connecting`)
 _ticks: Dict[str, List[Tuple[float, float, float]]] = {}   # coin id -> [(t, price, received)]
 _latest: Dict[str, dict] = {}                # coin id -> {price, as_of, received_at, change_pct}
 _pair_coin: Dict[str, Optional[str]] = {}    # pair -> coin id (None: no coin found)
@@ -281,6 +291,9 @@ def watch(pair: str) -> Optional[str]:
         now = _now()
         start = False
         with _lock:
+            # a new viewing (none, or one that lapsed and was not swept yet) starts a new grace
+            if coin not in _viewed or now - _viewed[coin] > VIEW_IDLE_S:
+                _first_viewed[coin] = now
             _viewed[coin] = now
             t = _worker["thread"]
             if t is None:
@@ -298,12 +311,48 @@ def watch(pair: str) -> Optional[str]:
         return None
 
 
+# ── pacing the day's allowance (2026-12-06) ─────────────────────────────────────────────────
+# Every streamed coin costs one update about every 10 s (~8,640 a day) against the plan's daily ceiling (17,000 on
+# Basic). Unpaced, 25 viewed coins spent the day in about two hours and every pair fell back to FMP's two-minute bars
+# until 00:00 UTC. Now at most as many coins stream as the allowance LEFT can carry to the end of the UTC day, the
+# most recently viewed first, so the coins members are looking at stay live all day; the rest chart from FMP.
+
+#: CoinGecko's price interval per coin until enough of the stream has been seen to measure it.
+UPDATE_INTERVAL_DEFAULT_S = 10.0
+#: Updates seen before the measured interval replaces the default.
+UPDATE_INTERVAL_MIN_SAMPLE = 200
+_pace: Dict[str, float] = {"coin_s": 0.0, "updates": 0.0}   # subscribed coin-seconds and updates seen
+
+
+def update_interval_s() -> float:
+    """Seconds between two price updates of one coin: measured from the stream (bounded 1-120 s), else the default."""
+    with _lock:
+        coin_s, n = _pace["coin_s"], _pace["updates"]
+    if n >= UPDATE_INTERVAL_MIN_SAMPLE and coin_s > 0:
+        return max(1.0, min(120.0, coin_s / n))
+    return UPDATE_INTERVAL_DEFAULT_S
+
+
+def affordable_coins(now: float) -> int:
+    """How many coins the allowance left today can stream until 00:00 UTC (0 = spent; at least 1 while any is left)."""
+    from api.services import coingecko
+    left = coingecko.stream_allowance(now)
+    if left <= 0:
+        return 0
+    seconds_left = 86400 - (int(now) % 86400)
+    per_coin = max(1.0, seconds_left / update_interval_s())
+    return max(1, min(MAX_COINS, int(left // per_coin)))
+
+
 def _wanted(now: float) -> List[str]:
-    """The coins to stream now: asked for within `VIEW_IDLE_S`, newest first, at most `MAX_COINS`."""
+    """The coins to stream now: asked for within `VIEW_IDLE_S`, newest first, at most `MAX_COINS` and at most what
+    today's allowance can carry to the end of the day (`affordable_coins`)."""
+    limit = min(MAX_COINS, affordable_coins(now))          # outside `_lock`: it reads the ledger and `_pace`
     with _lock:
         for c in [c for c, at in _viewed.items() if now - at > VIEW_IDLE_S]:
             _viewed.pop(c, None)
-        return [c for c, _ in sorted(_viewed.items(), key=lambda kv: -kv[1])][:MAX_COINS]
+            _first_viewed.pop(c, None)
+        return [c for c, _ in sorted(_viewed.items(), key=lambda kv: -kv[1])][:limit]
 
 
 # ── prices ──────────────────────────────────────────────────────────────────────────────────
@@ -349,6 +398,30 @@ def latest_coin(coin: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     return dict(row)
 
 
+def connecting(pair: str, now: Optional[float] = None) -> bool:
+    """Is `pair`'s coin being brought onto the stream right now: watched, first watched within
+    `CONNECT_GRACE_S`, among the coins streamed, today's credits not spent, and no fresh price yet?
+    Never starts anything and never raises."""
+    try:
+        from api import crypto_bars
+        from api.services import coingecko
+        t = _now() if now is None else now
+        if not active() or coingecko.stream_allowance(t) <= 0:
+            return False
+        p = crypto_bars.normalize(pair)
+        coin = _FIXED.get(p)
+        if coin is None:
+            with _lock:
+                coin = _pair_coin.get(p)
+        if not coin or latest_coin(coin) is not None:
+            return False
+        with _lock:
+            first = _first_viewed.get(coin)
+        return first is not None and t - first <= CONNECT_GRACE_S and coin in _wanted(t)
+    except Exception:                             # noqa: BLE001
+        return False
+
+
 def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     """The newest price of `pair`'s coin when it is fresh, else None. Never starts anything."""
     from api import crypto_bars
@@ -378,15 +451,16 @@ def is_live(pair: str) -> bool:
 
 # ── folding prices into bars ─────────────────────────────────────────────────────────────────
 
-def _sane(price: float, ref: Optional[float]) -> bool:
-    """A price within `MAX_JUMP` of FMP's own close (no reference: accepted)."""
+def _sane(price: float, ref: Optional[float], band: float = MAX_JUMP) -> bool:
+    """A price within `band` of the reference (no reference: accepted)."""
     if ref is None or ref <= 0:
         return True
-    return abs(price - ref) / ref <= MAX_JUMP
+    return abs(price - ref) / ref <= band
 
 
 def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: float,
-                     settle_s: float = 150.0) -> Tuple[List[dict], Optional[int]]:
+                     settle_s: float = 150.0, ref: Optional[float] = None,
+                     band: Optional[float] = None) -> Tuple[List[dict], Optional[int]]:
     """FMP's intraday `series` (oldest first, `t` = bucket start) with the live prices folded in.
     Returns (bars, the first provisional bar's `t` or None). The input is never mutated.
 
@@ -400,11 +474,14 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
         ⛔ VOLUME: a provisional bar keeps the last volume known for it (FMP's, or 0 when FMP has
         not delivered that bucket yet); CoinGecko's stream carries no per-bar volume, so the
         real volume arrives with FMP's bar.
-    Only prices within `MAX_JUMP` of FMP's newest close are used."""
+    Only prices within `band` of `ref` are used: by default FMP's newest close and `MAX_JUMP`;
+    the caller passes a fresher reference (FMP's live quote) or a wider band for an old close."""
     if not series:
         return series, None
-    ref = series[-1].get("c")
-    rows = [(t, px) for t, px in ticks(pair, float(series[-1]["t"]) - step) if _sane(px, ref)]
+    if ref is None:
+        ref = series[-1].get("c")
+    band = MAX_JUMP if band is None else band
+    rows = [(t, px) for t, px in ticks(pair, float(series[-1]["t"]) - step) if _sane(px, ref, band)]
     if not rows:
         return series, None
     by_bucket: Dict[int, List[float]] = {}
@@ -437,15 +514,20 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
     return out, first_prov
 
 
-def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400) -> Tuple[List[dict], Optional[int]]:
+def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400, ref: Optional[float] = None,
+                  band: Optional[float] = None) -> Tuple[List[dict], Optional[int]]:
     """FMP's daily `series` (one row per UTC day, `t` = its midnight) with today's live prices
     folded into today's row (or a provisional row opened from yesterday's close when FMP has not
-    started today yet). Volume stays FMP's (0 on a provisional row). Input never mutated."""
+    started today yet). Volume stays FMP's (0 on a provisional row). Input never mutated.
+    ⛔ (2026-12-06) The reference is the caller's (`ref` / `band`): the newest daily close is YESTERDAY's until FMP
+    starts today, so against it `MAX_JUMP` refused every price on a 10%+ day and the day candle froze."""
     if not series:
         return series, None
     today = int(now) - int(now) % day_s
-    ref = series[-1].get("c")
-    pxs = [px for _t, px in ticks(pair, float(today)) if _sane(px, ref)]
+    if ref is None:
+        ref, band = series[-1].get("c"), (STALE_REF_BAND if band is None else band)
+    band = MAX_JUMP if band is None else band
+    pxs = [px for _t, px in ticks(pair, float(today)) if _sane(px, ref, band)]
     if not pxs:
         return series, None
     last = series[-1]
@@ -487,8 +569,13 @@ def _session(conn) -> str:
     confirmed = False
     opened = _now()
     subscribed: set = set()
+    last_t: Optional[float] = None
     while True:
         now = _now()
+        if confirmed and last_t is not None and subscribed:
+            with _lock:
+                _pace["coin_s"] += len(subscribed) * max(0.0, now - last_t)
+        last_t = now
         if not active():
             return "off"
         if coingecko.stream_allowance(now) <= 0:
@@ -530,6 +617,7 @@ def _session(conn) -> str:
                 record(coin, u.get("p"), u.get("t"), u.get("pp"))
                 with _lock:
                     _status["updates"] = int(_status["updates"]) + 1
+                    _pace["updates"] += 1
             if not within:
                 return "cap"
 
@@ -623,6 +711,8 @@ def status() -> dict:
         out["viewed"] = sorted(_viewed)
         out["worker"] = _worker["thread"] is not None
     out["budget"] = coingecko.budget()
+    now = _now()
+    out["pacing"] = {"affordable_coins": affordable_coins(now), "update_interval_s": round(update_interval_s(), 2)}
     with _lock:
         rcv = [float(r["received_at"]) for r in _latest.values() if r.get("received_at") is not None]
     out["last_update_at"] = max(rcv) if rcv else None
@@ -632,6 +722,7 @@ def status() -> dict:
 def _reset_for_tests() -> None:
     with _lock:
         _viewed.clear()
+        _first_viewed.clear()
         _ticks.clear()
         _latest.clear()
         _pair_coin.clear()
@@ -639,4 +730,5 @@ def _reset_for_tests() -> None:
         _worker["thread"] = None
         _status.update({"connected": False, "subscribed": [], "reconnects": 0, "last_error": None,
                         "cap_day": None, "updates": 0})
+        _pace.update({"coin_s": 0.0, "updates": 0.0})
     _wake.clear()

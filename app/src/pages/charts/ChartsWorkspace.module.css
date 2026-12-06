@@ -554,6 +554,11 @@
 .studioDock[data-studio-dock="overlay"] [data-studio-part="strip"] > div:first-child {
   flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
 }
+/* Design A: on the overlay each reading group is one sideways line too, so the chart keeps its height */
+.studioDock[data-studio-dock="overlay"] [data-testid="create-indicator-readings"] > div {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.studioDock[data-studio-dock="overlay"] [data-testid="create-indicator-readings"] [data-testid="create-indicator-reading"] { white-space: nowrap; flex: none; }
 @media (max-width: 1024px) {
   /* the joystick's edge tab (fixed, z-index 360) and the phone's bottom bar must not sit over the studio */
   .studioDock[data-studio-dock="dock"] { z-index: 370; }

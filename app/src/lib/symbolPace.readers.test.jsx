@@ -133,8 +133,11 @@ const code = (rel) => readFileSync(resolve(SRC, rel), 'utf8')
 
 describe('the chart\'s call sites are the gated ones', () => {
   const SITES = [
-    ['components/chart/pane/ChartPane.jsx', ['useChartTickerMeta', 'useChartDelisted', 'useChartPerformance', 'useChartMeta', 'useChartVolumeCurve', 'useChartThemes'],
+    ['components/chart/pane/ChartPane.jsx', ['useChartTickerMeta', 'useChartDelisted'],
       ['hooks/useTickerMeta', 'hooks/useDelisted', 'hooks/useWatchlistPerformance', 'hooks/useWatchlistMeta', 'hooks/useVolumeCurve', 'hooks/useWatchlistThemes']],
+    // (2026-12-05, a03c60a443) the header-stat readers moved out of ChartPane, unchanged, into the hook a Multi chart cell shares
+    ['components/chart/pane/useHeaderStatItems.js', ['useChartPerformance', 'useChartMeta', 'useChartVolumeCurve', 'useChartThemes'],
+      ['hooks/useWatchlistPerformance', 'hooks/useWatchlistMeta', 'hooks/useVolumeCurve', 'hooks/useWatchlistThemes']],
     ['components/StockChart.jsx', ['useChartTickerMeta', 'useChartTickerIpo'], ['hooks/useTickerMeta', 'hooks/useTickerIpo']],
     ['pages/charts/widgets/ChartWidget.jsx', ['useChartSingleStockEtfs'], ['hooks/useSingleStockEtfs']],
     ['pages/charts/widgets/LeverageInverseControl.jsx', ['useChartSingleStockEtfs'], ['hooks/useSingleStockEtfs']],

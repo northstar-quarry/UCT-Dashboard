@@ -230,6 +230,20 @@ export function routeView(tf, need) {
   return { tf: String(spec.base), need: baseBarsFor(String(tf), need) }
 }
 
+/**
+ * (2026-12-06) DOES THE CHART OF `sym` SAY "NO DATA" NOW (prefetch.noDataNow: the server said so in this life, or the
+ * nightly build proved the symbol has no intraday bars)? About one typed ticker in ten is such a symbol, and its switch
+ * waited a server round trip to show that note. There is nothing to prepare, join or hold for: the switch shows it in the
+ * key's own task, with no wait for its panes' columns (they have no bars to compute from). The shown chart's own
+ * subscription still asks the server, and its answer wins. `tf`: a native key's timeframe (routeView's, for a custom
+ * code). Only under the BarStore; false on any doubt (a source without the read: a test's partial prefetch).
+ */
+function noDataFor(sym, tf, sess) {
+  if (!BARSTORE || !sym || !tf || !isNativeTf(String(tf))) return false
+  const intraday = INTRADAY.has(String(tf))
+  try { return storePrefetch.noDataNow?.(sym, intraday ? fetchTf(tf) : tf, intraday ? sess : {}) === true } catch { return false }
+}
+
 /** How a switch to `sym` can be shown, decided synchronously (pure: reads the caches, starts nothing):
  *   'econ'       an economic series (`ECON:USCPI`): no bars lane, the chart loads it itself; shown at once
  *   'daily-hold' a D/W/M set to promote or join first (dailyHoldNeeded): the bounded daily prepare
@@ -245,6 +259,8 @@ function sameTaskRoute(sym, viewTf, sess, viewNeedRows = COVER_ROWS, member = nu
   // hold below held it instead, and a hold longer than the gap between presses was left for the next one.
   if (member && flipReadyFor(member, sym)) return 'now'
   const { tf, need } = routeView(viewTf, viewNeedRows)   // (a custom intraday code: its native base's rows)
+  // (2026-12-06) a key that says "no data" now is shown now: before the daily hold and the flip wait, which wait for rows
+  if (noDataFor(sym, tf, sess)) return 'now'
   if (dailyHoldNeeded(sym, tf, need)) return 'daily-hold'
   // ⚡ (2026-12-04, chart/flipReady.js FLIP_WAIT_MS) ...unless the double buffer's hidden layer is already drawing this
   // very row: then the row is held for that layer's report (bounded), and the flip shows it instead of a second draw
@@ -304,7 +320,8 @@ function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = 
   const route = sameTaskRoute(sym, tf, sess, need, member)
   if (route === 'econ') return null
   if (route !== 'now') return `route:${route}`
-  return columnsReadyFor(sym, tf) ? null : 'columns'
+  // (2026-12-06) a no-data chart draws no pane: its columns are not waited for (noDataFor)
+  return columnsReadyFor(sym, tf) || noDataFor(sym, routeView(tf, need).tf, sess) ? null : 'columns'
 }
 
 /** ⭐ (2026-11-21, the cold switch) START THIS CHART'S DEVICE READ for `sym` now (the key press: handoffGroups
@@ -558,7 +575,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const commit = () => {
         if (genRef.current !== gen) return
         noteDevice()
-        if (columnsReadyFor(requestedSym, tf)) { commitNow(); return }
+        // (2026-12-06) ...and a chart that says "no data" has no pane to wait for (noDataFor)
+        if (columnsReadyFor(requestedSym, tf) || noDataFor(requestedSym, rv.tf, sess)) { commitNow(); return }
         whenColumnsReady(requestedSym, tf, COLUMNS_WAIT_MS).then(commitNow, commitNow)
       }
 
@@ -625,6 +643,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         const ready = () => {
           if (!live) return true
           seePre()
+          // (2026-12-06) the key says "no data" now (the server's answer, or the build's proof reaching the page): shown
+          if (noDataFor(requestedSym, rv.tf, sess)) { land('nodata'); return true }
           if (devicePaints(requestedSym, tf) && (uncounted() || covers(requestedSym, tf, {}, need))) { land('device'); return true }
           if (covers(requestedSym, tf, { answered: true }, need)) { land('covered'); return true }
           // ⭐⭐ (2026-11-28, the cold-coverage run: W + M, a typed ticker, the previous chart held ~4 s on 4 of 6 presses)
@@ -707,18 +727,21 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // answer), never a POLL_MS poll; off (and under the legacy source) it keeps the poll (watchEntry).
       let timer = null
       let unwatchI = null
+      // (2026-12-06) the key says "no data" now (noDataFor: the server's answer, or the build's proof reaching the page
+      // while this switch waited): nothing more to wait for, and the commit is recorded as what it is
+      const noData = () => { if (!noDataFor(requestedSym, rv.tf, sess)) return false; lastOutcomeRef.current = 'nodata'; return true }
       const stopWatchI = () => { const u = unwatchI; unwatchI = null; if (u) u() }   // (safe to call again: see stopWatch)
       const tick = () => {
         if (!alive || genRef.current !== gen) return
         seePre()
-        if (paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { commitHere(); return }
+        if (noData() || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { commitHere(); return }
         timer = setTimeout(tick, POLL_MS)
       }
       seePre()   // (the route was just decided on this entry: what the device rule said of it then)
       unwatchI = watchEntry(requestedSym, fetchTf(tf), sess, () => {
         if (!unwatchI || !alive || genRef.current !== gen || committed) return
         seePre()
-        if (paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { stopWatchI(); commitHere() }
+        if (noData() || paintsWholeNow(requestedSym, rv.tf, sess, rv.need)) { stopWatchI(); commitHere() }
       })
       if (!unwatchI) timer = setTimeout(tick, POLL_MS)
 

@@ -58,6 +58,9 @@ export const ACTION = Object.freeze({
   SCROLL_BACK: 'scroll-back',
   INVALIDATE: 'invalidate',
   DEVICE_KILLED: 'device-killed', // a kill seen on this page: the device copy's stamp vouches for nothing (persist)
+  // (2026-12-06) the nightly build PROVED this symbol has no intraday bars (the seed manifest's `absent` list, read by the
+  // device store): a PROVISIONAL no-data state on an empty entry, never a server answer (reducer applyAbsent; persist)
+  DEVICE_ABSENT: 'device-absent',
   // the switch painted this copy while it still lacked the closed bucket `t` (its hold ran out): UPDATING until it holds it
   // or a server answer lands (prefetch._untilClosed, review of #2721)
   AWAIT_CLOSED: 'await-closed',

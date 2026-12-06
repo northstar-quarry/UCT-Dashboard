@@ -326,6 +326,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       case 'live': return _live(req.visible)
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
+      // (2026-12-06) the symbols the build proved have no intraday bars, as the engine vouches for them now (absentAll)
+      case 'absent': return engine.absentAll()
       case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf, { ext: req.ext !== false })
       default: return null
     }
@@ -360,7 +362,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const { id, op } = msg || {}
       if (id == null) return
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why') {
+        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
           const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {

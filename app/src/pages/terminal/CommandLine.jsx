@@ -294,6 +294,10 @@ export default function CommandLine({
   const walkRef = useRef([])                           // the entries this ↑/↓ walk steps through
   const localRef = useRef(null)
   const ref = externalRef || localRef
+  // (2026-12-05) the blur's delayed close is cleared on unmount: a line unmounted inside its 120 ms (a board change,
+  // a panel closed, a test's teardown) set state on a component that was gone
+  const blurTimer = useRef(null)
+  useEffect(() => () => clearTimeout(blurTimer.current), [])
   const listId = useId()
   const echoId = useId()
 
@@ -497,8 +501,8 @@ export default function CommandLine({
           value={text}
           onChange={(e) => { setText(e.target.value); setOpen(true); setRecall(false); setActive(-1); historyIdx.current = -1 }}
           onKeyDown={onKeyDown}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onFocus={() => { clearTimeout(blurTimer.current); setOpen(true) }}
+          onBlur={() => { clearTimeout(blurTimer.current); blurTimer.current = setTimeout(() => setOpen(false), 120) }}
           placeholder={placeholder || 'NVDA GP · AAPL FA · CAL · HELP'}
           aria-label="UCT Terminal command"
           aria-describedby={echoId}

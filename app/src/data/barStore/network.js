@@ -42,7 +42,7 @@ import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
-  tailRetriesExhausted,
+  tailRetriesExhausted, livePollOf,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
@@ -54,6 +54,7 @@ import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHist
 import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
+import { pairCandidate } from '../../lib/cryptoPairs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
@@ -1834,7 +1835,14 @@ export function createNetwork({
     // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it).
     if (res?.delta && s.needsFull) return 0
     // a windowed (replay / at-a-date) key is read ONCE, whole (a `filling` answer is asked again by `_armFillRetry`)
-    if (!isIntradayTf(p.tf) || p.window) return p.window ? Infinity : dailyPollMs
+    // ⭐ (2026-12-05) A CRYPTO PAIR'S DAY BAR FOLLOWS ITS SERVER'S LIVE CADENCE. A pair's D/W/M answer carries
+    // `live_poll_ms` while its forming bar is fed by the live price (api/crypto_bars.py `_live_fields`); without this the
+    // pair's day candle moved once every 5 min (the cadence lived only in the legacy hook, `_pairDailyLive`). Only a
+    // pair-shaped symbol may follow it: a stock's daily cadence never moves, whatever an answer carries.
+    if (!isIntradayTf(p.tf) || p.window) {
+      if (p.window) return Infinity
+      return (pairCandidate(p.sym) && livePollOf(res?.livePollMs)) || dailyPollMs
+    }
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
     const livePollMs = res?.livePollMs ?? null
