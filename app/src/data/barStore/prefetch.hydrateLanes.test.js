@@ -47,6 +47,7 @@ const TABLE = [
   ['ensure', 'plain'],                    // a caller without a snapshot: the typed warm, the deep join (asks at visible / urgent / grid)
   ['_warmOne', 'warm'],                   // WARM only at priority 'background' (L3): the lists' warms
   ['peekDisplayable', 'plain'],           // the switch's first look
+  ['noDataNow', 'plain'],                 // (2026-12-06) the switch's no-data look: an unseen key, synchronous
   ['peekBars', 'plain'],                  // a synchronous reader's first look
   ['holdsBars', 'plain'],                 // a synchronous reader's first look
   ['prepareForDisplay', 'urgent'],        // the switch's intraday prepare (raced HYDRATE_WAIT_MS)

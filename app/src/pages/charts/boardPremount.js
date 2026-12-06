@@ -75,7 +75,8 @@ export function premountChartKeys(layout, groupSyms, accountSettings = null) {
 }
 /** A warm's answer that lets the board mount: answered (no data is an answer too); a shed, a 429/503 or an error is not. */
 export function premountWarmOk(s) {
-  return !!s && typeof s === 'object' && (!s.error || s.error === 'no_data')
+  // (2026-12-06) a provisional no-data state (barStore reducer applyAbsent) is the build's claim, not the server's answer
+  return !!s && typeof s === 'object' && (!s.error || s.error === 'no_data') && !s.absentProvisional
 }
 
 export function boardPremountEnabled() {

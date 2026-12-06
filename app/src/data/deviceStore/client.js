@@ -222,6 +222,32 @@ export function createDeviceClient({
   let openAsk = null             // the ask this task's reads join (closed by a timer: the task is over)
   let backgroundOut = 0          // background reads the worker has not answered
   let status = null
+  /** (2026-12-06) THE ABSENT LIST, AS THE PAGE HOLDS IT: tf -> {until, set}: the symbols the nightly build proved have no
+   *  intraday bars, as the leader's engine vouched for them when last asked (engine.absentFor: its build, its day, its
+   *  timeframes, in no pack). Asked once at start and again after every event that can change the answer (a pack
+   *  generation, a new list); `isAbsent` reads it synchronously, in a key press. One ask in flight, the newest wins. */
+  let absent = new Map()
+  let absentAsking = false
+  let absentAgain = false
+  function _refreshAbsent() {
+    if (dead) return
+    if (absentAsking) { absentAgain = true; return }
+    absentAsking = true
+    _call({ op: 'absent' }).then((res) => {
+      absentAsking = false
+      if (dead) return
+      const next = new Map()
+      const tfs = res && typeof res === 'object' ? res.tfs : null
+      if (tfs && typeof tfs === 'object') {
+        for (const tf of Object.keys(tfs)) {
+          const a = tfs[tf]
+          if (a && Number.isFinite(a.until) && Array.isArray(a.symbols) && a.symbols.length) next.set(String(tf), { until: a.until, set: new Set(a.symbols) })
+        }
+      }
+      absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
+      if (absentAgain) { absentAgain = false; _refreshAbsent() }
+    })
+  }
   /** navigator.storage persistence: looked at once per page, ASKED at most once per browser (lib/storagePersist). */
   const persist = { asked: false, persisted: null, granted: null, error: null }
   let persistLooked = false
@@ -272,6 +298,8 @@ export function createDeviceClient({
         if (r) { pending.delete(m.id); r(m.ok ? (m.res ?? null) : null) }
       } else if (m.type === 'event') {
         if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
+        // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
+        if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
       } else if (m.type === 'status') {
         status = m
         if (_holdsSeed(m.info)) { _maybePersist(); _noteFiles() }
@@ -455,6 +483,7 @@ export function createDeviceClient({
       _worker()
       if (!ingestAsked) {
         ingestAsked = true
+        _refreshAbsent()   // (2026-12-06) one small question, answered once the leader's packs are open
         // this browser now runs the store: its worker may write files (removed later only for the member's '0', a
         // purge, or 30 days unused off by default: source.js); the stamp is the stale rule's clock
         try { noteFiles(now()) } catch { /* storage blocked */ }
@@ -521,6 +550,16 @@ export function createDeviceClient({
       if (Array.isArray(res)) res.forEach((cols, i) => { if (cols && cols.t?.length) { _put(keyOf(want[i], tf), Object.freeze(cols)); n++ } })
       return n
     },
+    /**
+     * (2026-12-06) SYNCHRONOUS: did the nightly build PROVE `sym` has no bars at `tf`, by the list this page holds now?
+     * True only for a symbol on the leader's vouched list of that timeframe, before the list's `until`. False for anything
+     * else: no list yet, a stopped client, another timeframe, a time past `until` (fail closed: the chart asks as before).
+     */
+    isAbsent(sym, tf) {
+      if (dead || !sym) return false
+      const a = absent.get(String(tf))
+      return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
+    },
     info() { return _call({ op: 'info' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */
     inFlight() { return pending.size + askOf.size },
@@ -558,6 +597,7 @@ export function createDeviceClient({
       pending.clear()
       cache.clear()
       cacheBytes = 0
+      absent = new Map()
       try { worker?.terminate() } catch { /* gone */ }
       worker = null
     },
