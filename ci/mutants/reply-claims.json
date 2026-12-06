@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Owner rulings 2026-12-06: the reply says only what the code does (arrows, colours, start value, stats), and loops likely to meet the step limit are said. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RC-1",
+      "mutant": "an arrow the code does not draw passes",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and _said(sentence, m.start()) and not _ARROW_CODE[way].search(code):",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "each_unbacked"
+    },
+    {
+      "id": "RC-2",
+      "mutant": "a colour the code does not set passes",
+      "file": "api/services/reply_claims.py",
+      "from": "                if _said(sentence, m.start()) and not any(re.search(r\"\\b\" + n + r\"\\b\", code, re.I) for n in names):",
+      "to": "                if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "each_unbacked"
+    },
+    {
+      "id": "RC-3",
+      "mutant": "a start value the code does not write passes",
+      "file": "api/services/reply_claims.py",
+      "from": "            if _said(sentence, m.start()) and not re.search(r\"(?<![\\d.])\" + re.escape(n) + r\"(?:\\.0+)?(?![\\d])\", code):",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "each_unbacked"
+    },
+    {
+      "id": "RC-4",
+      "mutant": "a stat the code does not compute passes",
+      "file": "api/services/reply_claims.py",
+      "from": "            if m and _said(sentence, m.start()) and not code_rx.search(code):",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "each_unbacked"
+    },
+    {
+      "id": "RC-5",
+      "mutant": "an offer is read as a claim",
+      "file": "api/services/reply_claims.py",
+      "from": "    return not _NEG.search(clause)",
+      "to": "    return True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "offers_and_denials"
+    },
+    {
+      "id": "RC-6",
+      "mutant": "the JS lane does not ask about code claims",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        return code_claim_problems(reply, source)",
+      "to": "        return []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "js_lane"
+    },
+    {
+      "id": "RC-7",
+      "mutant": "loops near the step limit are never said",
+      "file": "api/services/reply_claims.py",
+      "from": "    if steps < STEP_LIMIT * LIKELY_SHARE:",
+      "to": "    if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "step_limit"
+    },
+    {
+      "id": "RC-8",
+      "mutant": "the title keeps the old number",
+      "file": "api/services/reply_claims.py",
+      "from": "            text = re.sub(r\"(?<![\\d.])\" + re.escape(o) + r\"(?![\\d])\", n, text)",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "title_follows"
+    },
+    {
+      "id": "RC-9",
+      "mutant": "a pivot drawn back is said to be on the confirming bar",
+      "file": "api/services/reply_claims.py",
+      "from": "    where = (\"drawn back on the pivot bar itself once confirmed\" if back else",
+      "to": "    where = (\"drawn back on the pivot bar itself once confirmed\" if not back else",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "confirmed_pivot"
+    },
+    {
+      "id": "RC-10",
+      "mutant": "three weeks tight is not given UCT's conventions",
+      "file": "api/services/definition_conversation.py",
+      "from": "            out.append(THREE_WEEKS_TIGHT_SCRIPT_RULE)",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
+      "expectRed": "three_weeks_tight"
+    }
+  ]
+}

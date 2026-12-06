@@ -489,7 +489,7 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
         return []
     outputs = declared_outputs(source)
     if not outputs:
-        return []
+        return code_claim_problems(reply, source)
     pane = declared_pane(source)
     name = _program_name(source)
     types = [o["type"] for o in outputs]
@@ -522,7 +522,22 @@ def reply_fidelity_problems(reply: Any, source: Any) -> List[Dict[str, Any]]:
                 whys.append("declares no hline at " + " or ".join(f"{n:g}" for n in missing))
         if whys:
             problems.append({"start": start, "end": end, "sentence": sentence, "why": "; ".join(dict.fromkeys(whys))})
-    return problems
+    seen = {p["start"] for p in problems}
+    return sorted(problems + [p for p in code_claim_problems(reply, source) if p["start"] not in seen],
+                  key=lambda p: p["start"])
+
+
+def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
+    """⭐⭐ (2026-12-06, ruling 1 / Deepvue round 2 item 2) an arrow, a colour, a start value or a stat the reply names
+    that the program's text does not back (`reply_claims.unbacked_claims`), placed on its sentence of the reply."""
+    from api.services import reply_claims
+    out: List[Dict[str, Any]] = []
+    claims = {c["sentence"]: c["why"] for c in reply_claims.unbacked_claims(reply, source)}
+    for start, end, sentence in sentences_of(reply):
+        why = claims.get(sentence.strip())
+        if why:
+            out.append({"start": start, "end": end, "sentence": sentence, "why": why})
+    return out
 
 
 def drawn_line(source: Any) -> str:
