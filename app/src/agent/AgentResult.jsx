@@ -103,7 +103,15 @@ export function Rows({ table, testId = 'agent-result-table', preview = ROWS_PREV
           <thead><tr>{cols.map(c => <th key={c.key} scope="col" title={c.label} className={kinds[c.key] === 'num' ? styles.num : undefined}>{c.label}</th>)}</tr></thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i}>{cols.map(c => <td key={c.key} data-label={c.label} className={kinds[c.key] ? styles[kinds[c.key]] : undefined}>{r[c.key] ?? '—'}</td>)}</tr>
+              <tr key={i}>{cols.map((c, j) => {
+                // a free-text FIRST column (the pinned one) may be clamped in a narrow panel: its full text is the title
+                const clamp = j === 0 && kinds[c.key] === 'text' && typeof r[c.key] === 'string'
+                return (
+                  <td key={c.key} data-label={c.label} className={kinds[c.key] ? styles[kinds[c.key]] : undefined} title={clamp ? r[c.key] : undefined}>
+                    {clamp ? <span className={styles.clamp}>{r[c.key]}</span> : (r[c.key] ?? '—')}
+                  </td>
+                )
+              })}</tr>
             ))}
           </tbody>
         </table>
