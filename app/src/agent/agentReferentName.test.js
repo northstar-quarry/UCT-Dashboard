@@ -165,4 +165,11 @@ describe('family 3 pins (mutant pass)', () => {
     const b = board({ TL: 'SPY', TR: 'SPY', BL: 'NVDA', BR: 'TSLA' }); await ground(['microsoft'])
     expect(nameConflict({ host: b.host, text: 'switch SPY to weekly and then buy microsoft', ops: [TF('TL')] })).toBe(null)
   })
+  it('a word grounded only as a TICKER (no company name: "couple" → COUPLE) is no name: no referent, no nameConflict ask', async () => {
+    const b = board()
+    await groundSymbols(['couple'], { fetchFn: async () => ({ ok: true, json: async () => ({ results: [{ ticker: 'COUPLE' }] }) }) })
+    const t = 'could you make a couple of these a bit slower for me'
+    expect(nameConflict({ host: b.host, text: t, ops: [TF('TL'), TF('TR')] })).toBe(null)
+    expect((await name(t, [TF('TL')])).kind).not.toBe('name')
+  })
 })

@@ -206,7 +206,9 @@ export function nameLookups(text, host) {
   return { ceiling: false, lookups, spans }
 }
 
-const nameOf = (v) => (v && (v.kind === 'name' || v.kind === 'ticker') && v.ticker ? upper(v.ticker) : null)
+// ⛔ only a COMPANY NAME (AUDIT-2 #4015): a word the search knows only as a ticker ("couple" → COUPLE, "now" → NOW) is an everyday
+// word here — a ticker typed as a ticker is the target-ticker rail's own (targetTickerConflict), never this reader's
+const nameOf = (v) => (v && v.kind === 'name' && v.ticker ? upper(v.ticker) : null)
 
 /** The ticker search's verdicts on those spans, read in THIS text (groundSpans; an exact verdict cached by groundSymbols stands in
  *  when there is none) → null (no span) | { ceiling } | { names: [{ word, ticker }], ambiguous, unanswered, partial }. A span the
@@ -231,7 +233,7 @@ function readNames(host, text, ops) {
     if (inner.some(x => x !== t)) { out.partial.push(phrase); continue }
     if (!t) continue
     const covered = ` ${v.phrase || normName(v.name || '') || phrase} `
-    if (words.some(w => !covered.includes(` ${w} `)) && !(v.kind === 'ticker' && words.length === 1)) { out.partial.push(phrase); continue }
+    if (words.some(w => !covered.includes(` ${w} `))) { out.partial.push(phrase); continue }
     out.names.push({ word: phrase, ticker: t })
   }
   return out
