@@ -18,6 +18,7 @@ import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
 import { studyRefsOf } from '../studyRefs'
 import { registerStudyCatalog } from './studyCatalog'
+import { registerNotEnabled } from './notEnabled'
 import { STUDY_FACTS_HELD } from '../present'
 
 export const CATALOG_KIND = 'catalog.describe'
@@ -124,9 +125,26 @@ const MAX_PLAN_TEXT = 8000
 
 let registered = false
 let unregister = []
-/** Idempotent; registers nothing unless /config says `study: true` and both kinds are served. */
+let dormant = null
+const RUN_ARGS = { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false }
+/** Idempotent; registers nothing unless /config says `study: true` and both kinds are served. For a caller /config DOES
+ *  mark as a study admin (`study: true`) whose server does not serve both kinds, a dormant study.run stand-in says plainly
+ *  that studies are not enabled (notEnabled.js, 2026-12-05 live); every other caller's manifest is exactly as before. */
 export function registerStudyCapabilities() {
-  if (registered || !studyServed()) return false
+  if (registered) return false
+  if (!studyServed()) {
+    let admin = false
+    try { admin = agentClient.serverServesData() === true && typeof agentClient.serverServesStudy === 'function' && agentClient.serverServesStudy() === true } catch { admin = false }
+    if (admin && !dormant) {
+      dormant = registerNotEnabled({
+        name: 'study.run', target: 'market', surfaces: ['charts', 'terminal'], args: RUN_ARGS,
+        what: 'Running a study over UCT’s historical data',
+        when: 'a historical study no other capability answers (what followed an event since a year, conditions across UCT’s history)',
+      })
+    }
+    return false
+  }
+  if (dormant) { try { dormant() } catch { /* ignore */ } dormant = null }
   registered = true
   unregister = [
     registerStudyCatalog(),
@@ -137,7 +155,7 @@ export function registerStudyCapabilities() {
       localOnly: true,                  // ⛔ shown to the member; the model never sees a value (turn.LOCAL_ONLY_ACTIONS)
       summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
       hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
-      args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false },
+      args: RUN_ARGS,
       answer: (_snap, args) => answerStudy(args),
     }),
   ]
@@ -146,6 +164,7 @@ export function registerStudyCapabilities() {
 
 export function _unregisterStudyForTest() {
   for (const u of unregister) { try { u() } catch { /* ignore */ } }
-  unregister = []
+  if (dormant) { try { dormant() } catch { /* ignore */ } }
+  unregister = []; dormant = null
   registered = false
 }

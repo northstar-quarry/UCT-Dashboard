@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { describe, it, expect } from 'vitest'
-import { manifestFor, MANIFEST_CONTRACT } from '../capabilities'
+import { manifestFor, plannerV1Manifest, MANIFEST_CONTRACT } from '../capabilities'
 import { routeManifest, routingNames } from '../routing'
 import { routeManifestV2 } from '../nlm1/routingV2'
 import { correctTypos, lexiconFor } from '../nl/lexicon'
@@ -66,7 +66,9 @@ function requests() {
 
 /** First call per router: { v1: Map(id → {in, groups}), v2: … }. */
 function firstCalls(rows) {
-  const full = manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true })
+  // the budgeted pool production routes (nl1/interpreter.js, nlm1/routingV2.js, testing/route.js): never an outside-budget
+  // domain or a dormant not-enabled stand-in (#3990 CI 2026-12-05: those are appended after the selection, never packed)
+  const full = plannerV1Manifest(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true })).pool
   const names = routingNames(null)
   const lex = lexiconFor(null)
   const correct = (t) => (correctTypos(t, lex) || []).map(v => v.text)

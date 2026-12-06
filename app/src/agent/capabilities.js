@@ -46,6 +46,8 @@ export function registerCapability(cap) {
   if (!cap.summary || typeof cap.summary !== 'string') throw new Error(`${cap.name}: summary required`)
   if (!cap.target || typeof cap.target !== 'string') throw new Error(`${cap.name}: target kind required`)
   if (!RISKS.has(cap.risk || 'local')) throw new Error(`${cap.name}: risk must be local|confirm`)
+  // a dormant NOT-ENABLED stand-in (capabilities/notEnabled.js) is never a producer or a consumer: nothing flows through it
+  if (cap.dormant === true && (cap.produces != null || cap.inputs != null)) throw new Error(`${cap.name}: a dormant stand-in never declares produces or inputs`)
   const a = cap.args
   if (!a || a.type !== 'object' || a.additionalProperties !== false
       || JSON.stringify([...(a.required || [])].sort()) !== JSON.stringify(Object.keys(a.properties || {}).sort())) {
@@ -86,8 +88,12 @@ export function registerCapability(cap) {
   const fast = cap.yields && typeof cap.fast === 'function'
     ? (q) => { const r = cap.fast(q); return r && typeof r.__say === 'string' && domainArmed(cap.yields.to) ? null : r }
     : cap.fast
-  CAPS.set(cap.name, { risk: 'local', reversible: true, domain: cap.name.split('.')[0], ...cap, ...(fast ? { fast } : {}), undo })
-  return () => CAPS.delete(cap.name)
+  const entry = { risk: 'local', reversible: true, domain: cap.name.split('.')[0], ...cap, ...(fast ? { fast } : {}), undo }
+  CAPS.set(cap.name, entry)
+  // IDENTITY-CHECKED (#3990 AUDIT N2/N4): an unregister removes only the entry IT registered. A name registered again (a
+  // dormant NOT-ENABLED stand-in replaced by the real capability once /config serves its kind) is never removed by the
+  // earlier registration's stale closure.
+  return () => { if (CAPS.get(cap.name) === entry) CAPS.delete(cap.name) }
 }
 
 // ── W1.1 R-01 (LT-3, live planner 2026-11-03): per-capability ARGS TOLERANCE, declared at registration ──
@@ -411,9 +417,18 @@ export const isOutsideBudget = (c) => OUTSIDE_BUDGET_DOMAINS.includes(c?.domain)
  * Planner v1's manifest, split: `pool` — what v1's routing packs under its budget (never an outside-budget domain) — and
  * `extras` — the outside-budget capabilities, appended after the routing; [] unless `armed` is exactly true.
  */
+// ⭐ A DORMANT NOT-ENABLED STAND-IN (capabilities/notEnabled.js; #3990 CI 2026-12-05) is outside the budget too: its NAME
+// is the real capability's (screener.explain, study.run), so inside the pool it joined that name's routing group and the
+// bigger group cut another one on ordinary requests ("add the short float to the info row" lost chart.setSetting; "NVDA
+// price" lost stock.quote under v2). It is appended after the selection instead — no gate of its own: it is registered
+// only while the server serves data but not its kind — and after the armed study extras, so it never displaces them.
+// Keyed on its DOMAIN (the manifest entry carries `domain`, not `dormant`).
+export const NOT_ENABLED_DOMAIN = 'notEnabled'
+const isStandIn = (c) => c?.domain === NOT_ENABLED_DOMAIN
 export function plannerV1Manifest(manifest, { armed = false } = {}) {
   const all = manifest || []
-  return { pool: all.filter(c => !isOutsideBudget(c)), extras: armed === true ? all.filter(isOutsideBudget) : [] }
+  return { pool: all.filter(c => !isOutsideBudget(c) && !isStandIn(c)),
+    extras: [...(armed === true ? all.filter(isOutsideBudget) : []), ...all.filter(isStandIn)] }
 }
 /**
  * After v1's budgeted selection: `extras` go at the END of the routed manifest (the routing object is unchanged: they
@@ -422,8 +437,22 @@ export function plannerV1Manifest(manifest, { armed = false } = {}) {
  */
 export function withOutsideBudget(routed, extras, limit = MANIFEST_CONTRACT.limits.maxCapabilities) {
   if (!extras?.length || !Array.isArray(routed?.manifest)) return routed
-  if (routed.manifest.length + extras.length > limit) return routed
-  return { ...routed, manifest: liftYielded([...routed.manifest, ...extras]) }
+  // the armed outside-budget domains: one block, whole or not at all, and LAST (as before)
+  const armed = extras.filter(c => !isStandIn(c))
+  const armedFits = armed.length > 0 && routed.manifest.length + armed.length <= limit
+  // a dormant stand-in goes BEFORE that block: only beside its own host's routed actions (the routing already chose that
+  // part of the product by the member's words: "why is X in my screen" routes screener.*), or for an outside-budget host
+  // (study), only while it fits under the routing budget, and never into the armed block's room — so it never cuts,
+  // displaces or outgrows anything on any request
+  let out = routed.manifest
+  const cap = Math.min(limit - (armedFits ? armed.length : 0), MANIFEST_CONTRACT.routingThreshold)
+  const prefixes = new Set(out.map(c => String(c.name).split('.')[0]))
+  for (const c of extras.filter(isStandIn)) {
+    const host = String(c.name).split('.')[0]
+    if ((prefixes.has(host) || OUTSIDE_BUDGET_DOMAINS.includes(host)) && out.length + 1 <= cap) out = [...out, c]
+  }
+  if (armedFits) out = [...out, ...armed]
+  return out === routed.manifest ? routed : { ...routed, manifest: liftYielded(out) }
 }
 
 // ⭐ YIELDING LIMITATIONS (live 2026-12-02: an armed admin's research question was declined as "not available / planned"
