@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { createMemory } from './memory'
 import { makeBoard } from './__fixtures__/board'
-import { groundSpans, groundingInText, _resetGrounding } from './nl/tickers'
+import { groundSpans, groundingInText, groundSymbols, _resetGrounding } from './nl/tickers'
 import { resolveReferent, nameSpans, nameLookups, nameConflict, NAME_LOOKUPS_MAX } from './referents'
 
 beforeAll(() => { registerBuiltins() })
@@ -96,5 +96,37 @@ describe('multi-word names MUST ASK (never a guess)', () => {
     const b = FOUR()
     expect(resolveReferent({ host: b.host, text: 'make bank of america weekly', ops: [TF('BL')], memory: createMemory(), epoch: null, selected: null }))
       .toEqual({ kind: 'none', why: 'name-unanswered' })
+  })
+})
+
+describe('multi-word names: pins from the mutant pass', () => {
+  // a FUZZY search (as a real one may be): it returns companies whose name is only PART of the query, and noise
+  const fuzzy = (extra) => async (u) => {
+    const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(u)[1]).toLowerCase()
+    const rows = TABLE.filter(r => r.ticker.toLowerCase() === q || r.name.toLowerCase().includes(q) || q.includes(r.name.toLowerCase().replace(/ inc$/, '')))
+    return { ok: true, json: async () => ({ results: [...rows, ...(extra[q] || [])] }) }
+  }
+  it('PARTIAL with no word left to look up (3 spans: the cap): "tesla motors" → the search\'s Tesla covers only part → none (name-partial)', async () => {
+    const t = 'make tesla motors, zorbly and quandix weekly'
+    const b = board({ TL: 'TSLA', TR: 'QQQ' })
+    expect(nameLookups(t, b.host).lookups).toEqual(['tesla motors', 'zorbly', 'quandix'])
+    await groundSpans(nameLookups(t, b.host).lookups, t, { fetchFn: fuzzy({}) })
+    expect(resolveReferent({ host: b.host, text: t, ops: [TF('TL')], memory: createMemory(), epoch: null, selected: null })).toEqual({ kind: 'none', why: 'name-partial' })
+  })
+  it('search NOISE: a company named in the words but not holding the span ("zorbly" → a Bank of America row) never names the span', async () => {
+    const t = 'put zorbly on the bank of america chart weekly'
+    const b = FOUR()
+    await groundSpans(nameLookups(t, b.host).lookups, t, { fetchFn: fuzzy({ zorbly: [{ ticker: 'BAC', name: 'Bank of America Corp' }] }) })
+    expect(groundingInText('zorbly', t)?.kind).toBe('unknown')
+  })
+  it('an EXACT one-word company AND a longer name in the words for another ("america" → AMER; "bank of america" → BAC) → ambiguous', async () => {
+    const t = 'make bank of america weekly'
+    await groundSpans(['america'], t, { fetchFn: fuzzy({ america: [{ ticker: 'AMER', name: 'America Inc' }] }) })
+    expect(groundingInText('america', t)?.kind).toBe('ambiguous')
+  })
+  it('with no in-text verdict, an EXACT verdict already grounded (the "<name> chart" word, the ticker rail) is read', async () => {
+    const b = board({ TL: 'AMD' })
+    await groundSymbols(['microsoft'], { fetchFn: async () => ({ ok: true, json: async () => ({ results: [{ ticker: 'MSFT', name: 'Microsoft Corporation' }] }) }) })
+    expect(nameConflict({ host: b.host, text: 'make Microsoft weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/MSFT/)
   })
 })

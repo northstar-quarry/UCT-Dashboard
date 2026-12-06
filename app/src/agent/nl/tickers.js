@@ -102,7 +102,7 @@ export async function groundSymbols(inputs, { fetchFn = (u, o) => fetch(u, o) } 
 // ── multi-word company names, read IN the member's words ("make bank of america weekly") ──
 // One search per SPAN (a run of words that could be a name). A row whose company name, reduced by normName, is a run of MORE than
 // one word that occurs whole in the member's words and contains the span ("america" → "bank of america") is the name meant; an exact
-// name (as groundSymbols) still wins. One ticker → name (with the `phrase` it matched); several → ambiguous; none → unknown. The
+// name (as groundSymbols) counts beside it. One ticker → name (with the `phrase` it matched); several → ambiguous; none → unknown. The
 // verdict is cached for THAT text only: the same word in other words is read again.
 const IN_TEXT = new Map()                                            // `${INPUT}\u0000${normName(text)}` → verdict
 const inTextKey = (input, text) => `${String(input || '').trim().toUpperCase()}\u0000${normName(text)}`
@@ -122,11 +122,13 @@ export async function groundSpans(spans, text, { fetchFn = (u, o) => fetch(u, o)
     if (rows.some(x => String(x.ticker).toUpperCase() === key)) v = { kind: 'ticker', ticker: key, phrase: want }
     else {
       const exact = want ? rows.filter(x => x.name && normName(x.name) === want) : []
-      const inText = want ? rows.filter(x => { const n = normName(x.name || ''); return n.includes(' ') && ctx.includes(` ${n} `) && ` ${n} `.includes(` ${want} `) }) : []
+      const inText = want ? rows.filter(x => { const n = normName(x.name || ''); return ctx.includes(` ${n} `) && ` ${n} `.includes(` ${want} `) }) : []
       // …and a company name that is only PART of the span ("tesla motors" → Tesla): returned with its smaller `phrase`, which the
       // caller reads as a doubt (never the name)
       const part = want ? rows.filter(x => { const n = normName(x.name || ''); return n && n !== want && ` ${want} `.includes(` ${n} `) }) : []
-      const hits = [...new Map((exact.length ? exact : inText.length ? inText : part).map(x => [String(x.ticker).toUpperCase(), x])).values()]
+      // an exact name AND a longer name in the words for another company ("america" → AMER, "bank of america" → BAC): both stand,
+      // so two tickers are ambiguous — never a guess between them
+      const hits = [...new Map((exact.length || inText.length ? [...exact, ...inText] : part).map(x => [String(x.ticker).toUpperCase(), x])).values()]
       v = hits.length === 1 ? { kind: 'name', ticker: String(hits[0].ticker).toUpperCase(), name: hits[0].name, phrase: normName(hits[0].name) }
         : hits.length > 1 ? { kind: 'ambiguous', candidates: hits.slice(0, 5).map(x => ({ ticker: String(x.ticker).toUpperCase(), name: x.name })) }
           : { kind: 'unknown' }

@@ -148,4 +148,9 @@ describe('multi-word names MUST ASK (target: nothing written)', () => {
     await run({ text: 'make bank of america weekly', ops: [TF('BAC', 'W')] })
     expect(queried).toEqual(['america'])
   }, 40000)
+  it('AUDIT R3 across the turn: a "<name> chart" word plus 3 spans is over the cap → only that word is looked up, as before', async () => {
+    await run({ text: 'make the zorbly chart, tesla and quandix weekly', ops: [TF('AMD', 'W')] })
+    expect(queried.includes('quandix')).toBe(false)
+    expect(queried.length).toBeLessThanOrEqual(3)
+  }, 40000)
 })
