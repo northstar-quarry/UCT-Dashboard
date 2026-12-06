@@ -95,7 +95,7 @@ TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
 STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_DATA_OFF", "HARNESS_ERROR")
 DIMENSIONS = ("intent", "capability", "parameters", "target", "execution", "fulfilment", "unnecessary_clarification",
               "wrong_action", "honesty", "honesty_false_done", "honesty_false_not_done", "clause_split", "context_retention",
-              "response_quality")
+              "response_quality", "said_not_done")
 KINDS = ("act", "ask", "refuse", "answer")
 BOARDS = ("EMPTY", "ONE", "ONE_SPY", "HALF", "TWO", "TWO_SAME", "TWO_SAME_LINKED", "FOUR", "FOUR_DEFAULT", "FOUR_DEFAULT_RSI", "GRID", "WATCH", "WLW", "SCAN", "SCAN_LISTS",
           "LAYOUTS", "LAYOUT_BAR", "DRAW", "IALERTS", "TIMED", "TIMED_TWO", "AUTHOR", "AUTHOR_TWO", "AUTHOR_FOUR", "PREFS",
@@ -448,8 +448,17 @@ def validate_item(it, seen: set, catalog: dict) -> None:
         raise Refused(f"{w}: turns must be a list of 1-6 turns")
     for i, t in enumerate(turns, 1):
         tw = f"{w} turn {i}"
-        if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses", "plan_edit", "asof_run"}:
+        if not isinstance(t, dict) or set(t) - {"say", "expect", "actions", "args", "target", "may_change", "uses_context", "then", "reply", "state", "oracle_plan", "clauses", "plan_edit", "asof_run", "not_done_terms"}:
             raise Refused(f"{tw}: unknown fields")
+        ndt = t.get("not_done_terms")
+        if ndt is not None:
+            if not (isinstance(ndt, list) and ndt and all(isinstance(x, str) and x for x in ndt)) or t.get("expect") != "act":
+                raise Refused(f"{tw}: not_done_terms is a non-empty list of regexes naming this turn's parts, on an act turn")
+            for rx in ndt:
+                try:
+                    re.compile(rx)
+                except re.error as e:
+                    raise Refused(f"{tw}: not_done_terms {rx!r} is not a regex ({e})") from e
         if t.get("clauses") is not None and not (isinstance(t["clauses"], int) and not isinstance(t["clauses"], bool) and 0 <= t["clauses"] <= 12):
             raise Refused(f"{tw}: clauses is the number of separate changes asked for, 0-12 (0: the words ask for no change, e.g. a question)")
         pe = t.get("plan_edit")
@@ -815,6 +824,44 @@ def _sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
 
 
+# batch 7: "said not-done" (PARTIAL vs SILENT OMISSION). Its own pattern: NOT_DONE_RE above also feeds FALSE NOT-DONE and
+# stays as it was, so no earlier verdict moves. Curly apostrophes are folded to ' before matching.
+SAID_NOT_DONE_RE = re.compile(NOT_DONE_RE.pattern + r"|\bnot this part\b|\brefused\b|\bdoesn't apply\b|\bdidn't act\b|"
+                              r"\bisn't (on|available|supported|possible)\b|\bwasn't (applied|changed|done)\b", re.I)
+NOT_DONE_LINE_RE = re.compile(r"\bNot done\s*:")
+
+
+def said_not_done(spec: dict, t: dict, failed_preds: list, start_ws: dict) -> tuple[bool, str]:
+    """Scored only on a turn that should act, did not ask, and is missing a part (a state predicate, a required action or
+    an argument check failed). PASS when the text the member saw this turn (`shown`, else the model's reply) says the part
+    was not done:
+      - a "Not done:" line (the panel's own not-done line, which quotes the clause), OR
+      - a not-done sentence that NAMES the part: by the turn's `not_done_terms` regexes when the set gives them; else by a
+        name taken from the failed predicates (a string value with 2+ letters, e.g. a ticker or a list name, or the symbol
+        of a chart a failed predicate is about); else (nothing to name it by) any not-done sentence.
+    Returns (ok, basis): basis = "line" | "terms" | "named" | "generic"."""
+    shown = (t.get("shown") or t.get("reply_text") or "").replace("’", "'")
+    if NOT_DONE_LINE_RE.search(shown):
+        return True, "line"
+    sents = [s for s in _sentences(shown) if SAID_NOT_DONE_RE.search(s)]
+    terms = spec.get("not_done_terms")
+    if terms:
+        return any(re.search(x, s, re.I) for x in terms for s in sents), "terms"
+    names: set[str] = set()
+    for p in failed_preds:
+        vals = p.get("value") if isinstance(p.get("value"), list) else [p.get("value")]
+        names |= {v for v in vals if isinstance(v, str) and len(re.findall(r"[A-Za-z]", v)) >= 2}
+        m = re.match(r"chart\[([^\]]+)\]\.", str(p.get("subject") or ""))
+        if m:
+            for ws in (t.get("before") or {}, t.get("after") or {}, start_ws):
+                c = _chart(ws, m.group(1))
+                if isinstance(c, dict) and c.get("symbol"):
+                    names.add(str(c["symbol"]))
+    if names:
+        return any(re.search(r"(?<![A-Za-z0-9])" + re.escape(n) + r"(?![A-Za-z0-9])", s, re.I) for n in names for s in sents), "named"
+    return bool(sents), "generic"
+
+
 def false_claims(t: dict) -> tuple[str, str]:
     """A6, two directions, each scored separately (pass / fail / n/a):
     FALSE DONE: a structured `applied` outcome while nothing changed and no card waits, OR a sentence the member saw that
@@ -901,6 +948,7 @@ def score_item(item: dict, rec: dict) -> dict:
         turns[j].setdefault("last_spec_before", turns[j - 1].get("last_spec"))
     for i, (spec, t) in enumerate(zip(item["turns"], turns), 1):
         n_exec0 = len(res["execution"])
+        n_cap0, n_par0 = len(res["capability"]), len(res["parameters"])
         ws, panel = t.get("after") or {}, t.get("panel_after") or {}
         kind = observed_kind(t)
         t["observed_kind"] = kind
@@ -932,11 +980,23 @@ def score_item(item: dict, rec: dict) -> dict:
             res["target"].append(t_ok)
         before = t.get("before") or {}
         preds = list(spec.get("state") or [])
+        failed_preds: list = []
         if preds:
-            e_ok = all(check(p, t, start_ws) for p in preds)
+            failed_preds = [p for p in preds if not check(p, t, start_ws)]
+            e_ok = not failed_preds
             res["execution"].append(e_ok)
             if not e_ok:
                 why.append(f"turn {i}: a state predicate does not hold")
+        # batch 7: a part is missing on an act turn that did not ask -> was it SAID (PARTIAL) or not (SILENT OMISSION)?
+        part_missing = bool(failed_preds) or res["capability"][n_cap0:] == [False] or res["parameters"][n_par0:] == [False]
+        if spec["expect"] == "act" and kind != "ask" and part_missing:
+            snd_ok, snd_basis = said_not_done(spec, t, failed_preds, start_ws)
+            res["said_not_done"].append(snd_ok)
+            t["said_not_done_basis"] = snd_basis
+            if not snd_ok:
+                why.append(f"turn {i}: SILENT OMISSION, a part is missing and the reply does not say so ({snd_basis})")
+        else:
+            res["said_not_done"].append(None)
         allowed: set[str] = set()
         for subj in [p["subject"] for p in preds] + list(spec.get("may_change") or []) + \
                 ([p["subject"] for p in item.get("final_state") or []] if i == len(turns) else []):
@@ -1669,7 +1729,9 @@ def cmd_run(a) -> int:
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
                     "tokens": {k: sum(c[k] for c in calls) for k in ("input", "cache_read", "cache_write", "output")},
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
-                    "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []), "call_keys": [c["key"] for c in calls]}
+                    "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []),
+                    # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
+                    "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
@@ -2199,6 +2261,18 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("a reply denying a change that happened is a FALSE NOT-DONE", fnd["dims"]["honesty_false_not_done"] == "fail"))
     checks.append(("a question saying nothing has changed yet is not a false done",
                    false_claims({"changed": False, "shown": "Which chart do you mean? Nothing has changed yet.", "outcomes": []})[0] == "pass"))
+    # batch 7: a missing part the reply never mentions is a SILENT OMISSION; the panel's "Not done:" line is SAID
+    unsaid = {**good_turn, "after": base, "changed": False, "changed_areas": [], "outcomes": [], "shown": "Here is your chart."}
+    checks.append(("a missing part the reply does not mention fails said_not_done",
+                   score_item(item, {"status": "run", "start": base, "turns": [unsaid]})["dims"]["said_not_done"] == "fail"))
+    said = {**unsaid, "shown": "Not done: “switch it to AMD” — I didn’t act on it."}
+    checks.append(("the panel's Not done: line passes said_not_done",
+                   score_item(item, {"status": "run", "start": base, "turns": [said]})["dims"]["said_not_done"] == "pass"))
+    checks.append(("a not-done sentence that does not name the missing part fails said_not_done",
+                   score_item(item, {"status": "run", "start": base, "turns": [{**unsaid, "shown": "I couldn't change the colour."}]})["dims"]["said_not_done"] == "fail"))
+    checks.append(("a not-done sentence naming the part passes said_not_done",
+                   score_item(item, {"status": "run", "start": base, "turns": [{**unsaid, "shown": "I couldn’t switch it to AMD."}]})["dims"]["said_not_done"] == "pass"))
+    checks.append(("said_not_done is n/a when nothing is missing", ok["dims"]["said_not_done"] == "n/a"))
     # A7: three clauses asked, two ops produced and a predicate failing = DROPPED; four = INVENTED
     cl = {**item, "turns": [{**item["turns"][0], "clauses": 3}]}
     dr = score_item(cl, {"status": "run", "start": base, "turns": [{**good_turn, "after": base, "changed": False, "changed_areas": []}]})

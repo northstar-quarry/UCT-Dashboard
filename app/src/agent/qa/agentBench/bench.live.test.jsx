@@ -199,8 +199,24 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
           const textAt = transcript().length
           const t0 = Date.now()
           await idle()
+          // time to first response: from the send to the first agent text the member can read after their words (the
+          // typing indicator and the message header "UCT Agent h:mm AM" do not count); null = no text appeared
+          const tr = screen.getByTestId('agent-transcript')
+          let firstMs = null
+          const tSend = Date.now()
+          const mo = new MutationObserver(() => {
+            if (firstMs != null) return
+            const typing = tr.querySelector('[data-testid="agent-typing"]')
+            let s = tr.textContent.slice(textAt)
+            if (typing && typing.textContent) s = s.split(typing.textContent).join('')
+            const k = s.lastIndexOf(t.say)
+            const rest = (k >= 0 ? s.slice(k + t.say.length) : '').replace(/UCT Agent\s*\d{1,2}:\d{2}\s?[AP]M/g, '')
+            if (rest.trim()) firstMs = Date.now() - tSend
+          })
+          mo.observe(tr, { childList: true, subtree: true, characterData: true })
           fireEvent.change(box, { target: { value: t.say } }); fireEvent.keyDown(box, { key: 'Enter' })
           await settle(); await Promise.all(log.pending)
+          mo.disconnect()
           const panelMs = Date.now() - t0
           const c1 = counts()
           const all = transcript()
@@ -220,7 +236,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
           const c2 = counts()
           const path = log.outcomes.find(o => o.path)?.path || lastTurns().at(-1)?.path || null
           turns.push({
-            turn: i + 1, panel_ms: panelMs, path, model_calls: log.model_calls, offered: log.offered, data_reads: log.data_reads,
+            turn: i + 1, panel_ms: panelMs, first_ms: firstMs, path, model_calls: log.model_calls, offered: log.offered, data_reads: log.data_reads,
             before, after, changed: JSON.stringify(before) !== JSON.stringify(after),
             panel_after: { ...panelOf(), undo_available: undoable(), pending_cards: c2.cards, pending_cards_added: Math.max(0, c1.cards - c0.cards), pending_actions: c2.cards ? pendingActions : [] },
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,
