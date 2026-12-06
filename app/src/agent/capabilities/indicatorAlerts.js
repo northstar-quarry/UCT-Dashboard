@@ -23,7 +23,7 @@
 //   kind 'indicatorAlert'         one target per alert (ref = its real id)
 
 import { withoutGuardIds } from '../../components/chart/engine/ast/guardIdText'
-import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup } from '../capabilities'
+import { registerCapability, registerTargetKind, registerContextProvider, registerWarmup, lastRefreshStartedAt } from '../capabilities'
 import { indicatorsOn } from './indicators'
 import { instancesForAddress, addressBase } from '../../components/chart/engine/alertSets'
 import { getDefinition } from '../../components/chart/engine/nativeRegistry'
@@ -60,8 +60,8 @@ const rowSig = (a) => JSON.stringify([a.id, a.sym, a.indicator, a.condition, a.t
 
 // ── the server's list and catalog, cached for planning; every write re-reads the list first ──
 // `src`: the hook source the rows were read from — an instant reading trusts only a book read from ITS host's source
-const cache = { rows: null, catalog: null, p: null, src: null }
-export function _resetIndicatorAlertCache() { cache.rows = null; cache.catalog = null; cache.p = null; cache.src = null }
+const cache = { rows: null, catalog: null, p: null, src: null, at: 0 }
+export function _resetIndicatorAlertCache() { cache.rows = null; cache.catalog = null; cache.p = null; cache.src = null; cache.at = 0 }
 let hostRef = null
 export async function loadIndicatorAlerts(host = hostRef, { force = false } = {}) {
   const src = host?.indicatorAlerts
@@ -71,6 +71,7 @@ export async function loadIndicatorAlerts(host = hostRef, { force = false } = {}
   if (!cache.p) {
     cache.p = Promise.resolve(src.list()).then(async rows => {
       cache.rows = (Array.isArray(rows) ? rows : []).map(slim)
+      cache.at = Date.now()
       cache.src = src
       // the catalog names each alert's plot ("RSI", "MACD signal"); read once, never required for the list itself
       if (!cache.catalog) { try { await loadCatalog(host) } catch { /* labels fall back to the stored address */ } }
@@ -88,6 +89,8 @@ async function loadCatalog(host = hostRef) {
   return cache.catalog
 }
 const rows = () => cache.rows || []
+// read for THIS request (capabilities.js FRESH OR ABSENT)
+const freshForRequest = () => !!cache.rows && cache.at >= lastRefreshStartedAt()
 /** calc-TF family: the ACTIVE indicator alerts already listed (no read here) that were armed from this instance on this symbol. */
 export function activeAlertsOnInstance(instanceId, sym) {
   const s = String(sym || '').toUpperCase()
@@ -419,7 +422,8 @@ export function registerIndicatorAlertCapabilities() {
       hostRef = host                                   // the board the next plan's instances are looked up on
       const all = rows()
       return [{ ref: refFor('indicatorAlertLibrary', 'indicatorAlerts'), label: 'Indicator alerts (RSI, MACD… — create new ones here; an instance id comes from the indicators entry)',
-        ...(cache.rows ? { active: all.filter(a => a.active).length, paused: all.filter(a => !a.active).length } : { status: 'loading' }) }]
+        ...(!cache.rows ? { status: 'loading' } : !freshForRequest() ? { status: 'not read for this request (indicatorAlert.list reads it now)' }
+          : { active: all.filter(a => a.active).length, paused: all.filter(a => !a.active).length }) }]
     },
   })
   registerContextProvider({
@@ -427,6 +431,7 @@ export function registerIndicatorAlertCapabilities() {
     compact: (list) => (list || []).slice(0, 8),
     build: (host, refFor, { message = '', nl1 = false } = {}) => {
       if (!host?.indicatorAlerts) return undefined
+      if (!freshForRequest()) return undefined          // an old book is never shown as current (FRESH OR ABSENT)
       const all = rows()
       if (!all.length) return undefined
       if (all.length > ALWAYS_SHOW_UP_TO && !nl1 && !ALERT_WORDS.test(message)) return undefined
