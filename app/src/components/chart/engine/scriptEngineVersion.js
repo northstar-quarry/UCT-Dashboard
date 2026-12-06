@@ -277,6 +277,11 @@
  *  respelled in place by the runtime frontend and served under the `?:` rules (W4 T4 / HIST-S3), where it was refused
  *  `runtime:conditional-history`. Q-CT1 (vw-andor-history, RDDT 667 + SPY 8,508 bars) B01 / B02 / B04: 0 differing
  *  bars; B03 / B05 (crossover, rising: not served in an arm) stop by name. runtime/__tests__/v6AndOrHistory.test.js. */
+/** NUMBER PENDING = (engine e103 train; fix/coverage-b-method-overloads, coverage-b item 4c; the coordinator numbers the train)
+ *  METHOD OVERLOADS ON ONE RECEIVER TYPE, TOLD APART BY ARGUMENT COUNT: where the counts each declaration accepts
+ *  (defaults counted) are pairwise disjoint, the call's count picks it (`sameTyByArity`, `resolveMethod`), where every
+ *  such script refused `runtime:udt-method` (jason5480/chrono_utils/7 `init`; trailing-take-profit). Overlapping or
+ *  equal counts and a count none takes still refuse by name. runtime/__tests__/methodOverloadArity.test.js. */
 export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
