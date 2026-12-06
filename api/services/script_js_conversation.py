@@ -186,6 +186,42 @@ def with_pane_note(reply: str, source: Any) -> str:
     return reply
 
 
+# ⭐⭐ (2026-12-06 exam class D) A DRAWING LIMIT THE LANE DOES NOT HAVE IS NEVER SAID. A reply claimed a cap ("only
+# the last 50 labels are kept") for a program that keeps every one: the JavaScript lane's ONE cap is
+# `drawingBounds.json`'s maxDrawings (alive at once). A FACT read off the reply and the program: a sentence stating a
+# number as a cap on drawings is dropped when that number is neither the lane's cap nor written in the program (a
+# member-asked "keep the last 20" is in the source as 20).
+_DRAW_NOUN = r"(?:labels?|lines?|boxes|box|drawings?|shapes?|markers?|objects?|arrows?|tables?)"
+_LIMIT_CLAIM = re.compile(
+    r"\b(?:limit(?:s|ed|ation)?|caps?(?:ped)?|max(?:imum)?|at\s+most|up\s+to|no\s+more\s+than|only\s+(?:the\s+)?"
+    r"(?:last|latest|most\s+recent|newest|first)|keeps?\s+(?:only\s+)?(?:the\s+)?(?:last|latest|most\s+recent))\b"
+    r"[^.!?\n]{0,60}?\b(\d{1,5})\b[^.!?\n]{0,30}?\b" + _DRAW_NOUN + r"\b"
+    r"|\b(\d{1,5})\s*(?:[-\s]\s*)?" + _DRAW_NOUN + r"\b[^.!?\n]{0,40}?\b(?:limit|cap|max(?:imum)?|at\s+(?:a\s+)?time)\b",
+    re.I)
+_SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
+
+
+def without_false_drawing_limit(reply: Any, source: Any) -> Any:
+    """The reply without any sentence that claims a drawing cap the program and the lane do not have. Never raises."""
+    try:
+        if not isinstance(reply, str) or not reply:
+            return reply
+        from api.services import script_server_lane as ssl
+        cap = int(ssl.drawing_caps()["maxDrawings"])
+        code = str(source or "")
+        kept = []
+        for s in _SENTENCE.findall(reply):
+            m = _LIMIT_CLAIM.search(s)
+            n = (m.group(1) or m.group(2)) if m else None
+            if n is not None and int(n) != cap and not re.search(r"(?<![\w.])" + n + r"(?![\w.])", code):
+                continue
+            kept.append(s)
+        out = re.sub(r"\s+", " ", " ".join(x.strip() for x in kept)).strip()
+        return out or reply
+    except Exception:                               # noqa: BLE001 -- the reply as written
+        return reply
+
+
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
 # drawing placed after the bar being computed (`prelude.js`: script:object-future), so a line for the next earnings date
 # stands on the chart's newest bar however the reply puts it ("marks the day once the chart scrolls there" was false).
@@ -1165,6 +1201,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = data_catalogue.with_ttm_quarter_line(said)
             said = with_pane_note(said, source)
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
+            said = without_false_drawing_limit(said, source)   # ⭐⭐ (2026-12-06 exam class D)
             # (2026-12-04 sealed run; review of #3886, B3) a program RELATIVE to the benchmark, on the benchmark's own
             # chart, draws flat here: said (`relative_symbols`)
             bench = dconv.chart_is_benchmark_line(relative_symbols(source), chart)

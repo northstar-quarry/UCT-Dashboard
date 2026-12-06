@@ -72,3 +72,23 @@ def test_C_the_name_ends_at_the_next_instruction(words, name):
     names, rest = cp.naming_split(words)
     assert names == [name]
     assert not rest.startswith("&")
+
+
+# ── D ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+LABELS_JS = "indicator({ name: 'Swing Labels', compute(bar) { bar.label('s' + bar.index, bar.time, bar.high, 'H') } })"
+
+
+@pytest.mark.parametrize("reply,said", [
+    ("Labels each swing high. Only the last 50 labels are kept on the chart.", "Labels each swing high."),
+    ("Marks crosses with arrows. There is a 100-label limit.", "Marks crosses with arrows."),
+    ("Draws a box per gap. Boxes are limited to 40 at a time.", "Draws a box per gap.")])
+def test_D_a_drawing_cap_the_lane_does_not_have_is_not_said(reply, said):
+    assert sjs.without_false_drawing_limit(reply, LABELS_JS) == said
+
+
+@pytest.mark.parametrize("reply,source", [
+    ("Labels each swing. Drawings are capped at 500 at a time.", LABELS_JS),          # the lane's own cap
+    ("Labels each swing. Only the last 20 labels are kept.", LABELS_JS + " const KEEP = 20"),  # in the program
+    ("Plots the 20 EMA and the 50 line.", LABELS_JS)])                                 # no cap claimed
+def test_D_CONTROL_a_true_cap_and_a_plain_reply_stand(reply, source):
+    assert sjs.without_false_drawing_limit(reply, source) == reply
