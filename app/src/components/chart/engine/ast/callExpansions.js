@@ -627,6 +627,24 @@ export const CALL_EXPANSIONS = Object.freeze({
     min: 2, max: 2, signature: 'laguerreRsi(source, gamma)', describe: 'the Laguerre RSI (Ehlers), 0 to 1: of the gaps between the four Laguerre stages of `source`, the share where an earlier stage is above the later one',
     build: (a) => laguerreRsiTree(a),
   },
+  // ⭐ 2026-12-06 (door stability, A1443): the average of a RELEASE series' last n releases (a value
+  // published weekly, monthly or quarterly and held flat between). Each new value counts once however many
+  // bars it is held: the running total of each bar's value ON the bar it changes, minus that total as it
+  // stood just before the n-th most recent change, over n. Written by hand this is ~40 nodes repeating the
+  // read six times, and a model writing it out took past the 60 s call bound. Nothing before n releases.
+  // A release equal to the one before cannot be told from no release (same as the hand-written form).
+  releaseAverage: {
+    min: 2, max: 2, signature: 'releaseAverage(source, count)', describe: 'the average of the last `count` RELEASES of a series that is published weekly, monthly or quarterly and held flat between releases: each new value counts once, however many bars it is held; no value before `count` releases',
+    build: (a) => {
+      const n = windowOf(a[1], 1)
+      if (!Number.isFinite(n)) return null
+      const src = a[0]
+      const isNew = cOp('!=', [src, { type: 'offset', value: 1, args: [src] }])
+      const total = cCall('cum', [cCall('nz', [cOp('?:', [isNew, src, cNum(0)]), cNum(0)])])
+      const before = cCall('valuewhenOccurrence', [isNew, { type: 'offset', value: 1, args: [total] }, cNum(n - 1)])
+      return cOp('/', [cOp('-', [total, before]), cNum(n)])
+    },
+  },
 })
 
 export const EXPANSION_NAMES = Object.freeze(Object.keys(CALL_EXPANSIONS))

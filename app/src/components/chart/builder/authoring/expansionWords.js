@@ -45,6 +45,7 @@ function phraseOf(hit, scope, named) {
     case 'sar': return `the Parabolic SAR (step ${fmt(numOf(a0))}, maximum ${n})`
     case 'sarDirection': return `the Parabolic SAR trend (step ${fmt(numOf(a0))}, maximum ${n}; 1 up, −1 down)`
     // 2026-11-18: the functions that stand for linked running values read as the indicator they are
+    case 'releaseAverage': return `the average of the last ${n} releases of ${say(a0)}`
     case 'fisher': return `the ${fmt(numOf(a0))}-bar Fisher Transform`
     case 'laguerre': return `the Laguerre Filter of ${say(a0)} (gamma ${n})`
     case 'laguerreRsi': return `the Laguerre RSI of ${say(a0)} (gamma ${n}; 0 to 1)`

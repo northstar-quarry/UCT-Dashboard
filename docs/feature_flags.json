@@ -1373,6 +1373,15 @@
       ],
       "note": ""
     },
+    "FLOW_ALERT_LINK_ENABLED": {
+      "status": "dark",
+      "since": "2026-12-02",
+      "where": [
+        "flow-worker",
+        "web"
+      ],
+      "note": "DARK. Adds a signed deep link to the Discord flow cards so a member can open the prints behind one (api/flow_alert_link.py), read by both producers: the curated tiers in live_massive_router.py and the Notable Flow cards in notable_flow.py. Unset, every card is byte-identical to today's. ⚰️ Was 'pending' from 2026-12-02 to 2026-12-05 because the receipt had no route and arming it would have posted links to a 404; api/routers/flow_alert_receipt.py (GET /api/alert-receipt + the GET /flow/alert page) closed that, so it is now an ordinary dark flag. ⛔ THIS FLAG IS READ ON THE MINTING SIDE ONLY, so it belongs on whichever service builds the cards (flow-worker for the curated tiers); the receipt route does not read it, because a link already posted must keep working after the flag is turned back off. ⛔ FLOW_ALERT_LINK_SECRET is needed on BOTH sides and must be the SAME value: flow-worker signs, web verifies. Set it on web FIRST -- a card minted before web holds the secret is a link web will refuse. Arming is an env change plus a restart, but the minting CODE still needs a hand-shipped flow-worker deploy to reach that pod (Tier 2, off-hours). Optional: FLOW_ALERT_LINK_TTL_SECONDS (default 14 days)."
+    },
     "FLOW_BACKUP_ENABLED": {
       "status": "armed",
       "where": [

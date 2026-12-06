@@ -20872,7 +20872,11 @@ export function functionParams(toks, arrow) {
     const t = toks[i]
     if (isPunct(t, ',')) continue
     if (t.kind !== 'ident') return null
-    if (TYPE_WORDS.has(t.value) && toks[i + 1] && toks[i + 1].kind === 'ident') continue
+    // ⭐ coverage-b (2026-12-06): Pine's grammar is `[qualifier] [type] name`, so ANY word followed directly by
+    // another word is a qualifier or a type, never a parameter: a user type (`T t`), a library's type
+    // (`tl.Trendline this`) as much as `float a`. Counting it as a name refused the call as `pine:arity` for an
+    // arity nobody wrote (HoanGhetti SimpleTrendlines importers), on both lanes, since both read this parser.
+    if (toks[i + 1] && toks[i + 1].kind === 'ident') continue
     params.push(t.value)
   }
   return params
