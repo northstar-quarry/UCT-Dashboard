@@ -27,6 +27,8 @@ import { ownedDefinitionIds } from './indicatorEdits'
 const REF = 'ind:'
 const refOf = (chartRef) => `${REF}${chartRef}`
 const chartRefOf = (ref) => (typeof ref === 'string' && ref.startsWith(REF) ? ref.slice(REF.length) : null)
+/** RC-B: the chart an `indicators` ref is for (useAgent.translateRefs resolves an edit aimed here to that chart's indicatorEdits ref). */
+export { chartRefOf as chartOfIndicators }
 
 /** The indicators on one chart, exactly as the owner's seam lists them. */
 export function indicatorsOn(cs) {
