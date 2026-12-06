@@ -1652,8 +1652,8 @@ def cmd_run(a) -> int:
         for got, want, what in ((sha256_file(SELF), a.runner_sha256, "the runner"), (sha256_file(test_file), a.test_sha256, "the panel test")):
             if not want or got != want.strip().lower():
                 raise Refused(f"{what} has sha256 {got}, not the pinned {want}")
-        if not (0 < a.max_usd <= a.cap_usd <= 8.0):
-            raise Refused("live needs 0 < --max-usd <= --cap-usd <= 8")
+        if not (0 < a.max_usd <= a.cap_usd <= 50.0):
+            raise Refused("live needs 0 < --max-usd <= --cap-usd <= 50")
     if a.k != 1:
         raise Refused("k > 1 is not built in this version")
     catalog = load_catalog(a.catalog, a.catalog_sha256)

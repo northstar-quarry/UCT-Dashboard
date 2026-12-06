@@ -51,10 +51,10 @@ KW = {"model": "claude-haiku-5-5", "max_tokens": 4096, "system": [{"type": "text
 
 # ── the cap: min(code, the owner's file); the file alone can only lower it ─────────────────────────
 def test_cap_is_the_minimum_of_the_code_constant_and_the_owner_file(led):
-    assert L.CUMULATIVE_CAP_USD == 21.0
-    assert led.cap() == 21.0
-    _write_cap(led, 500.0)                        # MUTATION: the file alone cannot raise it
-    assert led.cap() == 21.0
+    assert L.CUMULATIVE_CAP_USD == 50.0
+    assert led.cap() == 21.0                      # the fixture's file (21) is below the code's 50: the file governs
+    _write_cap(led, 500.0)                        # MUTATION: the file alone cannot raise it past the code
+    assert led.cap() == 50.0
     _write_cap(led, 1.5)                          # …but it can lower it, at once
     assert led.cap() == 1.5
     with pytest.raises(L.LedgerRefused) as e:
@@ -78,7 +78,7 @@ def test_a_missing_or_broken_cap_file_refuses_every_reservation(led):
 
 def test_no_environment_variable_raises_the_cap(led, monkeypatch):
     src = open(L.__file__, encoding="utf-8").read()
-    assert "CUMULATIVE_CAP_USD = 21.0" in src
+    assert "CUMULATIVE_CAP_USD = 50.0" in src
     for name in ("UCT_AGENT_EVAL_CAP", "UCT_AGENT_EVAL_CAP_USD", "AGENT_EVAL_CAP"):
         assert name not in src
     tree = ast.parse(src)
@@ -597,7 +597,7 @@ def test_status_prints_cumulative_reserved_settled_remaining_and_per_run_rows(le
     assert "settled $0.1000   reserved (open) $2.0000   committed $2.1000   remaining $18.9000" in out
     assert "run-1 | agent_eval_run | deadbeef | claude-haiku-5-5 | 1 | 0 | 0.0000 | 0.1000" in out
     assert "run-2 | agent_live_batch | deadbeef | claude-haiku-4-5 | 1 | 1 | 2.0000 | 0.0000" in out
-    assert "cap     $21.00 (code 21.00)" in out
+    assert "cap     $21.00 (code 50.00)" in out
 
 
 def test_report_prints_daily_dollars_and_counts_from_the_ledger_and_the_production_tables(led, tmp_path, capsys):
