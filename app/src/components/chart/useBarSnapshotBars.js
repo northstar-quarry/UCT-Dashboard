@@ -311,6 +311,8 @@ function _boardOffNow(vis) {
 
 export function useBarSnapshotBars({
   sym, resolvedTf, _barsTf, _econId, showExtended, isIntraday, breadthSeries, replayCutoff, viewWindow = null,
+  // (2026-12-05) a currency pair (ChartPane): warmed on every timeframe a member flips to, like a stock
+  roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
   anchorDate = null, anchorWidth = null,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
@@ -1129,7 +1131,9 @@ export function useBarSnapshotBars({
   // ── background warm of the other timeframes: store prefetches at background rank ──
   useEffect(() => {
     if (!sym || !backgroundWarm || _hasOverride) return undefined
-    const ORDER = breadthSeries ? ['D', 'W', 'M'] : ['D', '5', '60', '30', '15', 'W', 'M', '1']
+    // (2026-12-05) a crypto pair rides `breadthSeries` (no today-seed) but has real intraday bars: its first press of
+    // 1/5/15/30/60 found nothing held and paid a round trip, so it is warmed like a stock (a breadth series stays D/W/M)
+    const ORDER = breadthSeries && !roundTheClock ? ['D', 'W', 'M'] : ['D', '5', '60', '30', '15', 'W', 'M', '1']
     const ac = typeof AbortController !== 'undefined' ? new AbortController() : null
     let left = false
     let lakeId = null
