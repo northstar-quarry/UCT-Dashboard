@@ -37,7 +37,7 @@ describe('shortcut overrides', () => {
     expect(validateOverride('tool:fib', 'Alt+K', { 'tool:fib': 'Alt+K' })).toBe(null) // its own
     expect(validateOverride('nope', 'Alt+K', {})).toMatch(/cannot/i)
     expect(validateOverride('tool:fib', 'Alt+1', {})).toMatch(/elsewhere/)   // the Terminal's panel key
-    expect(validateOverride('tool:fib', 'Alt+M', {})).toMatch(/elsewhere/)
+    expect(validateOverride('tool:fib', 'Alt+Z', {})).toMatch(/elsewhere/)   // the Terminal's re-open key
     expect(validateOverride('tool:fib', 'Alt+D', {})).toMatch(/elsewhere/)   // Chrome's address bar
   })
   it('builds a chord → default-key map, skipping anything invalid', () => {

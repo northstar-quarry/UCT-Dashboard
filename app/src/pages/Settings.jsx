@@ -55,6 +55,7 @@ import ShortcutsCard from './settings/ShortcutsCard'
 import { useSaveToast, SaveToast } from './settings/SaveToast'
 import { readPoints, addPoint } from './settings/restorePoints'
 import { changedSettings } from './settings/changedFromDefault'
+import { readOverrides } from '../lib/shortcutOverrides'
 import { homeStatus, needsYou } from './settings/homeStatus'
 import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
@@ -1763,7 +1764,7 @@ const SEARCH_INDEX = [
 // ── Main Settings Page ──
 export default function Settings() {
   const { user, plan, subscription, trial, logout, startCheckout, openPortal, refetch } = useAuth()
-  const { prefs, setPref: setPrefRaw } = usePreferences()
+  const { prefs, setPref: setPrefRaw, setPrefMerged } = usePreferences()
   const toast = useSaveToast()
   // Every preference write saves at once and flashes "Saved"; when there was an earlier value the toast offers
   // Undo for a few seconds (owner's pick B, 2026-12-06: autosave + undo, no confirm dialogs). A key that had no
@@ -1775,7 +1776,7 @@ export default function Settings() {
     default_chart_tf: (v) => setPref('default_chart_tf', v),
     alert_sound: (v) => setPref('alert_sound', v),
     alert_sound_type: (v) => setPref('alert_sound_type', v),
-    shortcut_overrides: (v) => setPref('shortcut_overrides', v),
+    shortcut_overrides: () => setPrefMerged('shortcut_overrides', () => ({})),
   }
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
@@ -2529,7 +2530,7 @@ export default function Settings() {
       // Phase 2.5: the ONE Phase 4 control pulled forward, so a persistent
       // "Hide joystick" has a real re-enable path beside it.
       card('joystick', <JoystickSettingsCard />),
-      card('shortcuts', <TileCard icon="document" title="Keyboard shortcuts"><ShortcutsCard overrides={prefs.shortcut_overrides} onChange={o => setPref('shortcut_overrides', JSON.stringify(o))} /></TileCard>),
+      card('shortcuts', <TileCard icon="document" title="Keyboard shortcuts"><ShortcutsCard overrides={prefs.shortcut_overrides} onSet={(command, chord) => setPrefMerged('shortcut_overrides', (cur) => { const o = { ...readOverrides(cur) }; if (chord) o[command] = chord; else delete o[command]; return o })} /></TileCard>),
     ],
     alerts: [
       card('indicatorAlerts', indicatorAlertsCard),

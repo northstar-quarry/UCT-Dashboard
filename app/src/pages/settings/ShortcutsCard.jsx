@@ -14,7 +14,7 @@ const ORDER = [...GROUPS.map((g) => g[1]), 'Other']
 const Keys = ({ chord }) => String(chord).split(/\+(?=.)/).map((k, i) => <kbd key={i}>{k}</kbd>)
 const CAN = new Set(remappable().map((s) => s.command))
 
-export default function ShortcutsCard({ overrides: raw = null, onChange = null }) {
+export default function ShortcutsCard({ overrides: raw = null, onSet = null }) {
   const overrides = useMemo(() => readOverrides(raw), [raw])
   const [q, setQ] = useState('')
   const [capturing, setCapturing] = useState(null)
@@ -33,10 +33,10 @@ export default function ShortcutsCard({ overrides: raw = null, onChange = null }
     const chord = chordOfEvent(e)
     const err = chord ? validateOverride(capturing, chord, overrides) : 'Use Alt (or Alt+Shift) with a letter or number.'
     if (err) { setMsg(err); return }
-    onChange({ ...overrides, [capturing]: chord })
+    onSet(capturing, chord)
     setMsg(''); setCapturing(null)
   }
-  const remove = (command) => { const next = { ...overrides }; delete next[command]; onChange(next) }
+  const remove = (command) => onSet(command, null)
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const hit = SHORTCUTS.filter((s) => !needle || `${s.description} ${s.keys}`.toLowerCase().includes(needle))
@@ -46,7 +46,7 @@ export default function ShortcutsCard({ overrides: raw = null, onChange = null }
     <div className={styles.wrap}>
       <input type="search" aria-label="Search shortcuts" className={styles.search} placeholder="Search shortcuts…"
         value={q} onChange={(e) => setQ(e.target.value)} />
-      {onChange && <p className={styles.hint}>Add your own key to any command with <b>+ key</b>, then press Alt (or Alt+Shift) and a letter or number. The usual key keeps working. Esc cancels.</p>}
+      {onSet && <p className={styles.hint}>Add your own key to any command with <b>+ key</b>, then press Alt (or Alt+Shift) and a letter or number. The usual key keeps working. Esc cancels.</p>}
       {msg && <p className={styles.err} role="alert">{msg}</p>}
       {groups.length === 0 && <div className={styles.empty}>No shortcut matches.</div>}
       <div className={styles.cols}>
@@ -62,10 +62,10 @@ export default function ShortcutsCard({ overrides: raw = null, onChange = null }
                     {overrides[s.command] && (
                       <span className={styles.custom} title="Your key">
                         <span className={styles.or}>or</span><Keys chord={overrides[s.command]} />
-                        {onChange && <button type="button" className={styles.x} aria-label={`Remove ${overrides[s.command]} from ${s.description}`} onClick={() => remove(s.command)}>×</button>}
+                        {onSet && <button type="button" className={styles.x} aria-label={`Remove ${overrides[s.command]} from ${s.description}`} onClick={() => remove(s.command)}>×</button>}
                       </span>
                     )}
-                    {onChange && CAN.has(s.command) && !overrides[s.command] && (
+                    {onSet && CAN.has(s.command) && !overrides[s.command] && (
                       <button type="button" className={`${styles.add} ${capturing === s.command ? styles.listening : ''}`}
                         aria-label={`Add a key for ${s.description}`}
                         onKeyDown={capturing === s.command ? record : undefined}

@@ -48,10 +48,10 @@ export function validateOverride(command, chord, overrides) {
   if (!remappable().some((s) => s.command === command)) return 'That command cannot have a custom key.'
   const p = parseChord(chord)
   if (!p || !p.alt || p.ctrl || p.code === 'Escape') return 'Use Alt (or Alt+Shift) with a letter or number.'
-  const base = p.code.replace(/^(Key|Digit)/, '').toLowerCase()
-  if (!CUSTOM_CHART_KEYS.includes(base)) return `${chord} is used elsewhere in UCT or by the browser. Pick another.`
   if (SHORTCUTS.some((s) => s.keys === chord)) return `${chord} is already a chart shortcut.`
   if (Object.entries(overrides || {}).some(([c, k]) => c !== command && k === chord)) return `${chord} is already one of your shortcuts.`
+  const base = p.code.replace(/^(Key|Digit)/, '').toLowerCase()
+  if (!(p.shift ? CUSTOM_CHART_KEYS.altShift : CUSTOM_CHART_KEYS.alt).includes(base)) return `${chord} is used elsewhere in UCT or by the browser. Pick another.`
   return null
 }
 

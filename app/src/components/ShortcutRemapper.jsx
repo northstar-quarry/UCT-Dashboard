@@ -13,22 +13,21 @@ export function ShortcutRemap({ overrides }) {
   useEffect(() => {
     if (!remap.size) return undefined
     // Through the app's key registry (pages/command/shortcutRegistry.js, `charts.customKeys`): window, capture
-    // phase, never in a text field. The binding answers Alt(+Shift) + any allowed key; only a saved chord acts.
-    return registerShortcuts({
-      'charts.customKeys': (e) => {
-        if (e.__uctRemapped) return
-        if (typing(e.target)) return
-        if (document.body?.dataset?.uctShortcutCapture) return   // Settings is recording a new key
-        const chord = chordOfEvent(e)
-        const target = chord && remap.get(chord)
-        if (!target) return
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        const ev = new KeyboardEvent('keydown', eventInitFor(target))
-        ev.__uctRemapped = true
-        ;(e.target || document).dispatchEvent(ev)
-      },
-    })
+    // phase, never in a text field. The two bindings answer Alt / Alt+Shift + an allowed key; only a saved chord acts.
+    const replay = (e) => {
+      if (e.__uctRemapped) return
+      if (typing(e.target)) return
+      if (document.body?.dataset?.uctShortcutCapture) return   // Settings is recording a new key
+      const chord = chordOfEvent(e)
+      const target = chord && remap.get(chord)
+      if (!target) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const ev = new KeyboardEvent('keydown', eventInitFor(target))
+      ev.__uctRemapped = true
+      ;(e.target || document).dispatchEvent(ev)
+    }
+    return registerShortcuts({ 'charts.customKeys': replay, 'charts.customKeysShift': replay })
   }, [remap])
   return null
 }
