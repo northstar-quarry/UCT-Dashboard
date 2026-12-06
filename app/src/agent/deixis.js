@@ -13,7 +13,7 @@ import { addableRows } from './capabilities/indicatorEdits'
 import { resolvedTicker, isReservedWord, PRONOUNS } from './nl/tickers'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 import { CLICK_ACT_NP } from './clickRef'
-import { namedAnchorRelation, wholeLinesNamed, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
+import { exclusionObjectSpans, namedAnchorRelation, wholeLinesNamed, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
 
 // Words that point at "the chart in front of me". "it" counts only for a CHART-kind op ("make it
 // weekly"), never on its own ("put it in Momentum", "what is it" are not about a chart).
@@ -726,6 +726,9 @@ function offBoardTickerOf(text, charts) {
   }
   return null
 }
+/** Every exclusion the words hold was read from a relative-clause set-aside ("the one that is not NVDA"): it removes charts, and
+ *  names none by what is left. */
+const asideOnly = (text, charts) => { const sp = exclusionObjectSpans(text, charts); return sp.length > 0 && sp.every(x => x.aside) }
 function theOneLeft(ex, backed, text = '', charts = []) {
   if (!ex.size || offBoardTicker(text, charts)) return null
   const rest = backed.filter(b => !ex.has(b.chart))
@@ -1066,7 +1069,9 @@ export function resolveDeictic({ host, kind, candidates, text, chartOp = false }
   const hit = sel && !ex.has(sel) ? backed.filter(b => b.chart === sel) : []
   if (hit.length === 1) return { ref: hit[0].c.ref }
   const one = theOneLeft(ex, backed, text, live)
-  if (one) return { ref: one.c.ref }
+  // ⛔ (#3995, both AUDITs 12-05) a chart identified ONLY by what the words set aside in a relative clause ("the chart that is not
+  // NVDA") is confirmed, never acted on: identifying a chart by exclusion alone is a C1 loosening (owner's call, not yet made)
+  if (one) return asideOnly(text, live) ? { ref: one.c.ref, confirm: true } : { ref: one.c.ref }
   return { ask: { text: sel ? 'Which chart do you mean?' : 'Which chart do you mean? Click a chart to select it, or pick one:', choices: candidates.map(c => ({ ref: c.ref, label: c.label })) } }
 }
 
@@ -1292,7 +1297,7 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   // OUT ("…, not NVDA", "… except the first chart") is no chart named against the click (it still answers)
   const ex = leftOut(words, charts, sel)
   const left = ex.size ? charts.filter(c => !ex.has(c.ref)) : []
-  if (left.length === 1 && !offBoardTicker(words, charts)) named.add(left[0].ref)
+  if (left.length === 1 && !offBoardTicker(words, charts) && !asideOnly(words, charts)) named.add(left[0].ref)
   const kept = withoutExclusions(words)
   // (H-RDR-1) the charts the words name OUTSIDE their exclusions are named too: "do not touch chart 1; set chart 4 to weekly" names
   // chart 4 (the ordinal reader takes only the first ordinal in the words, and that one is the excluded chart)
@@ -1603,7 +1608,7 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
       const anchor = selectedChart(host)
       return { ask: { text: 'Which chart do you mean?', choices: list.filter(y => chartRefOf(kind, y) !== anchor).map(c => ({ ref: c.ref, label: c.label })), action: o.action } }
     }
-    if (r?.ref && r.ref !== o.target) {
+    if (r?.ref && (r.ref !== o.target || r.confirm)) {
       const meant = list.find(s => s.ref === r.ref)
       // AUDIT (#988): when the words relate a chart to the click, the click is the anchor and is never offered back as a choice
       // ...and when they relate it to a NAMED chart (AUDIT probe 17 F-b), that named anchor is never offered either

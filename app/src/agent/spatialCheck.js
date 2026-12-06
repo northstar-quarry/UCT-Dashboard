@@ -1799,7 +1799,7 @@ export function readExclusionObjects(text0, charts = [], opts = {}, place = null
   // …never inside a STAY clause: "the ones that are not SPY stay as they are" already names the charts kept (the complement)
   if (!off.has('relNot')) {
     const stays = [...s.matchAll(XO_STAY)].map(m => [m.index, m.index + m[0].length])
-    for (const m of s.matchAll(XO_REL_NOT)) if (!stays.some(([a, b]) => m.index >= a && m.index < b)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'not' })
+    for (const m of s.matchAll(XO_REL_NOT)) if (!stays.some(([a, b]) => m.index >= a && m.index < b)) cues.push({ at: m.index, bodyAt: m.index + m[0].length, form: 'not', aside: true })
   }
   if (wide) {
     for (const m of s.matchAll(XO_SEP_BUT)) {
@@ -1925,7 +1925,7 @@ export function readExclusionObjects(text0, charts = [], opts = {}, place = null
     for (const v of got) take(v)
     const whole = got.every(v => v.kind === 'placed' || v.kind === 'none') && got.some(v => v.kind === 'placed')
     // (pl-exclneg) neg: the span holds a negated object the negation reader read — no negation-blind legacy reader re-reads it
-    res.spans.push({ index: k.at, end: k.bodyAt + end, form: k.form, verdicts: got.map(v => v.kind), whole, ...(got.some(v => v.neg) ? { neg: true } : {}) })
+    res.spans.push({ index: k.at, end: k.bodyAt + end, form: k.form, verdicts: got.map(v => v.kind), whole, ...(got.some(v => v.neg) ? { neg: true } : {}), ...(k.aside ? { aside: true } : {}) })
   }
   // an ADDITIVE tail after an exclusion ("…leave the daily ones alone, and the weekly one too"): the legacy additive reader finds
   // it (additiveRefs); its object is read here like any other item

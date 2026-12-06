@@ -89,9 +89,20 @@ const ACTS = [
   ['make every chart hourly except NVDA and TSLA', THREE, 'interval', 1],
   ['make the AMD chart hourly, not NVDA or TSLA', THREE, 'interval', 1],
   ['add a 20 ema to the AMD chart', THREE, 'indicator', 1],
-  // W2's own phrasing, the plan on the chart it MEANS (AMD): the new cue sets NVDA / TSLA aside, never the meant chart
-  ...W2_MEANT.flatMap(np => ['interval', 'indicator', 'symbol'].map(verb => [VERBS[verb].say(np), THREE, verb, 1])),
 ]
+// W2's own phrasing with the plan on the chart left (AMD): CONFIRMED, never acted on (both AUDITs 12-05) — a chart identified only by
+// what the words set aside is a C1 loosening, the owner's call. Asked with AMD as the only choice; NVDA / TSLA never offered; nothing
+// written. (TODO: a direct act once the owner's C1 line is typed in both AUDIT terminals.)
+const W2_LEFT = W2_MEANT.flatMap(np => ['interval', 'indicator', 'symbol'].map(verb => [VERBS[verb].say(np), verb]))
+describe('W2: the plan on the chart the set-aside words leave (AMD) is confirmed — asked, AMD only, nothing written', () => {
+  it.each(W2_LEFT)('"%s" (%s), the plan on AMD → asked, AMD the only choice', async (say, verb) => {
+    const r = await run(THREE, say, verb, 1)
+    expect(r.changed, r.out).toEqual([])
+    expect(asked(r), r.out).toBe(true)
+    const choices = [...(screen.queryByTestId('agent-transcript')?.querySelectorAll('button') || [])].map(b => b.textContent.trim())
+    expect(choices, r.out).toEqual(['Chart (AMD)'])
+  }, 60000)
+})
 describe('controls: a named chart, a one-chart board and an exclusion the board already reads still act', () => {
   it.each(ACTS)('"%s" acts on the meant chart', async (say, syms, verb, at) => {
     const r = await run(syms, say, verb, at)
@@ -264,9 +275,10 @@ describe('W2 pin: "put the one that isn\'t NVDA on a log scale" — NVDA is set 
     const r = await runOps(syms, "put the one that isn't NVDA on a log scale", scale(at))
     expect(r.changed.includes(at), r.out).toBe(false)
   }, 60000)
-  it('control: on NVDA + AMD, the plan on AMD (the one that is not NVDA) → AMD on a log scale', async () => {
+  it('on NVDA + AMD, the plan on AMD (the one left) → confirmed: asked, nothing written (C1 loosening not yet decided)', async () => {
     const r = await runOps(['NVDA', 'AMD'], "put the one that isn't NVDA on a log scale", scale(1))
-    expect(r.changed).toEqual([1])
+    expect(r.changed, r.out).toEqual([])
+    expect(asked(r), r.out).toBe(true)
   }, 60000)
 })
 
