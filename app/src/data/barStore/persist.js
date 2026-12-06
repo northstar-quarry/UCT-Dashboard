@@ -865,7 +865,19 @@ export function createPersist({
   /** `_hydrate`'s IndexedDB reads (skipped when `joined`), then the bounded wait for the on-device read. */
   async function _hydrateDevice(key, p, gen, m, dev, urgent, joined, ticket) {
     let e = null
+    // ONE PAINT (2026-12-06): the deep-history read leaves WITH the tail read and both are applied in one task. Read
+    // one after the other, a chart drew the short tail, then the deep rows ~70 ms later (measured on production: a
+    // hidden next chart 1,275 bars, then 10,986), and that second draw landed after the member's click.
+    const histRead = !joined && isIntradayTf(p.tf)
+      ? (async () => {
+          try {
+            return IO.idbGetHistoryEntry ? await IO.idbGetHistoryEntry(p.sym, p.cacheTf)
+              : { bars: await IO.idbGetHistory?.(p.sym, p.cacheTf), meta: null }
+          } catch { return null }
+        })()
+      : null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
+    const h = histRead ? await histRead : null
     if (e?.bars?.length) {
       const held0 = registry.peek(key)
       const deviceHeld = !!held0 && held0.source === 'device' && !held0.restSeen
@@ -884,12 +896,7 @@ export function createPersist({
     // The deep-history segment, after the tail (prepend-only; the reducer judges reach,
     // identity — cache_key / history_rev / adj_basis from its stamp — and basis). An interior
     // hole is cut here: only the run after the NEWEST hole (the one reaching the tail) goes in.
-    if (!joined && isIntradayTf(p.tf)) {
-      let h = null
-      try {
-        h = IO.idbGetHistoryEntry ? await IO.idbGetHistoryEntry(p.sym, p.cacheTf)
-          : { bars: await IO.idbGetHistory?.(p.sym, p.cacheTf), meta: null }
-      } catch { h = null }
+    if (histRead) {
       const all = h?.bars
       if (all?.length) {
         const cut = _newestInteriorHoleEnd(all, p.cacheTf)
