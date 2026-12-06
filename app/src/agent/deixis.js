@@ -1532,6 +1532,70 @@ function clauseTargets({ host, ops, text, getTargetKind, getCapability, parse })
   return any ? { ok: true } : null
 }
 
+// ⭐ bd10 (scorecard 12-06, C:/w/SCORECARD/ROOTCAUSE-bd10-wa5.md; joint AUDIT ruling, T3): "add a weekly tab called Big Picture
+// to the NVDA chart and switch the AMD chart to hourly" — with no click, the sentence was read whole and its FIRST "the X chart"
+// became the referent of every op, so the AMD change was asked about (and a plan aiming a clause's change at the wrong chart
+// could run unasked in the other clause order). Read per clause ONLY when every clause names exactly one board chart by a
+// ticker shown on exactly one chart and by nothing else — deixis' own readers find no pointer, "the other one", position,
+// ordinal, relation, description, set, rest-of-board or exclusion words. Then the plan's ops must map 1:1 onto the clauses —
+// each op to the clause that SAYS it (that clause's instant read is the op, or the op's own free words, such as a tab's name,
+// are in it), never just to a chart. Every op on its clause's chart → { ok }; an op on another chart → { ask }. Anything else
+// (a clause without such a ticker, an op whose chart cannot be told, a count mismatch, an op no single clause says) → null:
+// master's gates decide, as before. Never acts on an unnamed reference. Adds no reader of its own.
+export function symbolClauseBinding({ host, ops, text, getTargetKind, getCapability, parse = null }) {
+  const s = String(text || '')
+  if (NEGATION.test(s) || negatedPointer(s)) return null
+  const parts = s.split(CLAUSE_SPLIT).map(x => x.trim()).filter(Boolean)
+  if (parts.length < 2 || !Array.isArray(ops) || ops.length !== parts.length) return null
+  const charts = host?.charts?.list?.() || []
+  // one chart per ticker: a ticker shown on 2+ charts (skipped by chartsNamedBySymbol on the whole board) still counts as named
+  const symOf = (c) => String(c?.symbol || '').toUpperCase()
+  const onePer = charts.filter((c, i) => charts.findIndex(x => symOf(x) === symOf(c)) === i)
+  const named = []
+  for (const part of parts) {
+    if (CLAUSE_POINTER.test(part) || OTHER_IN_CLAUSE.test(part) || part.search(POS_WORDS) >= 0 || MANY_COUNT.test(part) || OTHER_CHARTS.test(part) || REST_OF_BOARD.test(part)) return null
+    const bySym = [...chartsNamedBySymbol(part, charts)]
+    if (bySym.length !== 1 || chartsNamedBySymbol(part, onePer).size !== 1) return null
+    const any = chartsNamedBy(part, charts, null)
+    if (any.size !== 1 || !any.has(bySym[0])) return null
+    named.push(bySym[0])
+  }
+  if (new Set(named).size !== named.length) return null
+  // the chart each op lands on: a chart-backed target, or a board op's `widget` naming exactly one chart
+  const opChart = (o) => {
+    const cap = getCapability(o?.action)
+    const kind = cap ? getTargetKind(cap.target) : null
+    if (!kind || cap.query) return null
+    const snap = (kind.list(host) || []).find(x => x.ref === o.target)
+    const c = snap ? chartRefOf(kind, snap) : null
+    if (c) return c
+    const w = o?.args?.widget
+    if (typeof w !== 'string' || !w) return null
+    const hits = charts.filter(ch => ch.ref === w || String(ch.ref).startsWith(`${w}~`))
+    return hits.length === 1 ? hits[0].ref : null
+  }
+  const got = ops.map(opChart)
+  if (got.some(c => c == null)) return null
+  // which clause SAYS each op: its own instant read is that op (clauseReads, a shared read never counts), or the op's own free
+  // words (a tab's name …) are in that clause; exactly one clause per op and one op per clause, or not read here
+  const reads = typeof parse === 'function' ? clauseReads(s, host, parse) : null
+  const said = parts.map((_, i) => (reads && reads.length === parts.length && !reads[i].shared && reads[i].ops) || [])
+  const low = parts.map(p => p.toLowerCase())
+  const sayers = ops.map((o) => {
+    const skip = new Set(['widget', 'as', ...Object.keys(getCapability(o?.action)?.argRefs || {})])
+    const vals = Object.entries(o?.args || {}).filter(([k, v]) => !skip.has(k) && typeof v === 'string' && v.trim().length >= 3).map(([, v]) => v.trim().toLowerCase())
+    return parts.map((_, i) => i).filter(i => said[i].some(x => sameOp(x, o)) || vals.some(v => low[i].includes(v)))
+  })
+  if (sayers.some(w => w.length !== 1) || new Set(sayers.map(w => w[0])).size !== ops.length) return null
+  for (let i = 0; i < ops.length; i++) {
+    if (got[i] === named[sayers[i][0]]) continue
+    const kind = getTargetKind(getCapability(ops[i]?.action).target)
+    const list = (kind.list(host) || []).filter(x => named.includes(chartRefOf(kind, x)))
+    return { ask: { text: 'Which chart do you mean for that change?', choices: list.map(c => ({ ref: c.ref, label: c.label })), action: ops[i].action } }
+  }
+  return { ok: true }
+}
+
 export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability, parse = null, subject = null }) {
   if (!pointsAtChart(text, { chartOp: true, charts: host?.charts?.list?.() || [] })) return null
   if (planIsExceptSet({ host, ops, text, getTargetKind, getCapability, subject })) return null
@@ -1539,6 +1603,11 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
     const per = clauseTargets({ host, ops, text, getTargetKind, getCapability, parse })
     if (per?.ask) return per
     if (per?.ok) return null
+  }
+  {
+    const named = symbolClauseBinding({ host, ops, text, getTargetKind, getCapability, parse })
+    if (named?.ask) return named
+    if (named?.ok) return null
   }
   if (negatedPointer(text)) {
     const sel = selectedChart(host)
