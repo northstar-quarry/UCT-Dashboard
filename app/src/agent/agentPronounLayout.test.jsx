@@ -107,3 +107,25 @@ describe('RC-F: each condition is required', () => {
     expect(r.wrote, r.out).toBe(false)
   }, 60000)
 })
+
+describe('RC-F review (AUDIT-1 pre-empt): the screen only ADDS asks — it never moves an op to another chart', () => {
+  // (b) master read "it" as the click and RE-AIMED the plan's op onto it (screenDeicticOps' `aimed`): here the named op stays put
+  it('IWM clicked, plan grid (no timeframe of its own) + hourly on the NAMED QQQ → the QQQ chart is hourly, the IWM chart never, no question', async () => {
+    const ws = ['QQQ', 'IWM'].map((s, i) => W(`w${i}`, i * 8))
+    const m = p.mount(ws, { 'N:w0': 'QQQ', 'N:w1': 'IWM' })
+    p.select('w1')
+    p.st.envelopes.push((b) => p.env('apply', [{ ...gridOp(b), args: { symbols: GRID4, timeframe: null } }, tfOn(b, 'QQQ')]))
+    const out = String(await m.say('make it a 2x2 with QQQ, IWM, NVDA, AAPL, all hourly'))
+    const st = m.board.state
+    const tfOfSym = (sym) => st.widgets.filter(w => w.type === 'chart' && st.groupSyms[`N:${w.id}`] === sym).map(w => w.opts?.tf)
+    expect(/which chart/i.test(out), out).toBe(false)
+    expect(tfOfSym('QQQ'), out).toEqual(['60'])
+    expect(tfOfSym('IWM'), out).not.toContain('60')
+  }, 60000)
+  // (c) the clicked chart IS named in the words: it acts, no question
+  it('QQQ clicked and named, plan grid + hourly on QQQ → applied, no question', async () => {
+    const r = await run(['QQQ', 'IWM'], SAY, (b) => [gridOp(b), tfOn(b, 'QQQ')], { select: 'w0' })
+    expect(r.asked, r.out).toBe(false)
+    expect(r.wrote, r.out).toBe(true)
+  }, 60000)
+})
