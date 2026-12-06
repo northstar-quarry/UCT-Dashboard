@@ -260,7 +260,12 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
-export const SCRIPT_ENGINE_VERSION = 98
+/** 103 = (coverage-b, fix/coverage-b-udt-param-arity) A FUNCTION PARAMETER IS `[qualifier] [type] name`: any word followed
+ *  directly by another word in a parameter list is a qualifier or a type, never a name (pine.js functionParams). Only the
+ *  built-in TYPE_WORDS were skipped, so a user type (`T t`) or a library type (`tl.Trendline this`) counted as a name and
+ *  the call was refused as `pine:arity` on both lanes (HoanGhetti SimpleTrendlines importers, volume-suite-by-leviathan).
+ *  Scripts refused that way now translate. Test + mutant: ast/udtParamArity.test.js. */
+export const SCRIPT_ENGINE_VERSION = 103
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
