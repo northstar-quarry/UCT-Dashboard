@@ -282,7 +282,11 @@ describe('the copy contract — in this fix the words ARE the feature', () => {
       path.join(HERE, '..', 'pages', 'Settings.jsx'), 'utf8',
     ).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-    const sectionIds = [...settings.matchAll(/\{\s*id:\s*'([a-zA-Z]+)',\s*label:/g)].map(m => m[1])
+    // Read ids from the SECTIONS array only (2026-12-06: entries now carry `group:` before `label:`, and other
+    // arrays in the file also hold `{ id: '…', label: … }` rows, e.g. the Compass voices).
+    const sectionsStart = settings.indexOf('const SECTIONS = [')
+    const sectionsBlock = settings.slice(sectionsStart, settings.indexOf('\n]', sectionsStart))
+    const sectionIds = [...sectionsBlock.matchAll(/\{\s*id:\s*'([a-zA-Z]+)'/g)].map(m => m[1])
     expect(sectionIds.length, 'could not parse SECTIONS out of Settings.jsx').toBeGreaterThan(3)
 
     // Every "Settings → X → …" hop in the toast must be a real section label or the card.
