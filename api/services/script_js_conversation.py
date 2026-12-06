@@ -196,7 +196,8 @@ _LIMIT_CLAIM = re.compile(
     r"\b(?:limit(?:s|ed|ation)?|caps?(?:ped)?|max(?:imum)?|at\s+most|up\s+to|no\s+more\s+than|only\s+(?:the\s+)?"
     r"(?:last|latest|most\s+recent|newest|first)|keeps?\s+(?:only\s+)?(?:the\s+)?(?:last|latest|most\s+recent))\b"
     r"[^.!?\n]{0,60}?\b(\d{1,5})\b[^.!?\n]{0,30}?\b" + _DRAW_NOUN + r"\b"
-    r"|\b(\d{1,5})\s*(?:[-\s]\s*)?" + _DRAW_NOUN + r"\b[^.!?\n]{0,40}?\b(?:limit|cap|max(?:imum)?|at\s+(?:a\s+)?time)\b",
+    r"|\b(\d{1,5})\s*(?:[-\s]\s*)?" + _DRAW_NOUN + r"\b[^.!?\n]{0,40}?\b(?:limit|cap|max(?:imum)?|at\s+(?:a\s+)?time)\b"
+    r"|\b" + _DRAW_NOUN + r"\b[^.!?\n]{0,30}?\b(?:limited|capped|restricted)\s+(?:to|at)\s+(\d{1,5})\b",
     re.I)
 _SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
 
@@ -212,7 +213,7 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
         kept = []
         for s in _SENTENCE.findall(reply):
             m = _LIMIT_CLAIM.search(s)
-            n = (m.group(1) or m.group(2)) if m else None
+            n = (m.group(1) or m.group(2) or m.group(3)) if m else None
             if n is not None and int(n) != cap and not re.search(r"(?<![\w.])" + n + r"(?![\w.])", code):
                 continue
             kept.append(s)
