@@ -38,7 +38,7 @@ import { conversationEditability, CARRIED_NOTE } from '../authoring/memberWords'
 import { ackCheckboxText } from '../authoring/repaintWarning'
 import { restoreNote } from '../authoring/restoreVersion'
 import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
-import { settingsTurn } from '../authoring/authoringSession'
+import { settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { useMarkCompute } from '../inspect/markCompute'
 import MessageLength from '../authoring/MessageLength'
 import { LazyVariants } from '../../proof/variantsDoor'
@@ -139,7 +139,7 @@ function saidParts(said) {
 const meaningOf = (said) => saidParts(said).meaning
 
 /** A chip popover: alternatives of a flip, or a number to change. */
-function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy }) {
+function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy, problem: pickProblem = null }) {
   const ref = useRef(null)
   const [draft, setDraft] = useState(chip && chip.kind === 'setting' ? String(chip.value) : '')
   const [problem, setProblem] = useState(null)
@@ -194,6 +194,7 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy }) 
           </li>
         ))}
       </ul>
+      {pickProblem && <p className={styles.popProblem} role="alert" data-testid="create-indicator-reading-refused">{pickProblem}</p>}
       <p className={styles.popNote}>Counts are arrows in the last year on this chart. Your pick redraws it; Undo takes it back.</p>
     </div>
   )
@@ -201,7 +202,7 @@ function ChipPopover({ chip, rows, onPick, onSet, onClose, memberWords, busy }) 
 
 /** ⭐ Design A: how the tool read the ask, as chips derived from the definition (Read as / Defaults / Limits). */
 const READING_ROWS = [['readAs', 'Read as'], ['defaults', 'Defaults'], ['limits', 'Limits']]
-function ReadingRows({ groups }) {
+function ReadingRows({ groups, press = null, openChipId = null, busy = false }) {
   if (!groups) return null
   const rows = READING_ROWS.filter(([k]) => groups[k] && groups[k].length)
   if (!rows.length) return null
@@ -211,11 +212,20 @@ function ReadingRows({ groups }) {
         <div key={k} className={styles.readingRow} data-group={k}>
           <span className={styles.lead}>{title}:</span>
           {groups[k].map((c) => (
-            <span key={c.id} className={`${styles.chip} ${k === 'limits' ? styles.chipGhost : ''}`} data-testid="create-indicator-reading"
-              data-kind={c.kind} data-reading={c.reading.id}>
-              {c.pressable && <span className={styles.goldDot} aria-label="Has other readings" />}
-              {c.text}
-            </span>
+            c.pressable && press ? (
+              <button key={c.id} type="button" data-chip-id={c.id} disabled={busy} aria-expanded={openChipId === c.id}
+                className={`${styles.chip} ${styles.chipTap} ${styles.chipFlip} ${openChipId === c.id ? styles.chipOpen : ''}`}
+                data-testid="create-indicator-reading" data-kind={c.kind} data-reading={c.reading.id} data-pressable="true"
+                title="How I read your ask: tap to see the other readings" onClick={(e) => press(e, c.id)}>
+                <span className={styles.goldDot} aria-label="Has other readings" />
+                {c.text}
+              </button>
+            ) : (
+              <span key={c.id} className={`${styles.chip} ${k === 'limits' ? styles.chipGhost : ''}`} data-testid="create-indicator-reading"
+                data-kind={c.kind} data-reading={c.reading.id}>
+                {c.text}
+              </span>
+            )
           ))}
           {k !== 'limits' && k === rows.filter(([g]) => g !== 'limits').slice(-1)[0][0] && groups.more > 0
             && <span className={`${styles.chip} ${styles.chipGhost}`} data-testid="create-indicator-readings-more">+{groups.more} more</span>}
@@ -272,7 +282,7 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
                 )}
               </span>
             ))}
-            <ReadingRows groups={rule.groups} />
+            <ReadingRows groups={rule.groups} press={press} openChipId={openChipId} busy={busy} />
           </>
         )}
       </div>
@@ -547,8 +557,24 @@ export default function IndicatorStudio({
 
   const [openChip, setOpenChip] = useState(null)
   useEffect(() => { setOpenChip(null) }, [state.revision])
-  const chipNow = rule.chips.find((c) => c.id === openChip) || null
+  const chipNow = rule.chips.find((c) => c.id === openChip)
+    || (rule.groups ? rule.groups.readAs.find((c) => c.id === openChip) : null) || null
   const flipRows = useMemo(() => {
+    if (chipNow && chipNow.reading) {
+      // ⭐ Design A: each sibling reading counted on this chart by applying it locally (no request)
+      const r = chipNow.reading
+      const rows = [{ label: r.current.label.charAt(0).toUpperCase() + r.current.label.slice(1), current: true, count: fire ? fire.count : null }]
+      for (const c of r.choices) {
+        let count = null
+        if (c.tree && compute && bars) {
+          const out = readingTurn(state, r, c.key, { gateCtx: { tf, symbol: sym } })
+          const f = out && out.ok ? countFires(compute, out.state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null
+          if (f) count = f.count
+        }
+        rows.push({ label: c.label, choice: c, current: false, count: Number.isInteger(count) ? count : null })
+      }
+      return rows
+    }
     if (!chipNow || chipNow.kind !== 'flip') return []
     const w = flipWords(chipNow.flip)
     const rows = [{ label: w.current.charAt(0).toUpperCase() + w.current.slice(1), current: true, count: fire ? fire.count : null }]
@@ -571,7 +597,23 @@ export default function IndicatorStudio({
 
   // "Done. 5 arrows this year instead of 159." after a pick
   const [flipNote, setFlipNote] = useState(null)   // {from: count|null, revision}
+  const [readProblem, setReadProblem] = useState(null)
+  useEffect(() => { setReadProblem(null) }, [openChip])
   const pickFlip = useCallback(async (choice) => {
+    if (chipNow && chipNow.reading) {
+      const r = chipNow.reading
+      if (choice && choice.tree) {
+        const out = conv.readingTo(r, choice.key) || { ok: false }
+        if (out.ok) { setFlipNote({ from: fire ? fire.count : null, revision: state.revision }); setOpenChip(null) }
+        else if (out.stale) setOpenChip(null)
+        else setReadProblem(plainText(out.message || "I couldn't build that reading, so nothing changed."))
+        return
+      }
+      if (!choice || typeof choice.message !== 'string' || !buildEntry) return
+      setOpenChip(null)
+      await conv.flipTo(buildEntry, { id: `reading:${r.id}`, about: r.says, choices: r.choices }, choice, { working: state.working })
+      return
+    }
     if (!chipNow || !buildEntry) return
     setOpenChip(null)
     setFlipNote({ from: fire ? fire.count : null, revision: state.revision })
@@ -1055,7 +1097,7 @@ export default function IndicatorStudio({
       <RuleStrip rule={rule} built={!!state.working} onChip={setOpenChip} openChipId={openChip} busy={busy || saving}
         compact={floating} standInName={standIn ? plainText((standIn.meta && standIn.meta.name) || 'Stand-in') : null}
         popover={chipNow ? <ChipPopover chip={chipNow} rows={flipRows} onPick={pickFlip} busy={busy || saving}
-          onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} /> : null}
+          onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} problem={readProblem} /> : null}
         canUndo={conv.canUndo} onUndo={conv.undo} primary={primary} />
     </div>
   )

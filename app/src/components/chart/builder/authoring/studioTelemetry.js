@@ -70,3 +70,12 @@ export function logStudioAction(lineage, action, props = {}) {
     void logIndicatorTelemetry('studio_action', { importId: `${lineage}:${action}`.slice(0, 64), props: clean })
   } catch { /* telemetry never breaks the product */ }
 }
+
+/** ⭐ Design A: a reading chip was changed by a press. Catalogue ids only (`readings.catalogue.json`). */
+export function logReadingFlip(lineage, reading, choice) {
+  try {
+    if (typeof lineage !== 'string' || !CONVERSATION_ID_RE.test(lineage)) return
+    void logIndicatorTelemetry('reading_flip', { importId: `${lineage}:${reading}:${choice}`.slice(0, 64),
+      props: { conversation_id: lineage, reading, choice } })
+  } catch { /* telemetry never breaks the product */ }
+}
