@@ -222,4 +222,19 @@ describe('a stand-in never takes a routing slot', () => {
     const both = withOutsideBudget({ manifest: [m('screener.run')], routing: {} }, [...study, stand]).manifest.map(c => c.name)
     expect(both).toEqual(['screener.run', 'screener.explain', 'study.run', 'study.catalog'])
   })
+  // AUDIT R3 (#3990 97213ac881f): the stand-in's room is what is left AFTER the armed block's reserved room — at the boundary
+  // (routed + armed == limit, the stand-in's host routed) it is left out, the armed block stays whole, the total ≤ limit
+  it('at the limit boundary: the stand-in is left out, the armed block stays whole, the total never passes the limit', () => {
+    const study = [m('study.run'), m('study.catalog')]
+    const limit = 10                                  // below the routing threshold, so only `limit` decides
+    const routed = (k) => ({ manifest: Array.from({ length: k }, (_, i) => m(`screener.x${i}`)), routing: {} })
+    const at = withOutsideBudget(routed(limit - study.length), [...study, stand], limit).manifest.map(c => c.name)
+    expect(at).toHaveLength(limit)
+    expect(at).not.toContain('screener.explain')
+    expect(at.slice(-2)).toEqual(['study.run', 'study.catalog'])
+    // control, one below the boundary: the stand-in fits beside its host, before the whole armed block
+    const below = withOutsideBudget(routed(limit - study.length - 1), [...study, stand], limit).manifest.map(c => c.name)
+    expect(below).toHaveLength(limit)
+    expect(below.slice(-3)).toEqual(['screener.explain', 'study.run', 'study.catalog'])
+  })
 })
