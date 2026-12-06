@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest'
 import { replay } from './qa/capabilityRegression/testing/run'
 import { chartsOf, receiptsNow } from './qa/capabilityRegression/testing/harness'
 import { tileWidgets } from '../pages/charts/placement/arrange'
+import { planChartGrid } from './chartGrid'
 
 const F = (field, op, value) => ({ field, op, value, max: null, values: null })
 const RUN = (args) => ({ action: 'screener.run', target: '$screener', args: { filters: [], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null, logic: null, rank: null, base: null, ...args } })
@@ -109,5 +110,41 @@ describe('rows_of with typed tickers, and its refusals', () => {
       model: { disposition: 'apply', ops: [GRID({ symbols: ['SPY', 'QQQ', 'IWM'], rows_of: [2, 2] })] },
       expect: { refusal: true, unchanged: true, says: ['add up to 3'] },
     }] }, 'grid bad rows')
+  }, 60000)
+
+  // #4012 review G5: a zero or fractional row is refused for ITS reason (counts that add up are not enough)
+  it('a zero row or a fractional row is refused as such, nothing changes', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'SPY QQQ IWM DIA and TLT as rows of 2, 0 and 3',
+      model: { disposition: 'apply', ops: [GRID({ symbols: ['SPY', 'QQQ', 'IWM', 'DIA', 'TLT'], rows_of: [2, 0, 3] })] },
+      expect: { refusal: true, unchanged: true, says: ['whole numbers, at least one per row'] },
+    }, {
+      say: 'SPY QQQ IWM DIA and TLT as rows of two and a half',
+      model: { disposition: 'apply', ops: [GRID({ symbols: ['SPY', 'QQQ', 'IWM', 'DIA', 'TLT'], rows_of: [2.5, 2.5] })] },
+      expect: { refusal: true, unchanged: true, says: ['whole numbers, at least one per row'] },
+    }] }, 'grid zero row')
+  }, 60000)
+
+  // #4012 review G7: rows that would tile charts below a chart's minimum size are refused, never squeezed (pure planner,
+  // the chart's real minimum 6×6 of 24 columns; a board with no chart yet, a half-width watchlist: the charts get 12 columns)
+  it('a row too crowded for a chart is refused; the same charts in rows that fit are planned', () => {
+    const board = [{ id: 'wl', type: 'watchlist', x: 0, y: 0, w: 12, h: 20 }]
+    const plan = (rowsOf) => planChartGrid({ board, charts: new Map(), symbols: ['SPY', 'QQQ', 'IWM'], rowsOf, cols: 24, rows: 20, minOf: () => ({ minW: 6, minH: 6 }), maxWidgets: 16 })
+    const crowded = plan([3])
+    expect(crowded.ok).toBe(false)
+    expect(crowded.reason).toMatch(/There isn't room for rows of 3 charts/)
+    const fits = plan([2, 1])
+    expect(fits.ok).not.toBe(false)
+    expect(fits.add.map(a => a.rect.w).every(w => w >= 6)).toBe(true)
+    expect(fits.shape.rowsOf).toEqual([2, 1])
+  })
+
+  // #4012 review G1: more charts than one grid holds, from a screen, is asked down — never planned
+  it('"the top 20 as a grid" asks for fewer, nothing changes', async () => {
+    await replay({ board: 'SCAN', seed, steps: [{
+      say: 'show the top 20 of that screen as a grid',
+      model: { disposition: 'propose', ops: [SIX, GRID({ symbols: { from: 'screen1', top: 20 }, layout: 'grid' })] },
+      expect: { refusal: true, unchanged: true, says: ['more than 9 charts in one grid'] },
+    }] }, 'grid too many')
   }, 60000)
 })

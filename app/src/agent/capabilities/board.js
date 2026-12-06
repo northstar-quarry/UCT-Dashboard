@@ -1062,7 +1062,7 @@ export function registerBoardCapabilities() {
       const { timeframes = null, as = null } = args
       if (isRef(args.symbols)) {
         if (args.symbols.top == null) return `Say how many charts to show from it (up to ${MAX_GRID_CHARTS}).`
-        if (args.symbols.top > MAX_GRID_CHARTS) return `That's more than ${MAX_GRID_CHARTS} charts in one grid — ask for fewer.`
+        // (more than MAX_GRID_CHARTS: the placeholders below are refused by the one count check, the same words)
       }
       // after the reference resolved: fewer came back than the charts the plan NAMED or timed one by one — never a guess at which
       if (env?.trusted && Array.isArray(args.symbols) && ((Array.isArray(as) && as.length > args.symbols.length) || (Array.isArray(timeframes) && timeframes.length > args.symbols.length))) {
