@@ -834,6 +834,9 @@ export function stepChoiceStale(sc, host) {
   return charts.some(c => { const now = readChart(host, c.chartRef); return !!now && upSym(now.symbol) !== c.fp })   // … or shows another ticker
 }
 
+// PR-B (DESIGN-PROSE-ONLY-OMISSION-1206.md): the planner itself declared more changes than its plan holds (server `partial_planned`)
+export const PARTIAL_PLANNED = 'Not done: not every part of that request was planned, so part of what you asked for wasn’t changed. Ask again for the part that’s missing.'
+
 export default function useAgent({ host: workspaceHost, gridMode = false, surface = 'charts' }) {
   // ⭐ M1: this panel's ledger — the rows of the requests THIS useAgent runs (an owner: a second panel, or a panel that unmounted
   // mid-turn and a new one, never share a row). NOOP while the ledger is off.
@@ -3786,7 +3789,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       // ⭐ W2 audit (live 2026-11-04: "…to weekly and email me a screenshot of it" said only the weekly receipt): the parts
       // of THIS request no planned action covers are said after whatever runs — fixed sentences (notDone.js), never prose
-      notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : [])]
+      notDoneRef.current = [...repairLines, ...((env.ops || []).length ? notDoneLines(`${askedFor || ''} ${text}`, { actions: env.ops.map(o => o?.action) }) : []),
+        // PR-B (server flag): the model declared more changes than it planned — UCT's fixed line, after whatever runs (never prose)
+        ...(env.partial_planned ? [PARTIAL_PLANNED] : [])]
       L().remainder({ ops: env.ops || [], sep: CLAUSE_SEP, read: (t) => readStepRef.current({ text: t, kind: 'fast' }, null) })
       // ⛔ hotfix 2026-11-03 (live: "Put SPY, QQQ, NVDA, and TSLA on four charts…" planned as four TABS of the one chart,
       // overwriting its ticker): a plan that adds chart tabs when the member never said "tab" is a stand-in for what was

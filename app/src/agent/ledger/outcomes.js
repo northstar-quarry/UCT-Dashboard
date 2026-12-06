@@ -95,6 +95,8 @@ export const ENVELOPE_MAP = Object.freeze({
   answer: o('done', 'answered'),
   // PR-A: an answer the server marked `unplanned` (the model's own apply/propose, no op left) is not answered: nothing was done
   unplanned: o(NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE),
+  // PR-B (flag on, AUDIT-1): an answer whose intent the model did not declare — done, as answered, under its own cause
+  undeclared: o('done', 'undeclared'),
   clarify: o('asked', 'question'),
   unsupported: o('unsupported', 'no-capability'),
 })

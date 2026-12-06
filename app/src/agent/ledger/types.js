@@ -24,7 +24,7 @@
  */
 /** @typedef {'done' | 'asked' | 'refused' | 'unsupported'} Outcome */
 /**
- * @typedef {'applied' | 'noop' | 'answered' | 'undone'
+ * @typedef {'applied' | 'noop' | 'answered' | 'undone' | 'undeclared'
  *   | 'question' | 'card' | 'pick'
  *   | 'rail' | 'policy' | 'protected' | 'stale' | 'excluded' | 'failed' | 'limit'
  *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back' | 'abandoned'
@@ -249,7 +249,9 @@ export const LEDGER_MODES = Object.freeze(['off', 'shadow', 'on'])
 export const MODE_RANK = Object.freeze({ off: 0, shadow: 1, on: 2 })
 export const OUTCOMES = Object.freeze(['done', 'asked', 'refused', 'unsupported'])
 export const CAUSES = Object.freeze({
-  done: Object.freeze(['applied', 'noop', 'answered', 'undone']),
+  // 'undeclared' (PR-B, AUDIT-1): an answer whose intent the model did not declare (asked_for missing or invalid) — still an
+  // answer, counted done exactly as `answered`, but never mistaken for a DECLARED information answer
+  done: Object.freeze(['applied', 'noop', 'answered', 'undone', 'undeclared']),
   asked: Object.freeze(['question', 'card', 'pick']),
   refused: Object.freeze(['rail', 'policy', 'protected', 'stale', 'excluded', 'failed', 'limit', 'dependency', 'stopped',
     'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back', 'abandoned']),

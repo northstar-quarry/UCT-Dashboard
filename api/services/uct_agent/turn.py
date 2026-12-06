@@ -129,6 +129,10 @@ MAX_CAPABILITIES = 60
 # never trimmed — NL-1 cannot be turned on until the owner decides its limit.
 MAX_CAPABILITIES_NL1 = MAX_CAPABILITIES
 NL1_ENV = "UCT_AGENT_NL1"
+# ASKED-FOR (12-06, DESIGN-PROSE-ONLY-OMISSION-1206.md PR-B; OFF unless UCT_AGENT_ASKED_FOR=1): the model's own declaration of
+# what the member asked for (`asked_for`: change | information; `changes`: how many changes) decides, structurally, whether a
+# reply with no change, or a plan with fewer changes than declared, is SAID. Off: nothing reads the fields.
+ASKED_FOR_ENV = "UCT_AGENT_ASKED_FOR"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -237,6 +241,11 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
         for i, v in enumerate(node["anyOf"] if isinstance(node["anyOf"], list) else [None]):
             out += schema_problems(v, f"{path}.anyOf[{i}]", depth + 1)
     return out
+
+
+def asked_for_enabled() -> bool:
+    """PR-B: the declared-intent marks, served only when the server's own flag is exactly "1"."""
+    return os.environ.get(ASKED_FOR_ENV, "").strip() == "1"
 
 
 def nl1_enabled() -> bool:
@@ -2611,6 +2620,51 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
     }
 
 
+ASKED_FOR_VALUES = ("change", "information")
+MAX_DECLARED_CHANGES = MAX_OPS
+
+
+def declared_intent(env: Any) -> tuple[str | None, int | None]:
+    """The model's declaration in its RAW envelope: (asked_for, changes). Anything missing or off its type = None (UNKNOWN),
+    never guessed: asked_for only "change" | "information"; changes only an int 1..MAX_DECLARED_CHANGES (a bool is no int)."""
+    if not isinstance(env, dict):
+        return None, None
+    a = env.get("asked_for")
+    a = a if isinstance(a, str) and a in ASKED_FOR_VALUES else None
+    n = env.get("changes")
+    n = n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= MAX_DECLARED_CHANGES else None
+    return a, n
+
+
+def mark_intent(envelope: dict, raw: Any) -> dict:
+    """PR-B (flag on): the browser-facing marks from the model's own declaration — booleans only, the fields themselves never
+    reach the browser (sanitize_envelope builds the envelope afresh). No reader of the member's words.
+      asked_for unknown                              → `undeclared` (the ledger: an answer whose intent was not declared)
+      change + an answer with no op                  → `unplanned` (PR-A's path: UCT's fixed sentence, ledger not-planned)
+      change + a plan with fewer writes than declared → `partial_planned` (a fixed "not every part" line after what runs)
+    clarify / unsupported / a request for more groups are never marked: they already speak, or nothing was planned yet."""
+    if not asked_for_enabled() or not isinstance(envelope, dict) or envelope.get("need_groups"):
+        return envelope
+    asked, changes = declared_intent(raw)
+    disp = envelope.get("disposition")
+    out = dict(envelope)
+    if asked is None:
+        out["undeclared"] = True
+        return out
+    if asked != "change":
+        return out
+    ops = [o for o in envelope.get("ops") or [] if isinstance(o, dict)]
+    if disp == "answer" and not ops and not out.get("unplanned"):
+        out["unplanned"] = True
+        if str(out.get("reply") or "") in (NOTHING_DONE, NOTHING_LOOKED_UP):
+            out["unplanned_said"] = True
+    elif disp in MUTATING and ops and changes is not None:
+        writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+        if len(writes) < changes:
+            out["partial_planned"] = True
+    return out
+
+
 def enforce_approval(envelope: dict, caps: list[dict] | None) -> dict:
     """⛔ APPROVAL BOUNDARY (server half). An `apply` carrying an action this member's manifest marks
     `risk: confirm` or `reversible: false` is a `propose`, whatever the model said -- except the
@@ -3302,6 +3356,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             envelope = enforce_approval(finish(sanitize_envelope(env, valid_refs, cap_names, unselected_ids,
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
+            envelope = mark_intent(envelope, env)
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
             usage["latency_ms"] = int((time.monotonic() - started) * 1000)
@@ -3331,6 +3386,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              claim_repaired=bool(usage.get("false_claim")),
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
+        envelope = mark_intent(envelope, env)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
         usage["latency_ms"] = int((time.monotonic() - started) * 1000)
