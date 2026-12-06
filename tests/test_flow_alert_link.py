@@ -345,3 +345,98 @@ def test_dark_adds_nothing_whichever_footer_choice(monkeypatch):
     monkeypatch.setenv("FLOW_ALERT_LINK_ENABLED", "0")
     assert fal.embed_link_fields(CURATED, session_date=DAY, include_footer=False) == {}
     assert fal.embed_link_fields(ITEM, session_date=DAY) == {}
+
+
+# ── 6. The session date the ROUTER derives, not the one a test hands it ────
+#
+# ⛔⛔ EVERY RAIL ABOVE PASSES `session_date=DAY` EXPLICITLY, AND THAT IS HOW A
+# REAL BUG SHIPPED. The question those tests ask is "given a session, is the link
+# correct"; the question nobody asked is "does the producer work out the right
+# session in the first place". `_build_massive_embed` answers the second one, so
+# these rails call IT and read the `d` back off the finished URL.
+#
+# ⚰️ Production, 2026-12-06. A single-print alert carries `timestamp`; an
+# ACCUMULATION rollup does not -- it spans a multi-day lookback and carries
+# `first_ts` / `last_ts`. The producer read only `timestamp`, so `_sess` was None
+# for every accumulation card and the link fell back to `datetime.now(ET)`. A
+# force-pushed NVDA 150C whose build was on 12/4 minted a link for 12/6, a
+# SUNDAY, and the receipt answered 200 with a confident, well-formatted ZERO.
+# Nothing raised: "no prints on this session" is a true answer to the wrong day.
+
+_ACC_LAST_TS = 1796417061.0      # 2026-12-04 15:44 ET, the session that fired it
+_ACC_SESSION = "2026-12-04"
+
+
+def _accumulation_alert() -> dict:
+    """An accumulation rollup, shaped like the live /by-contract payload.
+
+    ⛔ `timestamp` IS DELIBERATELY ABSENT. That absence is the whole defect, so a
+    fixture that carries one would pass against the broken producer too.
+    """
+    return {
+        "ticker": "NVDA", "cp": "C", "strike": 150.0, "exp": "2/19/2027",
+        "first_ts": 1796401088.0, "last_ts": _ACC_LAST_TS,
+        "total_premium": 30326428.0, "total_volume": 31959,
+        "qualifying_hits": 15, "hit_count": 55,
+        "day_hits": [{"date": "12/4/2026", "hits": 55}],
+        "spot": 139.31, "dte": 77, "sided_pct": 79,
+    }
+
+
+def _session_of(embed: dict) -> str | None:
+    """The `d` query parameter of whatever link the embed ended up carrying."""
+    from urllib.parse import parse_qs, urlparse
+    url = embed.get("url")
+    if not url:
+        blob = json.dumps(embed)
+        start = blob.find("https://uctintelligence.com/flow/alert?")
+        if start == -1:
+            return None
+        url = blob[start:].split('"')[0].split("\n")[0].rstrip(")")
+    got = parse_qs(urlparse(url).query).get("d")
+    return got[0] if got else None
+
+
+def test_an_accumulation_card_is_scoped_to_its_LAST_HIT_not_to_today():
+    """⛔ THE REGRESSION. No `timestamp`, so a producer that reads only that key
+    falls through to today and this rail goes red."""
+    from api import live_massive_router as lmr
+    embed = lmr._build_massive_embed(_accumulation_alert(), mode="accumulation")
+    assert _session_of(embed) == _ACC_SESSION
+
+
+def test_the_accumulation_session_is_not_merely_todays_date_by_luck():
+    """⭐ THE CONTROL, and it is why this file does not just assert equality.
+
+    Run on 2026-12-04 the broken producer would ALSO say "2026-12-04", so the
+    rail above would pass on the one day of the year it must not. This pins the
+    derived session against the clock: they have to differ.
+    """
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from api import live_massive_router as lmr
+    today = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    assert _ACC_SESSION != today, (
+        "this fixture's session has aged into today; move _ACC_LAST_TS back a day")
+    assert _session_of(lmr._build_massive_embed(
+        _accumulation_alert(), mode="accumulation")) != today
+
+
+def test_a_single_print_alert_still_uses_its_own_timestamp():
+    """The shape that already worked keeps working: `timestamp` wins when present."""
+    from api import live_massive_router as lmr
+    alert = _accumulation_alert()
+    alert["timestamp"] = 1796243000.0          # 2026-12-02 ET, a different session
+    alert["tradeSize"] = 1000
+    got = _session_of(lmr._build_massive_embed(alert, mode="single"))
+    assert got == "2026-12-02", got
+
+
+def test_an_alert_with_no_usable_time_at_all_still_mints_a_link():
+    """⭐ FAIL SOFT. With neither key the producer falls back to today, and that
+    is correct for a live intraday card -- it must not drop the link entirely."""
+    from api import live_massive_router as lmr
+    alert = _accumulation_alert()
+    alert.pop("last_ts", None)
+    alert.pop("first_ts", None)
+    assert _session_of(lmr._build_massive_embed(alert, mode="accumulation")) is not None
