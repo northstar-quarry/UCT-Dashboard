@@ -59,6 +59,14 @@ def test_B_CONTROL_unrecognised_words_still_ask_and_another_indicator_is_new(con
     assert conv.carried_intent(words, CARRIED, CHART) in (conv.CARRIED_ASK, conv.CARRIED_NEW)
 
 
+# (H) an ADDITION cue alone makes it an edit: each of these, without its cue, is another indicator (the CONTROL above
+# holds "plot a vwap" / "show the 14 day RSI" as NEW or ASK), so only the cue can turn them into an edit
+@pytest.mark.parametrize("words", ["also plot a vwap", "plot a vwap too", "plot a vwap as well",
+                                   "show the 14 day RSI in the same script"])
+def test_H_an_addition_cue_alone_makes_another_indicator_an_edit_of_the_script(conv, words):
+    assert conv.carried_intent(words, CARRIED, CHART) == conv.CARRIED_EDIT
+
+
 # ── C ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("words,name", [
     ("rename it to Trend Pulse and make it blue", "Trend Pulse"),
