@@ -1,0 +1,19 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-06 coordinator ruling (a): each turn is a transcript card with Go back to this, stored nowhere; script turns too.",
+  "mutants": [
+    {"id": "TS-1", "mutant": "a formula turn maps to the snapshot before it, not the one it left", "file": "app/src/components/chart/builder/authoring/turnSteps.js",
+     "from": "    const at = history.findIndex((snap) => snap && snap.revision === e.revision && snap.working)",
+     "to": "    const at = history.findIndex((snap) => snap && snap.revision === e.revision - 1 && snap.working)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/turnSteps.test.js", "expectRed": "goes back to the step"},
+    {"id": "TS-2", "mutant": "the current turn gets a button", "file": "app/src/components/chart/builder/authoring/turnSteps.js",
+     "from": "    if (state && e.revision === state.revision) return null\n", "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/turnSteps.test.js", "expectRed": "the current turn"},
+    {"id": "TS-3", "mutant": "script turns get no step", "file": "app/src/components/chart/builder/authoring/turnSteps.js",
+     "from": "  const s = scriptOfEntry(e)\n  if (!s) return null", "to": "  const s = null\n  if (!s) return null",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/turnSteps.test.js", "expectRed": "script"},
+    {"id": "TS-4", "mutant": "the working script itself gets a button", "file": "app/src/components/chart/builder/authoring/turnSteps.js",
+     "from": "  if (now && now.lane === s.lane && now.source === s.source) return null\n", "to": "",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/turnSteps.test.js", "expectRed": "toBeNull"}
+  ]
+}
