@@ -83,7 +83,9 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "ac8cb59d36613ec3d27062743f6d90204c69a056ac32820d66d341eac67fc82e": "prcheck-m2a",
                "fd4c02b2ec962e65572b20a92c9bce136e7f5d09274b640f2058c8e3eee00a16": "prcheck-a2",
                # batch 4: runsaved v3 = v2 with the undated items scored on screener.last_run.saved_id (needs this runner)
-               "9ab15e2f611f7a7ebf71d364ab5f906650246b5f45a78f70bd87b7192105e3d7": "prcheck-runsaved-sealed-v3"}
+               "9ab15e2f611f7a7ebf71d364ab5f906650246b5f45a78f70bd87b7192105e3d7": "prcheck-runsaved-sealed-v3",
+               # batch 5: prcheck.symexcl (symbol exclusions in plan-written ticker lists; AUDIT-2 custody 12-05)
+               "0f1c9cc7eecfe006ea33d3d5d17283bdb37971a0050efda9a83f334fb2731326": "prcheck-symexcl-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
