@@ -94,11 +94,22 @@ function _nearBoundary() {
     return true // an unreadable clock keeps the normal cadence
   }
 }
+// ⭐ (2026-12-06, production) A LIST HOLDING A CURRENCY PAIR KEEPS A LIVE CADENCE. A pair trades every hour of every day
+// and its row is its own quote (api/routers/live_prices.py `_pair_rows`), never on the quote push: with the stock market
+// closed (evenings, all weekend) or the push healthy, BTCUSD's row moved every 30 s / 15 s. Shape only (letters and
+// digits, then USD: lib/cryptoPairs PAIR_SHAPE), so the server decides what is a pair; a stock-only list is unchanged.
+export const PAIR_LIST_POLL_MS = 5000
+const _PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
+function _holdsPair() {
+  for (const k of _refcounts.keys()) if (typeof k === 'string' && _PAIR_SHAPE.test(k)) return true
+  return false
+}
 const _intervalMs = () => {
-  if (_marketClosed()) return CLOSED_INTERVAL_MS
+  const pairCap = _holdsPair() ? PAIR_LIST_POLL_MS : Infinity
+  if (_marketClosed()) return Math.min(CLOSED_INTERVAL_MS, pairCap)
   const base = _isMobile ? 4000 : 2000 // mobile ×2, as useMobileSWR
   const qp = getQuotePush()
-  return qp && qp.isHealthy() && !_nearBoundary() ? Math.max(base, PUSH_HEALTHY_POLL_MS) : base
+  return qp && qp.isHealthy() && !_nearBoundary() ? Math.min(Math.max(base, PUSH_HEALTHY_POLL_MS), Math.max(base, pairCap)) : base
 }
 
 function _union() {
