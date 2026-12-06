@@ -192,3 +192,59 @@ def test_an_unknown_stats_column_is_refused_naming_the_tables_number_columns():
     assert e.value.code == "unknown_column"
     assert "its number columns: close.window, n" in e.value.detail
     assert "label" not in e.value.detail.split("its number columns:")[1]
+
+
+# ── AUDIT-1: the default-on baseline adds NO data read (it reuses the series the step already loaded) ───────────
+
+def _count_reads(monkeypatch):
+    """Every data read a study can make, counted at each layer: the study's series loads, the price bars and the breadth
+    series beneath them, and the gateway's scan charges."""
+    from api.services.market_intel import breadth_reads, price_reads
+    from api.services.uct_agent.marketdata import gateway
+    from api.services.uct_agent.study import series as S
+    n = {"series.load": 0, "price._load_bars": 0, "breadth.sealed_series": 0, "gateway.charge": 0}
+
+    def wrap(mod, name, key):
+        real = getattr(mod, name)
+
+        def counted(*a, **k):
+            n[key] += 1
+            return real(*a, **k)
+        monkeypatch.setattr(mod, name, counted)
+    wrap(S, "load", "series.load")
+    wrap(price_reads, "_load_bars", "price._load_bars")
+    wrap(breadth_reads, "sealed_series", "breadth.sealed_series")
+    wrap(gateway, "charge", "gateway.charge")
+    return n
+
+
+def _reads(monkeypatch, plan, *, baseline_off=False, turn="t-reads"):
+    from api.services.uct_agent.study import exec as X
+    from api.services.uct_agent.study.store import STORE
+    STORE.clear()
+    with monkeypatch.context() as m:
+        n = _count_reads(m)
+        if baseline_off:
+            m.setattr(SO, "baseline_on", lambda a, at: False)
+        norm, why = P.validate(plan)
+        assert why is None, why
+        res = X.run(norm, user_id=7, turn_id=turn)
+    assert all(x["status"] == "ok" for x in res["nodes"]), [(x["id"], x["status"]) for x in res["nodes"]]
+    has = any(t.meta.get("baseline_values") for t in res["tables"].values())
+    return dict(n, provider_calls=res.get("provider_calls", 0)), has
+
+
+def test_the_baseline_adds_no_read_to_a_forward_study(tw, monkeypatch):
+    from tests.test_uct_agent_study_baseline import _plan as base_plan
+    on, has_on = _reads(monkeypatch, base_plan(baseline=None))
+    off, has_off = _reads(monkeypatch, base_plan(baseline=None), baseline_off=True)
+    assert has_on and not has_off                       # the baseline really was computed only in the first run
+    assert on["series.load"] >= 1 and on == off, (on, off)
+
+
+def test_the_baseline_adds_no_read_to_an_analog_study(tw, monkeypatch):
+    from tests.test_uct_agent_study_analogs import analog_plan
+    on, has_on = _reads(monkeypatch, analog_plan())
+    off, has_off = _reads(monkeypatch, analog_plan(), baseline_off=True)
+    assert has_on and not has_off
+    assert on["series.load"] >= 1 and on == off, (on, off)
