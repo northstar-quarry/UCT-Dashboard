@@ -5490,10 +5490,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // taken arm. A drawing made in an arm would be made on every bar.
     // ⭐ WS-E — a GETTER makes nothing, so it may stand in an arm (`objectStore.isArmSafeObjectOp`).
     if (armDepth > 0 && !isArmSafeObjectOp(fn)) refuseObject(fn, DRAW_IN_ARM_WHY, tok)
-    if (/^polyline\./.test(fn) || /^chart\.point/.test(fn)) {
-      refuseObject(fn, 'the chart this lane draws on has no polyline, so a polyline is not drawn rather '
-        + 'than drawn as something else', tok)
-    }
     const method = fn.startsWith('any.') ? fn.slice(4) : null
     const spec = method ? null : OBJECT_OPS[fn]
     if (!method && !spec) refuseObject(fn, 'not a drawing operation this lane runs', tok)
