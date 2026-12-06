@@ -1463,6 +1463,9 @@ def cmd_run(a) -> int:
     global PRODUCT
     if getattr(a, "data_through", None) and not a.data_store:
         raise Refused("--data-through needs --data-store (it sets the fixture store's last session)")
+    if getattr(a, "data_through", None) and a.data_through > _today().isoformat():
+        # a store ending after today would show date-relative items ("last week", "yesterday") data past the real today
+        raise Refused(f"--data-through {a.data_through} is after today ({_today().isoformat()}): a store may not end in the future")
     PRODUCT, test_file = product_paths(a)
     if a.mode == "replay" and not (a.replay_file and a.replay_sha256):
         raise Refused("--mode replay needs --replay-file and --replay-sha256")
@@ -1531,7 +1534,7 @@ def cmd_run(a) -> int:
             data_store = abd.build(a.data_store, **data_build_kwargs(getattr(a, "data_through", None)))
         except SystemExit as e:
             raise Refused(f"data store: {e}") from None
-        if data_store.get("through") and data_store["through"] < (_dt.date.today() - _dt.timedelta(days=4)).isoformat() and not a.data_stale_ok:
+        if data_store.get("through") and data_store["through"] < (_today() - _dt.timedelta(days=4)).isoformat() and not a.data_stale_ok:
             raise Refused(f"the data store ends {data_store['through']}: more than a weekend before today (rebuild with --data-through, or --data-stale-ok)")
     from api.services.uct_agent import turn
     ledger.stub_research(turn)
@@ -2245,6 +2248,11 @@ def selftest(quiet: bool = False) -> str | None:
         if not passed:
             return name
     return None
+
+
+def _today() -> _dt.date:
+    """The run day (local date). One function so a test can fix the clock."""
+    return _dt.date.today()
 
 
 def iso_date(s: str) -> str:
