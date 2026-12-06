@@ -58,7 +58,7 @@ import logging
 import re
 import threading
 import time
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +101,21 @@ SECTOR_ETF: Dict[str, str] = {
     "Real Estate": "XLRE",
     "Communication Services": "XLC",
 }
+
+def sector_etf(sector: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-05, capability matrix value oracle) THE ONE READING of a sector name -> its SPDR fund. ``industry_map``
+    stores the FMP/Yahoo word ("Financial Services") while :data:`SECTOR_ETF` is keyed by Finviz's ("Financial"), so
+    every financial fell back to SPY. Both sides go through ``licensed_reference.normalize_sector`` here, and every
+    reader (the SECTOR benchmark, ``sector_etf_of``, ``universe_pit.etf_of_sector``) asks this, never the table."""
+    from api.services import licensed_reference as lr
+    want = lr.normalize_sector(sector) if isinstance(sector, str) and sector.strip() else None
+    if not want:
+        return None
+    for name, etf in SECTOR_ETF.items():
+        if (lr.normalize_sector(name) or name) == want:
+            return etf
+    return None
+
 
 LABELS: Dict[str, str] = {
     "SPY": "S&P 500 (SPY)",
@@ -566,7 +581,7 @@ def _resolve_sector(req: str, sym_u: str, tf: str, count: int, fetch_bars: Fetch
     if (groups.get("industry") or "") == ETF_INDUSTRY:
         return {"requested": req, "resolved": DEFAULT_BENCHMARK, "label": LABELS[DEFAULT_BENCHMARK],
                 "fallback": "symbol is an ETF", "bars": fetch_bars(DEFAULT_BENCHMARK, tf, count)}
-    etf = SECTOR_ETF.get(sector or "")
+    etf = sector_etf(sector)
     if not etf:
         return {"requested": req, "resolved": DEFAULT_BENCHMARK, "label": LABELS[DEFAULT_BENCHMARK],
                 "fallback": "no sector" if not sector else f"sector not mapped: {sector}",
@@ -586,7 +601,7 @@ def sector_etf_of(sym: str) -> dict:
     sector = groups.get("sector")
     if (groups.get("industry") or "") == ETF_INDUSTRY:
         return {"sector": None, "etf": None, "fallback": "symbol is an ETF"}
-    etf = SECTOR_ETF.get(sector or "")
+    etf = sector_etf(sector)
     if not etf:
         return {"sector": sector, "etf": None, "fallback": "no sector" if not sector else f"sector not mapped: {sector}"}
     return {"sector": sector, "etf": etf, "fallback": None}
@@ -710,7 +725,7 @@ def resolve_benchmark(sym: str, requested: Optional[str], tf: str, count: int,
                     "fallback": None, "bars": composite}
     # Not enough of a group: fall to the sector, then the market, and say so.
     sector = groups.get("sector")
-    etf = SECTOR_ETF.get(sector or "")
+    etf = sector_etf(sector)
     if etf:
         return {"requested": req, "resolved": etf, "label": f"{sector} ({etf})",
                 "fallback": "industry group too small" if industry else "no industry",

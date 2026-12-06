@@ -71,12 +71,22 @@ def order_calls() -> List[str]:
 #: (a trailing stop, a partial exit, ...) is no longer a bare decline: it is written as a SELF-SIMULATING INDICATOR
 #: (the reference's worked example `simulated-backtest`, proven by the paste path when the reference is generated),
 #: and the member is told it is a simulation, how a bar that hits both levels is resolved, and that it has no costs.
+SIMULATION_RULES = (
+    "an entry signalled on one bar's close fills at the NEXT bar's open (never at the signal bar's close); stops, "
+    "targets and a trailing stop are checked against each bar's low and high, the stop first when one bar reaches "
+    "both; no new entry on the bar a trade exits; equity starts at its stated value on the first bar and compounds "
+    "every bar from there, the exit bar's move included (never a rolling window of bars); profit factor is gross "
+    "winning returns over gross losing returns, shown blank (never infinity) with no losing trade, and any reference "
+    "line for it sits at 1.0; say each stat's formula in reply"
+)
+#: ⭐⭐ (2026-12-05, capability matrix value oracle IM070_t3 / IM069) THE ONE SIMULATION RULE, read by the Pine brief
+#: below and by the JavaScript lane (`script_js_conversation._request_text`): a JS backtest filled at the signal
+#: close and re-entered on its exit bar, and a formula equity was a rolling 750-bar product.
 SIMULATION_FALLBACK = (
     "If the request cannot be met without one of those unconfirmed behaviours, or the member asks for the stats on "
     "the chart, do NOT decline and do NOT write `strategy(...)`: write an `indicator(...)` that SIMULATES the trades "
     "bar by bar as the worked example `simulated-backtest` does (var position state; an entry signalled on one bar "
-    "fills at the next bar's open; stops, targets and a trailing stop checked against the bar's low and high; equity "
-    "plotted in its own pane; a table of trades, win rate, profit factor, net return and max drawdown). In `reply` "
+    "follows the simulation rule: " + SIMULATION_RULES + "; equity plotted in its own pane; a table of trades, win rate, profit factor, net return and max drawdown). In `reply` "
     "say plainly that it is a simulation inside an indicator, not the broker's backtest; that when one bar reaches "
     "both the stop and the target the stop is taken first; and that it charges no commissions or slippage unless "
     "the member asked for them (then subtract them per trade and say how)."
