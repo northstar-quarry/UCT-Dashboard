@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps } from './executor'
+import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -1545,7 +1545,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     mark('prepared')
     // A read in THIS request (a screen just run) is visible to the writes after it ("find … and save it"):
     // targets are re-read once the request's own queries have answered.
-    const plan = planOps(queries.length ? collectTargets(host, kindsOf(ops)) : targets, ops, env, capCtx)
+    const planTargets = queries.length ? collectTargets(host, kindsOf(ops)) : targets
+    const plan = planOps(planTargets, ops, env, capCtx)
     mark('planned')
     const actions = ops.map(o => o.action)
     if (!plan.ok) {
@@ -1582,7 +1583,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
         return
       }
-      const text = refusalText(plan.refusals)
+      // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
+      const why0 = refusalText(plan.refusals)
+      const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length)}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
       return
@@ -1591,7 +1594,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // proposal's Apply (which re-plans here) and a composed plan alike — and before anything writes.
     const guarded = protectionRefusal(host, plan, plan.normalizedOps || ops)   // W1.1 review NB-3: the NORMALIZED ops
     if (guarded) {
-      const text = `I didn't change anything: ${guarded}`
+      const why0 = `I didn't change anything: ${guarded}`
+      const text = `${why0}${notRunLine(why0, plan.lines, ops.length)}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused-protected', actions }, telemetry: { path, refused: true, actions, voice } })
       return
@@ -1610,8 +1614,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: railed, outcomeData: { kind: 'clarify-target', actions, reason: STATE_RAIL_MARK }, telemetry: { path, clarified: true, actions, voice } })
         return
       }
-      refusalPush(railed)
-      record({ member, outcome: railed, outcomeData: { kind: 'refused', actions, reason: railMarkRef.current }, telemetry: { path, refused: true, actions, voice } })
+      // (12-06 pl-c) a rail refuses the WHOLE plan: what else it would have done is named as not done (its own receipt lines)
+      const text = `${railed}${notRunLine(railed, plan.lines, ops.length)}`
+      refusalPush(text)
+      record({ member, outcome: text, outcomeData: { kind: 'refused', actions, reason: railMarkRef.current }, telemetry: { path, refused: true, actions, voice } })
       return
     }
     // ⛔ F6: a sealed approval runs only if the plan still reads EXACTLY as the card the member approved
