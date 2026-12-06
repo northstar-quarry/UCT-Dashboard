@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup as cleanupRender } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { registerCapability } from './capabilities'
 import { presentOf, compactView, compactViews, itemsFromTurns, wantsDetail, isView, VIEW_MAX_CHARS } from './present'
@@ -275,7 +275,8 @@ describe('4 · responsive: the panel never scrolls sideways; a wide table scroll
       '.compare .pair dd',
       '.table th, .table td',
       '.cited .meta',
-    ])                                 // ('.keep' left with the span: a kept phrase holds by U+00A0 now, see §6)
+      '.keep',
+    ])
     expect(css).toMatch(/\.table td\.text \{[^}]*white-space: normal;[^}]*overflow-wrap: break-word/)
     expect(css).not.toMatch(/overflow-wrap:\s*anywhere/)
     expect(css).not.toMatch(/word-break:\s*break-all/)
@@ -388,67 +389,51 @@ describe('5 · narrow panel: one line per figure, a wide table scrolls in its ow
   })
 })
 
-// ⭐ REAL-UI CHECK 2026-12-05 (C:/w/PRESENT-VERIFY-2026-12-05): in prose, dates broke across lines ("Oct 23," / "2026")
-// at 320 to 560px. A date, "n = 1,234" and a figure with its unit each hold together. AUDIT-1 ruling 2026-12-05 (option
-// A) REPLACES the nowrap-span contract: the spaces INSIDE a kept phrase render as U+00A0 and nothing else changes, with
-// no wrapping element (a span split the text node and broke getByText readers of answer lines). Copy gives plain spaces.
-const NB = '\u00A0'
+// ⭐ REAL-UI CHECK 2026-12-05 (C:/w/PRESENT-VERIFY-2026-12-05): in a study answer, dates broke across lines ("Oct 23," /
+// "2026") at 320 to 560px. AUDIT-1 ruling 2026-12-05 (option B): a date, "n = 1,234" and a figure with its unit are each
+// kept in one nowrap .keep span ONLY in a study's interpretation, facts and caveats. Prose and lists render their text as
+// given, with no span (a span splits the text node, and getByText readers of answer lines lost their match). The text is
+// byte-identical everywhere: plain spaces, never a U+00A0, so every textContent reader and a copy see the same words.
 const SIX = 'From Feb 8, 2008 to Oct 23, 2026 (n = 1,234), a median of +1.11 pp; since Mar 2020 and 2026-11-24.'
-// the input with ONLY the in-phrase spaces turned into U+00A0, written out by hand (not computed by the code under test)
-const SIX_KEPT = `From Feb${NB}8,${NB}2008 to Oct${NB}23,${NB}2026 (n${NB}=${NB}1,234), a median of +1.11${NB}pp; since Mar${NB}2020 and 2026-11-24.`
-const KEPT = ['Feb 8, 2008', 'Oct 23, 2026', 'n = 1,234', '+1.11 pp', 'Mar 2020']
-// every U+00A0 in `out` must sit inside one of the kept phrases (located in the plain-space copy of the text)
-const strayNbsp = (out, kept) => {
-  const plain = out.replace(/\u00A0/g, ' ')
-  const inside = new Set()
-  for (const k of kept) for (let at = plain.indexOf(k); at >= 0; at = plain.indexOf(k, at + 1)) for (let i = at; i < at + k.length; i++) inside.add(i)
-  return [...out].map((c, i) => (c === NB && !inside.has(i) ? i : -1)).filter(i => i >= 0)
-}
-describe('6 · prose: a date, a sample size or a figure with its unit never breaks across lines', () => {
-  it('(a) renders the input with only the in-phrase spaces turned into U+00A0, character for character, in prose, lists and study lines', () => {
+const SIX_KEPT = ['Feb 8, 2008', 'Oct 23, 2026', 'n = 1,234', '+1.11 pp', 'Mar 2020', '2026-11-24']
+const NO_BREAK = String.fromCharCode(0xa0)
+const keepSpans = (el) => [...el.querySelectorAll('span')].filter(x => String(x.className).includes('keep'))
+describe('6 · a study line: a date, a sample size or a figure with its unit never breaks across lines', () => {
+  it('a study line keeps each such phrase in a .keep span, and its text is byte-identical to the input (plain spaces)', () => {
     render(<AgentResult view={{ kind: 'study', interpretation: [SIX], facts: [SIX], caveats: [SIX] }} />)
     for (const id of ['agent-study-interpretation', 'agent-study-facts', 'agent-study-caveats']) {
       const el = screen.getByTestId(id)
-      expect(el.textContent).toBe(SIX_KEPT)
-      expect(el.textContent.replace(/\u00A0/g, ' ')).toBe(SIX)        // the words are the input's, exactly
-      expect(el.querySelectorAll('span')).toHaveLength(0)                // no wrapping element: one text node per line
-      expect(screen.getAllByText(SIX).length).toBeGreaterThan(0)         // a getByText reader still finds the line
+      expect(el.textContent).toBe(SIX)                                      // raw-text equality
+      expect(keepSpans(el).map(x => x.textContent)).toEqual(SIX_KEPT)
+      const oct = keepSpans(el).find(x => x.textContent.startsWith('Oct'))
+      expect(oct.textContent).toBe('Oct 23, 2026')                          // one span holds the whole date, plain spaces
     }
   })
-  it('(b) no U+00A0 anywhere outside a kept phrase, and every kept phrase holds one per inner space', () => {
-    render(<AgentResult view={{ kind: 'study', interpretation: [SIX] }} />)
-    const out = screen.getByTestId('agent-study-interpretation').textContent
-    expect(strayNbsp(out, KEPT)).toEqual([])
-    expect(out.split(NB)).toHaveLength(1 + KEPT.reduce((n, k) => n + k.split(' ').length - 1, 0))
-    // the words between phrases keep their ordinary spaces
-    for (const w of ['From ', ' to ', ' a median of ', ' since ', ' and ']) expect(out).toContain(w)
-  })
-  it('(c) an ISO date and other space-free text are untouched; text with no kept phrase renders exactly as given', () => {
-    const iso = 'NVDA next reports on 2026-11-19, after the close.'
-    render(<AgentResult view={{ kind: 'text', text: iso }} />)
-    expect(screen.getByTestId('agent-result').textContent).toBe(iso)
-    expect(screen.getByText(iso)).toBeTruthy()
-  })
-  it('plain prose answers get the same', () => {
-    render(<AgentResult view={{ kind: 'text', text: 'Filed Apr 30, 2025.' }} />)
-    expect(screen.getByTestId('agent-result').textContent).toBe(`Filed Apr${NB}30,${NB}2025.`)
-    expect(document.querySelector('[class*="keep"]')).toBeNull()
-  })
-  it('the copy path: copying a selection of an answer gives plain spaces (text and HTML)', () => {
+  it('prose and lists carry NO span and render their text exactly as given (master)', () => {
     render(<AgentResult view={{ kind: 'text', text: SIX }} />)
-    const root = screen.getByTestId('agent-result')
+    const prose = screen.getByTestId('agent-result')
+    expect(prose.textContent).toBe(SIX)
+    expect(prose.querySelectorAll('span')).toHaveLength(0)
+    cleanupRender()
+    render(<AgentResult view={{ kind: 'study', interpretation: ['x'], details: { facts: [SIX], clipped: [SIX] } }} />)
+    for (const id of ['agent-details-facts', 'agent-details-clipped']) {
+      expect(keepSpans(screen.getByTestId(id))).toHaveLength(0)
+      expect(screen.getByTestId(id).textContent).toContain(SIX)
+    }
+  })
+  it('no U+00A0 anywhere in a full dated answer; a selection of it copies with plain spaces', () => {
+    render(<AgentResult view={{ kind: 'study', text: SIX, interpretation: [SIX], facts: [SIX], caveats: [SIX], details: { facts: [SIX], clipped: [SIX], text: SIX } }} />)
+    const card = screen.getByTestId('agent-result')
+    expect(card.textContent).not.toContain(NO_BREAK)
+    expect(card.textContent).toContain('Oct 23, 2026')
     const range = document.createRange()
-    range.selectNodeContents(root)
+    range.selectNodeContents(card)
     window.getSelection().removeAllRanges()
     window.getSelection().addRange(range)
-    const data = {}
-    const clipboardData = { setData: (t, v) => { data[t] = v }, getData: (t) => data[t] }
-    fireEvent.copy(root, { clipboardData })
+    const copied = window.getSelection().toString()
     window.getSelection().removeAllRanges()
-    expect(data['text/plain']).toBe(SIX)
-    expect(data['text/plain']).not.toMatch(/\u00A0/)
-    expect(data['text/html']).toContain('Oct 23, 2026')
-    expect(data['text/html']).not.toMatch(/\u00A0|&nbsp;/)
+    expect(copied).toBe(card.textContent)
+    expect(copied).not.toContain(NO_BREAK)
   })
 })
 
