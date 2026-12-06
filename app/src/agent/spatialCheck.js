@@ -66,6 +66,22 @@ function pickLine(lines, word, axis) {
   if (v === 'middle') return lines.length >= 3 && lines.length % 2 === 1 ? lines[(lines.length - 1) / 2] : null
   return lines[v] || null
 }
+/**
+ * ⛔ (g, owner 12-05) a COUNTED absolute line, the side first — "the top two", "the bottom two charts", "the upper pair", "the left
+ * two" — read with the SAME line resolver as "the top row" (pickLine over linesOf: upper / lower through ROW_WORD). Root cause of
+ * the owner's veto ("Change the bottom two charts to hourly … and leave the top two exactly as they are"): no reader read this
+ * order (only "the two on the top", the count after the side), so neither the target ("the bottom two") nor the exclusion ("the
+ * top two") was placed. → the line's charts when it holds exactly that many; [] when it holds another count (never a guess);
+ * null when the words name no line. An ORDER word ("the first two", "the last two") counts in reading order: never a line here.
+ */
+const N_COUNT = { pair: 2, two: 2, three: 3, four: 4, 2: 2, 3: 3, 4: 4 }
+const COUNTED_LINE = String.raw`(?:the|my)\s+([a-z]+)\s+(${Object.keys(N_COUNT).join('|')})(?:\s+(?:charts|ones))?`
+function countedLine(word, count, charts) {
+  if (new RegExp(`^${ORD_W}$`, 'i').test(word)) return null
+  const line = pickLine(linesOf(charts, 'row'), word, 'row') || pickLine(linesOf(charts, 'column'), word, 'column')
+  if (!line) return null
+  return line.length === N_COUNT[String(count).toLowerCase()] ? line : []
+}
 /** The neighbours of `a` on `side` (the nearest cells sharing its row / column span). */
 function neighbours(charts, a, side) {
   if (side === 'diag-in') {
@@ -138,6 +154,12 @@ export function wholeLinesNamed(text, charts = []) {
       const line = pickLine(linesOf(charts, m[2].toLowerCase()), m[1], m[2].toLowerCase())
       for (const x of line || []) out.add(x.ref)
     }
+    // (g) "the bottom two (charts)" names that line, as "the bottom row" does — when the line holds exactly that many
+    for (const m of c.matchAll(new RegExp(String.raw`\b${COUNTED_LINE}\b`, 'gi'))) {
+      const before = c.slice(0, m.index)
+      if (PLACE_BEFORE.test(before) || NOT_TARGET_PREP.test(before)) continue
+      for (const x of countedLine(m[1], m[2], charts) || []) out.add(x.ref)
+    }
   }
   return out
 }
@@ -181,7 +203,6 @@ const CL_DEIXIS = "(?:this|that|its|my|the\\s+same|the\\s+(?:clicked|selected)(?
 const CL_REST = new RegExp(`\\b(?:(?:the\\s+)?rest\\s+of|(?:the\\s+)?other\\s+(?:(two|three|four|2|3|4)\\s+)?(chart|one|cell|pane|charts|ones|cells|panes)?\\s*(?:in|of|on|along)|everything\\s+else\\s+(?:in|on|of|along)|(?:all\\s+)?the\\s+others\\s+(?:in|on|of|along))\\s+${CL_DEIXIS}\\s+(row|column)\\b`, 'i')
 // (G3) "everything / all the charts in this row | column" — the WHOLE line, the click in it (an exclusion is taken out of it)
 const CL_ALL = new RegExp(`\\b(?:everything|all\\s+(?:of\\s+)?(?:the\\s+)?(?:charts|ones|cells|panes))\\s+(?:in|on|along|of)\\s+${CL_DEIXIS}\\s+(row|column)\\b`, 'i')
-const N_COUNT = { pair: 2, two: 2, three: 3, four: 4, 2: 2, 3: 3, 4: 4 }
 const SIDE_OF = { 'right of': 'right', 'left of': 'left', below: 'below', under: 'below', beneath: 'below', underneath: 'below', above: 'above', over: 'above' }
 const CL_SIDE = '(to the right of|to the left of|right of|left of|below|under(?:neath)?|beneath|above|over)'
 const CL_COUNTED = new RegExp(String.raw`\bthe\s+(two|three|four|2|3|4)\s+(?:charts|ones|cells|panes)\s+` + CL_SIDE + String.raw`\s+(?:this|it)(?:\s+(?:one|chart))?\b`, 'i')
@@ -1477,7 +1498,13 @@ function xoBodyEnd(rest) {
 const XO_SEP = /\s*,\s*(?:(?:and|or|&|nor|plus)\s+)?|\s+(?:and|or|nor|plus)\s+|\s*&\s*/gi
 // an item that starts a new clause ends the list: a command, a complement ("the rest"), a relative clause, a person
 const XO_LIST_END = /^(?:(?:please\s+)?(?:set|make|put|switch|change|add|move|turn|show|hide|remove|give|apply|take|drop|flip|close|delete|draw|plot|open|reset|replace|use|do|swap|load|bring|go|goes|leave|keep|let|skip|ignore|exclude|spare|stay|stays|then|to|into|onto|with|and|or|nor|plus|also|not|never|don['’]?t|dont|hands\s+off|without)\b|(?:all\s+)?the\s+(?:rest|others|remaining)\b|everything\s+else\b|all\s+(?:the\s+)?(?:rest|others)\b|every\s+other\b|each\s+other\b|(?:thanks|thank\s+you|thx|cheers|please)\s*[.!]*$|(?:which|who|whose|because|since|as|if|when|so|but|i|we|you|they|it['’]s|that\s+(?:i|you|we|is|are|was|were))\b)/i
-const XO_TAIL = /^(.*?)((?:\s+(?:alone|be|out(?:\s+of\s+(?:it|this|that|them))?|as\s+(?:it\s+|they\s+)?(?:is|are|was|were)|as\s+is|untouched|unchanged|the\s+same|where\s+(?:it\s+is|they\s+are)|though|please|thanks|for\s+now|this\s+time|too|either|as\s+well|also))*)$/i
+// ⛔ (g) ROOT CAUSE: a stay-tail word was stripped from the object only when it began the tail, so a DEGREE ADVERB before it
+// ("leave the top two exactly as they are", owner 12-05) stayed in the object, no reader placed "the top two exactly", and the
+// exclusion was UNPLACED (a correct plan vetoed). The adverb is read by its word class, never listed: an -ly word of 6+ letters
+// (exactly, precisely, completely, entirely, totally …: never a ticker, which is at most 5) that is not a timeframe word (XO_TFW:
+// "keep the top two weekly as they are" keeps "weekly" in the object), and only directly before a stay-tail word.
+const XO_DEG_ADV = String.raw`(?!${XO_TFW}\b)[a-z]{4,}ly`
+const XO_TAIL = new RegExp(String.raw`^(.*?)((?:\s+(?:${XO_DEG_ADV}\s+)?(?:alone|be|out(?:\s+of\s+(?:it|this|that|them))?|as\s+(?:it\s+|they\s+)?(?:is|are|was|were)|as\s+is|untouched|unchanged|the\s+same|where\s+(?:it\s+is|they\s+are)|though|please|thanks|for\s+now|this\s+time|too|either|as\s+well|also))*)$`, 'i')
 const XO_STRONG_TAIL = /\b(?:alone|be|out|as\s+(?:it\s+|they\s+)?(?:is|are|was|were)|as\s+is|untouched|unchanged|the\s+same|where)\b/i
 const XO_KEEP_AT = new RegExp(String.raw`^(.*?)\s+(?:(?:on|at|in)\s+)?(?:(?:a|the)\s+)?${KEEP_SETTING}(?:\s+(?:as\s+(?:it\s+)?is|for\s+now|too))?$`, 'i')
 const XO_SETTING_TAIL = new RegExp(String.raw`\s+(?:(?:on|at|in|to|into)\s+)?(?:(?:a|the)\s+)?${KEEP_SETTING}(?:\s+(?:timeframe|tf|scale|view))?$`, 'i')
@@ -1500,6 +1527,14 @@ function xoTfPred(w0) {
 const xoTypeOf = (w) => (/hollow/i.test(w) ? 'hollow' : /^candle/i.test(w) ? 'candles' : /^(?:bars?|ohlc)$/i.test(w) ? 'bars' : /^line$/i.test(w) ? 'line' : /^area$/i.test(w) ? 'area' : null)
 const xoGroupKey = (c) => (typeof c?.group === 'string' && c.group && !c.group.startsWith('N') ? `g:${c.group}` : `c:${c.ref}`)
 // a plural description: every chart that fits (none → UNPLACED); a singular one: exactly one chart or one link group
+// (g) a counted absolute line as an exclusion object ("leave the top two alone"): placed when exact, else UNPLACED (asked)
+const XO_COUNTED_LINE = new RegExp(`^${COUNTED_LINE}$`, 'i')
+function xoCountedLine(item, charts) {
+  const m = XO_COUNTED_LINE.exec(item)
+  const line = m ? countedLine(m[1], m[2], charts) : null
+  if (!line) return null
+  return line.length ? { kind: 'placed', refs: line.map(c => c.ref) } : xoUnk(charts)
+}
 function xoPick(hits, plural) {
   if (!hits.length) return { kind: 'unplaced', unoffered: [] }
   if (plural || new Set(hits.map(xoGroupKey)).size === 1) return { kind: 'placed', refs: hits.map(c => c.ref) }
@@ -1622,7 +1657,7 @@ function xoReadItem(item0, charts, ctx, { weak = false, only = null, gweak = fal
   const unk = !off.has('unknown') && tries.some(xoUnknownAttr)
   for (const t of tries) {
     const r = (on('timeframe') && xoTimeframe(t, charts, weak)) || (on('type') && xoType(t, charts)) || (on('size') && xoSize(t, charts))
-      || (on('ticker') && xoTicker(t, charts, ctx.changed))
+      || (on('ticker') && xoTicker(t, charts, ctx.changed)) || (on('position') && xoCountedLine(t, charts))
     if (r) return unk && r.kind !== 'placed' ? xoUnk(charts) : r
   }
   // ⛔ (pl-exclhole2, AUDIT T2 r2) a RELATIVE-CLAUSE description ("whatever's on daily", "the ones that are on daily", "what's on
