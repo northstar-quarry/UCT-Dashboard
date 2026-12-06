@@ -5,16 +5,17 @@
 //   { rows: [{ rank, pair, symbol, name, image, market_cap, volume_24h, price, change_today_pct, price_source }],
 //     count, list_as_of, quotes_as_of, sources: { list, price } }
 // Which coins, their rank, name, logo, market value and 24h volume: CoinGecko's top list, read once a day
-// (`list_as_of`). The price and the move since 00:00 UTC: FMP's crypto quotes, read at most once a minute
-// (`quotes_as_of`). Before FMP has answered, a row carries the top list's own price (`price_source:
-// 'coingecko_list'`) and no move: the panel says so rather than show a day-old price as today's.
+// (`list_as_of`). The price and the move since 00:00 UTC: FMP's crypto quotes, read at most every 10 s
+// (`quotes_as_of`); a coin a chart is streaming carries that live CoinGecko price (`price_source: 'coingecko_live'`).
+// Before FMP has answered, a row carries the top list's own price (`price_source: 'coingecko_list'`) and no move: the panel says so rather than show a day-old price as today's.
 
 import { formatCompact, formatCurrency, formatPercent } from '../../../lib/presentation/presentationPrimitives'
 
 export const CRYPTO_CODE = 'COINS'
 export const CRYPTO_WHAT = 'The crypto market board'
 export const CRYPTO_URL = '/api/crypto/markets'
-export const CRYPTO_POLL_MS = 60_000
+// (2026-12-06) Every 10 s, was 60 s: with the server's 60 s hold a price could be two minutes old.
+export const CRYPTO_POLL_MS = 10_000
 export const CRYPTO_MAX_QUERY = 30
 export const CRYPTO_SOURCE = 'CoinGecko (which coins, rank, market value, 24h volume) and FMP (price, move since 00:00 UTC)'
 export const TODAY_TITLE = 'The move since 00:00 UTC (crypto trades around the clock), from FMP'

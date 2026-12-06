@@ -1,7 +1,7 @@
 // COINS (2026-12-05): the crypto market board. The biggest coins by market value, each with its price, the move
 // since 00:00 UTC, market value and 24h volume; a coin opens its chart.
 //
-//   GET /api/crypto/markets   (the crypto switch and the chart-data gate) read once a minute while the panel shows
+//   GET /api/crypto/markets   (the crypto switch and the chart-data gate) read every 10 s while the panel shows
 //                             (useMarketRead's SWR poll, which pauses while the desk or tab is hidden)
 // Through the terminal's one reader (marketRead.js). The pure half is cryptoBoardModel.js. The table sorts by any
 // header (the shared PanelTable header and Columns menu: kept with the board); Biggest / Gainers / Losers are quick

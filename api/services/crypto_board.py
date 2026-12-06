@@ -28,8 +28,9 @@ from typing import Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-#: A held FMP batch is served without a new read for this long.
-HOLD_S = 60
+#: A held FMP batch is served without a new read for this long. (2026-12-06, owner: "slow pricing": at 60 s held and a
+#: 60 s browser poll a row could show a price two minutes old. One batch call every 10 s while a board is open.)
+HOLD_S = 10
 #: After a failed FMP read, the next is not started before this.
 RETRY_S = 30
 #: Fewer usable rows than this is a refusal or a stub, never the batch.
@@ -123,6 +124,24 @@ def _list_as_of() -> Optional[float]:
     return None if at is None else float(at)
 
 
+def _live_price(pair: str, q: dict):
+    """(price, move since 00:00 UTC, "coingecko_live") for a coin a chart is streaming RIGHT NOW (`crypto_live.latest`,
+    the same price its chart and header show), else None. It never starts a stream (no `watch`): a board of 200 coins
+    would spend the live feed's day allowance. A live price more than `crypto_live.MAX_JUMP` off FMP's is refused."""
+    try:
+        from api.services import crypto_live
+        row = crypto_live.latest(pair)
+    except Exception:                             # noqa: BLE001
+        return None
+    fmp = _num(q.get("price"))
+    p = _num(row.get("price")) if row else None
+    if not p or not fmp or abs(p - fmp) / fmp > crypto_live.MAX_JUMP:
+        return None
+    pct = _num(q.get("change_pct"))
+    opened = None if pct is None or pct <= -100 else fmp / (1.0 + pct / 100.0)
+    return p, (round((p - opened) / opened * 100.0, 4) if opened else None), "coingecko_live"
+
+
 def board() -> dict:
     """The board: every matched coin of the top list, biggest first. Never waits on a vendor."""
     from api.services import crypto_markets as cm
@@ -135,7 +154,10 @@ def board() -> dict:
     rows = []
     for r in sorted(by_pair.values(), key=lambda x: x["rank"]):
         q = quotes.get(r["pair"])
-        if q:
+        live = _live_price(r["pair"], q) if q else None
+        if live:
+            price, pct, src = live
+        elif q:
             price, pct, src = q["price"], q["change_pct"], "fmp"
         else:
             price, pct, src = r.get("price"), None, ("coingecko_list" if r.get("price") is not None else None)
