@@ -260,7 +260,16 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
-export const SCRIPT_ENGINE_VERSION = 98
+/** 102 = (engine 102; poly/a-chart-point + poly/b-polyline + poly/c-polyline-grade, coverage item 5) A RUNTIME DOCUMENT DRAWS ITS
+ *  POLYLINES. `chart.point` is a built-in record the runtime lane carries (pineRuntimeFrontend.js chartPointType: time,
+ *  index, price; from_index / from_time / now lowered as chart.point.new with the fields they leave na), and `polyline` is a
+ *  family of the run's object store (objectStore.js: polyline.new copies its array<chart.point>, polyline.delete,
+ *  polyline.all, max_polylines_count's C7 collector), placed by the render state and painted (straight, curved, closed and
+ *  filled). A script that drew nothing because its polyline or chart.point was refused now builds and draws; the vendor
+ *  harness grades a polyline field by field (compare.mjs OBJECTS_V2_FIELDS.polylines). MATCH: the GAPS probe on AMEX:SPY 1D
+ *  (tests/fixtures/vendor/polyline/spy-1d-2026-12-06.json), x graded; ZIGZAG's 39 in-window points equal TradingView's.
+ *  Re-keys translation caches for every script that names chart.point or polyline. */
+export const SCRIPT_ENGINE_VERSION = 102
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
