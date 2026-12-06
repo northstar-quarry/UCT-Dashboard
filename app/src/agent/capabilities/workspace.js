@@ -244,6 +244,8 @@ export function registerWorkspaceCapabilities() {
   })
   registerCapability({
     name: 'widget.add',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: (args) => (args?.type === 'chart' ? ['chart', 'indicators', 'indicatorEdits'] : ['chart', 'indicators', 'indicatorEdits', 'listView', 'gridCell', 'multiChart', 'comparePanel', 'journal', 'periodSort', 'flaggedList', 'calendar', 'newsLibrary', 'terminalBoard', 'drawingBoards', 'screener', 'breadth']),
     target: 'workspace',
     createsResource: true,
     surfaces: ['charts'],
@@ -263,7 +265,7 @@ export function registerWorkspaceCapabilities() {
       properties: { type: { type: 'string', enum: [...WORKSPACE_MENU_TYPES] }, as: { type: ['string', 'null'] } },
       required: ['type', 'as'], additionalProperties: false,
     },
-    creates: (args) => (args.as && CONFIGURABLE_KIND[args.type] ? { kind: CONFIGURABLE_KIND[args.type], alias: String(args.as), spec: { type: args.type } } : null),
+    creates: (args) => (args.as && CONFIGURABLE_KIND[args.type] ? { kind: CONFIGURABLE_KIND[args.type], alias: String(args.as), spec: { type: args.type }, ident: {} } : null),
     fast: ({ lower }) => {
       const m = /^add (?:a |an |another |one more |a new |new )?(.+?)(?: widget)?$/.exec(lower)
       if (!m) return null
@@ -302,6 +304,8 @@ export function registerWorkspaceCapabilities() {
 
   registerCapability({
     name: 'widget.addCharts',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits'],
     target: 'workspace',
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',

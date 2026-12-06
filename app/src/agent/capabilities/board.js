@@ -985,6 +985,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'chartGrid.set',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits'],
     summary: 'Show these tickers as that many charts, in equal cells: the charts already on the board are reused (top-left first), any still needed are ADDED, and the charts\' area is re-tiled as an even grid. Other widgets stay; nothing is removed unless replace is set. One change, one Undo.',
     hints: 'Use for "create/open/show N charts for A, B, C…", "put SPY, QQQ, NVDA and TSLA in a 2x2 grid", "show NVDA and AMD side by side" — whenever the member names the tickers for several charts. '
       + 'target = the ref of the board entry. symbols = the tickers in the member\'s order, uppercase. timeframe = the one timeframe they gave for all of them (1|5|15|30|60 minutes, D, W, M), else null. '
@@ -1075,6 +1077,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'board.duplicateChart',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits'],
     summary: 'Duplicate one chart: its cell is split in two and a copy (same ticker, timeframe, look and indicators, not linked) appears in the other half. Nothing else moves. One change, one Undo.',
     hints: 'target = the ref of the board entry; widget = the chart widget\'s id.',
     args: { type: 'object', properties: { widget: widgetArg }, required: ['widget'], additionalProperties: false },
@@ -1801,6 +1805,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'widget.addTab',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits', 'listView', 'gridCell', 'multiChart', 'comparePanel', 'journal', 'periodSort', 'flaggedList', 'calendar', 'newsLibrary', 'terminalBoard', 'drawingBoards', 'screener', 'breadth'],
     summary: 'Add another widget as a TAB inside an existing (non-chart) widget — the widget header\'s "+" — and show it. Nothing else on the board moves. Undo closes it.',
     hints: `target = the ref of the board entry; widget = its id; type = one of ${WIDGET_TAB_TYPES.join(', ')}. For a chart's own tabs (symbols, timeframes) use chart.addTab.`,
     args: { type: 'object', properties: { widget: widgetArg, type: { type: 'string', enum: [...WIDGET_TAB_TYPES] } }, required: ['widget', 'type'], additionalProperties: false },
@@ -1842,6 +1848,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'chart.addTab',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['chart', 'indicators', 'indicatorEdits'],
     summary: 'Add a new chart TAB to a chart widget (the tab strip\'s "+"), on the same link color as the tab showing now, and switch to it.',
     hints: `target = the ref of the board entry; widget = the chart widget's id; timeframe = ${CHART_TIMEFRAMES.join('|')} or null (daily); name = a label for the tab or null. The new tab follows the same symbol until its link color is changed (chart.linkTab). Only when the member asks for a TAB: several CHARTS ("on four charts", "N charts for …") are chartGrid.set or widget.addCharts, never tabs of one chart.`,
     args: { type: 'object', properties: { widget: widgetArg, timeframe: { type: ['string', 'null'], enum: [...CHART_TIMEFRAMES, null] }, name: { type: ['string', 'null'] } }, required: ['widget', 'timeframe', 'name'], additionalProperties: false },

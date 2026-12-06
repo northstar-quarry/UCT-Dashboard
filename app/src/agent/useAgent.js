@@ -2373,7 +2373,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     patchItem(p.id, { status: 'approved' })
     // PLANNER v2: the card is a step of a paused turn — its outcome joins THAT turn's Undo group (a fresh message
     // typed meanwhile started its own group; this re-opens the paused one only for the approval and what follows)
-    if (v2Ref.current?.paused()) memoryRef.current.resumeTurn(v2Ref.current.memoryTurn())
+    if (v2Ref.current?.paused()) {
+      memoryRef.current.resumeTurn(v2Ref.current.memoryTurn())
+      await v2Ref.current.beforeCard?.(v2DepsRef.current())     // REF-SHIFT-1206: what the card creates = its own diff
+    }
     const ops = count ? p.ops.slice(0, count) : p.ops
     // ⭐ PHASE 3 acceptance: the card was one step of a whole workspace the member chose ("Replace current board" / "New
     // layout") — once it has landed in full, the rest of that request runs, each step through the same execute

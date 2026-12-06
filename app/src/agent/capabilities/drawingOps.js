@@ -81,6 +81,8 @@ export function registerDrawingOps(common, { registerCapability, byId, notFound,
   registerCapability({
     ...common,
     name: 'drawing.duplicateTo',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Paste ONE drawing onto ANOTHER chart (Ctrl+C on its chart, Ctrl+V on this one): the same drawing, same points, unlocked, on the target chart\'s symbol. The source drawing stays as it is. Undo removes the pasted one only.',
     hints: 'target = the DESTINATION drawings entry (the chart the member named or clicked; never a guess: ask). from = the SOURCE drawings entry. drawing = the source drawing\'s id, or null with kind = its type (trendline, horizontal, …) when the member named the kind; several of that kind there → ask. On the SAME chart use drawing.duplicate.',
     args: { type: 'object', properties: { from: { type: 'string' }, drawing: { type: ['string', 'null'] }, kind: { type: ['string', 'null'] } },
@@ -110,6 +112,8 @@ export function registerDrawingOps(common, { registerCapability, byId, notFound,
   registerCapability({
     ...common,
     name: 'drawing.duplicate',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Duplicate ONE drawing (its menu\'s Duplicate): an unlocked duplicate drawing just below the original on the same symbol — every chart on that symbol shows it. The duplicate is the drawing "it" means next. Undo removes the duplicate only.',
     hints: 'target = the drawings entry; drawing = its id (the one marked recent for "duplicate it"). Not offered for a hidden drawing (show it first) or a retired tool. To copy a drawing to a DIFFERENT symbol there is no capability — say so.',
     args: { type: 'object', properties: { drawing: { type: 'string' } }, required: ['drawing'], additionalProperties: false },

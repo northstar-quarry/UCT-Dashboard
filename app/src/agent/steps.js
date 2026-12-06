@@ -16,7 +16,7 @@
 // (undoTurn) reverts every applied step of the last v2 turn, newest first, through the existing group Undo.
 // ISOLATION: a local-only / isolated result is never sent back as a value (`isolated: true`, result null) — the
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
-import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
+import { manifestFor, refreshContext, buildContext, getCapability, getTargetKind, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
 import { bindSourceRefs } from './compose'
@@ -56,10 +56,22 @@ export function outcomeOf(bodies, op, shown = null) {
   return { status, refusal: text }
 }
 
-/** Targets the board has now that the turn's context did not (a chart a step created): each gets a FRESH short ref
- *  beyond the turn's numbering (a rebuilt context renumbers its own refs, so its ids are never reused), merged into
- *  `refMap` and returned as [{ref, kind, label}] for the server and the model. Keyed by (kind, real ref). */
-export async function newRefs(host, capCtx, refMap) {
+/** REF-SHIFT-1206 fix 3: the (kind, real ref) of every target the board has right now (context refreshed first) — taken
+ *  just before a step (or an approved card) runs, so what the step created is ITS OWN before/after diff. */
+export async function snapshotRefs(host, capCtx) {
+  try { await refreshContext(1500, { host }); return new Set(Object.values(buildContext(host, { ...capCtx, message: '' }).refMap).map(v => `${v.kind}:${v.ref}`)) } catch { return null }
+}
+
+/** Targets a step CREATED (a chart, a list): on the board now, not in `before` (the step's own snapshot, snapshotRefs) and
+ *  not already in the turn's refMap. ⛔ REF-SHIFT-1206: never "now minus turn start" — a target that ARRIVED mid-turn (a
+ *  list made on another page while a card waited) is in `before` and is never reported as made by this step. Each gets a
+ *  FRESH short ref beyond the turn's numbering (never reused), merged into `refMap` and returned as [{ref, kind, label}]
+ *  for the server and the model. `before` null (no snapshot could be taken) → nothing is reported (fail closed).
+ *  `may`: the kinds the step's capability DECLARES it creates (mayMake) — only those are reported. A list that a step's own
+ *  write merely LOADED (the list store re-reads the server on a write), or a chart another tab added while the step ran,
+ *  is not something that step created. No declaration → nothing is reported (fail closed). */
+export async function newRefs(host, capCtx, refMap, before, may) {
+  if (!(before instanceof Set) || !(may instanceof Set)) return []
   let built
   try { await refreshContext(1500, { host }); built = buildContext(host, { ...capCtx, message: '' }) } catch { return [] }
   const known = new Set(Object.values(refMap).map(v => `${v.kind}:${v.ref}`))
@@ -75,7 +87,7 @@ export async function newRefs(host, capCtx, refMap) {
   }
   const added = []
   for (const [builtShort, v] of Object.entries(built.refMap)) {
-    if (known.has(`${v.kind}:${v.ref}`)) continue
+    if (known.has(`${v.kind}:${v.ref}`) || before.has(`${v.kind}:${v.ref}`) || !may.has(v.kind)) continue
     const short = next(builtShort.replace(/\d+$/, ''))
     refMap[short] = v
     known.add(`${v.kind}:${v.ref}`)
@@ -92,16 +104,48 @@ export function aliasOf(op) {
   if (as == null || as === '') return null
   const cap = getCapability(op.action)
   const c = cap?.creates?.(op.args || {})
-  if (c?.alias) return { alias: String(c.alias), kind: c.kind || null }
+  if (c?.alias) return { alias: String(c.alias), kind: c.kind || null, ident: c.ident && typeof c.ident === 'object' ? c.ident : {} }
   if (cap?.produces && /^screener\./.test(String(op.action))) return { alias: String(as), source: 'lastScreen' }
   return null
 }
 
-/** A done creator step's alias → the short ref its `added` reported (the first of the created kind). */
-export function bindAlias(turn, al, added) {
+/** REF-SHIFT-1206 fix 3: the target kinds a plan's steps may have CREATED — ONE declaration source, each step's own
+ *  capability (`makes`: an array, or a function of the step's args). A step whose capability declares nothing (watchlist.add,
+ *  chart.setSymbol, …) creates nothing that can be reported. */
+export function mayMake(ops) {
+  const out = new Set()
+  for (const op of ops || []) {
+    const m = getCapability(op?.action)?.makes
+    const kinds = typeof m === 'function' ? m(op?.args || {}) : m
+    for (const k of Array.isArray(kinds) ? kinds : []) out.add(k)
+  }
+  return out
+}
+
+const identNorm = (v) => String(v ?? '').trim().toLowerCase()
+
+/** REF-SHIFT-1206 fix 3: which created target an alias names — candidates [{ref, kind, snap}] → the ONE of the alias's
+ *  kind whose snapshot matches every identifying arg the creating step was given (`creates().ident`, e.g. a list's name;
+ *  a chart's kind is its type, so it has none). None or several → null: the alias stays unbound and a later step naming
+ *  it fails closed. Never "the first new object of that kind". */
+export function pickCreated(al, candidates) {
+  if (!al?.kind || !Array.isArray(candidates)) return null
+  const ident = Object.entries(al.ident || {})
+  const hits = candidates.filter(x => x?.kind === al.kind && ident.every(([k, v]) => identNorm(x.snap?.[k]) === identNorm(v)))
+  return hits.length === 1 ? hits[0].ref : null
+}
+
+/** A done creator step's alias → the short ref of the target it created (pickCreated over the step's own `added`). */
+export function bindAlias(turn, al, added, host) {
   if (!turn || !al?.alias || !al.kind || !Array.isArray(added)) return
-  const hit = added.find(a => a.kind === al.kind) || null
-  if (hit && turn.refMap[hit.ref]) turn.refMap[al.alias] = turn.refMap[hit.ref]
+  const candidates = added.filter(a => a.kind === al.kind && turn.refMap[a.ref]).map(a => {
+    const real = turn.refMap[a.ref]
+    let snap = null
+    try { snap = getTargetKind(real.kind)?.read?.(host, real.ref) || null } catch { snap = null }
+    return { ref: a.ref, kind: a.kind, snap }
+  })
+  const hit = pickCreated(al, candidates)
+  if (hit) turn.refMap[al.alias] = turn.refMap[hit]
 }
 
 /** `{from: alias}` args naming an earlier step's screen → `{from: 'lastScreen'}` (the source the executor knows). */
@@ -350,6 +394,7 @@ export function createStepRunner() {
       const mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
       if (!bodies && !bound.length) bodies = [{ outcome: 'UCT dropped that step before it ran (see above)', outcomeData: { kind: 'refused', actions: ops.map(o => o.action) } }]
       const pre = active.stepRefs && !bodies ? snapshotInstances(host) : null
+      const beforeRefs = !bodies ? await snapshotRefs(host, deps.capCtx) : null
       if (!bodies) {
         tapRef.current = []
         try {
@@ -368,17 +413,18 @@ export function createStepRunner() {
       if (res.status === 'done') {
         // a step that CREATED targets (a new chart): the board's context is rebuilt and the new refs reported, so the
         // server lets the next step name them and the model learns them from the result
-        const added = await newRefs(host, deps.capCtx, active.refMap)
+        const added = await newRefs(host, deps.capCtx, active.refMap, beforeRefs, mayMake(ops))
         // NLM-1: the indicator(s) this step added, as refs the next step can name
         if (pre) added.push(...addedIndicators(host, bound, pre, active.refMap))
         if (added.length) res.added = added
-        for (const r of run) bindAlias(active, r.al, added)
+        for (const r of run) bindAlias(active, r.al, added, host)
       }
       for (const r of run) if (r.al?.source && (res.status === 'query' || res.status === 'done')) active.sources[r.al.alias] = r.al.source
       if (res.status === 'proposed') {
         // the card waits: whatever the member does about it (approve / dismiss) is recorded for afterCard
-        const al = run.map(r => r.al).filter(x => x?.kind).pop() || null
-        paused = { turnId: last.ev.turnId, id: last.ev.id, memoryTurn: deps.memoryRef?.current?.currentTurn?.() ?? null, alias: al,
+        // every creator alias of the card's plan (a group of two creates binds both, each to ITS target)
+        const aliases = run.map(r => r.al).filter(x => x?.kind)
+        paused = { turnId: last.ev.turnId, id: last.ev.id, memoryTurn: deps.memoryRef?.current?.currentTurn?.() ?? null, aliases, before: null, may: mayMake(ops),
           undoBefore: active.undoBefore, changeSteps: active.changeSteps }
         tapRef.current = []
       }
@@ -476,6 +522,11 @@ export function createStepRunner() {
       mark?.('turn:received', res.ok ? 'ok' : res.status || 'error')
       await finish(res, deps)
     },
+    /** REF-SHIFT-1206 fix 3: the paused card is about to run (approved): snapshot the board's targets first, so afterCard
+     *  reports only what the card itself created (a list that arrived while it waited is never "added"). */
+    async beforeCard(deps) {
+      if (paused) paused.before = await snapshotRefs(deps.host, deps.capCtx)
+    },
     /** The paused turn's card was applied or dismissed: resume the server's loop with its outcome. */
     async afterCard(deps) {
       const p = paused
@@ -487,8 +538,9 @@ export function createStepRunner() {
       const status = res.status === 'done' ? 'done' : (res.status === 'failed' ? 'failed' : 'refused')
       if (!active) active = resumedTurn(p, deps)
       active.chain = Promise.resolve()
-      const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap) : []
-      if (status === 'done') bindAlias(active, p.alias, added)      // the approved creator's alias names what it made
+      // what the approved card created: ITS before/after diff (beforeCard's snapshot), never turn start vs now
+      const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap, p.before, p.may) : []
+      if (status === 'done') for (const al of p.aliases || []) bindAlias(active, al, added, deps.host)
       const r = await agentResumeV2({ turnId: p.turnId, id: p.id, status, receipt: res.receipt || null, refusal: res.refusal || null,
         added: added.length ? added : null }, onEvent(deps))
       await finish(r, deps)
