@@ -38906,6 +38906,56 @@
     "OXLCZ",
     "FBIN"
    ]
+  },
+  {
+   "id": "cloud/47700181288-1/COV-def-dd-arrows",
+   "at": "2026-12-06T20:51:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JD",
+    "MANH",
+    "ERIE",
+    "CFND",
+    "MMS",
+    "ODTX",
+    "MDXG",
+    "YSXT",
+    "TBCH",
+    "CCJ",
+    "FGBI",
+    "SVAQ",
+    "SFL"
+   ],
+   "reused": [
+    "JD",
+    "MANH",
+    "ERIE",
+    "CFND",
+    "MMS",
+    "ODTX",
+    "MDXG",
+    "YSXT",
+    "TBCH",
+    "CCJ",
+    "FGBI",
+    "SVAQ",
+    "SFL"
+   ]
+  },
+  {
+   "id": "cloud/47700181288-1/COV-def-tabs",
+   "at": "2026-12-06T20:51:18+00:00",
+   "source": "cloud",
+   "tickers": [
+    "CRDF",
+    "BYND",
+    "ANET"
+   ],
+   "reused": [
+    "CRDF",
+    "BYND",
+    "ANET"
+   ]
   }
  ]
 }
