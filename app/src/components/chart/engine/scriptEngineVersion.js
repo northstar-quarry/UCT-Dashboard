@@ -29,7 +29,8 @@
 // ⛔⛔ ENGINE BUMP RUNBOOK — read before AND after every bump.
 //   • ⭐ BUMP ONE NUMBER: this one. The server (the alert/scan/backtest lanes have no
 //     browser to ask) READS this declaration (`user_definitions.read_script_engine_version`;
-//     keep it `export const SCRIPT_ENGINE_VERSION = <n>` on one line — any other shape
+//     keep it `/** NUMBER PENDING = (coverage C, audit item 8; feat/coverage-c-ta-range) `ta.range(source, length)` IS SERVED, both lanes: `ta.highest(source, length) - ta.lowest(source, length)` (pine.js BUILTIN_CALL_TREE `range`, modern spelling only), where it refused `pine:function` naming `ta.range`. Rail ast/taRangeBuiltin.test.js (every bar against the window's max - min). */
+export const SCRIPT_ENGINE_VERSION = <n>` on one line — any other shape
 //     reads as unreadable, and unreadable fails CLOSED: every recorded refusal binds).
 //     ⛔ Do not add a server literal back: that is the drift this replaced.
 //   • A TRANSLATOR REGRESSION CAN MARK GOOD SCRIPTS 'refused' SERVER-SIDE. A browser
