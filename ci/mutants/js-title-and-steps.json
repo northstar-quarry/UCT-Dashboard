@@ -1,0 +1,20 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-06 Deepvue item 6 follow-ups: the JS lane's title follows the edit; its loops are estimated against the run.",
+  "mutants": [
+    {"id": "JT-1", "mutant": "the JS answer never syncs its title", "file": "api/services/script_js_conversation.py",
+     "from": "                source, name = reply_claims.synced_title_js(prior.get(\"source\"), prior.get(\"name\"), source, name)",
+     "to": "                pass",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_title_and_steps.py", "expectRed": "THE_WIRE_an_edited"},
+    {"id": "JT-2", "mutant": "new lines never rename a stale title", "file": "api/services/reply_claims.py",
+     "from": "    stale = (before and after and before != after", "to": "    stale = (False and before and after and before != after",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_title_and_steps.py", "expectRed": "new_lines_under_the_old_name"},
+    {"id": "JT-3", "mutant": "nested loops add instead of multiplying", "file": "api/services/reply_claims.py",
+     "from": "            for _, k in stack:\n                total *= k\n            worst = max(worst, total)\n            i = f.end()",
+     "to": "            for _, k in stack:\n                total += k\n            worst = max(worst, total)\n            i = f.end()",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_title_and_steps.py", "expectRed": "nested_loops"},
+    {"id": "JT-4", "mutant": "the JS answer never says the step estimate", "file": "api/services/script_js_conversation.py",
+     "from": "            if steps and steps not in said:", "to": "            if False:",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_title_and_steps.py", "expectRed": "THE_WIRE_loops"}
+  ]
+}
