@@ -56,7 +56,9 @@ export async function createWithReadBack({ name, spec }) {
     }
     throw failed
   }
-  const row = await r.json().catch(() => null)
+  // a 2xx whose body does not parse is not a failure: the read-back below finds the row by name and decides
+  let row = null
+  try { row = await r.json() } catch { row = null }
   let back
   try { back = await loadSaved({ force: true }) } catch { throw said(CREATE_UNCONFIRMED(name), { unreverted: true }) }
   const saved = back?.saved || []
