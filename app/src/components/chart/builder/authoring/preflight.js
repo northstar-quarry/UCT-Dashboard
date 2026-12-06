@@ -178,6 +178,9 @@ function wantedTimeframe(message) {
   for (const m of message.matchAll(RE.tfNum())) {
     const n = Number(m[1])
     if (!(n > 0)) continue
+    // ⭐⭐ (2026-12-06 exam class E) a capital M is months, never minutes ("the 6M high"); the server reads it the same way
+    // (`conversation_preflight._wanted_timeframe`)
+    if (m[2] === 'M') continue
     const unit = m[2].toLowerCase()
     hits.push([m.index, m.index + m[0].length, unit.startsWith('m') ? `${n}m` : `${n * 60}m`])
   }

@@ -666,6 +666,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:house-rule-dropped": (
         "the assistant changed a number of the published rule you named, which UCT builds as written, so nothing was "
         "offered to apply"),
+    # ⭐⭐ (2026-12-06 exam class F) `check_date_setting_asked`
+    "envelope:date-setting-asked": (
+        "the assistant asked you for the date instead of giving you a date setting, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -1849,6 +1852,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "year and the note took the most recent such day: say the year in `assumptions`. When a date in the "
     "member's words is NOT in `dates` (\"6/2/2026\" can be read two ways, \"March 2026\" names no day), ask "
     "for it in plain words: the day, the month and the year.\n"
+    "  A DATE THE MEMBER SETS (\"a start date I can pick\", \"a date I choose in the settings\"): never ask which "
+    "date. Build it with three number settings, \"Start year\", \"Start month\" (1-12) and \"Start day\" (1-31), "
+    "compared with `year`, `month` and `dayofmonth`, defaulted to a recent date, and say so in `reply`.\n"
     "  When this bar is COMPARED with \"the last N\", \"the previous N\" or \"the prior N\" bars "
     "or days, the window is the N bars BEFORE this one: wrap it in an offset of 1 (volume above "
     "the highest volume of the last 10 days is volume > offset 1 of highest(volume, 10)). A "
@@ -2287,6 +2293,39 @@ def _is_date_number(node: Any) -> bool:
 
 
 _DATE_COMPARISONS = frozenset({"<", "<=", ">", ">=", "==", "!="})
+
+
+#: ⭐⭐ (2026-12-06 exam class F) the member asks for a date THEY set ("a start date I can pick", "a date I choose in the
+#: settings", "let me change the anchor date"): a date the indicator holds as a setting, never one the member must type
+#: to the assistant
+_DATE_SETTING_ASK = re.compile(
+    r"\b(?:date|day)\b[^.?!]{0,40}?\b(?:i|we|you)\s+(?:can\s+|could\s+|will\s+|would\s+)?(?:pick|choose|select|set|"
+    r"change|enter|type|adjust|edit)\b"
+    r"|\b(?:date|day)\s+(?:setting|input|option|picker|field)s?\b"
+    r"|\b(?:pick|choose|select|set|change|adjust|edit)(?:able)?\s+(?:the\s+|a\s+|my\s+|its\s+)?(?:start(?:ing)?\s+|"
+    r"anchor\s+|end\s+|begin(?:ning)?\s+)?date\b"
+    r"|\bdate\b[^.?!]{0,30}?\bin\s+(?:the\s+)?settings\b",
+    re.I)
+#: what the model is told when it asked for that date instead of building the setting
+DATE_SETTING_RULE = (
+    "the member asked for a date THEY set in the indicator's settings, so do not ask which date: build it now. "
+    "A setting holds a number, so the date is three number settings, \"Start year\", \"Start month\" (1-12) and "
+    "\"Start day\" (1-31), compared with the bar's `year`, `month` and `dayofmonth` (the first bar on or after that "
+    "date starts it). Default them to a recent date and say in `reply` that the date is set in the indicator's "
+    "settings as year, month and day.")
+DATE_SETTING_GATE = "envelope:date-setting-asked"
+
+
+def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ (2026-12-06 exam class F) A DATE THE MEMBER SETS IS A SETTING, NEVER A QUESTION. "Anchored VWAP from a start
+    date I can pick" was answered with "tell me the start date in words": the member asked for an input and got a
+    question. A clarify whose only questions ask for a date, on a request for a date the member sets
+    (`_DATE_SETTING_ASK`), is refused; the repair builds it with year / month / day settings (`DATE_SETTING_RULE`)."""
+    if envelope.get("disposition") != "clarify" or not isinstance(message, str) or not _DATE_SETTING_ASK.search(message):
+        return
+    qs = [q.get("text") for q in (envelope.get("questions") or []) if isinstance(q, Mapping)]
+    if qs and all(isinstance(t, str) and re.search(r"\b(?:date|day|when)\b", t, re.I) for t in qs):
+        raise _Refused(DATE_SETTING_GATE, DATE_SETTING_RULE)
 
 
 def check_date_numbers(envelope: Mapping[str, Any], supplied: Mapping[int, str]) -> None:
@@ -17049,6 +17088,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = check_envelope(candidate, revision, view)
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
+            if not final:
+                check_date_setting_asked(envelope, message)   # a date the member sets is a setting (exam F)
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)

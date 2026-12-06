@@ -72,6 +72,43 @@ TOOL = {
 }
 
 
+#: ⭐⭐ (2026-12-06 exam class J) the marker shapes the chart draws (`jsLane/prelude.js::__SHAPES`)
+MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown")
+_OUTPUTS_OPEN = re.compile(r"\boutputs\s*:\s*\{")
+_OUTPUT_ENTRY = re.compile(r"(\w+)\s*:\s*\{([^{}]*)\}")
+_OUTPUT_TYPE = re.compile(r"\btype\s*:\s*['\"](\w+)['\"]")
+_OUTPUT_STYLE = re.compile(r"\b(?:style|lineStyle|linestyle)\s*:\s*['\"](\w+)['\"]")
+_OUTPUT_SHAPE = re.compile(r"\bshape\s*:\s*['\"](\w+)['\"]")
+
+
+def undrawn_styles(source: Any) -> List[str]:
+    """⭐⭐ (2026-12-06 exam class J) THE STYLES A PROGRAM DECLARES THAT THE CHART DOES NOT DRAW, one plain sentence each.
+    "Make the line dotted" was answered "the line is now purple and dotted" while a plotted output's `style` is not
+    drawn at all (the chart draws an output line solid; only `bar.line` / `bar.box` drawings take a style), and a marker
+    shape outside the four the chart draws is drawn as the default arrow. The substitution is said, never hidden."""
+    if not isinstance(source, str):
+        return []
+    opened = _OUTPUTS_OPEN.search(source)
+    if not opened:
+        return []
+    depth, end = 1, opened.end()
+    while end < len(source) and depth:          # the outputs block, braces balanced
+        depth += {"{": 1, "}": -1}.get(source[end], 0)
+        end += 1
+    out: List[str] = []
+    for key, body in _OUTPUT_ENTRY.findall(source[opened.end():end - 1]):
+        kind = (_OUTPUT_TYPE.search(body) or [None, "line"])[1]       # an output with no type is a line
+        style = _OUTPUT_STYLE.search(body)
+        if kind in ("line", "histogram") and style and style.group(1).lower() != "solid":
+            out.append(f"The {key} line is drawn solid, not {style.group(1)}: a plotted line's style is not drawn here "
+                       "(a dashed or dotted style is for a drawn line).")
+        shape = _OUTPUT_SHAPE.search(body)
+        if kind == "marker" and shape and shape.group(1) not in MARKER_SHAPES:
+            out.append(f"The {key} markers are drawn as arrows, not {shape.group(1)}: the chart's marker shapes are a "
+                       "circle, a square, an up arrow and a down arrow.")
+    return out
+
+
 def accepts_js(accepts: Any) -> bool:
     return isinstance(accepts, list) and ACCEPTS_JS in accepts
 
@@ -1163,6 +1200,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
                 said = data_catalogue.with_ttm_quarter_line(said)
+            for line in undrawn_styles(source):   # (2026-12-06 exam class J) a style substitution is said
+                if line not in said:
+                    said = f"{said} {line}".strip()
             said = with_pane_note(said, source)
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
             # (2026-12-04 sealed run; review of #3886, B3) a program RELATIVE to the benchmark, on the benchmark's own
@@ -1278,6 +1318,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
+            if answered and _edit.repaint_unanswered(message, reply):
+                # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left
+                if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                    trace["js"]["repaint_repaired"] = True
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            _edit.REPAINT_REPAIR.replace("[script:explain]", "[js:explain]"))
+                    continue
+                reply = _edit.said_with_line(reply, _edit.REPAINT_UNANSWERED_LINE)
             if answered:
                 trace["js"]["answered"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
