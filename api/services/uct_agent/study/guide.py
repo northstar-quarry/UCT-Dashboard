@@ -192,7 +192,7 @@ JOIN_RULE = (
     + SPLIT_KNOWN + (
         " Leave forward / event_study / similar entry out: UCT picks it (events from data published after the close, "
         "like breadth, enter at the next session's close; event_close is refused there). For \"what happened after "
-        "X\", forward keeps an all-sessions baseline by default (event_study too): UCT shows it beside the events. UCT "
+        "X\", forward keeps an all-sessions baseline by default (event_study and similar too; baseline false leaves it out): UCT shows it beside the events. UCT "
         "states these alignment rules in the answer."))
 
 #: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound

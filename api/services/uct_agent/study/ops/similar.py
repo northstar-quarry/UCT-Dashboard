@@ -69,7 +69,7 @@ FWD = "fwd"
 PRESETS = ("analogs.breadth",)
 GAP_RE = re.compile(r"^(\d{1,3})S$")
 SERIES_IN = (SERIES_REF, "series")
-FWD_ARGS = ("horizons", "kind", "entry")
+FWD_ARGS = ("horizons", "kind", "entry", "baseline")
 
 
 def _engine():
@@ -91,7 +91,7 @@ def _num(v) -> bool:
 def _args(a: dict) -> Optional[str]:
     allowed = {"ref", "top_n", "min_gap", "lookback", "weights", "preset", "profile", *FWD_ARGS}
     if not set(a) <= allowed:
-        return not_taken(a, allowed, "similar takes ref, top_n, min_gap, lookback, weights, preset, profile, horizons, kind and entry")
+        return not_taken(a, allowed, "similar takes ref, top_n, min_gap, lookback, weights, preset, profile, horizons, kind, entry and baseline")
     if not isinstance(a.get("profile", False), bool):
         return "profile is true or false"
     ref = a.get("ref", "today")
@@ -115,8 +115,8 @@ def _args(a: dict) -> Optional[str]:
         why = SO._forward_args({k: a[k] for k in FWD_ARGS if k in a})
         if why:
             return why
-    elif "kind" in a or "entry" in a:
-        return "kind and entry go with horizons"
+    elif "kind" in a or "entry" in a or "baseline" in a:
+        return "kind, entry and baseline go with horizons"
     p = a.get("preset")
     if p is not None:
         if p not in PRESETS:
@@ -249,9 +249,9 @@ def _with_forward(table: Table, fwd: Optional[Table], a: dict, counts: dict, not
     fa = {k: a[k] for k in FWD_ARGS if k in a}
     mode, rule = SO.entry_rule(fa, fwd, table)          # KNOWABILITY: a session is "similar" only once its data is out
     # R3 2026-12-05: a return after the analogs is shown against ALL sessions (forward's baseline, the same rule as
-    # forward's own default for events); a change has none
-    res = SO._forward({"s": fwd, "at": table}, {**fa, "entry": mode, "baseline": fa.get("kind", "return") == "return"},
-                      {})
+    # forward's own default for events); a change has none. #3985 review: `baseline: false` opts out, as on forward
+    res = SO._forward({"s": fwd, "at": table},
+                      {**fa, "entry": mode, "baseline": fa.get("baseline", fa.get("kind", "return") == "return")}, {})
     src = next((c.get("source") for c in fwd.columns if c["key"] == fields[0]), None)
     by_date = {r["date"]: r for r in res.table.rows}
     extra = [dict(c, **({"source": src} if src else {})) for c in res.table.columns if c["key"] != "date"]
