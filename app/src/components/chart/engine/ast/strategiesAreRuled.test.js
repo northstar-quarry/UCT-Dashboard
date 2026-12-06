@@ -185,9 +185,11 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // macd-shortlong-strategy-is-rddt-1d-2026-11-18 grading MATCH, and B-MARGIN-ZERO by w9-q-s1b-v4-shape-b grading MATCH
     // 47 since 2026-11-20 (the strategy-only daily window): B-START-DEEP, pinned by Q-SU-7 / Q-SU-8 (supertrend-strategy on
     // SPY 1D from 1993 and AAPL 1D from 1980, each scrolled back to its listing) grading MATCH
-    expect(pinnedBrokerRules()).toHaveLength(47)
+    // 53 since 2026-12-06 (coverage C, engine 99): B-TRAIL, B-ROUND-TRAIL, B-TRAIL-PLACED (W9-X1) and B-EXIT-QTY,
+    // B-EXIT-QTY-BASE, B-EXIT-GAP-ORDER (W9-X2), each capture grading MATCH
+    expect(pinnedBrokerRules()).toHaveLength(53)
     expect(strategyScorecardWording()).toBe(
-      `47 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
+      `53 of ${BROKER_RULE_IDS.length} broker rules are pinned, each verified against a TradingView capture. `
       + 'A backtest that reaches an unpinned rule stops and refuses by name (runtime:strategy-unpinned). '
       + 'Strategy backtests are not served to members yet.')
     // ⭐ THE ONE PLACE THE VOCABULARY'S SIZE IS PINNED (dated 2026-11-08): 22 S1/T1 rules + 6 W9-T6
@@ -227,7 +229,8 @@ describe('D7: the strategy-backtest scorecard wording', () => {
     // witnessed by w9-q-s1b-v4-shape-b-rddt-1d-2026-11-17.
     // + 1 (dated 2026-11-19, the strategy-only daily window, coordinator ruling D9): B-START-DEEP (a run from the
     // listing deeper than the shared window), unpinned until Q-SU-7 / Q-SU-8 grade MATCH.
-    expect(BROKER_RULE_IDS.length).toBe(64)
+    // + 4 (dated 2026-12-06, coverage C): B-ROUND-TRAIL, B-TRAIL-PLACED, B-EXIT-GAP-ORDER, B-EXIT-QTY-BASE (W9-X1 / W9-X2)
+    expect(BROKER_RULE_IDS.length).toBe(68)
   })
 
   it('counts a pin only when the ledger holds it, and only for a rule the broker names', () => {

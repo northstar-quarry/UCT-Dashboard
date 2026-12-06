@@ -540,7 +540,8 @@ export function oursOf(record, report) {
   const trades = record.trades.filter((t) => !t.open).map((t) => {
     const p = profitOf.get(t.n)
     return { n: t.n, direction: t.dir, entryTime: t.entryTime, exitTime: t.exitTime, entryPrice: t.entryPrice, exitPrice: t.exitPrice,
-      qty: t.qty, profit: p && p.status === 'served' ? p.value : null, rule: t.entryRule }
+      qty: t.qty, profit: p && p.status === 'served' ? p.value : null, rule: t.entryRule,
+      ...(typeof t.exitId === 'string' && t.exitId ? { exitLabel: t.exitId } : {}) }
   })
   // ⭐ A REVERSAL IS ONE FILL OF BOTH SIZES in TradingView's fill list (strategy_reference.mjs: "a reversal is ONE
   // fill of both sizes"; w9-r1-risk-ddown: `S` sells 2 to close a long of 1 and open a short of 1). Our order log
