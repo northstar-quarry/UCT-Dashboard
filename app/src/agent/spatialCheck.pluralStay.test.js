@@ -49,3 +49,25 @@ describe('a plural position or a counted line that stays is that whole line, or 
     expect(got).toEqual(want)
   })
 })
+
+// ── #4024 review (AUDIT-2 survivors D3, D5): unit pins on the readers each guard governs ─────────────────────────────────
+import { negChartRefs } from './spatialCheck'
+describe('D3: a counted line is a STAY subject only — in a non-stay negated clause it is no negated-chart piece (as on master)', () => {
+  it.each([
+    'make every chart hourly but not the upper two', 'make every chart hourly and leave the top two alone', "make every chart hourly, but don't touch the bottom two",
+    'make every chart hourly except the left two', 'make every chart hourly, keep the top two as they are',
+  ])('"%s" → negChartRefs reads no counted-line piece', (t) => {
+    expect(negChartRefs(t, grid(2, 2)).map(r => r.phrase)).toEqual([])
+  })
+  it('control: the stay form "the upper two can stay" IS read (the line)', () => {
+    expect(negChartRefs('make every chart hourly, the upper two can stay', grid(2, 2)).map(r => r.phrase)).toEqual(['the upper two'])
+  })
+})
+describe('D5: "lefthand / righthand" with no separator is the left / right column (the -hand strip; ordinalDigits strips only "-hand" / " hand")', () => {
+  it.each([[2, 2], [2, 3]])('%ix%i: "the righthand two can stay" and "the lefthand pair stays put" exclude exactly that column', (rows, cols) => {
+    const ex = (t) => [...excludedCharts(`make every chart hourly, ${t}`, grid(rows, cols))].map(r => (r === UNPLACED ? 'UNPLACED' : r)).sort()
+    expect(ex('the righthand two can stay')).toEqual(lineOf(rows, cols, 'column', 'last').map(i => `cell:${i}`).sort())
+    expect(ex('the lefthand pair stays put')).toEqual(lineOf(rows, cols, 'column', 'first').map(i => `cell:${i}`).sort())
+    expect(ex('the right ones can stay')).toEqual(ex('the righthand two can stay'))                  // control: the plain word, same line
+  })
+})
