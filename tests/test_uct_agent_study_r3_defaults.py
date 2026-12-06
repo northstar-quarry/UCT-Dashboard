@@ -21,6 +21,7 @@ from api.services.uct_agent.study import plan as P
 from api.services.uct_agent.study import present
 from api.services.uct_agent.study.ops import series_ops as SO
 from tests.test_uct_agent_study_series import world  # noqa: F401 — fixture used by name
+from tests.test_uct_agent_study_thrust import tw  # noqa: F401 — fixture used by name
 
 from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
 pytestmark = pytest.mark.usefixtures("study_datasets_listed")
@@ -162,3 +163,32 @@ def test_an_analog_forward_return_keeps_a_baseline_and_a_change_does_not(world):
     assert any(str(r.get("measure", "")).startswith("All sessions") for r in rows)
     _n, res, _a = run_analog(analog_plan({"kind": "change"}))
     assert not res["tables"]["n1"].meta.get("baseline_values")
+
+
+# ── review pins (AUDIT #3985 Q11, Q14) ───────────────────────────────────────────────────────────────────────────
+
+def test_the_answer_states_the_event_line_first_among_its_criteria(tw):
+    """Q11: the member's answer itself (present.for_member), not only event_line: the event definition is the first
+    criterion of a level / crossing study's research."""
+    from tests.test_uct_agent_study_baseline import _plan as base_plan
+    from tests.test_uct_agent_study_thrust import _research, _run
+    norm, res = _run(base_plan())
+    line = present.event_line(res["nodes"], norm)
+    assert line and line.startswith("Events: ")
+    crit = _research(norm, res)["criteria"]
+    assert crit and crit[0] == line
+
+
+def test_an_unknown_stats_column_is_refused_naming_the_tables_number_columns():
+    """Q14: the refusal says which number columns the table HAS (never a value), text columns left out."""
+    from api.services.uct_agent.study import ops as O
+    src = ("price.daily", "SPY")
+    t = O.Table(type="table", columns=[{"key": "date", "type": "date"}, {"key": "label", "type": "text"},
+                                       {"key": "close.window", "type": "percent"}, {"key": "n", "type": "count"}],
+                rows=[{"date": "2020-01-02", "label": "x", "close.window": 1.0, "n": 1}], ordered=False,
+                sources=frozenset({src}), meta={})
+    with pytest.raises(O.OpRefused) as e:
+        O.OPS["stats"].run({"t": t}, {"of": ["close.5s"]}, {})
+    assert e.value.code == "unknown_column"
+    assert "its number columns: close.window, n" in e.value.detail
+    assert "label" not in e.value.detail.split("its number columns:")[1]
