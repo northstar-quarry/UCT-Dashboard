@@ -267,3 +267,10 @@
   .radioRow, .checkRow { min-height: var(--tap-min, 44px); }
   .colorInput { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
 }
+
+/* ⭐ Design A4: on the touch tier a chip's popover is a bottom sheet (full width, thumb reach), not a hanging card */
+@media (max-width: 1024px) {
+  .popHost { position: fixed; left: 0 !important; right: 0; top: auto; bottom: 0; z-index: 80; }
+  .popHost .popover { width: 100%; max-height: 70vh; overflow-y: auto; margin: 0; box-sizing: border-box;
+    border-radius: 14px 14px 0 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
+}
