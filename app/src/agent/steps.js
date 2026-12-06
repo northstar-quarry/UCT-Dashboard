@@ -497,8 +497,13 @@ export function createStepRunner() {
       const res = outcomeOf(bodies.length ? bodies : [{ outcome: 'the member dismissed the card', outcomeData: { kind: 'dismissed' } }], null)
       const status = res.status === 'done' ? 'done' : (res.status === 'failed' ? 'failed' : 'refused')
       if (!active) active = resumedTurn(p, deps)
-      // the card's own outcome (PR-A). Defensive: on the paused turn itself its 'proposed' result is already recorded; this
-      // matters only for a turn rebuilt by resumedTurn (active lost while the card waited)
+      // the card's own outcome (PR-A). Why this push is needed only on a REBUILT turn: afterCard runs only while `paused` is
+      // set; runGroup sets `paused` when the card step's result is 'proposed' and, in the same pass, pushes that 'proposed'
+      // into active.results; finish() then returns on env.paused WITHOUT clearing `active`; and a new send() clears
+      // `paused` (so afterCard returns early). So when afterCard reaches here with the original `active`, results already
+      // holds 'proposed' and this push cannot change finish()'s `!results.length`. It decides only when `active` was null
+      // here (resumedTurn): finish() cleared it on a failed response (`!res.ok`) after the pause, and the card's own status
+      // is then the turn's only result.
       active.results = [...(active.results || []), status]
       active.chain = Promise.resolve()
       const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap) : []

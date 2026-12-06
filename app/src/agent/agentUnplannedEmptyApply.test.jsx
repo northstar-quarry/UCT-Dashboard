@@ -22,6 +22,8 @@ import { ENVELOPE_MAP, NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE } from './ledger/o
 import { CAUSES } from './ledger/types'
 import { templateOf } from './ledger/accounting'
 import { lineText } from './ledger/accountingView'
+import { BARE_ACK } from './useAgent'
+import { routingV2Active } from './nlm1/flag'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 vi.mock('./ledger/flag', async (orig) => {
@@ -179,6 +181,53 @@ describe('PR-A (AUDIT-2): planner v2 — a turn that ends with only a bare ackno
     expect(count(p.transcript(), FAILED)).toBe(0)
   }, 30000)
 
+})
+
+describe('PR-A (AUDIT-2 a/b/c): a v2 turn with no step that SAYS something is never the sentence, never not-planned', () => {
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+  const shownOnly = async (reply, { routingV2 = false } = {}) => {
+    srv = installStepServer(p, [{ reply }])
+    if (routingV2) {
+      // the NLM-1 read-back path (steps.js finish: turn.stepRefs) is armed only with routing v2 on: config + this browser
+      const base = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        const r = await base(url, init)
+        if (url !== '/api/agent/config') return r
+        return new Response(JSON.stringify({ ...(await r.json()), routing_v2: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      localStorage.setItem('uct.agent.routingV2', '1')
+    }
+    const { say } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    if (routingV2) expect(routingV2Active()).toBe(true)
+    expect(p.turns()).toBe(0)
+    expect(plain(p.transcript())).toContain(reply)
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf().flat()).not.toContain(NOT_PLANNED_CAUSE)
+  }
+  afterEach(() => { localStorage.removeItem('uct.agent.routingV2') })
+
+  it('pin v2-information-answer (a): an explanation answered in real text, no step → shown; no sentence, no not-planned', async () => {
+    await shownOnly('RSI is a momentum oscillator that runs from 0 to 100; above 70 is usually called overbought.')
+  })
+
+  it('pin v2-readback-path-no-step (b): routing v2 on (the NLM-1 read-back path armed), no step, a real reply → shown; no sentence, no not-planned', async () => {
+    await shownOnly('Your board has one daily SPY chart with no indicators on it.', { routingV2: true })
+  })
+
+  it('pin v2-short-substantive (c): a short substantive answer is not a bare acknowledgement → shown; no sentence, no not-planned', async () => {
+    await shownOnly('Yes, it’s above its 50-day.')
+  })
+
+  it('pin bare-ack-pattern (c): useAgent.BARE_ACK (the ONE pattern steps.js finish uses) matches pure acknowledgements only', () => {
+    expect(String(BARE_ACK)).toBe('/^(?:on it|sure(?: thing)?|ok(?:ay)?|got it|will do|doing (?:it|that)(?: now)?|right away|coming (?:right )?up|done|one moment|one sec)[.!…]*$/i')
+    for (const t of ['Sure.', 'sure thing!', 'OK', 'Okay.', 'Got it.', 'On it.', 'Will do!', 'Doing it now.', 'Right away.', 'Coming right up.', 'Done.', 'One moment…', 'One sec.'])
+      expect(BARE_ACK.test(t), t).toBe(true)
+    for (const t of ['Yes, it’s above its 50-day.', 'Yes.', 'No.', 'Sure, NVDA is above its 50-day.', 'Done: RSI is 55.', 'OK, the 20 EMA is above the 50.',
+      'It is above its 50-day.', 'Above.', 'Sure — it closed higher.', 'Got it, 3 charts are open.'])
+      expect(BARE_ACK.test(t), t).toBe(false)
+  })
 })
 
 describe('PR-A: the not-planned cause is in every list that counts or renders a cause (no drift)', () => {
