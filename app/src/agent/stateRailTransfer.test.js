@@ -50,6 +50,8 @@ describe('state rail: "move / transfer X from A to B"', () => {
     expect(refused('add the movers MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
     expect(refused('copy the movement MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
     expect(refused('add the transferable MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    // the exact verb said mid-clause (a question about moving, not a command) licenses nothing either
+    expect(refused('how would I move MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
     // control: the anchored verb, with one word before it, still reads
     expect(refused('please move MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toBe(null)
   })
