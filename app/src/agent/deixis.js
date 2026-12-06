@@ -1352,9 +1352,9 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   if (sel && (/\bthis\b/i.test(otherOne ? words.replace(OTHER_CHART, ' ') : words) || (!otherOne && !answered && !lineNamed && !chartsNamedBy(`${kept.replace(POS_WORDS, ' ')} ${said.join(' ')}`, charts).size && clickFits(said, charts, sel)))) named.add(sel)
   // (W3, master's behaviour kept) a BOARD op's ordinal ("link the third one to group B"): "<ordinal> one" names no chart for a chart
   // op (P1 above), but a board op ran on it before W3 screened board ops — an ordinal that places exactly ONE chart (ordinalChart)
-  // still names it for a board op on that chart; a board op on ANOTHER chart is asked (the W3 tightening)
-  const ordOne = absLine?.ref || null
-  const unnamed = [...targets.keys()].filter(c => !named.has(c) && !(c === ordOne && targets.get(c).board))
+  // still names it for a board op on that chart; a board op on ANOTHER chart is asked (the W3 tightening) — and, as on master, words
+  const ordOne = absLine?.ref || null                     // that name NO chart never ask about a board op ("and a weekly tab")
+  const unnamed = [...targets.keys()].filter(c => !named.has(c) && !(targets.get(c).board && (c === ordOne || (!named.size && !ordOne))))
   if (!unnamed.length) return null
   if (targets.size === 1) {
     const { list, action, kind } = targets.get(unnamed[0])
@@ -1607,7 +1607,7 @@ export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability
     const snap = opRef != null ? list.find(s => s.ref === opRef) : null
     if (!snap || !on.size || list.length < 2) continue
     const r = resolveDeictic({ host, kind, candidates: list, text, chartOp: true })
-    if (r?.ask) return { ask: { ...r.ask, action: o.action } }
+    if (r?.ask && !board) return { ask: { ...r.ask, action: o.action } }      // (a board op: words unsure of a chart are no other chart)
     if (r?.refs) {
       // a PLURAL relation: the plan stands only when its charts are exactly that set (never one of it, never the anchor)
       const planned = new Set((ops || []).flatMap(x => [...screenOp(host, x, getCapability, getTargetKind).charts]))

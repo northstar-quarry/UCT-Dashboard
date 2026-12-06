@@ -15,6 +15,7 @@ import { makeBoard } from './__fixtures__/board'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 import { getCapability, getTargetKind } from './capabilities'
 import { screenUnnamedTargets, screenDeicticOps } from './deixis'
+import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 import { fastParse } from './fastPath'
 import { withoutExcludedCharts } from './spatialCheck'
 
@@ -196,5 +197,41 @@ describe('#4004 pins', () => {
     const r = await runOps(say, () => [{ action: 'widget.remove', target: 'board', args: { widget: 'w2' } }])
     expect(r.changed, r.out).toEqual([2])
     expect(askedR(r), r.out).toBe(false)
+  }, 60000)
+})
+
+// ── #4004 CI (ac4cbddcb1 red): W3 screened board ops with every chart-target screen, so words that identify NO chart (or are
+// unsure among charts) asked / proposed about a board op master ran. A board op keeps the WRONG-chart screens (words that
+// identify another chart, an excluded chart, the click, an ordinal); words naming no chart never ask about it, as on master.
+describe('#4004 CI: a board op the words do not mis-aim runs as on master', () => {
+  const TWO = () => [{ id: 'c1', x: 0, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } }, { id: 'c2', x: 12, y: 0, w: 12, h: 20, type: 'chart', color: 'N', opts: { tf: 'D', settings: bareSettings() } }]
+  async function two(say, ops) {
+    const m = p.mount(TWO(), { 'N:c1': 'NVDA', 'N:c2': 'AMD' }, { geometry: GEOM })
+    p.st.envelopes.push(() => p.env('apply', ops))
+    const out = String(await m.say(say) || '')
+    return { out, w: (id) => m.board.state.widgets.find(x => x.id === id), syms: m.board.state.groupSyms }
+  }
+  it('"swap the two charts" (board.swap of both) → swapped, no question, no card', async () => {
+    const r = await two('swap the two charts', [{ action: 'board.swap', target: 'board', args: { a: 'c1', b: 'c2' } }])
+    expect(r.w('c1').x, r.out).toBe(12)
+    expect(r.w('c2').x, r.out).toBe(0)
+    expect(r.out).not.toMatch(/\?|wasn.t sure/)
+  }, 60000)
+  it('"put the right chart on the left side, 8 cells across" (widget.move of the right chart) → moved, no question', async () => {
+    const r = await two('put the right chart on the left side, 8 cells across', [{ action: 'widget.move', target: 'board', args: { widget: 'c2', x: 0, y: 0, w: 8, h: 20 } }])
+    expect(r.w('c2').x, r.out).toBe(0)
+    expect(r.w('c2').w, r.out).toBe(8)
+    expect(r.out).not.toMatch(/\?/)
+  }, 60000)
+  it('"and a weekly tab" (chart.addTab on the left chart, no chart words) → the tab is added, no question', async () => {
+    const r = await two('and a weekly tab', [{ action: 'chart.addTab', target: 'board', args: { widget: 'c1', timeframe: 'W', name: null } }])
+    expect(sanitizeChartTabs(r.w('c1').opts).tabs.length, r.out).toBe(1)
+    expect(r.out).not.toMatch(/\?/)
+  }, 60000)
+  // controls (the W3 screens kept): words that identify ANOTHER chart still ask about the board op, nothing written
+  it('control: "make the NVDA chart 8 columns wide" — a plan resizing the AMD chart → asked, nothing written', async () => {
+    const r = await two('make the NVDA chart 8 columns wide', [{ action: 'widget.move', target: 'board', args: { widget: 'c2', x: 12, y: 0, w: 8, h: 20 } }])
+    expect(r.w('c2').w, r.out).toBe(12)
+    expect(r.out).toMatch(/\?/)
   }, 60000)
 })
