@@ -5,6 +5,12 @@
     {
       "id": "gap_reference", "kind": "interpretation", "topic": "gap measured from",
       "variants": [
+        { "key": "prior_close", "form": "pct", "label": "prior close", "says": "gap = open vs prior close, as % of prior close",
+          "shape": ["/", ["-", ["s", "open"], ["off", 1, ["s", "close"]]], ["off", 1, ["s", "close"]]] },
+        { "key": "prior_high", "form": "pct", "label": "prior high (gap above the whole prior bar)", "says": "gap = open vs prior high, as % of prior high",
+          "shape": ["/", ["-", ["s", "open"], ["off", 1, ["s", "high"]]], ["off", 1, ["s", "high"]]] },
+        { "key": "prior_low", "form": "pct", "label": "prior low (gap below the whole prior bar)", "says": "gap = open vs prior low, as % of prior low",
+          "shape": ["/", ["-", ["s", "open"], ["off", 1, ["s", "low"]]], ["off", 1, ["s", "low"]]] },
         { "key": "prior_close", "form": "diff", "label": "prior close", "says": "gap = open vs prior close",
           "shape": ["-", ["s", "open"], ["off", 1, ["s", "close"]]] },
         { "key": "prior_high", "form": "diff", "label": "prior high (gap above the whole prior bar)", "says": "gap = open vs prior high",
