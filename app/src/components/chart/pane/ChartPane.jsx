@@ -1531,6 +1531,8 @@ function ChartPane({
     stepBar: (dir) => dateNavApiRef.current?.stepBar?.(dir),
     ensureFullHistory: () => dateNavApiRef.current?.ensureFullHistory?.(),
     getDateMeta: (opts) => (dateNavApiRef.current?.getDateMeta?.(opts) || null),
+    // (2026-12-06) the rest of a hidden pass's split, applied in the caller's task (StockChart finishSplit); true when there was one
+    finishSplit: () => dateNavApiRef.current?.finishSplit?.() === true,
     // ⭐ UCT Agent: the range bar (and its Undo), Reset view, hide-all-indicators, the ◀ / ▶ step, Auto-scale and the + / - zoom, read back through getDateMeta. A VIEW; nothing saved here.
     viewDo: (op, arg) => {
       const fn = ['applyRange', 'restoreView', 'resetView', 'setIndicatorsHidden', 'stepBar', 'autoScale', 'zoom', 'positionCalc'].includes(op) ? dateNavApiRef.current?.[op]
