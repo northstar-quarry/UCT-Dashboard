@@ -315,6 +315,8 @@ export function registerDrawingFamily(common, h) {
   registerCapability({
     ...common,
     name: 'drawing.add',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Draw any other toolbar tool from dates and prices: extended line, vertical line, circle, arrow, Fibonacci extension, pitchfork, parallel channel, cup curve, Measure, Price Range, Bars & Time or Price Move. Every chart on that symbol shows it; Undo removes it.',
     hints: `target = the drawings entry for the chart's symbol; points = [{date, price}, …] in the tool's order: ${Object.entries(ADD_TOOLS).map(([t, s]) => `${t}: ${s.points.join(', ')}`).join('; ')}. ${DATE_HINT}; a point with no number ("the low") has no anchor — clarify, never guess. color / style null = defaults.`,
     args: { type: 'object', properties: {

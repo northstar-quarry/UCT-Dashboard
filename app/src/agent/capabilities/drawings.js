@@ -239,6 +239,8 @@ export function registerDrawingCapabilities() {
   registerCapability({
     ...common,
     name: 'drawing.addLevel',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Draw a HORIZONTAL LINE at a price on a chart\'s symbol — the price axis\'s own "Draw horizontal line at $X". Every chart on that symbol shows it; Undo removes it. A level that starts on a date is drawing.addHorizontalRay; every other tool has its own capability or drawing.add.',
     hints: 'target = the drawings entry for the chart\'s symbol; price = the level (a number, as the member said it — never invented); color = a color name or #hex, null = the member\'s drawing default; style = solid | dashed | dotted, null = solid. One op per level. '
       + 'A level the member describes without a number ("the recent high", "support") has no price — clarify, never guess.',
@@ -595,6 +597,8 @@ function registerAnchoredDrawingCapabilities(common) {
   registerCapability({
     ...common,
     name: 'drawing.addHorizontalRay',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Draw a HORIZONTAL RAY from a date at a price, extending to the right — the toolbar\'s own horizontal ray (a level that starts on a day, e.g. a breakout level from its breakout date). Undo removes it.',
     hints: `target = the drawings entry for the chart's symbol; date = where the ray starts; price = its level; ${DATE_HINT}; color / style as for other drawings (null = defaults). A level with no start date is drawing.addLevel.`,
     args: { type: 'object', properties: { date: { type: 'string' }, price: { type: 'number' }, ...STYLE_ARGS }, required: ['date', 'price', 'color', 'style'], additionalProperties: false },
@@ -623,6 +627,8 @@ function registerAnchoredDrawingCapabilities(common) {
   registerCapability({
     ...common,
     name: 'drawing.addText',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Place a TEXT NOTE on a chart\'s symbol at a date and price — the toolbar\'s own text tool, with the member\'s exact words. Undo removes it.',
     hints: `target = the drawings entry for the chart's symbol; text = the note exactly as the member said it (never reworded, up to ${TEXT_MAX} characters); date / price = where it sits; ${DATE_HINT}; color = a color name or #hex, null = the member's default.`,
     args: { type: 'object', properties: { text: { type: 'string' }, date: { type: 'string' }, price: { type: 'number' }, color: { type: ['string', 'null'] } }, required: ['text', 'date', 'price', 'color'], additionalProperties: false },
@@ -655,6 +661,8 @@ function registerAnchoredDrawingCapabilities(common) {
   registerCapability({
     ...common,
     name: 'drawing.addAvwap',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['drawing'],
     summary: 'Draw an ANCHORED VWAP on a chart\'s symbol starting from a date — the toolbar\'s own anchored VWAP (volume-weighted average price from that session forward). Undo removes it.',
     hints: `target = the drawings entry for the chart's symbol; date = the anchor session (a trading day: an earnings day, a low, "last friday"); price = the price on that day the member named, or the price they are looking at there (the anchor's level — the VWAP itself is computed from the bars); ${DATE_HINT}; color null = the member's default.`,
     args: { type: 'object', properties: { date: { type: 'string' }, price: { type: 'number' }, color: { type: ['string', 'null'] } }, required: ['date', 'price', 'color'], additionalProperties: false },

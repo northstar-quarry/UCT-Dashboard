@@ -720,6 +720,8 @@ export function registerWatchlistCapabilities() {
   // ── watchlist.create ──
   registerCapability({
     name: 'watchlist.create',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['watchlist'],
     surfaces: ['charts'],
     target: 'watchlistLibrary',
     risk: 'confirm', reversible: false,

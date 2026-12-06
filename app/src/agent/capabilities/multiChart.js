@@ -424,6 +424,8 @@ export function registerMultiChartCapabilities() {
 
   registerCapability({
     name: 'multiChart.set',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['gridCell', 'multiChart'],
     target: 'multiChart',
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',

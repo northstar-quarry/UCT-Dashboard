@@ -12,7 +12,7 @@ import { pinClock } from './qa/capabilityRegression/testing/clock'
 import { setupPanel, TWO } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import { _resetAgentConfig } from './agentClient'
-import { pickCreated, aliasOf, cannotMake } from './steps'
+import { pickCreated, aliasOf, mayMake } from './steps'
 
 pinClock()
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -23,12 +23,13 @@ const libRef = (c) => { const s = c.body.context.watchlistLibrary; return Array.
 const listsOf = (board) => board.state.server.lists.map(l => [l.name, l.items.map(i => i.sym)])
 const reported = (srv) => [...srv.results, ...srv.resumes].flatMap(r => r.added || [])
 
-async function run(script, lists, between = null) {
+async function run(script, lists, between = null, setup = null) {
   _resetAgentConfig()
   const p = setupPanel()
   const srv = installStepServer(p, script)
   const mounted = p.mount(...TWO(), { watchlists: lists })
   srv.board = mounted.board                                   // script steps may change the board mid-turn
+  setup?.(mounted.board)
   const settled = () => waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 })
   await mounted.say('make a Fresh list and put AMD in it')
   await settled()
@@ -74,6 +75,29 @@ describe('planner v2: a step reports only what IT created; an alias binds by the
     expect(Object.fromEntries(listsOf(board)).Older).toEqual([])
   }, 40000)
 
+  it('an object of ANOTHER kind first appearing during a step’s own run (a chart, while watchlist.create writes) is not reported: the step declares it makes lists only', async () => {
+    let arrived = false
+    const { srv, board } = await run([
+      (c) => ({ action: 'watchlist.create', target: libRef(c), args: { name: 'Fresh', as: 'nl' } }),
+      () => ({ action: 'watchlist.add', target: 'nl', args: { symbols: ['AMD'] } }),
+      { reply: 'Done.' },
+    ], [{ id: 'wl1', name: 'Swing', symbols: ['AAPL'] }], 'card', (b) => {
+      // another tab adds a chart to this board while the list is being created: it lands DURING the step
+      b.state.server.failOn = (method, path) => {
+        if (!arrived && method === 'POST' && path === '/api/watchlists') {
+          arrived = true
+          b.state.widgets = [...b.state.widgets, { id: 'w-chart-77', type: 'chart', color: 'N', opts: {}, x: 0, y: 0, w: 2, h: 3 }]
+          b.state.groupSyms = { ...b.state.groupSyms, 'N:w-chart-77': 'TSLA' }
+        }
+        return false
+      }
+    })
+    expect(arrived).toBe(true)
+    expect(reported(srv).map(a => a.kind)).not.toContain('chart')
+    expect(reported(srv).map(a => a.label)).toContain('Fresh')
+    expect(Object.fromEntries(listsOf(board)).Fresh).toEqual(['AMD'])
+  }, 40000)
+
   it('two creates of the same kind in one plan group: each alias names ITS list (never both the first)', async () => {
     const { srv, board } = await run([
       (c) => ({ group: [
@@ -109,14 +133,17 @@ describe('planner v2: a step reports only what IT created; an alias binds by the
   })
 })
 
-describe('cannotMake: the kinds a step cannot have created', () => {
-  const refMap = { w1: { kind: 'watchlist', ref: 'wl1' }, watchlists: { kind: 'watchlistLibrary', ref: 'watchlists' }, c1: { kind: 'chart', ref: 'w-chart-1' }, ws: { kind: 'workspace', ref: 'workspace' } }
-  it('a step aimed at a list cannot make a list; a creator of the kind can; containers are other kinds', () => {
-    expect([...cannotMake([{ action: 'watchlist.add', target: 'w1', args: { symbols: ['AMD'] } }], refMap)]).toEqual(['watchlist'])
-    expect([...cannotMake([{ action: 'watchlist.create', target: 'watchlists', args: { name: 'Fresh' } }], refMap)]).toEqual(['watchlistLibrary'])
-    // a plan group that creates a list AND adds to an existing one: lists it made are still reported
-    expect(cannotMake([{ action: 'watchlist.create', target: 'watchlists', args: { name: 'Fresh' } }, { action: 'watchlist.add', target: 'w1', args: { symbols: ['AMD'] } }], refMap).has('watchlist')).toBe(false)
-    expect(cannotMake([{ action: 'widget.add', target: 'ws', args: { type: 'chart' } }], refMap).has('chart')).toBe(false)
-    expect(cannotMake([{ action: 'chart.setSymbol', target: 'c1', args: { symbol: 'AMD' } }], refMap).has('chart')).toBe(true)
+describe('mayMake: the kinds a step may have created come from its own capability\u2019s declaration', () => {
+  it('a creator declares its kinds; a step that only changes a target declares none', () => {
+    expect([...mayMake([{ action: 'watchlist.add', args: { symbols: ['AMD'] } }])]).toEqual([])
+    expect([...mayMake([{ action: 'chart.setSymbol', args: { symbol: 'AMD' } }])]).toEqual([])
+    expect([...mayMake([{ action: 'watchlist.create', args: { name: 'Fresh' } }])]).toEqual(['watchlist'])
+    expect(mayMake([{ action: 'widget.add', args: { type: 'chart' } }]).has('chart')).toBe(true)
+    expect(mayMake([{ action: 'widget.add', args: { type: 'chart' } }]).has('watchlist')).toBe(false)
+    expect(mayMake([{ action: 'widget.addCharts', args: {} }]).has('indicatorEdits')).toBe(true)
+    expect(mayMake([{ action: 'alert.create', args: {} }]).has('alert')).toBe(true)
+    // a plan group: the union of its steps' declarations
+    expect([...mayMake([{ action: 'watchlist.create', args: { name: 'A' } }, { action: 'watchlist.add', args: {} }])]).toEqual(['watchlist'])
+    expect([...mayMake([{ action: 'no.such' }])]).toEqual([])
   })
 })

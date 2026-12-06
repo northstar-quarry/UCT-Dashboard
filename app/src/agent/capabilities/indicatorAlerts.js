@@ -476,6 +476,8 @@ export function registerIndicatorAlertCapabilities() {
   // ── indicatorAlert.create ──
   registerCapability({
     name: 'indicatorAlert.create',
+    // REF-SHIFT-1206: the target kinds this step may CREATE (v2 reports only these as made by it)
+    makes: ['indicatorAlert'],
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',
     target: 'indicatorAlertLibrary',
