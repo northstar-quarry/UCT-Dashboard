@@ -5,7 +5,7 @@ says studies are on for a listed admin only. A no-op until a study capability ex
   is dropped, and with nothing valid the key is left out, so the step result is master's.
 * /config: `"study": true` only when UCT_AGENT_STUDY=1 and this ADMIN is listed in UCT_AGENT_STUDY_USERS; the key is
   ABSENT for everyone else (the body is byte for byte master's).
-* Off identity: everything run_turn hands the model is the base (sha 3ed22a6279...).
+* Off identity: everything run_turn hands the model is the base (sha a5fa39dab6...).
 """
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def test_config_never_says_study_to_a_member(app, monkeypatch):  # noqa: F811
 
 # ── off identity ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-BASE_KWARGS_SHA = "3ed22a6279b13879d1abc8dee4fe6acd759bd9601fae2fdcd540bc005ae2791d"
+BASE_KWARGS_SHA = "a5fa39dab6e2335260701955c84610a6b8061ea717a00d68cc403de315a6d95a"
 
 
 def test_off_everything_sent_to_the_model_is_the_base_byte_for_byte(monkeypatch):

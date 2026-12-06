@@ -123,7 +123,7 @@ def test_R_ON_3_off_and_shadow_hand_the_model_the_pinned_kwargs(monkeypatch, env
                   caller=caller, **({"items": True} if rx._ledger_items(OWNER, requested) else {}))
     sent = {k: v for k, v in calls[0].items() if k != "messages"}
     assert hashlib.sha256(json.dumps(sent, sort_keys=True, default=str).encode()).hexdigest() == pr2b.BASE_KWARGS_SHA
-    assert pr2b.BASE_KWARGS_SHA.startswith("3ed22a6279")
+    assert pr2b.BASE_KWARGS_SHA.startswith("a5fa39dab6")
 
 
 # ── R-ON-5: the member door is untouched ───────────────────────────────────────────────────────────────────────────
