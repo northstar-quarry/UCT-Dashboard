@@ -122,7 +122,7 @@ import { readFunctionDefs } from './objectFnInline.js'
 import { OBJECT_OPS, ANY_METHODS, paramsOfAny, declaredCapsOf, isArmSafeObjectOp } from '../runtime/objectStore.js'
 import { historyHeldOf } from '../objectPool.js'
 import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
-import { setterPineParams, setterPineParamsOfAny } from '../objectSetterParams.js'
+import { setterPineParams, setterPineParamsOfAny, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 // ⭐⭐ ENGINE 54 — the source call a drawing is made at, as the host object pass names it
 import { objectSiteKey } from './objectProgram.js'
 import { pointFieldsOf } from './pineObjects.js'
@@ -5668,6 +5668,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (at >= params.length) refuseObject(fn, `more arguments than the ${params.length} it takes`, tok)
       if (slotsOf[at] !== null) refuseObject(fn, `\`${params[at]}\` is given twice`, tok)
+      const coll = drawingCollectionOf(v)
+      if (coll && scope.lookup(coll) === null) refuseObject(fn, drawingCollectionRefusal(coll, at === 0 ? null : params[at]), tok)
       if (v && v.type === 'call' && /^chart\.point\./.test(String(v.name || ''))) {
         refuseObject(fn, 'a `chart.point` coordinate is not one this lane carries', tok)
       }
