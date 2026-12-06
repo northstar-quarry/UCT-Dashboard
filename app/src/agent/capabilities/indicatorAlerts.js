@@ -488,7 +488,7 @@ export function registerIndicatorAlertCapabilities() {
       + 'MA cross: instance = the 9, crossWith = the 20 (ids), cross_above|cross_below, threshold null; else crossWith null. '
       + 'Own yes/no signal: trigger = becomes_true ("turns on") | becomes_false ("turns off") | is_true, condition/threshold null; else trigger null. '
       // (coverage item 2, 2026-12-06) a member script's own messages: the catalog's "<name>: the script's bar.alert() messages"
-      + 'Custom-message alert (the member's own script that calls bar.alert(message) or alert(): its plot ends in .__alert, "the script's bar.alert() messages"): plot = that address, trigger = is_true, condition/threshold null; it fires once per closed bar the script calls it, carrying the script's own message. '
+      + `Custom-message alert (the member's own script that calls bar.alert(message) or alert(): its plot ends in .__alert, "the script's bar.alert() messages"): plot = that address, trigger = is_true, condition/threshold null; it fires once per closed bar the script calls it, carrying the script's own message. `
       + 'timeframe = null (the chart\'s) or 1|5|15|30|60|D|W|M ("weekly RSI" = W). '
       + 'chartOnly = true for "only on this chart"; else null. '
       + 'settings = null, or [{key, value}] to watch other settings ("RSI 7" on an RSI 14 → [{key:"period",value:7}]). '
