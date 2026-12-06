@@ -106,6 +106,11 @@ describe('Q-2: reSymbolledLabel — only a chart this request re-symbols is name
     expect(of({ ...chart('new1', 'New chart 1'), virtual: true, snap: { label: 'New chart 1', chartRef: 'c0' } })).toBe('New chart 1')
     expect(reSymbolledLabel([chart('c0', 'Chart (ZQOLD)')])(chart('c0', 'Chart (ZQOLD)'))).toBe('Chart (ZQOLD)')
   })
+  it('a VIRTUAL plan keeps its snapshot label even when its ref / chartRef is a re-symbolled chart and the label ends in the old ticker', () => {
+    // everything else here would rename it (the same keys and labels as the reused-chart cases above): only `virtual` stops it
+    expect(of({ ...chart('c0', 'Chart (ZQOLD)'), virtual: true })).toBe('Chart (ZQOLD)')
+    expect(of({ ref: 'ixe:c0', kind: 'indicatorEdits', virtual: true, snap: { label: 'Chart (ZQOLD)', chartRef: 'c0' } })).toBe('Chart (ZQOLD)')
+  })
 })
 
 // AUDIT-2 (T3, REF-SHIFT family): the four directions, each against master's own translation ({ ...op, target: map[t].ref })
