@@ -26,6 +26,7 @@
   "obj:table",
   "realtime-state",
   "reassign",
+  "request-events",
   "request-financial",
   "request-other",
   "strategy-decl",
@@ -39,6 +40,7 @@
  ],
  "historyOnly": [
   "realtime-state",
+  "request-events",
   "request-financial",
   "request-other"
  ],
