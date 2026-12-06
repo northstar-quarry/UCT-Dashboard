@@ -49,6 +49,9 @@ import AppThemePicker from '../components/AppThemePicker'
 import { useVoice } from '../context/VoiceContext'
 import { formatETDate } from '../utils/timeAgo'
 import UIcon from '../components/ui/UIcon'
+import SettingsHome from './settings/SettingsHome'
+import { homeStatus, needsYou } from './settings/homeStatus'
+import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
@@ -1679,52 +1682,66 @@ function ShortcutHelpModal({ onClose }) {
 
 
 // ── Section registry — the Settings navigation rail ──
+// Owner's pick B (2026-12-06): an overview home (/settings with no section) and ten pages in three groups.
+// `desc` is the tile's footer and the page subtitle. Old names (preferences, legal) forward: settings/sectionRoute.js.
 const SECTIONS = [
-  { id: 'account',     label: 'Account',         icon: 'user',    desc: 'Profile, security & session' },
-  { id: 'billing',     label: 'Plan & Billing',  icon: 'dollar',  desc: 'Subscription, invoices & referrals' },
-  { id: 'preferences', label: 'Preferences',     icon: 'gear',    desc: 'Theme, alerts, digests & tags' },
-  { id: 'charts',      label: 'Charts',          icon: 'chart',   desc: 'Chart appearance & defaults' },
-  { id: 'compass',     label: 'Compass & Voice', icon: 'compass', desc: 'AI coach, voice & insights' },
-  { id: 'connections', label: 'Connections',     icon: 'link',    desc: 'Brokerage auto-import' },
-  { id: 'legal',       label: 'Data & Legal',    icon: 'shield',  desc: 'Your data, privacy & disclaimers' },
+  { id: 'account',       group: 'you',       label: 'Account & security', icon: 'user',     desc: 'Profile, password, sign-in' },
+  { id: 'billing',       group: 'you',       label: 'Plan & billing',     icon: 'dollar',   desc: 'Plan, AI allowance, referrals' },
+  { id: 'notifications', group: 'you',       label: 'Notifications',      icon: 'bell',     desc: 'Sound, push, where alerts go' },
+  { id: 'privacy',       group: 'you',       label: 'Privacy & data',     icon: 'shield',   desc: 'Export, backup, what syncs' },
+  { id: 'appearance',    group: 'tools',     label: 'Appearance',         icon: 'color',    desc: 'Theme' },
+  { id: 'charts',        group: 'tools',     label: 'Charts',             icon: 'chart',    desc: 'Look, defaults, speed' },
+  { id: 'alerts',        group: 'tools',     label: 'Alerts & watches',   icon: 'flag',     desc: 'Indicator alerts, filings, digest, tags' },
+  { id: 'compass',       group: 'tools',     label: 'Compass',            icon: 'compass',  desc: 'Voice, memory, documents' },
+  { id: 'study',         group: 'tools',     label: 'Notebook & study',   icon: 'book',     desc: 'Study goal, what it remembers' },
+  { id: 'connections',   group: 'connected', label: 'Connections',        icon: 'link',     desc: 'Brokers, note apps, capture' },
 ]
+const SECTION_IDS = SECTIONS.map(s => s.id)
+const RAIL_GROUPS = [{ id: 'you', label: 'You' }, { id: 'tools', label: 'Tools' }, { id: 'connected', label: 'Connected' }]
 
 // Static index behind the settings search box. `keywords` are matched as a
 // substring so word prefixes ("pass" → password) hit too.
 const SEARCH_INDEX = [
   { card: 'profile',        section: 'account',     title: 'Profile',                    keywords: 'avatar photo email display name full name member since verified' },
-  { card: 'security',       section: 'account',     title: 'Security',                   keywords: 'password change security' },
+  { card: 'security',       section: 'account',     title: 'Password',                   keywords: 'password change security' },
   { card: 'twoFactor',      section: 'account',     title: 'Two-Factor Authentication',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
+  { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
   { card: 'session',        section: 'account',     title: 'Log Out',                    keywords: 'log out logout sign out session' },
-  { card: 'activeSessions', section: 'account',     title: 'Active Sessions',            keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete Account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
   { card: 'subscription',   section: 'billing',     title: 'Subscription & Billing',     keywords: 'plan pro upgrade cancel invoice payment card stripe renewal price free' },
   { card: 'aiMeters',       section: 'billing',     title: 'AI Allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
   { card: 'referral',       section: 'billing',     title: 'Referral Program',           keywords: 'referral invite share friends rewards link' },
-  { card: 'indicatorMemory', section: 'charts',     title: 'What Create Indicator remembers', keywords: 'create indicator remembers memory remembered forget moving average kind length cross ask ai choices preferences learn' },
-  { card: 'joystick',       section: 'charts',      title: 'Joystick',                  keywords: 'joystick hub pad thumb touch gesture fan wheel hide hidden restore turn off disable enable mobile phone' },
-  { card: 'prefs',          section: 'preferences', title: 'Preferences',                keywords: 'theme dark oled black light custom uct app themes default chart timeframe appearance' },
-  { card: 'notifications',  section: 'preferences', title: 'Notifications',              keywords: 'alert sound tone browser desktop notification push phone mobile device' },
-  { card: 'study',          section: 'preferences', title: 'Study',                      keywords: 'study daily goal xp reminder streak leaderboard hide me sound haptics journal autopsy drills courses' },
-  { card: 'indicatorAlerts', section: 'preferences', title: 'Indicator Alerts',          keywords: 'indicator alert rsi macd chart alerts armed not firing needs attention manager list all symbols' },
-  { card: 'digest',         section: 'preferences', title: 'Watchlist Digest',           keywords: 'email digest daily weekly summary watchlist' },
-  { card: 'tags',           section: 'preferences', title: 'Color Tags',                 keywords: 'tag color label ticker right click rename' },
+  { card: 'notifications',  section: 'notifications', title: 'Alert sound, push & routing', keywords: 'alert sound tone browser desktop notification push phone mobile device email webhook routing suspend standing list 52 week highs' },
+  { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
+  { card: 'deviceSync',     section: 'privacy',     title: 'What Syncs Across Your Devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
+  { card: 'prefsBackup',    section: 'privacy',     title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
+  { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
+  { card: 'appearance',     section: 'appearance',  title: 'App Theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
+  { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
   { card: 'chartSettings',  section: 'charts',      title: 'Chart Settings',             keywords: 'candles hollow bars line area colors indicators sma ema volume hvc crosshair watermark drawing preset background grid reset' },
   { card: 'fasterCharts',   section: 'charts',      title: 'Faster charts on this device', keywords: 'faster charts speed instant load device on-device store storage disk space 80 mb download data cache automatic off turn off remove delete browser computer' },
-  { card: 'compassPanel',   section: 'compass',     title: 'Compass',                    keywords: 'voice speed wake word jarvis read aloud proactive dictate talk orb ai coach' },
-  { card: 'voiceMemory',    section: 'compass',     title: 'Voice Memory',               keywords: 'memory facts compass remembers' },
-  { card: 'voiceTelemetry', section: 'compass',     title: 'Voice Telemetry',            keywords: 'usage minutes latency telemetry stats' },
-  { card: 'voiceHallucinations', section: 'compass', title: 'Hallucination Audit',       keywords: 'flags mismatch numbers wrong audit re-audit' },
-  { card: 'voiceLearning',  section: 'compass',     title: 'Active Learning',            keywords: 'gaps obsessions memory consolidate learning knowledge' },
-  { card: 'voiceSessions',  section: 'compass',     title: 'Voice Session History',      keywords: 'transcripts past conversations session history' },
-  { card: 'voiceDocs',      section: 'compass',     title: 'Voice Documents',            keywords: 'upload pdf files knowledge documents' },
-  { card: 'voiceInsights',  section: 'compass',     title: 'Voice Insights Inbox',       keywords: 'proactive insights inbox compass noticed' },
+  { card: 'joystick',       section: 'charts',      title: 'Joystick',                  keywords: 'joystick hub pad thumb touch gesture fan wheel hide hidden restore turn off disable enable mobile phone' },
+  { card: 'indicatorAlerts', section: 'alerts',     title: 'Indicator Alerts',          keywords: 'indicator alert rsi macd chart alerts armed not firing needs attention manager list all symbols' },
+  { card: 'filingWatches',  section: 'alerts',      title: 'Filing Watches',             keywords: 'filing watch sec 8-k 10-q edgar filings expiry suspend' },
+  { card: 'digest',         section: 'alerts',      title: 'Watchlist Digest',           keywords: 'email digest daily weekly summary watchlist' },
+  { card: 'tags',           section: 'alerts',      title: 'Color Tags',                 keywords: 'tag color label ticker right click rename' },
+  { card: 'compassPanel',   section: 'compass',     title: 'Compass voice',              keywords: 'voice speed wake word jarvis read aloud proactive dictate talk orb ai coach' },
+  { card: 'voiceMemory',    section: 'compass',     title: 'What Compass remembers',     keywords: 'memory facts compass remembers forget' },
+  { card: 'voiceDocs',      section: 'compass',     title: 'Compass documents',          keywords: 'upload pdf files knowledge documents' },
+  { card: 'voiceInsights',  section: 'compass',     title: 'Compass insights inbox',     keywords: 'proactive insights inbox compass noticed' },
+  { card: 'voiceSessions',  section: 'compass',     title: 'Voice Session History',      keywords: 'transcripts past conversations session history', admin: true },
+  { card: 'voiceTelemetry', section: 'compass',     title: 'Voice Telemetry',            keywords: 'usage minutes latency telemetry stats', admin: true },
+  { card: 'voiceHallucinations', section: 'compass', title: 'Hallucination Audit',       keywords: 'flags mismatch numbers wrong audit re-audit', admin: true },
+  { card: 'voiceLearning',  section: 'compass',     title: 'Active Learning',            keywords: 'gaps obsessions memory consolidate learning knowledge', admin: true },
+  { card: 'study',          section: 'study',       title: 'Study',                      keywords: 'study daily goal xp reminder streak leaderboard hide me sound haptics journal autopsy drills courses' },
+  { card: 'indicatorMemory', section: 'study',      title: 'What Create Indicator remembers', keywords: 'create indicator remembers memory remembered forget moving average kind length cross ask ai choices preferences learn' },
   { card: 'broker',         section: 'connections', title: 'Brokerage Connections',      keywords: 'broker brokerage connect snaptrade robinhood schwab import trades positions sync auto-import' },
-  { card: 'noteConnectors', section: 'connections', title: 'Connected Apps',              keywords: 'notes connectors roam craft notion sync import notebook connect' },
-  { card: 'privacy',        section: 'legal',       title: 'Data & Privacy',             keywords: 'export download my data json terms privacy policy' },
-  { card: 'deviceSync',     section: 'legal',       title: 'What Syncs Across Your Devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
-  { card: 'prefsBackup',    section: 'legal',       title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
-  { card: 'disclaimers',    section: 'legal',       title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
+  { card: 'noteConnectors', section: 'connections', title: 'Connected Apps',              keywords: 'notes connectors roam craft notion obsidian evernote sync import notebook connect' },
+  { card: 'browserCapture', section: 'connections', title: 'Browser Capture',            keywords: 'browser extension capture clip save tweet page chrome' },
+  { card: 'personalApi',    section: 'connections', title: 'Personal API & shortcuts',   keywords: 'api token shortcut iphone automation personal' },
+  { card: 'sharing',        section: 'connections', title: 'Sharing & publishing',       keywords: 'share link publish public page revoke' },
+  { card: 'journalStyles',  section: 'connections', title: 'Notebook templates',         keywords: 'templates journal styles notebook starter' },
+  { card: 'inboundEmail',   section: 'connections', title: 'Email to Notebook',          keywords: 'email inbound forward address notebook' },
 ]
 
 // ── Main Settings Page ──
@@ -1752,9 +1769,11 @@ export default function Settings() {
 
   // ── Section navigation (?section= deep-linkable, back/forward friendly) ──
   const [searchParams, setSearchParams] = useSearchParams()
-  const rawSection = searchParams.get('section')
-  const section = SECTIONS.some(s => s.id === rawSection) ? rawSection : 'account'
+  const section = resolveSection(searchParams.get('section'), SECTION_IDS)
   const activeSection = SECTIONS.find(s => s.id === section)
+  const isAdmin = user?.role === 'admin'
+  // Compass's internal tools (telemetry, audits, traces) are for admins only (owner ruling 2026-12-06).
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => isAdmin || !e.admin), [isAdmin])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
@@ -1786,13 +1805,45 @@ export default function Settings() {
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (q.length < 2) return null
-    return SEARCH_INDEX.filter(e =>
+    return searchIndex.filter(e =>
       e.title.toLowerCase().includes(q) || e.keywords.includes(q)
     )
-  }, [query])
+  }, [query, searchIndex])
 
   function goSection(id) {
-    if (id !== section) setSearchParams({ section: id })
+    if (id === section) return
+    setSearchParams(id === 'home' ? {} : { section: id })
+  }
+
+  // What the home's tiles and "Needs you" read: 2FA status (null until known, or when 2FA is not offered) and this
+  // browser's notification permission.
+  const [twoFactor, setTwoFactor] = useState(null)
+  useEffect(() => {
+    let live = true
+    fetch('/api/auth/totp/status')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (live && d) setTwoFactor(d.available === false ? null : !!d.enabled) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [])
+  const pushPermission = typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : null
+  const homeInput = { user, plan, subscription, prefs, twoFactor, push: pushPermission }
+
+  // ?card=<id> opens one card: the page scrolls to it and it flashes, so any link (a chart's gear, a Support
+  // article, the home's "Needs you" list) can point at the exact setting, not just its page.
+  const cardParam = searchParams.get('card')
+  useEffect(() => {
+    if (!cardParam) return undefined
+    setFlashCard(cardParam)
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById(`set-card-${cardParam}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }))
+    const t = setTimeout(() => setFlashCard(null), 1800)
+    return () => { cancelAnimationFrame(raf); clearTimeout(t) }
+  }, [cardParam, section])
+
+  function goCard(sectionId, cardId) {
+    setSearchParams(cardId ? { section: sectionId, card: cardId } : { section: sectionId })
   }
 
   function goResult(r) {
@@ -2137,8 +2188,23 @@ export default function Settings() {
         </TileCard>
   )
 
-  const preferencesCard = (
-        <TileCard icon="gear" title="Preferences">
+  // The old "Preferences" card split up (owner's pick B): the theme is Appearance, the opening timeframe is Charts.
+  const appearanceCard = (
+        <TileCard icon="color" title="App Theme">
+          <div className={styles.section}>
+            <div className={styles.prefRow} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
+              <div className={styles.prefLabelGroup}>
+                <span className={styles.prefLabel}>Theme</span>
+                <span className={styles.prefDesc}>OLED Black, Classic Dark and Light, or one of the UCT App Themes</span>
+              </div>
+              <AppThemePicker value={prefs.theme} onChange={v => setPref('theme', v)} />
+            </div>
+          </div>
+        </TileCard>
+  )
+
+  const chartDefaultsCard = (
+        <TileCard icon="clock" title="Defaults">
           <div className={styles.section}>
             <div className={styles.prefRow}>
               <div className={styles.prefLabelGroup}>
@@ -2155,13 +2221,6 @@ export default function Settings() {
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </Select>
-            </div>
-            <div className={styles.prefRow} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
-              <div className={styles.prefLabelGroup}>
-                <span className={styles.prefLabel}>App Theme</span>
-                <span className={styles.prefDesc}>Customize your visual experience — OLED Black and Light, or a UCT App Theme</span>
-              </div>
-              <AppThemePicker value={prefs.theme} onChange={v => setPref('theme', v)} />
             </div>
           </div>
         </TileCard>
@@ -2454,36 +2513,46 @@ export default function Settings() {
       card('aiMeters', <AiMetersCard />),
       card('referral', <ReferralSection />),
     ],
-    preferences: [
-      card('prefs', preferencesCard),
+    notifications: [
       card('notifications', notificationsCard),
-      // Study (spec 2026-10-17 D14): goal, reminder, sound, Hide me, journal opt-in.
-      card('study', <StudySettingsCard />),
-      card('indicatorAlerts', indicatorAlertsCard),
-      card('filingWatches', filingWatchesCard),
-      card('digest', digestCard),
-      card('tags', tagsCard),
+    ],
+    privacy: [
+      card('privacy', privacyCard),
+      // TERM-076: rendered from the persistence census manifest, never typed.
+      card('deviceSync', <DeviceSyncCard />),
+      card('prefsBackup', <PreferencesBackupCard />),
+      card('disclaimers', disclaimersCard),
+    ],
+    appearance: [
+      card('appearance', appearanceCard),
     ],
     charts: [
+      card('chartDefaults', chartDefaultsCard),
       card('chartSettings', <ChartSettingsSection prefs={prefs} setPref={setPref} />),
       // The on-device bar store's own switch, per browser (never a server preference): Automatic / Off.
       card('fasterCharts', <FasterChartsCard />),
       // Phase 2.5: the ONE Phase 4 control pulled forward, so a persistent
       // "Hide joystick" has a real re-enable path beside it.
       card('joystick', <JoystickSettingsCard />),
-      // What Create Indicator remembers about this member (their answers to its questions):
-      // visible, changeable, forgettable. Renders nothing for a member without Create Indicator.
-      card('indicatorMemory', <IndicatorMemoryCard />),
+    ],
+    alerts: [
+      card('indicatorAlerts', indicatorAlertsCard),
+      card('filingWatches', filingWatchesCard),
+      card('digest', digestCard),
+      card('tags', tagsCard),
     ],
     compass: [
       card('compassPanel', <VoicePanel />),
-      card('voiceMemory', <TileCard icon="mic" title="Voice Memory"><VoiceMemoryPanel /></TileCard>),
-      card('voiceTelemetry', <TileCard icon="chart" title="Voice Telemetry"><VoiceTelemetryPanel /></TileCard>),
-      card('voiceHallucinations', <TileCard icon="warning" title="Hallucination Audit"><VoiceHallucinationsPanel /></TileCard>),
-      card('voiceLearning', <TileCard icon="sparkle" title="Active Learning"><VoiceLearningPanel /></TileCard>),
-      card('voiceSessions', <TileCard icon="clock" title="Voice Session History"><VoiceSessionsPanel /></TileCard>),
-      card('voiceDocs', <TileCard icon="document" title="Voice Documents"><VoiceDocumentsPanel /></TileCard>),
-      card('voiceInsights', <TileCard icon="sparkle" title="Voice Insights Inbox"><VoiceInsightsPanel /></TileCard>),
+      card('voiceMemory', <TileCard icon="mic" title="What Compass remembers"><VoiceMemoryPanel /></TileCard>),
+      card('voiceDocs', <TileCard icon="document" title="Documents Compass can read"><VoiceDocumentsPanel /></TileCard>),
+      card('voiceInsights', <TileCard icon="sparkle" title="Insights inbox"><VoiceInsightsPanel /></TileCard>),
+    ],
+    study: [
+      // Study (spec 2026-10-17 D14): goal, reminder, sound, Hide me, journal opt-in.
+      card('study', <StudySettingsCard />),
+      // What Create Indicator remembers about this member (their answers to its questions):
+      // visible, changeable, forgettable. Renders nothing for a member without Create Indicator.
+      card('indicatorMemory', <IndicatorMemoryCard />),
     ],
     connections: [
       card('broker', <BrokerConnectionsCard />),
@@ -2500,14 +2569,15 @@ export default function Settings() {
       card('journalStyles', <JournalStylesCard />),
       card('inboundEmail', <InboundEmailCard />),
     ],
-    legal: [
-      card('privacy', privacyCard),
-      // TERM-076: rendered from the persistence census manifest, never typed.
-      card('deviceSync', <DeviceSyncCard />),
-      card('prefsBackup', <PreferencesBackupCard />),
-      card('disclaimers', disclaimersCard),
-    ],
   }
+
+  // Compass's internal tools (owner ruling 2026-12-06): out of the member view, kept for admins under Compass.
+  const adminCompassCards = [
+    card('voiceSessions', <TileCard icon="clock" title="Voice Session History (admin)"><VoiceSessionsPanel /></TileCard>),
+    card('voiceTelemetry', <TileCard icon="chart" title="Voice Telemetry (admin)"><VoiceTelemetryPanel /></TileCard>),
+    card('voiceHallucinations', <TileCard icon="warning" title="Hallucination Audit (admin)"><VoiceHallucinationsPanel /></TileCard>),
+    card('voiceLearning', <TileCard icon="sparkle" title="Active Learning (admin)"><VoiceLearningPanel /></TileCard>),
+  ]
 
   return (
     <div className={styles.page}>
@@ -2573,34 +2643,63 @@ export default function Settings() {
             )}
           </div>
           <div className={styles.railItems}>
-            {SECTIONS.map(s => (
-              <button
-                key={s.id}
-                className={`${styles.railItem} ${s.id === section ? styles.railItemActive : ''}`}
-                onClick={() => goSection(s.id)}
-                aria-current={s.id === section ? 'page' : undefined}
-              >
-                <UIcon name={s.icon} size={14} />
-                <span>{s.label}</span>
-              </button>
+            <button
+              className={`${styles.railItem} ${section === 'home' ? styles.railItemActive : ''}`}
+              onClick={() => goSection('home')}
+              aria-current={section === 'home' ? 'page' : undefined}
+            >
+              <UIcon name="dashboard" size={14} />
+              <span>Overview</span>
+            </button>
+            {RAIL_GROUPS.map(g => (
+              <div key={g.id} className={styles.railGroup} role="group" aria-label={g.label}>
+                <div className={styles.railCap} aria-hidden="true">{g.label}</div>
+                {SECTIONS.filter(s => s.group === g.id).map(s => (
+                  <button
+                    key={s.id}
+                    className={`${styles.railItem} ${s.id === section ? styles.railItemActive : ''}`}
+                    onClick={() => goSection(s.id)}
+                    aria-current={s.id === section ? 'page' : undefined}
+                  >
+                    <UIcon name={s.icon} size={14} />
+                    <span>{s.label}</span>
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
         </nav>
 
         <div className={styles.content}>
-          <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>
-              <UIcon name={activeSection.icon} size={15} />
-              {activeSection.label}
-            </span>
-            <span className={styles.sectionDesc}>{activeSection.desc}</span>
-          </div>
-          {sectionCards[section]}
+          {section === 'home' ? (
+            <SettingsHome
+              sections={SECTIONS}
+              status={homeStatus(homeInput)}
+              needs={needsYou(homeInput)}
+              user={user}
+              planLine={homeStatus(homeInput).billing.join(' · ')}
+              onGo={(id, cardId) => (cardId ? goCard(id, cardId) : goSection(id))}
+            />
+          ) : (
+            <>
+              <div className={styles.sectionHead}>
+                <h2 className={styles.sectionTitle}>{activeSection.label}</h2>
+                <span className={styles.sectionDesc}>{activeSection.desc}</span>
+              </div>
+              {sectionCards[section]}
+              {section === 'compass' && isAdmin && (
+                <>
+                  <div className={styles.adminCap}>Admin only</div>
+                  {adminCompassCards}
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
 
       {paletteOpen && (
-        <CommandPalette onClose={() => setPaletteOpen(false)} onPick={goResult} />
+        <CommandPalette index={searchIndex} onClose={() => setPaletteOpen(false)} onPick={goResult} />
       )}
       {helpOpen && <ShortcutHelpModal onClose={() => setHelpOpen(false)} />}
       <SaveToast msg={toast.msg} />
@@ -2614,7 +2713,7 @@ export default function Settings() {
 // index as the rail — the difference is muscle memory: `⌘K` from anywhere
 // beats hunting for a search box. Arrow keys navigate results; Enter fires;
 // Esc closes.
-function CommandPalette({ onClose, onPick }) {
+function CommandPalette({ index, onClose, onPick }) {
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
   const inputRef = useRef(null)
@@ -2622,11 +2721,11 @@ function CommandPalette({ onClose, onPick }) {
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase()
-    if (s.length === 0) return SEARCH_INDEX
-    return SEARCH_INDEX.filter(e =>
+    if (s.length === 0) return index
+    return index.filter(e =>
       e.title.toLowerCase().includes(s) || e.keywords.includes(s)
     )
-  }, [q])
+  }, [q, index])
 
   useEffect(() => { setIdx(0) }, [q])
 

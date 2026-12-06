@@ -16,7 +16,7 @@ import { ALERT_SOUNDS } from '../../utils/alertSound'
 import { prefWriteFailed, readsBack } from '../prefFailure'
 
 // The base themes AppThemePicker offers (plain data-theme values) + the UCT catalog.
-const BASE_THEMES = [{ value: 'dark', label: 'Graphite (default dark)' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
+const BASE_THEMES = [{ value: 'dark', label: 'Classic Dark' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
 const THEME_IDS = [...BASE_THEMES.map(t => t.value), ...APP_THEMES.map(t => t.id).filter(id => !['dark', 'oled', 'light'].includes(id))]
 const themeValue = (id) => (BASE_THEMES.some(t => t.value === id) ? id : uctThemeValue(id))
 export function themeLabel(v) {
@@ -106,7 +106,7 @@ export function registerSettingsCapabilities() {
       return {
         text: [`App theme: ${themeLabel(v.theme)}`, `Default chart timeframe: ${tfLabel(v.default_chart_tf)}`,
           `Alert sound: ${v.alert_sound === 'off' ? 'off' : `on (${soundLabel(v.alert_sound_type)})`}`].join('\n'),
-        link: { href: '/settings?section=preferences', label: 'Open Settings' },
+        link: { href: '/settings?section=appearance', label: 'Open Settings' },
       }
     },
   })

@@ -1,0 +1,77 @@
+// The Settings overview home (owner's pick B, 2026-12-06): tiles that show each area's current state, and a short
+// "Needs you" list of the few things worth fixing, each one click from its page.
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
+import SettingsHome from './SettingsHome'
+import { homeStatus, needsYou } from './homeStatus'
+
+const SECTIONS = [
+  { id: 'account', group: 'you', label: 'Account & security', icon: 'user' },
+  { id: 'billing', group: 'you', label: 'Plan & billing', icon: 'dollar' },
+  { id: 'notifications', group: 'you', label: 'Notifications', icon: 'bell' },
+  { id: 'appearance', group: 'tools', label: 'Appearance', icon: 'sparkle' },
+  { id: 'charts', group: 'tools', label: 'Charts', icon: 'chart' },
+  { id: 'connections', group: 'connected', label: 'Connections', icon: 'link' },
+]
+
+const base = {
+  user: { display_name: 'Pat Smith', email: 'p@example.com', email_verified: true },
+  plan: 'pro',
+  subscription: { status: 'active', current_period_end: '2027-01-01T00:00:00Z', interval: 'year' },
+  prefs: { theme: 'oled', default_chart_tf: 'D', alert_sound: 'on', alert_sound_type: 'chime', watchlist_digest: 'daily' },
+  twoFactor: true,
+  push: 'granted',
+}
+
+describe('homeStatus: each tile says what is set now', () => {
+  it('reads the real values', () => {
+    const s = homeStatus(base)
+    expect(s.appearance).toContain('OLED Black')
+    expect(s.charts.join(' ')).toMatch(/Daily/)
+    expect(s.notifications.join(' ')).toMatch(/Chime/)
+    expect(s.account.join(' ')).toMatch(/Two-factor on/)
+  })
+  it('a UCT theme shows its own name', () => {
+    expect(homeStatus({ ...base, prefs: { ...base.prefs, theme: 'uct:nord' } }).appearance.join(' ')).toMatch(/Nord/)
+  })
+  it('sound off says so', () => {
+    expect(homeStatus({ ...base, prefs: { ...base.prefs, alert_sound: 'off' } }).notifications.join(' ')).toMatch(/Sound off/)
+  })
+})
+
+describe('needsYou: only real problems, never promotion', () => {
+  it('all good: nothing', () => {
+    expect(needsYou(base)).toEqual([])
+  })
+  it('two-factor off and alerts not allowed on this browser: both, each pointing at its page', () => {
+    const n = needsYou({ ...base, twoFactor: false, push: 'default' })
+    expect(n.map((x) => x.section)).toEqual(['account', 'notifications'])
+  })
+  it('unknown two-factor state (still loading) is not reported as a problem', () => {
+    expect(needsYou({ ...base, twoFactor: null })).toEqual([])
+  })
+  it('a browser that blocked notifications is not nagged (only the member can undo that, in the browser)', () => {
+    expect(needsYou({ ...base, push: 'denied' })).toEqual([])
+  })
+})
+
+describe('<SettingsHome>', () => {
+  it('greets the member, groups the tiles, and a tile opens its page', () => {
+    const onGo = vi.fn()
+    render(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={base.user} planLine="Pro" onGo={onGo} />)
+    expect(screen.getByText('Pat Smith')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'You' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Tools' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Charts/ }))
+    expect(onGo).toHaveBeenCalledWith('charts')
+  })
+  it('"Needs you" lists each item with its fix, and says all clear when there are none', () => {
+    const onGo = vi.fn()
+    const needs = needsYou({ ...base, twoFactor: false })
+    const { rerender } = render(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={needs} user={base.user} planLine="Pro" onGo={onGo} />)
+    fireEvent.click(screen.getByRole('button', { name: needs[0].action }))
+    expect(onGo).toHaveBeenCalledWith('account', needs[0].card)
+    rerender(<SettingsHome sections={SECTIONS} status={homeStatus(base)} needs={[]} user={base.user} planLine="Pro" onGo={onGo} />)
+    expect(screen.getByText(/All set/)).toBeTruthy()
+  })
+})
