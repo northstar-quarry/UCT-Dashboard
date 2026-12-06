@@ -360,3 +360,17 @@ def test_an_a5_repaired_plan_of_data_reads_only_stays_apply_never_a_card(on):
     out = run(c, message="what's spy trading at?")
     assert out["usage"]["repair_cause"] == ["a5_talk_with_writes"]
     assert out["envelope"]["disposition"] == "apply" and [o["action"] for o in out["envelope"]["ops"]] == ["stock.quote"]
+
+
+def test_the_clamp_also_holds_on_the_research_return_path_if_the_research_bound_is_ever_raised(on, monkeypatch):
+    # Shipped, MAX_RESEARCH_CALLS == 1: a repair (round 0, then `continue`) can never be followed by research (only round 0
+    # researches), so the pre_research return never carries a repair_cause. This pin guards the day the bound is raised:
+    # round 0 is an a5 fault -> repair; round 1 plans the write WITH a research request (a mixed question) -> research;
+    # round 2 answers -> the plan restored from before the research is still a CARD (propose), never applied at once.
+    monkeypatch.setattr(turn, "MAX_RESEARCH_CALLS", 2)
+    monkeypatch.setattr(turn, "_research", lambda q, r: {"answer": "a", "citations": []})
+    mixed = {**env("apply", ops=[GOOD], reply="Switching to bars."), "research": {"query": "what are bar charts", "recency": "any"}}
+    c = caller_of(_resp(env("answer", ops=[GOOD], reply="Bars it is.")), _resp(mixed), _resp(env("answer", reply="Bars show the range.")))
+    out = run(c, message="what are bar charts, and can you switch to them?")
+    assert len(c.calls) == 3 and out["usage"]["repair_cause"] == ["a5_talk_with_writes"] and out["usage"]["research_calls"] == 1
+    assert out["envelope"]["disposition"] == "propose" and out["envelope"]["ops"] == [GOOD]
