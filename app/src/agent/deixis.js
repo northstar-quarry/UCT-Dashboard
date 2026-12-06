@@ -1536,32 +1536,29 @@ function clauseTargets({ host, ops, text, getTargetKind, getCapability, parse })
 // to the NVDA chart and switch the AMD chart to hourly" — with no click, the sentence was read whole and its FIRST "the X chart"
 // became the referent of every op, so the AMD change was asked about (and a plan aiming a clause's change at the wrong chart
 // could run unasked in the other clause order). Read per clause ONLY when every clause names exactly one board chart by a
-// ticker shown on exactly one chart, and says no pronoun, position, set or exclusion word (CLAUSE_UNNAMED, NEGATION): then the
-// plan's ops must map 1:1 onto the clauses — each op to the clause that SAYS it (that clause's instant read is the op, or the op's
-// own free words, such as a tab's name, are in it), never just to a chart. Every op on its clause's chart → { ok }; an op on
-// another chart → { ask }. Anything else (a clause without a ticker, a ticker on 2+ charts, an op whose chart cannot be told,
-// a count mismatch, an op no single clause says) → null: master's gates decide, as before. Never acts on an unnamed reference.
-const CLAUSE_UNNAMED = /\b(?:it|its|this|that|these|those|them|they|here|there|ones?|other|others|another|same|left|right|top|bottom|upper|lower|middle|cent(?:er|re)|corner|first|second|third|fourth|last|above|below|next|all|every\w*|each|both|rest|remaining|either|neither|any|charts)\b/i
-const TOKEN_SPLIT = /[^A-Za-z0-9.$]+/
+// ticker shown on exactly one chart and by nothing else — deixis' own readers find no pointer, "the other one", position,
+// ordinal, relation, description, set, rest-of-board or exclusion words. Then the plan's ops must map 1:1 onto the clauses —
+// each op to the clause that SAYS it (that clause's instant read is the op, or the op's own free words, such as a tab's name,
+// are in it), never just to a chart. Every op on its clause's chart → { ok }; an op on another chart → { ask }. Anything else
+// (a clause without such a ticker, an op whose chart cannot be told, a count mismatch, an op no single clause says) → null:
+// master's gates decide, as before. Never acts on an unnamed reference. Adds no reader of its own.
 export function symbolClauseBinding({ host, ops, text, getTargetKind, getCapability, parse = null }) {
   const s = String(text || '')
   if (NEGATION.test(s) || negatedPointer(s)) return null
   const parts = s.split(CLAUSE_SPLIT).map(x => x.trim()).filter(Boolean)
   if (parts.length < 2 || !Array.isArray(ops) || ops.length !== parts.length) return null
   const charts = host?.charts?.list?.() || []
-  const bySym = new Map()
-  for (const c of charts) {
-    const k = String(c?.symbol || '').toUpperCase()
-    if (k) bySym.set(k, [...(bySym.get(k) || []), c.ref])
-  }
+  // one chart per ticker: a ticker shown on 2+ charts (skipped by chartsNamedBySymbol on the whole board) still counts as named
+  const symOf = (c) => String(c?.symbol || '').toUpperCase()
+  const onePer = charts.filter((c, i) => charts.findIndex(x => symOf(x) === symOf(c)) === i)
   const named = []
   for (const part of parts) {
-    if (CLAUSE_UNNAMED.test(part)) return null
-    const syms = new Set(part.split(TOKEN_SPLIT).map(t => (t.startsWith('$') ? t.slice(1) : t).toUpperCase()).filter(t => bySym.has(t)))
-    if (syms.size !== 1) return null
-    const refs = bySym.get([...syms][0])
-    if (refs.length !== 1) return null
-    named.push(refs[0])
+    if (CLAUSE_POINTER.test(part) || OTHER_IN_CLAUSE.test(part) || part.search(POS_WORDS) >= 0 || MANY_COUNT.test(part) || OTHER_CHARTS.test(part) || REST_OF_BOARD.test(part)) return null
+    const bySym = [...chartsNamedBySymbol(part, charts)]
+    if (bySym.length !== 1 || chartsNamedBySymbol(part, onePer).size !== 1) return null
+    const any = chartsNamedBy(part, charts, null)
+    if (any.size !== 1 || !any.has(bySym[0])) return null
+    named.push(bySym[0])
   }
   if (new Set(named).size !== named.length) return null
   // the chart each op lands on: a chart-backed target, or a board op's `widget` naming exactly one chart
@@ -1583,12 +1580,11 @@ export function symbolClauseBinding({ host, ops, text, getTargetKind, getCapabil
   // words (a tab's name …) are in that clause; exactly one clause per op and one op per clause, or not read here
   const reads = typeof parse === 'function' ? clauseReads(s, host, parse) : null
   const said = parts.map((_, i) => (reads && reads.length === parts.length && !reads[i].shared && reads[i].ops) || [])
-  const words = (t) => ` ${String(t).split(TOKEN_SPLIT).filter(Boolean).join(' ').toLowerCase()} `
-  const partWords = parts.map(words)
+  const low = parts.map(p => p.toLowerCase())
   const sayers = ops.map((o) => {
     const skip = new Set(['widget', 'as', ...Object.keys(getCapability(o?.action)?.argRefs || {})])
-    const vals = Object.entries(o?.args || {}).filter(([k, v]) => !skip.has(k) && typeof v === 'string' && v.trim().length >= 3).map(([, v]) => words(v))
-    return parts.map((_, i) => i).filter(i => said[i].some(x => sameOp(x, o)) || vals.some(v => v.trim() && partWords[i].includes(v)))
+    const vals = Object.entries(o?.args || {}).filter(([k, v]) => !skip.has(k) && typeof v === 'string' && v.trim().length >= 3).map(([, v]) => v.trim().toLowerCase())
+    return parts.map((_, i) => i).filter(i => said[i].some(x => sameOp(x, o)) || vals.some(v => low[i].includes(v)))
   })
   if (sayers.some(w => w.length !== 1) || new Set(sayers.map(w => w[0])).size !== ops.length) return null
   for (let i = 0; i < ops.length; i++) {
