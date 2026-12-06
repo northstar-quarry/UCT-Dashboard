@@ -80,7 +80,7 @@ describe('a whole plan refused names what was not done (atomic, one reply)', () 
   it('CONTROL: a single-op validation refusal is unchanged (no not-done line)', async () => {
     const m = board()
     const out = await m.say('could you ping me if AMD gets above 200', (c) => [badAlert(c)])
-    expect(out).toMatch(/I didn't change anything: “price” has the wrong kind of value\.?$/)
+    expect(out).toMatch(/I didn't change anything: for the change to “Price alerts” \(AMD\), “price” has the wrong kind of value\.?$/)   // (#refusal-names-op: the prefix is the only change)
     expect(out).not.toMatch(/Not done either/)
   }, 40000)
 
