@@ -695,10 +695,11 @@ export function chartNameWords(text, charts = []) {
 function absentChartNames(text, charts = [], host = null) {
   const shown = new Set(charts.flatMap(c => [c?.symbol, ...(c?.cs?.comparisonSymbols || []).map(x => x?.sym)]).filter(Boolean).map(x => resolvedTicker(x)))
   const typed = new Set(tickerTokens(text).filter(t => t.caps || t.dollar).map(t => t.upper))
-  // plainly NOT a security, whatever the search would say: a reserved word, a pronoun, or a word UCT itself uses (the lexicon's
-  // own words: capability, phrase and board words). Not "one edit from such a word" — with no verdict, "amdd" may be a ticker.
+  // plainly NOT a security, whatever the search would say: a word UCT itself uses (the lexicon's own words: capability, phrase and
+  // board words; reserved words and pronouns never get this far — the filter below drops them first). Not "one edit from such a
+  // word": with no verdict, "amdd" may be a ticker.
   const { words } = lexiconFor(host)
-  const plainWord = (w) => isReservedWord(w) || PRONOUNS.has(String(w).toLowerCase()) || words.has(String(w).toLowerCase())
+  const plainWord = (w) => words.has(String(w).toLowerCase())
   const missing = (w) => {
     const g = groundingOf(String(w).toUpperCase())
     if (!g) return !plainWord(w)
