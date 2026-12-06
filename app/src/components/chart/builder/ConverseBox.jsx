@@ -37,7 +37,7 @@ import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines }
 import { scriptCarrierBlock } from './authoring/workingScript'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
-import { settleScript, checkScript, scriptNeedsFixing } from './authoring/scriptAnswer'
+import { settleScript, checkScript, scriptNeedsFixing, scriptCheckLine, fixRequest } from './authoring/scriptAnswer'
 import { settleJs } from './authoring/jsScriptAnswer'
 import { preflight } from './authoring/preflight'
 import { readSession, writeSession, clearSession, editKey } from './authoring/conversationSessions'
@@ -772,6 +772,14 @@ export default function ConverseBox({
                       <button type="button" style={S.button} data-testid="converse-open-script" disabled={busy || saving}
                         onClick={() => onOpenScript({ pine: t.script.pine, name: t.script.name })}>
                         {scriptNeedsFixing(t.script) ? 'Open this script in the editor to fix it' : 'Open this script in the editor'}
+                      </button>
+                    )}
+                    {/* (2026-12-06, Deepvue h2h round 2 item 1) the chart check's verdict, said, and a one-click fix turn */}
+                    <p style={S.muted} data-testid="converse-script-check">{scriptCheckLine(t.script)}</p>
+                    {scriptNeedsFixing(t.script) && (
+                      <button type="button" style={S.button} data-testid="converse-fix-script" disabled={busy || saving}
+                        onClick={() => send(fixRequest(t.script))}>
+                        Ask the assistant to fix it
                       </button>
                     )}
                     <details style={S.muted} data-testid="converse-script-text">

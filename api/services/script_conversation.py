@@ -660,6 +660,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                 pine_authoring.other_read_asked(message, pine, chart)[0] == pine_authoring.OTHER_READ_NOT_ASKED)
         name = answer.get("name")
         name = re.sub(r"\s+", " ", name).strip()[:pine_authoring.NAME_MAX_CHARS] if isinstance(name, str) else ""
+        # ⭐⭐ (2026-12-06, Deepvue h2h item 3) the title and name follow a setting the edit moved (60-Day -> 120-Day)
+        from api.services import reply_claims
+        if prior:
+            pine, name = reply_claims.synced_title(prior.get("source"), prior.get("name"), pine, name)
         said = reply or "Here is a script for that. The chart's own check decides whether it runs."
         if convert:
             said = f"{strategy_authoring.converted_line(convert)} {said}"
@@ -706,6 +710,20 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             if not admission.get("admitted") and unserved:
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
+        # ⭐⭐ (2026-12-06, rulings 1 and 2) a claim the code does not back is corrected in UCT's words, and loops likely to
+        # meet the chart's step limit are said in one plain sentence (`reply_claims`)
+        from api.services import reply_claims
+        unbacked = reply_claims.unbacked_claims(reply, pine)
+        if unbacked:
+            trace["script"]["unbacked_claims"] = len(unbacked)
+            said = said_with_line(said, reply_claims.correction_line(unbacked))
+        pivots = reply_claims.pivot_line(pine)              # (Deepvue h2h item 5) where a pivot is drawn, and when
+        if pivots:
+            said = said_with_line(said, pivots)
+        cap = reply_claims.step_cap_line(pine)
+        if cap:
+            trace["script"]["step_cap"] = reply_claims.loop_steps(pine)
+            said = said_with_line(said, cap)
         # (2026-12-04 sealed run) a benchmark read by name on the benchmark's own chart draws flat here: said, never hidden
         # (review of #3886, B3) only for a script RELATIVE to that symbol (its close over or minus the chart's own)
         from api.services import definition_conversation as dconv

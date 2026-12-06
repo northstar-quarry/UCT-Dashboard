@@ -10472,9 +10472,25 @@ def script_definitions(message: Any, chart: Any) -> List[str]:
             tree = trader_terms.firm_tree(hit["term"])
             out.append(f"“{hit['wrote']}” is read as UCT's definition: {definition}"
                        + (f" (as a formula: {dc.formula_for(tree)})" if tree is not None else ""))
+        if THREE_WEEKS_TIGHT_ASK.search(str(message or "")):
+            out.append(THREE_WEEKS_TIGHT_SCRIPT_RULE)
     except Exception:                              # noqa: BLE001 -- the turn goes without them
         logger.exception("[converse] the script lane's definitions could not be read")
     return out
+
+
+#: ⭐⭐ (2026-12-06, Deepvue h2h round 2: its 3 weeks tight used a midpoint denominator, the highest CLOSE as the pivot,
+#: and on a daily chart read the new week's first close as the third weekly close; a run of 4+ marked every week).
+#: UCT's screener reader (`screener/base_catalog.three_weeks_tight_state`): the step test against the PRIOR close, the
+#: pivot off the three weeks' intraday HIGHS, a week's close the last session inside it.
+THREE_WEEKS_TIGHT_ASK = re.compile(r"\b(?:three|3)[\s-]*weeks?[\s-]*tight\b|\b3wt\b", re.I)
+THREE_WEEKS_TIGHT_SCRIPT_RULE = (
+    "Three weeks tight is UCT's screener reading: three COMPLETED weekly closes, each within 1.5% of the close BEFORE it "
+    "(that prior close is the denominator, never a midpoint or an average). A week's close is the last session inside "
+    "that week; the week still trading is not one, so on a daily chart a week counts only once the next week has begun, "
+    "read from the bars already closed, never by reading a later bar. The pivot (buy point) is the highest intraday "
+    "HIGH of those three weeks, never the highest close. A run of four or more tight weeks marks once, on the week it "
+    "first qualifies, not every week after.")
 
 
 def without_acronyms(message: Any, acronyms: Mapping[str, str]) -> str:
