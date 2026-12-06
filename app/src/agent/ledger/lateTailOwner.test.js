@@ -119,7 +119,7 @@ describe('a turn id a slot still answers for is never reused (AUDIT-1: forced re
     turnEnd()
   })
 
-  it('rows dropped while a CLOSED row’s owner still accepts its tail (same turn): the new row gets a DIFFERENT id', () => {
+  it('a dropped CLOSED row’s own tail (same turn): the new row gets a DIFFERENT id; the tail is explained, never on the new row, never an orphan', () => {
     const A = {}, B = {}
     turnStart('send')
     const tid = currentTurnId()
@@ -128,9 +128,18 @@ describe('a turn id a slot still answers for is never reused (AUDIT-1: forced re
     L(B).clear()                                            // the kept rows are dropped (another panel's clear): A's slot stays
     expect(ledgerCensus().rows.some(r => r.id === tid)).toBe(false)
     L(B).open('send', 'is it above the 50?')
-    expect(L(B).rowId()).not.toBe(tid)
+    const bId = L(B).rowId()
+    expect(bId).not.toBe(tid)
+    const before = ledgerCensus().afterAbandon
+    L(A).onPush({ role: 'receipt' })                        // A's own tail lands while B's row is open (AUDIT-1: emitted)
+    L(A).onRecord(rec('applied'))
     L(B).close()
     turnEnd()
+    const b = ledgerCensus().rows.find(r => r.id === bId)
+    expect(b.census.pushes.receipt).toBeUndefined()        // NEVER on the new row
+    expect(b.census.records.applied).toBeUndefined()
+    expect(ledgerCensus().afterAbandon).toBe(before + 2)    // EXPLAINED (its row was dropped), never an orphan (AUDIT-2)
+    expect(ledgerCensus().orphans).toBe(0)
   })
 
   it('another owner’s clear() drops a row that is still OPEN: a third owner’s new row never takes its id, and that row’s own events stay on it', () => {

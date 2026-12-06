@@ -31,7 +31,8 @@ const state = {
   rows: [],            // newest last, ≤ KEEP
   orphans: 0,          // pushes / records while NO row was open (the route census requires 0; AUDIT: 0 before any `on`)
   targetChecks: null,  // PR2a: per-step target verdicts, counted for the shadow report (freshTargetChecks)
-  afterAbandon: 0,     // events of an ABANDONED owner (unmounted mid-turn) whose row is no longer held (explained, not orphans)
+  afterAbandon: 0,     // events whose row is no longer held (a reset, clear()): an ABANDONED owner's, or a closed row's own tail (explained, not orphans)
+  droppedTail: false,  // (per event) target() found the event to be a dropped closed row's own tail: orphan() explains it
   abandonedRows: 0,    // rows closed as abandoned (an owner unmounted, or a test ended, while the row was open)
   slot: null,          // the owner slot of the call in progress (views swap it in: see view())
   orphanKinds: {},
@@ -237,17 +238,25 @@ const LATE_FAULT_KINDS = new Set(['failed', 'applied-unsaved', 'save-late'])
 /** The row a funnel event lands on: a late event's row this tick, else the open row, else (an owner that unmounted
  *  mid-turn: its turn still runs) that owner's abandoned row, as a late event. */
 function target() {
+  state.droppedTail = false
   if (state.lateTarget) return rowById(state.lateTarget)
   if (state.open) return state.open
   const sl = state.slot
   if (sl?.abandoned && sl.lastRowRef) { const r = sl.lastRowRef; if (held(r)) { r.census.late += 1; return r } }
   // (follow-up, AUDIT 2b) the owner's row CLOSED and its request left an async tail (dismiss's un-awaited read-back of a step
   // plan): until that owner opens its next row, what it still says is that row's — a late event, never an orphan
-  if (sl?.lastClosedRef && tailOf(sl)) { const r = sl.lastClosedRef; if (held(r)) { r.census.late += 1; return r } }
+  if (sl?.lastClosedRef && tailOf(sl)) {
+    const r = sl.lastClosedRef
+    if (held(r)) { r.census.late += 1; return r }
+    // (AUDIT-2, #4119) the closed row was DROPPED (another panel's clear(), a reset) while its own tail was in flight: the event
+    // is that row's — EXPLAINED like an abandoned owner's tail after its row was dropped, never an orphan and never another row
+    state.droppedTail = true
+  }
   return null
 }
 function orphan(what) {
-  if (state.slot?.abandoned) { state.afterAbandon += 1; return }     // the abandoned row is no longer held (a reset): explained
+  // the abandoned row, or a closed row whose own tail this is, is no longer held (a reset, clear()): explained, never an orphan
+  if (state.slot?.abandoned || state.droppedTail) { state.droppedTail = false; state.afterAbandon += 1; return }
   state.orphans += 1
   state.orphanKinds[what] = (state.orphanKinds[what] || 0) + 1
 }
