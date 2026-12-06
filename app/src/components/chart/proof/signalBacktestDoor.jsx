@@ -6,7 +6,7 @@ import { lazy, Suspense } from 'react'
 
 /** ⭐ coverage C (2026-12-06, audit item 6) — a member ask for a backtest ("backtest the 20/50 cross", "back-test it"):
  *  the Builder opens the backtest card at once for it, instead of leaving it closed until pressed. */
-export const BACKTEST_ASK = /back-?test/i
+export const BACKTEST_ASK = /\bback-?test/i
 
 const SignalBacktest = lazy(() => import('./SignalBacktest'))
 // G15 - "find more like this" (`FindMoreLikeThis.jsx`), lazily, in this same door (one module fewer on first open).
