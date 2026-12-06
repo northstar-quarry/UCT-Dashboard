@@ -476,6 +476,8 @@ export function registerIndicatorAlertCapabilities() {
   // ── indicatorAlert.create ──
   registerCapability({
     name: 'indicatorAlert.create',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     surfaces: ['charts'],
     available: (ctx) => ctx.surface === 'charts',
     target: 'indicatorAlertLibrary',

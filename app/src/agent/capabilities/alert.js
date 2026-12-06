@@ -302,6 +302,8 @@ export function registerAlertCapabilities() {
   // ── alert.create ──
   registerCapability({
     name: 'alert.create',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     surfaces: ['charts'],
     target: 'alertLibrary',
     risk: 'confirm',

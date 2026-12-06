@@ -687,6 +687,8 @@ const CAPABILITIES = [
   },
   {
     name: 'chart.setTimeframe',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: { timeframe: ['next', 'previous'] },   // one rung from the current timeframe each time
     summary: "Change one chart's timeframe.",
     hints: '1/5/15/30/60 min, D, W, M; next/previous: one rung.',
     args: { type: 'object', properties: { timeframe: { type: 'string', enum: [...CHART_TIMEFRAMES, ...TF_STEPS] } }, required: ['timeframe'], additionalProperties: false },

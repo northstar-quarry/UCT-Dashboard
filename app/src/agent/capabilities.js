@@ -104,6 +104,8 @@ export function registerCapability(cap) {
 // case-folding, a number whose text is an enum string. A malformed declaration throws here (never ships).
 const ARG_PATH = /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$/
 export const MAX_SHAPE = MANIFEST_CONTRACT.limits.maxShape
+//: #3984: the relative step words a `repeatable` per-value declaration names (a frozen reader file imports these, adding no literal)
+export const NEXT_PREVIOUS = Object.freeze(['next', 'previous'])
 function checkTolerance(cap) {
   const props = cap.args.properties || {}
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -142,6 +144,16 @@ function checkTolerance(cap) {
     }
   }
   if (cap.shape != null && (typeof cap.shape !== 'string' || cap.shape.length > MAX_SHAPE)) throw new Error(`${cap.name}: shape is a string of at most ${MAX_SHAPE} characters`)
+  // #3984: `repeatable` = each repeat of this step is INTENDED (a creator: "add two charts"; a relative step: zoom in,
+  // "next" timeframe), so step.duplicate never folds two of them into one: `true` (every args), or {arg: [values]}
+  // (only those values; each one of the arg's own enum). Without it a step is set-style: an identical repeat is one change.
+  if (cap.repeatable != null && cap.repeatable !== true) {
+    if (!isObj(cap.repeatable) || !Object.keys(cap.repeatable).length || Object.keys(cap.repeatable).length > 4) throw new Error(`${cap.name}: repeatable is true or {arg: [values]}`)
+    for (const [arg, vals] of Object.entries(cap.repeatable)) {
+      const en = props[arg] && props[arg].enum
+      if (!Array.isArray(en) || !Array.isArray(vals) || !vals.length || vals.some(v => !en.includes(v))) throw new Error(`${cap.name}: repeatable ${arg} must list values of its enum`)
+    }
+  }
 }
 
 const TRUE_WORDS = new Set(['true', 'on', 'yes', 'enabled', 'enable', 'show', '1'])
@@ -463,6 +475,8 @@ export function manifestFor(ctx = {}) {
     // W1.1 R-01: the capability's args tolerance (null when it declares none) and its exact-shape example
     argAliases: c.argAliases || null, coerce: c.coerce || null, defaults: c.defaults || null, defaultsWhen: c.defaultsWhen || null,
     shape: c.shape || null,
+    // #3984: each repeat is intended (true, or {arg: [values]}); null = set-style (an identical repeat is one change)
+    repeatable: c.repeatable || null,
   }))
 }
 

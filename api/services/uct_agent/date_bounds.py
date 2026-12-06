@@ -123,7 +123,8 @@ def static(dates: dict) -> tuple:
 def check(dates: Any) -> Optional[str]:
     """None when `plan.dates` is well formed, else why not. Pure."""
     if not isinstance(dates, dict) or not dates or not set(dates) <= set(START_KEYS + END_KEYS):
-        return "dates is {from or after, to or before}"
+        extra = sorted(str(k)[:24] for k in set(dates) - set(START_KEYS + END_KEYS)) if isinstance(dates, dict) else []
+        return "dates is {from or after, to or before}" + (f" (not {', '.join(extra[:4])})" if extra else "")
     if all(k in dates for k in START_KEYS) or all(k in dates for k in END_KEYS):
         return "dates takes one start (from or after) and one end (to or before)"
     for k, v in dates.items():

@@ -11,6 +11,7 @@
     "hints",
     "name",
     "query",
+    "repeatable",
     "reversible",
     "risk",
     "shape",

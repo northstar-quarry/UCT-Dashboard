@@ -140,6 +140,12 @@ class Kind:
     # Called with the caller ({"user_id", "role"}): it applies the kind's OWN per-user gate and returns [] when that gate
     # refuses (2026-12-02 review: a guide never follows the client's capability list alone).
     guide: Optional[Callable[[dict], list]] = None
+    # 2026-12-05 (COMMON bounded replanning, first instance study.run): (args, caller) -> None, or a STRUCTURED refusal
+    # {"code": str, "detail": str, "hint"?: str} for the capability's args AS THE MODEL WROTE THEM (before the browser
+    # runs anything). The planner's ONE pre-commit repair slot hands it back to the model (validate.kind_validator).
+    # Pure, value-free, cheap, never raises; applies the kind's OWN per-user gate (None for a caller it does not admit,
+    # like `guide`). Its detail must be the same sentence `validate` would give at run time.
+    check: Optional[Callable[[dict, dict], Optional[dict]]] = None
 
 
 def model_guide(name: str, caller: Optional[dict] = None) -> list:
@@ -156,6 +162,28 @@ def model_guide(name: str, caller: Optional[dict] = None) -> list:
     except Exception:                       # a guide never breaks a turn: the action stays listed without it
         log.warning("uct_agent.gateway guide failed kind=%s", name)
         return []
+
+
+def model_check(name: str, args: Any, caller: Optional[dict] = None) -> Optional[dict]:
+    """The ACTIVATED kind `name`'s structured refusal of a planned capability's `args` for `caller` (Kind.check), or None
+    (not activated, not registered, no check, no caller, the kind's gate refuses the caller, it passes, or it fails:
+    a check never breaks a turn, and the run-time validate still refuses whatever it must)."""
+    if not kind_enabled(name) or not caller:
+        return None
+    k = registry().get(name)
+    if k is None or k.check is None:
+        return None
+    try:
+        got = k.check(args if isinstance(args, dict) else {}, {"user_id": caller.get("user_id"), "role": caller.get("role")})
+    except Exception:                       # noqa: BLE001 -- a check never breaks a turn
+        log.warning("uct_agent.gateway check failed kind=%s", name)
+        return None
+    if not isinstance(got, dict) or not isinstance(got.get("detail"), str) or not got["detail"]:
+        return None
+    out = {"code": str(got.get("code") or "refused")[:40], "detail": got["detail"][:300]}
+    if isinstance(got.get("hint"), str) and got["hint"]:
+        out["hint"] = got["hint"][:600]
+    return out
 
 
 @dataclass

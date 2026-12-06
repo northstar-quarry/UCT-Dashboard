@@ -33,9 +33,16 @@ def templates() -> dict:
 def check_template(tid, ops: list) -> Optional[str]:
     t = templates().get(tid) if isinstance(tid, str) else None
     if t is None:
-        return "unknown summary template"
+        return f"unknown summary template; {fitting_templates(ops)}"
     missing = [o for o in t["requires"] if o not in ops]
-    return f"that summary needs {', '.join(missing)}" if missing else None
+    return (f"summary {tid} needs a step of {', '.join(missing)}; {fitting_templates(ops)}") if missing else None
+
+
+def fitting_templates(ops: list) -> str:
+    """The summary templates whose steps this plan HAS (most specific first; tables.v1 fits every plan), in words."""
+    fit = sorted((k for k, t in templates().items() if t["requires"] and all(o in ops for o in t["requires"])),
+                 key=lambda k: -len(templates()[k]["requires"]))
+    return f"these steps fit {', '.join(fit + ['tables.v1'])}" if fit else "these steps fit tables.v1"
 
 
 def _value(op: str, k: int, name: str, nodes: list, tables: dict):

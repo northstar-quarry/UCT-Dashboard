@@ -50,6 +50,7 @@ from typing import Optional
 
 from api.services.uct_agent.study import today as T
 from api.services.uct_agent.study import bounds as B
+from api.services.uct_agent.study.ops import not_taken, said
 from api.services.uct_agent.study.ops import SERIES_REF, OpRefused, OpSpec, Result, Table, register_op
 from api.services.uct_agent.study.ops import series_ops as SO
 
@@ -90,12 +91,12 @@ def _num(v) -> bool:
 def _args(a: dict) -> Optional[str]:
     allowed = {"ref", "top_n", "min_gap", "lookback", "weights", "preset", "profile", *FWD_ARGS}
     if not set(a) <= allowed:
-        return "similar takes ref, top_n, min_gap, lookback, weights, preset, profile, horizons, kind and entry"
+        return not_taken(a, allowed, "similar takes ref, top_n, min_gap, lookback, weights, preset, profile, horizons, kind and entry")
     if not isinstance(a.get("profile", False), bool):
         return "profile is true or false"
     ref = a.get("ref", "today")
     if ref != "today" and T.check_token(ref):
-        return "ref is today or a date token"
+        return f"ref is today (each dataset's latest final session) or a date token (not {said(ref)})"
     n = a.get("top_n", DEFAULT_TOP_N)
     if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= MAX_TOP_N:
         return f"top_n is 1 to {MAX_TOP_N}"
@@ -140,7 +141,9 @@ def _node(n: dict) -> Optional[str]:
     from api.services.uct_agent.study import series as S
     ins, a = n.get("in") or {}, n.get("args") or {}
     if (FWD in ins) != ("horizons" in a):
-        return "a fwd input and horizons go together"
+        return ("horizons need a fwd input: add in.fwd, the one series whose forward change is measured "
+                "({ds, key, field}, e.g. a price close)" if FWD not in ins else
+                "a fwd input needs horizons: add args.horizons, e.g. [{\"sessions\": 5}]")
     fwd = ins.get(FWD)
     if isinstance(fwd, dict) and len(S.fields_of(fwd)) != 1:
         return "fwd names one field"

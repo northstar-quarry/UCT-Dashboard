@@ -37,6 +37,7 @@ from typing import Optional
 
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.ops import not_taken
 from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, SERIES_REF1, OpRefused, OpSpec, Result, Table,
                                               UNKNOWN_LINEAGE, after_event, reads_nothing, register_op)
 from api.services.uct_agent.study.ops import series_ops as SO
@@ -129,7 +130,7 @@ def _measure(kind: str, p0, p1) -> Optional[float]:
 
 def _backward_args(a: dict) -> Optional[str]:
     if not set(a) <= {"horizons", "kind"}:
-        return "backward takes horizons and kind"
+        return not_taken(a, {"horizons", "kind"}, "backward takes horizons and kind")
     why = _horizon_check(a.get("horizons"))
     if why:
         return why
@@ -230,7 +231,7 @@ def _of(a: dict) -> list:
 
 def _stats_args(a: dict) -> Optional[str]:
     if not set(a) <= {"of", "quantiles", "hit", "baseline", "split"}:
-        return "stats takes of, quantiles, hit, baseline and split"
+        return not_taken(a, {"of", "quantiles", "hit", "baseline", "split"}, "stats takes of, quantiles, hit, baseline and split")
     if "split" in a:
         from api.services.uct_agent.study import where as W
         why = W.check(a["split"])
@@ -398,7 +399,7 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
 
 def _es_args(a: dict) -> Optional[str]:
     if not set(a) <= {"horizons", "entry", "non_overlapping", "baseline", "last"}:
-        return "event_study takes horizons, entry, non_overlapping, baseline and last"
+        return not_taken(a, {"horizons", "entry", "non_overlapping", "baseline", "last"}, "event_study takes horizons, entry, non_overlapping, baseline and last")
     why = _horizon_check(a.get("horizons"))
     if why:
         return why

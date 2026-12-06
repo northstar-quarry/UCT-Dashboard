@@ -52,6 +52,7 @@ import re
 import time
 from typing import Any, Callable
 
+from api.services.uct_agent import validate as V
 from api.services.uct_agent.scan import hidden
 from api.services.uct_agent.scan import refine as scan_refine
 
@@ -302,6 +303,8 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
             # W1.1 R-01 (LT-3): the capability's OWN tolerance declarations, honoured by normalize_args — never
             # invented here. A malformed declaration is dropped (logged), never the capability.
             **_tolerance_of(name, args, c),
+            # #3984: the capability's OWN declaration that every repeat of its step is intended (creators, relative steps)
+            "repeatable": _repeatable_of(name, args, c),
         })
     return out
 
@@ -321,6 +324,42 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
 _ALIAS_PATH = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$")
 MAX_ALIASES = 16
 MAX_COERCE_WORDS = 48
+
+
+#: a manifest's `repeatable` {arg: [values]} declaration names at most this many args
+MAX_REPEATABLE_ARGS = 4
+
+
+def _repeatable_of(name: str, args: dict, c: dict):
+    """The capability's OWN declaration that every repeat of its step is intended (#3984 AUDIT): True (a creator, an
+    always-relative step), {arg: [values]} (only those values step from the current state: timeframe "next"), or None
+    (set-style: validate.step_duplicate folds an identical repeat into one change). A malformed declaration is dropped
+    (logged), which is the set-style side."""
+    decl = c.get("repeatable")
+    if decl is None or decl is False:
+        return None
+    if decl is True:
+        return True
+    props = (args or {}).get("properties") or {}
+    ok = isinstance(decl, dict) and 0 < len(decl) <= MAX_REPEATABLE_ARGS and all(
+        isinstance(a, str) and isinstance(props.get(a), dict) and isinstance(vals, list) and vals
+        and all(v in (props[a].get("enum") or ()) for v in vals) for a, vals in decl.items())
+    if not ok:
+        log.warning("[uct-agent] capability %s: repeatable declaration dropped (not true or {arg: [enum values]})", name)
+        return None
+    return {a: list(vals) for a, vals in decl.items()}
+
+
+def repeatable_decls(caps) -> dict:
+    """{action: True | {arg: frozenset(values)}} of the validated manifest (validate.Ctx.repeatable)."""
+    out = {}
+    for c in caps or ():
+        r = c.get("repeatable") if isinstance(c, dict) else None
+        if r is True:
+            out[c["name"]] = True
+        elif isinstance(r, dict):
+            out[c["name"]] = {a: frozenset(v) for a, v in r.items()}
+    return out
 
 
 def _tolerance_of(name: str, args: dict, c: dict) -> dict:
@@ -2676,15 +2715,11 @@ def nl1_coerce_ops(env: Any, capabilities: list[dict]) -> Any:
 
 def study_dates_problem(env: Any, msg: str | None) -> str | None:
     """Why a study.run op's plan does not carry the time bound the member's words state (study/bounds.plan_problem: a
-    sentence the model can act on), else None. A CHECK on the planned op, never a router."""
-    if not isinstance(env, dict):
-        return None
-    from api.services.uct_agent import date_bounds as bounds
-    for o in env.get("ops") or []:
-        if isinstance(o, dict) and o.get("action") == "study.run":
-            why = bounds.plan_problem(bounds.plan_of_op(o) or {}, msg)
-            if why:
-                return why
+    sentence the model can act on), else None. A CHECK on the planned op, never a router. (Since 2026-12-05 one of the
+    registered validators, validate.py; kept for its callers.)"""
+    for p in V.validate_plan(env, V.Ctx(text=msg)):
+        if p.code == V.DATES_UNBOUNDED:
+            return p.fix
     return None
 
 
@@ -3108,19 +3143,39 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # ⛔ 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the member's words name a time bound and
         # the study plan does not carry it (study/bounds.py). ONE repair round with the reason; a plan that still lacks it
         # runs, but the reply says so in UCT's fixed words and the answer states the dates it covers (never silently wider).
-        if not asks_groups and isinstance(env, dict) and "study.run" in cap_names:
-            dates_why = study_dates_problem(env, msg)
-            if dates_why and round_ == 0 and not repaired and (meter is None or meter.calls_left() >= 1):
+        # ⭐ 2026-12-05 COMMON pre-commit validation (validate.py; AGENT-COMMON-ARCHITECTURE §3.1/§3.2): every planned op
+        # through the validators registered for its action (study.run: the dates bound above and plan.validate via the
+        # gateway's Kind.check). ALL feed THIS one repair slot, with each validator's exact fix; a plan still refused is
+        # served as it came, and its run-time check refuses it in the same member words. ⛔ A repair never repeats a
+        # mutation: this checks the ENVELOPE, before the browser executes any op of it (nothing is committed yet).
+        if not asks_groups and isinstance(env, dict):
+            vctx = V.Ctx(text=msg, caller=_GUIDE_CALLER.get(),
+                         mutating=frozenset(c["name"] for c in caps if not c.get("query") and c["name"] != UNDO_ACTION),
+                         repeatable=repeatable_decls(caps))
+            problems = V.validate_plan(env, vctx)
+            dated = any(p.code == V.DATES_UNBOUNDED for p in problems)
+            if problems and round_ == 0 and not repaired and (meter is None or meter.calls_left() >= 1):
                 extra = [{"role": "assistant", "content": text},
-                         {"role": "user", "content": _block("validation_error", {"errors": [dates_why]})}]
+                         {"role": "user", "content": _block("validation_error", {"errors": [p.as_error() for p in problems]})}]
                 if _affords_next(meter, call_kw, extra):
                     repaired = True
                     usage["repaired"] = "server"
-                    usage["study_dates"] = "repaired"
+                    usage["validation"] = sorted({p.code for p in problems})
+                    if dated:
+                        usage["study_dates"] = "repaired"
                     messages = messages + extra
                     continue
-            if dates_why:
+            if any(p.code != V.DATES_UNBOUNDED for p in problems):
+                usage["validation_unrepaired"] = sorted({p.code for p in problems if p.code != V.DATES_UNBOUNDED})
+            if dated:
                 usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
+            if any(p.code == V.STEP_DUPLICATE for p in problems):
+                # #3984 B2 (A3): a repeated change still in the plan after its repair round is applied ONCE, never twice;
+                # the reply says so in UCT's fixed words
+                env, dropped = V.drop_duplicates(env, vctx)
+                if dropped:
+                    usage["duplicate_dropped"] = dropped
+                    env = {**env, "reply": f"{str(env.get('reply') or '').strip()} {V.DUPLICATE_DROPPED}".strip()}
         if nl1 and round_ == 0 and not repaired and not asks_groups:
             problems = nl1_plan_problems(env, caps, valid_refs)
             extra = [{"role": "assistant", "content": text},

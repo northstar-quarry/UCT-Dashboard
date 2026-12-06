@@ -40,6 +40,7 @@ from typing import Optional
 
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import today as T
+from api.services.uct_agent.study.ops import not_taken, said
 from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF1, OpRefused, OpSpec, Result, Table, read_source,
                                               reads_nothing, register_op)
 from api.services.uct_agent.study.ops import series_ops as SO
@@ -88,16 +89,18 @@ def _int_in(v, lo: int, hi: int) -> bool:
 
 def _args(a: dict) -> Optional[str]:
     if not set(a) <= {"rule", "month", "quarter", "weekday", "n", "of", "holiday", "years"}:
-        return "calendar_events takes rule, month, quarter, weekday, n, of, holiday and years"
+        return not_taken(a, {"rule", "month", "quarter", "weekday", "n", "of", "holiday", "years"}, "calendar_events takes rule, month, quarter, weekday, n, of, holiday and years")
     r = a.get("rule")
     if r not in RULES:
-        return "rule is " + ", ".join(RULES)
+        return "rule is " + ", ".join(RULES) + f" (not {said(r)})"
     need = {"month": {"month"}, "quarter": {"quarter"}, "first_sessions": {"n", "of"}, "last_sessions": {"n", "of"},
             "before_holiday": {"n", "holiday"}, "after_holiday": {"n", "holiday"}, "holiday_week": {"holiday"},
             "weekday": {"weekday"}}[r]
     extra = set(a) - need - {"rule", "years"}
     if extra or not need <= set(a):
-        return f"rule {r} takes {', '.join(sorted(need))} (and years)"
+        miss = sorted(need - set(a))
+        return (f"rule {r} takes {', '.join(sorted(need))} (and years)" + (f"; add {', '.join(miss)}" if miss else "")
+                + (f" (not {', '.join(sorted(str(k)[:24] for k in extra))})" if extra else ""))
     if "month" in a and not _int_in(a["month"], 1, 12):
         return "month is 1 to 12"
     if "quarter" in a and not _int_in(a["quarter"], 1, 4):
@@ -105,7 +108,7 @@ def _args(a: dict) -> Optional[str]:
     if "n" in a and not _int_in(a["n"], 1, MAX_N):
         return f"n is 1 to {MAX_N} sessions"
     if "of" in a and a["of"] not in OF:
-        return "of is month, quarter or year"
+        return f"of is month, quarter or year (not {said(a['of'])})"
     if "weekday" in a and a["weekday"] not in WEEKDAYS:
         return "weekday is " + ", ".join(WEEKDAYS)
     if "holiday" in a and (not isinstance(a["holiday"], str) or not _HOLIDAY_ARG.match(a["holiday"])):

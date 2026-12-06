@@ -145,8 +145,9 @@ def test_an_op_naming_a_capability_not_in_the_manifest_refuses_the_whole_turn():
 
 def test_more_ops_than_the_plan_size_is_refused_never_truncated():
     """Measured 2026-10-08: a 16-change request came back as an apply of its first 12."""
-    two = {"surface": "charts", "charts": [{"ref": "c1", "label": "L"}, {"ref": "c2", "label": "R"}]}
-    ops = [{"action": "chart.setType", "target": ("c1" if i % 2 else "c2"), "args": {"type": "bars"}} for i in range(turn.MAX_OPS + 1)]
+    # DISTINCT changes, one per chart (#3984 B2: an identical repeat is applied once, so it can't pad a plan)
+    two = {"surface": "charts", "charts": [{"ref": f"c{i}", "label": f"Chart {i}"} for i in range(turn.MAX_OPS + 1)]}
+    ops = [{"action": "chart.setType", "target": f"c{i}", "args": {"type": "bars"}} for i in range(turn.MAX_OPS + 1)]
     c = caller_of(_resp(env("apply", ops=ops)))
     with pytest.raises(turn.TurnError, match="more than 12 changes"):
         turn.run_turn(message="lots", context=two, history=[], capabilities=CAPS, caller=c)

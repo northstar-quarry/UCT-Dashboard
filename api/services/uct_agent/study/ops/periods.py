@@ -30,6 +30,7 @@ from typing import Optional
 
 from api.services.uct_agent.study import bounds as B
 from api.services.uct_agent.study import where as W
+from api.services.uct_agent.study.ops import not_taken
 from api.services.uct_agent.study.ops import (OpRefused, OpSpec, Result, Table, one_source, read_source, reads_nothing,
                                               register_op)
 
@@ -70,7 +71,7 @@ def _read_args(a: dict) -> Optional[str]:
     from api.services.market_intel import price_reads
     from api.services.uct_agent.study import catalog, periods as PR
     if not set(a) <= {"ds", "symbols", "fields", "last"} or not {"ds", "symbols", "fields"} <= set(a):
-        return "read_periods takes ds, symbols, fields and last"
+        return not_taken(a, {"ds", "symbols", "fields", "last"}, "read_periods takes ds, symbols, fields and last")
     why = catalog.dataset_refusal(a["ds"], gates=False)   # THE access check (the list), before any field is named
     if why and why != "unknown dataset":
         return why
@@ -215,7 +216,7 @@ def _read_periods(inputs: dict, a: dict, ctx: dict) -> Result:
 
 def _change_args(a: dict) -> Optional[str]:
     if not set(a) <= {"fields", "basis", "as", "last"} or "fields" not in a:
-        return "period_change takes fields, basis, as and last"
+        return not_taken(a, {"fields", "basis", "as", "last"}, "period_change takes fields, basis, as and last")
     fs = _list(a["fields"])
     if not 1 <= len(fs) <= MAX_CHANGE_FIELDS or not all(isinstance(f, str) and f for f in fs) or len(set(fs)) != len(fs):
         return f"fields names one to {MAX_CHANGE_FIELDS} columns"
@@ -357,7 +358,7 @@ def _period_change(inputs: dict, a: dict, ctx: dict) -> Result:
 
 def _events_args(a: dict) -> Optional[str]:
     if not set(a) <= {"when", "turned"} or "when" not in a:
-        return "period_events takes when and turned"
+        return not_taken(a, {"when", "turned"}, "period_events takes when and turned")
     why = W.check(a["when"])
     if why:
         return why

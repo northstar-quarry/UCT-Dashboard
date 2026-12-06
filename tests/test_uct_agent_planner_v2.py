@@ -344,7 +344,8 @@ def test_a_step_that_never_reports_back_ends_the_turn_honestly():
 
 
 def test_the_step_limit_per_turn_is_twelve():
-    uses = [tool_use("chart__setTimeframe", {"target": "c1", "args": {"timeframe": "W"}}, f"u{i}") for i in range(13)]
+    # a READ repeated (an identical CHANGE repeated is refused as step.duplicate, AUDIT-2 A3: test_uct_agent_validate.py)
+    uses = [tool_use("breadth__show", {"target": "c1", "args": {"universe": "us"}}, f"u{i}") for i in range(13)]
     c = scripted(resp(*uses), resp(text("done")))
     out = run(c, waiter({"status": "done", "receipt": "ok"}))
     rs = c.calls[1]["messages"][-1]["content"]

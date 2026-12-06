@@ -17,6 +17,7 @@ marketdata/kinds.py and turn.LOCAL_ONLY_ACTIONS are never edited.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -168,6 +169,35 @@ def run_precheck(params) -> "str | None":
     return plan.check(params)
 
 
+#: the browser's own bound on a plan's text (app/src/agent/capabilities/study.js MAX_PLAN_TEXT)
+MAX_PLAN_TEXT = 8000
+
+
+def run_check(args: dict, caller: dict) -> "dict | None":
+    """study.run's Kind.check (the COMMON bounded-replanning hook): the plan the model wrote (args.plan, JSON text, read
+    exactly as study.js reads it) through plan.validate, BEFORE anything runs. A structured refusal {code, detail, hint}
+    the planner's one repair round hands back, or None. Only for a caller study.run admits (the guide's own gate), so no
+    plan-validation text reaches anyone else (AUDIT S2a). Pure: reads no data."""
+    c = caller if isinstance(caller, dict) else {}
+    if not study_allowed(c.get("user_id"), c.get("role")):
+        return None
+    from api.services.uct_agent.study import plan
+    raw = (args or {}).get("plan") if isinstance(args, dict) else None
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) and len(raw) <= MAX_PLAN_TEXT else None
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, dict):
+        return {"code": "bad_plan", "detail": f"the plan must be one JSON object of at most {MAX_PLAN_TEXT} characters"}
+    _norm, why = plan.validate(parsed)
+    if not why:
+        return None
+    out = {"code": why["code"], "detail": why["detail"]}
+    if why.get("hint"):
+        out["hint"] = why["hint"]
+    return out
+
+
 def _guide(caller: dict) -> list:
     """study.run's planner guide (study/guide.py): the armed datasets through the door, the operators, the plan format and
     worked plans; value-free. The gateway hands it to turn._catalog_lines while study.run is activated, and ONLY for a
@@ -189,7 +219,7 @@ def register(registry) -> None:
         description="Dataset and field schema for UCT Agent studies (ids, labels, units, cadence); never a value."))
     registry.register(Kind(
         name=RUN_KIND, fn=_run, freshness="periodic", category="market", owner="agent-lead",
-        validate=run_precheck, model_isolated=True, guide=_guide,
+        validate=run_precheck, model_isolated=True, guide=_guide, check=run_check,
         description="Run a validated study plan on the server; the member sees the answer, the model never does."))
     registry.register(Kind(
         name=EXPLAIN_KIND, fn=_explain, freshness="periodic", category="market", owner="agent-lead",

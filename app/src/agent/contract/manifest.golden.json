@@ -35,7 +35,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.setTimeframe",
@@ -75,7 +76,13 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": {
+    "timeframe": [
+     "next",
+     "previous"
+    ]
+   }
   },
   {
    "name": "chart.setSymbol",
@@ -103,7 +110,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.setSession",
@@ -135,7 +143,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.setScale",
@@ -168,7 +177,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.applyTheme",
@@ -253,7 +263,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.setBackground",
@@ -281,7 +292,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.setCandleColors",
@@ -319,7 +331,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "volume.setState",
@@ -352,7 +365,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.setSetting",
@@ -502,7 +516,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
+   "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\"",
+   "repeatable": null
   },
   {
    "name": "chart.applyTemplate",
@@ -530,7 +545,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.resetDefaults",
@@ -552,7 +568,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.goToDate",
@@ -580,7 +597,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.replay",
@@ -636,7 +654,8 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"date\":\"YYYY-MM-DD\"} to replay from a date; {\"date\":null} to EXIT replay (\"exit replay\", \"leave replay\", \"replay off\", \"show every bar again\") — the JSON null, never the word \"null\" and never an \"exit\" or \"enabled\" key."
+   "shape": "{\"date\":\"YYYY-MM-DD\"} to replay from a date; {\"date\":null} to EXIT replay (\"exit replay\", \"leave replay\", \"replay off\", \"show every bar again\") — the JSON null, never the word \"null\" and never an \"exit\" or \"enabled\" key.",
+   "repeatable": null
   },
   {
    "name": "chart.compare",
@@ -678,7 +697,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.addCustomTimeframe",
@@ -721,7 +741,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.add",
@@ -775,7 +796,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "widget.addCharts",
@@ -949,7 +971,8 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"symbols\":[\"NVDA\"],\"timeframe\":\"D\",\"chart_type\":null,\"exact\":null} or {\"symbols\":{\"from\":\"<watchlist ref or screen as>\",\"top\":2},\"timeframe\":null,\"chart_type\":null,\"exact\":null}; timeframe 1|5|15|30|60|D|W|M (D daily, W weekly, M monthly, 60 hourly). No other keys: indicators, a row or a position cannot be set here — plan the charts alone and say in `reply` that indicators can be added next. ⛔ With NO chart in <workspace_context>, \"add / open / show a <timeframe> chart of <symbol>\" is THIS op on the workspace entry — never chart.setSymbol / chart.setTimeframe on a chart that does not exist."
+   "shape": "{\"symbols\":[\"NVDA\"],\"timeframe\":\"D\",\"chart_type\":null,\"exact\":null} or {\"symbols\":{\"from\":\"<watchlist ref or screen as>\",\"top\":2},\"timeframe\":null,\"chart_type\":null,\"exact\":null}; timeframe 1|5|15|30|60|D|W|M (D daily, W weekly, M monthly, 60 hourly). No other keys: indicators, a row or a position cannot be set here — plan the charts alone and say in `reply` that indicators can be added next. ⛔ With NO chart in <workspace_context>, \"add / open / show a <timeframe> chart of <symbol>\" is THIS op on the workspace entry — never chart.setSymbol / chart.setTimeframe on a chart that does not exist.",
+   "repeatable": true
   },
   {
    "name": "layout.current",
@@ -971,7 +994,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.list",
@@ -993,7 +1017,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.open",
@@ -1021,7 +1046,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.saveAs",
@@ -1049,7 +1075,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.saveCurrent",
@@ -1071,7 +1098,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.rename",
@@ -1119,7 +1147,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"layout\":\"<id from layouts>\",\"name\":\"<new name>\"}"
+   "shape": "{\"layout\":\"<id from layouts>\",\"name\":\"<new name>\"}",
+   "repeatable": null
   },
   {
    "name": "layout.create",
@@ -1147,7 +1176,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.delete",
@@ -1175,7 +1205,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.duplicate",
@@ -1210,7 +1241,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.pinToBar",
@@ -1238,7 +1270,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.unpinFromBar",
@@ -1266,7 +1299,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "layout.moveOnBar",
@@ -1298,7 +1332,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.list",
@@ -1320,7 +1355,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.show",
@@ -1351,7 +1387,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.add",
@@ -1405,7 +1442,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.remove",
@@ -1436,7 +1474,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.keepOnly",
@@ -1467,7 +1506,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.clear",
@@ -1489,7 +1529,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.delete",
@@ -1511,7 +1552,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.create",
@@ -1546,7 +1588,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "watchlist.rename",
@@ -1574,7 +1617,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.reorder",
@@ -1617,7 +1661,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.setNote",
@@ -1649,7 +1694,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.sortColumn",
@@ -1703,7 +1749,8 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"column\":\"RVOL\",\"direction\":\"desc\"}"
+   "shape": "{\"column\":\"RVOL\",\"direction\":\"desc\"}",
+   "repeatable": null
   },
   {
    "name": "watchlist.setColumns",
@@ -1745,7 +1792,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"add\":[\"RVOL\"],\"hide\":[\"Volume\"],\"reset\":false}"
+   "shape": "{\"add\":[\"RVOL\"],\"hide\":[\"Volume\"],\"reset\":false}",
+   "repeatable": null
   },
   {
    "name": "watchlist.arrangeColumns",
@@ -1794,7 +1842,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.step",
@@ -1845,7 +1894,13 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": {
+    "direction": [
+     "next",
+     "previous"
+    ]
+   }
   },
   {
    "name": "watchlist.readView",
@@ -1876,7 +1931,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.setFlag",
@@ -1911,7 +1967,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "screener.run",
@@ -2166,7 +2223,8 @@
      ]
     }
    },
-   "shape": "a refinement that only changes the ORDER (\"sort them by 3-month performance\") is {\"filters\":[],\"sort_field\":\"chg_pct_3m\",\"sort_dir\":\"desc\",\"mode\":\"refine\",\"show\":null,\"as\":null,\"within\":null,\"logic\":null,\"rank\":null} — filters is ALWAYS present ([] when nothing is added), sort_field is a key from `fields`, sort_dir is exactly \"asc\" or \"desc\" (never \"descending\"), and there is no nested \"sort\" object."
+   "shape": "a refinement that only changes the ORDER (\"sort them by 3-month performance\") is {\"filters\":[],\"sort_field\":\"chg_pct_3m\",\"sort_dir\":\"desc\",\"mode\":\"refine\",\"show\":null,\"as\":null,\"within\":null,\"logic\":null,\"rank\":null} — filters is ALWAYS present ([] when nothing is added), sort_field is a key from `fields`, sort_dir is exactly \"asc\" or \"desc\" (never \"descending\"), and there is no nested \"sort\" object.",
+   "repeatable": null
   },
   {
    "name": "screener.runSaved",
@@ -2240,7 +2298,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "screener.state",
@@ -2262,7 +2321,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "screener.listSaved",
@@ -2284,7 +2344,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "alert.list",
@@ -2335,7 +2396,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "alert.create",
@@ -2375,7 +2437,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "alert.delete",
@@ -2397,7 +2460,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorAlert.list",
@@ -2441,7 +2505,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorAlert.create",
@@ -2558,7 +2623,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "indicatorAlert.toggle",
@@ -2586,7 +2652,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorAlert.delete",
@@ -2608,7 +2675,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "stock.profile",
@@ -2636,7 +2704,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "stock.earnings",
@@ -2664,7 +2733,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "stock.compare",
@@ -2695,7 +2765,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "breadth.show",
@@ -2831,7 +2902,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "breadth.history",
@@ -2946,7 +3018,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "settings.show",
@@ -2968,7 +3041,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "settings.setAppTheme",
@@ -3019,7 +3093,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "settings.setDefaultTimeframe",
@@ -3054,7 +3129,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "settings.setAlertSound",
@@ -3105,7 +3181,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "app.open",
@@ -3179,7 +3256,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "news.latest",
@@ -3214,7 +3292,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "news.catalysts",
@@ -3242,7 +3321,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "settings.setWatchlistDigest",
@@ -3275,7 +3355,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "screener.saveAs",
@@ -3303,7 +3384,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "screener.duplicateSaved",
@@ -3338,7 +3420,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "screener.renameSaved",
@@ -3370,7 +3453,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "screener.deleteSaved",
@@ -3398,7 +3482,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.remove",
@@ -3426,7 +3511,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.move",
@@ -3476,7 +3562,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.arrange",
@@ -3520,7 +3607,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartGrid.set",
@@ -3610,7 +3698,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "board.duplicateChart",
@@ -3638,7 +3727,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "widget.setLink",
@@ -3681,7 +3771,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.showList",
@@ -3713,7 +3804,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.setOption",
@@ -3753,7 +3845,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.readOptions",
@@ -3781,7 +3874,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.sendToJournal",
@@ -3822,7 +3916,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.open",
@@ -3850,7 +3945,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.showList",
@@ -3900,7 +3996,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "watchlist.exportList",
@@ -3940,7 +4037,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.showScan",
@@ -3980,7 +4078,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.applyThemeAll",
@@ -4065,7 +4164,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.resize",
@@ -4107,7 +4207,15 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": {
+    "edge": [
+     "left",
+     "right",
+     "top",
+     "bottom"
+    ]
+   }
   },
   {
    "name": "board.swap",
@@ -4139,7 +4247,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "widget.selectTab",
@@ -4171,7 +4280,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.renameTab",
@@ -4210,7 +4320,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.closeTab",
@@ -4242,7 +4353,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "widget.addTab",
@@ -4293,7 +4405,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "chart.addTab",
@@ -4346,7 +4459,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "chart.selectTab",
@@ -4378,7 +4492,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.closeTab",
@@ -4410,7 +4525,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chart.renameTab",
@@ -4446,7 +4562,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "only for a chart widget's TAB the member names as a tab (\"rename the tab\"). \"rename <a layout name> to …\" is layout.rename."
+   "shape": "only for a chart widget's TAB the member names as a tab (\"rename the tab\"). \"rename <a layout name> to …\" is layout.rename.",
+   "repeatable": null
   },
   {
    "name": "chart.linkTab",
@@ -4492,7 +4609,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.addTrendline",
@@ -4570,7 +4688,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.addRay",
@@ -4648,7 +4767,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.addRectangle",
@@ -4726,7 +4846,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.addFib",
@@ -4804,7 +4925,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.addHorizontalRay",
@@ -4856,7 +4978,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.addText",
@@ -4899,7 +5022,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.addAvwap",
@@ -4938,7 +5062,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.list",
@@ -4960,7 +5085,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.addLevel",
@@ -5008,7 +5134,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.style",
@@ -5070,7 +5197,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.remove",
@@ -5098,7 +5226,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setVisible",
@@ -5130,7 +5259,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.lock",
@@ -5162,7 +5292,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setLevel",
@@ -5194,7 +5325,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setAllVisible",
@@ -5222,7 +5354,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.clear",
@@ -5244,7 +5377,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.add",
@@ -5329,7 +5463,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.setAnchors",
@@ -5387,7 +5522,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setProps",
@@ -5467,7 +5603,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setFibLevels",
@@ -5567,7 +5704,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setAlert",
@@ -5617,7 +5755,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.duplicateTo",
@@ -5659,7 +5798,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.duplicate",
@@ -5687,7 +5827,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.setPositionAlerts",
@@ -5727,7 +5868,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.setActiveBoard",
@@ -5755,7 +5897,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.createBoard",
@@ -5786,7 +5929,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "drawing.renameBoard",
@@ -5818,7 +5962,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.deleteBoard",
@@ -5846,7 +5991,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.list",
@@ -5882,7 +6028,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.openCreate",
@@ -5920,7 +6067,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.add",
@@ -5975,7 +6123,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "indicator.remove",
@@ -6003,7 +6152,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.update",
@@ -6055,7 +6205,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.show",
@@ -6083,7 +6234,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.hide",
@@ -6111,7 +6263,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.draft",
@@ -6153,7 +6306,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.previewDraft",
@@ -6181,7 +6335,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.saveDraft",
@@ -6219,7 +6374,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.undoDraft",
@@ -6241,7 +6397,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicator.discardDraft",
@@ -6263,7 +6420,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.copyLook",
@@ -6291,7 +6449,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.removeTimeframe",
@@ -6319,7 +6478,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.favoriteTimeframe",
@@ -6351,7 +6511,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.compareDisplay",
@@ -6408,7 +6569,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.setRange",
@@ -6436,7 +6598,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.resetView",
@@ -6458,7 +6621,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.openSettings",
@@ -6480,7 +6644,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.stepBars",
@@ -6516,7 +6681,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "chartSetup.zoom",
@@ -6552,7 +6718,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "chartSetup.autoScale",
@@ -6574,7 +6741,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.setIndicatorsHidden",
@@ -6602,7 +6770,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.setMovingAverages",
@@ -6630,7 +6799,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.saveTemplate",
@@ -6662,7 +6832,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.deleteTemplate",
@@ -6690,7 +6861,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartSetup.compareGroup",
@@ -6749,7 +6921,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartMenu.askAi",
@@ -6771,7 +6944,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartMenu.resetWatermark",
@@ -6793,7 +6967,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartFeatures.companyPanel",
@@ -6846,7 +7021,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartFeatures.earningsStrip",
@@ -6879,7 +7055,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "chartReplay.playback",
@@ -6946,7 +7123,13 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": {
+    "op": [
+     "forward",
+     "back"
+    ]
+   }
   },
   {
    "name": "drawing.positionCalculator",
@@ -7003,7 +7186,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.saveDefaults",
@@ -7031,7 +7215,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "drawing.favoriteTool",
@@ -7084,7 +7269,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorStyle.set",
@@ -7142,7 +7328,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorStyle.placeIn",
@@ -7174,7 +7361,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorStyle.setCalcTimeframe",
@@ -7206,7 +7394,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "pane.move",
@@ -7253,7 +7442,13 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": {
+    "to": [
+     "up",
+     "down"
+    ]
+   }
   },
   {
    "name": "pane.resize",
@@ -7288,7 +7483,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorCopy.duplicate",
@@ -7316,7 +7512,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "indicatorCopy.copyTo",
@@ -7351,7 +7548,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorTemplate.list",
@@ -7373,7 +7571,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorTemplate.apply",
@@ -7401,7 +7600,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorTemplate.save",
@@ -7433,7 +7633,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "indicatorTemplate.delete",
@@ -7461,7 +7662,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "volumeProfile.set",
@@ -7513,7 +7715,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "definition.search",
@@ -7553,7 +7756,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "definition.describe",
@@ -7581,7 +7785,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "definition.duplicate",
@@ -7609,7 +7814,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "definition.delete",
@@ -7637,7 +7843,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "definition.valueOn",
@@ -7669,7 +7876,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "uctIntelligence.set",
@@ -7719,7 +7927,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "agent.capabilities",
@@ -7775,7 +7984,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "agent.undo",
@@ -7850,7 +8060,8 @@
     "scope": "last"
    },
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "guide.explain",
@@ -7878,7 +8089,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "guide.show",
@@ -7973,7 +8185,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "calendar.day",
@@ -8004,7 +8217,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "periodSort.run",
@@ -8105,7 +8319,8 @@
     "markStart": "off"
    },
    "defaultsWhen": null,
-   "shape": "{\"start\":\"2026-10-01\",\"end\":null,\"group\":\"stocks\",\"replay\":false,\"markStart\":\"off\"}"
+   "shape": "{\"start\":\"2026-10-01\",\"end\":null,\"group\":\"stocks\",\"replay\":false,\"markStart\":\"off\"}",
+   "repeatable": null
   },
   {
    "name": "periodSort.dock",
@@ -8127,7 +8342,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "newsLibrary.save",
@@ -8159,7 +8375,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "newsLibrary.setNote",
@@ -8199,7 +8416,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "newsLibrary.collection",
@@ -8242,7 +8460,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "newsLibrary.deleteCollection",
@@ -8270,7 +8489,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "newsLibrary.toNotebook",
@@ -8298,7 +8518,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "newsLibrary.place",
@@ -8334,7 +8555,8 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "recentlyDeleted.list",
@@ -8382,7 +8604,8 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "recentlyDeleted.restore",
@@ -8439,7 +8662,8 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": true
   },
   {
    "name": "compare.openView",
@@ -8521,7 +8745,8 @@
     "tab": "rotation"
    },
    "defaultsWhen": null,
-   "shape": null
+   "shape": null,
+   "repeatable": null
   },
   {
    "name": "multiChart.set",
@@ -8610,7 +8835,13 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"op\":\"layout\",\"rows\":2,\"cols\":3,\"on\":null,\"name\":null,\"direction\":null}"
+   "shape": "{\"op\":\"layout\",\"rows\":2,\"cols\":3,\"on\":null,\"name\":null,\"direction\":null}",
+   "repeatable": {
+    "direction": [
+     "next",
+     "previous"
+    ]
+   }
   },
   {
    "name": "multiChart.cell",
@@ -8648,7 +8879,8 @@
    },
    "defaults": null,
    "defaultsWhen": null,
-   "shape": "{\"op\":\"maximize\"}"
+   "shape": "{\"op\":\"maximize\"}",
+   "repeatable": null
   }
  ]
 }

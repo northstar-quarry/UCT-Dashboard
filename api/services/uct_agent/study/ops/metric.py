@@ -22,6 +22,7 @@ from typing import Optional
 
 from api.services.uct_agent.study import expr as E
 from api.services.uct_agent.study import policy
+from api.services.uct_agent.study.ops import not_taken
 from api.services.uct_agent.study.ops import (AFTER_EVENT, SERIES_REF, OpRefused, OpSpec, Result, Table, after_event,
                                               reads_nothing, register_op)
 
@@ -40,7 +41,7 @@ def _check_args(a: dict) -> Optional[str]:
     if name in RESERVED:
         return f"{name!r} is reserved; choose another metric name"
     if not set(a) <= {"expr", "name"}:
-        return "metric takes expr and name"
+        return not_taken(a, {"expr", "name"}, "metric takes expr and name")
     try:
         E.parse(a.get("expr"), check_hidden=False)       # hidden fields: plan._column_refusal via columns_used
     except E.ExprError as e:

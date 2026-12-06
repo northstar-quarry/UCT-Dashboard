@@ -50,6 +50,18 @@ def read_source(t: "Table", key: str) -> Optional[tuple]:
     return tuple(c["source"]) if c and c.get("source") else UNKNOWN_LINEAGE
 
 
+def not_taken(a: dict, allowed, sentence: str) -> str:
+    """An operator's "<op> takes ..." refusal, naming the arguments it was given that it does not take (2026-12-05: a
+    refusal names exactly what to fix, so the planner's one repair round and the member can act on it)."""
+    extra = sorted(str(k)[:24] for k in set(a) - set(allowed))
+    return f"{sentence} (not {', '.join(extra[:4])})" if extra else sentence
+
+
+def said(v) -> str:
+    """A word the plan gave, quoted and bounded, for a refusal that names it (the model's own text, never a value read)."""
+    return repr(str(v)[:24])
+
+
 def one_source(srcs) -> tuple:
     """The source a column computed from several read sources carries: the one, when they agree; else UNKNOWN_LINEAGE
     (conservative: a mix is never stated as any one of them; the table's `sources` hold every one)."""

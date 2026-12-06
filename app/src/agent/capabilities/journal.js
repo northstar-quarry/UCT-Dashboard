@@ -107,6 +107,8 @@ export function registerJournalCapabilities() {
 
   registerCapability({
     name: 'journal.createNote',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     surfaces: ['journal'],
     target: 'journal',
     createsResource: true,

@@ -1075,6 +1075,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'board.duplicateChart',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     summary: 'Duplicate one chart: its cell is split in two and a copy (same ticker, timeframe, look and indicators, not linked) appears in the other half. Nothing else moves. One change, one Undo.',
     hints: 'target = the ref of the board entry; widget = the chart widget\'s id.',
     args: { type: 'object', properties: { widget: widgetArg }, required: ['widget'], additionalProperties: false },
@@ -1666,6 +1668,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'widget.resize',
+    // #3984: a repeat of these values is a further step, never a duplicate change (validate.step_duplicate)
+    repeatable: { edge: ['left', 'right', 'top', 'bottom'] },   // moves an edge BY cells from where it is
     summary: 'Resize ONE widget by moving one of its edges, exactly like dragging that edge: the widget the edge moves into shrinks (never below its minimum); nothing leaves the board.',
     hints: 'target = the ref of the board entry; widget = its id; edge = left | right | top | bottom; by = cells to move the edge OUTWARD (positive = bigger, negative = smaller). '
       + '"Make my watchlist narrower and give the chart more space" = resize the CHART toward the watchlist (the watchlist shrinks), or the watchlist inward then widget.arrange fill on the chart.',
@@ -1707,6 +1711,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'board.swap',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     summary: 'Swap two widgets\' places on the board. Side by side (same rows) or stacked (same columns): each keeps its own size and they trade sides. Otherwise only two widgets of the same size can trade cells. Nothing else moves.',
     hints: 'target = the ref of the board entry; a, b = the two widgets\' ids. "move my watchlist to the right" when the chart is on the right = swap the watchlist and that chart.',
     args: { type: 'object', properties: { a: widgetArg, b: widgetArg }, required: ['a', 'b'], additionalProperties: false },
@@ -1801,6 +1807,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'widget.addTab',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     summary: 'Add another widget as a TAB inside an existing (non-chart) widget — the widget header\'s "+" — and show it. Nothing else on the board moves. Undo closes it.',
     hints: `target = the ref of the board entry; widget = its id; type = one of ${WIDGET_TAB_TYPES.join(', ')}. For a chart's own tabs (symbols, timeframes) use chart.addTab.`,
     args: { type: 'object', properties: { widget: widgetArg, type: { type: 'string', enum: [...WIDGET_TAB_TYPES] } }, required: ['widget', 'type'], additionalProperties: false },
@@ -1842,6 +1850,8 @@ export function registerBoardCapabilities() {
   reg({
     ...common,
     name: 'chart.addTab',
+    // #3984: every repeat is intended (a creator / a relative step), so step.duplicate never folds it (validate.py)
+    repeatable: true,
     summary: 'Add a new chart TAB to a chart widget (the tab strip\'s "+"), on the same link color as the tab showing now, and switch to it.',
     hints: `target = the ref of the board entry; widget = the chart widget's id; timeframe = ${CHART_TIMEFRAMES.join('|')} or null (daily); name = a label for the tab or null. The new tab follows the same symbol until its link color is changed (chart.linkTab). Only when the member asks for a TAB: several CHARTS ("on four charts", "N charts for …") are chartGrid.set or widget.addCharts, never tabs of one chart.`,
     args: { type: 'object', properties: { widget: widgetArg, timeframe: { type: ['string', 'null'], enum: [...CHART_TIMEFRAMES, null] }, name: { type: ['string', 'null'] } }, required: ['widget', 'timeframe', 'name'], additionalProperties: false },
