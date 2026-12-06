@@ -314,8 +314,8 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
  * @returns {{drawn:object, skipped:object}}
  */
 export function paintObjects(ctx, state, m) {
-  const drawn = { line: 0, label: 0, box: 0, linefill: 0, table: 0 }
-  const skipped = { line: 0, label: 0, box: 0, linefill: 0, table: 0 }
+  const drawn = { line: 0, label: 0, box: 0, linefill: 0, table: 0, polyline: 0 }
+  const skipped = { line: 0, label: 0, box: 0, linefill: 0, table: 0, polyline: 0 }
   // ⭐⭐ WHERE IT DREW, NOT JUST THAT IT DREW. A count says the loop ran; a
   // bounding box says whether anything landed on the pane. The first live run
   // reported `drawn: 2` beside an empty raster, and the two facts together are
@@ -500,6 +500,48 @@ export function paintObjects(ctx, state, m) {
     ctx.fill()
     ctx.restore()
     drawn.linefill += 1
+  }
+
+  // ⭐⭐ ENGINE 102 — polylines, in creation order: the fill (a `closed` shape's inside) under its
+  // own outline. `curved = false` is straight segments point to point; `curved = true` passes
+  // through every point on a Catmull-Rom curve (drawn as cubic Béziers).
+  for (const pl of state.polylines || []) {
+    const pts = []
+    for (const q of pl.points || []) {
+      const at = xy(q.x, q.y, q.bx)
+      if (!at || at.y === null) { pts.length = 0; break }
+      pts.push(at)
+    }
+    if (pts.length < 2) { skipped.polyline += 1; continue }
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(pts[0].x, pts[0].y)
+    const n = pts.length
+    const ring = pl.closed
+    const segs = ring ? n : n - 1
+    for (let i = 0; i < segs; i += 1) {
+      const p1 = pts[i]
+      const p2 = pts[(i + 1) % n]
+      if (!pl.curved) { ctx.lineTo(p2.x, p2.y); continue }
+      const p0 = i > 0 ? pts[i - 1] : (ring ? pts[n - 1] : p1)
+      const p3 = i + 2 < n ? pts[i + 2] : (ring ? pts[(i + 2) % n] : p2)
+      ctx.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
+        p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y)
+    }
+    if (ring) ctx.closePath()
+    if (pl.fill_color && ring) {
+      ctx.fillStyle = pl.fill_color
+      ctx.fill()
+    }
+    if (pl.line_width > 0 && pl.line_color) {
+      ctx.strokeStyle = pl.line_color
+      ctx.lineWidth = pl.line_width
+      ctx.setLineDash(DASH[pl.line_style] || [])
+      ctx.stroke()
+    }
+    ctx.restore()
+    for (const q of pts) seen(q.x, q.y)
+    drawn.polyline += 1
   }
 
   for (const lb of state.labels || []) {
