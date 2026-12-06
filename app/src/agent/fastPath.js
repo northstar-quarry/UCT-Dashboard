@@ -22,6 +22,7 @@ import { lexiconFor, correctTypos, setBaseSources } from './nl/lexicon'
 import { chartQualifier, ordinalChart, ORD_RE, timeframeSetOf } from './deixis'
 import { spatialTargetSpan } from './spatialCheck'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
+import { holdsAnotherRequest } from './oneAction'
 
 // Phase 1: "change MY chart to 15 minutes", "change the timeframe to daily", "switch to the 15 minute"
 // are the same obvious commands as "15 minute chart" — no model call.
@@ -78,6 +79,10 @@ export function canon(text) {
 }
 const WORDNUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }
 
+// ONE ACTION ONLY (12-06, wa10): an instant WRITE reading whose captured name holds a second request is declined (oneAction.js)
+const DECLINE = Object.freeze({ decline: true })
+const declines = (op, host) => holdsAnotherRequest(op, (piece) => fastParseExact(piece, { host, controlWords: false }))
+
 function matchClause(raw, host, typed = raw) {
   const lower = canon(raw)
   if (!lower) return null
@@ -100,7 +105,7 @@ function matchClause(raw, host, typed = raw) {
       hits.push({ action: name, args: rest, ...(__target ? { target: __target } : {}), ...(__explicit === true ? { explicit: true } : {}) })
     }
   }
-  return hits.length === 1 ? hits[0] : null      // ambiguous phrase -> let the model decide
+  return hits.length === 1 && !declines(hits[0], host) ? hits[0] : null      // ambiguous phrase -> let the model decide
 }
 
 // Capabilities whose phrases are WHOLE SENTENCES with lists inside them ("add RKLB,
@@ -122,7 +127,7 @@ function matchWhole(text, host, typed = text) {
       hits.push({ action: name, args: rest, ...(__target ? { target: __target } : {}), ...(__explicit === true ? { explicit: true } : {}) })
     }
   }
-  return hits.length === 1 ? hits[0] : null
+  return hits.length !== 1 ? null : hits[0].action && declines(hits[0], host) ? DECLINE : hits[0]
 }
 
 // ── target qualifiers ("the left chart", "on the right", "both charts") ──
@@ -226,6 +231,9 @@ function safeCorrected(r) {
     return c && c.fastCorrect !== false && (c.risk || 'local') === 'local' && c.reversible !== false && !SYMBOL_ACTIONS.has(o.action)
   })
 }
+/** ONE ACTION ONLY: did a whole-sentence reader take this message as ONE write whose captured text holds a second request?
+ *  (compound.js: such a message is the planner's, never split here into an approval-stopped first step.) */
+export const swallowsRequest = (text, { host = null } = {}) => matchWhole(text, host) === DECLINE
 export function fastParse(text, opts = {}) {
   const r = fastParseAny(text, opts)
   // ⛔ SIDE BY SIDE PRESERVES (owner ruling 11-23): "put QQQ next to the SPY chart" is no symbol change of the chart next to SPY —
@@ -347,7 +355,7 @@ export const slashPairs = (s) => (ADD_LEAD.test(s) ? s.replace(/\b(\d{1,3})\/(\d
 /** Capability phrases: whole-sentence ones first, then clause by clause (all or nothing). */
 function capabilityPhrases(text, host, typed = text) {
   const whole = matchWhole(text, host, typed)
-  if (whole) return whole.say ? { kind: 'say', text: whole.say } : { kind: 'ops', ops: [whole], target: null }
+  if (whole) return whole === DECLINE ? null : whole.say ? { kind: 'say', text: whole.say } : { kind: 'ops', ops: [whole], target: null }
   const { text: rest0, target } = extractTarget(text, host)
   // LEGEND family: "press and hold" / "click and hold" is ONE gesture (the legend's Hold mode), never two clauses ("press-hold": a hyphen is a word boundary, so "-and-" would still split)
   const rest = slashPairs(rest0).replace(/\b(press|click|tap) and hold\b/gi, '$1-hold')
