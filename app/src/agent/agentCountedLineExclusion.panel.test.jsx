@@ -210,7 +210,7 @@ describe('#4024 D4 (safety): a stated count that does not fit the line asks, wit
   }, 60000)
 })
 describe('#4024 D5: "the right-hand / righthand …" stays → the right column is excluded and the rest runs with no question', () => {
-  it.each(['the right-hand ones can stay', 'the righthand two can stay', 'the right ones can stay'])('2x2 "make every chart hourly, %s", plan on the left column → runs, no question', async (t) => {
+  it.each(['the right-hand ones can stay', 'the righthand two can stay', 'the right ones can stay', 'the righthand ones can stay'])('2x2 "make every chart hourly, %s", plan on the left column → runs, no question', async (t) => {
     const r = await runV1(GRID, `make every chart hourly, ${t}`, [0, 2])
     expect(r.changed, r.out).toEqual([0, 2])
     expect(asked(r), r.out).toBe(false)

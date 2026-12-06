@@ -1987,7 +1987,7 @@ export function readExclusionObjects(text0, charts = [], opts = {}, place = null
       const generic = (x) => ends && ctx.generic && !off.has('generic') && !XO_ATTR.test(x) && !xoPositionShaped(ordinalDigits(x)) && !REF_SHAPE.test(ordinalDigits(x)) && !xoDeferred(x) && !ACT_COMPLEMENT.test(x) && xoGenericChartSet(x, false)
         && (XO_NOUN_END.test(x) || XO_NOUN_HEAD.test(x)
           || x.split(/\s+/).some(w => /^(?:[A-Z][a-z]{2,}|\$?[A-Z]{2,5}s?)(?:['’]s)?$/.test(w) && !XO_INDICATOR_ABBR.test(w)))
-      const descOf = (x) => XO_DESC_ATTR.test(x) || xoNamesSym(x, charts) || (!off.has('unknown') && (xoUnknownAttr(x) || (XO_DESC_NP.test(x) && !XO_DESC_NP_STOP.test(x)))) || generic(x)
+      const descOf = (x) => !xoPositionShaped(ordinalDigits(x)) && (XO_DESC_ATTR.test(x) || xoNamesSym(x, charts) || (!off.has('unknown') && (xoUnknownAttr(x) || (XO_DESC_NP.test(x) && !XO_DESC_NP_STOP.test(x)))) || generic(x))
       if (!items.length || !items.every(descOf)) continue
       const vs = items.map(x => xoReadItem(x, charts, ctx, { only: ['timeframe', 'type', 'size', 'ticker'] }))
       if (!vs.length || vs.some(v => v.kind === 'none' || v.kind === 'defer')) continue

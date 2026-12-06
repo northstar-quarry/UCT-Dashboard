@@ -71,3 +71,23 @@ describe('D5: "lefthand / righthand" with no separator is the left / right colum
     expect(ex('the right ones can stay')).toEqual(ex('the righthand two can stay'))                  // control: the plain word, same line
   })
 })
+
+// ── stacked on #4024: "the righthand ones can stay" excluded the right column AND added UNPLACED (a needless ask). ROOT CAUSE: the
+// exclusion-object STAY reader took "the righthand ones" for a DESCRIBED set ("the red ones" shape) — its own rule leaves a
+// POSITION's stated keep to the line reader, but the position test (xoPositionShaped) did not know the counted / plural line
+// shape PLURAL_LINE that the line reader places. Now a PLURAL_LINE is position-shaped, and the stay reader's description test
+// skips position-shaped subjects (as its rule says) — the line reader alone places it.
+describe('a plural line that stays is placed by the line reader alone — never also UNPLACED', () => {
+  const ex = (t, rows, cols) => [...excludedCharts(`make every chart hourly, ${t}`, grid(rows, cols))].map(r => (r === UNPLACED ? 'UNPLACED' : r)).sort()
+  it.each([[2, 2], [2, 3]])('%ix%i: righthand / right-hand / right ones, lefthand charts → exactly that column, no UNPLACED', (rows, cols) => {
+    const right = lineOf(rows, cols, 'column', 'last').map(i => `cell:${i}`).sort()
+    const left = lineOf(rows, cols, 'column', 'first').map(i => `cell:${i}`).sort()
+    for (const t of ['the righthand ones can stay', 'the right-hand ones can stay', 'the right ones can stay', 'the righthand charts stay as they are']) expect(ex(t, rows, cols), t).toEqual(right)
+    expect(ex('the lefthand charts stay put', rows, cols)).toEqual(left)
+  })
+  it('controls: D4 (a count that does not fit) is still UNPLACED; a described set the board does not carry is still UNPLACED; a ticker description is still placed', () => {
+    expect(ex('the upper three can stay', 2, 2)).toEqual(['UNPLACED'])
+    expect(ex('the red ones stay as they are', 2, 2)).toEqual(['UNPLACED'])
+    expect(ex('the ZQA ones can stay', 2, 2)).toEqual(['cell:0'])
+  })
+})
