@@ -27,7 +27,11 @@ const mount = (syms, sel) => {
   return m
 }
 const transcript = () => screen.getByTestId('agent-transcript').textContent
-const asked = () => /Which chart|Did you mean/i.test(transcript())
+// A QUESTION is the product's ask form ("Which chart…", "Did you mean…"). A "Not done: …" sentence is accounting, never a
+// question, even when it says "say which charts should be …" (#4033 review), so those sentences are removed before matching.
+const NOT_DONE_SENTENCE = /Not done:[^]*?(?:\.(?=\s|[A-Z]|$)|$)/g
+export const isAsk = (text) => /Which chart|Did you mean/i.test(String(text || '').replace(NOT_DONE_SENTENCE, ''))
+const asked = () => isAsk(transcript())
 const stored = (b, id) => JSON.stringify(b.state.widgets.find(w => w.id === id))
 const symOf = (b, id) => b.state.groupSyms[`N:${id}`]
 const snapshot = (b, ids) => ids.map(id => [stored(b, id), symOf(b, id)])
@@ -56,6 +60,20 @@ const VALUE = [(T) => `switch to ${T}`, (T) => `make this one ${T}`, (T) => `loa
 const ON_BOARD = [['SPY on weekly please', 'timeframe'], ['SPY weekly', 'timeframe'], ['SPY to 1h', 'timeframe'], ['Take SPY to weekly', 'timeframe'], ['SPY with a 20 EMA', 'ema']]
 
 const ids = (syms) => syms.map((_, i) => `w${i}`)
+
+describe('asked(): a question is the ask form; a Not-done accounting line never is', () => {
+  it.each([
+    'Switched timeframe to WeeklyNot done: no chart was set to hourly — say which charts should be hourly and I\'ll change them.',
+    'Not done: no chart was set to hourly and weekly — say which charts should be hourly and weekly and I\'ll change them.',
+    'Not done: I can’t print — use your browser’s Print (Ctrl+P or ⌘P).',
+    'Not done: Which charts should be hourly? Say so and I’ll change them.',
+  ])('control: a reply whose only "which chart" is in a Not-done line is NOT a question: %s', (t) => expect(isAsk(t)).toBe(false))
+  it.each([
+    'Which chart do you mean? Click a chart to select it, or pick one:',
+    'Did you mean Chart (SPY)?',
+    'Done.Not done: no chart was set to hourly — say which charts should be hourly and I\'ll change them.Which chart do you mean?',
+  ])('the product\'s ask forms still count, also after a Not-done line: %s', (t) => expect(isAsk(t)).toBe(true))
+})
 
 describe('TARGET-SHAPED, any verb position: an off-board ticker as the subject → asked, 0 writes', () => {
   const CASES = TICKERS.flatMap(T => TARGET.flatMap(([say, op]) => CONTEXTS.map(([ctx, syms, sel, tail]) => [`${say(T)}${tail}.`, ctx, syms, sel, op])))
