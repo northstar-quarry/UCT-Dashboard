@@ -66,6 +66,22 @@ describe('a reading that needed a typo correction is never an instant action', (
     expect(p.summaries().length).toBeGreaterThan(0)
   }, 20000)
 
+  // AUDIT Y5: the typed word must START with the corrected word — a misspelling inside a word that already ends in "s"
+  // ("canddles" → candles, "bandds" → bands) leaves an "s" after the corrected word's length, and is no inflection
+  it('a MISSPELLED plural ("switch to canddles", "add bollinger bandds") goes to the model; nothing changes on its own', async () => {
+    const { say, board } = p.mount(...ONE())
+    expect(fastParse('switch to canddles', { host: board.host })).toBeNull()
+    expect(fastParse('add bollinger bandds', { host: board.host })).toBeNull()
+    expect(fastParse('switch to candles', { host: board.host })?.kind).toBe('ops')      // control: the exact form is instant
+    const before = JSON.stringify(opts(board))
+    const out = await say('switch to canddles')
+    expect(p.turns()).toBe(1)
+    expect(out).toContain(MODEL_SENTINEL)
+    expect(JSON.stringify(opts(board))).toBe(before)
+    expect(p.summaries()).toEqual([])
+    expect(inflectionReadings([{ text: '', changes: [{ from: 'canddles', to: 'candles' }] }])).toBeNull()
+  }, 20000)
+
   it('a plural reads exactly as its singular would ("show volumes", "log scales"); "lines" is itself a known word (never corrected, as on master)', () => {
     const { board } = p.mount(...ONE())
     const read = (t) => fastParse(t, { host: board.host })
