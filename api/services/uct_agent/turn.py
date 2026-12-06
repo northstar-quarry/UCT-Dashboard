@@ -440,6 +440,12 @@ _JSON_TYPES = {"string": str, "boolean": bool, "null": type(None), "object": dic
 def _value_ok(spec: dict, v: Any) -> bool:
     types = spec.get("type")
     types = [types] if isinstance(types, str) else list(types or [])
+    # null is "absent": where the schema's type allows null, None passes BEFORE any structural check (enum, items, a
+    # nested object's required properties apply only to a PRESENT value). Before, a nullable object with properties
+    # (screener.runSaved `compare`) refused its own null, and every model-planned runSaved was unreadable (capreg server
+    # replay, 2026-12-05). Only None is affected: every non-null value is checked exactly as before.
+    if v is None and "null" in types:
+        return True
 
     def is_t(t: str) -> bool:
         if t == "number":

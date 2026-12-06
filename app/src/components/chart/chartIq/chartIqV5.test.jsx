@@ -69,6 +69,16 @@ describe('v5 drawings', () => {
     expect(g.textContent).toContain('trend')
     expect(g.textContent).toContain('40%')
   })
+
+  it('a read with no grade letter shows the checklist count instead (the letter did not rank outcomes)', () => {
+    const data = { ticker: 'ABC', asof: '2026-10-30', thesis: 'x', card: [], clean: [], engine: 'v5',
+      read: { grade: { letter: null, checks: '1 of 2', factors: [{ name: 'trend', ok: true, value: 'up' }, { name: 'depth', ok: false, value: '40%' }] } } }
+    render(<ChartIqPanel data={data} layers={defaultLayers()} onLayer={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    const g = screen.getByTestId('chart-iq-grade')
+    expect(g.textContent).toContain('Base checklist: 1 of 2 pass')
+    expect(g.textContent).not.toContain('Base grade')
+  })
 })
 
 describe('v5 shading (base box, buy-zone band, gap-zone band)', () => {

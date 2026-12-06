@@ -1,5 +1,7 @@
 """The setup-quality grade for the current base: a table of named factors, each shown with its value and whether it passes.
-The letter is a count of passed factors (no probability, no hidden weights): A = all but at most one, B = 70%+, C = 50%+, D = less.
+read.py shows the count of passed factors, not a letter: on 2018-2021 random charts (lab dump_features.py, volatility-adjusted
++3 ATR / -1.5 ATR after the breakout) the letter did not order outcomes (A 1.06, B 1.24, C 1.12, D 1.07 win/loss), so a letter
+would claim a ranking the data does not support. letter() is kept for the older consumers of this module.
 
 Factors (IBD/MarketSurge conventions):
   trend           close over a rising 50-day, 50-day over the 200-day

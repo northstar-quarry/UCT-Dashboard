@@ -161,6 +161,27 @@ def analyze_v5(ticker, asof=None, opts=None):
         return {"error": "%s: %s" % (ticker, type(e).__name__)}
 
 
+V5_BEAR = ("Wedge drop", "Exhaustion extension", "Downtrend (no long)")
+CYCLE_LEGS = 6          # the latest legs of the cycle; older history is noise on the chart
+
+
+def _v5_cycle(read, first_day):
+    """The cycle of price action on the chart (2026-12-05: v5 named the current state in text only). Each state change in the
+    window becomes a marker in the v4 shape the overlay already draws: a bear stage above the bar, a bull stage below it."""
+    out = []
+    for e in (read.get("cycle") or {}).get("events") or []:
+        if e["d"] < first_day or (out and out[-1]["stage"] == e["state"]):      # a repeat of the same state is not a new leg
+            continue
+        out.append({"d": e["d"], "stage": e["state"], "why": e.get("why", ""), "shown": True, "bear": e["state"] in V5_BEAR})
+    return out[-CYCLE_LEGS:]
+
+
+def _v5_watches(read):
+    """What would make this a trade from here, as trigger / stop lines (v4 shape). The pivot is left out: the base draws it."""
+    return [{"kind": w["kind"], "trigger": round(w["price"], 2), "stop": round(w["stop"], 2) if w.get("stop") else None}
+            for w in read.get("watch") or [] if w.get("price") and w["kind"] != "pivot"]      # the base already draws its pivot
+
+
 def _daily(ticker, asof, n=520):
     rows = _db.bars().execute(
         "SELECT ts,o,h,l,c,v FROM (SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf='D' AND ts<=? ORDER BY ts DESC LIMIT ?) ORDER BY ts",
@@ -188,5 +209,5 @@ def _analyze_v5(ticker, asof, opts):
     w = bars[-WINDOW:]
     return {"ticker": ticker, "asof": last, "requested": asof, "window": [w[0]["t"], last], "bars": bars,
             "clean": r["clean"], "card": r["card"], "thesis": r["thesis"], "read": r["read"], "context": "", "rs": [],
-            "candles": [], "cycle": [], "buydays": [], "gaps": [], "watches": [], "market": "", "raw": [],
-            "timing": {}, "engine": "v5", "version": r["version"], "built_s": round(time.time() - t0, 2)}
+            "candles": [], "cycle": _v5_cycle(r["read"], w[0]["t"]), "buydays": [], "gaps": [], "watches": _v5_watches(r["read"]),
+            "market": "", "raw": [], "timing": {}, "engine": "v5", "version": r["version"], "built_s": round(time.time() - t0, 2)}

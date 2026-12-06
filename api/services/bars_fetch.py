@@ -5306,9 +5306,24 @@ def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
     return False
 
 
-def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) -> bool:
-    """A fill of `win_key` ended "gap". True when this settles the window (marked final, `none`): an earlier gap end at
-    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff."""
+def _run_first_t(ticker_up: str, tf: str, bars: int, to_key: int):
+    """The oldest stored row of the window's run (`_window_read`), or None when it holds none."""
+    try:
+        rows, _trimmed = _window_read(ticker_up, tf, bars, to_key)
+        return int(rows[0][0]) if rows else None
+    except Exception:  # noqa: BLE001 - no run read: the probe stays at the cutoff, which can only refuse
+        return None
+
+
+def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, first_t=None) -> bool:
+    """A fill of `win_key` ended "gap". True when this settles the window (marked final): an earlier gap end at
+    least _TO_WINDOW_FAIL_TTL ago, and the vendor holds no intraday bar at or before the cutoff (`none`: the window
+    is empty for good).
+    (2026-12-06, production: BLZRU 5m `to=` its first session answered `filling` on every ask, for good, with a
+    vendor refetch every ~20 s) A SHORT WINDOW THAT HOLDS ROWS asks the vendor for anything OLDER THAN ITS OWN RUN
+    (`first_t`: the run's oldest stored row). Asked at the cutoff, the run itself answered yes every time, so a
+    listing's first sessions never settled where the rounds stay under _TO_LISTING_EMPTY_DAYS (1m, 5m, 15m) and the
+    daily rule does not say "no". Final, never `none`: the window has rows."""
     gap_key = "towingap_" + win_key[len("towin_"):]
     first = cache.get(gap_key)
     now = _time.time()
@@ -5317,9 +5332,12 @@ def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int) ->
         return False
     if now - float(first) < _TO_WINDOW_FAIL_TTL:
         return False
-    if _vendor_has_intraday_before(ticker_up, tf, to_key):
+    held = bool(n) and first_t is not None
+    # (30m / 60m are built from the 15m series: its bars are the ones that could be older than the run)
+    probe_tf = "15" if held and str(tf) in ("30", "60") else tf
+    if _vendor_has_intraday_before(ticker_up, probe_tf, int(first_t) - 1 if held else to_key):
         return False                         # the vendor HAS earlier bars: a temporary gap, keep warming
-    cache.set(win_key, {"n": int(n), "final": True, "none": True}, ttl=_TO_WINDOW_TTL)
+    cache.set(win_key, {"n": int(n), "final": True, **({} if held else {"none": True})}, ttl=_TO_WINDOW_TTL)
     return True
 
 
@@ -5645,7 +5663,8 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                                 cache.set(_win_key, {"n": int(_n), "final": _why in ("floor", "listing")},
                                           ttl=_TO_WINDOW_TTL)
                                 _window_warming_reset(_win_key)
-                            elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n):
+                            elif _why == "gap" and _note_gap_end(_win_key, ticker_up, tf, to_key, _n,
+                                                                 _run_first_t(ticker_up, tf, eff_bars, to_key) if _n else None):
                                 _window_warming_reset(_win_key)   # settled: no vendor intraday before the cutoff
                             else:
                                 cache.set(_win_fail_key, 1, ttl=_TO_WINDOW_FAIL_TTL)
