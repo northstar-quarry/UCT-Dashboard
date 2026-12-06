@@ -35,6 +35,24 @@ describe('state rail: "move / transfer X from A to B"', () => {
     const b = addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'], { remove: items('NVDA') })
     expect(refused('move MSFT from Swing to Momentum', [SWING(), b])).toMatch(/didn.t ask/)
   })
+  it('refused: B also removes — EVEN when the words license that removal ("…and remove NVDA from Momentum"): the transfer licence needs an add-only B (stateEffects.listAddsOf)', () => {
+    // the NVDA removal is permitted by its own destroy verb; only the add-only condition stands between this plan and the MSFT removal
+    const b = addPlan('w1', 'Momentum', ['NVDA', 'AMD'], ['MSFT'], { remove: items('NVDA', 'AMD').slice(0, 1) })
+    expect(refused('move MSFT from Swing to Momentum and remove NVDA from Momentum', [SWING(), b])).toMatch(/MSFT from your “Swing” watchlist/)
+    expect(refused('remove NVDA from Momentum', [b])).toBe(null)                                // control: B's own removal alone is licensed
+  })
+  it('refused: the verb must be the exact word at the clause start — "movers", "movement", "transferable" inside an add license nothing', () => {
+    const core = (s) => addPlan('w9', 'Core', ['SPY'], s)
+    expect(refused('add the movers from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    expect(refused('copy the movement names from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    expect(refused('add the transferable ones from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    // (each with the ticker said, so an unanchored verb WOULD read X = MSFT, A = Swing, B = Core)
+    expect(refused('add the movers MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    expect(refused('copy the movement MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    expect(refused('add the transferable MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toMatch(/didn.t change anything: .*MSFT from your “Swing” watchlist/)
+    // control: the anchored verb, with one word before it, still reads
+    expect(refused('please move MSFT from Swing to Core', [SWING(), core(['MSFT'])])).toBe(null)
+  })
   it('refused: no "from A" / no B / negated / Y ≠ X', () => {
     const add = addPlan('w1', 'Momentum', ['NVDA'], ['MSFT'])
     expect(refused('move MSFT to Momentum', [SWING(), add])).toMatch(/didn.t ask/)

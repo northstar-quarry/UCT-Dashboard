@@ -525,8 +525,10 @@ function targetMismatch(e, c) {
 // ⛔ (wa5 TRANSFER, 12-06; AUDIT-1 + AUDIT-2 conditions) "move / transfer X from A to B" licenses removing EXACTLY X from EXACTLY A —
 // both lists named, A holding X — and ONLY when this same plan adds exactly X to the list B the words name (stateEffects:
 // addsTo). "move" alone stays a non-destroying verb (a widget / drawing move); no B, no add, another symbol or list → refused.
-// (The add commits BEFORE the removal: runtime.transferOrder.)
-const TRANSFER = /\b(?:mov|transfer)\w*\s+(.+?)\s+(?:from|out of)\s+(.+?)\s+(?:over\s+)?(?:in)?to\s+(.+)$/i
+// (The add commits BEFORE the removal: runtime.transferOrder.) The verb is the exact word at the CLAUSE START (after at most one
+// word: "please move …", "you transfer …") — never a noun or adjective inside an add ("add the movers / movement names / transferable
+// ones from Swing to Core" only adds).
+const TRANSFER = /^(?:\w+\s+)?(?:move|transfer)\s+(.+?)\s+(?:from|out of)\s+(.+?)\s+(?:over\s+)?(?:in)?to\s+(.+)$/i
 // exactly that list: its name alone, or said as a list ("my Swing list", "list Swing") — never a longer name holding it
 const listIs = (span, name) => !!phrase(name) && (phrase(span) === phrase(name) || (SAID_LIST(span, name) && tokens(span).length <= tokens(name).length + 2))
 const transferNamed = (e, c) => {
