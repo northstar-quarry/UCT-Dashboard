@@ -185,3 +185,12 @@ def test_a_reference_valued_arg_top_n_of_a_screen_is_batched_no_line(on):
     ref = {"action": "watchlist.add", "target": "w1", "args": {"symbols": {"from": "screen1", "top": 5}}}
     assert "partial_planned" not in turn.mark_intent({"disposition": "apply", "ops": [ref], "reply": ""},
                                                      decl(env("apply", ops=[ref]), "change", 5))
+
+
+def test_a_write_op_whose_args_are_not_an_object_never_gives_a_false_partial_line(on):
+    # args that are not a dict (absent, a list, a string) say nothing certain about how many units of change the op carries:
+    # the count is uncertain, so NO line (a missed line, never a false one)
+    for args in (None, ["AAPL", "MSFT"], "bars"):
+        op = {"action": "chart.setType", "target": "c1", "args": args}
+        e = turn.mark_intent({"disposition": "apply", "ops": [op], "reply": ""}, decl(env("apply", ops=[op]), "change", 2))
+        assert "partial_planned" not in e, args
