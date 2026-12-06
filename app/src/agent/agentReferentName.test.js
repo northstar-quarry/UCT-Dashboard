@@ -154,4 +154,8 @@ describe('family 3 pins (mutant pass)', () => {
     const b = board(); await ground(['microsoft'])
     expect(nameConflict({ host: b.host, text: 'switch SPY to weekly and then buy microsoft', ops: [TF('TL')] })).toBe(null)
   })
+  it('nameConflict: a board ticker on TWO charts that the words say (no chart reader names either) still accounts for the write — which SPY is for the other rails to ask, never "You named microsoft"', async () => {
+    const b = board({ TL: 'SPY', TR: 'SPY', BL: 'NVDA', BR: 'TSLA' }); await ground(['microsoft'])
+    expect(nameConflict({ host: b.host, text: 'switch SPY to weekly and then buy microsoft', ops: [TF('TL')] })).toBe(null)
+  })
 })
