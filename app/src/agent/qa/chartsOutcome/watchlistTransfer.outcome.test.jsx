@@ -228,6 +228,17 @@ describe('compound list steps: "it / them" = the tickers of the IMMEDIATELY prev
     expect(m.board.state.groupSyms['N:c1'], out).toBe('NVDA')
   }, 40000)
 
+  it('PIN (review T13): a carried "it" whose substituted reading is a TARGETED non-list op (an alert) is never used — the step reads as without a carry', async () => {
+    const m = board()
+    const out = await m.say('add NFLX to Swing, then alert me if it goes above 300')
+    // the list step ran; the alert step is read exactly as it is without a carry (its own reading — here the chart's symbol, as a
+    // proposal), never as "alert me if NFLX goes above 300": the carry is for list steps only (AUDIT-1 condition 4)
+    expect(syms(m, 'Swing'), out).toEqual(['AAPL', 'MSFT', 'NFLX'])
+    expect(proposalsNow().length, out).toBe(1)
+    expect(out).not.toMatch(/Price alert: NFLX/)
+    expect(out).toMatch(/Price alert: NVDA at or above \$300/)
+  }, 40000)
+
   it('PIN (review T15): a carry never crosses a step that continues without setting it — "add MSFT to Swing, then undo that, then add it to Semis" binds nothing', async () => {
     const m = board()
     const out = await m.say('add NFLX to Swing, then undo that, then add it to Semis')
