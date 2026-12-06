@@ -182,6 +182,40 @@ def test_a_refused_provision_with_a_link_inside_is_left_alone(tmp_path, monkeypa
     _unlink(str(wt / "lnk"))
 
 
+def test_is_junction_without_isjunction_still_sees_a_junction(tmp_path, monkeypatch):
+    """AUDIT-1 A: on a Python without os.path.isjunction (< 3.12) a junction must NOT read as 'not a link'."""
+    target = tmp_path / "tgt"
+    os.makedirs(target)
+    link = tmp_path / "lnk"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    plain = tmp_path / "plain"
+    os.makedirs(plain)
+    monkeypatch.delattr(os.path, "isjunction", raising=False)
+    assert ab._is_junction(str(link)) is True              # the reparse-point attribute decides
+    assert ab._is_junction(str(plain)) is False
+    _unlink(str(link))
+
+
+def test_is_junction_fails_closed_when_nothing_can_tell(tmp_path, monkeypatch):
+    """No isjunction and no st_file_attributes: an existing entry counts AS a link, so the refused-tree cleanup leaves
+    the tree (never walks or removes it)."""
+    plain = tmp_path / "plain"
+    os.makedirs(plain)
+    (plain / "f.txt").write_text("x\n", encoding="utf-8")
+    real_lstat = os.lstat
+
+    class _St:
+        def __init__(self, st):
+            self.st_mode = st.st_mode
+
+    monkeypatch.delattr(os.path, "isjunction", raising=False)
+    monkeypatch.setattr(os, "lstat", lambda p, *a, **k: _St(real_lstat(p, *a, **k)))
+    assert ab._is_junction(str(plain)) is True
+    calls = []
+    msg = ab._remove_refused_tree(str(plain), lambda *a, **k: calls.append(a))
+    assert "LEFT" in msg and not calls and (plain / "f.txt").is_file()
+
+
 def test_the_runner_checkout_is_never_deprovisioned():
     with pytest.raises(ab.Refused, match="never deprovisioned"):
         ab.deprovision(ab.REPO)

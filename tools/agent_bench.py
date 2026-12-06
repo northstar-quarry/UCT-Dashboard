@@ -76,8 +76,9 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "e76060cad05d3eff4d910de5c38e717506038885d0b6d0826e03de1cb17a117c": "prcheck-4006-sealed-v1",
                "9acfdf0c37d51f17dc3ea4f73df8b194cb4c54626dc12b02e5a5161c86181aa0": "prcheck-multichart-sealed-v1",
                "9ab315a49edd2617a53669708145a1c1512e30d5fd613943deeb2eb6dd0f520f": "prcheck-refcompany-sealed-v1",
-               "7468d096be8fce32412245fd212e61d0718ec205155bd6ebfd7a6d02fbcafe21": "prcheck-runsaved-sealed-v1",
-               "3e37a03cf3eca38bc97e279f1bfde90446e9ccecd5e87c58b58ebf8a351cebf8": "prcheck-refplural-sealed-v1"}
+               "3e37a03cf3eca38bc97e279f1bfde90446e9ccecd5e87c58b58ebf8a351cebf8": "prcheck-refplural-sealed-v1",
+               "67f60e337bda119addf2af429cfa80db51977db84c6e40871bedc9926ca94f35": "prcheck-runsaved-sealed-v2",
+               "09a406191603cf47c5ea1d68f0342ed810ef118f771aac3096117dfd694e4784": "prcheck-refine-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -1585,7 +1586,7 @@ def cmd_run(a) -> int:
         raise Refused(f"the in-process server read different flags than the arm sets: {bad}")
     nm = os.path.join(PRODUCT, "app", "node_modules")
     node_modules = ("missing" if not os.path.lexists(nm) else "symlink" if os.path.islink(nm)
-                    else "junction" if getattr(os.path, "isjunction", lambda _p: False)(nm) else "real directory")
+                    else "junction" if _is_junction(nm) else "real directory")
     srv, port = serve(app)
     raw = os.path.join(raw_dir, "raw.jsonl")
     env = {k: v for k, v in os.environ.items() if k not in (ledger.EVAL_KEY_ENV, ledger.PROD_KEY_ENV)}
@@ -1900,7 +1901,21 @@ GIT_HOME = r"C:\w\pl-2a-solo"       # the shared clone worktrees are made from (
 
 
 def _is_junction(p: str) -> bool:
-    return bool(getattr(os.path, "isjunction", lambda _p: False)(p))
+    """FAIL-CLOSED (AUDIT-1 A, 12-05): True for a junction. Python 3.12+ answers with os.path.isjunction. Without it,
+    the Windows reparse-point attribute decides (any reparse point counts as a link); and when neither is available,
+    an entry that exists is treated AS a link, so every caller leaves the tree instead of walking through it."""
+    fn = getattr(os.path, "isjunction", None)
+    if fn is not None:
+        return bool(fn(p))
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return False
+    attrs = getattr(st, "st_file_attributes", None)
+    if attrs is not None:
+        import stat as _stat
+        return bool(attrs & _stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    return True
 
 
 PROVISION_MARKER = ".bench-provisioned"   # AUDIT-2 D1: written by provision; deprovision removes only a tree that has it
@@ -2065,7 +2080,7 @@ def _provision_into(a, d: str, head: str, git, shutil) -> int:
     if a.junction:
         # disk policy: a JUNCTION to this checkout's node_modules (the run records it as "junction"); this checkout's own
         # node_modules must be a real directory, never a link
-        if os.path.islink(src_nm) or getattr(os.path, "isjunction", lambda _p: False)(src_nm):
+        if os.path.islink(src_nm) or _is_junction(src_nm):
             raise Refused(f"{src_nm} is itself a link: the junction must point at a real directory")
         j = subprocess.run(["cmd", "/c", "mklink", "/J", nm, src_nm], capture_output=True, text=True)
         if j.returncode != 0:
