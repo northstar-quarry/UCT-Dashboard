@@ -1,12 +1,39 @@
 // ── One renderer for every Agent answer view (see present.js) ─────────────────────────────────
 // The smallest presentation that carries the result: a figure, a comparison, a few labelled
 // figures, a period, rows, headlines or prose — with the full answer one tap away under "Details".
-// Sized by the PANEL (container queries in AgentResult.module.css), never by the window: a narrow
-// panel stacks a table into one card per row; nothing scrolls sideways.
+// Sized by the PANEL (container queries in AgentResult.module.css), never by the window. A table's figures,
+// tickers and headings keep ONE line each; a wide table scrolls sideways in its own box with its first column
+// pinned (Rows); the panel itself never scrolls sideways.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import styles from './AgentResult.module.css'
 import { chartTarget } from './present'
+import SidewaysScroll from '../components/research/fmpDepth/SidewaysScroll'
+
+// ⭐ A FIGURE NEVER BREAKS ACROSS LINES IN A STUDY LINE (real-UI check 2026-12-05: "Oct 23," / "2026" at 320-560px): a
+// date ("Mar 9, 2020", "Mar 2020", "2026-11-24"), a sample size ("n = 1,234") and a figure with its unit ("+1.11 pp",
+// "20 sessions") are each kept in one nowrap span. AUDIT-1 ruling 2026-12-05 (option B): ONLY in a study answer's
+// interpretation, facts and caveats. Prose and lists render their text as given (a span splits the text node, and
+// getByText readers of answer lines lost their match). The text itself is unchanged: plain spaces, so the transcript,
+// a copy and every textContent reader see the same words.
+const MON = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+const KEEP = new RegExp([
+  `\\b${MON} \\d{1,2}, \\d{4}\\b`, `\\b${MON} \\d{4}\\b`, '\\b\\d{4}-\\d{2}-\\d{2}\\b', '\\bn = [\\d,]+',
+  '[-+−]?\\d[\\d,]*(?:\\.\\d+)? (?:pp|sessions?|days?|weeks?|months?|years?)\\b',
+].join('|'), 'g')
+export function unbroken(s) {
+  if (typeof s !== 'string' || !s) return s
+  const out = []
+  let at = 0
+  for (const m of s.matchAll(KEEP)) {
+    if (m.index > at) out.push(s.slice(at, m.index))
+    out.push(<span key={m.index} className={styles.keep}>{m[0]}</span>)
+    at = m.index + m[0].length
+  }
+  if (!out.length) return s
+  if (at < s.length) out.push(s.slice(at))
+  return out
+}
 
 function Prose({ text }) {
   return String(text || '').split(/\n{2,}/).map((p, i) => (
@@ -19,8 +46,9 @@ function Pairs({ items, variant }) {
     <dl className={`${styles.pairs} ${variant ? styles[variant] : ''}`}>
       {items.map((it, i) => (
         <div key={i} className={`${styles.pair} ${it.tone === 'up' ? styles.up : it.tone === 'down' ? styles.down : ''}`}>
-          <dt>{it.label}</dt>
-          <dd>{it.value}{it.note && <span className={styles.pairNote}>{it.note}</span>}</dd>
+          {/* (a comparison tile may end its label / note in an ellipsis: the full words stay on hover) */}
+          <dt title={it.label}>{it.label}</dt>
+          <dd>{it.value}{it.note && <span className={styles.pairNote} title={it.note}>{it.note}</span>}</dd>
         </div>
       ))}
     </dl>
@@ -31,26 +59,69 @@ function Pairs({ items, variant }) {
 //: in place, and the answer's link (e.g. "Open in Screener") carries the full result.
 export const ROWS_PREVIEW = 8
 
-/** Rows: a compact table where the panel is wide enough; one stacked card per row where it is not. */
+//: A table shows this many columns at first; the rest are one tap away ("+N columns"), never dropped (present.js COLS_HELD).
+export const COLS_SHOWN = 8
+
+// A column's cells, read from the values the capability formatted (never re-formatted here):
+//   num   every value is a figure ("$1.23B", "-4.56%", "12.3M", "1.85x", "+0.40 pp") → right-aligned, one line;
+//   text  free words (a measure, a metric's name: over 16 characters with a space) → may wrap, at word boundaries only;
+//   else  a ticker, a date, a short word → one line.
+const FIGURE = /^[-+−]?\$?[-+−]?\d[\d,]*(\.\d+)?\s?(%|[KMBT]|x|pp)?$/
+const kindOf = (rows, key) => {
+  let figures = 0
+  let other = 0
+  let text = false
+  for (const r of rows) {
+    const s = r[key] == null ? '' : String(r[key]).trim()
+    if (!s || s === '—') continue
+    if (FIGURE.test(s)) figures++
+    else { other++; if (s.length > 16 && /\s/.test(s)) text = true }
+  }
+  return text ? 'text' : figures && !other ? 'num' : ''
+}
+
+/**
+ * Rows: a compact table whose figures, tickers and headings keep ONE line each. A table wider than the card scrolls
+ * sideways INSIDE ITS OWN BOX (SidewaysScroll: a named, keyboard-reachable region only while it is wider), with the
+ * first, identifying column pinned (owner 2026-12-05: "horizontal scrolling within individual wide tables, with the
+ * ticker or primary identifying column pinned … The entire Agent panel itself should not scroll horizontally"). The
+ * panel, the transcript and the card never scroll sideways. Below the panel's true minimum (a container narrower than
+ * a 320px panel gives) the table stacks into one card per row instead (CSS).
+ */
 export function Rows({ table, testId = 'agent-result-table', preview = ROWS_PREVIEW, label = 'Results' }) {
   const [all, setAll] = useState(false)
-  const cols = table.columns
+  const [allCols, setAllCols] = useState(false)
+  const moreCols = table.columns.length - COLS_SHOWN
+  const cols = allCols || moreCols <= 0 ? table.columns : table.columns.slice(0, COLS_SHOWN)
   const cut = !all && preview && table.rows.length > preview + 2
   const rows = cut ? table.rows.slice(0, preview) : table.rows
+  const kinds = Object.fromEntries(cols.map(c => [c.key, kindOf(rows, c.key)]))
   return (
     <div className={`${styles.rows} ${cols.length > 2 ? styles.many : ''}`} data-testid={testId}>
-      <table className={styles.table} aria-label={label}>
-        <thead><tr>{cols.map(c => <th key={c.key} scope="col">{c.label}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>{cols.map(c => <td key={c.key} data-label={c.label}>{r[c.key] ?? '—'}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
+      <SidewaysScroll label={label} className={styles.scroll}>
+        <table className={styles.table} aria-label={label}>
+          <thead><tr>{cols.map(c => <th key={c.key} scope="col" title={c.label} className={kinds[c.key] === 'num' ? styles.num : undefined}>{c.label}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>{cols.map(c => <td key={c.key} data-label={c.label} className={kinds[c.key] ? styles[kinds[c.key]] : undefined}>{r[c.key] ?? '—'}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </SidewaysScroll>
+      {moreCols > 0 && !allCols && (
+        <button type="button" className={styles.more} onClick={() => setAllCols(true)} data-testid="agent-cols-more">
+          +{moreCols} column{moreCols === 1 ? '' : 's'}
+        </button>
+      )}
       {cut && (
         <button type="button" className={styles.more} onClick={() => setAll(true)} data-testid="agent-rows-more">
           Show all {table.rows.length} rows
         </button>
+      )}
+      {table.omitted > 0 && (
+        <p className={`${styles.muted} ${styles.omitted}`} data-testid="agent-cols-omitted">
+          {table.omitted} more column{table.omitted === 1 ? ' is' : 's are'} not shown here; the full result has {table.omitted === 1 ? 'it' : 'them'}.
+        </p>
       )}
     </div>
   )
@@ -101,7 +172,7 @@ function OpenLink({ link }) {
 }
 
 function Details({ details, sources }) {
-  const has = details && (details.text || details.table || details.items?.length || details.headlines?.length || details.facts?.length)
+  const has = details && (details.text || details.table || details.items?.length || details.headlines?.length || details.facts?.length || details.clipped?.length)
   if (!has && !sources?.length) return null
   return (
     <details className={styles.details} data-testid="agent-result-details">
@@ -115,6 +186,13 @@ function Details({ details, sources }) {
         )}
         {details?.text && <Prose text={details.text} />}
         {details?.table && <Rows table={details.table} testId="agent-details-table" label="Details" />}
+        {/* every line the card shortened ("…"), in full (present.js clip) */}
+        {details?.clipped?.length > 0 && (
+          <section className={styles.section} data-testid="agent-details-clipped">
+            <h4 className={styles.sectionTitle}>In full</h4>
+            <ul className={styles.sectionList}>{details.clipped.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          </section>
+        )}
         {details?.trimmed && <p className={styles.muted}>Some details were too long to keep with this conversation.</p>}
         {sources?.length > 0 && (
           <div className={styles.sources}>
@@ -169,15 +247,15 @@ function Study({ view }) {
       {view.title && <div className={styles.title}>{view.title}</div>}
       {view.interpretation?.length > 0 && (
         <section className={styles.section} data-testid="agent-study-interpretation">
-          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{unbroken(s)}</p>)}
         </section>
       )}
       {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} label="Summary" />}
       {view.facts?.length > 0 && (
-        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
       )}
       {view.caveats?.length > 0 && (
-        <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{unbroken(s)}</li>)}</ul>
       )}
     </div>
   )
@@ -232,7 +310,7 @@ export default function AgentResult({ view, onOpenChart = null, busy = false }) 
       {(() => {
         const target = onOpenChart && view.kind !== 'error' ? chartTarget(view.chart) : null
         const details = <Details details={view.details} sources={view.sources} />
-        const hasDetails = !!(view.details && (view.details.text || view.details.table || view.details.items?.length || view.details.headlines?.length || view.details.facts?.length)) || view.sources?.length > 0
+        const hasDetails = !!(view.details && (view.details.text || view.details.table || view.details.items?.length || view.details.headlines?.length || view.details.facts?.length || view.details.clipped?.length)) || view.sources?.length > 0
         if (!target && !(METRIC.has(view.kind) && hasDetails)) return details
         return (
           <div className={styles.foot} data-testid="agent-result-foot">
