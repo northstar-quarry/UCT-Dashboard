@@ -526,7 +526,7 @@ function targetMismatch(e, c) {
 // both lists named, A holding X — and ONLY when this same plan adds exactly X to the list B the words name (stateEffects:
 // addsTo). "move" alone stays a non-destroying verb (a widget / drawing move); no B, no add, another symbol or list → refused.
 // (The add commits BEFORE the removal: runtime.transferOrder.)
-const TRANSFER = /\b(?:mov(?:e[sd]?|ing)|transfer\w*)\s+(.+?)\s+(?:from|out of)\s+(.+?)\s+(?:over\s+)?(?:in)?to\s+(.+)$/i
+const TRANSFER = /\b(?:mov|transfer)\w*\s+(.+?)\s+(?:from|out of)\s+(.+?)\s+(?:over\s+)?(?:in)?to\s+(.+)$/i
 // exactly that list: its name alone, or said as a list ("my Swing list", "list Swing") — never a longer name holding it
 const listIs = (span, name) => !!phrase(name) && (phrase(span) === phrase(name) || (SAID_LIST(span, name) && tokens(span).length <= tokens(name).length + 2))
 const transferNamed = (e, c) => {
