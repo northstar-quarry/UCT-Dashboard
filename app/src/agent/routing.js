@@ -1025,7 +1025,8 @@ export function selectGroups(message, { pendingActions = [], recentActions = [],
   const own = matched ? GROUPS.map(g => g.id).filter(id => hits.has(id)) : [...addOnlyHits, ...corrected, ...soft, ...filler]
   const priority = [...new Set([...always, ...followUps, ...own])]
   // a corrected reading's groups pack first when nothing was recognised as typed (routeManifest packs `soft` first)
-  return { selected: GROUPS.map(g => g.id).filter(id => priority.includes(id)), priority, matched, soft: [...new Set([...corrected, ...soft])] }
+  // `corrected` on its own too: routeManifestV2 packs those groups with the message's own (never as budget-cut fill)
+  return { selected: GROUPS.map(g => g.id).filter(id => priority.includes(id)), priority, matched, soft: [...new Set([...corrected, ...soft])], corrected }
 }
 
 /**
