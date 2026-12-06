@@ -16,6 +16,12 @@ import { pickCreated, aliasOf, mayMake } from './steps'
 
 pinClock()
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// G1 pin: the context refresh can be made to throw ONCE (the step's own snapshotRefs) — every other call is the real one
+const refreshFault = { armed: 0 }
+vi.mock('./capabilities', async (orig) => {
+  const real = await orig()
+  return { ...real, refreshContext: (...a) => { if (refreshFault.armed > 0) { refreshFault.armed--; return Promise.reject(new Error('refresh failed')) } return real.refreshContext(...a) } }
+})
 await registerCatalog()
 afterEach(() => { vi.restoreAllMocks(); cleanup() })
 
@@ -113,6 +119,22 @@ describe('planner v2: a step reports only what IT created; an alias binds by the
     expect(lists.Two).toEqual(['AMD'])
     expect(lists.One).toEqual(['NVDA'])
     expect(srv.results.filter(r => r.status === 'done').length).toBeGreaterThanOrEqual(2)
+  }, 40000)
+
+  it('G1 no snapshot (the approval’s refresh throws): the approved create is done but reports NOTHING, and binds NO alias', async () => {
+    const { srv, board } = await run([
+      (c) => ({ action: 'watchlist.create', target: libRef(c), args: { name: 'Fresh', as: 'nl' }, mode: 'propose' }),
+      () => ({ action: 'watchlist.add', target: 'nl', args: { symbols: ['AMD'] } }),
+      { reply: 'Done.' },
+    ], [{ id: 'wl1', name: 'Swing', symbols: ['AAPL'] }],
+    () => { refreshFault.armed = 1 })                          // the approval's snapshot (beforeCard) is the next refresh
+    expect(refreshFault.armed).toBe(0)                                                        // the fault was taken
+    // the approved card ran and is reported done, with NO new-ref claim (fail closed: no snapshot → nothing reported)
+    expect(srv.resumes.map(r => [r.status, r.added])).toEqual([['done', null]])
+    expect(reported(srv)).toEqual([])
+    // and NO alias: the next step naming "nl" fails closed; the list made is there, untouched
+    expect(srv.results.find(r => r.id === 's2')).toMatchObject({ status: 'refused', refusal: expect.stringMatching(/That target is not on the workspace/) })
+    expect(Object.fromEntries(listsOf(board)).Fresh).toEqual([])
   }, 40000)
 
   it('unit pickCreated: kind + identifying args; exactly one match binds; none or several fail closed (null)', () => {
