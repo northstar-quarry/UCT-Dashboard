@@ -55,7 +55,7 @@ import { currentTurnId } from '../trace'
 import { WIDGET_REGISTRY } from '../../widgets/registry'
 import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
-import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
+import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS, LAST_SCREEN_FAILED, LAST_SCREEN_UNREAD, _forgetUnsavedScreens } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
 import { COMPARE_KEEPS, compareSymbols, compareWords, readIncomplete, tooWide } from './screenCompare'
 import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard, asOfRunCard } from './screenAsOf'
@@ -154,12 +154,13 @@ async function json(r, what) {
 }
 
 const cache = { meta: null, metaAt: 0, metaP: null, options: null, optionsAt: 0, optionsP: null, saved: null, savedAt: 0, last: null, lastConv: null, restoreP: null, said: null }
-export function _resetScreenerCache() { cache.said = null; cache.meta = null; cache.metaAt = 0; cache.metaP = null; cache.options = null; cache.optionsAt = 0; cache.optionsP = null; cache.saved = null; cache.savedAt = 0; cache.last = null; cache.lastConv = null; cache.restoreP = null; cache.lastTurn = null; RUN_ATTEMPT.turn = null }
+export function _resetScreenerCache() { cache.said = null; cache.meta = null; cache.metaAt = 0; cache.metaP = null; cache.options = null; cache.optionsAt = 0; cache.optionsP = null; cache.saved = null; cache.savedAt = 0; cache.last = null; cache.lastConv = null; cache.restoreP = null; cache.lastTurn = null; RUN_ATTEMPT.turn = null; cache.unreadConv = null; _forgetUnsavedScreens() }
 
 // ── the LAST SCREEN, per conversation (W1-C C-01) ──
 /** Record the screen just run as the conversation's last screen and persist it server-side (fire-and-forget). */
 function setLast(last) {
   cache.last = last
+  cache.unreadConv = null
   cache.lastConv = activeConversationId()
   cache.lastTurn = currentTurnId()                 // SC-5: the member turn the last screen ran in (never persisted)
   persistLastScreen(last)
@@ -200,6 +201,9 @@ export function ensureLast() {
   if (!cache.restoreP) {
     cache.restoreP = restoreLastScreen().then(l => {
       if (activeConversationId() !== conv) return lastIsCurrent() ? cache.last : null    // the chat changed meanwhile
+      // the stored screen could not be READ: not "no screen" — remembered for this chat so the refinement says so
+      if (l === LAST_SCREEN_FAILED) { cache.last = null; cache.lastConv = null; cache.unreadConv = conv; return null }
+      cache.unreadConv = null
       cache.last = l
       cache.lastConv = conv
       return l
@@ -1194,7 +1198,11 @@ async function specFor(args, host = null) {
   await loadMeta()
   if (usesList(args)) await loadOptions()
   if (args?.base != null && String(args.base).trim() !== '') await loadSaved()   // the saved screen it starts from, read fresh
-  else if (args?.mode === 'refine') await ensureLast()        // a reload / chat switch: the conversation's last screen
+  else if (args?.mode === 'refine') {
+    await ensureLast()                                          // a reload / chat switch: the conversation's last screen
+    // it could not be read back: say that and offer a retry, never "Run one first" (backlog 4, #1033's reference)
+    if (!lastIsCurrent() && cache.unreadConv && cache.unreadConv === activeConversationId()) return { error: LAST_SCREEN_UNREAD.replace(/\.$/, '') }
+  }
   return buildSpec(args, { host })
 }
 

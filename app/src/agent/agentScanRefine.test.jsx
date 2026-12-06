@@ -8,7 +8,7 @@ import { registerBuiltins } from './builtins'
 import { _resetScreenerCache, lastScreenNow, ensureLast } from './capabilities/screener'
 import { noteConversation } from './agentClient'
 import {
-  composeRefine, refineRefusal, publicAlternative, hiddenKeys, RATINGS_REFUSAL, FLOW_REFUSAL, ALT_STRENGTH, ALT_SETUP, ALT_FLOW, NO_LAST_SCREEN,
+  composeRefine, refineRefusal, publicAlternative, hiddenKeys, RATINGS_REFUSAL, FLOW_REFUSAL, ALT_STRENGTH, ALT_SETUP, ALT_FLOW, NO_LAST_SCREEN, LAST_SCREEN_UNREAD,
 } from './capabilities/scanRefine'
 
 registerBuiltins()
@@ -108,13 +108,15 @@ describe('persisted per conversation', () => {
     await flush()
     expect(puts().map(p => p[1])).toEqual(['/api/agent/conversations/ac_9/state/lastScreen'])
   })
-  it('the server unreachable: the answer is unaffected, nothing is retried in the answer path', async () => {
+  it('the server unreachable: the answer is unaffected, nothing is retried in the answer path; a refinement says the screen couldn’t be read (backlog 4), never "Run one first"', async () => {
     const real = globalThis.fetch
     globalThis.fetch = vi.fn(async (u, i) => (/\/state\/lastScreen$/.test(String(u)) ? new Response('', { status: 500 }) : real(u, i)))
     const a = await run({ filters: [F('pct_vs_ema20', 'gt', 0)] })
     expect(a.text).toMatch(/^2 stocks match/)
     _resetScreenerCache()
-    expect(await run({ mode: 'refine', filters: [F('price', 'gte', 10)] })).toMatch(/Which screen should I narrow\?/)
+    const r = await run({ mode: 'refine', filters: [F('price', 'gte', 10)] })
+    expect(r).toBe(`I didn't run it: ${LAST_SCREEN_UNREAD.replace(/\.$/, '')}.`)
+    expect(r).not.toMatch(/Which screen should I narrow\?/)
   })
 })
 

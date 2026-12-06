@@ -83,14 +83,29 @@ const slim = (last) => ({
   symbols: (last.symbols || []).slice(0, ROW_CAP), total: Number.isFinite(last.total) ? last.total : null,
   asOf: last.asOf || null, name: last.name || null, savedId: last.savedId != null ? String(last.savedId) : null,
 })
+// Backlog 4 (#1033's reference, ported): a chat's NEWEST screen whose save FAILED, held for this session — the server
+// still has an older copy (or none), so a chat switch and back must refine THIS one, never the older one silently.
+// Keyed by conversation; `seq` orders the saves (a later successful save supersedes an earlier failed one, never the
+// reverse). Gone on a reload (nothing in memory then: the stored copy is all there is).
+const unsaved = new Map()
+let saveSeq = 0
+const latestSave = new Map()
+export function _forgetUnsavedScreens() { unsaved.clear(); latestSave.clear() }
+/** restoreLastScreen's answer when the stored screen could not be READ (≠ null: the chat has no screen). */
+export const LAST_SCREEN_FAILED = Object.freeze({ lastScreenFailed: true })
 /** Persist the screener's last screen for the member's current conversation. Never throws, never awaited by answers. */
 export function persistLastScreen(last) {
   const id = activeConversationId()
   if (!id || !last?.spec) return null
+  const seq = ++saveSeq
+  latestSave.set(id, seq)
   // TERM-033: agentClient's send() never rejects (a failure is { ok: false, … }), so the old catch-to-null caught
   // nothing and a failed save went unseen. It is logged now; the value returned is the same, and no answer waits on it.
   return agentConversationStateSet(id, STATE_KEY, slim(last)).then((r) => {
-    if (!r?.ok) console.warn(`[uct-agent] screener: this chat's last screen was not saved (${r?.status ? `HTTP ${r.status}` : r?.error || 'error'})`)
+    if (!r?.ok) {
+      console.warn(`[uct-agent] screener: this chat's last screen was not saved (${r?.status ? `HTTP ${r.status}` : r?.error || 'error'})`)
+      if (latestSave.get(id) === seq) unsaved.set(id, { last, seq })      // the newest screen is not on the server
+    } else if ((unsaved.get(id)?.seq ?? Infinity) <= seq) unsaved.delete(id)   // this save is at least as new as the held one
     return r
   })
 }
@@ -98,10 +113,13 @@ export function persistLastScreen(last) {
 export async function restoreLastScreen() {
   const id = activeConversationId()
   if (!id) return null
+  // the newest screen of this chat never reached the server: refine THAT one (and try its save again), never the older copy
+  const held = unsaved.get(id)
+  if (held) { persistLastScreen(held.last); return { ...held.last, conversation: id } }
   const r = await agentConversationState(id, STATE_KEY)          // never rejects: a failure is { ok: false, … }
-  // TERM-033: a failed read is logged. What the member is told is unchanged here (no last screen); saying "I couldn't
-  // read it back" instead is the Agent team's draft #1033.
-  if (!r?.ok) console.warn(`[uct-agent] screener: this chat's last screen could not be read back (${r?.status ? `HTTP ${r.status}` : r?.error || 'error'})`)
+  // TERM-033: a failed read is logged, and it is NOT "no last screen": the refinement says it couldn't read it and offers
+  // a retry (LAST_SCREEN_UNREAD); the next refinement reads again
+  if (!r?.ok) { console.warn(`[uct-agent] screener: this chat's last screen could not be read back (${r?.status ? `HTTP ${r.status}` : r?.error || 'error'})`); return LAST_SCREEN_FAILED }
   const v = r && r.ok ? r.data?.value : null
   if (!v || typeof v !== 'object' || !v.spec || !Array.isArray(v.spec.filters)) return null
   return { spec: { filters: v.spec.filters, post: Array.isArray(v.spec.post) ? v.spec.post : [], sort: v.spec.sort || null,
@@ -109,4 +127,5 @@ export async function restoreLastScreen() {
     name: v.name || null, savedId: v.savedId || null, total: Number.isFinite(v.total) ? v.total : 0, asOf: v.asOf || null,
     live: null, symbols: Array.isArray(v.symbols) ? v.symbols : [], ms: 0, restored: true, conversation: id }
 }
+export const LAST_SCREEN_UNREAD = "I couldn't read this chat's last screen back from UCT just now, so I didn't narrow anything. Say “try again” and I'll read it again, or run the screen again first."
 export const NO_LAST_SCREEN = "Which screen should I narrow? Run one first, e.g. “stocks above their 20-day EMA with volume at least twice average”."
