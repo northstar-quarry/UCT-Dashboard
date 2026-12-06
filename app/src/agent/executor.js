@@ -214,11 +214,30 @@ export function planOps(targets, opsIn, env = {}, ctx = null) {
     p.changed = !!p.patch || p.virtual
     if (p.changed) changed = true
   }
-  const out = { ok: true, plans, lines: summarize(plans), changed, noops: plans.flatMap(p => p.noops) }
+  const out = { ok: true, plans, lines: summarize(plans, reSymbolledLabel(plans)), changed, noops: plans.flatMap(p => p.noops) }
   // W1.1 review NB-3: the NORMALIZED ops (canonical arg keys) for the guards that run after planning
   // (protectionRefusal); non-enumerable, so a plan's shape and equality are unchanged
   Object.defineProperty(out, 'normalizedOps', { value: ops, enumerable: false })
   return out
+}
+
+// Q-2 (CHARTS-FULFILMENT-AUDIT 12-06, owner (f) / acceptance 3a): chartGrid.set REUSES a board chart for a new ticker, and
+// the same request may change that chart too ("…with AMD on weekly"). Its line was labelled from the snapshot taken before the
+// plan — "Chart (AAPL): Switched timeframe to Weekly" for the chart that becomes AMD. A plan whose chart this request re-symbols
+// is named by the ticker it will show; every other label is the snapshot's own.
+export function reSymbolledLabel(plans) {
+  const to = new Map()
+  for (const p of plans) {
+    for (const r of p.after?.grid?.reuse || []) {
+      const from = String(r?.from?.symbol ?? '')
+      if (r?.ref != null && r.symbol && from && String(r.symbol).toUpperCase() !== from.toUpperCase()) to.set(String(r.ref), { from, to: String(r.symbol) })
+    }
+  }
+  return (p) => {
+    const l = p.snap.label
+    const hit = !p.virtual && to.size ? to.get(String(p.kind === 'chart' ? p.ref : p.snap?.chartRef)) : null
+    return hit && typeof l === 'string' && l.endsWith(`(${hit.from})`) ? `${l.slice(0, l.length - hit.from.length - 2)}(${hit.to})` : l
+  }
 }
 
 /**

@@ -6,7 +6,7 @@
 // Real registry, planner, runtime and Indicators interface; the chart's one persist path; no model call.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { registerBuiltins } from './builtins'
-import { buildContext, getCapability } from './capabilities'
+import { buildContext, getCapability, getTargetKind } from './capabilities'
 import { planOps, collectTargets, prepareOps } from './executor'
 import { commitPlan } from './runtime'
 import { setOwnedDefinitionSource, _resetProposedPlans, refusalSentence } from './capabilities/indicatorEdits'
@@ -112,17 +112,29 @@ describe('targetOf: two of one definition ASK; one resolves as before; a stated 
   })
 })
 
-describe('(c) a definition genuinely NOT on the chart still gets the old sentence', () => {
-  it.each(TABLE.filter(t => t[0] !== 'indicatorCopy.copyTo').map(t => [t[0], t]))('%s — "macd" with no MACD on the chart: "That indicator isn\'t on … any more."', async (_a, [action, chart, args]) => {
+// Q-1 (CHARTS-FULFILMENT-AUDIT 12-06, acceptance 2c): at PLAN time nothing says the indicator was ever there, so the sentence no
+// longer says "any more"; at COMMIT time (planned while it was there, removed since) it still does.
+describe('(c) a definition genuinely NOT on the chart gets the NOT_FOUND sentence', () => {
+  it.each(TABLE.filter(t => t[0] !== 'indicatorCopy.copyTo').map(t => [t[0], t]))('%s — "macd" with no MACD on the chart: "That indicator isn\'t on …."', async (_a, [action, chart, args]) => {
     const h = host([L([RSI14, RSI7]), R([])])
     const p = await plan(h, [op(action, chart, args('macd'))])
     expect(p.ok).toBe(false)
-    expect(said(p)).toMatch(/That indicator isn't on Left chart \(NVDA\) any more\.|No indicator on|isn't drawn on/)
-    expect(said(p)).not.toMatch(/More than one indicator/)
+    expect(said(p)).toMatch(/That indicator isn't on Left chart \(NVDA\)\.|No indicator on|isn't drawn on/)
+    expect(said(p)).not.toMatch(/More than one indicator|any more/)
     expect(h.writes).toEqual([])
   })
-  it('the NOT_FOUND sentence itself is unchanged', () => {
-    expect(refusalSentence({ reason: REASONS.NOT_FOUND }, { chart: 'Left chart (NVDA)' })).toBe("That indicator isn't on Left chart (NVDA) any more.")
+  it('the NOT_FOUND sentence: plan time without "any more", commit time (`gone`) with it', () => {
+    expect(refusalSentence({ reason: REASONS.NOT_FOUND }, { chart: 'Left chart (NVDA)' })).toBe("That indicator isn't on Left chart (NVDA).")
+    expect(refusalSentence({ reason: REASONS.NOT_FOUND }, { chart: 'Left chart (NVDA)', gone: true })).toBe("That indicator isn't on Left chart (NVDA) any more.")
+  })
+  it('commit time: planned while RSI 14 was there, removed before the write → "… any more.", nothing written', async () => {
+    const h = host([L([RSI14, RSI7]), R([])])
+    const p = await plan(h, [op('indicator.remove', 'L', { instance: 'inst:rsi:1' })])
+    expect(p.ok).toBe(true)
+    h.store.L = JSON.parse(JSON.stringify(chartCs([RSI7])))                // removed by hand between plan and write
+    const pl = p.plans.find(x => x.kind === 'indicatorEdits')
+    await expect(getTargetKind('indicatorEdits').commit(h, pl.ref, pl.patch)).rejects.toThrow("That indicator isn't on Left chart (NVDA) any more.")
+    expect(h.writes).toEqual([])
   })
 })
 
