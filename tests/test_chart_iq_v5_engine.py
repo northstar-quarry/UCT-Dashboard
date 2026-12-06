@@ -205,7 +205,8 @@ def test_read_is_complete_bounded_and_its_label_validates():
     assert r["thesis"].startswith("TEST is in a") and "Cycle:" in r["thesis"]
     kinds = [o["kind"] for o in r["clean"]]
     assert set(kinds) <= {"base", "hline", "zone", "trendline", "candle"}
-    assert kinds.count("base") <= 2 and kinds.count("candle") <= 3
+    o = r["read"]["opts"]                       # bounded by the budgets: current + last base + flags; marks + pivots + a flat-top breakout
+    assert kinds.count("base") <= 2 + o["flags"] and kinds.count("candle") <= o["marks"] + o["pivots"] + 1
     assert labels.validate(r["label"], {b["t"] for b in bars}) == []
     g = r["read"]["grade"]
     assert g["letter"] is None and g["checks"] == "%d of %d" % (sum(f["ok"] for f in g["factors"]), len(g["factors"]))
@@ -235,7 +236,7 @@ def test_low_evidence_setups_stay_in_the_read_but_are_never_marked(monkeypatch):
     names = ["Inside day", "Gap up", "Breakout (light volume)", "Tight closes", "HVC", "Oops reversal", "Pocket pivot"]
     fake = [read.ST.Setup(k - i, nm, "test", "20 EMA", 70.0) for i, nm in enumerate(names)]
     monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
-    r = read.analyze_bars(bars, "T")
+    r = read.analyze_bars(bars, "T", opts={"pivots": 0, "marks": 2})   # the ranked budget alone (pivots have their own)
     drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
     listed = {x["name"] for x in r["read"]["setups"]}
     assert read.NOT_DRAWN <= listed, "the hidden setups must still be in the read"
@@ -249,7 +250,7 @@ def test_an_inside_day_outranks_a_pocket_pivot_for_a_mark(monkeypatch):
     k = len(bars) - 1
     fake = [read.ST.Setup(k, nm, "test", "20 EMA", 70.0) for nm in ("Pocket pivot", "MA remount", "Launch pad", "Inside day")]
     monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
-    r = read.analyze_bars(bars, "T", opts={"marks": 2})        # the fixture's own Wedge pop (a cycle event) outranks both
+    r = read.analyze_bars(bars, "T", opts={"marks": 2, "pivots": 0})   # the fixture's own Wedge pop (a cycle event) outranks both
     drawn = [o["ptype"] for o in r["clean"] if o["kind"] == "candle"]
     assert "Inside day" in drawn and not {"Pocket pivot", "MA remount", "Launch pad"} & set(drawn), drawn
 
@@ -412,3 +413,270 @@ def test_v5_payload_carries_cycle_markers(monkeypatch):
     want = [e for e in r["read"]["cycle"]["events"] if e["d"] >= r["window"][0]]
     assert want, "control: the fixture has cycle events in the window"
     assert r["cycle"] and {c["stage"] for c in r["cycle"]} <= {e["state"] for e in want}
+
+
+def test_a_pocket_pivot_inside_a_base_is_a_mid_range_pivot():
+    """Pocket-pivot volume between a base's low and its pivot is the team's early entry: named Mid-range pivot, anchored to the
+    base. The same day outside any base stays a Pocket pivot."""
+    from api.services.chart_iq.v5 import series, setups, structure
+    bars = path((80, 60), (20, 80), (20, 74), (6, 77), start=40.0)
+    for b in bars[-12:-1]:
+        b["v"] = 500_000 if b["c"] < b["o"] else 400_000
+    bars[-1]["v"] = 2_000_000
+    S = series.build(series.clean(bars))
+    k = S.n - 1
+    assert S.c[k] > S.c[k - 1], "fixture: the last bar is an up day"
+    base = structure.Base(k - 20, k, 80.0, 73.0, k - 8, 80.0, k - 20, "Flat base", 0.8, 0.09, 21, 0.4)
+    names = lambda bs: [x.name for x in setups.find(S, bs, [], [], [], look=3) if x.k == k]
+    assert "Mid-range pivot" in names([base])
+    assert "Pocket pivot" in names([]) and "Mid-range pivot" not in names([]), "control: no base, a plain pocket pivot"
+
+
+def test_pocket_and_mid_range_pivots_have_their_own_mark_budget(monkeypatch):
+    """The ranked marks stay at `marks`; pocket / mid-range pivots of the last `pivot_look` sessions draw on top, up to `pivots`,
+    newest first. Older than the window, they stay in the read only."""
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    k = len(bars) - 1
+    fake = [read.ST.Setup(k - i, "Pocket pivot" if j % 2 else "Mid-range pivot", "test", "20 EMA", 70.0)
+            for j, i in enumerate((1, 3, 5, 7, 9))]
+    fake.append(read.ST.Setup(k - 45, "Pocket pivot", "old", "20 EMA", 70.0))
+    monkeypatch.setattr(read.ST, "find", lambda *a, **kw: list(fake))
+    # recent=0: the ranked marks look at today only, so every pivot below comes from the pivot budget
+    marks = lambda opts: [o for o in read.analyze_bars(bars, "T", opts=dict(opts, recent=0))["clean"]
+                          if o["kind"] == "candle" and "pivot" in o["ptype"].lower()]
+    six = marks({"pivots": 6, "pivot_look": 40})
+    assert len(six) == 5 and bars[k - 45]["t"] not in {o["pts"][0]["d"] for o in six}, "all 5 in the window, not the old one"
+    assert {o["ptype"] for o in six} == {"Pocket pivot", "Mid-range pivot"}
+    two = marks({"pivots": 2})
+    assert [o["pts"][0]["d"] for o in two] == [bars[k - 1]["t"], bars[k - 3]["t"]], "newest first"
+    assert marks({"pivots": 0}) == [], "control: no budget, pivots are not ranked high enough for the 2 marks"
+
+
+def test_a_rising_support_line_is_drawn_under_higher_swing_lows():
+    """Two higher swing lows, no close under the line since, price near it: an uptrend support line. Broken: not drawn."""
+    from api.services.chart_iq.v5 import series, swings
+    bars = path((40, 70), (10, 62), (15, 80), (10, 72), (15, 88), (6, 84), start=50.0)
+    S = series.build(series.clean(bars))
+    piv = swings.all_scales(S)
+    o = {"sl_near_atr": 50.0}
+    ln = read._support_line(S, piv, 1.5, "Uptrend line (support)", o["sl_near_atr"])
+    assert ln and ln["p2"] > ln["p1"], "control: higher lows give a rising line"
+    broken = path((40, 70), (10, 62), (15, 80), (10, 72), (15, 88), (12, 60), start=50.0)
+    S2 = series.build(series.clean(broken))
+    assert read._support_line(S2, swings.all_scales(S2), 1.5, "x", 50.0) is None, "a close under the line ends it"
+    assert read._support_line(S, piv, 1.5, "x", 0.01) is None, "a line far under price is not drawn"
+    lower = path((40, 70), (10, 62), (15, 80), (10, 57), (15, 75), (6, 73), start=50.0)
+    S3 = series.build(series.clean(lower))
+    ls = [p for p in swings.all_scales(S3)[1.5] if p.kind == "L"]
+    assert len(ls) >= 2 and ls[-1].p < ls[-2].p, "fixture: the last swing low is LOWER"
+    assert read._support_line(S3, swings.all_scales(S3), 1.5, "x", 50.0) is None, "lower lows are not an uptrend line"
+
+
+def test_more_trendlines_and_earlier_flags_are_drawn_by_default():
+    bars = path((40, 70), (10, 62), (15, 80), (10, 72), (15, 88), (6, 84), start=50.0)
+    tls = lambda opts: [o["ptype"] for o in read.analyze_bars(bars, "T", opts=opts)["clean"] if o["kind"] == "trendline"]
+    assert "Uptrend line (support)" in tls({}) or "Major uptrend line (support)" in tls({}), tls({})
+    assert len(tls({"trendlines": 1})) <= 1, "control: the old single-line budget"
+
+
+def test_earlier_flags_in_view_are_drawn_and_failed_ones_are_not(monkeypatch):
+    """The flags of the run: each earlier flag that did not fail is drawn (up to `flags`), on top of the current + last base."""
+    from api.services.chart_iq.v5 import structure
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    real = structure.find
+
+    def find(S, piv=None):
+        out = real(S, piv)
+        extra = []
+        for k0, st in ((5, "worked"), (15, "failed"), (25, "worked"), (35, "worked")):
+            b = structure.Base(k0, k0 + 6, 60, 57, k0 + 3, 60, k0, "Flag at highs", 0.8, 0.05, 7, 0.3, breakout_k=k0 + 7)
+            b.status = st
+            extra.append(b)
+        return extra + out
+    monkeypatch.setattr(read.SR, "find", find)
+    starts = lambda opts: {o["start"] for o in read.analyze_bars(bars, "T", opts=opts)["clean"] if o["kind"] == "base"}
+    got = starts({"flags": 4})
+    assert {bars[5]["t"], bars[25]["t"]} <= got and bars[15]["t"] not in got, "worked flags drawn, the failed one not"
+    assert bars[5]["t"] not in starts({"flags": 0}), "control: without the budget only the current + last base"
+
+
+def _flat(n=40, p=80.0):
+    return [{"t": (dt.date(2022, 1, 3) + dt.timedelta(days=i + 2 * (i // 5))).isoformat(), "o": p, "h": p * 1.006, "l": p * 0.994,
+             "c": p, "v": 1_000_000} for i in range(n)]
+
+
+def _day(prev, **kw):
+    d = dt.date.fromisoformat(prev["t"]) + dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += dt.timedelta(days=1)
+    return dict({"t": d.isoformat(), "v": 1_000_000}, **kw)
+
+
+def test_an_undercut_and_rally_over_two_sessions_is_an_unr():
+    """TSLA 2024-11-04/05: a bar undercuts the 20 EMA after closes over it and closes under it; the next closes back over the
+    EMA and the prior high. One bar alone never shows it. Control: today's close under the prior high is no UnR."""
+    from api.services.chart_iq.v5 import setups
+    bars = _flat(60, 80.0)
+    for i in range(8):
+        bars.append(_day(bars[-1], o=80 + i * 0.5, h=80.6 + i * 0.5, l=79.8 + i * 0.5, c=80.5 + i * 0.5))
+    bars.append(_day(bars[-1], o=84.0, h=84.3, l=79.0, c=80.4))
+    good = bars + [_day(bars[-1], o=80.6, h=85.2, l=80.2, c=85.0)]
+    S = S_of(good)
+    k = S.n - 1
+    assert S.c[k - 1] < S.e20[k - 1] < S.c[k], "fixture: undercut bar closed under the 20 EMA, today over it"
+    names = lambda S: [x.name for x in setups.find(S, [], [], [], [], look=3) if x.k == S.n - 1]
+    assert "UnR at 20EMA" in names(S), names(S)
+    weak = bars + [_day(bars[-1], o=80.6, h=84.1, l=80.2, c=83.9)]       # back over the EMA, NOT over the prior high
+    assert not any(n.startswith("UnR") for n in names(S_of(weak))), names(S_of(weak))
+
+
+def test_an_undercut_of_the_prior_low_at_an_anchor_is_an_unr(monkeypatch):
+    """DKNG 2024-08-27: undercut yesterday's low at the 10 EMA and closed back over it in the upper half."""
+    from api.services.chart_iq.v5 import setups
+    bars = _flat(60, 80.0)
+    bars.append(_day(bars[-1], o=80.0, h=80.3, l=79.6, c=80.0))
+    bars.append(_day(bars[-1], o=79.9, h=80.4, l=79.3, c=80.3))
+    S = S_of(bars)
+    got = [x for x in setups.find(S, [], [], [], [], look=2) if x.k == S.n - 1 and x.name.startswith("UnR")]
+    assert got and "prior low" in got[0].why, got
+    monkeypatch.setattr(setups, "PRIOR_LOW_UNR", False)
+    assert not [x for x in setups.find(S, [], [], [], [], look=2) if x.k == S.n - 1 and x.name.startswith("UnR")], "control: switch off"
+
+
+def test_a_volume_gap_that_fades_is_marked_and_a_strong_one_is_a_gap_up():
+    from api.services.chart_iq.v5 import setups
+    base = _flat(60, 80.0)
+    faded = base + [_day(base[-1], o=84.0, h=84.5, l=80.4, c=81.0, v=3_000_000)]
+    strong = base + [_day(base[-1], o=84.0, h=86.0, l=83.8, c=85.8, v=3_000_000)]
+    nm = lambda b: [x.name for x in setups.find(S_of(b), [], [], [], [], look=1) if x.k == len(b) - 1]
+    assert "Gap up · faded" in nm(faded) and "Gap up" not in nm(faded), nm(faded)
+    assert "Gap up" in nm(strong) and "Gap up · faded" not in nm(strong), nm(strong)
+    quiet = base + [_day(base[-1], o=84.0, h=84.5, l=80.4, c=81.0, v=1_000_000)]
+    assert "Gap up · faded" not in nm(quiet), "control: no volume, no mark"
+
+
+def test_a_flat_top_is_found_and_its_breakout_is_dated():
+    """Three highs at one price over 8+ sessions, never closed through: the flat-top line. Descending highs are not one."""
+    bars = path((30, 100), (6, 94), (6, 100), (6, 95), (6, 100), (4, 97), start=70.0)
+    S = S_of(bars)
+    ft = read._flat_top(S)
+    assert ft and len(ft["tests"]) >= 3 and ft["broke"] is None and abs(ft["top"] - 100 * 1.006) < 0.2, ft
+    up = bars + [_day(bars[-1], o=97.0, h=102.5, l=96.9, c=102.0)]
+    ft2 = read._flat_top(S_of(up))
+    assert ft2 and ft2["broke"] == len(up) - 1, ft2
+    drawn = [o["ptype"] for o in read.analyze_bars(up, "T")["clean"]]
+    marks = [o for o in read.analyze_bars(up, "T")["clean"] if o["kind"] == "candle" and o["ptype"].startswith("Breakout")]
+    assert any(p.startswith("Flat-top breakout") for p in drawn) and any(o["pts"][0]["d"] == up[-1]["t"] for o in marks), drawn
+    lower = path((30, 100), (6, 94), (6, 97), (6, 91), (6, 94), (4, 92), start=70.0)
+    assert read._flat_top(S_of(lower)) is None, "control: falling highs"
+
+
+def test_volume_gaps_draw_their_open_and_low_lines():
+    base = _flat(80, 80.0)
+    gap = base + [_day(base[-1], o=84.0, h=86.0, l=83.5, c=85.8, v=3_000_000)]
+    gap += [_day(gap[-1], o=85.8, h=86.2, l=85.4, c=85.9) for _ in range(1)]
+    lines = lambda b: {o["ptype"].split(" · ")[-1]: o["price"] for o in read.analyze_bars(b, "T")["clean"] if o["ptype"].startswith("Volume gap")}
+    got = lines(gap)
+    assert got.get("open") == 84.0 and got.get("low") == 83.5, got
+    quiet = base + [_day(base[-1], o=84.0, h=86.0, l=83.5, c=85.8, v=1_000_000)]
+    assert lines(quiet) == {}, "control: a gap without volume draws nothing"
+    assert lines(gap) and not [o for o in read.analyze_bars(gap, "T", opts={"er_gaps": False})["clean"] if o["ptype"].startswith("Volume gap")]
+
+
+def test_the_plan_sizes_by_the_uct_formula_and_caps_a_wide_stop():
+    """position % = account risk % / stop %; a right side wider than 8% is capped and flagged; a setup that fired today is the
+    entry at the close on its own stop, ahead of a far pivot."""
+    from api.services.chart_iq.v5 import plan as PL, levels as LVm, setups as STm
+    bars = path((120, 60), (30, 100), (10, 92), start=40.0)
+    S = S_of(bars)
+    k = S.n - 1
+    watch = [{"kind": "pivot", "price": 100.0, "text": "buy over the 100.00 pivot on volume"}]
+    p = PL.build(S, None, watch, [], False, risk_pct=1.0)
+    assert p["entry"] == 100.0 and p["trigger"] == "pivot"
+    assert abs(p["position_pct"] - min(PL.MAX_POSITION, 1.0 / (p["stop_pct"] / 100))) < 0.11, p
+    wide = PL.build(S, None, [{"kind": "pivot", "price": 140.0, "text": "x"}], [], False)
+    assert wide["stop"] == round(140.0 * (1 - PL.MAX_STOP), 4) and any("capped" in f for f in wide["flags"]), wide
+    res = [LVm.Level(115.0, "level", 115.0, 115.0, "swing", role="resistance")]
+    assert PL.build(S, None, watch, res, False)["target"] == 115.0, "the nearest resistance at least 1R up"
+    near = PL.build(S, None, watch, [LVm.Level(100.5, "level", 100.5, 100.5, "swing", role="resistance")], False)
+    assert "100.50 is under 1R" in near["target_why"], near["target_why"]
+    assert "no resistance overhead" in PL.build(S, None, watch, [], False)["target_why"]
+    today = [STm.Setup(k, "UnR at 20EMA", "x", "20 EMA", round(S.c[k] * 0.97, 4))]
+    t = PL.build(S, None, watch, [], False, today=today)
+    assert t["trigger"] == "UnR at 20EMA" and t["entry"] == round(S.c[k], 4) and t["stop"] == today[0].stop, t
+    assert PL.build(S, None, watch, [], True)["entry"] is None, "control: a downtrend has no pivot long"
+    assert PL.build(S, None, [], [], False)["entry"] is None, "no trigger, no plan"
+
+
+def test_the_weekly_trend_reads_the_weekly_bars():
+    from api.services.chart_iq.v5 import plan as PL
+    assert PL.weekly(S_of(path((300, 140), start=40.0)))["state"] == "agrees"
+    assert PL.weekly(S_of(path((300, 40), start=140.0)))["state"] == "against"
+    assert PL.weekly(S_of(path((60, 50), start=40.0)))["state"] == "unknown", "under 31 weeks"
+    bounce = PL.weekly(S_of(path((300, 40), (15, 70), start=140.0)))
+    assert bounce["state"] == "mixed", ("a bounce over the 10-week inside a weekly downtrend is not agreement", bounce)
+
+
+def test_the_read_carries_the_plan_and_draws_its_stop_and_target():
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    r = read.analyze_bars(bars, "T")
+    p = r["read"]["plan"]
+    assert p is not None
+    if p["entry"] is not None:
+        ptypes = [o["ptype"] for o in r["clean"]]
+        assert any(x.startswith("Plan stop") for x in ptypes) and any(x.startswith("Plan target") for x in ptypes)
+        assert "Plan" in dict(r["card"]) and "Plan: enter at" in r["thesis"]
+    assert read.analyze_bars(bars, "T", opts={"plan": False})["read"]["plan"] is None
+
+
+def test_a_style_lens_draws_only_its_families_and_every_lens_is_in_the_read():
+    from api.services.chart_iq.v5 import styles as SY
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    full = read.analyze_bars(bars, "T")
+    assert set(full["read"]["lenses"]) == set(SY.STYLES) - {"all"}
+    assert sum(1 for k, _ in full["card"] if k.startswith("Lens: ")) == len(SY.STYLES) - 1
+    fam = lambda r: {SY.family(o) for o in r["clean"]}
+    assert fam(read.analyze_bars(bars, "T", opts={"style": "drendel"})) <= {"gap", "gapline", "setup"}
+    sw = read.analyze_bars(bars, "T", opts={"style": "swing"})
+    assert "setup" not in fam(sw) and "base" not in fam(sw) and sw["card"][0][0] == "Lens"
+    assert sw["thesis"].startswith("Through the Swing")
+    assert read.analyze_bars(bars, "T", opts={"style": "nope"})["read"]["style"] == "all", "an unknown style is everything"
+    kell = read.analyze_bars(bars, "T", opts={"style": "kell"})
+    assert all(o["ptype"].startswith(SY.KELL_SETUPS) for o in kell["clean"] if o["kind"] == "candle")
+
+
+def test_the_minervini_trend_template_and_drendel_draw_every_open_gap():
+    from api.services.chart_iq.v5 import styles as SY
+    up = SY.trend_template(S_of(path((300, 140), start=40.0)))
+    assert len(up) == 7 and all(x["ok"] for x in up)
+    down = SY.trend_template(S_of(path((300, 40), start=140.0)))
+    assert not any(x["ok"] for x in down[:5])
+    bars = _flat(80, 80.0)
+    for i in range(7):                                  # seven small gaps up, each left open (more than the ranked levels keep)
+        p0 = bars[-1]["c"]
+        bars.append(_day(bars[-1], o=p0 * 1.02, h=p0 * 1.03, l=p0 * 1.015, c=p0 * 1.025))
+        for _ in range(4):
+            bars.append(_day(bars[-1], o=bars[-1]["c"], h=bars[-1]["c"] * 1.004, l=bars[-1]["c"] * 0.999, c=bars[-1]["c"] * 1.002))
+    zones = lambda st: [o for o in read.analyze_bars(bars, "T", opts={"style": st})["clean"] if o["kind"] == "zone"]
+    assert len(zones("drendel")) >= 3 and len(zones("drendel")) > len(zones("all")), (len(zones("drendel")), len(zones("all")))
+
+
+def test_each_drawing_carries_its_track_record_from_the_one_type_mapping():
+    from api.services.chart_iq.v5 import odds as OD
+    t = OD.table()
+    assert t["rows"] and set(t["tests"]) >= {"support", "resistance", "setup", "plan", "base"}
+    for r in t["rows"].values():
+        assert r["n"] >= 40 and r["both_halves"] in ("better", "worse", "no edge") and abs(r["lift"] - r["rate"] / r["baseline"]) < 0.02
+    sup = {"kind": "hline", "ptype": "Recent hold (3x)", "price": 90.0, "role": "Support"}
+    assert OD.type_of(sup, 100.0) == "support: recent hold"
+    assert OD.type_of(dict(sup, price=110.0), 100.0) is None, "a 'support' over price is not scored as support"
+    assert OD.type_of({"kind": "hline", "ptype": "Volume gap 05/06 +8% · open", "price": 95.0, "role": "Support"}, 100.0) == \
+        "support: volume gap line (open)"
+    assert OD.type_of({"kind": "candle", "ptype": "Gap up · faded"}, 100.0) == "setup: Gap up"
+    assert OD.type_of({"kind": "hline", "ptype": "Plan stop 90.00 (-5.0%)", "price": 90.0, "role": "Support"}, 100.0) is None
+    bars = path((60, 80), (6, 74), (6, 79), (6, 73), (6, 79), (6, 74), (6, 78))
+    r = read.analyze_bars(bars, "T")
+    scored = [o for o in r["clean"] if OD.lookup(OD.type_of(o, bars[-1]["c"]))]
+    assert scored and all(o.get("odds") and "record:" in o["why"] for o in scored)
+    unscored = [o for o in r["clean"] if not OD.lookup(OD.type_of(o, bars[-1]["c"]))]
+    assert all("odds" not in o for o in unscored)
