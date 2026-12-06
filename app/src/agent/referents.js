@@ -25,9 +25,17 @@
 //   • the words name / point at / exclude any chart, name a set, a place or a count                 → not `referent`
 //   • an INDEFINITE chart object ("a chart", "another one", "close one") — a W1 question stays one  → none
 //   • a plan op whose charts `opCharts` cannot read (a board op: resize, move, link, remove)       → none
+// FAMILY 3 (a COMPANY NAME: "put tesla on a weekly chart", "make the nvidia one hourly"): { kind: 'name', charts, ticker } when the
+// app's own ticker search (groundSymbols' cached verdict — the caller grounds first, bounded) grounds the words' one name to a
+// ticker exactly ONE chart shows, the words say nothing else about which chart, and the plan writes exactly that chart. ⛔ Never a
+// guess (AUDIT R3, each pinned in agentReferentName.test.js): more than NAME_WORDS_MAX words to ground, a word with no verdict (no
+// answer in time), an ambiguous name, two names, a ticker on no chart / on 2+ charts → none; a name that is a VALUE of the plan
+// ("change nvidia to tesla") is never a target. nameConflict: a plan that writes a chart NOT showing the named company is asked.
 
 import { getCapability, getTargetKind } from './capabilities'
-import { chartsNamedBy, chartRefOf, pointsAtChart, wordsNameASet, saysOtherChart, chartishWord, POS_WORDS, MANY_COUNT, OTHER_CHARTS, REST_OF_BOARD, COUNT_WORDS } from './deixis'
+import { chartsNamedBy, chartRefOf, pointsAtChart, wordsNameASet, saysOtherChart, chartishWord, POS_WORDS, MANY_COUNT, OTHER_CHARTS, REST_OF_BOARD, COUNT_WORDS, isOrdinary, valuesOf, TARGET_CHECK_FAILED, changeWordsOf, targetTickers } from './deixis'
+import { plainSymbolWord } from './nl/lexicon'
+import { groundingOf, candidatesText } from './nl/tickers'
 import { excludedCharts, spatialConstraints, UNPLACED, XO_INDEF_BEFORE, bareQuantifier, exceptMatches, exceptForm, NEG_EXCEPT, NEG_GEN_RE, NEG_GEN_STAY_RE } from './spatialCheck'
 
 const upper = (s) => String(s || '').trim().toUpperCase()
@@ -149,6 +157,109 @@ export function hasExclusionCue(text) {
   return [...s.matchAll(NEG_GEN_RE)].length > 0 || [...s.matchAll(NEG_GEN_STAY_RE)].length > 0
 }
 
+/** Family 3 (AUDIT R3): at most this many words are grounded per turn, inside the one NAME_SEARCH_MS bound. */
+export const NAME_WORDS_MAX = 3
+
+/** The words that could be a company name: in the CHANGE words (deixis' own reader, as the target-ticker rail reads them: "…and email
+ *  me a screenshot" is no chart's name), not a board symbol, not one of the app's own words (the lexicon) or an ordinary word. */
+export function nameCandidates(text, host) {
+  const on = new Set((host?.charts?.list?.() || []).map(c => upper(c.symbol)))
+  const out = []
+  for (const m of changeWordsOf(text).matchAll(/[A-Za-z]+/g)) {
+    const w = m[0], lw = w.toLowerCase()
+    if (on.has(upper(w)) || isOrdinary(lw) || out.includes(lw)) continue
+    if (plainSymbolWord(lw, host, w)) out.push(lw)
+  }
+  return out
+}
+
+/** The ticker search's verdicts on those words (a word that is the plan's VALUE left out) → null (no word) | { ceiling } |
+ *  { names: [{ word, ticker }], ambiguous: [word], unanswered: [word] }. A word the search does not know ("kindly") is no name. */
+function readNames(host, text, ops) {
+  const words = nameCandidates(text, host)
+  if (!words.length) return null
+  if (words.length > NAME_WORDS_MAX) return { ceiling: true }
+  const values = valuesOf(ops)
+  const out = { names: [], ambiguous: [], unanswered: [] }
+  for (const w of words) {
+    if (values.has(upper(w))) continue
+    const v = groundingOf(w)
+    if (!v) out.unanswered.push(w)
+    else if (v.kind === 'ambiguous') out.ambiguous.push(w)
+    // ⛔ only a COMPANY NAME (AUDIT-2 #4015): a word the search knows only as a ticker ("couple" → COUPLE, "now" → NOW) is an everyday
+    // word here — a ticker typed as a ticker is the target-ticker rail's own (targetTickerConflict), never this reader's
+    else if (v.kind === 'name' && v.ticker && !values.has(upper(v.ticker))) out.names.push({ word: w, ticker: upper(v.ticker) })
+  }
+  return out
+}
+
+/** Beside a company name, do the words say anything else about which chart (a place, a set, the board, a count, an exclusion)? */
+function nameWordsElsewhere(text, live, words) {
+  const s = String(text || '')
+  // an indefinite / other chart: "a new tesla chart", "another tesla chart" (spatialCheck's indefinite reader, on the words before the name)
+  if (saysOtherChart(s)) return 'indefinite'
+  for (const m of s.matchAll(/[A-Za-z]+/g)) if (words.includes(m[0].toLowerCase()) && XO_INDEF_BEFORE.test(s.slice(0, m.index))) return 'indefinite'
+  if (new RegExp(POS_WORDS.source, 'i').test(s)) return 'place'
+  if (wordsNameASet(s)) return 'set'
+  if (new RegExp(MANY_COUNT.source, 'i').test(s) || new RegExp(REST_OF_BOARD.source, 'i').test(s) || new RegExp(OTHER_CHARTS.source, 'i').test(s) || bareQuantifier(s, { rest: true })) return 'board'
+  const k = spatialConstraints(s, live, null, {})
+  if (k.allowed || k.excluded.size || k.count != null) return 'spatial'
+  if (hasExclusionCue(s)) return 'exclusion-cue'
+  return null
+}
+
+/** Family 3: the one chart a company name means → { kind: 'name' } | { kind: 'none', why } | null (no name in the words). */
+function nameReferent(host, text, ops, live, oc) {
+  const n = readNames(host, text, ops)
+  if (!n) return null
+  if (n.ceiling) return { kind: 'none', why: 'name-ceiling' }
+  if (n.unanswered.length) return { kind: 'none', why: 'name-unanswered' }
+  if (n.ambiguous.length) return { kind: 'none', why: 'name-ambiguous' }
+  if (!n.names.length) return null
+  const tickers = new Set(n.names.map(x => x.ticker))
+  if (tickers.size > 1) return { kind: 'none', why: 'names-several' }
+  const [t] = tickers
+  const hits = live.filter(c => upper(c.symbol) === t)
+  if (!hits.length) return { kind: 'none', why: 'name-not-on-board' }
+  if (hits.length > 1) return { kind: 'none', why: 'name-on-several' }
+  const elsewhere = nameWordsElsewhere(text, live, n.names.map(x => x.word))
+  if (elsewhere) return { kind: 'none', why: elsewhere }
+  const planned = planCharts(host, ops, oc)
+  if (!planned) return { kind: 'none', why: 'plan-unreadable' }
+  if (planned.size !== 1 || !planned.has(hits[0].ref)) return { kind: 'none', why: 'plan-not-name' }
+  return { kind: 'name', charts: new Set([hits[0].ref]), ticker: t }
+}
+
+/** Family 3 (the target-ticker rail's companion, AUDIT 11-13): a plan that writes a chart NOT showing the company the words name
+ *  ("make Microsoft weekly" with AMD shown), or any write beside an AMBIGUOUS name, is asked — never a guess. → { ask } | null */
+export function nameConflict({ host, text, ops, pickedRefs = [] }) {
+  try {
+    if ((pickedRefs || []).some(Boolean)) return null
+    const live = host?.charts?.list?.() || []
+    const n = readNames(host, text, ops)
+    if (!n || n.ceiling) return null
+    const written = planCharts(host, ops, opCharts)
+    if (!written || !written.size) return null
+    // the target-ticker rail's own rule: a written chart the words already account for — it shows a ticker or a name they say, or
+    // they name it another way ("the SPY chart … and then buy 100 shares") — is never asked about here
+    const said = new Set([...n.names.map(x => x.ticker), ...targetTickers(text, live, new Map(), null)])
+    const named = chartsNamedBy(changeWordsOf(text), live, null)
+    const unexplained = [...written].map(r => live.find(c => c.ref === r)).filter(c => c && !said.has(upper(c.symbol)) && !named.has(c.ref))
+    if (!unexplained.length) return null
+    const c = unexplained[0]
+    if (n.ambiguous.length) {
+      const w = n.ambiguous[0]
+      return { ticker: null, ask: { text: `Which ${w} do you mean: ${candidatesText(w)}? Nothing has changed yet.` } }
+    }
+    const first = n.names[0]
+    if (!first) return null
+    const where = live.some(x => upper(x.symbol) === first.ticker) ? '' : ` ${first.ticker} isn't on a chart here.`
+    return { ticker: first.ticker, ask: { text: `You named ${first.word} (${first.ticker}), but ${c.label || 'that chart'} shows ${upper(c.symbol) || 'something else'}.${where} Which chart do you mean? Nothing has changed yet.` } }
+  } catch {
+    return { ticker: null, failed: true, ask: { text: TARGET_CHECK_FAILED } }          // ⛔ fail closed: an unread check never writes
+  }
+}
+
 /** For a SET referent of `size` charts: do the words point anywhere but back at that set? → a reason, or null. */
 function setWordsElsewhere(text, live, size) {
   const s = String(text || '')
@@ -176,6 +287,10 @@ export function resolveReferent({ host, text, ops, memory, epoch = null, selecte
     const said = wordsSayWhich(text, live, selected, null)
     if (said === 'named') return { kind: 'named', charts: null }
     if (selected) return { kind: 'click', charts: new Set([selected]) }
+    // ⭐ family 3: a company name the ticker search grounds to exactly one chart (or why it cannot be one: never a guess). Before
+    // the indefinite reader, which reads "the nvidia one" as "one"; the name's own indefinite ("a new tesla chart") is read below
+    const nm = nameReferent(host, text, ops, live, oc)
+    if (nm) return nm
     if (indefiniteChart(text)) return { kind: 'none', why: 'indefinite' }
     const r = liveChartReferent({ host, memory, epoch })
     if (!r.ref && r.why === 'several-charts') {
