@@ -20,6 +20,9 @@ import { groupOfAction } from './routing'
 import { getOutputSource, registerOutputSource } from './capabilities'
 import { fastParse } from './fastPath'
 import { _resetAlertCache } from './capabilities/alert'
+import { readFileSync } from 'node:fs'
+import { REPO } from './qa/phraseFreezeRepo'
+import { readerMetrics } from './qa/phraseFreeze'
 import { _resetLastCreated } from './capabilities/watchlist'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -52,6 +55,7 @@ function scripted(p, plan, errs) {
     try { ops = plan(body.context, body) } catch (e) { errs.push(String(e?.message || e)); return p.env('answer', [], '«the request did not carry the target»') }
     const have = new Set((body.capabilities || []).map(c => c.name))
     const missing = ops.map(o => o.action).filter(a => !have.has(a))
+    if (!ops.length) return p.env('answer', [], '')                       // the planner answers with nothing
     if (!missing.length) return p.env('apply', ops, '')
     const groups = [...new Set(missing.map(groupOfAction).filter(Boolean))]
     if (!body.reroute && body.routing && groups.length) {
@@ -72,10 +76,11 @@ async function drive(board, turns, seed = {}) {
   BOARDS[name] = () => [widgets, syms, extra || {}]
   const m = mountCase(name, { seed })
   delete BOARDS[name]
-  const errs = [], cards = [], modelTurns = []
+  const errs = [], cards = [], modelTurns = [], plans = []
+  const turnCalls = () => m.p.st.calls.filter(x => x[1] === '/api/agent/turn')
   let text = ''
   for (const [say, plan] of turns) {
-    const before = m.p.st.calls.filter(x => x[1] === '/api/agent/turn').length
+    const before = turnCalls().length
     m.p.st.envelopes.length = 0
     m.p.st.envelopes.push((body) => scripted(m.p, plan, errs)(body))
     text += ' ' + String(await m.say(say) || '')
@@ -84,14 +89,16 @@ async function drive(board, turns, seed = {}) {
       cards.push(...screen.queryAllByTestId('agent-proposal').map(e => e.textContent))
       fireEvent.click(screen.queryAllByRole('button', { name: 'Apply' }).at(-1)); await settle(m.p)
     }
-    modelTurns.push(m.p.st.calls.filter(x => x[1] === '/api/agent/turn').length - before)
+    modelTurns.push(turnCalls().length - before)
+    // planning requests: the turn calls of this message that are not the routing layer's own re-ask with more groups
+    plans.push(turnCalls().slice(before).filter(x => !x[2]?.reroute).length)
   }
   text += ' ' + (screen.getByTestId('agent-transcript').textContent || '')
   const b = m.board.state
   const lists = Object.fromEntries((b.server?.lists || []).map(l => [l.name, l.items.map(i => i.sym)]))
   const alerts = (m.st.alerts || []).filter(a => a.is_active).map(a => `${a.sym}|${a.direction}|${a.target_price}`)
   const screens = Object.fromEntries((m.st.screens || []).map(s => [s.name, JSON.stringify(s.spec)]))
-  return { m, lists, alerts, screens, cards, text, modelTurns, errs, b }
+  return { m, lists, alerts, screens, cards, text, modelTurns, plans, errs, b }
 }
 
 describe('a captured name never swallows a second request (wa10 family, through the panel)', () => {
@@ -99,6 +106,7 @@ describe('a captured name never swallows a second request (wa10 family, through 
     const r = await drive(WLBOARD, [['rename Swing to Swing Trades and ping me if MSFT drops below 250', (c) => [rename(c, 'Swing', 'Swing Trades'), alertNew(c, 'MSFT', 250, 'below')]]])
     expect(r.errs).toEqual([])
     expect(r.modelTurns[0]).toBeGreaterThan(0)                         // declined as one action: the planner read it whole
+    expect(r.plans[0]).toBe(1)                                         // ... exactly ONCE (no second plan from compound.js)
     expect(Object.keys(r.lists).sort()).toEqual(['Momentum', 'Swing Trades'])
     expect(r.lists['Swing Trades']).toEqual(['AAPL', 'MSFT'])
     expect(r.alerts).toContain('MSFT|below|250')
@@ -147,6 +155,13 @@ describe('a captured name never swallows a second request (wa10 family, through 
     expect(r.errs).toEqual([])
     expect(r.modelTurns[0]).toBe(0)
     expect(Object.keys(r.lists).sort()).toEqual(['Momentum', 'Swing Trades'])
+  }, 60000)
+
+  it('control: "rename Swing to Bread and Butter" (no request after "and") is still instant and kept whole', async () => {
+    const r = await drive(WLBOARD, [['rename Swing to Bread and Butter', () => { throw new Error('the model was asked') }]])
+    expect(r.errs).toEqual([])
+    expect(r.modelTurns[0]).toBe(0)
+    expect(Object.keys(r.lists).sort()).toEqual(['Bread and Butter', 'Momentum'])
   }, 60000)
 
   it('control: a name with "and" in it ("Rock and Roll") is still instant and kept whole', async () => {
@@ -214,6 +229,26 @@ describe('"save it as …" after a screen saves the screen, never a layout (sc3)
     expect(r.text).not.toMatch(/Layouts aren.t available/i)
   }, 60000)
 
+  // never silent: when the planner does NOT save the screen, the reply says nothing was saved
+  const SC3_SCREEN = [
+    ['show me stocks up more than 25% over the last month', (c) => [run(c, [F('chg_pct_1m', 'gt', 25)])]],
+    ['now only the ones above $50', (c) => [run(c, [F('chg_pct_1m', 'gt', 25), F('price', 'gt', 50)], 'refine')]]]
+  it('sc3 not saved (refused: the name is taken): the reply says so, no layout save', async () => {
+    const r = await drive(SCANBOARD, [...SC3_SCREEN,
+      ['save it as Momentum Screen', (c) => [{ action: 'screener.saveAs', target: savedLib(c), args: { name: 'Momentum Screen' } }]]], { sortRows: true })
+    expect(r.errs).toEqual([])
+    expect(r.modelTurns[2]).toBeGreaterThan(0)
+    expect(Object.keys(r.screens)).toEqual(['Momentum Screen'])          // the fixture's own saved screen, unchanged
+    expect(r.text).toMatch(/didn.t change anything/i)
+    expect(r.text).not.toMatch(/Layouts aren.t available/i)
+  }, 60000)
+  it('sc3 not saved (the planner answers with nothing): the reply says nothing was changed, never a blank', async () => {
+    const r = await drive(SCANBOARD, [...SC3_SCREEN, ['save it as Strong Month 50', () => []]], { sortRows: true })
+    expect(r.modelTurns[2]).toBeGreaterThan(0)
+    expect(r.screens['Strong Month 50']).toBeUndefined()
+    expect(r.text).toMatch(/No changes were made/)
+  }, 60000)
+
   it('a standing screen result: "save it as X" / "save as X" / "save it" are not instant layout saves; explicit layout wording still is', () => {
     const h = mountCase('LAYOUTS').h
     const real = getOutputSource('lastScreen')
@@ -231,5 +266,16 @@ describe('"save it as …" after a screen saves the screen, never a layout (sc3)
     } finally {
       if (real) registerOutputSource(real)
     }
+  })
+})
+
+// oneAction.js is not in any phraseFreeze bucket (the freeze scans only the files its baseline lists). This pin holds it to what
+// it is: no phrase reader. Its only literals are its 4 import paths, with no word list and no regex alternative.
+describe('oneAction.js stays free of phrase literals (outside the freeze buckets)', () => {
+  it('literals = its 4 import paths, alternatives = 0', () => {
+    const src = readFileSync(`${REPO}/app/src/agent/oneAction.js`, 'utf8')
+    const m = readerMetrics(src)
+    expect(m.literals).toBe(4)
+    expect(m.alternatives).toBe(0)
   })
 })

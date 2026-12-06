@@ -3696,6 +3696,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // the final reply replaces whatever streamed (or the streamed line goes, for anything else)
       const streamed = live.settle(talk ? { text: env.reply, sources } : null)
       if (talk) {
+        // 12-06 (sc3 pin): an answer with NO words and no change is never a blank, silent reply: the member is told plainly
+        // that nothing was done (the same fixed sentence as any reply that cannot run)
+        if (!streamed && !String(env.reply || '').trim() && !(env.ops || []).length) { push({ role: 'error', text: "UCT Agent couldn't complete that request. No changes were made." }); return }
         if (!streamed) push({ role: 'agent', text: env.reply, sources })
         return
       }
