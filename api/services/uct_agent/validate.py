@@ -43,6 +43,18 @@ PLAN_CODES = frozenset({
 ENTRY_LATE = "plan.entry_after_close"
 ENTRY_CHANGED = ("You asked for an entry at the event session's close; that data is published after the close, so the "
                  "study starts at the next session's close.")
+#: SO-1 after-measure (2026-12-06): a split by a value measured after the events, repaired away, left the card silent
+#: (an unsplit summary, or a split the member never asked for); the member is told the asked split was not made
+SPLIT_LATE = "plan.split_after_event"
+SPLIT_NOT_MADE = ("You asked to split the events by what happened after them; a split can only use what was known on "
+                  "each event's own session, so that split was not made.")
+#: a KNOWABILITY refusal the one repair round cleared -> UCT's fixed line saying what changed (in this order)
+KNOWABILITY_TOLD = {ENTRY_LATE: ENTRY_CHANGED, SPLIT_LATE: SPLIT_NOT_MADE}
+
+
+def knowability_lines(codes) -> list:
+    """UCT's fixed lines for the knowability refusals a repair cleared, in KNOWABILITY_TOLD order."""
+    return [line for code, line in KNOWABILITY_TOLD.items() if code in (codes or ())]
 #: THE CLOSED Problem.code vocabulary (AGENT-COMMON-ARCHITECTURE §3.1). The browser's pre-commit planOps refusals
 #: (exec.*) arrive in the same vocabulary as repair.errors, into the same single repair slot (commitPlan failures never).
 CODES = frozenset({

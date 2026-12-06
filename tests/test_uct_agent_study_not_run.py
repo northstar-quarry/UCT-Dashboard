@@ -324,7 +324,7 @@ def _v1(*plans):
 
 def test_8b_v1_a_plan_repaired_off_the_event_close_says_the_entry_changed(armed):
     out = _v1(plan_8a(), plan_8a(entry=None))
-    assert "plan.entry_after_close" in out["usage"]["validation"] and out["usage"].get("entry_changed") is True
+    assert "plan.entry_after_close" in out["usage"]["validation"] and out["usage"].get("knowability_told") == [V.ENTRY_LATE]
     # a study's reply is UCT's local notice (the model's own words on a data read are never shown): flagged, and
     # recognised as UCT's words when the turn is replayed
     assert out["envelope"]["reply"] == V.ENTRY_CHANGED and out["envelope"].get("local_notice") is True
@@ -334,7 +334,7 @@ def test_8b_v1_a_plan_repaired_off_the_event_close_says_the_entry_changed(armed)
 @pytest.mark.parametrize("plans", [(plan_8a(entry=None),), (plan_8a(), plan_8a())], ids=["never_asked", "still_refused"])
 def test_8b_v1_no_entry_line_unless_the_entry_really_changed(armed, plans):
     out = _v1(*plans)
-    assert V.ENTRY_CHANGED not in out["envelope"]["reply"] and not out["usage"].get("entry_changed")
+    assert V.ENTRY_CHANGED not in out["envelope"]["reply"] and not out["usage"].get("knowability_told")
 
 
 def _use(plan, uid):
@@ -346,7 +346,7 @@ def test_8b_v2_a_study_resent_without_the_event_close_says_the_entry_changed(arm
         state = turn_v2._start("event study entering on the event day's close", CTX, [], [STUDY_CAP], None, None, None, None, None)
         assert turn_v2._prepare(state, _use(plan_8a(), "tu1"), None)[0] == "result"          # the tool error with the fix
         got = turn_v2._prepare(state, _use(plan_8a(entry=None), "tu2"), None)
-    assert got[0] == "step" and state.get("entry_changed") is True
+    assert got[0] == "step" and state.get("knowability_told") == [V.ENTRY_LATE]
     step = got[3]
     step.update({"id": "s1", "status": "query"})
     state["steps"].append(step)
@@ -357,6 +357,90 @@ def test_8b_v2_no_entry_line_when_no_entry_was_refused(armed):
     with turn.guide_caller(ADMIN):
         state = turn_v2._start("event study", CTX, [], [STUDY_CAP], None, None, None, None, None)
         got = turn_v2._prepare(state, _use(plan_8a(entry=None), "tu1"), None)
-    assert got[0] == "step" and not state.get("entry_changed")
+    assert got[0] == "step" and not state.get("knowability_told")
     state["steps"].append({**got[3], "id": "s1", "status": "query"})
     assert V.ENTRY_CHANGED not in turn_v2._final(state, "Here is the study.")["envelope"]["reply"]
+
+
+# ── SO-1 after-measure (2026-12-06): a repaired SPLIT was silent too (an unsplit card, or a split never asked for) ──
+
+def _p10_no_split():
+    p = plan_10()
+    p["nodes"][2]["args"].pop("split")
+    return p
+
+
+def _p10_other_split():
+    p = plan_10()
+    p["nodes"][2] = {"id": "n3", "op": "values_at", "in": {"s": {**BR, "field": "pct_above_200sma"}, "at": "$n1"}, "args": {}}
+    p["nodes"] += [{"id": "n4", "op": "join", "in": {"a": "$n2", "b": "$n3"}, "args": {"on": "date"}},
+                   {"id": "n5", "op": "stats", "in": {"t": "$n4"},
+                    "args": {"of": "close.20s", "split": {"s": "pct_above_200sma", "op": "gt", "v": 50}}}]
+    p["show"] = {"tables": ["$n4", "$n5"], "summary": "stats.v1"}
+    return p
+
+
+@pytest.mark.parametrize("repair", [_p10_no_split, _p10_other_split], ids=["split_dropped", "other_split"])
+def test_10_v1_a_split_repaired_away_says_the_asked_split_was_not_made(armed, repair):
+    out = _v1(plan_10(), repair())
+    assert out["usage"].get("knowability_told") == [V.SPLIT_LATE]
+    assert out["envelope"]["reply"] == V.SPLIT_NOT_MADE and out["envelope"].get("local_notice") is True
+    assert out["envelope"]["reply"] in turn.LOCAL_NOTICES
+
+
+def test_10_v1_no_split_line_while_the_split_is_still_refused(armed):
+    out = _v1(plan_10(), plan_10())
+    assert V.SPLIT_NOT_MADE not in out["envelope"]["reply"] and not out["usage"].get("knowability_told")
+
+
+def test_both_lines_in_order_when_both_were_repaired(armed):
+    """plan.validate names ONE refusal at a time: a plan with both reaches the repair round as entry_after_close."""
+    assert V.knowability_lines([V.SPLIT_LATE, V.ENTRY_LATE]) == [V.ENTRY_CHANGED, V.SPLIT_NOT_MADE]
+    assert f"{V.ENTRY_CHANGED} {V.SPLIT_NOT_MADE}" in turn.LOCAL_NOTICES
+    assert turn.local_notice_with_told(None, {"knowability_told": [V.SPLIT_LATE, V.ENTRY_LATE]}) == f"{V.ENTRY_CHANGED} {V.SPLIT_NOT_MADE}"
+
+
+def test_no_line_claims_a_change_when_the_repaired_study_is_still_refused(armed):
+    """entry fixed, but the outcome split kept: the study will NOT run (its route refusal says why), so no line may say
+    "the study starts at the next session's close"."""
+    both = plan_10()
+    both["nodes"][1]["args"]["entry"] = "event_close"
+    out = _v1(both, plan_10())
+    assert out["usage"]["validation_unrepaired"] == [V.SPLIT_LATE] and not out["usage"].get("knowability_told")
+    assert V.ENTRY_CHANGED not in out["envelope"]["reply"]
+
+
+def test_10_v2_a_study_resent_without_the_outcome_split_says_so(armed):
+    with turn.guide_caller(ADMIN):
+        state = turn_v2._start("split by whether SPY was up 20 sessions later", CTX, [], [STUDY_CAP], None, None, None, None, None)
+        assert turn_v2._prepare(state, _use(plan_10(), "tu1"), None)[0] == "result"
+        got = turn_v2._prepare(state, _use(_p10_no_split(), "tu2"), None)
+    assert got[0] == "step" and state.get("knowability_told") == [V.SPLIT_LATE]
+    state["steps"].append({**got[3], "id": "s1", "status": "query"})
+    assert turn_v2._final(state, "Here is the study.")["envelope"]["reply"].endswith(V.SPLIT_NOT_MADE)
+
+
+def test_the_split_fix_never_invites_a_split_the_member_did_not_ask_for():
+    assert P.SPLIT_HINT.startswith("Remove the split") and "ONLY when the member asked" in P.SPLIT_HINT
+
+
+def test_v1_no_line_when_the_repair_swapped_the_study_for_another_lookup(armed):
+    """the repaired plan holds another local lookup (breadth.show), no study: no study line may be added to its notice."""
+    from tests.test_uct_agent_breadth import BREADTH_OP, CAPS as BCAPS, CTX as BCTX
+    c = caller_of(_resp(env("apply", ops=[_study_op(plan_8a())], reply="x")), _resp(env("apply", ops=[BREADTH_OP], reply="x")))
+    with turn.guide_caller(ADMIN):
+        out = turn.run_turn(message="breadth after the events", context={**BCTX, **CTX}, history=[],
+                            capabilities=[STUDY_CAP, *BCAPS], caller=c)
+    assert [o["action"] for o in out["envelope"]["ops"]] == ["breadth.show"]
+    assert V.ENTRY_CHANGED not in (out["envelope"]["reply"] or "") and not out["usage"].get("knowability_told")
+
+
+def test_v2_no_line_while_the_resent_study_is_still_refused(armed):
+    """v2: refused for the entry, resent with the entry fixed but the outcome split kept: still refused, so not told."""
+    both = plan_10()
+    both["nodes"][1]["args"]["entry"] = "event_close"
+    with turn.guide_caller(ADMIN):
+        state = turn_v2._start("x", CTX, [], [STUDY_CAP], None, None, None, None, None)
+        assert turn_v2._prepare(state, _use(both, "tu1"), None)[0] == "result"
+        turn_v2._prepare(state, _use(plan_10(), "tu2"), None)
+    assert not state.get("knowability_told")

@@ -41,8 +41,9 @@ def _refusal(code: str, detail: str, hint: Optional[str] = None) -> tuple:
 #: SO-1 (2026-12-06 fulfilment audit): the repair round's fix for the two KNOWABILITY refusals, which were found only at
 #: run time (after the browser had run the plan) and so never reached the one repair round
 ENTRY_HINT = "Leave entry out: UCT starts at the next session's close and tells the member so."
-SPLIT_HINT = ("Split by a reading known on each event's own session (values_at at the events, joined on date), never by "
-              "an outcome column.")
+SPLIT_HINT = ("Remove the split: a split by an outcome can't be made, and UCT tells the member so. Split by a reading "
+              "known on each event's own session (values_at at the events, joined on date) ONLY when the member asked "
+              "for that reading.")
 
 
 def _rs_keys() -> frozenset:
