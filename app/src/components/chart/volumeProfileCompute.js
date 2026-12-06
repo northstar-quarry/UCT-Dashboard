@@ -87,7 +87,7 @@ export function volumeProfile(bars, { bins = 24, valueAreaPct = DEFAULT_VALUE_AR
   // ⭐ With the symbol's tick, a row is a whole number of ticks, rounded UP, as TradingView sizes it: SPY's 94.87
   // range in 24 rows is 3.9529, and TradingView's rows are 3.96 tall, from the low (the top row ends above the high).
   const raw = (maxP - minP) / n
-  const step = finite(tick) && tick > 0 ? Math.ceil(raw / tick - 1e-9) * tick : raw
+  const step = raw
   const rows = new Array(n).fill(0)
   for (const b of use) addBar(rows, b, minP, step, n)
   let poc = 0
