@@ -191,3 +191,28 @@ describe('#4019 C3: a counted line that frames a place or is a preposition\'s ob
     expect(r.changed, r.out).toEqual([])
   }, 60000)
 })
+
+// ── #4024 review (AUDIT-2 survivors D4, D5) through the panel ──────────────────────────────────────────────────────────
+describe('#4024 D4 (safety): a stated count that does not fit the line asks, with zero ops — the exclusion reader\'s own question', () => {
+  it.each([[[0, 1, 2, 3]], [[2, 3]]])('2x2 "make every chart hourly, the upper three can stay", plan on %j → nothing written, asked with the board\'s charts as choices', async (at) => {
+    const r = await runV1(GRID, 'make every chart hourly, the upper three can stay', at)
+    expect(r.changed, r.out).toEqual([])
+    expect(r.out).toMatch(/Which chart do you mean\? Pick one/)                    // the UNPLACED question (choices), not a generic retry
+  }, 60000)
+  it('control: the matching count ("the upper two can stay") excludes exactly the top row — a plan on the bottom two runs, no question', async () => {
+    const r = await runV1(GRID, 'make every chart hourly, the upper two can stay', [2, 3])
+    expect(r.changed, r.out).toEqual([2, 3])
+    expect(asked(r), r.out).toBe(false)
+  }, 60000)
+  it('control: the matching count with a plan on all four → the top row is never written', async () => {
+    const r = await runV1(GRID, 'make every chart hourly, the upper two can stay', [0, 1, 2, 3])
+    expect(r.changed.filter(i => i < 2), r.out).toEqual([])
+  }, 60000)
+})
+describe('#4024 D5: "the right-hand / righthand …" stays → the right column is excluded and the rest runs with no question', () => {
+  it.each(['the right-hand ones can stay', 'the righthand two can stay', 'the right ones can stay'])('2x2 "make every chart hourly, %s", plan on the left column → runs, no question', async (t) => {
+    const r = await runV1(GRID, `make every chart hourly, ${t}`, [0, 2])
+    expect(r.changed, r.out).toEqual([0, 2])
+    expect(asked(r), r.out).toBe(false)
+  }, 60000)
+})
