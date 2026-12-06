@@ -28,8 +28,9 @@ def register(registry) -> None:
     # screener.explain) and a model never does. Dormant until armed on its own: UCT_AGENT_DATA_KINDS +
     # UCT_AGENT_ISOLATED + UCT_AGENT_ISOLATED_KINDS + UCT_AGENT_SCAN. Not in production's lists.
     from api.services.uct_agent.scan import explain
+    from api.services.uct_agent.marketdata.kinds import ONE_SYMBOL   # the one home of "one symbol" (entitlements rail)
     registry.register(Kind(
         name="screen.explain", fn=explain.explain, freshness="periodic", category="scan", owner="agent-sc",
-        validate=explain.precheck, model_isolated=True, max_symbols=1,
+        validate=explain.precheck, model_isolated=True, max_symbols=ONE_SYMBOL,
         description="One stock against one screen's conditions: in the results or not, each condition's verdict, "
                     "the stock's value and the margin to each threshold (shown to the member only)."))
