@@ -9430,7 +9430,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return num(ms)
       }
       const first = given[0]
-      const zoned = !!first && (first.type === 'string' || isExchangeZoneNode(first, scope)
+      // coverage-b3: seven arguments are always (zone, y, mo, d, h, mi, s). Pine has no
+      // other seven-argument form, so the zone need not be a shape this test can read
+      // (a `simple string` parameter, chrono_utils/7 `init`). `clockZoneOf` still refuses
+      // a zone not fixed before bar 0 by name. Test + mutant: runtimeClockCalls.test.js.
+      const zoned = !!first && (given.length === 7 || first.type === 'string' || isExchangeZoneNode(first, scope)
         || holdsText(first, scope) || typeof constantArgOf(first, scope).text === 'string')
       const zone = zoned ? clockZoneOf(first, scope, at, 'timestamp') : clockZoneOf(undefined, scope, at, 'timestamp')
       const parts = zoned ? given.slice(1) : given.slice()
