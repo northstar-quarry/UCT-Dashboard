@@ -6,7 +6,7 @@
 // exist in the draft; this names, for one transcript entry, the step it stands for:
 //   * a FORMULA turn (`created` / `patched`, carrying the revision it made): the snapshot on `state.history` whose
 //     revision is that one is the indicator as that turn left it (`undoTo` takes it back exactly). The turn that made
-//     the current revision is the current one: no button.
+//     the current revision has no such snapshot (it is the working copy), so it gets no button.
 //   * a SCRIPT turn (Pine `script`, JavaScript `script-js`, or a saved script `opened`): the entry is said again as the
 //     newest one, so it is the working script from now on, as "undo" about a script does (`workingScript.
 //     scriptUndoEntry`, whose `backOf` chain it keeps). The working script itself: no button.
@@ -29,7 +29,6 @@ export function turnStepAction(transcript, index, state) {
   if (!e || e.role !== 'uct') return null
   if (FORMULA_KINDS.includes(e.kind) && Number.isInteger(e.revision)) {
     const history = (state && state.history) || []
-    if (state && e.revision === state.revision) return null
     const at = history.findIndex((snap) => snap && snap.revision === e.revision && snap.working)
     return at < 0 ? null : { kind: 'formula', historyIndex: at }
   }

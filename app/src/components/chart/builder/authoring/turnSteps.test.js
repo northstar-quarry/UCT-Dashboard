@@ -23,6 +23,8 @@ describe('formula turns', () => {
     expect(turnStepAction(transcript, 3, state)).toBeNull()
     expect(turnStepAction(transcript, 0, state)).toBeNull()
     expect(turnStepAction(transcript, 2, { revision: 5, history: [{ revision: 1, working: { n: 1 } }] })).toBeNull()
+    // a snapshot with no indicator yet (before the first build) is never a step to go back to
+    expect(turnStepAction(transcript, 1, { revision: 3, history: [{ revision: 1, working: null }] })).toBeNull()
   })
 })
 
