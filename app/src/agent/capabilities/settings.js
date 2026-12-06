@@ -16,7 +16,7 @@ import { ALERT_SOUNDS } from '../../utils/alertSound'
 import { prefWriteFailed, readsBack } from '../prefFailure'
 
 // The base themes AppThemePicker offers (plain data-theme values) + the UCT catalog.
-const BASE_THEMES = [{ value: 'dark', label: 'Graphite (default dark)' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
+const BASE_THEMES = [{ value: 'dark', label: 'Classic Dark' }, { value: 'oled', label: 'OLED Black' }, { value: 'light', label: 'Light' }]
 const THEME_IDS = [...BASE_THEMES.map(t => t.value), ...APP_THEMES.map(t => t.id).filter(id => !['dark', 'oled', 'light'].includes(id))]
 const themeValue = (id) => (BASE_THEMES.some(t => t.value === id) ? id : uctThemeValue(id))
 export function themeLabel(v) {
@@ -106,7 +106,7 @@ export function registerSettingsCapabilities() {
       return {
         text: [`App theme: ${themeLabel(v.theme)}`, `Default chart timeframe: ${tfLabel(v.default_chart_tf)}`,
           `Alert sound: ${v.alert_sound === 'off' ? 'off' : `on (${soundLabel(v.alert_sound_type)})`}`].join('\n'),
-        link: { href: '/settings?section=preferences', label: 'Open Settings' },
+        link: { href: '/settings?section=appearance', label: 'Open Settings' },
       }
     },
   })
@@ -116,7 +116,7 @@ export function registerSettingsCapabilities() {
     surfaces: ['charts'],
     target: 'settings',
     summary: 'Change the WHOLE APP\'s color theme (sidebar, panels, pages) — e.g. "switch to dark mode / light mode". Not a chart\'s colors: for one chart use chart.applyTheme.',
-    hints: `target = the ref of the settings entry. theme: dark = Graphite (the default dark), oled = OLED Black, light = Light; or one of UCT's themes: ${APP_THEMES.map(t => `${t.id} (${t.name}, ${t.family})`).join(', ')}. "Dark mode" = dark; "light mode" = light.`,
+    hints: `target = the ref of the settings entry. theme: dark = Classic Dark, oled = OLED Black (the default), light = Light; or one of UCT's themes: ${APP_THEMES.map(t => `${t.id} (${t.name}, ${t.family})`).join(', ')}. "Dark mode" = dark; "light mode" = light.`,
     args: { type: 'object', properties: { theme: { type: 'string', enum: THEME_IDS } }, required: ['theme'], additionalProperties: false },
     check: (st, { theme }) => (THEME_IDS.includes(theme) ? null : `“${theme}” isn't one of UCT's app themes.`),
     apply: (st, { theme }) => withValues(st, { theme: themeValue(theme) }),
