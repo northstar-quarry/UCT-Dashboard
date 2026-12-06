@@ -80,7 +80,7 @@ function countedLine(word, count, charts) {
   if (new RegExp(`^${ORD_W}$`, 'i').test(word)) return null
   const line = pickLine(linesOf(charts, 'row'), word, 'row') || pickLine(linesOf(charts, 'column'), word, 'column')
   if (!line) return null
-  return line.length === N_COUNT[String(count).toLowerCase()] ? line : []
+  return count == null || line.length === N_COUNT[String(count).toLowerCase()] ? line : []
 }
 /** The neighbours of `a` on `side` (the nearest cells sharing its row / column span). */
 function neighbours(charts, a, side) {
@@ -589,6 +589,12 @@ const REF_SHAPE = new RegExp('^(?:'
   + String.raw`|chart\s+(?:#\s*)?[1-9]|mine|my\s+own(?:\s+${NOUN_W})?|it|this|that|them|those|these`
   + '|' + CLICK_ACT_NP
   + ')$', 'i')
+// ⛔ (plural STAY, 12-05) a PLURAL position or a COUNTED line ("the top ones", "the lower charts", "the upper two", "the right-hand
+// pair"): ROOT CAUSE — a counted referent with no noun had no REF_SHAPE (a stay clause has no loose fallback), so it excluded
+// nothing; and a plural position was placed by each chart's `position`, which the inner cells of a 4-wide line do not have (only
+// the line's corners were excluded). Both are the board's LINE, read as "the top row" is (countedLine: pickLine over linesOf);
+// a count that is not the line's length is UNPLACED (asked).
+const PLURAL_LINE = new RegExp(String.raw`^(?:the|my)\s+(${PLACE_W})\s+(?:(${Object.keys(N_COUNT).join('|')})(?:\s+(?:charts|ones))?|${NOUN_W})$`, 'i')
 const LOOSE_DET = /^(?:the|my|this|that|these|those|both|any|either)\s+\S/i
 const BARE_ORD_PLACE = new RegExp(String.raw`^(?:the|my)\s+(?:${ORD_W}|${PLACE_W})$`, 'i')
 const CHART_NOUN = /\b(?:ones?|charts?|cells?|panes?|panels?|graphs?|rows?|columns?|corner)\b/i
@@ -625,7 +631,9 @@ export function negChartRefs(text, charts = []) {
       const last = i === pieces.length - 1 || !!tail || at
       // a bare order / place word listed before a piece with the noun ("the first and the last chart") is that chart
       if (i < pieces.length - 1 && BARE_ORD_PLACE.test(core)) core = `${core} chart`
-      const shaped = REF_SHAPE.test(core)
+      // a STAY clause's subject may be a plural position or a counted line with no noun ("the upper two can stay"); only here
+      // (as a target, "the bottom two", it is the counted-line reader's)
+      const shaped = REF_SHAPE.test(core) || (stay && PLURAL_LINE.test(core))
       // a piece that names a chart but is no plain reference ("the one next to the top-left one") is read only when it is the
       // cue's whole object: right after the cue, ending at a tail or at the clause's end, and a noun phrase under a determiner
       // ("dont touch NVDA Top-left chart (SPY)" — a request run on into a choice's label — is no such phrase)
@@ -1300,6 +1308,9 @@ export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
       if (line && (n == null || line.length === n)) { for (const c of line) out.add(c.ref) } else out.add(UNPLACED)
       return
     }
+    const pl = PLURAL_LINE.exec(phrase)
+    const plLine = pl && (pl[2] || /s$/i.test(phrase)) ? countedLine(pl[1].replace(/[\s-]*hand$/i, ''), pl[2] || null, charts) : null
+    if (plLine) { if (plLine.length) { for (const c of plLine) out.add(c.ref) } else out.add(UNPLACED); return }
     if (/^(?:the\s+)?(?:this(?:\s+(?:one|chart))?|it|the\s+(?:selected|clicked)\s+(?:one|chart))$/i.test(phrase)) { if (sel) out.add(sel); return }
     // (calc-TF AUDIT ask 5) a BARE ticker possessive — "except NVDA's", "except NVDA's chart / one" — is that ticker's chart
     // (nothing follows that could re-aim it: no neighbour, no relation). A ticker the board does not show still places nothing here.
