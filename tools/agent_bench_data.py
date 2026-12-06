@@ -54,6 +54,8 @@ import random
 import sqlite3
 import sys
 import time
+import contextlib
+import datetime as _datetime_mod
 import types
 from datetime import date, datetime, timedelta, timezone
 
@@ -563,6 +565,47 @@ def _write_earnings(seed: int, sym: str, quarters: list) -> dict:
             "next_report": rows[-1]["report_date"], "_next": rows[-1]}
 
 
+def _frozen_datetime_module(day: str) -> types.ModuleType:
+    """A stand-in for the `datetime` module whose clock reads `day` (YYYY-MM-DD): date.today() is that day, and
+    datetime.now()/today() is 16:00 that day (the session close, in the tz asked for). Everything else is the real
+    module's. Used ONLY by _frozen_clock during the store build."""
+    d0 = _datetime_mod.date.fromisoformat(day)
+
+    class _Date(_datetime_mod.date):
+        @classmethod
+        def today(cls):
+            return cls(d0.year, d0.month, d0.day)
+
+    class _DateTime(_datetime_mod.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(d0.year, d0.month, d0.day, 16, 0, tzinfo=tz)
+
+        @classmethod
+        def today(cls):
+            return cls(d0.year, d0.month, d0.day, 16, 0)
+
+    m = types.ModuleType("datetime")
+    m.__dict__.update({k: v for k, v in vars(_datetime_mod).items() if not k.startswith("__")})
+    m.date, m.datetime = _Date, _DateTime
+    m.__bench_frozen_day__ = day
+    return m
+
+
+@contextlib.contextmanager
+def _frozen_clock(module, day: str):
+    """Batch 8c (12-06): the product's row builder reads the wall clock (snapshot_builder: days_to_earnings,
+    ipo_age_days, price ages), so the same seed and last session gave a different store on a different build day.
+    For the build ONLY, `module.datetime` reads the store's last session; it is restored afterwards, even on error.
+    No product code changes."""
+    real = module.datetime
+    module.datetime = _frozen_datetime_module(day)
+    try:
+        yield
+    finally:
+        module.datetime = real
+
+
 def _write_screener(seed: int, out: str, bars: dict, spy: list, earnings: dict, cal: list) -> dict:
     """Rows built by the screener's own `build_row` over the invented bars. Stopped symbols keep their old
     `bars_asof`, so the scan's stale gate (and its receipt) see them."""
@@ -588,8 +631,9 @@ def _write_screener(seed: int, out: str, bars: dict, spy: list, earnings: dict, 
         if sym in earnings:
             nxt = earnings[sym]["_next"]
             market_row = {"next_earnings_date": nxt["report_date"], "earnings_session": "amc"}
-        row = sb.build_row(sym, b, {}, fundamentals, spy_closes=spy_closes, spy_bars=spy_bars,
-                           market_row=market_row)
+        with _frozen_clock(sb, cal[-1]):     # the build day never reaches the content (days_to_earnings, ...)
+            row = sb.build_row(sym, b, {}, fundamentals, spy_closes=spy_closes, spy_bars=spy_bars,
+                               market_row=market_row)
         row["market_cap"] = round(shares * b[-1]["c"], 0)
         row["is_etf"] = 1 if kind == "etf" else 0
         row["snapshot_date"] = cal[-1]
@@ -598,7 +642,7 @@ def _write_screener(seed: int, out: str, bars: dict, spy: list, earnings: dict, 
         if sym in INSTRUMENTS:
             kept[sym] = row.get("bars_asof")
     sdb.upsert_rows(built)
-    return {"rows": len(built), "bars_asof": kept}
+    return {"rows": len(built), "bars_asof": kept, "clock_frozen_at": cal[-1]}
 
 
 def _write_cot(seed: int, out: str, through: str) -> dict:
@@ -678,6 +722,7 @@ def _build(out: str, seed: int, through: str) -> dict:
     tix = _write_ticker_index(out)
     manifest = {
         "format": FORMAT, "seed": seed, "through": through, "out": out,
+        "clock_frozen_at": scr["clock_frozen_at"],          # batch 8c: the product builder's clock during the build
         "bars": {s: {"first": rows[0][0], "last": rows[-1][0], "sessions": len(rows)} for s, rows in bars.items()},
         "constituents": {"symbols": f"{constituent(0)}..{constituent(UNIVERSE_SIZE - 1)}", "count": UNIVERSE_SIZE,
                          "first": cbars[constituent(0)][0][0], "last": cbars[constituent(0)][-1][0],

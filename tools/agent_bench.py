@@ -1621,6 +1621,19 @@ def check_product_root(root: str, want_head: str | None) -> str:
     return want_head
 
 
+def check_store_date(data_store: dict, data_through: str | None) -> str:
+    """Batch 8c (both AUDITs, 12-06): the run's pinned date (`--data-through`, else the builder's DEFAULT_THROUGH) must
+    equal the store's frozen build date, which must be the store's last session. Refused otherwise, before any model
+    client exists. The real wall-clock day of the build or the run plays no part."""
+    from tools import agent_bench_data as abd
+    want = data_through or abd.DEFAULT_THROUGH
+    frozen, through = data_store.get("clock_frozen_at"), data_store.get("through")
+    if not (frozen == through == want):
+        raise Refused(f"data store: frozen build date {frozen}, last session {through}, run's pinned date {want}: "
+                      f"all three must be the same day")
+    return want
+
+
 def cmd_run(a) -> int:
     global PRODUCT
     if getattr(a, "data_through", None) and not a.data_store:
@@ -1696,6 +1709,7 @@ def cmd_run(a) -> int:
             data_store = abd.build(a.data_store, **data_build_kwargs(getattr(a, "data_through", None)))
         except SystemExit as e:
             raise Refused(f"data store: {e}") from None
+        check_store_date(data_store, getattr(a, "data_through", None))
         if data_store.get("through") and data_store["through"] < (_today() - _dt.timedelta(days=4)).isoformat() and not a.data_stale_ok:
             raise Refused(f"the data store ends {data_store['through']}: more than a weekend before today (rebuild with --data-through, or --data-stale-ok)")
     from api.services.uct_agent import turn
