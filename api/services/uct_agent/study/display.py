@@ -8,7 +8,8 @@ model-isolated; nothing here is model-facing (the one door is `policy.project_fo
 * FORMAT BY MEASURE TYPE, `fmt_kind(col)` from the declared type / unit (a change of a percent field is percentage
   points), and `fmt(v, kind)`: a fixed number of places per kind, never a raw float. Dates read "Mar 9, 2020".
 * RESEARCH SUMMARY, `outcome_summary(table)`: per outcome column (every field x every horizon) N, mean, median,
-  % positive, the middle half (25th to 75th percentile), the lowest and the highest with their dates. Computed here, by
+  % positive, the middle half (25th to 75th percentile), the lowest and the highest, and their dates (each its own
+  column: one figure per cell, 2026-12-05). Computed here, by
   code, with `outcomes.summarize` (the stats operator's own definition); never by a model.
 * INTERPRETATION, `interpret(...)`: fixed sentences filled ONLY from the summary's formatted figures, then `grounded`
   drops any line holding a number the summary does not (a guard that also holds if a model ever writes them).
@@ -196,8 +197,9 @@ def cells(table, columns: list, rows: list) -> list:
 
 # ── the research summary ───────────────────────────────────────────────────────────────────────────────────────
 
-SUMMARY_COLUMNS = (("measure", "Measure"), ("n", "N"), ("positive", "% positive"), ("median", "Median"),
-                   ("mean", "Mean"), ("middle", "Middle half"), ("low", "Lowest"), ("high", "Highest"))
+SUMMARY_COLUMNS = (("measure", "Measure"), ("n", "N"), ("up", "N up"), ("positive", "% positive"),
+                   ("median", "Median"), ("mean", "Mean"), ("middle", "Middle half"), ("low", "Lowest"),
+                   ("high", "Highest"), ("low_on", "Lowest on"), ("high_on", "Highest on"))
 MAX_SUMMARY_ROWS = 12
 SMALL_SAMPLE = 10
 MODEST_SAMPLE = 30
@@ -221,22 +223,27 @@ def outcome_summary(table) -> list:
 
 
 def _when(d) -> str:
-    return f" ({fmt_date(d)})" if isinstance(d, str) else ""
+    return fmt_date(d) if isinstance(d, str) else EMPTY
 
 
 def summary_rows(summ: list) -> list:
+    """One row per summary entry. ⭐ ONE FIGURE PER CELL (owner 2026-12-05: "Tickers, prices, percentages, sample sizes
+    and other numerical values should never break awkwardly across lines"): the cases and the cases up are their own
+    columns (N, N up) beside a bare percent, and the dates of the lowest and the highest are their own columns, never
+    packed into a value cell. (Every number the interpretation states is still a cell here: "up in H of N cases".)"""
     rows = []
     for x in summ:
         s, k = x["stats"], x["kind"]
         if not s["n"]:
-            rows.append({"measure": x["label"], "n": "0", "positive": EMPTY, "median": EMPTY, "mean": EMPTY,
-                         "middle": EMPTY, "low": EMPTY, "high": EMPTY})
+            rows.append({"measure": x["label"], "n": "0", "up": "0", "positive": EMPTY, "median": EMPTY, "mean": EMPTY,
+                         "middle": EMPTY, "low": EMPTY, "high": EMPTY, "low_on": EMPTY, "high_on": EMPTY})
             continue
         f = lambda v: fmt(v, k, signed=True)                                  # noqa: E731
-        rows.append({"measure": x["label"], "n": f"{s['n']:,d}",
-                     "positive": f"{s['hit'] / s['n'] * 100:.0f}% ({s['hit']} of {s['n']})",
+        rows.append({"measure": x["label"], "n": f"{s['n']:,d}", "up": f"{s['hit']:,d}",
+                     "positive": f"{s['hit'] / s['n'] * 100:.0f}%",
                      "median": f(s["median"]), "mean": f(s["mean"]), "middle": f"{f(s['q25'])} to {f(s['q75'])}",
-                     "low": f(s["min"]) + _when(s["worst_date"]), "high": f(s["max"]) + _when(s["best_date"])})
+                     "low": f(s["min"]), "high": f(s["max"]),
+                     "low_on": _when(s["worst_date"]), "high_on": _when(s["best_date"])})
     return rows
 
 
