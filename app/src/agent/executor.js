@@ -19,6 +19,7 @@
 // alias never leaves the transaction.
 
 import { getCapability, getTargetKind, shapeError, normalizeArgs } from './capabilities'
+import { pendingLines } from './proposalWording'
 
 // The CLIENT planner's ceiling, for every plan (fast path, references, expansions included): 24 units,
 // an expansion counting once, 96 raw ops at most. A MODEL plan is held to 12 ops before it gets here
@@ -234,13 +235,16 @@ export function unrefusedLines(targets, ops, refusals, env = {}, ctx = null) {
   try { const p = planOps(targets, keep, env, ctx); return p.ok ? p.lines : [] } catch { return [] }
 }
 const plainOf = (s) => String(s || '').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
-/** The one sentence appended to a whole-plan refusal of a request of 2+ ops: each receipt line the refusal does not already
- *  name (its object, the line minus its verb). '' for a single-op request (its refusal already says it all). */
-export function notRunLine(text, lines, opCount) {
-  if (!(opCount > 1)) return ''
+/** The one sentence appended to a whole-plan refusal of a request of 2+ ops: each line the refusal does not already name (its
+ *  object, the line minus its verb), in the APPROVAL CARD's own plan-time words (proposalWording.pendingLines: "Add NVDA to
+ *  “Swing”", never the receipt's "Added"). '' for a single-op request (its refusal already says it all) and whenever anything
+ *  of this request already RAN (`ran`: a compound step after one that landed, a follow-up) — "not done either" is said only
+ *  when nothing at all was done. */
+export function notRunLine(text, lines, opCount, { ran = false } = {}) {
+  if (ran || !(opCount > 1)) return ''
   const said = plainOf(text)
   const left = [...new Set((lines || []).filter(Boolean))].filter(l => !said.includes(plainOf(l).replace(/^\S+\s+/, '')))
-  return left.length ? ` Not done either: ${left.join(' · ')}.` : ''
+  return left.length ? ` Not done either: ${pendingLines(left).join(' · ')}.` : ''
 }
 
 /**
