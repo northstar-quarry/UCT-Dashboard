@@ -1973,16 +1973,14 @@ WITHHELD_WHOLE: dict = {}
 #: ⚰️ rs-rating-fred6724-pc-nvda-1d-2026-11-17 (the same, NASDAQ:NVDA 1D): INCONCLUSIVE, by the Fred RS ruling (b).
 #: ⚰️ rs-rating-fred6724-pc-rddt-1d-2026-11-17 (the same, NYSE:RDDT 1D): INCONCLUSIVE, by the Fred RS ruling (b).
 #: ⚰️ rs-rating-fred6724-pm-alab-1d-2026-11-16 (objectsV2, a label y after the close): INCONCLUSIVE, otherSymbolUnsettled.
-_FRED_2893_WHY = ("drawings withheld (pine:object-removal-lost) since #2893 switched off the off-listing curtain; "
-                  "restored by #2919 in e100, which must remove these 4 entries")
-#: ⭐ (2026-11-27, coordinator ruling (c)) four runtime-on DIVERGEs of the allowlisted sha, family `objects`: the plots
-#: are served and agree (MATCH_SUBSTITUTED), the drawing program is withheld by name; TradingView holds 2 objects.
-SERVED_BY_OWN_SHA: dict = {
-    "rs-rating-fred6724-m-nvda-1m-2026-11-18": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-m-rddt-1m-2026-11-18": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-w-nvda-1w-2026-11-17": ("objects", _FRED_2893_WHY),
-    "rs-rating-fred6724-w-rddt-1w-2026-11-17": ("objects", _FRED_2893_WHY),
-}
+#: ⚰️ Removed 2026-12-06 (the CA2 re-land, #4100's runtime-on regeneration), as `_FRED_2893_WHY` asked ("restored by #2919 in
+#: e100, which must remove these 4 entries"): the drawing program is no longer withheld (pine:object-removal-lost gone). Measured
+#: in docs/pine/vendor-harness/runtime-on/verdicts.json: m-nvda-1m MATCH_SUBSTITUTED (objects MATCH: "object counts and texts
+#: agree; colours agree on 3 paired slots", TradingView's 2 objects drawn); m-rddt-1m INCONCLUSIVE (objects MATCH, one other item
+#: not comparable); w-nvda-1w and w-rddt-1w INCONCLUSIVE (objects: both drawings on the forming newest bar, which the SPX supply
+#: recorded beside the capture cannot answer). None DIVERGEs, so none is named; the PROTECTIVE direction still binds.
+#: ⚰️ rs-rating-fred6724-m-nvda-1m-2026-11-18, -m-rddt-1m-2026-11-18, -w-nvda-1w-2026-11-17, -w-rddt-1w-2026-11-17 ("objects").
+SERVED_BY_OWN_SHA: dict = {}
 
 
 def _allowlisted_shas() -> set:
