@@ -311,13 +311,48 @@ def watch(pair: str) -> Optional[str]:
         return None
 
 
+# ── pacing the day's allowance (2026-12-06) ─────────────────────────────────────────────────
+# Every streamed coin costs one update about every 10 s (~8,640 a day) against the plan's daily ceiling (17,000 on
+# Basic). Unpaced, 25 viewed coins spent the day in about two hours and every pair fell back to FMP's two-minute bars
+# until 00:00 UTC. Now at most as many coins stream as the allowance LEFT can carry to the end of the UTC day, the
+# most recently viewed first, so the coins members are looking at stay live all day; the rest chart from FMP.
+
+#: CoinGecko's price interval per coin until enough of the stream has been seen to measure it.
+UPDATE_INTERVAL_DEFAULT_S = 10.0
+#: Updates seen before the measured interval replaces the default.
+UPDATE_INTERVAL_MIN_SAMPLE = 200
+_pace: Dict[str, float] = {"coin_s": 0.0, "updates": 0.0}   # subscribed coin-seconds and updates seen
+
+
+def update_interval_s() -> float:
+    """Seconds between two price updates of one coin: measured from the stream (bounded 1-120 s), else the default."""
+    with _lock:
+        coin_s, n = _pace["coin_s"], _pace["updates"]
+    if n >= UPDATE_INTERVAL_MIN_SAMPLE and coin_s > 0:
+        return max(1.0, min(120.0, coin_s / n))
+    return UPDATE_INTERVAL_DEFAULT_S
+
+
+def affordable_coins(now: float) -> int:
+    """How many coins the allowance left today can stream until 00:00 UTC (0 = spent; at least 1 while any is left)."""
+    from api.services import coingecko
+    left = coingecko.stream_allowance(now)
+    if left <= 0:
+        return 0
+    seconds_left = 86400 - (int(now) % 86400)
+    per_coin = max(1.0, seconds_left / update_interval_s())
+    return max(1, min(MAX_COINS, int(left // per_coin)))
+
+
 def _wanted(now: float) -> List[str]:
-    """The coins to stream now: asked for within `VIEW_IDLE_S`, newest first, at most `MAX_COINS`."""
+    """The coins to stream now: asked for within `VIEW_IDLE_S`, newest first, at most `MAX_COINS` and at most what
+    today's allowance can carry to the end of the day (`affordable_coins`)."""
+    limit = min(MAX_COINS, affordable_coins(now))          # outside `_lock`: it reads the ledger and `_pace`
     with _lock:
         for c in [c for c, at in _viewed.items() if now - at > VIEW_IDLE_S]:
             _viewed.pop(c, None)
             _first_viewed.pop(c, None)
-        return [c for c, _ in sorted(_viewed.items(), key=lambda kv: -kv[1])][:MAX_COINS]
+        return [c for c, _ in sorted(_viewed.items(), key=lambda kv: -kv[1])][:limit]
 
 
 # ── prices ──────────────────────────────────────────────────────────────────────────────────
@@ -534,8 +569,13 @@ def _session(conn) -> str:
     confirmed = False
     opened = _now()
     subscribed: set = set()
+    last_t: Optional[float] = None
     while True:
         now = _now()
+        if confirmed and last_t is not None and subscribed:
+            with _lock:
+                _pace["coin_s"] += len(subscribed) * max(0.0, now - last_t)
+        last_t = now
         if not active():
             return "off"
         if coingecko.stream_allowance(now) <= 0:
@@ -577,6 +617,7 @@ def _session(conn) -> str:
                 record(coin, u.get("p"), u.get("t"), u.get("pp"))
                 with _lock:
                     _status["updates"] = int(_status["updates"]) + 1
+                    _pace["updates"] += 1
             if not within:
                 return "cap"
 
@@ -670,6 +711,8 @@ def status() -> dict:
         out["viewed"] = sorted(_viewed)
         out["worker"] = _worker["thread"] is not None
     out["budget"] = coingecko.budget()
+    now = _now()
+    out["pacing"] = {"affordable_coins": affordable_coins(now), "update_interval_s": round(update_interval_s(), 2)}
     with _lock:
         rcv = [float(r["received_at"]) for r in _latest.values() if r.get("received_at") is not None]
     out["last_update_at"] = max(rcv) if rcv else None
@@ -687,4 +730,5 @@ def _reset_for_tests() -> None:
         _worker["thread"] = None
         _status.update({"connected": False, "subscribed": [], "reconnects": 0, "last_error": None,
                         "cap_day": None, "updates": 0})
+        _pace.update({"coin_s": 0.0, "updates": 0.0})
     _wake.clear()
