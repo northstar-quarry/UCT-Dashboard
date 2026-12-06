@@ -697,7 +697,9 @@ function absentChartNames(text, charts = []) {
  *  adds a question: no op is redirected or dropped. */
 export function absentNamedChartAsk({ host, ops, text, getTargetKind, getCapability }) {
   const charts = host?.charts?.list?.() || []
-  const absent = absentChartNames(text, charts)
+  // a ticker shown on a chart's CLOSED tab is on the board: closedTabNamed says so in its own words (below in screenDeicticOps)
+  const shut = closedTabNamed(text, host)
+  const absent = absentChartNames(text, charts).filter(w => resolvedTicker(w) !== shut)
   if (!absent.length) return null
   const chartOf = (o) => {
     const cap = getCapability(o?.action)
