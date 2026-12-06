@@ -272,6 +272,11 @@
  *  strength-of-divergence ppLength into reees/TA/11 `simple int pivot_length`); (3) a `series string` parameter
  *  passed a fixed text is fixed for that call (TradingView/ta/10 checkLTF). Rails + mutants:
  *  ast/historyDynamicOffsetCallSite.test.js. */
+/** NUMBER PENDING = (engine e103 train; fix/coverage-b-v6-and-history, coverage-b item 4b; the coordinator numbers the train)
+ *  v6 `a and b` / `a or b` WITH HISTORY ON THE RIGHT is the lazy `?:` arm it means (`a ? b : false`, `a ? true : b`),
+ *  respelled in place by the runtime frontend and served under the `?:` rules (W4 T4 / HIST-S3), where it was refused
+ *  `runtime:conditional-history`. Q-CT1 (vw-andor-history, RDDT 667 + SPY 8,508 bars) B01 / B02 / B04: 0 differing
+ *  bars; B03 / B05 (crossover, rising: not served in an arm) stop by name. runtime/__tests__/v6AndOrHistory.test.js. */
 export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
