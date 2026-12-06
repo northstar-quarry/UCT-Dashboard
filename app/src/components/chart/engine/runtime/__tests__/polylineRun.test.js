@@ -19,7 +19,6 @@
 //   · `objectStore.js` `points` kind returning the raw array (not a copy) → the copy rail holds 3 points
 //   · `finish()` mapping x to `time` on `xloc.bar_index`                  → x is a time, not 289 / 299
 //   · `polyline.delete` a no-op (its `delete` op removed from the table)   → the deleted polyline is still live
-//   · the render state's `closed` read as `false`                          → no closePath / fill in the painter
 //   · the painter's `curved` branch drawing straight lines                 → no bezierCurveTo
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
