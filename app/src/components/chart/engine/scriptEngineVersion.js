@@ -260,6 +260,7 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
+/** NUMBER PENDING = (coverage C, audit item 8; feat/coverage-c-ta-range) `ta.range(source, length)` IS SERVED, both lanes: `ta.highest(source, length) - ta.lowest(source, length)` (pine.js BUILTIN_CALL_TREE `range`, modern spelling only), where it refused `pine:function` naming `ta.range`. Rail ast/taRangeBuiltin.test.js (every bar against the window's max - min). */
 export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
