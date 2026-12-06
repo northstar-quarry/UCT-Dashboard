@@ -4276,7 +4276,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // arguments are evaluated before the call. `runtimeRespelling` writes it as a `?:` that
       // `SELECT` evaluates on every bar, so it is served, not walked here.
       // ⭐⭐ the version island: a v5 library's `and` / `or` evaluates both sides on every bar (`versionAt`)
-      else if (node.type === 'binary' && SHORT_CIRCUIT.has(node.op) && versionAt(node.tok, pineVersion) >= 6) { arms = [node.right]; test = node.left }
+      else if (node.type === 'binary' && SHORT_CIRCUIT.has(node.op) && versionAt(node.tok, pineVersion) >= 6) {
+        // ⭐ coverage-b item 4b (2026-12-06) — v6's `a and b` IS `a ? b : false` and `a or b` IS `a ? true : b`: the
+        // right side runs on exactly the bars the left lets it, which is the lazy `?:` arm this lane already serves
+        // as a jump (W4 T4 / HIST-S3, witnessed v4+). So a right side holding history is RESPELLED IN PLACE as that
+        // `?:` (the node keeps its identity: the lowering's `lazyArmNodes` reads it) and takes the `?:` rules below
+        // (adaptive-trend: `barstate.isconfirmed and ta.change(x) != 0`). A v6 bool is never `na`, so the test
+        // chooses exactly as `and` / `or` does. Without history nothing changes.
+        if (lexArmHistory(node.right)) {
+          const lit = (on) => ({ type: 'number', value: on ? 1 : 0, tok: { ...node.tok, kind: 'ident', value: on ? 'true' : 'false' } })
+          const { left, right, op } = node
+          for (const k of Object.keys(node)) if (k !== 'tok') delete node[k]
+          Object.assign(node, op === 'and'
+            ? { type: 'ternary', test: left, yes: right, no: lit(false) }
+            : { type: 'ternary', test: left, yes: lit(true), no: right })
+          arms = [node.yes, node.no]; test = node.test
+        } else { arms = [node.right]; test = node.left }
+      }
       if (!arms || !arms.some((a) => lexArmHistory(a))) return false
       let inv = false
       // the parameter this test is blocked on, if any (`invariantTest`), read

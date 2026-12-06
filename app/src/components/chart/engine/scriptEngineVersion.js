@@ -260,6 +260,11 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
+/** NUMBER PENDING = (engine e103 train; fix/coverage-b-v6-and-history, coverage-b item 4b; the coordinator numbers the train)
+ *  v6 `a and b` / `a or b` WITH HISTORY ON THE RIGHT is the lazy `?:` arm it means (`a ? b : false`, `a ? true : b`),
+ *  respelled in place by the runtime frontend and served under the `?:` rules (W4 T4 / HIST-S3), where it was refused
+ *  `runtime:conditional-history`. Q-CT1 (vw-andor-history, RDDT 667 + SPY 8,508 bars) B01 / B02 / B04: 0 differing
+ *  bars; B03 / B05 (crossover, rising: not served in an arm) stop by name. runtime/__tests__/v6AndOrHistory.test.js. */
 export const SCRIPT_ENGINE_VERSION = 98
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
