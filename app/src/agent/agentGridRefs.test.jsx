@@ -39,6 +39,19 @@ describe('rows_of: cells per row (the tiling itself)', () => {
     expect(tileWidgets(ws, ws.map(w => w.id), [2, 2], 24, 20)).toBe(null)
     expect(tileWidgets(ws, ws.map(w => w.id), [3, 0, 2], 24, 20)).toBe(null)
   })
+  // #4012 review (arrange.js row guard): an area 4 columns × 3 rows (the whole board, so it cannot grow). More rows than
+  // its height, or a row wider than its width, is not tileable (null — planChartGrid then refuses, nothing changes); a
+  // pattern that just fits is tiled with every cell at least one unit each way
+  it('more rows than the area is high, or a row wider than it is wide: null; just fitting: tiled', () => {
+    const area = (k) => Array.from({ length: k }, (_, i) => ({ id: `a${i}`, x: 0, y: 0, w: 4, h: 3 }))
+    const tile = (k, pattern) => tileWidgets(area(k), area(k).map(w => w.id), pattern, 4, 3)
+    expect(tile(4, [1, 1, 1, 1])).toBe(null)            // 4 rows in 3
+    expect(tile(5, [5])).toBe(null)                     // 5 across 4
+    const tall = tile(3, [1, 1, 1])                     // 3 rows in 3
+    expect(Object.values(tall).map(r => r.h)).toEqual([1, 1, 1])
+    const wide = tile(4, [4])                           // 4 across 4
+    expect(Object.values(wide).map(r => r.w)).toEqual([1, 1, 1, 1])
+  })
 })
 
 describe('a screen\'s results fill a chart grid (chartGrid.set consumes {from, top})', () => {
