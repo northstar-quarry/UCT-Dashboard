@@ -1397,10 +1397,34 @@ def _live_watch(pair: str) -> Optional[str]:
         return None
 
 
+#: (2026-12-06) A held FMP quote read within this long is the live prices' reference: a chart reads the pair's quote
+#: every 10 s while it is open, so a viewed pair always has one. It is never fetched for this (no vendor call).
+LIVE_REF_MAX_AGE_S = 300
+#: An intraday copy stored longer ago than this has an OLD newest close (a disk copy from the preload, a refresh
+#: that failed): measured against it, the live prices get the wide band (`crypto_live.STALE_REF_BAND`).
+STALE_CLOSE_S = 900
+
+
+def _live_ref(pair: str, now: float) -> Optional[float]:
+    """FMP's own live quote price for `pair` when one was read within `LIVE_REF_MAX_AGE_S`, else None."""
+    with _lock:
+        held = _quotes.get(pair)
+    if not held:
+        return None
+    price, at = _num(held.get("price")), _num(held.get("fetched_at"))
+    if price is None or price <= 0 or at is None or now - at > LIVE_REF_MAX_AGE_S:
+        return None
+    return price
+
+
 def _live_fold_intraday(pair, series, step, saved_at, now):
     try:
         from api.services import crypto_live
-        return crypto_live.overlay_intraday(pair, series, step, saved_at, now)
+        ref = _live_ref(pair, now)
+        band = None
+        if ref is None and saved_at is not None and now - float(saved_at) > STALE_CLOSE_S:
+            band = crypto_live.STALE_REF_BAND           # the newest close is old: only a wrong match is refused
+        return crypto_live.overlay_intraday(pair, series, step, saved_at, now, ref=ref, band=band)
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
         return series, None
@@ -1409,7 +1433,8 @@ def _live_fold_intraday(pair, series, step, saved_at, now):
 def _live_fold_daily(pair, series, now):
     try:
         from api.services import crypto_live
-        return crypto_live.overlay_daily(pair, series, now, DAY_S)
+        # FMP's live quote when held; else the overlay measures against the newest daily close with the wide band
+        return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now))
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] live fold failed: %s", type(e).__name__)
         return series, None
@@ -1467,8 +1492,14 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
         row = crypto_live.latest(pair)
     except Exception:                             # noqa: BLE001
         return
-    if row is not None and fmp_close is not None:
-        check = price_check(pair, fmp_close, row.get("price"))
+    # (2026-12-06) checked against FMP's LIVE quote when held: against a daily close (yesterday's until FMP starts
+    # today) the check measured the day's move and logged every 3%+ day as a disagreement. A daily answer with no
+    # held quote is not checked; an intraday one falls back to FMP's newest bar close (about two minutes old).
+    ref = _live_ref(pair, _now())
+    if ref is None and not daily:
+        ref = fmp_close
+    if row is not None and ref is not None:
+        check = price_check(pair, ref, row.get("price"))
         if check:
             body["price_check"] = check
             body["price_divergence_pct"] = _diverge.get(pair, {}).get("pct")

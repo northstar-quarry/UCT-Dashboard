@@ -64,6 +64,11 @@ AUTH_BACKOFF_S = 600.0
 STABLE_SESSION_S = 60.0
 #: A price further than this fraction from FMP's own newest close is never folded into a bar.
 MAX_JUMP = 0.10
+#: (2026-12-06) The band used when the only reference is an OLD close (a daily row before FMP has started today, an
+#: intraday copy held long after its bar): it measured the day's real move, not a wrong match, so on any day a coin
+#: moved over 10% every live price was refused and the forming candle froze. Against an old close only a price
+#: this far away is refused: still far wider than any wrong-coin match it exists to catch (they are off by multiples).
+STALE_REF_BAND = 0.50
 #: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
 LIVE_POLL_MS = 3000
 LIVE_POLL_DAILY_MS = 5000
@@ -411,15 +416,16 @@ def is_live(pair: str) -> bool:
 
 # ── folding prices into bars ─────────────────────────────────────────────────────────────────
 
-def _sane(price: float, ref: Optional[float]) -> bool:
-    """A price within `MAX_JUMP` of FMP's own close (no reference: accepted)."""
+def _sane(price: float, ref: Optional[float], band: float = MAX_JUMP) -> bool:
+    """A price within `band` of the reference (no reference: accepted)."""
     if ref is None or ref <= 0:
         return True
-    return abs(price - ref) / ref <= MAX_JUMP
+    return abs(price - ref) / ref <= band
 
 
 def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: float,
-                     settle_s: float = 150.0) -> Tuple[List[dict], Optional[int]]:
+                     settle_s: float = 150.0, ref: Optional[float] = None,
+                     band: Optional[float] = None) -> Tuple[List[dict], Optional[int]]:
     """FMP's intraday `series` (oldest first, `t` = bucket start) with the live prices folded in.
     Returns (bars, the first provisional bar's `t` or None). The input is never mutated.
 
@@ -433,11 +439,14 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
         ⛔ VOLUME: a provisional bar keeps the last volume known for it (FMP's, or 0 when FMP has
         not delivered that bucket yet); CoinGecko's stream carries no per-bar volume, so the
         real volume arrives with FMP's bar.
-    Only prices within `MAX_JUMP` of FMP's newest close are used."""
+    Only prices within `band` of `ref` are used: by default FMP's newest close and `MAX_JUMP`;
+    the caller passes a fresher reference (FMP's live quote) or a wider band for an old close."""
     if not series:
         return series, None
-    ref = series[-1].get("c")
-    rows = [(t, px) for t, px in ticks(pair, float(series[-1]["t"]) - step) if _sane(px, ref)]
+    if ref is None:
+        ref = series[-1].get("c")
+    band = MAX_JUMP if band is None else band
+    rows = [(t, px) for t, px in ticks(pair, float(series[-1]["t"]) - step) if _sane(px, ref, band)]
     if not rows:
         return series, None
     by_bucket: Dict[int, List[float]] = {}
@@ -470,15 +479,20 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
     return out, first_prov
 
 
-def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400) -> Tuple[List[dict], Optional[int]]:
+def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400, ref: Optional[float] = None,
+                  band: Optional[float] = None) -> Tuple[List[dict], Optional[int]]:
     """FMP's daily `series` (one row per UTC day, `t` = its midnight) with today's live prices
     folded into today's row (or a provisional row opened from yesterday's close when FMP has not
-    started today yet). Volume stays FMP's (0 on a provisional row). Input never mutated."""
+    started today yet). Volume stays FMP's (0 on a provisional row). Input never mutated.
+    ⛔ (2026-12-06) The reference is the caller's (`ref` / `band`): the newest daily close is YESTERDAY's until FMP
+    starts today, so against it `MAX_JUMP` refused every price on a 10%+ day and the day candle froze."""
     if not series:
         return series, None
     today = int(now) - int(now) % day_s
-    ref = series[-1].get("c")
-    pxs = [px for _t, px in ticks(pair, float(today)) if _sane(px, ref)]
+    if ref is None:
+        ref, band = series[-1].get("c"), (STALE_REF_BAND if band is None else band)
+    band = MAX_JUMP if band is None else band
+    pxs = [px for _t, px in ticks(pair, float(today)) if _sane(px, ref, band)]
     if not pxs:
         return series, None
     last = series[-1]
