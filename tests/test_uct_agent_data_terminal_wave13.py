@@ -38,6 +38,7 @@ from api.services.uct_agent.marketdata import envelope as env
 from api.services.uct_agent.marketdata import gateway as gw
 from api.services.uct_agent.marketdata import insider_market_read as imr
 from api.services.uct_agent.marketdata import market_history_read as mhr
+from tests._thread_starts import record_thread_starts
 
 REPO = Path(__file__).resolve().parents[1]
 MODULES = (imr, mhr, anr)
@@ -238,12 +239,7 @@ def world(monkeypatch, tmp_path):
 def work(monkeypatch):
     """Counts the work a turn must never cause: every thread started (by name)."""
     seen = {"threads": []}
-    real_start = threading.Thread.start
-
-    def start(self):
-        seen["threads"].append(self.name)
-        return real_start(self)
-    monkeypatch.setattr(threading.Thread, "start", start)
+    record_thread_starts(monkeypatch, seen["threads"])     # only this test's own starts (tests/_thread_starts.py)
     return seen
 
 
