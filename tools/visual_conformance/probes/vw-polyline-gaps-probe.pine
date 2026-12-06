@@ -1,0 +1,7 @@
+//@version=5
+indicator("probe", overlay=true)
+if barstate.islast
+    pts = array.new<chart.point>()
+    pts.push(chart.point.from_index(bar_index - 10, low))
+    pts.push(chart.point.from_index(bar_index, high))
+    polyline.new(pts)
