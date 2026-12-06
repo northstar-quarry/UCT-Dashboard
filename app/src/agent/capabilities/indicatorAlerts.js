@@ -91,6 +91,8 @@ async function loadCatalog(host = hostRef) {
 const rows = () => cache.rows || []
 // read for THIS request (capabilities.js FRESH OR ABSENT)
 const freshForRequest = () => !!cache.rows && cache.at >= lastRefreshStartedAt()
+// ⛔ the omission note: a FIXED string, value-free, in the library entry only (never a count, symbol or id)
+export const IA_NOT_REREAD = 'not read for this request (indicatorAlert.list reads it now)'
 /** calc-TF family: the ACTIVE indicator alerts already listed (no read here) that were armed from this instance on this symbol. */
 export function activeAlertsOnInstance(instanceId, sym) {
   const s = String(sym || '').toUpperCase()
@@ -422,7 +424,7 @@ export function registerIndicatorAlertCapabilities() {
       hostRef = host                                   // the board the next plan's instances are looked up on
       const all = rows()
       return [{ ref: refFor('indicatorAlertLibrary', 'indicatorAlerts'), label: 'Indicator alerts (RSI, MACD… — create new ones here; an instance id comes from the indicators entry)',
-        ...(!cache.rows ? { status: 'loading' } : !freshForRequest() ? { status: 'not read for this request (indicatorAlert.list reads it now)' }
+        ...(!cache.rows ? { status: 'loading' } : !freshForRequest() ? { status: IA_NOT_REREAD }
           : { active: all.filter(a => a.active).length, paused: all.filter(a => !a.active).length }) }]
     },
   })

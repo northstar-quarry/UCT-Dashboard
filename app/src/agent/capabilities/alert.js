@@ -72,6 +72,7 @@ export function loadAlerts({ force = false } = {}) {
 const rows = () => cache.rows || []
 // the book was read for THIS request (at or after the latest context re-read began): see capabilities.js FRESH OR ABSENT
 const freshForRequest = () => !!cache.rows && cache.at >= lastRefreshStartedAt()
+// ⛔ the omission note: a FIXED string, value-free, in the library entry only (never a count, symbol or id)
 export const NOT_REREAD = 'not read for this request (alert.list reads it now)'
 // Every Alerts surface (widget, bell, chart menus) re-reads after an Agent write.
 const revalidateAlertViews = () => { try { globalMutate(k => typeof k === 'string' && k.startsWith(ROUTE)) } catch { /* never breaks a write */ } }

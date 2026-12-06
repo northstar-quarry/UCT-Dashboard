@@ -8,9 +8,10 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { pinClock } from './qa/capabilityRegression/testing/clock'
-import { mountCase } from './qa/capabilityRegression/testing/harness'
-import { buildContext, _resetRefreshClock } from './capabilities'
+import { mountCase, faithful } from './qa/capabilityRegression/testing/harness'
+import { buildContext, refreshContext, _resetRefreshClock } from './capabilities'
 import { NOT_REREAD } from './capabilities/alert'
+import { IA_NOT_REREAD } from './capabilities/indicatorAlerts'
 
 pinClock()
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -70,5 +71,66 @@ describe('alert books in the model context are fresh or absent', () => {
     _resetRefreshClock()
     const { context } = buildContext(m.h, { surface: 'charts', message: '' })
     expect((context.alerts || []).map(a => a.symbol)).toEqual(['AAPL'])
+  }, 30000)
+})
+
+describe('fresh or absent: AUDIT pins (#4069 T3)', () => {
+  const RSI = { id: 101, sym: 'AAPL', indicator: 'rsi', condition: 'crosses_above', threshold: 70, tf: 'D' }
+  const arriveBoth = (m) => {
+    m.st.alerts = [{ ...m.st.alerts[0], ...NVDA }, ...m.st.alerts]
+    m.st.ialerts = [{ ...m.st.ialerts[0], id: 102, sym: 'NVDA' }, ...m.st.ialerts]
+  }
+
+  it('(3) the omission note is ONE fixed, value-free string, in the library entry only', async () => {
+    expect(NOT_REREAD).toBe('not read for this request (alert.list reads it now)')
+    expect(IA_NOT_REREAD).toBe('not read for this request (indicatorAlert.list reads it now)')
+    for (const note of [NOT_REREAD, IA_NOT_REREAD]) expect(note).not.toMatch(/\d|\$|[A-Z]{2,}/)       // no count, price or symbol
+    const [, b2] = await twoTurns(OTHER_TURN, { board: 'ONE_DEFAULT_IA', seed: { alerts: [AAPL], indicatorAlerts: [RSI] }, arrive: arriveBoth })
+    expect(library(b2)).toEqual({ ref: library(b2).ref, label: library(b2).label, status: NOT_REREAD })
+    expect(library(b2, 'indicatorAlertLibrary')).toEqual({ ref: library(b2, 'indicatorAlertLibrary').ref, label: library(b2, 'indicatorAlertLibrary').label, status: IA_NOT_REREAD })
+    const all = JSON.stringify(b2.context)
+    expect(all.split(NOT_REREAD).length - 1).toBe(1)
+    expect(all.split(IA_NOT_REREAD).length - 1).toBe(1)
+    expect(b2.context.alerts).toBeUndefined()
+    expect(b2.context.indicatorAlerts).toBeUndefined()
+  }, 30000)
+
+  it('(4) a model that calls alert.list after an omission sees the REAL book (read now, never the cache)', async () => {
+    const m = mountCase('ONE', { seed: { alerts: [AAPL] } })
+    m.p.st.envelopes.push(m.p.env('answer', [], 'ok'))
+    await m.say(ALERTS_TURN)                                        // the cache holds AAPL only
+    m.st.alerts = [{ ...m.st.alerts[0], ...NVDA }, ...m.st.alerts]
+    m.p.st.envelopes.push(faithful(m.p, { ops: [{ action: 'alert.list', target: '$alertLibrary[0]', args: { symbol: null, status: null, triggered_today: null } }] }))
+    const out = await m.say(OTHER_TURN)
+    const turns = bodies(m)
+    expect(turns.length).toBeGreaterThanOrEqual(2)
+    expect(turns[1].context.alerts).toBeUndefined()               // the request routed away: omitted
+    expect(out).toMatch(/NVDA/)                                     // the list was read from the server now
+    expect(out).toMatch(/AAPL/)
+  }, 30000)
+
+  it('(5) interleaved re-read: a later refresh that skips the alerts group makes the earlier read stale (fail closed)', async () => {
+    const m = mountCase('ONE', { seed: { alerts: [AAPL] } })
+    await refreshContext(1500, { groups: ['alerts'], host: m.h })
+    expect((buildContext(m.h, { surface: 'charts', message: '' }).context.alerts || []).map(a => a.symbol)).toEqual(['AAPL'])
+    await new Promise(r => setTimeout(r, 5))
+    await refreshContext(1500, { groups: ['calendar'], host: m.h })   // another re-read, alerts not in it
+    const { context } = buildContext(m.h, { surface: 'charts', message: '' })
+    expect(context.alerts).toBeUndefined()
+    expect(library({ context })).toMatchObject({ status: NOT_REREAD })
+  }, 30000)
+
+  it('(5b) a re-read that misses its budget leaves the book out (it is never shown as of the last read)', async () => {
+    const m = mountCase('ONE', { seed: { alerts: [AAPL] } })
+    await refreshContext(1500, { groups: ['alerts'], host: m.h })
+    const base = globalThis.fetch
+    globalThis.fetch = async (u, i) => { if (String(u).startsWith('/api/watchlist-alerts')) await new Promise(r => setTimeout(r, 300)); return base(u, i) }
+    await new Promise(r => setTimeout(r, 5))
+    await refreshContext(40, { groups: ['alerts'], host: m.h })
+    const { context } = buildContext(m.h, { surface: 'charts', message: '' })
+    expect(context.alerts).toBeUndefined()
+    await new Promise(r => setTimeout(r, 400))                      // the late read lands: fresh for the next build
+    expect((buildContext(m.h, { surface: 'charts', message: '' }).context.alerts || []).map(a => a.symbol)).toEqual(['AAPL'])
+    globalThis.fetch = base
   }, 30000)
 })
