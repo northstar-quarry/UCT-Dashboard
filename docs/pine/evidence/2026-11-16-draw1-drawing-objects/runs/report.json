@@ -1,9 +1,9 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1046,
-   "admitted": 838,
-   "runtimeLane": 233,
+   "scripts": 1047,
+   "admitted": 842,
+   "runtimeLane": 237,
    "hostLane": 323,
    "refused": 282,
    "coreOnly": 51
@@ -11,30 +11,30 @@
   "committed": {
    "scripts": 266,
    "admitted": 195,
-   "runtimeLane": 51,
-   "hostLane": 62,
-   "refused": 82,
+   "runtimeLane": 52,
+   "hostLane": 63,
+   "refused": 80,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 240,
    "runtimeLane": 46,
-   "hostLane": 112,
-   "refused": 82,
+   "hostLane": 113,
+   "refused": 81,
    "coreOnly": 7
   },
   "builtin": {
    "scripts": 142,
-   "admitted": 116,
-   "runtimeLane": 28,
-   "hostLane": 72,
-   "refused": 16,
+   "admitted": 117,
+   "runtimeLane": 29,
+   "hostLane": 74,
+   "refused": 14,
    "coreOnly": 30
   }
  },
  "populationSizes": {
-  "capture": 1046,
+  "capture": 1047,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -4830,6 +4830,63 @@
    ]
   },
   {
+   "capture": "rolling-vwap-rddt-1d-2026-10-03",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "import",
+    "library:PineCoders/ConditionalAverages/2",
+    "method-call",
+    "obj:table",
+    "realtime-state",
+    "switch",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "rolling-vwap-spy-1d-2026-10-03",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "import",
+    "library:PineCoders/ConditionalAverages/2",
+    "method-call",
+    "obj:table",
+    "realtime-state",
+    "switch",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "rolling-vwap-spy-5-2026-11-16",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "import",
+    "library:PineCoders/ConditionalAverages/2",
+    "method-call",
+    "obj:table",
+    "realtime-state",
+    "switch",
+    "ternary"
+   ]
+  },
+  {
    "capture": "rs-arm-label-last-bar-rddt-1d-2026-11-15",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -4960,7 +5017,7 @@
   {
    "capture": "rs-rating-fred6724-m-nvda-1m-2026-11-18",
    "lane": "host",
-   "runtimeOn": "DIVERGE",
+   "runtimeOn": "MATCH_SUBSTITUTED",
    "production": "DIVERGE",
    "caps": [
     "collections:array",
@@ -4985,7 +5042,7 @@
   {
    "capture": "rs-rating-fred6724-m-rddt-1m-2026-11-18",
    "lane": "host",
-   "runtimeOn": "DIVERGE",
+   "runtimeOn": "INCONCLUSIVE",
    "production": "DIVERGE",
    "caps": [
     "collections:array",
@@ -5535,7 +5592,7 @@
   {
    "capture": "rs-rating-fred6724-w-nvda-1w-2026-11-17",
    "lane": "host",
-   "runtimeOn": "DIVERGE",
+   "runtimeOn": "INCONCLUSIVE",
    "production": "DIVERGE",
    "caps": [
     "collections:array",
@@ -5585,7 +5642,7 @@
   {
    "capture": "rs-rating-fred6724-w-rddt-1w-2026-11-17",
    "lane": "host",
-   "runtimeOn": "DIVERGE",
+   "runtimeOn": "INCONCLUSIVE",
    "production": "DIVERGE",
    "caps": [
     "collections:array",
@@ -10302,6 +10359,18 @@
    ]
   },
   {
+   "capture": "vw-lib-conditional-averages-rddt-1d-2026-12-06",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "import",
+    "library:PineCoders/ConditionalAverages/2",
+    "method-call"
+   ]
+  },
+  {
    "capture": "vw-library-import-rddt-1d-2026-10-02",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -13680,9 +13749,9 @@
   },
   {
    "key": "committed:rsi-vwap-indicator__pTI5ZVw9n4",
-   "lane": null,
-   "guard": "budget:lookback",
-   "declined": "budget:lookback",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -16755,7 +16824,7 @@
   {
    "key": "reference:strategyrszigzag-pa-strategy-v41__2186",
    "lane": null,
-   "guard": "pine:request",
+   "guard": "pine:role-order",
    "declined": "runtime:request-with-state",
    "caps": [
     "conditional-ta",
@@ -16771,7 +16840,7 @@
   {
    "key": "reference:strategyrszigzag-pa-strategy-v4__2134",
    "lane": null,
-   "guard": "pine:request",
+   "guard": "pine:role-order",
    "declined": "runtime:request-with-state",
    "caps": [
     "conditional-ta",
@@ -17634,9 +17703,9 @@
   },
   {
    "key": "reference:vwapmvwapema-crossover__N16MOYK6AE",
-   "lane": null,
-   "guard": "budget:lookback",
-   "declined": "budget:lookback",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -18725,9 +18794,9 @@
   },
   {
    "key": "builtin:relative-strength-index__RSI",
-   "lane": null,
-   "guard": "pine:state",
-   "declined": "runtime:conditional-history",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -18801,9 +18870,9 @@
   },
   {
    "key": "builtin:rob-booker-ziv-ghost-pivots__Rob1Booker1G",
-   "lane": null,
-   "guard": "pine:request",
-   "declined": "lower-tf:lookahead",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "realtime-state",
@@ -19064,6 +19133,27 @@
    ]
   },
   {
+   "key": "builtin:volume-weighted-average-price__VWAP",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
+   "caps": [
+    "conditional-ta",
+    "core",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "realtime-state",
+    "reassign",
+    "request-events",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
    "key": "builtin:volume-weighted-moving-average__VWMA",
    "lane": "host",
    "guard": null,
@@ -19164,23 +19254,6 @@
     "realtime-state",
     "request-other",
     "ternary"
-   ]
-  },
-  {
-   "key": "committed:advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4",
-   "lane": null,
-   "caps": [
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "if-block",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "var"
    ]
   },
   {
@@ -21098,6 +21171,23 @@
    ]
   },
   {
+   "key": "committed:rolling-vwap__043320bb57",
+   "lane": "runtime",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "import",
+    "library:PineCoders/ConditionalAverages/2",
+    "method-call",
+    "obj:table",
+    "realtime-state",
+    "switch",
+    "ternary"
+   ]
+  },
+  {
    "key": "committed:rsi-horizontal-resistance-levels__a3f8454f81",
    "lane": "host",
    "caps": [
@@ -22073,106 +22163,6 @@
     "udt",
     "var",
     "while"
-   ]
-  },
-  {
-   "capture": "rs-rating-fred6724-m-nvda-1m-2026-11-18",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "if-block",
-    "max_bars_back",
-    "obj:delete",
-    "obj:label",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "switch",
-    "ternary",
-    "typed-array",
-    "var"
-   ]
-  },
-  {
-   "capture": "rs-rating-fred6724-m-rddt-1m-2026-11-18",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "if-block",
-    "max_bars_back",
-    "obj:delete",
-    "obj:label",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "switch",
-    "ternary",
-    "typed-array",
-    "var"
-   ]
-  },
-  {
-   "capture": "rs-rating-fred6724-w-nvda-1w-2026-11-17",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "if-block",
-    "max_bars_back",
-    "obj:delete",
-    "obj:label",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "switch",
-    "ternary",
-    "typed-array",
-    "var"
-   ]
-  },
-  {
-   "capture": "rs-rating-fred6724-w-rddt-1w-2026-11-17",
-   "lane": "host",
-   "runtimeOn": "DIVERGE",
-   "production": "DIVERGE",
-   "caps": [
-    "collections:array",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "if-block",
-    "max_bars_back",
-    "obj:delete",
-    "obj:label",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "switch",
-    "ternary",
-    "typed-array",
-    "var"
    ]
   },
   {
