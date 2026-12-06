@@ -36,12 +36,15 @@ describe('shortcut overrides', () => {
     expect(validateOverride('tool:fib', 'Alt+K', { 'tool:rect': 'Alt+K' })).toMatch(/already/i)
     expect(validateOverride('tool:fib', 'Alt+K', { 'tool:fib': 'Alt+K' })).toBe(null) // its own
     expect(validateOverride('nope', 'Alt+K', {})).toMatch(/cannot/i)
+    expect(validateOverride('tool:fib', 'Alt+1', {})).toMatch(/elsewhere/)   // the Terminal's panel key
+    expect(validateOverride('tool:fib', 'Alt+M', {})).toMatch(/elsewhere/)
+    expect(validateOverride('tool:fib', 'Alt+D', {})).toMatch(/elsewhere/)   // Chrome's address bar
   })
   it('builds a chord → default-key map, skipping anything invalid', () => {
-    const m = buildRemap({ 'tool:fib': 'Alt+K', 'tf:D': 'Alt+Shift+1', 'tool:rect': 'K', bogus: 'Alt+L' })
-    expect([...m.keys()].sort()).toEqual(['Alt+K', 'Alt+Shift+1'])
+    const m = buildRemap({ 'tool:fib': 'Alt+K', 'tf:D': 'Alt+Shift+9', 'tool:rect': 'K', 'tool:circle': 'Alt+M', bogus: 'Alt+J' })
+    expect([...m.keys()].sort()).toEqual(['Alt+K', 'Alt+Shift+9'])
     expect(m.get('Alt+K')).toMatchObject({ code: 'KeyF', alt: true })
-    expect(m.get('Alt+Shift+1')).toMatchObject({ code: 'Digit1', key: '1', alt: false })
+    expect(m.get('Alt+Shift+9')).toMatchObject({ code: 'Digit1', key: '1', alt: false })
   })
   it('reads the stored pref defensively', () => {
     expect(readOverrides('{"tool:fib":"Alt+K"}')).toEqual({ 'tool:fib': 'Alt+K' })

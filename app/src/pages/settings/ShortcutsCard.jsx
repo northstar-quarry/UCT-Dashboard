@@ -19,22 +19,23 @@ export default function ShortcutsCard({ overrides: raw = null, onChange = null }
   const [q, setQ] = useState('')
   const [capturing, setCapturing] = useState(null)
   const [msg, setMsg] = useState('')
+  // While recording, the focused "+ key" button takes the next key (an element's own onKeyDown, not a page-wide
+  // listener), and the remapper is told to stand aside.
   useEffect(() => {
     if (!capturing) return undefined
     document.body.dataset.uctShortcutCapture = '1'
-    const onKey = (e) => {
-      if (['Alt', 'Shift', 'Control', 'Meta'].includes(e.key)) return
-      e.preventDefault(); e.stopImmediatePropagation()
-      if (e.key === 'Escape') { setCapturing(null); setMsg(''); return }
-      const chord = chordOfEvent(e)
-      const err = chord ? validateOverride(capturing, chord, overrides) : 'Use Alt (or Alt+Shift) with a letter or number.'
-      if (err) { setMsg(err); return }
-      onChange({ ...overrides, [capturing]: chord })
-      setMsg(''); setCapturing(null)
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => { window.removeEventListener('keydown', onKey, true); delete document.body.dataset.uctShortcutCapture }
-  }, [capturing, overrides, onChange])
+    return () => { delete document.body.dataset.uctShortcutCapture }
+  }, [capturing])
+  const record = (e) => {
+    if (!capturing || ['Alt', 'Shift', 'Control', 'Meta', 'Tab'].includes(e.key)) return
+    e.preventDefault(); e.stopPropagation()
+    if (e.key === 'Escape') { setCapturing(null); setMsg(''); return }
+    const chord = chordOfEvent(e)
+    const err = chord ? validateOverride(capturing, chord, overrides) : 'Use Alt (or Alt+Shift) with a letter or number.'
+    if (err) { setMsg(err); return }
+    onChange({ ...overrides, [capturing]: chord })
+    setMsg(''); setCapturing(null)
+  }
   const remove = (command) => { const next = { ...overrides }; delete next[command]; onChange(next) }
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -67,6 +68,8 @@ export default function ShortcutsCard({ overrides: raw = null, onChange = null }
                     {onChange && CAN.has(s.command) && !overrides[s.command] && (
                       <button type="button" className={`${styles.add} ${capturing === s.command ? styles.listening : ''}`}
                         aria-label={`Add a key for ${s.description}`}
+                        onKeyDown={capturing === s.command ? record : undefined}
+                        onBlur={() => { if (capturing === s.command) setCapturing(null) }}
                         onClick={() => { setMsg(''); setCapturing(capturing === s.command ? null : s.command) }}>
                         {capturing === s.command ? 'Press Alt + key…' : '+ key'}
                       </button>

@@ -1768,6 +1768,15 @@ export default function Settings() {
   // Every preference write saves at once and flashes "Saved"; when there was an earlier value the toast offers
   // Undo for a few seconds (owner's pick B, 2026-12-06: autosave + undo, no confirm dialogs). A key that had no
   // value gets no Undo: writing '' is not the same as never set for every reader.
+  // "Changed from default" Reset, one named write per key so the persistence census can read every key
+  // (lib/persistence; a setPref(key) with a variable key is unresolvable). Values come from changedFromDefault.js.
+  const RESET = {
+    theme: (v) => setPref('theme', v),
+    default_chart_tf: (v) => setPref('default_chart_tf', v),
+    alert_sound: (v) => setPref('alert_sound', v),
+    alert_sound_type: (v) => setPref('alert_sound_type', v),
+    shortcut_overrides: (v) => setPref('shortcut_overrides', v),
+  }
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
   const setPref = useCallback((key, value) => {
@@ -2667,7 +2676,7 @@ export default function Settings() {
               planLine={homeStatus(homeInput).billing.join(' · ')}
               onGo={(id, cardId) => (cardId ? goCard(id, cardId) : goSection(id))}
               changed={changedSettings(prefs)}
-              onReset={(key, value) => setPref(key, value)}
+              onReset={(key, value) => RESET[key]?.(value)}
             />
           ) : (
             <>

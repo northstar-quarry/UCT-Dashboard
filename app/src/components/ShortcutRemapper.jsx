@@ -4,6 +4,7 @@
 // when the member has no custom shortcuts; mounted through ShortcutRemapGate.jsx (lazy). Never remaps while typing in a field.
 import { useEffect, useMemo } from 'react'
 import { buildRemap, chordOfEvent, eventInitFor, readOverrides } from '../lib/shortcutOverrides'
+import { registerShortcuts } from '../pages/command/shortcutRegistry'
 
 const typing = (t) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))
 
@@ -11,21 +12,23 @@ export function ShortcutRemap({ overrides }) {
   const remap = useMemo(() => buildRemap(overrides), [overrides])
   useEffect(() => {
     if (!remap.size) return undefined
-    const onKey = (e) => {
-      if (!e.isTrusted && e.__uctRemapped) return
-      if (typing(e.target)) return
-      if (document.body?.dataset?.uctShortcutCapture) return   // Settings is recording a new key
-      const chord = chordOfEvent(e)
-      const target = chord && remap.get(chord)
-      if (!target) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      const ev = new KeyboardEvent('keydown', eventInitFor(target))
-      ev.__uctRemapped = true
-      ;(e.target || document).dispatchEvent(ev)
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    // Through the app's key registry (pages/command/shortcutRegistry.js, `charts.customKeys`): window, capture
+    // phase, never in a text field. The binding answers Alt(+Shift) + any allowed key; only a saved chord acts.
+    return registerShortcuts({
+      'charts.customKeys': (e) => {
+        if (e.__uctRemapped) return
+        if (typing(e.target)) return
+        if (document.body?.dataset?.uctShortcutCapture) return   // Settings is recording a new key
+        const chord = chordOfEvent(e)
+        const target = chord && remap.get(chord)
+        if (!target) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const ev = new KeyboardEvent('keydown', eventInitFor(target))
+        ev.__uctRemapped = true
+        ;(e.target || document).dispatchEvent(ev)
+      },
+    })
   }, [remap])
   return null
 }

@@ -157,6 +157,16 @@ export function validateDeclaration(d) {
 const decl = (d) => Object.freeze({ type: 'keydown', ...d, chord: Object.freeze({ ...d.chord }) })
 
 /**
+ * The keys a member may give a chart command in Settings > Charts (Alt, or Alt+Shift, plus one of these).
+ * Not the UCT Terminal's Alt keys (1-4 and M X Z C L O R, all declared below) and not Chrome's Alt+D, so a
+ * custom key can never answer what another binding answers. Shifted 5-0 are listed by the symbol `e.key`
+ * gives on a US layout. Read by `lib/shortcutOverrides.js` to refuse anything else.
+ */
+export const CUSTOM_CHART_KEYS = Object.freeze([
+  ...'abefghijknpqstuvwy'.split(''), '5', '6', '7', '8', '9', '0', '%', '^', '&', '*', '(', ')',
+])
+
+/**
  * ⭐ THE DECLARED BINDINGS. The id is what a surface names; everything else is
  * the behaviour contract it inherits. `why` records where the rule came from.
  */
@@ -276,6 +286,14 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: false, inEditable: true, repeat: false,
     why: `Alt+${ch} ${does}. ${more} Physical key, and it fires from the command line.`,
   })),
+
+  // ── custom chart keys (components/ShortcutRemapper.jsx, lazy, only for a member who saved one) ──
+  decl({
+    id: 'charts.customKeys',
+    chord: { keys: CUSTOM_CHART_KEYS, fold: true, alt: true, ctrl: false, meta: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'A member\'s own Alt key replays a chart command\'s default key.',
+  }),
 
   // ── push-to-talk (hooks/usePushToTalkHotkey.js, mounted by GlobalVoiceLayer) ──
   decl({

@@ -5,6 +5,7 @@
 // so every chart matcher (keyboardShortcuts.js, StockChart's Alt block, ChartPane) is untouched and the default
 // key keeps working. Stored in the `shortcut_overrides` preference as {command: "Alt+K"}.
 import { SHORTCUTS } from '../components/chart/keyboardShortcuts'
+import { CUSTOM_CHART_KEYS } from '../pages/command/shortcutRegistry'
 
 const SHIFT_DIGIT = { 1: '!', 2: '@', 3: '#', 4: '$', 5: '%', 6: '^', 7: '&', 8: '*', 9: '(', 0: ')' }
 const PLAIN = /^((Ctrl|Alt|Shift)\+)*([A-Z0-9]|Esc)$/
@@ -47,6 +48,8 @@ export function validateOverride(command, chord, overrides) {
   if (!remappable().some((s) => s.command === command)) return 'That command cannot have a custom key.'
   const p = parseChord(chord)
   if (!p || !p.alt || p.ctrl || p.code === 'Escape') return 'Use Alt (or Alt+Shift) with a letter or number.'
+  const base = p.code.replace(/^(Key|Digit)/, '').toLowerCase()
+  if (!CUSTOM_CHART_KEYS.includes(base)) return `${chord} is used elsewhere in UCT or by the browser. Pick another.`
   if (SHORTCUTS.some((s) => s.keys === chord)) return `${chord} is already a chart shortcut.`
   if (Object.entries(overrides || {}).some(([c, k]) => c !== command && k === chord)) return `${chord} is already one of your shortcuts.`
   return null
