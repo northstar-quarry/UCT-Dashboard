@@ -55,7 +55,7 @@ import { currentTurnId } from '../trace'
 import { WIDGET_REGISTRY } from '../../widgets/registry'
 import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
-import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS, LAST_SCREEN_FAILED, LAST_SCREEN_UNREAD, _forgetUnsavedScreens } from './scanRefine'
+import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS, LAST_SCREEN_FAILED, LAST_SCREEN_UNREAD, _forgetUnsavedScreens, takeRestoreNote } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
 import { COMPARE_KEEPS, compareSymbols, compareWords, readIncomplete, tooWide } from './screenCompare'
 import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard, asOfRunCard } from './screenAsOf'
@@ -1202,6 +1202,9 @@ async function specFor(args, host = null) {
     await ensureLast()                                          // a reload / chat switch: the conversation's last screen
     // it could not be read back: say that and offer a retry, never "Run one first" (backlog 4, #1033's reference)
     if (!lastIsCurrent() && cache.unreadConv && cache.unreadConv === activeConversationId()) return { error: LAST_SCREEN_UNREAD.replace(/\.$/, '') }
+    // what the restore did about a screen whose save had failed (re-sent it / a newer copy won / couldn't check) is SAID
+    const note = takeRestoreNote(activeConversationId())
+    if (note) { const b = buildSpec(args, { host }); return b.error ? b : { ...b, notes: [note, ...(b.notes || [])] } }
   }
   return buildSpec(args, { host })
 }

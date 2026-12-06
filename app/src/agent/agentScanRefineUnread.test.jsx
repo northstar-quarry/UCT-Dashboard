@@ -16,6 +16,7 @@ import { setupPanel, ONE } from './testing/panelHarness'
 import { registerBuiltins } from './builtins'
 import { _resetScreenerCache, ensureLast } from './capabilities/screener'
 import { _resetAgentConfig, noteConversation } from './agentClient'
+import { RESAVED_NOTE, NEWER_ELSEWHERE_NOTE, UNCHECKED_NOTE } from './capabilities/scanRefine'
 import { _resetTurns } from './trace'
 
 registerBuiltins()
@@ -41,7 +42,7 @@ beforeEach(() => {
     if (u === '/api/screener/scan') { seen.push(['scan', body]); return json({ total: 2, rows: [{ ticker: 'AAA', price: 60, chg_pct_3m: 9 }, { ticker: 'BBB', price: 55, chg_pct_3m: 7 }], snapshot_date: '2026-10-30' }) }
     const m = /^\/api\/agent\/conversations\/([^/]+)\/state\/lastScreen$/.exec(u)
     if (m) {
-      seen.push([method, m[1]])
+      seen.push([method, m[1], body?.value ?? null, putFails > 0 && method === 'PUT' ? 'failed' : 'ok'])
       if (method === 'PUT') {
         if (putFails > 0) { putFails -= 1; return json({ detail: 'down' }, 503) }
         state[m[1]] = body.value; return json({ key: 'lastScreen', value: body.value })
@@ -60,6 +61,7 @@ const screenOp = (b, args) => ({ action: 'screener.run', target: b.context.scree
 const plan = (args) => p.st.envelopes.push(b => p.env('apply', [screenOp(b, args)]))
 const scans = () => seen.filter(s => s[0] === 'scan').map(s => s[1].filters)
 const flush = () => new Promise(r => setTimeout(r, 0))
+const putsTo = (id) => seen.filter(s => s[0] === 'PUT' && s[1] === id)
 // what THIS message added to the transcript (the panel keeps earlier answers)
 const newText = async (say, text) => { const n = p.transcript().length; await say(text); return p.transcript().slice(n) }
 const ready = () => waitFor(() => expect(globalThis.fetch.mock.calls.some(c => c[0] === '/api/screener/saved-screens')).toBe(true))
@@ -121,8 +123,15 @@ describe('the newest screen\'s SAVE failed, then a chat switch and back: refine 
     expect((await ensureLast())?.spec?.filters).toEqual([{ key: 'price', op: 'gte', min: 5 }])
     noteConversation('ac_1')
     plan({ mode: 'refine', filters: [F('chg_pct_3m', 'gte', 5)] })
-    await say('only the ones up 5% over three months')
+    const out = await newText(say, 'only the ones up 5% over three months')
     expect(scans().at(-1)).toEqual([P50, UP5])                     // the CURRENT screen, not [P10, UP5]
+    // AUDIT-1 (3) [pin: resave-said]: the reply says the save was re-sent
+    expect(out).toContain(RESAVED_NOTE)
+    // AUDIT-1 (1) [pin: resave-same-save]: the re-sent save is EXACTLY the failed one (same chat, key, stored value / name)
+    const ac1 = putsTo('ac_1')
+    const failed = ac1.find(x => x[3] === 'failed')
+    expect(failed[2].spec.filters).toEqual([P50])
+    expect(ac1[ac1.indexOf(failed) + 1][2]).toEqual(failed[2])
     await flush()
     expect(state.ac_1.spec.filters).toEqual([P50, UP5])           // the refined screen is saved (and with it the held one)
   }, 30000)
@@ -144,5 +153,50 @@ describe('the newest screen\'s SAVE failed, then a chat switch and back: refine 
     expect((await ensureLast())?.spec?.filters).toEqual([P50])     // the current screen, read from this session
     await flush()
     expect(state.ac_1.spec.filters).toEqual([P50])                 // and its save was tried again (no refinement needed)
+  }, 30000)
+
+  it('AUDIT-1 (2) [pin: resave-never-over-newer]: a newer copy saved ELSEWHERE after the failed save wins: never overwritten, narrowed instead, and said', async () => {
+    const { say } = p.mount(...ONE())
+    await ready()
+    plan({ filters: [F('price', 'gte', 10)] })
+    await say('stocks above $10')
+    await flush()
+    putFails = 1
+    plan({ filters: [F('price', 'gte', 50)] })
+    await say('actually, stocks above $50')
+    await flush()
+    // another tab / device saves a NEWER screen for this chat
+    const P20 = { key: 'price', op: 'gte', min: 20 }
+    state.ac_1 = { spec: { filters: [P20], post: [], sort: null }, symbols: ['CCC'], total: 1, asOf: '2026-10-30', name: null, savedId: null }
+    noteConversation('ac_2'); await ensureLast(); noteConversation('ac_1')
+    const before = putsTo('ac_1').length
+    plan({ mode: 'refine', filters: [F('chg_pct_3m', 'gte', 5)] })
+    const out = await newText(say, 'only the ones up 5% over three months')
+    expect(scans().at(-1)).toEqual([P20, UP5])                     // the newer copy, not the session's [P50]
+    expect(out).toContain(NEWER_ELSEWHERE_NOTE)
+    await flush()
+    // nothing re-sent the session's [P50] over it; the only write is the refined screen the member just ran
+    expect(putsTo('ac_1').slice(before).map(x => x[2].spec.filters)).toEqual([[P20, UP5]])
+  }, 30000)
+
+  it('AUDIT-1 (2) [pin: resave-unchecked-no-write]: when UCT’s copy can’t be read, nothing is re-sent; the session’s screen is narrowed and that is said', async () => {
+    const { say } = p.mount(...ONE())
+    await ready()
+    plan({ filters: [F('price', 'gte', 10)] })
+    await say('stocks above $10')
+    await flush()
+    putFails = 1
+    plan({ filters: [F('price', 'gte', 50)] })
+    await say('actually, stocks above $50')
+    await flush()
+    noteConversation('ac_2'); await ensureLast(); noteConversation('ac_1')
+    getFails = 99
+    const before = putsTo('ac_1').length
+    plan({ mode: 'refine', filters: [F('chg_pct_3m', 'gte', 5)] })
+    const out = await newText(say, 'only the ones up 5% over three months')
+    expect(scans().at(-1)).toEqual([P50, UP5])
+    expect(out).toContain(UNCHECKED_NOTE)
+    await flush()
+    expect(putsTo('ac_1').slice(before).map(x => x[2].spec.filters)).toEqual([[P50, UP5]])   // only the member's new screen
   }, 30000)
 })
