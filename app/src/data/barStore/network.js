@@ -95,6 +95,9 @@ export const RATE_LIMIT_HOLD_ROUNDS = 3
 export const OLDER_DONE_MS = 10 * 60_000
 /** ...for at most this many keys (the oldest note goes first). */
 export const OLDER_DONE_MAX = 500
+/** A window answered `filling` with nothing added this many times running at one oldest bar is taken as nothing older
+ *  (2026-12-06, production: the 5m window at a ticker's first-ever session answered `filling` every time, for good). */
+export const OLDER_FILLING_TRIES = 3
 /** A terminal `no_data` key is re-asked this rarely (a listing can start trading). */
 export const NO_DATA_POLL_MS = 300_000
 /**
@@ -467,7 +470,8 @@ export function createNetwork({
   // The chart's scroll rule asks an urgent window whenever its left edge is within two screens of the oldest bar
   // (historyPrepend.wantsOlder), which on a history shorter than that is every draw of every switch. The answer for an
   // oldest bar is kept OLDER_DONE_MS (by key: it outlives the key's record, which is dropped when no chart holds it);
-  // a window still filling is never kept, and a key whose oldest bar or life changed asks again.
+  // a window still filling is held to its Retry-After (see OLDER_FILLING_TRIES), and a key whose oldest bar or life
+  // changed asks again.
   const olderDone = new Map()
   // key -> the Set of live waiters' signals (deepPrime wantSignal). Cleared with deepWanted (the join settled, the want
   // expired), so a waiter that finished without aborting leaves nothing behind; at most WANT_HOLDERS_MAX keys.
@@ -1536,15 +1540,24 @@ export function createNetwork({
     const url = historyUrl(r.key, oldest, { bars: opts.bars, session: _session(r) })
     if (!url) return Promise.resolve({ empty: true })
     const done = olderDone.get(r.key)
-    if (done && done.oldest === oldest && done.gen === gen && now() - done.at < OLDER_DONE_MS) return Promise.resolve({ ok: true, added: 0, refused: true })
+    const same = done && done.oldest === oldest && done.gen === gen ? done : null
+    if (same && now() < same.until) {
+      return Promise.resolve(same.final ? { ok: true, added: 0, refused: true }
+        : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - now()) })
+    }
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
       const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
-      if (res?.refused && !res.filling) {
+      if (res?.added > 0) olderDone.delete(r.key)
+      else if (res?.ok && (res.refused || res.filling)) {
+        // a window still filling that added nothing is not asked again before its Retry-After, and after
+        // OLDER_FILLING_TRIES such answers at one oldest bar it is taken as nothing older (for OLDER_DONE_MS)
+        const fills = res.filling ? (same?.fills || 0) + 1 : 0
+        const final = !res.filling || fills >= OLDER_FILLING_TRIES
         olderDone.delete(r.key)
-        olderDone.set(r.key, { oldest, gen, at: now() })
+        olderDone.set(r.key, { oldest, gen, fills, final, until: now() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
         if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
-      } else if (res?.added > 0) olderDone.delete(r.key)
+      }
       return res
     })
   }
