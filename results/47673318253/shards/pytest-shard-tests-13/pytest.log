@@ -1,0 +1,302 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  8%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 22%]
+........................................................................ [ 25%]
+........................................................................ [ 28%]
+........................................................................ [ 31%]
+......................ss................................................ [ 33%]
+...............ssss..................................................... [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+...........................................
+BEFORE   200 users x  50 tickers ( 2567 distinct) cap=1000   steady-state upstream fetches=6922    tier1 hits=0     per-ticker miss=13836/16860 (82.1%)
+.
+BEFORE   250 users x  50 tickers ( 3000 distinct) cap=1000   steady-state upstream fetches=9124    tier1 hits=0     per-ticker miss=18158/21509 (84.4%)
+.
+BEFORE   200 users x 250 tickers ( 4000 distinct) cap=1000   steady-state upstream fetches=37272   tier1 hits=0     per-ticker miss=74548/85891 (86.8%)
+.AFTER    200 users x  50 tickers ( 2567 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=200   per-ticker miss=0/9892 (0.0%)
+.AFTER    250 users x  50 tickers ( 3000 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=250   per-ticker miss=0/12430 (0.0%)
+.AFTER    200 users x 250 tickers ( 4000 distinct) cap=9000   steady-state upstream fetches=0       tier1 hits=200   per-ticker miss=0/48372 (0.0%)
+........
+MEMORY  live-prices cache at full saturation (9000 entries): 21.0 MB
+................ [ 56%]
+........................................................................ [ 59%]
+...................................s.................................... [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+...............................................F........................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+............................................F........................... [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+..........................                                               [100%]
+=================================== FAILURES ===================================
+_______________ test_every_expected_site_is_guarded_exactly_once _______________
+
+    def test_every_expected_site_is_guarded_exactly_once():
+        names = [n for n, _ in GUARDS]
+        assert sorted(set(names)) == sorted(names), "a name is used by two guards"
+>       assert set(names) == EXPECTED
+E       AssertionError: assert {'apscheduler...-seeder', ...} == {'apscheduler...-seeder', ...}
+E         
+E         Extra items in the left set:
+E         'crypto-preload'
+E         
+E         Full diff:
+E           {
+E               'apscheduler-jobs',
+E               'bars-bydate-index-builder',
+E               'bars-continuous-audit',
+E               'bars-prewarm',
+E               'bars-reconciliation',
+E               'bars-seeder',
+E               'boot-probe',
+E               'breadth-bars-warm',
+E               'breadth-numeric-backfill',
+E               'breadth-self-heal',
+E               'breadth-sentiment-seed',
+E               'breadth-series-warmer',
+E               'calendar-enrichment-warmer',
+E               'calendar-weekly-rewarm',
+E               'chart-health-bootstrap',
+E               'chart-renderer-warmer',
+E               'cold-preload',
+E               'cot-catchup',
+E               'cot-seed',
+E         +     'crypto-preload',
+E               'daily-tracker-snapshot',
+E               'darkpool-db-seed',
+E               'darkpool-prewarm-warmer',
+E               'dashboard-cache-warm',
+E               'dashboard-warmer',
+E               'deploy-smoke',
+E               'disk-watchdog',
+E               'flow-db-seed',
+E               'flow-integrity-probe',
+E               'fundamentals-monitor',
+E               'gap-fill-startup-check',
+E               'hot-tier-warmer',
+E               'index-bars-warm',
+E               'indicator-alert-evaluator',
+E               'industry-map-warmer',
+E               'intraday-offgrid-sweep',
+E               'logo-hires-startup',
+E               'market-indicator-jobs',
+E               'massive-ws-consumer',
+E               'member-series-fetch',
+E               'memory-prewarm',
+E               'modelbook-stats-warm',
+E               'naaim-series-seed',
+E               'nhnl-live',
+E               'period-preset-warm',
+E               'pine-seed-jobs',
+E               'prebuilt-watchlists-seed',
+E               'price-alert-evaluator',
+E               'provider-coverage-monitor',
+E               'research-panel-warmer',
+E               'reuse-map-warm',
+E               'rs-rankings-warmer',
+E               'scanner-warmer',
+E               'screener-deal-gate-warm',
+E               'short-data-warm',
+E               'sqlite-integrity',
+E               'startup-priority-audit',
+E               'study-hard-pool-warm',
+E               'study-weekly-close-catchup',
+E               'substack-initial-poll',
+E               'theme-index-prewarm',
+E               'thread-burst-watch',
+E               'ticker-logos-prewarm',
+E               'ticker-meta-name-heal',
+E               'ticker-names-prewarm',
+E               'voice-kb-seed',
+E               'volume-live',
+E               'web-memwatch',
+E               'weekly-key-purge',
+E           }
+
+tests/test_local_light_mode.py:142: AssertionError
+___ test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker ___
+
+    def test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker():
+        """⚰️ THE THIRD SEAM. Both doors branched correctly and members still saw blank
+        charts, because `/api/bars-history` PROXIES to the bars worker when
+        BARS_HISTORY_PROXY_ENABLED=1 — a pod holding the deep `bars.db` and none of the
+        market-indicator stores. It answered `bars: []` with a 200.
+    
+        ⛔ A capability that depends on WHICH POD serves it must be excluded at EVERY
+        routing decision, not only the ones named "route".
+        """
+        import inspect
+        from api.routers import bars as barsmod
+        src = inspect.getsource(barsmod.get_bars_history)
+        assert "_is_market_indicator(ticker)" in src, (
+            "the history proxy must exclude market indicators")
+        i = src.index("BARS_HISTORY_PROXY_ENABLED")
+>       j = src.index("_proxy_bars_history_to_worker")
+E       ValueError: substring not found
+
+tests/test_market_indicators_edge_routing.py:121: ValueError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_journal_two_task_digest.py::test_every_body_writer_in_the_code_is_driven_here_or_exempt_with_a_reason
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_live_prices_follower.py::test_N1_a_handed_get_with_a_body_does_not_wait_for_the_client
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_live_prices_follower.py::test_N1_a_handed_get_with_a_body_does_not_wait_for_the_client
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_llm_timeout_census.py::test_no_llm_client_is_constructed_without_an_explicit_timeout
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2382) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_levels_v2_lab_parity.py:40: UCT_LAB_DIR unset, or lab/levels_v2 or bars.db not present
+SKIPPED [1] tests/test_levels_v2_lab_parity.py:60: UCT_LAB_DIR unset, or lab/levels_v2 or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:49: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:95: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:101: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_levels_v3_lab_parity.py:109: UCT_LAB_DIR unset, or lab/levels_v3, its keys or bars.db not present
+SKIPPED [1] tests/test_live_trading_room_page.py:484: app/dist not built (the gate builds it)
+FAILED tests/test_local_light_mode.py::test_every_expected_site_is_guarded_exactly_once - AssertionError: assert {'apscheduler...-seeder', ...} == {'apscheduler...-seeder', ...}
+  
+  Extra items in the left set:
+  'crypto-preload'
+  
+  Full diff:
+    {
+        'apscheduler-jobs',
+        'bars-bydate-index-builder',
+        'bars-continuous-audit',
+        'bars-prewarm',
+        'bars-reconciliation',
+        'bars-seeder',
+        'boot-probe',
+        'breadth-bars-warm',
+        'breadth-numeric-backfill',
+        'breadth-self-heal',
+        'breadth-sentiment-seed',
+        'breadth-series-warmer',
+        'calendar-enrichment-warmer',
+        'calendar-weekly-rewarm',
+        'chart-health-bootstrap',
+        'chart-renderer-warmer',
+        'cold-preload',
+        'cot-catchup',
+        'cot-seed',
+  +     'crypto-preload',
+        'daily-tracker-snapshot',
+        'darkpool-db-seed',
+        'darkpool-prewarm-warmer',
+        'dashboard-cache-warm',
+        'dashboard-warmer',
+        'deploy-smoke',
+        'disk-watchdog',
+        'flow-db-seed',
+        'flow-integrity-probe',
+        'fundamentals-monitor',
+        'gap-fill-startup-check',
+        'hot-tier-warmer',
+        'index-bars-warm',
+        'indicator-alert-evaluator',
+        'industry-map-warmer',
+        'intraday-offgrid-sweep',
+        'logo-hires-startup',
+        'market-indicator-jobs',
+        'massive-ws-consumer',
+        'member-series-fetch',
+        'memory-prewarm',
+        'modelbook-stats-warm',
+        'naaim-series-seed',
+        'nhnl-live',
+        'period-preset-warm',
+        'pine-seed-jobs',
+        'prebuilt-watchlists-seed',
+        'price-alert-evaluator',
+        'provider-coverage-monitor',
+        'research-panel-warmer',
+        'reuse-map-warm',
+        'rs-rankings-warmer',
+        'scanner-warmer',
+        'screener-deal-gate-warm',
+        'short-data-warm',
+        'sqlite-integrity',
+        'startup-priority-audit',
+        'study-hard-pool-warm',
+        'study-weekly-close-catchup',
+        'substack-initial-poll',
+        'theme-index-prewarm',
+        'thread-burst-watch',
+        'ticker-logos-prewarm',
+        'ticker-meta-name-heal',
+        'ticker-names-prewarm',
+        'voice-kb-seed',
+        'volume-live',
+        'web-memwatch',
+        'weekly-key-purge',
+    }
+FAILED tests/test_market_indicators_edge_routing.py::test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker - ValueError: substring not found
+2 failed, 2537 passed, 7 skipped, 18 warnings in 636.03s (0:10:36)

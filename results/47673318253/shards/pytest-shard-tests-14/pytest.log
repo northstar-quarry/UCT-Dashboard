@@ -1,0 +1,174 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+............................F........................................... [ 20%]
+........................................................................ [ 23%]
+..................................................F..................... [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 54%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 81%]
+..........................................................s.s........... [ 84%]
+........................................................................ [ 87%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+....................................F................................... [ 98%]
+........................................                                 [100%]
+=================================== FAILURES ===================================
+___________ test_the_promotion_workflow_has_no_window_catch_up_cron ____________
+
+    def test_the_promotion_workflow_has_no_window_catch_up_cron():
+        # owner ruling 2026-11-27: no time hold, so no catch-up crons; the backup resume is hourly, in its own workflow
+        wf = (ROOT / ".github" / "workflows" / "promote-production.yml").read_text(encoding="utf-8")
+        assert "python tools/deploy_freeze.py" in wf
+        assert "cron:" not in wf
+        hourly = (ROOT / ".github" / "workflows" / "promote-resume-hourly.yml").read_text(encoding="utf-8")
+>       assert "cron: '17 * * * *'" in hourly
+E       assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+
+tests/test_measurement_window.py:293: AssertionError
+______________ test_no_module_but_the_store_reads_the_keys_table _______________
+
+    def test_no_module_but_the_store_reads_the_keys_table():
+        """So no export, share, log line or model prompt can carry a key: only the store and the erasure name it."""
+        allowed = {"api/services/member_series.py", "api/services/member_store_erasure.py"}
+        found = set()
+        for p in (ROOT / "api").rglob("*.py"):
+            rel = p.relative_to(ROOT).as_posix()
+            if "member_series_keys" in p.read_text(encoding="utf-8", errors="replace"):
+                found.add(rel)
+>       assert found == allowed
+E       AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+E         
+E         Extra items in the left set:
+E         'api/services/address_space.py'
+E         
+E         Full diff:
+E           {
+E         +     'api/services/address_space.py',
+E               'api/services/member_series.py',
+E               'api/services/member_store_erasure.py',
+E           }
+
+tests/test_member_keys.py:301: AssertionError
+___________ test_no_tracked_text_file_is_staged_with_cr_line_endings ___________
+
+    def test_no_tracked_text_file_is_staged_with_cr_line_endings():
+        offenders = _offenders(_rows())
+>       assert not offenders, (
+            "these tracked files would be committed with CR line endings, which makes "
+            "`git blame` attribute the whole file to one commit and turns any "
+            "concurrent edit into a whole-file conflict:\n  " + "\n  ".join(offenders)
+        )
+E       AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+E           app/src/agent/agentTerminalDataWave14.test.js
+E       assert not ['app/src/agent/agentTerminalDataWave14.test.js']
+
+tests/test_no_cr_in_tracked_text_blobs.py:74: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-06 18:21:29,287 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+2026-12-06 18:21:29,361 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.finnhub_client:finnhub_client.py:412 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+WARNING  api.services.finnhub_client:finnhub_client.py:412 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_massive_guard_census.py::test_real_repo_has_zero_unexempted_violations
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_member_store_erasure.py::test_the_store_census_reads_each_store_from_the_modules_that_open_it
+tests/test_no_schwab_in_production_code.py::test_no_production_code_calls_schwab_or_imports_a_schwab_client
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_modelbook_catalog.py::test_the_lists_carry_the_gallery_not_the_write_ups
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4680: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_modelbook_catalog.py::test_the_lists_carry_the_gallery_not_the_write_ups
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4683: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_mobile_audit_route_validity.py:35: mobile_audit import failed: No module named 'playwright'
+SKIPPED [2] tests/test_nb_gate_stdout.py:90: the stripped env reproduces cp1252 only where the locale is cp1252; the forced-cp1252 case carries this rail on this platform
+FAILED tests/test_measurement_window.py::test_the_promotion_workflow_has_no_window_catch_up_cron - assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+FAILED tests/test_member_keys.py::test_no_module_but_the_store_reads_the_keys_table - AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+  
+  Extra items in the left set:
+  'api/services/address_space.py'
+  
+  Full diff:
+    {
+  +     'api/services/address_space.py',
+        'api/services/member_series.py',
+        'api/services/member_store_erasure.py',
+    }
+FAILED tests/test_no_cr_in_tracked_text_blobs.py::test_no_tracked_text_file_is_staged_with_cr_line_endings - AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+    app/src/agent/agentTerminalDataWave14.test.js
+assert not ['app/src/agent/agentTerminalDataWave14.test.js']
+3 failed, 2123 passed, 3 skipped, 26 warnings in 408.76s (0:06:48)

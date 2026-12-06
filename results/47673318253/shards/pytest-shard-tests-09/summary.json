@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 6988,
+  "passed": 6980,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 7,
+  "wall_s": 887.07,
+  "failed_files": [
+    "tests/test_door_variety_refusals_dec2.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 6980 passed, 7 skipped, 14722 warnings in 887.07s (0:14:47)",
+  "ok": true
+}

@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 4263,
+  "passed": 4249,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 13,
+  "wall_s": 502.47,
+  "failed_files": [
+    "tests/test_auth_surface_reads.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 4249 passed, 13 skipped, 140 warnings in 502.47s (0:08:22)",
+  "ok": true
+}

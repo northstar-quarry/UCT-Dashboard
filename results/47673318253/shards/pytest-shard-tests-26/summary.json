@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 2636,
+  "passed": 2625,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 748.71,
+  "failed_files": [
+    "tests/test_term053_route_families.py",
+    "tests/test_terminal_seen.py",
+    "tests/test_terminal_speed_pass3.py",
+    "tests/test_the_assistant_writes_strategies.py",
+    "tests/test_ticker_resolver.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 2625 passed, 5 skipped, 1 xfailed, 91 warnings in 748.71s (0:12:28)",
+  "ok": true
+}

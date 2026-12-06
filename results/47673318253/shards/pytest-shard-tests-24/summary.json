@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 1023,
+  "passed": 1020,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 534.31,
+  "failed_files": [
+    "tests/test_single_authority_rails.py",
+    "tests/test_skill_whitelist.py",
+    "tests/test_sr_levels_member_path.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 1020 passed, 115 warnings in 534.31s (0:08:54)",
+  "ok": true
+}

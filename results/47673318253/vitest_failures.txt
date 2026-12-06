@@ -1,0 +1,20 @@
+src/lib/swallowedFetch.census.test.js :: TERM-033: `.catch(() => null)` is a shrink-only census > no file gains a site, and no new file adopts the idiom
+    use sectionFetcher (throws on failure) instead of swallowing it: expected [ Array(1) ] to deeply equal []
+src/data/derive/deriveCore.parity.test.js :: P6 materialize bench > 1,500 rows of all four series < 0.5 ms (best of 40)
+    expected 0.5337030000000595 to be less than 0.5
+src/components/screener/reachable.test.js :: 🔴 every module under app/src is REACHABLE from an entry point > and nothing committed is connected to nothing
+    these modules are BUILT and possibly GREEN, and no route a member can navigate to reaches them. Their own test files will stay green forever — component tests are structurally blind to a severed wire. Mount them, delete them, or record the decision in AWAITING_A_DECISION above with a reason; do not leave them looking shipped.: expected [ …(8) ] to deeply equal []
+src/pages/study/studyRsOverlay.flagOn.test.js :: the slim UCT RS Line is what the overlay draws with > the inputs are the registry object plus Show average, and every instance validates on the slim definition
+    Cannot access '_subscribers' before initialization
+src/pages/study/studyRsOverlay.flagOn.test.js :: the slim UCT RS Line is what the overlay draws with > every RS drill in the bank primes every line it carries, prompt and reveal, with no request
+    Cannot access '_subscribers' before initialization
+src/pages/study/studyRsOverlay.flagOn.test.js :: the slim UCT RS Line is what the overlay draws with > the slot key is stable: slot 0 sends the default, slots past it differ, and four lines take four keys
+    Cannot access '_subscribers' before initialization
+src/pages/study/studyRsOverlay.flagOn.test.js :: the slim UCT RS Line is what the overlay draws with > the 21 EMA column draws (Show average holds on the slim definition) and the reveal dots land
+    Cannot access '_subscribers' before initialization
+src/pages/study/studyRsOverlay.flagOn.test.js :: the slim UCT RS Line is what the overlay draws with > the labels read UCT RS Line · SPY, the leader lines by name, never the stock or the slot input
+    Cannot access '_subscribers' before initialization
+src/pages/study/studyRsOverlay.flagOn.test.js :: the slim UCT RS Line is what the overlay draws with > refuses as before: a disagreeing wire, a malformed wire, a non-daily chart
+    Cannot access '_subscribers' before initialization
+src/pages/study/studyRsOverlay.flagOn.test.js :: no preset lookup under pages/study > no source file under pages/study reads meta.presets or a preset id (tests excepted)
+    Cannot access '_subscribers' before initialization
