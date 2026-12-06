@@ -92,6 +92,7 @@ export async function groundSymbols(inputs, { fetchFn = (u, o) => fetch(u, o) } 
         v = tickers.length === 1 ? { kind: 'name', ticker: String(tickers[0].ticker).toUpperCase(), name: tickers[0].name }
           : tickers.length > 1 ? { kind: 'ambiguous', candidates: tickers.slice(0, 5).map(x => ({ ticker: String(x.ticker).toUpperCase(), name: x.name })) }
             : { kind: 'unknown', suggestion: failed ? null : await nearTicker(key, rows, fetchFn) }
+        if (v.suggestion?.failed) { failed = true; v = { kind: 'unknown', suggestion: null } }
       }
       // ⭐ AUDIT-1 F1 (#4099): a lookup that FAILED (network or HTTP error) is no verdict: the caller still refuses this request
       // ("unknown"), but nothing is remembered — a transient error never stands as "not a security" for the cache's lifetime
@@ -112,7 +113,8 @@ async function nearTicker(key, rows, fetchFn) {
   if (key.length < 3 || !/^[A-Z][A-Z0-9.]*$/.test(key)) return null
   let pool = rows
   if (!pool.some(x => editDistance(String(x.ticker).toUpperCase(), key, 1) <= 1)) {
-    try { pool = (await search(key.slice(0, 3), fetchFn)).filter(x => !x.delisted && !x.breadth && x.type !== 'economic' && x.ticker) } catch { pool = [] }
+    // ⭐ AUDIT-1 F3 (#4099): a near-ticker lookup that FAILED says so — its verdict is not remembered either
+    try { pool = (await search(key.slice(0, 3), fetchFn)).filter(x => !x.delisted && !x.breadth && x.type !== 'economic' && x.ticker) } catch { return { failed: true } }
   }
   const near = [...new Map(pool.filter(x => editDistance(String(x.ticker).toUpperCase(), key, 1) === 1)
     .map(x => [String(x.ticker).toUpperCase(), x])).values()]

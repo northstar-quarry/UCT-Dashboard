@@ -11,7 +11,7 @@
 
 import { addableRows } from './capabilities/indicatorEdits'
 import { resolvedTicker, isReservedWord, PRONOUNS, groundingOf } from './nl/tickers'
-import { plainSymbolWord } from './nl/lexicon'
+import { plainSymbolWord, lexiconFor } from './nl/lexicon'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 import { CLICK_ACT_NP } from './clickRef'
 import { namedAnchorRelation, wholeLinesNamed, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
@@ -687,17 +687,21 @@ export function chartNameWords(text, charts = []) {
 // ⭐ ABSENT NAMED CHART (safety, T3; the bd10 single-chart probe 12-06): "switch the AMD chart to hourly" on a board showing only
 // NVDA switched NVDA. Of those words, the ones UCT's ticker search grounded as a security (a ticker, or one company's name) that
 // no board chart shows — not as its symbol, nor as a symbol it compares — name a chart the board does not have.
-// ⭐ AUDIT-1 F1/F2 (#4099): FAIL CLOSED. With no verdict at all (the search did not answer in time, or failed — a failed lookup
-// is never cached), a word that could be a ticker at all (nl/lexicon plainSymbolWord: no pronoun, reserved word, UCT word or
-// near-word) counts as a missing chart too; and so does a word the search called unknown but either typed as a ticker
+// ⭐ AUDIT-1 F1/F2/F3 (#4099): FAIL CLOSED. With no verdict at all (the search did not answer in time, or failed — a failed
+// lookup, its near-ticker lookup included, is never cached), any word that is not plainly a word (reserved, a pronoun, or one of
+// UCT's own lexicon words) counts as a missing chart too; and so does a word the search called unknown but either typed as a ticker
 // (tickerTokens: capitals or $) or one edit from a real ticker (the search's own suggestion, "amdd" → AMD); and a company name
 // the search found several tickers for, none of them shown.
 function absentChartNames(text, charts = [], host = null) {
   const shown = new Set(charts.flatMap(c => [c?.symbol, ...(c?.cs?.comparisonSymbols || []).map(x => x?.sym)]).filter(Boolean).map(x => resolvedTicker(x)))
   const typed = new Set(tickerTokens(text).filter(t => t.caps || t.dollar).map(t => t.upper))
+  // plainly NOT a security, whatever the search would say: a reserved word, a pronoun, or a word UCT itself uses (the lexicon's
+  // own words: capability, phrase and board words). Not "one edit from such a word" — with no verdict, "amdd" may be a ticker.
+  const { words } = lexiconFor(host)
+  const plainWord = (w) => isReservedWord(w) || PRONOUNS.has(String(w).toLowerCase()) || words.has(String(w).toLowerCase())
   const missing = (w) => {
     const g = groundingOf(String(w).toUpperCase())
-    if (!g) return plainSymbolWord(w, host)
+    if (!g) return !plainWord(w)
     if (g.kind === 'ticker' || g.kind === 'name') return true
     if (g.kind === 'ambiguous') return !(g.candidates || []).some(c => shown.has(c.ticker))
     return g.kind === 'unknown' && (!!g.suggestion || (typed.has(String(w).toUpperCase()) && plainSymbolWord(w, host)))
