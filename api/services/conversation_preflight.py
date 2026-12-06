@@ -372,6 +372,11 @@ def _wanted_timeframe(message: str) -> Optional[str]:
         unit = m.group(2).lower()
         if n <= 0:
             continue
+        if m.group(2) == "M":
+            # ⭐⭐ (2026-12-06 exam class E) A CAPITAL M IS MONTHS, NEVER MINUTES: "the 6M high", "12M return" read as a
+            # 6-minute chart wanted (`norm_tf` holds the same: uppercase M = month). The browser reads it the same way
+            # (`preflight.js::wantedTimeframe`).
+            continue
         code = f"{n}m" if unit.startswith("m") else f"{n * 60}m"
         hits.append((m.start(), m.end(), code))
     for m in res["tf_word"].finditer(message):

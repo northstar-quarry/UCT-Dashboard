@@ -605,6 +605,30 @@ def _tool_use(msg: Any):
     return None, None
 
 
+#: ⭐⭐ (2026-12-06 exam class I) the member asks whether the script repaints
+_REPAINT_ASKED = re.compile(r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b", re.I)
+#: ... and a reply that answers it (says repaint/redraw, or what a closed bar / a confirmed mark does)
+_REPAINT_SAID = re.compile(
+    r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b|\b(?:once|after)\s+(?:the|a|each|that)\s+(?:bar|candle|week|day)"
+    r"\s+(?:has\s+)?(?:closed|closes|finished|finishes|is\s+confirmed)\b", re.I)
+#: the repair the explain turn gets when it skipped the question
+REPAINT_REPAIR = ("[script:explain] The member asked whether it repaints, and `reply` does not answer that. Keep the "
+                  "explanation and answer it in plain words, from THIS script: yes or no, and why (a value read on a bar "
+                  "still forming, a mark placed back on an earlier bar once it is confirmed, another timeframe read "
+                  "before its bar closes). Change nothing in the script.")
+#: said by the door when the last attempt still skipped it
+REPAINT_UNANSWERED_LINE = ("This did not answer whether it repaints; ask \"does it repaint?\" on its own and it is "
+                           "answered from the script.")
+
+
+def repaint_unanswered(message: Any, reply: Any) -> bool:
+    """⭐⭐ (2026-12-06 exam class I) AN EXPLAIN TURN ANSWERS THE REPAINT QUESTION IT WAS ASKED. "Explain what this does
+    and whether it repaints" was answered with what it does only. True when the member's words ask about repainting
+    and the reply says nothing about it."""
+    return (isinstance(message, str) and bool(_REPAINT_ASKED.search(message))
+            and not (isinstance(reply, str) and _REPAINT_SAID.search(reply)))
+
+
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
     return {"ok": False, "gate": gate, "reason": reason or REASONS.get(gate) or dc.REFUSALS.get(gate) or gate, **extra}
 
@@ -811,6 +835,19 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                      or (prior and unchanged(prior.get("source"), pine))):
             trace["script"]["rewrite_fallback"] = True
             return ship(*fallback)
+        if answered and repaint_unanswered(message, reply):
+            # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left, else said
+            from api.services import definition_conversation as _dcv
+            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits():
+                trace["script"]["repaint_repaired"] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": REPAINT_REPAIR}]},
+                ]
+                continue
+            reply = said_with_line(reply, REPAINT_UNANSWERED_LINE)
         if answered:
             trace["script"]["answered"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
@@ -841,6 +878,15 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # reads it is KEPT (the window says what the limit is), and "unsure" is never repaired.
         if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
             asked, unasked = pine_authoring.other_read_asked(message, pine, chart)
+            if asked == pine_authoring.OTHER_READ_NOT_ASKED and prior:
+                # ⭐⭐ (2026-12-06 exam class K) A READ THE MEMBER'S SCRIPT ALREADY HELD IS NOT "UNASKED" ON ITS EDIT. "Add
+                # a 70 and 30 line" to a script reading SPY's daily RSI was sent back because these words do not name
+                # SPY, and the repair dropped the read that passed one turn earlier. Only a read THIS edit introduced
+                # is repaired (as the look-ahead repair below reads only new requests).
+                _, held = pine_authoring.other_read_asked(message, prior.get("source"), chart)
+                unasked = [u for u in unasked if u not in set(held)]
+                if not unasked:
+                    asked = pine_authoring.OTHER_READ_ASKED
             # ⛔ NEVER AWAY FROM A CHECKED RECIPE'S OWN READ. A script backed by one of UCT's recipes for these
             # words whose requests are EXACTLY the recipe's (`recipe_whose_requests_these_are`: identity, not
             # resemblance) was checked with those requests in it, on every timeframe it is for: its daily read
