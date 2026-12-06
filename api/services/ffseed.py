@@ -607,6 +607,24 @@ def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]
     return frozenset(str(r.get("ticker") or "").upper() for r in got if r.get("ticker"))
 
 
+#: WHY THE OVERLAY REFUSED (2026-12-06: `overlay` alone left 2,044 symbols out of one M pack and could not say which
+#: rule did it). Each is counted beside `overlay` as `overlay-<reason>`: a SUBDIVISION of `overlay`, never more symbols
+#: (a reader that sums `underived_why` must skip the keys that begin `overlay-`). The reasons are the overlay's
+#: own (bars_fetch `_wm_overlay` / `_wm_derived_periods` tell them through `_wm_note`), in the order it tests them:
+#:   no-source     no stored daily tail (not reachable from the build, which proved it first: counted if it ever is)
+#:   daily-empty   the stored daily holds no row from the start of the stored W / M tail's period
+#:   daily-hole    the stored daily from that start is not exactly the NYSE sessions, and no cached listing proof
+#:   no-period     the daily derives no period at or after the stored tail's
+#:   tail-period   the newest derived period is not the as-of session's
+#:   ahead-range   the stored row of the period in progress has a higher high or a lower low than the daily derives
+#:   ahead-volume  that row has only more volume than the daily derives (its range is inside the daily's)
+#:   basis         the first derived period opens a split-sized step away from its stored row
+#:   error         the overlay raised
+#:   unknown       it answered None and told no reason (a path this list does not know: a rail fails first)
+OVERLAY_REASONS = ("no-source", "daily-empty", "daily-hole", "no-period", "tail-period", "ahead-range", "ahead-volume",
+                   "basis", "error", "unknown")
+
+
 def _why(counter: Optional[dict], reason: str) -> None:
     if counter is not None:
         counter[reason] = counter.get(reason, 0) + 1
@@ -633,7 +651,8 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
     daily's newest row is not the as-of session's), `basis-unknown` (cold metadata and the split list did not clear
     the symbol: `wm_recent_splits`), `stale-tail` (cold metadata and the newest stored W / M row is older than the
     split list's span, so a split the list cannot see may sit between it and today), `overlay` (the serve path's
-    overlay refused). `recent`: that split list."""
+    overlay refused; and beside it `overlay-<reason>`, which of its rules: `OVERLAY_REASONS`). `recent`: that split
+    list."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
     from api.services.massive import to_polygon_symbol
     rows = bars_fetch.read_newest(sym, tf, count)
@@ -652,11 +671,13 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
         elif cold and _tail_before_span(rows[-1], tf, asof_ymd):
             _why(why, "stale-tail")
         else:
-            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False)
+            said: List[str] = []
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append)
             if ov is not None:
                 rows, derived = ov[0], True
             else:
                 _why(why, "overlay")
+                _why(why, "overlay-" + (said[-1] if said and said[-1] in OVERLAY_REASONS else "unknown"))
         return bars_fetch._fmt_sqlite_bars(rows, tf, sym), raw, derived
 
 
