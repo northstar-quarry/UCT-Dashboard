@@ -1271,7 +1271,12 @@ def test_the_edge_router_asks_web_when_the_tier_answers_the_hand_off():
     # the shed rule moved to the Worker's shared tail module (edge #2956); worker.js imports it from there
     tail = open(WORKER_TAIL, encoding="utf-8").read()
     assert "if (r.status >= 500 && !(await isDeliberateTierShed(r))) throw" in src
-    assert 'tierP.catch(() => { why = "web-fallback"; openWeb(); });' in src
+    # (2026-12-06) the hand-off is named: web is asked for THAT read and the breaker stays closed (handoff.test.mjs
+    # proves the behaviour; here, that the tier's status is the one the Worker names and that web is still asked)
+    assert "if (isTierHandoff(r)) { handedOff = true; throw" in src
+    assert 'tierP.catch(() => { why = handedOff ? HANDOFF_EDGE : "web-fallback"; openWeb(); });' in src
+    m = re.search(r"^export const TIER_HANDOFF_STATUS = (\d+);$", tail, re.M)
+    assert m and int(m.group(1)) == bam.PAIR_HANDOFF_STATUS
     # the import list grew (the tier origin header, #3166) and wraps over lines: read it as an import, not a line
     imp = re.search(r'import \{([^}]*)\} from "\./tail\.js";', src)
     assert imp and re.search(r"\bisDeliberateTierShed\b", imp.group(1)), "worker.js must take the shed rule from tail.js"

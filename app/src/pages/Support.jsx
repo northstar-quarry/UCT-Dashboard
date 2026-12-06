@@ -500,14 +500,14 @@ export const FAQS = [
     q: 'How do price alerts and notification sounds work?',
     keywords: 'alert notification sound tone browser email discord price target ticker',
     a: <>Right-click any ticker anywhere in the app to set a price alert. Delivery
-      and alert tones are in <Link to="/settings?section=preferences">Settings → Preferences</Link>.</>,
+      and alert tones are in <Link to="/settings?section=notifications">Settings → Notifications</Link>.</>,
   },
   {
     id: 'data-export',
     topic: 'account',
     q: 'Can I export my data?',
     keywords: 'export download data json watchlist trade journal settings',
-    a: <>Yes — <Link to="/settings?section=legal">Settings → Data &amp; Legal</Link> lets
+    a: <>Yes — <Link to="/settings?section=privacy">Settings → Privacy &amp; data</Link> lets
       you download your watchlists, journal, trades, and settings as JSON anytime.</>,
   },
   {
@@ -534,7 +534,7 @@ export const FAQS = [
     topic: 'compass',
     q: 'Compass voice or read-aloud stopped working',
     keywords: 'compass voice speak talk read aloud audio mic microphone jarvis wake word',
-    a: <>Check <Link to="/settings?section=compass">Settings → Compass &amp; Voice</Link> —
+    a: <>Check <Link to="/settings?section=compass">Settings → Compass</Link> —
       voice needs a paid plan and the "Compass voice + read-aloud enabled"
       toggle. On Chrome, mic permission has to be granted for the site (padlock
       icon → Site settings → Microphone → Allow).</>,

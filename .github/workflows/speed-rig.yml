@@ -95,6 +95,12 @@ on:
         required: false
         default: ''
         type: string
+      member:
+        description: "new = a brand-new browser (no device files yet); returning = each pass waits for the device files first and types at a person's pace"
+        required: false
+        default: 'new'
+        type: choice
+        options: ['new', 'returning']
       pool:
         description: "tickers from: all = never-used first (outside-cap names included, graded apart); cap = the cap universe only (product-speed A/Bs)"
         required: false
@@ -258,6 +264,7 @@ jobs:
           BASE_REF: ${{ inputs.base_ref || '' }}
           CPU_PROFILE: ${{ inputs.cpu_profile || '' }}
           POOL: ${{ inputs.pool || 'all' }}
+          MEMBER: ${{ inputs.member || 'new' }}
           FIXED_TICKERS: ${{ inputs.tickers || '' }}
           GIT_AUTHOR_NAME: speed-rig
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
@@ -278,6 +285,7 @@ jobs:
           [[ "${ACCOUNT:-1}" =~ ^[1-9]$ ]] || { echo "::error::account: 1 to 9 (BENCH_EMAIL, BENCH_EMAIL_2 ...)"; exit 1; }
           extra+=(--account-base "${ACCOUNT:-1}")
           extra+=(--pool "${POOL:-all}")
+          [ "${MEMBER:-new}" = "returning" ] && extra+=(--returning)
           [ -n "${FIXED_TICKERS:-}" ] && extra+=(--fixed-tickers "$FIXED_TICKERS")
           python scripts/proofs/speed-rig/plan.py --sweep-id "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --out "$RUNNER_TEMP/plan" \
             --select "$PASSES" --isolate "$ISOLATION" --accounts "$ACCOUNTS" --max-parallel "$MAX_PARALLEL" "${extra[@]}"

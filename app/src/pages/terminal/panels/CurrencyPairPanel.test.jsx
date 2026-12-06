@@ -203,7 +203,7 @@ describe('BTCUSD DES: the price', () => {
     ])
     const source = screen.getByTestId('terminal-pair-source').textContent
     expect(source).toContain('Source: FMP, price as of Nov 14, 7:00 AM ET.')
-    expect(source).toContain('asks again every 10 seconds, so the price can trail the market')
+    expect(source).toContain('asks again every 3 seconds, so the price can trail the market')
     expect(source).toContain('has a bar for Saturdays and Sundays too')
     expect(source).toContain('financials, earnings, ownership and options panels have nothing for it')
     expect(screen.getByTestId('terminal-pair-quote').getAttribute('data-stale')).toBe('false')

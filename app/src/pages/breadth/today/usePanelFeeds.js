@@ -42,9 +42,13 @@ export default function usePanelFeeds(panels, sessionIn, rows, marketOpen, tip =
   const inUse = useMemo(() => new Set(panels.map(feedUniverse).filter(u => u !== 'uct')), [panels])
   const poll = !!session.live && marketOpen
   const feeds = useUniverseFeeds(session.date, inUse, poll)
-  const feedSessions = useMemo(() => Object.fromEntries(Object.entries(feeds).map(([u, f]) => [u, {
-    date: session.date, path: f.path, live: session.live, previous: session.previous,
-  }])), [feeds, session.date, session.live, session.previous])
+  // (owner 2026-12-05: live updates for every universe) each universe's lines end at the same 2-second tip, under
+  // `tip.universes[u]`; a universe the tip does not carry (not reconciled, withheld) keeps its minute points.
+  const feedSessions = useMemo(() => Object.fromEntries(Object.entries(feeds).map(([u, f]) => {
+    const uRow = poll ? tip?.universes?.[u] : null
+    const path = uRow ? mergeTip(f.path, { ...tip, row: uRow, custom: {} }, session.date) : f.path
+    return [u, { date: session.date, path, live: session.live, previous: session.previous }]
+  })), [feeds, session.date, session.live, session.previous, tip, poll])
 
   const emptyNoteFor = useCallback(u => {
     const f = feeds[u]

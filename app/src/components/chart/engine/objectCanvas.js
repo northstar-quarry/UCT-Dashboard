@@ -314,8 +314,11 @@ function drawArrowhead(ctx, fx, fy, x, y, size, c) {
  * @returns {{drawn:object, skipped:object}}
  */
 export function paintObjects(ctx, state, m) {
-  const drawn = { line: 0, label: 0, box: 0, linefill: 0, table: 0, polyline: 0 }
-  const skipped = { line: 0, label: 0, box: 0, linefill: 0, table: 0, polyline: 0 }
+  // ⛔ the polyline counters appear only when the state HOLDS a polyline: the painter's report is pinned by
+  // golden (labelSingleLine / objectNonLabel), and a state with no polyline paints and reports exactly as before.
+  const hasPolylines = !!(state && Array.isArray(state.polylines) && state.polylines.length > 0)
+  const drawn = { line: 0, label: 0, box: 0, linefill: 0, table: 0, ...(hasPolylines ? { polyline: 0 } : {}) }
+  const skipped = { line: 0, label: 0, box: 0, linefill: 0, table: 0, ...(hasPolylines ? { polyline: 0 } : {}) }
   // ⭐⭐ WHERE IT DREW, NOT JUST THAT IT DREW. A count says the loop ran; a
   // bounding box says whether anything landed on the pane. The first live run
   // reported `drawn: 2` beside an empty raster, and the two facts together are
