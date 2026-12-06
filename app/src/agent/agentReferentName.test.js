@@ -7,8 +7,8 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { registerBuiltins } from './builtins'
 import { createMemory } from './memory'
 import { makeBoard } from './__fixtures__/board'
-import { groundSymbols, _resetGrounding } from './nl/tickers'
-import { resolveReferent, nameCandidates, nameConflict } from './referents'
+import { groundSymbols, groundSpans, _resetGrounding } from './nl/tickers'
+import { resolveReferent, nameCandidates, nameConflict, nameLookups } from './referents'
 
 beforeAll(() => { registerBuiltins() })
 beforeEach(() => { _resetGrounding() })
@@ -34,8 +34,8 @@ const LOG = (t) => ({ action: 'chart.setScale', target: t, args: { scale: 'log' 
 const SYM = (t, s) => ({ action: 'chart.setSymbol', target: t, args: { symbol: s } })
 const resolve = (b, text, ops, extra = {}) => resolveReferent({ host: b.host, text, ops, memory: createMemory(), epoch: null, selected: null, ...extra })
 async function name(text, ops, b = board()) {
-  const words = nameCandidates(text, b.host)
-  if (words.length <= 3) await ground(words)
+  const nl = nameLookups(text, b.host)
+  if (!nl.ceiling) await groundSpans(nl.lookups, text, { fetchFn })
   return resolve(b, text, ops)
 }
 
@@ -89,10 +89,17 @@ describe('family 3 MUST ASK: never a guess between candidates', () => {
   it('NO ANSWER in time (no verdict) → none (name-unanswered)', () => {
     expect(resolve(board(), 'make tesla weekly', [TF('BR')])).toEqual({ kind: 'none', why: 'name-unanswered' })
   })
-  it('more than 3 words to ground (AUDIT R3) → none (name-ceiling), nothing grounded', async () => {
-    const t = 'make tesla zorbly quandix frimple weekly'
-    expect(nameCandidates(t, board().host).length).toBeGreaterThan(3)
+  it('more than 3 SPANS to look up (AUDIT R3) → none (name-ceiling), nothing looked up', async () => {
+    const t = 'make tesla weekly, zorbly daily, quandix hourly and frimple monthly'
+    const nl = nameLookups(t, board().host)
+    expect(nl.ceiling).toBe(true)
+    expect(nl.lookups).toEqual([])
     expect(await name(t, [TF('BR')])).toEqual({ kind: 'none', why: 'name-ceiling' })
+  })
+  it('a run of unknown words beside a name is ONE span (then its words while the cap of 3 lasts), and never a name', async () => {
+    const t = 'make tesla zorbly quandix frimple weekly'
+    expect(nameLookups(t, board().host).lookups).toEqual(['tesla zorbly quandix frimple', 'tesla', 'zorbly'])
+    expect(await name(t, [TF('BR')])).toEqual({ kind: 'none', why: 'name-partial' })
   })
   it('two companies named → none (names-several)', async () => {
     expect(await name('make nvidia and tesla weekly', [TF('BL'), TF('BR')])).toEqual({ kind: 'none', why: 'names-several' })

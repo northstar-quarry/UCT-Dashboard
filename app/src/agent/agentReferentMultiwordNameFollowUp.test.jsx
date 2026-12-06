@@ -1,7 +1,7 @@
-// PHASE 1 EVIDENCE ONLY (no code): MULTI-WORD company names ("bank of america", "advanced micro devices"), the first gap family 3
-// (#4015) left uncovered. Today a name is grounded one WORD at a time, so a multi-word name never identifies its chart (a needless
-// "Which chart?" on a 2x2) and, on a one-chart board, nothing reads it at all (the chart shown is written, whatever it shows).
-// Each case states the TARGET behaviour; the failures on this commit are the evidence. Invented ticker-search rows only.
+// MULTI-WORD company names through the REAL panel ("bank of america", "advanced micro devices"): the span the member typed is looked
+// up once and read against their whole words, so the multi-word name identifies its one chart; a look-alike, a company not on the
+// board, an ambiguous name, a name on two charts, a name only PART of the words ("tesla motors") and a single word of a multi-word
+// name ("micro") never write a chart silently. (Phase 1, d910f915573: the first five failed — two asks, three WRONG-CHART writes.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
@@ -48,13 +48,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); _resetAgentConfig() })
 
 // the ticker search's rows: invented, the app's own /api/ticker-search shape
-const BAC = { ticker: 'BAC', name: 'Bank of America Corp' }, AMDR = { ticker: 'AMD', name: 'Advanced Micro Devices Inc' }
-const ROWS = {
-  // a phrase query finds the company; a single word of it finds it too, among others (a real search's shape), never an exact name
-  'bank of america': [BAC], bank: [BAC, { ticker: 'BK', name: 'Bank of New York Mellon Corp' }], america: [BAC, { ticker: 'AMX', name: 'America Movil' }],
-  'advanced micro devices': [AMDR], advanced: [AMDR], micro: [AMDR, { ticker: 'MCHP', name: 'Microchip Technology Inc' }], devices: [AMDR],
-  'bank of zentra': [{ ticker: 'BZA', name: 'Bank of Zentra Inc' }, { ticker: 'BZB', name: 'Bank of Zentra Corp' }], zentra: [],
-}
+// the ticker search: invented rows, matched as a search does (any row whose ticker or name contains the query), so a query for one
+// word of a name ("america") also returns the companies whose name holds it — never an EXACT name for that word
+const TABLE = [
+  { ticker: 'BAC', name: 'Bank of America Corp' }, { ticker: 'BK', name: 'Bank of New York Mellon Corp' }, { ticker: 'AMX', name: 'America Movil' },
+  { ticker: 'AMD', name: 'Advanced Micro Devices Inc' }, { ticker: 'MCHP', name: 'Microchip Technology Inc' },
+  { ticker: 'BZA', name: 'Bank of Zentra Inc' }, { ticker: 'BZB', name: 'Bank of Zentra Corp' }, { ticker: 'TSLA', name: 'Tesla Inc' },
+]
+const ROWS = new Proxy({}, { get: (_, q) => TABLE.filter(r => r.ticker.toLowerCase() === q || r.name.toLowerCase().includes(String(q))) })
 const grid = (syms) => makeBoard(Object.keys(syms).map((id, i) => ({ id, type: 'chart', x: (i % 2) * 12, y: Math.floor(i / 2) * 10, w: 12, h: 10, color: 'N' })),
   Object.fromEntries(Object.entries(syms).map(([k, v]) => [`N:${k}`, v])))
 const BOARDS = {
@@ -132,5 +133,19 @@ describe('multi-word names MUST ASK (target: nothing written)', () => {
     const { b, n0 } = await run({ board: 'amdOnly', text: 'make bank of zentra weekly', ops: [TF('AMD', 'W')] })
     expect(tfOf(b, 'AMD')).not.toEqual(['W'])
     expect(asked(n0)).toBe(true)
+  }, 40000)
+  it('PARTIAL: "make tesla motors weekly" with only AMD shown (the search knows Tesla, not "tesla motors") → asked, AMD unchanged', async () => {
+    const { b, n0 } = await run({ board: 'amdOnly', text: 'make tesla motors weekly', ops: [TF('AMD', 'W')] })
+    expect(tfOf(b, 'AMD')).not.toEqual(['W'])
+    expect(asked(n0)).toBe(true)
+  }, 40000)
+  it('a SINGLE word of a multi-word name is never the company: "make micro weekly" (2x2) never identifies the AMD chart', async () => {
+    const { b, n0 } = await run({ text: 'make micro weekly', ops: [TF('AMD', 'W')] })
+    expect(tfOf(b, 'AMD')).not.toEqual(['W'])
+    expect(asked(n0)).toBe(true)
+  }, 40000)
+  it('the lookups of a turn stay within the cap (one per span): "make bank of america weekly" searches once', async () => {
+    await run({ text: 'make bank of america weekly', ops: [TF('BAC', 'W')] })
+    expect(queried).toEqual(['america'])
   }, 40000)
 })

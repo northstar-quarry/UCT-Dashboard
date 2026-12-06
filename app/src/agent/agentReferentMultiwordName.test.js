@@ -1,0 +1,100 @@
+// MULTI-WORD company names, unit level (referents.nameSpans / nameLookups, tickers.groundSpans, resolveReferent `name`): one lookup per
+// SPAN (contiguous words that could be a name), read against the member's whole words; AUDIT R3's budget (NAME_LOOKUPS_MAX per turn,
+// one round). Never a guess: partial, ambiguous, two companies, no answer, over the cap → none. Invented ticker-search rows only.
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { registerBuiltins } from './builtins'
+import { createMemory } from './memory'
+import { makeBoard } from './__fixtures__/board'
+import { groundSpans, groundingInText, _resetGrounding } from './nl/tickers'
+import { resolveReferent, nameSpans, nameLookups, nameConflict, NAME_LOOKUPS_MAX } from './referents'
+
+beforeAll(() => { registerBuiltins() })
+beforeEach(() => { _resetGrounding() })
+
+const TABLE = [
+  { ticker: 'BAC', name: 'Bank of America Corp' }, { ticker: 'AMX', name: 'America Movil' }, { ticker: 'AMD', name: 'Advanced Micro Devices Inc' },
+  { ticker: 'MCHP', name: 'Microchip Technology Inc' }, { ticker: 'BZA', name: 'Bank of Zentra Inc' }, { ticker: 'BZB', name: 'Bank of Zentra Corp' },
+  { ticker: 'TSLA', name: 'Tesla Inc' }, { ticker: 'NVDA', name: 'NVIDIA Corporation' },
+]
+let queries = []
+const fetchFn = async (u) => {
+  const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(u)[1]).toLowerCase()
+  queries.push(q)
+  return { ok: true, json: async () => ({ results: TABLE.filter(r => r.ticker.toLowerCase() === q || r.name.toLowerCase().includes(q)) }) }
+}
+const board = (syms) => makeBoard(Object.keys(syms).map((id, i) => ({ id, type: 'chart', x: (i % 2) * 12, y: Math.floor(i / 2) * 10, w: 12, h: 10, color: 'N' })),
+  Object.fromEntries(Object.entries(syms).map(([k, v]) => [`N:${k}`, v])))
+const FOUR = () => board({ TL: 'SPY', TR: 'QQQ', BL: 'BAC', BR: 'AMD' })
+const TF = (t, tf = 'W') => ({ action: 'chart.setTimeframe', target: t, args: { timeframe: tf } })
+async function name(text, ops, b = FOUR()) {
+  queries = []
+  const nl = nameLookups(text, b.host)
+  if (!nl.ceiling) await groundSpans(nl.lookups, text, { fetchFn })
+  return resolveReferent({ host: b.host, text, ops, memory: createMemory(), epoch: null, selected: null })
+}
+
+describe('spans: contiguous words that could be a name, ONE lookup each (then the words of a multi-word span, while the cap lasts)', () => {
+  it.each([
+    ['make bank of america weekly', ['america']],
+    ['put advanced micro devices on an hourly chart', ['micro devices', 'micro', 'devices']],
+    ['make nvidia and tesla weekly', ['nvidia', 'tesla']],
+    ['put tesla on a weekly chart', ['tesla']],
+  ])('"%s" → %j', (t, want) => {
+    expect(nameLookups(t, FOUR().host).lookups).toEqual(want)
+  })
+  it(`more than NAME_LOOKUPS_MAX (${NAME_LOOKUPS_MAX}) spans → the ceiling, nothing looked up`, () => {
+    const nl = nameLookups('make tesla weekly, zorbly daily, quandix hourly and frimple monthly', FOUR().host)
+    expect(nl.ceiling).toBe(true)
+    expect(nl.lookups).toEqual([])
+  })
+  it('spans are joined only by spaces ("tesla, nvidia" is two)', () => {
+    expect(nameSpans('make tesla, nvidia weekly', FOUR().host).map(x => x.phrase)).toEqual(['tesla', 'nvidia'])
+  })
+})
+
+describe('multi-word names identify their one chart', () => {
+  it('"make bank of america weekly" → name BAC (one search: "america")', async () => {
+    const r = await name('make bank of america weekly', [TF('BL')])
+    expect(r).toMatchObject({ kind: 'name', ticker: 'BAC' })
+    expect([...r.charts]).toEqual(['BL'])
+    expect(queries).toEqual(['america'])
+  })
+  it('"put advanced micro devices on an hourly chart" → name AMD', async () => {
+    expect(await name('put advanced micro devices on an hourly chart', [TF('BR', '60')])).toMatchObject({ kind: 'name', ticker: 'AMD' })
+  })
+  it('the verdict holds for THAT text only: "america" in other words is read again', async () => {
+    await name('make bank of america weekly', [TF('BL')])
+    expect(groundingInText('america', 'make bank of america weekly')?.ticker).toBe('BAC')
+    expect(groundingInText('america', 'what is america movil doing')).toBe(null)
+  })
+})
+
+describe('multi-word names MUST ASK (never a guess)', () => {
+  it('a single word of a multi-word name is never the company: "make micro weekly" → no name', async () => {
+    expect((await name('make micro weekly', [TF('BR')])).kind).not.toBe('name')
+    expect(groundingInText('micro', 'make micro weekly')?.kind).toBe('unknown')
+  })
+  it('PARTIAL: a company covering only part of the span ("tesla motors" → Tesla) → none (name-partial), and a write is asked', async () => {
+    const b = board({ TL: 'TSLA', TR: 'QQQ' })
+    expect(await name('make tesla motors weekly', [TF('TL')], b)).toEqual({ kind: 'none', why: 'name-partial' })
+    expect(nameConflict({ host: b.host, text: 'make tesla motors weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/Which chart do you mean/)
+  })
+  it('AMBIGUOUS multi-word ("bank of zentra": two companies) → none, asked with both', async () => {
+    const b = board({ TL: 'AMD' })
+    expect(await name('make bank of zentra weekly', [TF('TL')], b)).toEqual({ kind: 'none', why: 'name-ambiguous' })
+    expect(nameConflict({ host: b.host, text: 'make bank of zentra weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/BZA[^]*BZB/)
+  })
+  it('two spans naming DIFFERENT companies → none (names-several)', async () => {
+    expect(await name('make bank of america and tesla weekly', [TF('BL')], board({ TL: 'TSLA', BL: 'BAC' }))).toEqual({ kind: 'none', why: 'names-several' })
+  })
+  it('a LOOK-ALIKE (BK shown) → none (name-not-on-board), and the BK write is asked naming BAC', async () => {
+    const b = board({ TL: 'BK' })
+    expect(await name('make bank of america weekly', [TF('TL')], b)).toEqual({ kind: 'none', why: 'name-not-on-board' })
+    expect(nameConflict({ host: b.host, text: 'make bank of america weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/BAC/)
+  })
+  it('NO answer in time (no verdict for the span) → none (name-unanswered)', () => {
+    const b = FOUR()
+    expect(resolveReferent({ host: b.host, text: 'make bank of america weekly', ops: [TF('BL')], memory: createMemory(), epoch: null, selected: null }))
+      .toEqual({ kind: 'none', why: 'name-unanswered' })
+  })
+})
