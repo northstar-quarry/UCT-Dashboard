@@ -2284,6 +2284,12 @@ def _gate_budget(definition: Mapping[str, Any], def_id: str) -> None:
     # the runtime's own instruction limits, enforced inside the service run.
     if is_runtime_document(definition):
         return
+    # (coverage item 2, 2026-12-06) nor to a JavaScript document: it has no AST (`check_budget(None)` refused it as
+    # "not a canonical node", so no JS script ever reached the member's alert catalogue); the QuickJS lane enforces
+    # its own limits (`script_server_lane`).
+    from api.services import script_definitions as _sd
+    if _sd.is_script(definition):
+        return
     from api.services import ast_budget
     compute = definition.get("compute") or {}
     try:
