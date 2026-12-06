@@ -37,6 +37,12 @@ Optional warm steps run the product's own code once so held-only kinds have some
 /data) and require an empty or fixture-owned directory.
 """
 from __future__ import annotations
+import os as _uct_os  # noqa: E402
+import sys as _uct_sys  # noqa: E402
+_uct_repo_root = _uct_os.path.dirname(_uct_os.path.dirname(_uct_os.path.abspath(__file__)))
+if _uct_repo_root not in _uct_sys.path:
+    _uct_sys.path.insert(0, _uct_repo_root)
+import conftest  # noqa: E402,F401 -- the repo sandbox pins first (nothing reaches a shared root); apply_env follows
 
 import argparse
 import gzip
@@ -1066,7 +1072,7 @@ def main(argv=None) -> int:
     b.add_argument("--smoke", action="store_true", help="install the seams and read every kind (statuses only)")
     a = ap.parse_args(argv)
     sys.path.insert(0, REPO)
-    import conftest  # noqa: F401 -- the repo sandbox pins first (nothing reaches a shared root)
+    # conftest (the repo sandbox pins) is imported at module level; the store's own paths go on top of it here
     apply_env(a.out)
     m = build(a.out, seed=a.seed, through=a.through)
     print(json.dumps({"content_sha256": m["content_sha256"], "build_seconds": m["build_seconds"]}))

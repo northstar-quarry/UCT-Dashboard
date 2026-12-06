@@ -117,3 +117,25 @@ def test_the_family_set_is_registered_as_sealed():
     # batch 8 adds AUDIT-2's family-sealed-v1 by sha only (the set itself is never read here)
     assert ab.SEALED_SETS["175e7046bbf8ec359ecbb4099357163ebf9a25288159f3cd8824c47c070b7681"] == "family-sealed-v1"
     assert len(ab.SEALED_SETS) == len(set(ab.SEALED_SETS.values()))
+
+
+# ── batch 8 rails: the census at module level, the product root's own conftest on a `run --product-root` ───────────
+def test_argv_product_root_reads_both_spellings_and_nothing_else():
+    assert ab._argv_product_root(["run", "--product-root", "C:/w/x"]) == os.path.abspath("C:/w/x")
+    assert ab._argv_product_root(["run", "--product-root=C:/w/x"]) == os.path.abspath("C:/w/x")
+    assert ab._argv_product_root(["run", "--product-root"]) is None
+    assert ab._argv_product_root(["run", "--out", "C:/w/x"]) is None
+
+
+def test_a_script_run_with_product_root_imports_that_roots_conftest_first(tmp_path):
+    # a stand-in product root whose conftest only announces itself; the run then refuses (no api/ there) before any
+    # key, ledger or model, so the only thing observed is WHICH conftest the module-level import loaded
+    import subprocess
+    import sys
+    (tmp_path / "conftest.py").write_text("print('STANDIN-CONFTEST-LOADED')\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
+    r = subprocess.run([sys.executable, ab.SELF, "run", "--set", "x.json", "--set-sha256", "0" * 64, "--mode", "stub",
+                        "--out", str(tmp_path / "out"), "--product-root", str(tmp_path)],
+                       capture_output=True, text=True, env=env, timeout=600)
+    assert "STANDIN-CONFTEST-LOADED" in r.stdout, (r.stdout[-500:], r.stderr[-500:])
+    assert r.returncode != 0 and not os.path.exists(tmp_path / "out")

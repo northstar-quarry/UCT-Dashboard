@@ -43,6 +43,12 @@ OUTPUT (<out>/): run.json (pins, caps, ledger before/after), results.jsonl (one 
 summary.json, summary.md, vitest.log.
 """
 from __future__ import annotations
+import os as _uct_os  # noqa: E402
+import sys as _uct_sys  # noqa: E402
+_uct_repo_root = _uct_os.path.dirname(_uct_os.path.dirname(_uct_os.path.abspath(__file__)))
+if _uct_repo_root not in _uct_sys.path:
+    _uct_sys.path.insert(0, _uct_repo_root)
+import conftest  # noqa: E402,F401 -- the census and the tripwire, before any api.* import
 
 import argparse
 import hashlib
@@ -561,7 +567,7 @@ def _main(a) -> int:
         os.environ.pop(k, None)
     if a.run:
         load_key_into_env()
-    import conftest  # noqa: F401 -- every *_DB_PATH into a sandbox before any api.* import (as agent_eval_run.py)
+    # conftest (every *_DB_PATH into a sandbox) is imported at module level, before any api.* import
     from tools import agent_eval_ledger as ledger
     from api.services.uct_agent import turn
     ledger.stub_research(turn)

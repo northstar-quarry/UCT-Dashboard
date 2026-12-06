@@ -400,20 +400,107 @@ def test_RAIL_no_eval_tool_reads_the_production_key_except_the_ledgers_one_refus
             continue
         assert not any("ANTHROPIC_API_KEY" in r or "PROD_KEY_ENV" in r for r in reads), (name, reads)
         # nor through the production engine's client (which reads the production key)
+        if name == "agent_bench.py":
+            _assert_engine_client_is_only_replaced_and_probed(tree)   # batch 8: the model guard's one named exception
+            continue
         assert "_get_anthropic_client" not in open(path, encoding="utf-8").read(), name
+
+
+def _parents(tree):
+    par = {}
+    for n in ast.walk(tree):
+        for c in ast.iter_child_nodes(n):
+            par[c] = n
+    return par
+
+
+def _enclosing_function(node, par):
+    while node in par:
+        node = par[node]
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return node.name
+    return None
+
+
+#: ⛔ RAIL EXCEPTION (batch 8, 12-06; both AUDITs review). agent_bench.py's model guard (AUDIT-1, 12-05) must NAME the
+#: production engine's client builder in order to REPLACE it with a refuser, and its control must call the replaced
+#: builder to prove it refuses. Allowed, exactly: two stores whose value is a refuser (`_refuse` in arm_model_guard,
+#: `_no_client` in cmd_run's non-live branch) and one load, inside model_guard_control. Any other use fails here.
+ENGINE_CLIENT_STORES = {("arm_model_guard", "_refuse"), ("cmd_run", "_no_client")}
+ENGINE_CLIENT_LOADS = {"model_guard_control"}
+
+
+def _assert_engine_client_is_only_replaced_and_probed(tree):
+    par = _parents(tree)
+    stores, loads = set(), []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and n.attr == "_get_anthropic_client":
+            fn = _enclosing_function(n, par)
+            if isinstance(n.ctx, ast.Store):
+                assign = par[n]
+                assert isinstance(assign, ast.Assign) and isinstance(assign.value, ast.Name), ast.unparse(assign)
+                stores.add((fn, assign.value.id))
+            else:
+                loads.append(fn)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("getattr", "setattr", "delattr"):
+            assert not any(isinstance(x, ast.Constant) and "anthropic_client" in str(x.value) for x in n.args), ast.unparse(n)
+    assert stores == ENGINE_CLIENT_STORES, stores
+    assert set(loads) == ENGINE_CLIENT_LOADS and len(loads) == 1, loads
+
+
+def test_the_engine_client_replacements_refuse():
+    import importlib
+    ab = importlib.import_module("tools.agent_bench")
+    with pytest.raises(ab.Unmetered):
+        ab._refuse()
+    src = open(os.path.join(ROOT, "tools", "agent_bench.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    no_client = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_no_client"]
+    assert len(no_client) == 1 and isinstance(no_client[0].body[-1], ast.Raise), "the non-live replacement must raise"
+
+
+#: ⛔ RAIL EXCEPTION (batch 8, 12-06; both AUDITs review). The ONE client built with anything but the eval key: the model
+#: guard control's probes, through agent_bench.py's `_guard_probe_client`, on the made-up module constant GUARD_PROBE_KEY.
+FAKE_KEY_SITES = {("agent_bench.py", "_guard_probe_client"): "GUARD_PROBE_KEY"}
 
 
 def test_RAIL_every_eval_client_is_built_with_max_retries_0_on_the_eval_key():
     seen = 0
+    fake_seen = set()
     for path in TOOLS:
+        name = os.path.basename(path)
         tree = ast.parse(open(path, encoding="utf-8").read())
+        par = _parents(tree)
         for n in ast.walk(tree):
-            if isinstance(n, ast.Call) and ast.unparse(n.func) in ("anthropic.Anthropic", "Anthropic"):
+            if isinstance(n, ast.Call) and ast.unparse(n.func) in ("anthropic.Anthropic", "Anthropic", "anthropic.AsyncAnthropic", "AsyncAnthropic"):
                 kws = {k.arg: ast.unparse(k.value) for k in n.keywords}
                 assert kws.get("max_retries") == "0", (path, kws)
+                site = (name, _enclosing_function(n, par))
+                if site in FAKE_KEY_SITES:
+                    assert kws.get("api_key") == FAKE_KEY_SITES[site], (path, kws)
+                    fake_seen.add(site)
+                    continue
                 assert kws.get("api_key") in ("key", "os.environ[EVAL_KEY_ENV]"), (path, kws)
                 seen += 1
     assert seen >= 5
+    assert fake_seen == set(FAKE_KEY_SITES)
+
+
+def test_the_guard_probe_key_is_a_made_up_constant_never_a_real_key():
+    import importlib
+    import inspect
+    ab = importlib.import_module("tools.agent_bench")
+    assert isinstance(ab.GUARD_PROBE_KEY, str) and not ab.GUARD_PROBE_KEY.startswith("sk-")
+    assert list(inspect.signature(ab._guard_probe_client).parameters) == ["asynchronous"]   # no key can be passed in
+    fn = [n for n in ast.walk(ast.parse(open(ab.SELF, encoding="utf-8").read()))
+          if isinstance(n, ast.FunctionDef) and n.name == "_guard_probe_client"][0]
+    assert _env_reads(fn) == [] and "EVAL_KEY" not in ast.unparse(fn) and "PROD_KEY" not in ast.unparse(fn)
+    assignments = [n for n in ast.walk(ast.parse(open(ab.SELF, encoding="utf-8").read()))
+                   if isinstance(n, ast.Assign) and any(ast.unparse(t) == "GUARD_PROBE_KEY" for t in n.targets)]
+    assert len(assignments) == 1 and isinstance(assignments[0].value, ast.Constant)
+    for asynchronous in (False, True):
+        c = ab._guard_probe_client(asynchronous=asynchronous)
+        assert c.api_key == ab.GUARD_PROBE_KEY and c.max_retries == 0
 
 
 # ── proof 4: the model on the eval account, checked (free) before any spend ──────────────────────
