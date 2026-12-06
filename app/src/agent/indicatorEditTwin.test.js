@@ -107,3 +107,39 @@ describe('Q-2: reSymbolledLabel — only a chart this request re-symbols is name
     expect(reSymbolledLabel([chart('c0', 'Chart (ZQOLD)')])(chart('c0', 'Chart (ZQOLD)'))).toBe('Chart (ZQOLD)')
   })
 })
+
+// AUDIT-2 (T3, REF-SHIFT family): the four directions, each against master's own translation ({ ...op, target: map[t].ref })
+const masterForm = (ops, map) => ops.map(o => ({ ...o, target: map[o.target]?.ref || o.target }))
+describe('RC-B directions (a)-(d)', () => {
+  const rm = (t) => ({ action: 'indicator.remove', target: t, args: { instance: 'ovl:3' } })
+  it("(a) the rewrite lands only on the SAME chart's indicatorEdits ref: every chart of a 4-chart board", () => {
+    const map = {}
+    ;['c0', 'c1', 'c2', 'c3'].forEach((c, i) => { map[`i${i + 1}`] = { kind: 'indicators', ref: `ind:${c}` }; map[`i${i + 5}`] = { kind: 'indicatorEdits', ref: `ixe:${c}` } })
+    expect(translateRefs(['i1', 'i2', 'i3', 'i4'].map(rm), map).map(o => o.target)).toEqual(['ixe:c0', 'ixe:c1', 'ixe:c2', 'ixe:c3'])
+  })
+  it("(b) only when exactly one such ref exists: one → rewritten; two → master's translation", () => {
+    expect(translateRefs([rm('i2')], MAP)[0].target).toBe('ixe:c1')
+    const two = { ...MAP, i9: { kind: 'indicatorEdits', ref: 'ixe:c1' } }
+    expect(translateRefs([rm('i2')], two)).toEqual(masterForm([rm('i2')], two))
+  })
+  it.each([
+    ['0 twins', drop(MAP, 'i3', 'i4')],
+    ['2+ twins', { ...MAP, i9: { kind: 'indicatorEdits', ref: 'ixe:c1' } }],
+    ["only another chart's twin", drop(MAP, 'i4')],
+  ])('(c) %s → the op is translated exactly as on master (and so refused as on master)', (_n, map) => {
+    expect(translateRefs([rm('i2')], map)).toEqual(masterForm([rm('i2')], map))
+  })
+  it('(d) a SHIFTED numbering (the two tables in different orders and lengths) never rewrites onto another chart', () => {
+    // as after a renumbering between turns: indicators lists c0, c1, c2; indicatorEdits publishes c2, c1 only, in that order
+    const shifted = {
+      i1: { kind: 'indicators', ref: 'ind:c0' }, i2: { kind: 'indicators', ref: 'ind:c1' }, i3: { kind: 'indicators', ref: 'ind:c2' },
+      i4: { kind: 'indicatorEdits', ref: 'ixe:c2' }, i5: { kind: 'indicatorEdits', ref: 'ixe:c1' },
+    }
+    expect(translateRefs([rm('i2')], shifted)[0].target).toBe('ixe:c1')
+    expect(translateRefs([rm('i3')], shifted)[0].target).toBe('ixe:c2')
+    expect(translateRefs([rm('i1')], shifted)).toEqual(masterForm([rm('i1')], shifted))       // c0 has no twin: as on master
+  })
+  it('(d) a stale ref this turn did not publish stays as sent (refused as on master), never resolved to a chart', () => {
+    expect(translateRefs([rm('i7')], MAP)).toEqual(masterForm([rm('i7')], MAP))
+  })
+})
