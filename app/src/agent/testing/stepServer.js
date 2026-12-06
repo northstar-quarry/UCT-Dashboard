@@ -12,7 +12,7 @@
 //   … say('…') …  srv.results  srv.bodies  srv.resumes
 export function installStepServer(harness, script, { planner = 'v2', board = null } = {}) {
   const prev = globalThis.fetch
-  const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board }
+  const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, turnSteps: 0, stream: null, board }
   const enc = new TextEncoder()
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
 
@@ -33,8 +33,14 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
     const item = typeof raw === 'function' ? raw(ctx()) : raw
     if (!item) { srv.stream?.close(); return }
     if (item.reply !== undefined) {
+      // as turn_v2._final: `unplanned` (a call the server refused, or a claim it replaced) / `answered` (no step ran, a reply,
+      // no stop) — a script item says `unplanned` (+ `unplanned_said`) for what only the server sees, or `stop` for a stop
+      const stepless = srv.turnSteps === 0
+      const unplanned = stepless && !!item.unplanned
+      const answered = stepless && !unplanned && !item.stop && !!String(item.reply || '').trim()
       srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: 70 + srv.idx, usage: { citations: item.sources || [] },
-        envelope: { disposition: 'answer', reply: item.reply, question: null, ops: [], unsupported_category: null, planner: 'v2', steps: [] } })
+        envelope: { disposition: 'answer', reply: item.reply, question: null, ops: [], unsupported_category: null, planner: 'v2', steps: [],
+          ...(answered ? { answered: true } : {}), ...(unplanned ? { unplanned: true, ...(item.unplanned_said ? { unplanned_said: true } : {}) } : {}) } })
       srv.stream.close()
       return
     }
@@ -45,6 +51,7 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
     srv.waiting = { left: items.length, proposed: false }
     items.forEach((it, i) => {
       srv.steps += 1
+      srv.turnSteps += 1
       srv.stream.emit({ t: 'step', turnId: srv.turnId, id: `s${srv.steps}`, round: srv.steps, action: it.action, target: it.target,
         args: it.args || {}, mode: it.mode || 'apply', ...(gid ? { group: { id: gid, index: i, size: items.length } } : {}) })
     })
@@ -56,6 +63,7 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
     if (u === '/api/agent/config') return json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner })
     if (u === '/api/agent/turn/stream') {
       srv.bodies.push(body)
+      srv.turnSteps = 0                                     // a new turn (a resume continues the paused one)
       const r = openStream()
       // the first event after the headers are out (the reader must be attached before a close)
       setTimeout(next, 0)

@@ -3504,7 +3504,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const v2End = await v2Ref.current.send({ text, voice, manageIndicators, pending: p?.kind === 'proposal' ? p : null }, v2DepsRef.current())
         // PR-A (AUDIT-2): a v2 turn that ended with only a bare acknowledgement and nothing landed (steps.js said UCT's sentence)
         // is accounted as the request's ONE not-planned step, exactly as v1's `unplanned` envelope
-        L().onEnvelope(v2End?.unplanned ? { disposition: 'answer', unplanned: true } : null, 'v2')
+        // (v2 arming blocker #3) and a clean v2 information answer with no step is answered, exactly as v1's talk answer
+        L().onEnvelope(v2End?.unplanned ? { disposition: 'answer', unplanned: true } : v2End?.answered ? { disposition: 'answer' } : null, 'v2')
         return
       }
       let res, refMap, live, nl1Body = null, nl1Sel = null, rerouted = false
