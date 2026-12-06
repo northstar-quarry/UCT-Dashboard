@@ -1294,6 +1294,21 @@ def runtime_offers_alert_calls(definition: Mapping[str, Any]) -> bool:
     return bool((_SCRIPT_ALERT_CALL_RE if script else _ALERT_CALL_RE).search(code))
 
 
+#: (coverage item 2, 2026-12-06) what the catalogue calls a script's own alert target, in its lane's words: a
+#: JavaScript document calls ``bar.alert(message)``, a Pine document ``alert(message)``. Each fire carries the
+#: script's own message, so the member reads that it is a custom-message alert.
+ALERT_CALLS_LABEL_JS = "the script's bar.alert() messages"
+ALERT_CALLS_LABEL_PINE = "the script's alert() calls"
+
+
+def alert_calls_label(definition: Mapping[str, Any], def_id: str) -> str:
+    """The catalogue label of ``<def_id>.__alert``: ``<name>: the script's bar.alert() messages`` for a JavaScript
+    document, ``<name>: the script's alert() calls`` for a Pine runtime document."""
+    from api.services import script_definitions as _sd
+    words = ALERT_CALLS_LABEL_JS if _sd.is_script(definition) else ALERT_CALLS_LABEL_PINE
+    return f"{_definition_label(definition, def_id)}: {words}"
+
+
 def runtime_alert_keys(definition: Mapping[str, Any]) -> list:
     """Every target an alert on a runtime document may watch: its plots (`runtime_output_keys`),
     then ``ALERT_CALLS_KEY`` when its source calls alert()."""
@@ -2947,7 +2962,7 @@ def user_catalog(user_id: Any) -> list[dict]:
         if alert_calls:
             plots.append({
                 "value": f"{def_id}.{ALERT_CALLS_KEY}",
-                "label": f"{_definition_label(definition, def_id)}: the script's alert() calls",
+                "label": alert_calls_label(definition, def_id),
                 "conditions": [dict(c) for c in conditions],
                 "default_threshold": None,
                 "inputs": _inputs_for(definition, None),
