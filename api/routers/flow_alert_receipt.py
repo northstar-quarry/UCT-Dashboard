@@ -36,13 +36,20 @@ below is a SEPARATE question asked of web's `auth.db`, never inferred from the
 token.
 
 ⛔ WHY THIS LIVES ON WEB AND NOT ON FLOW-WORKER. The flow-worker cannot answer
-"is this member paid". `flow_proxy._inject_proxy_auth` vouches a payload of
-`{id, email, role, plan}`, but `auth_service.validate_session` does not return a
-plan (`open_reads_gate.decide` reads it separately with `get_user_plan`), so the
-vouched `plan` is ALWAYS None and `created_at` -- which the trial window needs --
-is not carried at all. A paid gate built on the vouch would therefore refuse
-every paying member. auth.db lives only on web, so the tier decision lives only
-on web.
+"is this member paid", for two separate reasons, and both were re-measured
+against master on 2026-12-05:
+
+  * `flow_proxy._inject_proxy_auth` builds its vouch out of
+    `auth_service.validate_session`, which does NOT return a plan
+    (`open_reads_gate.decide` reads it separately with `get_user_plan`). So the
+    payload's `"plan": user.get("plan")` is ALWAYS None.
+  * The vouch payload is exactly `{id, email, role, plan}`. `validate_session`
+    does return `created_at`, but the payload drops it, and `created_at` is what
+    the trial window reads.
+
+So a paid gate built on the vouch would refuse every paying member AND every
+member in trial. auth.db lives only on web, so the tier decision lives only on
+web.
 
 ⛔ AND THE PATH MUST NOT START WITH `/api/flow`. `flow_proxy.PROXY_PREFIXES`
 forwards every path under `/api/flow` to the flow-worker by plain prefix match,
