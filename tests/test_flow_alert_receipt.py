@@ -355,6 +355,29 @@ def test_the_page_is_registered_AHEAD_of_the_spa_catch_all(real_app):
     assert paths.index("/flow/alert") < paths.index("/{full_path:path}")
 
 
+def test_the_page_is_passed_through_by_the_FRONT_DOOR_not_answered_with_the_shell():
+    """⛔ THE SECOND LAYER, and the one this suite originally missed.
+
+    `api/front_app.py` is a separate service in front of `web`: it serves the
+    built frontend itself and passes everything else through. A GET outside
+    `/api` that is neither a file it serves nor listed in `PROXY_PATHS` gets the
+    APP SHELL, so a member tapping an alert card would land on an SPA with no
+    route for this URL and see nothing.
+
+    ⚰️ Caught by CI, not here, on 2026-12-06 (`Front door / parity`).
+    `test_the_page_is_registered_AHEAD_of_the_spa_catch_all` passes and is about
+    ordering INSIDE `api.main`; the front door sits ABOVE that, so the in-app
+    rail cannot see this and the two facts need two tests.
+
+    The JSON read needs no entry: it is under `/api`, which is passed through
+    wholesale.
+    """
+    from api import front_app
+    assert "/flow/alert" in front_app.PROXY_PATHS
+    assert not any(p == "/api/alert-receipt" for p in front_app.PROXY_PATHS), (
+        "/api/* is already passed through wholesale; listing it would be noise")
+
+
 def test_the_receipt_path_is_NOT_under_the_flow_proxy_prefixes():
     """⛔ `/api/flow...` is forwarded to the flow-worker by plain prefix match,
     and that pod cannot answer "is this member paid" (the vouch carries no
