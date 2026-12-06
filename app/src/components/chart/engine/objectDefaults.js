@@ -58,6 +58,8 @@ export const NAMED_OBJECT_DEFAULTS = Object.freeze({
   label: Object.freeze({ color: Object.freeze(['color.blue', null]), textcolor: Object.freeze(['color.white', null]) }),
   box: Object.freeze({ border_color: Object.freeze(['color.blue', null]), bgcolor: Object.freeze(['color.blue', 0.2]) }),
   linefill: Object.freeze({ color: Object.freeze(['color.blue', 0.2]) }),
+  // ⭐⭐ ENGINE 102 — `polyline.new`'s `line_color = color.blue` (Pine's reference; `fill_color` is `na`)
+  polyline: Object.freeze({ line_color: Object.freeze(['color.blue', null]) }),
   // `table.cell`'s `text_color = color.black`, witnessed in v4, v5 and v6 (the header)
   cell: Object.freeze({ text_color: Object.freeze(['color.black', null]) }),
 })
