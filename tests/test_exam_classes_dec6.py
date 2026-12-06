@@ -26,7 +26,7 @@ DAILY = {"sym": "MSFT", "tf": "D"}
 
 # ── A ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 COMPOSITE = ("shade the background green when the 10 EMA is above the 21 EMA and RSI 14 is above 50 and volume is "
-             "above its 50 day average, and plot a label with the count of days in a row")
+             "above its 50 day average for 3 days in a row")
 
 
 def test_A_no_pine_attempt_after_the_javascript_call_ran_out_its_time(conv, clean_env, provider, lane):
