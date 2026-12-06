@@ -368,3 +368,17 @@ def test_a_cup_starts_at_its_peak_not_a_lower_left_lip():
     # end to end: the lower lip would win the overlap on fit; with the rule the drawn cup starts at the peak
     assert [b.k0 for b in structure._suppress(structure._true_left_lip([peak, lower]), 200)] == [10]
     assert [b.k0 for b in structure._suppress([peak, lower], 200)] == [20], "control: without the rule the lower lip wins"
+
+
+def test_a_lone_bad_print_wick_is_clipped_to_its_neighbours():
+    """NVDA 2024-06-10 (split day) carries a high of 195.95 on a 120-122 candle; that print must not reach the read."""
+    from api.services.chart_iq.v5 import series
+    bar = lambda t, o, h, l, c: {"t": t, "o": o, "h": h, "l": l, "c": c, "v": 1}
+    out = series.clean([bar("a", 118, 121, 117, 120), bar("b", 120.37, 195.95, 117.01, 121.79), bar("c", 121, 123, 119, 122)])
+    assert out[1]["h"] == 123 and out[1]["l"] == 117.01
+    low = series.clean([bar("a", 50, 51, 49, 50), bar("b", 50, 51, 20, 50.5), bar("c", 50, 52, 49.5, 51)])
+    assert low[1]["l"] == 49
+    real = series.clean([bar("a", 100, 102, 99, 101), bar("b", 101, 130, 100, 128), bar("c", 128, 131, 125, 130)])
+    assert real[1]["h"] == 130, "control: a big move whose body follows the wick is real and untouched"
+    squeeze = series.clean([bar("a", 14, 14.1, 13.5, 14), bar("b", 16.7, 25.85, 16.24, 20.08), bar("c", 19, 19, 17, 18)])
+    assert squeeze[1]["h"] == 25.85, "an event day (DJT 2023-07-21: body +43%) keeps its wick"
