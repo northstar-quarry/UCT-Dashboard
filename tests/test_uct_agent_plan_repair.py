@@ -334,3 +334,29 @@ def test_a_ref_declared_earlier_in_the_same_plan_is_known_so_its_args_fault_is_r
     plan = env("apply", ops=[{"action": "watchlist.create", "target": "wlib", "args": {"name": "Breakouts", "as": "new1"}},
                              {"action": "watchlist.rename", "target": "new1", "args": {"name": 7}}])
     assert turn.plan_faults(plan, caps, {"c1", "wlib"}) == (["a4_args_schema"], [turn.plan_faults(plan, caps, {"c1", "wlib"})[1][0]])
+
+
+# ── over-guarding pins (blind review, #4074): a repair must never fire on a valid plan, nor carding a read ───────────────
+TITLE = {"name": "chart.setTitle", "domain": "chart", "target": "chart", "risk": "local", "reversible": True,
+         "summary": "Set a chart's title.", "hints": None,
+         "args": {"type": "object", "properties": {"title": {"type": "string"}, "color": {"type": ["string", "null"]}},
+                  "required": ["title", "color"], "additionalProperties": False}}
+
+
+def test_a_valid_plan_that_omits_a_nullable_arg_is_not_faulted_and_gets_no_repair_round(on):
+    # the absent nullable is filled exactly as the normal path fills it (normalize_embedded_ops / expand_compact_ops): no a4
+    op = {"action": "chart.setTitle", "target": "c1", "args": {"title": "Swing"}}
+    assert turn.plan_faults(env("apply", ops=[op]), turn.validate_manifest(ALL + [TITLE]), {"c1"}) == ([], [])
+    c = caller_of(_resp(env("apply", ops=[op])), _resp(env("apply", ops=[GOOD])))
+    out = run(c, capabilities=ALL + [TITLE])
+    assert len(c.calls) == 1 and "plan_fault" not in out["usage"] and "repaired" not in out["usage"]
+    assert out["envelope"]["disposition"] == "apply" and out["envelope"]["ops"][0]["action"] == "chart.setTitle"
+
+
+def test_an_a5_repaired_plan_of_data_reads_only_stays_apply_never_a_card(on):
+    # the a5 clamp is for WRITES: a repaired plan that only reads (a quote) runs as the read it is
+    read = {"action": "stock.quote", "target": "c1", "args": {}}
+    c = caller_of(_resp(env("answer", ops=[GOOD], reply="It's SPY; switching to bars.")), _resp(env("apply", ops=[read])))
+    out = run(c, message="what's spy trading at?")
+    assert out["usage"]["repair_cause"] == ["a5_talk_with_writes"]
+    assert out["envelope"]["disposition"] == "apply" and [o["action"] for o in out["envelope"]["ops"]] == ["stock.quote"]
