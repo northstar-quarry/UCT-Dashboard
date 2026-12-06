@@ -568,7 +568,7 @@ def _write_earnings(seed: int, sym: str, quarters: list) -> dict:
 def _frozen_datetime_module(day: str) -> types.ModuleType:
     """A stand-in for the `datetime` module whose clock reads `day` (YYYY-MM-DD): date.today() is that day, and
     datetime.now()/today() is 16:00 that day (the session close, in the tz asked for). Everything else is the real
-    module's. Used ONLY by _frozen_clock during the store build."""
+    module's. Used ONLY by _frozen_clocks during the store build (and by its tests)."""
     d0 = _datetime_mod.date.fromisoformat(day)
 
     class _Date(_datetime_mod.date):
@@ -585,6 +585,7 @@ def _frozen_datetime_module(day: str) -> types.ModuleType:
         def today(cls):
             return cls(d0.year, d0.month, d0.day, 16, 0)
 
+    _Date.__bench_clock__ = _DateTime.__bench_clock__ = day
     m = types.ModuleType("datetime")
     m.__dict__.update({k: v for k, v in vars(_datetime_mod).items() if not k.startswith("__")})
     m.date, m.datetime = _Date, _DateTime
@@ -592,18 +593,58 @@ def _frozen_datetime_module(day: str) -> types.ModuleType:
     return m
 
 
+#: The modules whose clock reads a store build freezes (batch 8d, AUDIT-2 12-06: row_columns.row_fields reads its
+#: own `from datetime import date` for days_to_lockup, which the 8b freeze of snapshot_builder.datetime missed).
+CLOCK_FREEZE_PREFIXES = ("api.services.screener.",)
+
+
+def _clock_kind(val) -> str | None:
+    """'module' / 'datetime' / 'date' when `val` is a clock binding (the real datetime module or class, or a stand-in
+    made by _frozen_datetime_module), else None. datetime is checked before date (it is a subclass of date)."""
+    if val is _datetime_mod or (isinstance(val, types.ModuleType) and hasattr(val, "__bench_frozen_day__")):
+        return "module"
+    if isinstance(val, type) and (val is _datetime_mod.datetime or (getattr(val, "__bench_clock__", None)
+                                                                    and issubclass(val, _datetime_mod.datetime))):
+        return "datetime"
+    if isinstance(val, type) and (val is _datetime_mod.date or (getattr(val, "__bench_clock__", None)
+                                                                and issubclass(val, _datetime_mod.date))):
+        return "date"
+    return None
+
+
+def _clock_bindings(prefixes=CLOCK_FREEZE_PREFIXES) -> list:
+    """Every module-level clock binding (any name: `datetime`, `_dt`, `date`, ...) in the loaded modules under
+    `prefixes`: [(module, attribute, value, kind)]. Function-local `import datetime` reads sys.modules and is NOT a
+    binding (see _frozen_clocks)."""
+    out = []
+    for name, mod in list(sys.modules.items()):
+        if mod is None or not name.startswith(prefixes):
+            continue
+        for attr, val in list(vars(mod).items()):
+            kind = _clock_kind(val)
+            if kind:
+                out.append((mod, attr, val, kind))
+    return out
+
+
 @contextlib.contextmanager
-def _frozen_clock(module, day: str):
-    """Batch 8c (12-06): the product's row builder reads the wall clock (snapshot_builder: days_to_earnings,
-    ipo_age_days, price ages), so the same seed and last session gave a different store on a different build day.
-    For the build ONLY, `module.datetime` reads the store's last session; it is restored afterwards, even on error.
-    No product code changes."""
-    real = module.datetime
-    module.datetime = _frozen_datetime_module(day)
+def _frozen_clocks(day: str, prefixes=CLOCK_FREEZE_PREFIXES):
+    """Batch 8d: during the build ONLY, every module-level clock binding in every loaded screener module reads `day`;
+    each is restored afterwards, even on error. The process-wide `datetime` module (sys.modules) is never replaced, so
+    a FUNCTION-LOCAL `import datetime` inside a screener function still reads the real clock; the store pins catch
+    that (two simulated days must give one sha). No product code changes."""
+    fz = _frozen_datetime_module(day)
+    swap = {"module": fz, "datetime": fz.datetime, "date": fz.date}
+    done = []
     try:
-        yield
+        for mod, attr, val, kind in _clock_bindings(prefixes):
+            setattr(mod, attr, swap[kind])
+            done.append((mod, attr, val))
+        yield len(done)
     finally:
-        module.datetime = real
+        for mod, attr, val in reversed(done):
+            setattr(mod, attr, val)
+
 
 
 def _write_screener(seed: int, out: str, bars: dict, spy: list, earnings: dict, cal: list) -> dict:
@@ -631,7 +672,7 @@ def _write_screener(seed: int, out: str, bars: dict, spy: list, earnings: dict, 
         if sym in earnings:
             nxt = earnings[sym]["_next"]
             market_row = {"next_earnings_date": nxt["report_date"], "earnings_session": "amc"}
-        with _frozen_clock(sb, cal[-1]):     # the build day never reaches the content (days_to_earnings, ...)
+        with _frozen_clocks(cal[-1]):        # the build day never reaches the content (days_to_earnings, ...)
             row = sb.build_row(sym, b, {}, fundamentals, spy_closes=spy_closes, spy_bars=spy_bars,
                                market_row=market_row)
         row["market_cap"] = round(shares * b[-1]["c"], 0)

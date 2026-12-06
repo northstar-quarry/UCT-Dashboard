@@ -31,11 +31,17 @@ sys.path.insert(0, REPO)
 import conftest
 from tools import agent_bench_data as abd
 from api.services.screener import snapshot_builder as sb
-# the SIMULATED real clock of this build process (as if the build ran on SIM_DAY)
-sb.datetime = abd._frozen_datetime_module(SIM_DAY)
-simulated = sb.datetime
+from api.services.screener import row_columns as rc
+# the SIMULATED real clock of this build process (as if the build ran on SIM_DAY), moved in EVERY loaded screener
+# module's module-level clock bindings (AUDIT-2's probe, 12-06)
+fz = abd._frozen_datetime_module(SIM_DAY)
+sim = {"module": fz, "datetime": fz.datetime, "date": fz.date}
+moved = []
+for mod, attr, val, kind in abd._clock_bindings():
+    setattr(mod, attr, sim[kind])
+    moved.append(mod.__name__ + "." + attr)
 if not FREEZE:
-    abd._frozen_clock = lambda module, day: contextlib.nullcontext()      # the control: no freeze
+    abd._frozen_clocks = lambda day, prefixes=None: contextlib.nullcontext(0)   # the control: no freeze
 abd.apply_env(OUT)
 m = abd.build(OUT)
 rows = []
@@ -45,7 +51,10 @@ for nxt, dte in con.execute("SELECT next_earnings_date, days_to_earnings FROM sc
 con.close()
 print("RESULT" + json.dumps({
     "content": m["content_sha256"], "frozen": m.get("clock_frozen_at"), "through": m["through"], "rows": rows,
-    "restored": sb.datetime is simulated, "today_after": sb.datetime.date.today().isoformat(),
+    "moved": moved,
+    "restored": all(getattr(v, "__bench_frozen_day__", None) == SIM_DAY or getattr(v, "__bench_clock__", None) == SIM_DAY
+                    for _m, _a, v, _k in abd._clock_bindings() if (_m.__name__ + "." + _a) in moved),
+    "today_after": sb.datetime.date.today().isoformat(), "row_columns_today_after": rc.date.today().isoformat(),
     "process_datetime_real": sys.modules["datetime"] is datetime and datetime.date.today is not None
         and getattr(sys.modules["datetime"], "__bench_frozen_day__", None) is None,
     "violations": [str(v) for v in conftest.SHARED_ROOT_VIOLATIONS]}))
@@ -100,7 +109,11 @@ def test_the_manifest_records_the_frozen_date_and_it_is_the_last_session(builds)
 def test_the_freeze_is_scoped_to_the_build_and_restored(builds):
     days, frozen, _control = builds
     for d, b in zip(days, frozen):
-        assert b["restored"] and b["today_after"] == d                # the builder's own clock is back afterwards
+        assert b["restored"] and b["today_after"] == d                # every moved clock is back afterwards
+        assert b["row_columns_today_after"] == d                      # row_columns' own `date` too (days_to_lockup)
+        assert "api.services.screener.row_columns.date" in b["moved"]
+        assert "api.services.screener.snapshot_builder.datetime" in b["moved"]
+        assert len(b["moved"]) >= 10                                  # every loaded screener module (14 on 12-06), not one
         assert b["process_datetime_real"]                             # the process-wide module was never replaced
         assert b["violations"] == []                                  # the census pins still held
 
@@ -109,15 +122,24 @@ def test_the_hash_still_ignores_build_times():
     assert "built_at" in abd._TIME_COLUMNS
 
 
-def test_frozen_clock_restores_even_on_error():
+def test_frozen_clocks_cover_every_alias_and_restore_even_on_error(monkeypatch):
+    import datetime as real
     import types
-    mod = types.SimpleNamespace(datetime="real")
+    probe = types.ModuleType("api.services.screener._bench_clock_probe")
+    probe.datetime, probe._dt, probe.date, probe.dtm, probe.other = real, real, real.date, real.datetime, "x"
+    outside = types.ModuleType("api.services.not_screener_probe")
+    outside.date = real.date
+    monkeypatch.setitem(sys.modules, probe.__name__, probe)
+    monkeypatch.setitem(sys.modules, outside.__name__, outside)
     with pytest.raises(RuntimeError):
-        with abd._frozen_clock(mod, "2026-12-04"):
-            assert mod.datetime.date.today().isoformat() == "2026-12-04"
-            assert mod.datetime.datetime.now().date().isoformat() == "2026-12-04"
+        with abd._frozen_clocks("2026-12-04") as n:
+            assert n >= 4
+            for got in (probe.datetime.date.today(), probe._dt.date.today(), probe.date.today(), probe.dtm.now().date()):
+                assert got.isoformat() == "2026-12-04"
+            assert outside.date is real.date                          # outside the screener package: untouched
+            assert sys.modules["datetime"] is real                    # the process-wide module: never replaced
             raise RuntimeError("boom")
-    assert mod.datetime == "real"
+    assert (probe.datetime, probe._dt, probe.date, probe.dtm, probe.other) == (real, real, real.date, real.datetime, "x")
 
 
 # ── the runner: the run's pinned date must equal the store's frozen date, refused before any model client ─────────
