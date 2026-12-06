@@ -2641,7 +2641,7 @@ def mark_intent(envelope: dict, raw: Any) -> dict:
     reach the browser (sanitize_envelope builds the envelope afresh). No reader of the member's words.
       asked_for unknown                              → `undeclared` (the ledger: an answer whose intent was not declared)
       change + an answer with no op                  → `unplanned` (PR-A's path: UCT's fixed sentence, ledger not-planned)
-      change + a plan with fewer writes than declared → `partial_planned` (a fixed "not every part" line after what runs)
+      change + fewer write ops than declared, none batched → `partial_planned` (a fixed "not every part" line after what runs)
     clarify / unsupported / a request for more groups are never marked: they already speak, or nothing was planned yet."""
     if not asked_for_enabled() or not isinstance(envelope, dict) or envelope.get("need_groups"):
         return envelope
@@ -2660,7 +2660,13 @@ def mark_intent(envelope: dict, raw: Any) -> dict:
             out["unplanned_said"] = True
     elif disp in MUTATING and ops and changes is not None:
         writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
-        if len(writes) < changes:
+        # ⛔ AUDIT-2 (#4095): only when it is CERTAIN parts are missing. The comparison is per write OP; an op that may carry
+        # several units of change in one (any list- or object-valued arg: "add AAPL, MSFT and NVDA" as ONE watchlist.add of
+        # three symbols, a {from, top} reference, a list of filters) makes the count uncertain, so NO line (a missed line,
+        # never a false one). Structural, from the ops' own args, never the member's words.
+        batched = any(isinstance(v, (list, dict)) for o in writes for v in (o.get("args") or {}).values()
+                      ) if all(isinstance(o.get("args"), dict) for o in writes) else True
+        if len(writes) < changes and not batched:
             out["partial_planned"] = True
     return out
 

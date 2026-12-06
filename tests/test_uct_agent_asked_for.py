@@ -149,3 +149,39 @@ def test_a_group_request_is_never_marked_even_undeclared(on):
     first = {**env("clarify", reply=""), "question": {"text": "Looking at more of UCT…", "choices": []}, "need_groups": ["alerts"]}
     e = turn.mark_intent({**first, "need_groups": ["alerts"]}, first)
     assert not any(k in e for k in MARKS)
+
+
+# ⛔ AUDIT-2 (#4095): the count is per write OP, and a line fires only when it is CERTAIN parts are missing
+WL = {"name": "watchlist.add", "domain": "watchlist", "target": "watchlist", "risk": "local", "reversible": True,
+      "summary": "Add symbols to a watchlist.", "hints": None,
+      "args": {"type": "object", "properties": {"symbols": {"type": "array", "items": {"type": "string"}}},
+               "required": ["symbols"], "additionalProperties": False}}
+CTX_WL = {**CTX, "watchlists": [{"ref": "w1", "label": "Swing"}]}
+
+
+def run_wl(first, message):
+    c = caller_of(_resp(first))
+    return turn.run_turn(message=message, context=CTX_WL, history=[], capabilities=ALL + [WL], caller=c)["envelope"]
+
+
+def test_three_symbols_in_one_batched_add_declared_three_is_no_line(on):
+    batched = {"action": "watchlist.add", "target": "w1", "args": {"symbols": ["AAPL", "MSFT", "NVDA"]}}
+    e = run_wl(decl(env("apply", ops=[batched]), "change", 3), "add AAPL, MSFT and NVDA to Swing")
+    assert "partial_planned" not in e and e["disposition"] == "apply"
+
+
+def test_a_batched_op_anywhere_in_the_plan_means_no_line_even_when_short(on):
+    batched = {"action": "watchlist.add", "target": "w1", "args": {"symbols": ["AAPL"]}}
+    e = run_wl(decl(env("apply", ops=[batched]), "change", 2), "add AAPL to Swing and make it bars")
+    assert "partial_planned" not in e                                  # uncertain → a missed line, never a false one
+
+
+def test_a_true_partial_declared_two_one_unbatched_op_planned_gives_the_line(on):
+    e = run(decl(env("apply", ops=[BARS]), "change", 2), message="make it bars and hide volume")
+    assert e["partial_planned"] is True
+
+
+def test_a_reference_valued_arg_top_n_of_a_screen_is_batched_no_line(on):
+    ref = {"action": "watchlist.add", "target": "w1", "args": {"symbols": {"from": "screen1", "top": 5}}}
+    assert "partial_planned" not in turn.mark_intent({"disposition": "apply", "ops": [ref], "reply": ""},
+                                                     decl(env("apply", ops=[ref]), "change", 5))
