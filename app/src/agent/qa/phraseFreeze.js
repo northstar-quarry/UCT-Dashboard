@@ -184,6 +184,27 @@ export function resolveBuckets(baseline, allPaths) {
   return { files, missing }
 }
 
+// ── CENSUS (freeze census rail): the buckets measure only the files they name, so a NEW file under app/src/agent would
+// be unguarded. Every non-test code file there must be in a bucket OR on the census's declared out-of-scope list
+// (phraseFreezeCensus.json, authored by AUDIT); one that is neither fails BY NAME. Out-of-scope entries are exact paths
+// (no globs: a directory glob would reopen the gap), each must exist, be a code file in scope, and not also be in a bucket.
+export const isCensusPath = (p) => p.startsWith('app/src/agent/') && /\.[cm]?[jt]sx?$/.test(p) && !isIgnoredPath(p)
+
+/** { unlisted, stale, globbed, bucketed, outOfScopeType } — every list empty means the census holds. */
+export function censusGaps(allPaths, baseline, census) {
+  const { files } = resolveBuckets({ buckets: baseline?.buckets || [] }, allPaths)
+  const declared = Array.isArray(census?.outOfScope) ? census.outOfScope : []
+  const listed = new Set(declared.filter(e => typeof e === 'string' && !e.includes('*')))
+  const present = new Set(allPaths)
+  return {
+    unlisted: allPaths.filter(p => isCensusPath(p) && !files.has(p) && !listed.has(p)),
+    stale: [...listed].filter(e => !present.has(e)),
+    globbed: declared.filter(e => typeof e !== 'string' || e.includes('*')).map(String),
+    bucketed: [...listed].filter(e => files.has(e)),
+    outOfScopeType: [...listed].filter(e => present.has(e) && !isCensusPath(e)),
+  }
+}
+
 export const READER_METRICS = ['lines', 'literals', 'alternatives']
 export const CLAIM_METRICS = ['fast', 'fastWhole']
 export const ROUTING_METRICS = ['groups', 'words', 'wordAlternatives']
