@@ -285,7 +285,12 @@ def test_the_page_renders_the_TABLE_for_a_paid_caller(client, tape, monkeypatch)
     _paid(monkeypatch, True)
     body = client.get("/flow/alert", params=_qs()).text
     assert "<table" in body
-    assert "SPREAD LEG" in body and "ISO" in body
+    # ⚰️ This read `"SPREAD LEG" in body and "ISO" in body` until the Type
+    # column landed. The SAME two facts are still on the row, in the member
+    # vocabulary the rest of the product uses: 219 is a SWEEP and a multi-leg
+    # print is a SPREAD. The rename is the point, so the rail follows it rather
+    # than pinning wording the page no longer uses.
+    assert "SPREAD" in body and "SWEEP" in body
     assert "Sign in" not in body
 
 
@@ -417,3 +422,95 @@ def test_the_handlers_really_CALL_the_marker_so_the_audit_is_not_vacuous():
     import inspect
     for fn in (far.alert_receipt, far.alert_receipt_page):
         assert "verify_scope_token(" in inspect.getsource(fn)
+
+
+# ===========================================================================
+# 7. Side, type, and the order the prints arrive in
+# ===========================================================================
+#
+# ⛔⛔ The receipt shipped WITHOUT the two columns it exists for, because both
+# were believed to need flow.db. Only one ever did, and neither does now. These
+# rails hold the three decisions that make the columns honest: the sort order,
+# the dash that is not a word, and the fact that a view preference can never
+# become part of the signed scope.
+
+
+def _sided(ns, price, size, side=None, **tags):
+    row = {"ts_ns": ns, "price": price, "size": size,
+           "premium": size * price * 100.0, "side": side, "type": "BLOCK",
+           "is_multi_leg": False, "is_iso": False, "is_single_leg": True,
+           "is_extended_hours": False}
+    row.update(tags)
+    return row
+
+
+def test_the_default_order_is_biggest_first_not_oldest_first():
+    """⛔⛔ THE DEFECT THE COLUMNS WERE ADDED TO FIX.
+
+    The vendor returns the tape in time order, so the receipt used to open on
+    the 07:30 pre-market one-lots. On the measured NVDA 150C session that is
+    42.5% of the rows carrying 2.9% of the premium, and the member had tapped an
+    alert about $30M. The first screen has to answer the question the alert
+    provoked.
+    """
+    rows = [_sided(1_000, 0.01, 1), _sided(2_000, 9.00, 1_500),
+            _sided(3_000, 0.02, 2)]
+    big_first = far._order_prints(rows, "premium")
+    # 2_000 carries $1.35M, 3_000 carries $4, 1_000 carries $1.
+    assert [r["ts_ns"] for r in big_first] == [2_000, 3_000, 1_000]
+    # ⚠️ And time order is KEPT, not thrown away: clustering and pacing are real
+    # reads that premium order destroys.
+    assert [r["ts_ns"] for r in far._order_prints(rows, "time")] == [1_000, 2_000, 3_000]
+
+
+def test_an_unpriced_print_renders_a_DASH_and_never_a_word():
+    """⛔ `side is None` means two different things and must stay unreadable.
+
+    A print we did not spend a lookup on, and one whose quote could not be read,
+    both arrive as None. Any word here -- "none", "n/a", "mid", "unknown" --
+    would tell a reader those two silences apart when they are not. How many
+    rows were priced is stated ONCE, in the footnote, where it is true.
+    """
+    html = far._render_prints([_sided(1_000, 1.0, 10, side=None)])
+    assert "s-none" in html and ">-<" in html
+    for word in ("None", "n/a", "N/A", "unknown", "MID"):
+        assert word not in html
+    # The control: a print that DOES carry a side renders the code itself.
+    assert "AA" in far._render_prints([_sided(1_000, 1.0, 10, side="AA")])
+
+
+def test_the_sort_order_is_NOT_part_of_the_signed_scope(client, tape, monkeypatch):
+    """⛔⛔ A VIEW PREFERENCE MUST NEVER INVALIDATE A MEMBER'S LINK.
+
+    The token signs the contract and the session. If `o` were folded into the
+    scope, tapping "show oldest first" would break the very link the member is
+    holding -- and worse, it would make the sort order forgeable-looking by
+    putting it inside a signature that does not actually cover it.
+    """
+    _paid(monkeypatch, True)
+    q = _qs()
+    plain = client.get("/flow/alert", params=q)
+    assert plain.status_code == 200
+    for order in ("time", "premium", "../../etc/passwd", "<script>"):
+        r = client.get("/flow/alert", params={**q, "o": order})
+        assert r.status_code == 200, f"o={order!r} must not break the token"
+    # An unknown value falls back to the default rather than erroring.
+    odd = client.get("/flow/alert", params={**q, "o": "banana"})
+    assert "Sorted by premium" in odd.text
+
+
+def test_the_unpaid_tier_spends_no_vendor_quote_calls(client, tape, monkeypatch):
+    """⛔ The paywall is also the budget.
+
+    Side costs one consolidated-NBBO call per distinct timestamp. An anonymous
+    caller gets the summary, so it must not be able to make the service spend
+    those calls at all.
+    """
+    def explode(*a, **k):  # pragma: no cover - the point is it is never hit
+        raise AssertionError("the summary tier must not price prints")
+
+    monkeypatch.setattr(fpc, "_fetch_quote_at", explode)
+    _paid(monkeypatch, False)
+    r = client.get("/flow/alert", params=_qs())
+    assert r.status_code == 200
+    assert "Where the premium hit the quote" not in r.text
