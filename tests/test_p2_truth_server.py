@@ -102,6 +102,13 @@ def env(revision, ops=(), **extra):
     return e
 
 
+def door_replied(envelope):
+    """(round 6, T042) A member is never shown a change with no reply: an envelope scripted without one comes back
+    with the reply the door writes from its ops (`definition_conversation.mend_empty_reply`)."""
+    from api.services import definition_conversation as _conv
+    return _conv.mend_empty_reply(envelope)[0]
+
+
 # ═══ the stub model ═══════════════════════════════════════════════════════
 
 class _B:
@@ -303,7 +310,7 @@ def test_4_default_RSI_is_applied_with_its_assumptions_DISCLOSED(conv, model):
     client = model([emits(e)])
     r = conv.converse("RSI overbought", user_id="u1", view=empty_view(0))
     assert r["ok"] is True and r["turn"] == "patch"
-    assert r["envelope"] == e
+    assert r["envelope"] == door_replied(e) and r["envelope"]["reply"].startswith("Built")
     assert r["envelope"]["assumptions"] == assumptions
     # the conventions the model was told are UCT's (pinned to their files below),
     # and the firm's "overbought" -- whose vocabulary form reads the NIGHTLY rsi14 --
@@ -464,7 +471,7 @@ def test_26b_the_ONE_repair_turn_can_recover_and_carries_the_verdict(conv, model
     good = env(1, [{"op": "set_slot", "slot": "value#1", "value": 80}])
     client = model([emits(env(1, [{"op": "set_slot", "slot": "value#1"}])), emits(good)])
     r = conv.converse("make it 80", user_id="u1", view=view(1, [out("value", RSI_GT_70)]))
-    assert r["ok"] is True and r["envelope"] == good and r["attempts"] == 2
+    assert r["ok"] is True and r["envelope"] == door_replied(good) and r["attempts"] == 2
     last = client.calls[1]["messages"][-1]["content"][0]
     assert last["type"] == "tool_result" and last["is_error"] is True
     assert last["content"].startswith("[envelope:schema]")
@@ -795,7 +802,7 @@ def test_36_SCENARIO_eight_turns_through_the_endpoint_each_envelope_validates(co
         assert r.status_code == 200, (i, r.text)
         body = r.json()
         assert body["ok"] is True, (i, body)
-        assert body["envelope"] == scripted, i
+        assert body["envelope"] == door_replied(scripted), i
         assert schema_ok(conv, body["envelope"]) == [], i
         assert body["envelope"]["baseRevision"] == v["revision"]
         assert v == before                       # the request view is untouched

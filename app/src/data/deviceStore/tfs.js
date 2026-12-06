@@ -68,6 +68,33 @@ export const PACK_TFS = Object.freeze(['W', 'M'])
  *  set the marker that blocks every non-D download, so an unread pack could stop 5m / 60m and their nightly deltas
  *  (engine.js ingestAll, _noRoom). */
 export const FILE_TFS = Object.freeze([...STORED_TFS, ...PACK_TFS])
+/**
+ * ⭐ THE FIRST SEED OF A TIMEFRAME ON SCREEN SKIPS THE DOWNLOAD JITTER (2026-12-04; workerCore DOWNLOAD_JITTER_MS). These
+ * are the timeframes that may: every file but D. The full-depth D pack is ~138 MB, the download the jitter was ruled
+ * for, and a new member's D / W / M charts already paint from the IndexedDB bars pack (lib/barsPackClient.js PACK_DAILY),
+ * so D always waits its turn after the jitter, on screen or not.
+ */
+export const FIRST_SEED_TFS = Object.freeze(FILE_TFS.filter((tf) => tf !== 'D'))
+/**
+ * ⭐ THE EXT PACKS (2026-12-04): EVERY SYMBOL THE BUILD PUBLISHES, ON THE DEVICE. The build writes, per stored timeframe,
+ * a second pack of the barspack-universe symbols the device packs do not hold (api/services/ffseed.py `ext_universe`,
+ * the manifest's `ext[tf]`; W and M have none). The engine keeps it as a SECOND FILE OF THE SAME TIMEFRAME under its own
+ * slot ('x' + tf: `x5.<gen>.pack`), with every rule of a main pack (verify, commit marker, generations, backoff, the
+ * split guard, today's overlay); a read looks in the main pack first, then in the ext pack.
+ * ⛔ MAIN FIRST, ALWAYS: every ext slot comes after every main file in ingest order (and D's, the largest, last), an
+ * ext pack is downloaded only beside a main pack of the SAME build, its "no room" is its own record (never the marker
+ * the main downloads read), and a main pack short of room removes the ext packs (engine.js).
+ */
+export const EXT_TFS = STORED_TFS
+/** The engine's slot (file-name prefix and key) of `tf`'s ext pack. */
+export const extSlot = (tf) => `x${tf}`
+export const isExtSlot = (slot) => typeof slot === 'string' && slot.charCodeAt(0) === 120 && EXT_TFS.includes(slot.slice(1))
+/** The timeframe a slot holds ('x5' -> '5'; a main slot is its timeframe). */
+export const tfOfSlot = (slot) => (isExtSlot(slot) ? slot.slice(1) : String(slot))
+/** The ext slots in ingest order: the stored order, D's last. */
+export const EXT_SLOTS = Object.freeze([...EXT_TFS.filter((tf) => tf !== 'D'), 'D'].map(extSlot))
+/** Every file slot, in ingest order: every main file, then the ext packs. */
+export const SLOTS = Object.freeze([...FILE_TFS, ...EXT_SLOTS])
 /** The timeframes the WORKER and its page client answer for: the ones it holds a file for. A W / M read is answered
  *  only from its own pack (workerCore: never the engine's D derivation; review of #2549, P2-L2). */
 export const WORKER_SERVED_TFS = FILE_TFS

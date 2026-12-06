@@ -172,16 +172,16 @@ export const GUIDE_FEATURES = [
     doIt: { say: 'Tell me the alert — for example “alert me if NVDA goes above 150”.' },
   },
   {
-    // pages/charts/grid/MultiChartMenu.jsx, under Layouts ▾ → Multi Chart
-    id: 'multiChart', slots: ['grid'], terms: ['multi chart', 'chart grid'], control: 'the Layouts menu', title: 'Setting up a {grid.label} chart grid', topic: 'layouts',
+    // the Layout Dock's permanent Multi chart tab, then the grid-size button → pages/charts/grid/MultiChartMenu.jsx
+    id: 'multiChart', slots: ['grid'], terms: ['multi chart', 'chart grid'], control: 'the Multi chart tab', title: 'Setting up a {grid.label} chart grid', topic: 'layouts',
     words: [/\bmulti[- ]?charts?\b/, /\b(four|4|six|6|nine|9|sixteen|16)[- ]charts?\b/, /\b\d ?[x×] ?\d\b/, /\bchart grid\b/, /\bgrid of charts\b/, /\bcharts? (in|on) a grid\b/, /\bquad\b/, /\bside by side\b/],
     caps: ['chartGrid.set'],
-    explain: 'The layout name (top left) → Multi Chart turns the board into a grid of linked charts: pick a preset such as 2×2, or type your own rows and columns. Workspace takes you back to your board.',
+    explain: 'Multi chart is a tab on your layouts bar: it turns the board into a grid of linked charts. The grid size button (top right) sizes it: hover the squares, click to apply. Your other tabs take you back to your boards.',
     steps: [
-      LAYOUTS_MENU,
-      { target: 'workspace.multiChart', name: 'Multi Chart', text: 'Click Multi Chart.', waitFor: 'multiChart.preset.{grid.id}' },
-      { target: 'multiChart.preset.{grid.id}', name: 'the grid preset', text: 'Click {grid.label}. Your board is kept: Workspace brings it back.' },
-      { target: 'workspace.exitGrid', name: 'the Workspace button', text: 'This is your grid. Click Workspace whenever you want your board back.', noBack: true },
+      { target: 'workspace.multiChart', name: 'the Multi chart tab', text: 'Click Multi chart on your layouts bar.', waitFor: 'workspace.gridSize' },
+      { target: 'workspace.gridSize', name: 'the grid size button', text: 'Click the grid size button (top right).', waitFor: 'multiChart.preset.{grid.id}' },
+      { target: 'multiChart.preset.{grid.id}', name: 'the grid size', text: 'Click this square for {grid.label}. Your board is kept: its tab brings it back.' },
+      { target: 'workspace.exitGrid', name: 'the Workspace button', text: 'This is your grid. Click Workspace, or any layout tab, whenever you want your board back.', noBack: true },
     ],
     doIt: { say: 'Tell me the tickers — for example “four daily charts for SPY, QQQ, NVDA and TSLA” — and I’ll set them up.' },
   },

@@ -25,6 +25,7 @@ import { useJournalToast, JournalToast } from '../../journal-2-0/lib/useJournalT
 import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import { INDEX_SYMBOLS, INDEX_LABELS, chgDirection, rowsFromSnapshot } from './indexesModel'
+import CoinGeckoCredit, { COINGECKO_SOURCE, chgTitle, chgWithSpan } from '../../../components/attribution/CoinGeckoCredit'
 import { INDEXES_URL, indexesUpdated, buildIndexesCapture } from './captures/indexesCapture'
 import styles from './IndexesWidget.module.css'
 
@@ -165,8 +166,8 @@ export default function IndexesWidget({
                 <span className={styles.tileSym}>{r.sym}</span>
                 <span className={styles.tileLabel}>{INDEX_LABELS[r.sym] || ''}</span>
                 <span className={styles.tilePrice}>{r.price ?? '—'}</span>
-                <span className={`${styles.tileChg}${dir ? ' ' + styles[dir] : ''}`}>
-                  {r.chg ?? '—'}
+                <span className={`${styles.tileChg}${dir ? ' ' + styles[dir] : ''}`} title={chgTitle(r.source)}>
+                  {chgWithSpan(r.chg, r.source) ?? '—'}
                 </span>
               </div>
             )
@@ -176,6 +177,7 @@ export default function IndexesWidget({
 
       <div className={styles.footer}>
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
+        <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
       </div>
     </div>
   )

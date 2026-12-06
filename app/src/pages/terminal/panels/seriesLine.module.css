@@ -142,3 +142,10 @@
 .dd {
   margin: 0;
 }
+
+/* CRYPTO (2026-12-05): a coin's logo before its symbol */
+.coinLogo {
+  vertical-align: middle;
+  margin-right: 6px;
+  border-radius: 50%;
+}

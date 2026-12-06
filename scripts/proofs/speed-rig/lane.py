@@ -194,17 +194,24 @@ def parse_sides(side_args: list[str], label_args: list[str]) -> list[dict]:
 
 def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
     """(pass, side, k) in the order they run: the lane's passes; with sides, `reps` repetitions of ABBA (BAAB when the
-    pass's plan position plus the repetition is odd), k counting that side's runs of the pass from 1."""
-    order = list(plan["passes"])
+    number of this lane's earlier passes OF THE SAME KIND plus the repetition is odd), k counting that side's runs of
+    the pass from 1. The kind is the pass name's last word (typed, arrows, tabs). A pass's first run meets the server
+    cold for its tickers, and that one run sets the pass's slowest switch; counting by plan position gave every typed
+    pass of a sweep to the same side (run 47490540663: B first in all eight, +0.4 to +3.9 s on B's p100, from a branch
+    that could not have caused it), so the count is per kind, which splits the cold runs evenly between the sides."""
+    seen: dict = {}
     out = []
     for name in lane["passes"]:
+        kind = name.rsplit("-", 1)[-1]
+        nth = seen.get(kind, 0)
+        seen[kind] = nth + 1
         if not sides:
             out.append((name, None, 0))
             continue
         a, b = sides
         k = {a["side"]: 0, b["side"]: 0}
         for r in range(max(1, reps)):
-            x, y = (a, b) if (order.index(name) + r) % 2 == 0 else (b, a)
+            x, y = (a, b) if (nth + r) % 2 == 0 else (b, a)
             for s_ in (x, y, y, x):
                 k[s_["side"]] += 1
                 out.append((name, s_, k[s_["side"]]))
@@ -306,12 +313,20 @@ def self_check() -> int:
                 print(f"self-check FAILED: sides {bad} were not refused")
             except ValueError:
                 pass
-        plan = {"passes": {"P0": {}, "P1": {}}}
-        r0 = [(n, s and s["side"], k) for n, s, k in runs_of(plan, {"passes": ["P0", "P1"]}, sides)]
-        ab_ok = ab_ok and r0 == [("P0", "A", 1), ("P0", "B", 1), ("P0", "B", 2), ("P0", "A", 2),
-                                 ("P1", "B", 1), ("P1", "A", 1), ("P1", "A", 2), ("P1", "B", 2)] and runs_of(plan, {"passes": ["P1"]}, []) == [("P1", None, 0)]
-        r2 = "".join(s["side"] for _n, s, _k in runs_of(plan, {"passes": ["P0"]}, sides, 2))
+        plan = {"passes": {"P0-typed": {}, "P1-typed": {}}}
+        r0 = [(n, s and s["side"], k) for n, s, k in runs_of(plan, {"passes": ["P0-typed", "P1-typed"]}, sides)]
+        ab_ok = ab_ok and r0 == [("P0-typed", "A", 1), ("P0-typed", "B", 1), ("P0-typed", "B", 2), ("P0-typed", "A", 2),
+                                 ("P1-typed", "B", 1), ("P1-typed", "A", 1), ("P1-typed", "A", 2), ("P1-typed", "B", 2)]             and runs_of(plan, {"passes": ["P1-typed"]}, []) == [("P1-typed", None, 0)]
+        r2 = "".join(s["side"] for _n, s, _k in runs_of(plan, {"passes": ["P0-typed"]}, sides, 2))
         ab_ok = ab_ok and r2 == "ABBABAAB"
+        # the cold run (a pass's first) is split evenly between the sides WITHIN each kind, whatever kinds sit between
+        mixed = ["a-typed", "a-arrows", "x-tabs", "b-typed", "b-arrows", "c-typed", "c-arrows", "d-typed", "d-arrows"]
+        first = {}
+        for n, s_, k_ in runs_of({"passes": {m: {} for m in mixed}}, {"passes": mixed}, sides, 2):
+            first.setdefault(n, s_["side"])
+        for kind in ("typed", "arrows"):
+            got = "".join(first[m] for m in mixed if m.endswith(kind))
+            ab_ok = ab_ok and got == "ABAB"
         print(f"self-check {'ok' if ab_ok else 'FAILED'}: A/B sides {r0}")
         return 0 if ok and dok and ab_ok else 1
 

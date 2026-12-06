@@ -150,3 +150,107 @@ def test_CONTROL_an_unknown_name_that_is_nobodys_keeps_the_usual_sentence(conv, 
 def test_CONTROL_a_name_uct_holds_still_gets_the_first_fixes_sentence(conv):
     got = conv.understand_turn(RATING["words"], CHART)
     assert got["refusal"]["reason"].startswith("IBD's RS Rating is IBD's own and is not available here. UCT has its own, UCT RS Rating: ")
+
+
+# ── (door follow-ups 2026-12-03) a name the chart already gives one of the member's lines ──────────────────────────
+# A member who called a line "Swing Line" (or "Weekly Pivot") on an earlier turn and then asked for a cross over it was
+# refused here with no model call: the planner read the name as an indicator nobody knows. A name on the chart (the
+# indicator's own name, an output's label) is the member's line; only a refused phrase the chart names WHOLE is kept.
+
+def _chart_with(name, labels, tree=None):
+    from tests.test_p2_truth_server import view
+    line = tree or {"type": "series", "name": "close"}
+    return view(3, [{"key": f"o{i}", "label": {"untrusted_text": lab}, "tree": line} for i, lab in enumerate(labels)],
+                name=name)
+
+
+ON_CHART = _chart_with("Swing Line", ["Swing Line", "Weekly Pivot"])
+
+
+@pytest.mark.parametrize("words,name", [
+    ("alert me when price crosses above Swing Line", "Swing Line"),
+    ("alert me when price crosses above the Swing Line", "Swing Line"),
+    ("mark when the close crosses under Weekly Pivot", "Weekly Pivot"),
+])
+def test_FOLLOWUP_a_cross_over_a_line_the_member_named_on_the_chart_goes_on(conv, words, name):
+    got = conv.understand_turn(words, CHART, ON_CHART)
+    assert got["refusal"] is None, got["refusal"]
+    assert name in got["request_text"] and "chartline" not in got["request_text"]
+    assert got["notes"]["chart_names"] == [{"name": name, "rule": conv.CHART_NAME_RULE}]
+    assert got["named"] == []                                        # never read as a library indicator
+    # THE FINDING: without the chart, the same words are refused by name
+    alone = conv.understand_turn(words, CHART)
+    assert alone["refusal"]["gate"] == "concept:ungrounded"
+    assert conv.refused_names(alone["refusal"]["not_understood"]) == [name]
+
+
+def test_FOLLOWUP_CONTROL_an_unknown_name_the_chart_does_not_hold_is_still_refused(conv):
+    got = conv.understand_turn("alert me when price crosses above Ripster Cloud", CHART, ON_CHART)
+    assert got["refusal"]["gate"] == "concept:ungrounded" and got["refusal"]["reason"] == OLD.format(name="Ripster Cloud")
+    # ... and a longer name that only STARTS with a chart name is not that chart name
+    part = conv.understand_turn("alert me when price crosses above Swing Line Thing", CHART, ON_CHART)
+    assert part["refusal"] is not None and conv.refused_names(part["refusal"]["not_understood"]) == ["Swing Line Thing"]
+
+
+@pytest.mark.parametrize("words,unknown,kept", [
+    ("add Swing Line Pro and alert when close crosses above Swing Line", ["Swing Line Pro"],
+     "alert when close crosses above Swing Line"),
+    ("alert when the Swing Line Thing crosses Swing Line", ["Swing Line Thing"], None),
+    ("add Swing Line Pro and Ripster Cloud then alert when close crosses Swing Line", ["Swing Line Pro", "Ripster Cloud"],
+     None),
+])
+def test_FOLLOWUP_REVIEW_B1_a_chart_name_inside_a_longer_unknown_name_lets_nothing_through(conv, words, unknown, kept):
+    """(review of #3833, B1) The chart's "Swing Line" is kept only where it stands WHOLE, and FAILS CLOSED: every other
+    refused phrase is still refused, and none of them reaches the model. Where the whole "Swing Line" stands in a clause
+    of its own, that clause still goes on (the longer name is not masked, so nothing has to fail closed)."""
+    got = conv.understand_turn(words, CHART, ON_CHART)
+    refused = conv.refused_names((got["refusal"] or got).get("not_understood"))
+    assert all(u in refused for u in unknown), (refused, got.get("request_text"))
+    assert not any(u in (got.get("request_text") or "") for u in unknown), got.get("request_text")
+    assert "chartline" not in json.dumps(got, default=str)
+    if kept:
+        assert got["refusal"] is None and got["request_text"] == kept
+        assert [n["name"] for n in got["notes"]["chart_names"]] == ["Swing Line"]
+
+
+def test_FOLLOWUP_REVIEW_B1_it_fails_closed_when_the_second_reading_loses_another_refused_phrase(conv):
+    """The second reading must refuse every refused phrase that is no chart name; when it does not, the first reading
+    stands unchanged (nothing kept)."""
+    plain = "alert when close crosses Swing Line"
+    first = {"understood": "", "not_understood": [{"phrase": "Swing Line", "clause": plain},
+                                                   {"phrase": "Ghost Name", "clause": plain}]}
+    args = dict(lexicon=conv.CHART_LEXICON, strict_names=True, name_refusal=conv.UNKNOWN_NAME_REASON)
+    assert conv._keep_chart_names(first, plain, ON_CHART, **args) == (first, [])
+    # CONTROL: with nothing else refused, the chart name is kept
+    alone = {"understood": "", "not_understood": [{"phrase": "Swing Line", "clause": plain}]}
+    again, kept = conv._keep_chart_names(alone, plain, ON_CHART, **args)
+    assert kept == ["Swing Line"] and again["understood"] == plain
+
+
+def test_FOLLOWUP_a_chart_name_read_with_a_possessive_is_found(conv):
+    got = conv.understand_turn("mark when close crosses above Swing Line's average", CHART, ON_CHART)
+    assert got["refusal"] is None and [n["name"] for n in got["notes"]["chart_names"]] == ["Swing Line"]
+    assert "Swing Line's average" in got["request_text"]
+
+
+def test_FOLLOWUP_CONTROL_a_library_name_on_the_chart_is_still_the_library_entry(conv):
+    got = conv.understand_turn("add the Super Smoother and mark when close crosses above it", CHART,
+                               _chart_with("Super Smoother", ["Super Smoother"]))
+    assert got["refusal"] is None and [e["id"] for e in got["named"]] == ["super_smoother"]
+    assert "chart_names" not in got["notes"]
+
+
+def test_FOLLOWUP_AT_THE_DOOR_the_cross_over_the_named_line_is_built_in_one_call(conv, clean_env, model):
+    from tests.test_p2_truth_server import emits, env
+    sma = {"type": "call", "name": "sma", "args": [{"type": "series", "name": "close"}, {"type": "num", "value": 20}]}
+    v = _chart_with("Swing Line", ["Swing Line"], sma)
+    cross = {"type": "call", "name": "crossOver", "args": [{"type": "series", "name": "close"}, sma]}
+    client = model([emits(env(3, [{"op": "add_output", "key": "up", "label": "Close crosses above Swing Line",
+                                   "tree": cross}], reply="Marks each close that crosses above Swing Line."))])
+    r = conv.converse("mark when the close crosses above Swing Line", user_id="u1", view=v, chart=CHART)
+    assert r["ok"] is True and r["disposition"] == "change" and len(client.calls) == 1, (
+        r.get("gate"), r.get("reason"), r.get("diagnostic"))
+    # CONTROL: the same words with no such line on the chart are refused with no model call
+    client = model([])
+    r = conv.converse("mark when the close crosses above Swing Line", user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["ok"] is False and client.calls == []

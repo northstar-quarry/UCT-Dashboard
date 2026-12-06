@@ -243,17 +243,21 @@ beforeEach(() => {
   served = {}
   latency = 30
   priorDays = 0
+  caseSettings = null
   localStorage.clear()
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
   // the developing-slot reserve ON (it is a bucketed gate; R3 needs it, and every case is decided under one setting)
   try { localStorage.setItem('uct.intradayLoadAnchor.enabled', '1') } catch { /* */ }
 })
 
+// (R7) the member's chart settings for THIS case (Chart Settings > Right margin), or null: one stable object per case
+let caseSettings = null
 async function mount(tf, lock) {
   if (lock) localStorage.setItem(KEY, JSON.stringify(lock)); else localStorage.removeItem(KEY)
   serve()
   let api = null
-  const el = (t) => <StockChart sym="SYN" tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} onDateNavApi={(a) => { if (a) api = a }} />
+  const so = caseSettings
+  const el = (t) => <StockChart sym="SYN" tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} onDateNavApi={(a) => { if (a) api = a }} settingsOverride={so} onSettingsPersist={so ? () => {} : null} />
   const view = render(el(tf))
   await wait(500)
   return { view, el, api: () => api }
@@ -553,6 +557,126 @@ describe('R6 a mirror write ends the hidden chart\'s own settling guard (no jump
     const mirrored = frameOf(hidden.api())
     await wait(1200)
     expect(frameOf(hidden.api()), 'the mirrored frame moved on the next commit').toEqual(mirrored)
+    cleanup()
+  }, 20000)
+})
+
+// ─── (2026-12-03) R7 THE MEMBER'S OWN RIGHT MARGIN ─────────────────────────────────────────────────────────────
+// The owner's 30m chart has Right margin 4 (Chart Settings): every pin the chart makes lands the newest bar that many bars
+// from the axis (rightMargin.js pinNewestRange memberGapBars) in place of the width fraction. The prepared frame used the
+// fraction, so every pressed timeframe refused 'view-frame'. Mutation proof: tfPinFrameFor ignoring memberGapBars -> red.
+describe('R7 a member right margin: the prepared frame is the normal switch frame', () => {
+  for (const [A, B] of [['5', '15'], ['15', '5']]) {
+    for (const gap of [4, 0]) {
+      it(`${A} -> ${B} with Right margin ${gap}`, async () => {
+        caseSettings = { scaleTime: { rightMargin: gap } }
+        const L = LOCKS['tagged with the timeframe left'](A, B)
+        const c = await caseOf(A, B, L)
+        expect(c.normal.frontAtA.memberGapBars, 'the meta carries the margin').toBe(gap)
+        expect(c.normal.view.toRight, 'the switch pins the newest bar at the margin').toBeCloseTo(-gap, 2)
+        expectEqual(c)
+      }, 20000)
+    }
+  }
+})
+
+// ─── (2026-12-03) R8 FROM D / W INTO AN INTRADAY TIMEFRAME ──────────────────────────────────────────────────────
+// The owner's view-locked D chart refused every timeframe press ('view-dwm'). Into an intraday timeframe the switch's
+// frame is the pin of the front's visible width (no developing slot on the target; the D / W front's own slot only widens
+// that width, read from its frame): proved here bar for bar, with locks and series, under each lock. INTO D / W / M stays
+// refused (R3). Mutation proof: lockedFlipPair back to intraday-only -> every case refuses ('view-dwm') -> red.
+describe('R8 D / W -> an intraday timeframe under a view lock: the prepared frame is the normal switch frame', () => {
+  let flips = 0
+  for (const [A, B] of [['D', '60'], ['D', '15'], ['D', '5'], ['W', '60']]) {
+    for (const [name, mk] of Object.entries(LOCKS)) {
+      it(`${A} -> ${B}, the lock ${name}`, async () => {
+        priorDays = 20
+        const c = await caseOf(A, B, mk(A, B))
+        expect(c.normal.frontAtA.pinReserve, `the ${A} front holds its developing slot`).toBeGreaterThanOrEqual(0)
+        expectEqual(c)
+        if (c.flip.parity === 'ok') flips += 1
+      }, 20000)
+    }
+  }
+  it('CONTROL: most cases flip', () => { expect(flips).toBeGreaterThanOrEqual(12) })
+})
+
+// ─── (2026-12-04, production: 1D picked after a range button took the normal switch, 32-64 ms) INTO D FROM AN INTRADAY
+// TIMEFRAME, THE DAY NOW DEVELOPING ALREADY IN THE ROWS (no developing-slot reserve: the usual state, the server's D rows
+// carry today's bar): the switch's frame is the pin of the front's width, as between two intraday timeframes. Proved
+// here bar for bar under each lock, and with the D cache a session BEHIND when the press lands (R9b: the switch paints
+// the behind rows, today's bar lands after). With a reserve (today's bar missing) the hidden chart is refused
+// ('view-reserve', R9c), and W / M targets and a D / W front stay refused (R3). Mutation proof: lockedFlipPair without
+// the D arm -> every R9 case refuses ('view-dwm') -> red.
+describe('R9 an intraday timeframe -> D under a view lock: the prepared frame is the normal switch frame', () => {
+  const today = { t: '2026-11-11', o: 50.2, h: 51.1, l: 49.7, c: 50.6, v: 900 }
+  let flips = 0
+  for (const [A, B] of [['5', 'D'], ['60', 'D'], ['15', 'D'], ['1', 'D'], ['30', 'D']]) {
+    for (const [name, mk] of Object.entries(LOCKS)) {
+      it(`${A} -> ${B}, the lock ${name}`, async () => {
+        priorDays = 20
+        const d = [...days(), today]
+        served = { D: d }; memPut('SYN', 'D', d, { savedAt: Date.now() })
+        const L = mk(A, B)
+        const normal = await normalSwitch(A, B, L)
+        expect(normal.frontAtA.frame.locked, 'the front holds the lock at A').toBe(true)
+        const flip = await preparedFlip(B, L, normal.frontAtA, A)
+        expect(flip.reserve, 'no developing slot: today is in the rows').toBe(0)
+        expect(flip.parity).toBe(flip.short ? 'view-short' : 'ok')
+        expect({ fromRight: flip.view.fromRight, toRight: flip.view.toRight }, 'the visible range').toEqual({ fromRight: normal.view.fromRight, toRight: normal.view.toRight })
+        expect({ locked: flip.view.locked, lock: flip.view.lock }, 'the locks').toEqual({ locked: normal.view.locked, lock: normal.view.lock })
+        expect(flip.data, 'every series\' values').toEqual(normal.data)
+        if (flip.parity === 'ok') flips += 1
+      }, 20000)
+    }
+  }
+  it('CONTROL: most cases flip', () => { expect(flips).toBeGreaterThanOrEqual(15) })
+  for (const [A, B] of [['5', 'D'], ['60', 'D']]) {
+    it(`R9b ${A} -> ${B}, the D cache a session behind at the press: the switch settles on the prepared frame`, async () => {
+      priorDays = 0 
+      const d = [...days(), today]
+      served = { D: d }
+      const L = LOCKS['tagged with the timeframe left'](A, B)
+      // NORMAL: the press lands with the D cache a session behind (the switch holds it, the server's rows bring today)
+      T.ts.W = T.baseW
+      const c = await mount(A, L)
+      const frontAtA = c.api().getDateMeta()
+      memPut('SYN', 'D', days(), { savedAt: (NOW - 10) * 1000 })
+      c.view.rerender(c.el(B))
+      for (let k = 0; k < 4; k++) await wait(450)
+      const normal = { frontAtA, view: viewOf(c.api()), data: seriesData() }
+      cleanup()
+      memPut('SYN', 'D', d, { savedAt: Date.now() })
+      // the hidden D chart, prepared from the front's meta as the mirror prepares it (preparedFlip's steps; a D mount
+      // answers its rows a little later than an intraday one, so the settle is waited out before the frame is read)
+      T.series.length = 0; T.ts.points = []; T.ts.base = null; T.ts.W = T.baseW
+      const h = await mount(B, L)
+      await wait(600)
+      const f = tfMirrorFrameFor(normal.frontAtA, h.api().getDateMeta(), { tf: B, fromTf: A })
+      expect(f, 'prepared').toBeTruthy()
+      act(() => { h.api().restoreView(f) })
+      await wait(50)
+      const flip = { parity: tfViewParity(normal.frontAtA, h.api().getDateMeta(), { tf: B, fromTf: A }), view: viewOf(h.api()), data: seriesData() }
+      cleanup()
+      expect(flip.parity).toBe('ok')
+      expect({ fromRight: flip.view.fromRight, toRight: flip.view.toRight }, 'the visible range').toEqual({ fromRight: normal.view.fromRight, toRight: normal.view.toRight })
+      expect(flip.data, 'every series\' values').toEqual(normal.data)
+    }, 20000)
+  }
+  it('R9c today\'s bar missing (a developing-slot reserve): refused, the normal switch draws it', async () => {
+    priorDays = 0 
+    served = { D: days() }; memPut('SYN', 'D', days(), { savedAt: Date.now() })
+    const L = LOCKS['tagged with the timeframe left']('5', 'D')
+    const front = await mount('5', L)
+    const frontAt = front.api().getDateMeta()
+    cleanup()
+    T.series.length = 0; T.ts.points = []; T.ts.base = null
+    const hidden = await mount('D', L)
+    await wait(600)
+    const m = hidden.api().getDateMeta()
+    expect(m.pinReserve, 'D reserves the developing slot').toBeGreaterThan(0)
+    expect(tfMirrorFrameFor(frontAt, m, { tf: 'D', fromTf: '5' }), 'prepared').toBe(null)
+    expect(tfViewParity(frontAt, m, { tf: 'D', fromTf: '5' })).toBe('view-reserve')
     cleanup()
   }, 20000)
 })

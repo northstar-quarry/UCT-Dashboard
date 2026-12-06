@@ -8,12 +8,30 @@
 // it. One probe per member (the token the widget's chart paints under), set by its useDoubleBuffer. A leaf.
 
 const _probes = new WeakMap()
+const _soon = new WeakMap()
+const _waits = new WeakMap()
 
-/** `member`'s double buffer answers flipReadyFor through `fn(sym) -> boolean`; null takes it away. */
-export function setFlipProbe(member, fn) {
+// ⚡ (2026-12-04, production, random row clicks on warm symbols: 18 of 64 decisions refused 'shadow-unreported', the
+// hidden layer SET to the pressed row 26-62 ms before the click and still drawing it; the click threw that draw away and
+// switched the front, 64-72 ms to pixels against a flip's 24-48) A ROW THE HIDDEN LAYER IS ALREADY DRAWING IS HELD FOR
+// ITS REPORT. The handoff holds the row (the front stays whole, as in every other hold) until the layer's chart reports
+// or FLIP_WAIT_MS passes, then releases it; the double buffer decides on the released row exactly as on any press (its
+// own `decide`: a flip, or the normal switch). Nothing here decides a flip.
+// WHY 40: the bar is pixels within 60 ms of the press. A flip released from a report (not from the click) is one commit
+// of two class flips and the next frame, up to ~17 ms; so a report later than ~40 ms after the press cannot make the bar
+// by flipping, and from there the hold only delays the normal switch (which misses it already: 64-72 ms). The layers
+// refused were 26-62 ms into a draw that takes some tens of ms. Counted from the first request the chart left unshown
+// (useSymbolHandoff `unshownSinceRef`), so presses faster than the wait never renew it.
+export const FLIP_WAIT_MS = 40
+
+/** `member`'s double buffer answers flipReadyFor through `fn(sym) -> boolean`; null takes it away. `soon(sym) -> boolean`
+ *  (optional) answers flipSoonFor. */
+export function setFlipProbe(member, fn, soon = null) {
   if (!member || typeof member !== 'object') return
   if (typeof fn === 'function') _probes.set(member, fn)
   else _probes.delete(member)
+  if (typeof fn === 'function' && typeof soon === 'function') _soon.set(member, soon)
+  else _soon.delete(member)
 }
 
 /** Would `member`'s double buffer FLIP to `sym` if the handoff released it now (its own decision, asked early)? */
@@ -24,31 +42,40 @@ export function flipReadyFor(member, sym) {
   try { return fn(sym) === true } catch { return false }
 }
 
-// ⭐ (2026-11-28, the 'stale' refusal) BRING THE SHADOW CURRENT IN THE PRESS'S OWN TASK. A shadow whose chart reported a
-// pass of the row, and whose bars the store has since moved on from (a tick, a history page), was refused ('stale') and
-// the press took the normal switch (MEM50 NXJ 137 ms). The press asks the member first (handoffGroups.beginGroupSwitch):
-// its double buffer runs the shadow's waiting re-render synchronously, so the shadow reports the store's CURRENT bars
-// and the decision that follows is the unchanged flipDecision (the very array the normal switch would draw, or no flip).
-const _fresheners = new WeakMap()
-/** `member`'s double buffer: `{ would(sym), run(sym) }` (would: a pure question, "refused stale now, and flips once
- *  current?"; run: bring the shadow current now); null takes it away. */
-export function setFlipFreshener(member, f) {
-  if (!member || typeof member !== 'object') return
-  if (f && typeof f.would === 'function' && typeof f.run === 'function') _fresheners.set(member, f)
-  else _fresheners.delete(member)
+/** ⛔ (2026-12-05) OFF UNLESS THIS BROWSER ASKS FOR IT. The hold is unmeasured in a browser: a press whose layer reports
+ *  inside FLIP_WAIT_MS flips instead of switching, and one whose layer does not switches that much LATER than today. Which
+ *  is more common on a real board is not known, so no member gets it until a production A/B says so: the key (read once
+ *  a page) turns it on for the browser that set it, as `uct.hiddenQuiet.measure` does for the hidden layer's wait. */
+export const FLIP_WAIT_MEASURE_KEY = 'uct.flipWait.measure'
+let _flipWaitOn = null
+export function flipWaitOn() {
+  if (_flipWaitOn == null) { try { _flipWaitOn = typeof localStorage !== 'undefined' && localStorage.getItem(FLIP_WAIT_MEASURE_KEY) === '1' } catch { _flipWaitOn = false } }
+  return _flipWaitOn
 }
-/** Would a press to `sym` flip on `member`: 'flip' (as it is), 'freshen' (once its stale shadow is brought current), or
- *  false (no freshener, or no) */
-export function freshenWould(member, sym) {
+export function __resetFlipWaitForTests() { _flipWaitOn = null }
+
+/** Is `member`'s hidden layer SET to `sym` (as a press to it would ask) and its chart yet to report it? */
+export function flipSoonFor(member, sym) {
   if (!member || typeof member !== 'object' || !sym) return false
-  const f = _fresheners.get(member)
-  if (!f) return false
-  try { const w = f.would(sym); return w === 'flip' || w === 'freshen' ? w : false } catch { return false }
+  if (!flipWaitOn()) return false
+  const fn = _soon.get(member)
+  if (!fn) return false
+  try { return fn(sym) === true } catch { return false }
 }
-/** Bring `member`'s shadow current for a press to `sym` (only after freshenWould said yes). */
-export function freshenForFlip(member, sym) {
-  if (!member || typeof member !== 'object' || !sym) return false
-  const f = _fresheners.get(member)
-  if (!f) return false
-  try { return f.run(sym) === true } catch { return false }
+
+/** `cb` runs at each report of `member`'s hidden layer (noteFlipReport) until the returned stop is called. */
+export function whenFlipReport(member, cb) {
+  if (!member || typeof member !== 'object' || typeof cb !== 'function') return () => {}
+  let set = _waits.get(member)
+  if (!set) { set = new Set(); _waits.set(member, set) }
+  set.add(cb)
+  return () => { set.delete(cb) }
+}
+/** Is a handoff holding a row for `member`'s hidden layer's report now? */
+export function flipAwaited(member) { return !!member && typeof member === 'object' && (_waits.get(member)?.size || 0) > 0 }
+/** `member`'s hidden layer reported: the handoffs holding a row for it look again. */
+export function noteFlipReport(member) {
+  const set = member && typeof member === 'object' ? _waits.get(member) : null
+  if (!set || !set.size) return
+  for (const cb of [...set]) { if (!set.has(cb)) continue; try { cb() } catch { /* one waiter never stops the rest */ } }
 }

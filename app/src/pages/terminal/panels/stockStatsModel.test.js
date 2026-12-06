@@ -30,7 +30,9 @@ describe('reading the answer', () => {
     expect(statRead({ status: 'busy' })).toEqual({ state: 'busy', detail: null })
     expect(statRead({ status: 'unavailable', detail: 'x' }).state).toBe('unavailable')
     expect(statRead({ status: 'refused' }).state).toBe('unavailable')
-    for (const b of [null, [], 'ok', { status: 'computing' }, {}]) expect(statRead(b).state).toBe('failed')
+    // `computing` became its own state on 2026-11-24 (the first ask of a stock is worked out off the request)
+    expect(statRead({ status: 'computing' })).toEqual({ state: 'computing' })
+    for (const b of [null, [], 'ok', { status: 'bogus' }, {}]) expect(statRead(b).state).toBe('failed')
   })
 
   it('reads each section with its own as-of, and a missing number stays missing', () => {

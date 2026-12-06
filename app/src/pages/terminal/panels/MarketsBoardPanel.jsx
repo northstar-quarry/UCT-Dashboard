@@ -24,9 +24,10 @@ import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import { RATES_URL, SOURCE as RATES_SOURCE, ratesRead, unavailableWords } from './ratesModel'
 import {
   MKTS_CODE, MKTS_PAIR, MKTS_POLL_MS, MKTS_RATES_HELD_POLL_MS, MKTS_RATES_WARMING_POLL_MS, MKTS_SNAPSHOT_SOURCE, MKTS_SNAPSHOT_URL, MKTS_WHAT, bitcoinRow, missingLine, ratesAsOf, ratesRows,
-  snapshotAsOf, snapshotRead,
+  snapshotAsOf, snapshotBtcSourceName, snapshotRead,
 } from './marketsBoardModel'
 import styles from './marketPanels.module.css'
+import CoinGeckoCredit, { chgTitle, chgWithSpan, isCoinGeckoSource } from '../../../components/attribution/CoinGeckoCredit'
 
 const RATES_WHAT = 'Treasury yields'
 
@@ -44,7 +45,7 @@ function GroupHead({ name, asOf, testId }) {
 }
 
 /** One priced row, or the row saying in words that it has no price. */
-function PriceRow({ name, price, chg, dir, testId }) {
+function PriceRow({ name, price, chg, dir, testId, chgSource }) {
   return (
     <tr data-testid={testId} data-priced={price != null ? 'yes' : 'no'}>
       <th scope="row" className={styles.phoneWrap}>{name}</th>
@@ -52,7 +53,7 @@ function PriceRow({ name, price, chg, dir, testId }) {
         <>
           <td data-testid={`${testId}-last`}>{price}</td>
           <td data-testid={`${testId}-chg`}>
-            {chg != null ? <span className={signClass(dir)}>{chg}</span> : <span className={styles.muted}>n/a</span>}
+            {chg != null ? <span className={signClass(dir)} title={chgTitle(chgSource)}>{chgWithSpan(chg, chgSource)}</span> : <span className={styles.muted}>n/a</span>}
           </td>
         </>
       ) : (
@@ -175,7 +176,7 @@ export default function MarketsBoardPanel() {
 
   const btcAsOf = btc.from === 'quote'
     ? `${pairSourceLine(pairView)}${pairView.stale && !pairView.failed ? ', the last price the server holds' : ''}`
-    : btc.from === 'snapshot' ? `Source: Yahoo Finance, ${snapWords}` : null
+    : btc.from === 'snapshot' ? `Source: ${snapshotBtcSourceName(btc.source)}, ${snapWords}` : null
   const showCrypto = btc.from !== 'none' || snapOk || btc.asked
 
   return wrap(snapOk ? 'ok' : 'partial', (
@@ -201,7 +202,7 @@ export default function MarketsBoardPanel() {
             <tr>
               <th scope="col">Market</th>
               <th scope="col">Last</th>
-              <th scope="col" title="Percent change on the day for prices; change from the previous published day, in basis points, for yields">Change</th>
+              <th scope="col" title="Percent change on the day for prices (over the last 24 hours for a CoinGecko Bitcoin price); change from the previous published day, in basis points, for yields">Change</th>
             </tr>
           </thead>
           {snapOk ? (
@@ -230,8 +231,12 @@ export default function MarketsBoardPanel() {
                 <WordsRow testId="terminal-mkts-btc-none">No Bitcoin price right now. That is a missing price, not a zero.</WordsRow>
               ) : (
                 <PriceRow testId="terminal-mkts-row-BTC" price={btc.price} chg={btc.chg} dir={btc.dir}
+                  chgSource={btc.from === 'snapshot' ? btc.source : null}
                   name={btc.linked ? <><PanelSymbol sym={MKTS_PAIR} /> <span className={styles.muted}>Bitcoin in US dollars</span></> : 'Bitcoin'} />
               )}
+              {btc.from === 'snapshot' && isCoinGeckoSource(btc.source) ? (
+                <WordsRow testId="terminal-mkts-btc-credit"><CoinGeckoCredit source={btc.source} /></WordsRow>
+              ) : null}
               {btc.asked && btc.from !== 'none' ? (
                 <WordsRow testId="terminal-mkts-btc-fallback">The FMP quote gave no price just now, so this is the snapshot&apos;s Bitcoin price.</WordsRow>
               ) : null}
@@ -241,7 +246,7 @@ export default function MarketsBoardPanel() {
       </div>
       <p className={styles.muted} data-testid="terminal-mkts-method">
         Each fund&apos;s price is the fund&apos;s own, not the index level it tracks. Change is the percent change on
-        the day as the source reports it; the snapshot carries no change in points and no time of its own, so its
+        the day as the source reports it (a Bitcoin change marked 24h is CoinGecko&apos;s change over the last 24 hours); the snapshot carries no change in points and no time of its own, so its
         as-of is when this screen read it, and the server may hold a read for up to two minutes. Yields are the US
         Treasury&apos;s daily par yield curve; their change is from the previous published day, in basis points. This
         board has no index futures, gold, oil or dollar rows: those prices are not in the data it reads. Green and red

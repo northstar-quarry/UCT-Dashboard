@@ -1,9 +1,9 @@
-"""Currency pairs (Bitcoin, BTC/USD): the HTTP side of `api/crypto_bars.py`.
+"""Currency pairs (BTCUSD and every FMP `XXXUSD` pair): the HTTP side of `api/crypto_bars.py`.
 
 Dark behind `CRYPTO_BARS_ENABLED` (unset or 0 = off, `admin` = admins only, `1` = everyone
 the chart-data gate admits). Three doors, one rule (`crypto_bars.allowed`):
 
-  GET /api/crypto/pairs            the pairs this caller may read. It is how a page learns
+  GET /api/crypto/pairs[?symbol=]  the pairs this caller may read (or the one named). It is how a page learns
                                    that `BTCUSD` is a currency pair: 404 means "treat it as
                                    any other symbol", which is what every page does today.
   GET /api/crypto/quote/{symbol}   the pair's quote, with the vendor's own time for the price.
@@ -27,7 +27,7 @@ see a pair as an unknown symbol, as today.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from api import crypto_bars
@@ -98,11 +98,24 @@ def pair_history_response(ticker, tf="D", bars=60000) -> JSONResponse:
 
 
 @router.get("/pairs")
-def pairs(access: dict = Depends(require_bars_access)):
+def pairs(access: dict = Depends(require_bars_access), symbol: str = Query(default="", max_length=32)):
+    """Every pair this caller may read, or with `symbol=` that one pair (`pairs: []` when it is
+    not one): a chart asks about the symbol it shows, not for the whole ~2,000-row list."""
     if not crypto_bars.allowed(access):
         raise HTTPException(status_code=404, detail="Not found")
-    return _no_store(JSONResponse(content={"pairs": crypto_bars.pairs_public(),
+    one = symbol.strip() if isinstance(symbol, str) and symbol.strip() else None
+    return _no_store(JSONResponse(content={"pairs": crypto_bars.pairs_public(one),
                                            "source": crypto_bars.SOURCE}))
+
+
+@router.get("/markets")
+def markets(access: dict = Depends(require_bars_access)):
+    """The Terminal's crypto market board (`crypto_board.board`): the biggest coins by market
+    value, each with its pair, price and move since 00:00 UTC. Never waits on a vendor."""
+    if not crypto_bars.allowed(access):
+        raise HTTPException(status_code=404, detail="Not found")
+    from api.services import crypto_board
+    return _no_store(JSONResponse(content=crypto_board.board()))
 
 
 @router.get("/quote/{symbol}")

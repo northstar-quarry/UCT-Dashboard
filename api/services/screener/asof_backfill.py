@@ -28,7 +28,7 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-from . import asof_archive, asof_columns, asof_scan
+from . import asof_archive, asof_columns, asof_mcap, asof_scan
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +51,8 @@ RS_CHG = (("rs_rating_chg_5", 5), ("rs_rating_chg_20", 20))
 #: divided by it. Ratios, percents and dollar volume (price × shares) need nothing.
 PRICE_LEVEL_COLUMNS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close",
                        "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
+                       # the candle context's mean body / range are dollar amounts too (candles.py), 12-03
+                       "avg_body", "avg_range",
                        # per-share fundamentals: the SEC store's share counts are on today's basis too
                        "eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps")
 SHARE_COUNT_COLUMNS = ("avg_volume_10d", "avg_volume_30d", "avg_volume_50d", "min_volume_3d_prior",
@@ -66,8 +68,12 @@ def current_entry(entry) -> bool:
 
 def split_factor(splits, session: int):
     """How many of today's (split-adjusted) price units one as-traded unit was on `session`: the product of
-    1 / ratio over every declared split AFTER the session (a ratio is the price step, new / old: a 3-for-1 is
-    ~0.333). None when the ticker's split list is unknown (the levels then stay on today's basis)."""
+    the ratio over every declared split AFTER the session. A stored ratio is FMP's numerator / denominator =
+    new shares per old share (`bars_sanitize._fetch_meta`): NVDA's 10-for-1 is 10.0, DuPont's 1-for-3 reverse
+    split 0.333. The price fell by that ratio at the split, so the as-traded level is today's level TIMES it.
+    ⛔ Until 12-03 this divided (it took the ratio for the price step), so every archived level before a split
+    was the square of the factor off (NVDA on 2020-10-21: x1/1600); ROW_VERSION 3 rebuilt them.
+    None when the ticker's split list is unknown (the levels then stay on today's basis)."""
     if splits is None:
         return None
     f = 1.0
@@ -78,7 +84,7 @@ def split_factor(splits, session: int):
         except (TypeError, ValueError):
             continue
         if d > int(session) and r > 0:
-            f /= r
+            f *= r
     return f
 
 
@@ -97,8 +103,9 @@ def as_traded(row: dict, factor) -> None:
 # ── worker-side steps ────────────────────────────────────────────────────────
 
 def _w_fund_metrics(tickers: list) -> dict:
-    """{TICKER: {series: points}} for the series the passes read, from the SEC store (one artifact read each)."""
-    from . import fund_trends
+    """{TICKER: {series: points}} for the series the passes read, from the SEC store (one artifact read each),
+    with FMP's statements spliced in BEFORE each series' first SEC point (fmp_history; SEC stays authoritative)."""
+    from . import fmp_history, fund_trends
     want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED)
     out = {}
     try:
@@ -106,6 +113,10 @@ def _w_fund_metrics(tickers: list) -> dict:
     except Exception:                                                  # noqa: BLE001
         log.warning("[asof-backfill] fundamentals store unavailable", exc_info=True)
         return out
+    # the pre-SEC fill: None when SCREENER_HISTORY_FMP=0 or the worker holds no cache -- then this is the SEC
+    # store alone, exactly as before
+    fmp_base = fmp_history.active_root()
+    fmp_rc: dict = {}
     try:
         for t in tickers:
             try:
@@ -114,6 +125,11 @@ def _w_fund_metrics(tickers: list) -> dict:
                 continue
             m = (art or {}).get("metrics") or {}
             keep = {k: v for k, v in m.items() if k in want and v}
+            if fmp_base:
+                try:
+                    keep = fmp_history.merged(t, keep, (art or {}).get("cik"), fmp_base, want, fmp_rc)
+                except Exception:                                      # noqa: BLE001
+                    fmp_rc["errors"] = fmp_rc.get("errors", 0) + 1
             if keep:
                 out[t] = keep
     finally:
@@ -121,16 +137,20 @@ def _w_fund_metrics(tickers: list) -> dict:
             close()
         except Exception:                                              # noqa: BLE001
             pass
+    if fmp_base:
+        log.info("[asof-backfill] FMP pre-SEC fill over %d tickers: %s", len(tickers), json.dumps(fmp_rc, sort_keys=True))
     return out
 
 
-def fund_columns(metrics: dict, price, session: int) -> dict:
-    """The point-in-time fundamentals columns for one ticker at one session (absent when unknown)."""
+def fund_columns(metrics: dict, price, session: int, mcap=None) -> dict:
+    """The point-in-time fundamentals columns for one ticker at one session (absent when unknown).
+    `mcap`: the company market cap in force that day from the MCAP_V1 dataset (asof_mcap), which wins over the
+    SEC-derived price x shares; the valuation ratios (P/S, P/B, P/FCF, FCF yield, P/OCF) divide by the same one."""
     from . import fund_trends
     from api.services import group_stats_calc
     from api.services.fundamentals_pit import asof
     if not metrics:
-        return {}
+        return {"market_cap": mcap} if mcap else {}
     day = datetime.date(session // 10000, session // 100 % 100, session % 100)
     ref_ts = asof.close_utc(day).timestamp()
     out = {}
@@ -149,8 +169,9 @@ def fund_columns(metrics: dict, price, session: int) -> dict:
             out[col] = vals[series]
     px = float(price) if price else None
     sh = vals.get("shares_outstanding")
-    if px and sh and sh > 0:
+    if not mcap and px and sh and sh > 0:
         mcap = px * sh
+    if mcap:
         out["market_cap"] = mcap
         rev = vals.get("revenue_ttm")
         if rev and rev > 0:
@@ -158,7 +179,7 @@ def fund_columns(metrics: dict, price, session: int) -> dict:
     eps = vals.get("eps_diluted_ttm")
     if px and eps and eps > 0:
         out["pe_ttm"] = round(px / eps, 4)
-    out.update(fund_ratio_columns(metrics, vals, px, ref_ts, day))
+    out.update(fund_ratio_columns(metrics, vals, px, ref_ts, day, mcap=mcap))
     return out
 
 
@@ -172,7 +193,7 @@ def _cagr(now, then, years: float):
     return round(((now / then) ** (1.0 / years) - 1.0) * 100.0, 2)
 
 
-def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dict:
+def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day, mcap=None) -> dict:
     """The fundamentals-bulk columns a past day can be given from the SEC store, each the vendor field's own
     definition (fundamentals_bulk RATIO_SPECS / KEY_METRIC_SPECS; units as the live columns: yields and the
     payout ratio in percent). A zero dividend is no dividend (the live spec refuses it). Per-share values are
@@ -183,7 +204,8 @@ def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dic
     eps, rev = vals.get("eps_diluted_ttm"), vals.get("revenue_ttm")
     eq, cash, fcf = vals.get("equity"), vals.get("cash"), vals.get("fcf_ttm")
     ocf, ni, dps = vals.get("operating_cash_flow_ttm"), vals.get("net_income_ttm"), vals.get("dividends_per_share_ttm")
-    mcap = px * sh if (px and _nz(sh) and sh > 0) else None
+    if not mcap:
+        mcap = px * sh if (px and _nz(sh) and sh > 0) else None
     if isinstance(eps, (int, float)):
         out["eps_ttm"] = round(eps, 4)
         if px:
@@ -228,16 +250,44 @@ def fund_ratio_columns(metrics: dict, vals: dict, px, ref_ts: float, day) -> dic
     return out
 
 
-def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: dict) -> dict:
+def _w_chunk(tickers: list, sessions: list, statics: dict, fund: dict, splits: dict, mcap_path=None) -> dict:
     """{session: {TICKER: row}}: the bar-derived rows plus the point-in-time fundamentals, then the levels
     converted to as-traded. ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
     the SEC store's shares and EPS are on today's share basis too (fundamentals_pit/price_derived.py)."""
     rows = asof_scan._w_ticker_block(tickers, sessions, statics)
+    mcaps = asof_mcap.read(mcap_path, tickers)
     for s, by_t in rows.items():
         for t, r in by_t.items():
-            r.update(fund_columns(fund.get(t), r.get("price"), s))
+            r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
             as_traded(r, split_factor(splits.get(t), s))
     return rows
+
+
+def _fmp_prefetch(universe) -> None:
+    """The pre-SEC fill's cache (fmp_history) is filled HERE, before any session is built: a rebuild that started
+    without it would write 2006-2011 rows with no fundamentals and count them done. Resumable (a cached ticker is
+    skipped), so only the first run pays (~15k FMP calls, ~20 min); later runs fetch new listings only. Off with
+    SCREENER_HISTORY_FMP=0; no FMP key -> skipped (logged), the rows are then SEC-only as before."""
+    from . import fmp_history
+    if not fmp_history.enabled():
+        return
+    try:
+        from api.services import fmp_client
+        if not fmp_client.is_configured():
+            log.warning("[asof-backfill] FMP not configured; the pre-SEC fill is skipped")
+            return
+        prev = os.environ.get("FMP_RESPONSE_CACHE")
+        os.environ["FMP_RESPONSE_CACHE"] = "0"          # one-off history bodies must not churn the shared cache
+        try:
+            rc = fmp_history.fetch(universe)
+        finally:
+            if prev is None:
+                os.environ.pop("FMP_RESPONSE_CACHE", None)
+            else:
+                os.environ["FMP_RESPONSE_CACHE"] = prev
+        log.info("[asof-backfill] FMP pre-SEC cache: %s", json.dumps(rc, sort_keys=True))
+    except Exception:                                                  # noqa: BLE001
+        log.warning("[asof-backfill] FMP pre-SEC fetch failed; rows use what the cache holds", exc_info=True)
 
 
 def _w_rs_series(tickers: list, end_ymd: int, depth: int) -> dict:
@@ -361,10 +411,13 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
     pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"))
     idx = {}
     try:
+        _fmp_prefetch(universe)
         fund = {}
         for part in pool.map(_w_fund_metrics, _chunks(universe, 120)):
             fund.update(part)
         log.info("[asof-backfill] fundamentals read for %d of %d tickers", len(fund), len(universe))
+        # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0
+        mcap_path = asof_mcap.snapshot(universe) if os.environ.get("SCREENER_HISTORY_MCAP_V1", "1") == "1" else None
         for blk in _chunks(todo, block):
             t0 = time.time()
             sessions = sorted(blk)
@@ -382,7 +435,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
             by_session = {s: {} for s in sessions}
             chunks = _chunks(universe, 60)
             futs = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: fund[t] for t in ch if t in fund},
-                                {t: split_lists.get(t) for t in ch})
+                                {t: split_lists.get(t) for t in ch}, mcap_path)
                     for ch in chunks]
             for f in futs:
                 for s, rows in f.result().items():

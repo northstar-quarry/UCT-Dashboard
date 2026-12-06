@@ -52,7 +52,9 @@ const norm = (s) => String(s).toLowerCase().replace(/[\s ]+/g, ' ').trim()
 // `naming`): `/converse` strips the same clause before its planner, so a later
 // "call it Swing Line" is a rename on every turn, not an unknown concept.
 const NAMING_CUE = new RegExp(PREFLIGHT_RULES.naming.cue, 'gi')
-const NAMING_STOP = new RegExp(PREFLIGHT_RULES.naming.stop, 'i')
+// (2026-12-04, capability matrix HD001) case-sensitive, as the server's: a Title-Case word inside a name is the name
+// ("rename it to My On Balance Volume"), a lowercase connective ends it (`conversation_preflight._naming`)
+const NAMING_STOP = new RegExp(PREFLIGHT_RULES.naming.stop)
 const QUOTED = /["“]([^"”\n]{1,80})["”]/g
 
 /** A cue's captured text → the name: whitespace collapsed, cut at the first joining
@@ -453,7 +455,7 @@ function libraryLabelOf(row, model) {
     // (lane L1 part 3) read with the definition's other lines: a line of Guppy's ribbon is one only in the whole ribbon
     const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
     const at = rows.indexOf(row)
-    const part = at >= 0 ? libraryOutputsOf(rows.map((r) => collapseExpansions(r.ast)), inputs)[at]
+    const part = at >= 0 ? libraryOutputsOf(rows.map((r) => collapseExpansions(r.ast)), inputs, rows.map((r) => r.key))[at]
       : libraryOutputsOf([collapseExpansions(row.ast)], inputs)[0]
     const label = part && part.output && part.output.label
     return typeof label === 'string' && label.trim() ? label.trim() : null
@@ -508,7 +510,8 @@ const notPrimary = (model, row) => !!model.scanKey && model.scanKey !== row.key
 function heldLibraryIndicator(model, entry) {
   const inputs = ((model && model.memberInputs) || []).map((x) => x && x.key)
   let ctx = null
-  try { ctx = ribbonContext(((model && model.rows) || []).filter((r) => r && r.ast).map((r) => collapseExpansions(r.ast)), inputs) } catch { ctx = null }
+  const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
+  try { ctx = ribbonContext(rows.map((r) => collapseExpansions(r.ast)), inputs, rows.map((r) => r.key)) } catch { ctx = null }
   return ((model && model.rows) || []).some((r) => {
     try { return !!(r && r.ast) && libraryParts(collapseExpansions(r.ast), inputs, ctx).some((p) => p.entry.id === entry.id) } catch { return false }
   })
@@ -552,7 +555,20 @@ export function namingSnapshot(model) {
       || OLDER_WORDINGS.some((w) => model.name === formulaDefName(model, w)),
     libraryTitle: libraryTitleOf(model),
     rows,
+    // ⭐⭐ (2026-12-02, variety set) each row's maths as it stood, so a change that only TOOK OUTPUTS AWAY is known
+    trees: new Map(model.rows.map((r) => [r.key, r.ast ? JSON.stringify(r.ast) : null])),
   }
+}
+
+// ⭐⭐ (2026-12-02, variety set, a sealed run) A REMOVAL KEEPS THE LIBRARY TITLE. "Take out the X and Y lines" on a library
+// indicator replaced its name with one derived from the lines left: the lines that are left can stop being recognised
+// as the entry on their own (a ribbon's lines are read together; a line several outputs share is none alone), so the
+// title read as "no longer held" and gave way to the maths. Nothing was edited: every row left is the library's own
+// maths, unchanged. A change that only removed outputs (no row's tree changed, none added) never loses the claim.
+function onlyRemovedOutputs(model, before) {
+  if (!before || !(before.trees instanceof Map)) return false
+  const rows = ((model && model.rows) || []).filter((r) => r && r.ast)
+  return rows.length > 0 && rows.every((r) => before.trees.has(r.key) && before.trees.get(r.key) === JSON.stringify(r.ast))
 }
 
 /**
@@ -567,7 +583,7 @@ export function applyDerivedNaming(model, before, explicit) {
   // ── the definition's name ──
   // the title named a library indicator the definition held, and no longer holds: it follows the maths
   const claimLost = !explicit.renamedDefinition && !!before && !!before.libraryTitle
-    && model.name === before.name && !heldLibraryIndicator(model, before.libraryTitle)
+    && model.name === before.name && !onlyRemovedOutputs(model, before) && !heldLibraryIndicator(model, before.libraryTitle)
   const nameIsAuto = !explicit.renamedDefinition && (!before || before.nameAuto || claimLost)
   if (nameIsAuto) {
     const next = derivedDefName(model)

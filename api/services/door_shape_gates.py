@@ -65,8 +65,10 @@ def _conjuncts(tree: Any) -> List[Any]:
 
 
 def _bounds(part: Any) -> List[Tuple[str, str, bool, Any]]:
-    """``(price, side, strict, level)`` for one conjunct: ``high <= X`` is ("high", "at_most", False, X), ``close > X``
-    ("close", "above", True, X), ``crossOver(close, X)`` ("close", "above", True, X)."""
+    """``(price, side, strict, level)`` for one conjunct: ``high <= X`` is ("high", "below", False, X), ``close > X``
+    ("close", "above", True, X), ``crossOver(close, X)`` ("close", "above", True, X), and ``close == X`` (either order)
+    BOTH ("close", "above", False, X) and ("close", "below", False, X) (follow-up review of #3808: an equality sits AT
+    the level, so ``close == high[1] && high < high[1]`` never holds, while ``close == X && high <= X`` can)."""
     if not isinstance(part, Mapping):
         return []
     args = part.get("args") or []
@@ -77,21 +79,47 @@ def _bounds(part: Any) -> List[Tuple[str, str, bool, Any]]:
     if part.get("type") != "op" or len(args) != 2:
         return []
     name, a, b = part.get("name"), args[0], args[1]
-    flip = {">": "<", "<": ">", ">=": "<=", "<=": ">="}
+    if not isinstance(name, str):
+        return []
     out = []
-    for op, price, level in ((name, a, b), (flip.get(name), b, a)):
-        if op is None or not isinstance(price, Mapping) or price.get("type") != "series":
+    if name == "==":                   # (follow-up review of #3808) AT the level: both sides, neither strict
+        return [(price.get("name"), side, False, level) for price, level in ((a, b), (b, a))
+                if isinstance(price, Mapping) and price.get("type") == "series" for side in ("above", "below")]
+    for op, price, level in ((name, a, b), (_FLIP.get(name), b, a)):
+        # ⭐⭐ (2026-12-03) ONLY AN ORDERING (OR `==`, above) BOUNDS A PRICE. Every other two-argument op (`!=`, `+`, `-`,
+        # `*`, `/`, `||`, ...) puts nothing on a side, so it is no bound. ⚰️ The side was read with `[op]`: a conjunct of
+        # an `&&` comparing a price series with `==` raised KeyError('==') out of the gate, and the door answered
+        # internal:error to a turn it could have judged (and here passed).
+        side = _SIDES.get(op)
+        if side is None or not isinstance(price, Mapping) or price.get("type") != "series":
             continue
-        side = {">": "above", ">=": "above", "<": "below", "<=": "below"}[op]
         out.append((price.get("name"), side, op in (">", "<"), level))
     return out
+
+
+#: The orderings ``_bounds`` reads, the side each puts its left operand on, and each one's mirror (``a > b`` is
+#: ``b < a``). Nothing else bounds a price (``==`` is read before them: both non-strict sides).
+_SIDES = {">": "above", ">=": "above", "<": "below", "<=": "below"}
+_FLIP = {">": "<", "<": ">", ">=": "<=", "<=": ">="}
+
+
+def _equal_said(conjuncts: List[Any], price: str, level: Any) -> bool:
+    """Is ``price == level`` (either order) one of the conjuncts, so the refusal quotes the ``==`` it was written as?"""
+    for c in conjuncts:
+        args = c.get("args") if isinstance(c, Mapping) and c.get("type") == "op" and c.get("name") == "==" else None
+        if isinstance(args, list) and len(args) == 2:
+            for p, lv in ((args[0], args[1]), (args[1], args[0])):
+                if _series(p, price) and _key(lv) == _key(level):
+                    return True
+    return False
 
 
 def never_together(tree: Any) -> Optional[Tuple[str, str]]:
     """The first pair of conditions an `&&` chain asks of ONE bar that cannot both hold, as their two texts, or None.
     A close is never above its own high nor below its own low: ``high <= X`` with ``close > X`` (or a cross of the close
     over X), and ``low >= X`` with ``close < X``."""
-    parts = [b for c in _conjuncts(tree) for b in _bounds(c)]
+    conjuncts = _conjuncts(tree)
+    parts = [b for c in conjuncts for b in _bounds(c)]
     for price, side, strict, level in parts:
         if price != "close":
             continue
@@ -100,7 +128,11 @@ def never_together(tree: Any) -> Optional[Tuple[str, str]]:
             if p2 == cap and s2 == against and _key(level2) == _key(level) and (strict or strict2):
                 said = _formula(level)
                 bound = ("<" if strict2 else "<=") if cap == "high" else (">" if strict2 else ">=")
-                return f"{cap} {bound} {said}", f"close {'>' if side == 'above' else '<'}{'' if strict else '='} {said}"
+                close = f"{'>' if side == 'above' else '<'}{'' if strict else '='}"
+                # a non-strict side read from an equality is quoted as the `==` the build wrote
+                bound = "==" if not strict2 and _equal_said(conjuncts, cap, level) else bound
+                close = "==" if not strict and _equal_said(conjuncts, "close", level) else close
+                return f"{cap} {bound} {said}", f"close {close} {said}"
     return None
 
 
@@ -302,10 +334,11 @@ def read_name_notes(envelope: Mapping[str, Any]) -> List[Dict[str, Any]]:
 # ── T128: a session VWAP on a chart of whole sessions ────────────────────────────────────────────────────────────────
 
 SESSION_VWAP_FNS = ("vwap", "vwapOf")
+#: (2026-12-03, frontier F119) within the 300 characters a note may hold: at 314 the browser refused the whole change
 SESSION_VWAP_NOTE = (
-    "On this chart each bar is a whole session or more, and a formula reads no bars shorter than the chart's, so a "
-    "session VWAP here has no intraday trades to weigh: the most it can be is each bar's typical price, "
-    "(high + low + close) / 3, not the session's VWAP. Open it on an intraday chart for the real session VWAP.")
+    "On this chart each bar is a whole session or more, and a formula reads no shorter bars, so a session VWAP here "
+    "has no intraday trades to weigh: it can be at most each bar's typical price, (high + low + close) / 3. Open it on "
+    "an intraday chart for the real session VWAP.")
 
 
 def session_vwap_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:

@@ -59,7 +59,7 @@ KEEP_VINTAGES = 3
 #: `breadth_vintage_archive.verify` re-proves its archived copy here (see `_prune_vintages`).
 EXCH_ARCHIVE_DIR = os.environ.get("BV2_EXCH_ARCHIVE_DIR", "/data/_audit/exch_v1/live_v1/vintage_archive")
 MAX_ATTEMPTS = 6
-POP_TOLERANCE = 0.20          # universe_count vs the previous canonical session (collapse guard)
+POP_TOLERANCE = 0.08          # universe_count vs the previous canonical session (collapse guard; 2026-12-03: was 0.20, which let 12-01's −15.5% collapse publish — day-to-day turnover runs within ~4%)
 
 EXPECTED, WAITING, CHECKING, VALIDATED, CURRENT = "EXPECTED", "WAITING", "CHECKING", "VALIDATED", "CURRENT"
 RETRYING, REVIEW_REQUIRED, FAILED = "RETRYING", "REVIEW_REQUIRED", "FAILED"
@@ -390,6 +390,31 @@ class ReviewRequired(Exception):
 
 
 # ── validation (pure; unit-tested) ───────────────────────────────────────────
+BASELINE_SESSIONS = 5
+
+
+def _count_baseline(ucounts: dict, d: str) -> tuple:
+    """(baseline universe_count, label) for the collapse guard: the MEDIAN of the last
+    BASELINE_SESSIONS canonical counts before `d`, not just the previous one.
+
+    2026-12-04: 12-01 was published with a collapsed 2,172 (neighbours ~2,570). Comparing the next
+    session to "the previous canonical count" made 12-02 (2,631, normal) fail against the bad
+    day, six times, and park it; the website then showed dashes for 12-02 and the Sunday Scan
+    refused to draft. A single bad published day must not poison its successor. The median of five
+    ignores one outlier and still refuses a real, sustained collapse (a drop of more than
+    POP_TOLERANCE against the median). Fewer than 2 prior counts falls back to the single latest."""
+    prior = sorted((x for x in ucounts if x < d and ucounts[x].get("universe_count")), reverse=True)
+    prior = prior[:BASELINE_SESSIONS]
+    if not prior:
+        return None, None
+    vals = sorted(ucounts[x]["universe_count"] for x in prior)
+    if len(vals) < 2:
+        return vals[0], prior[0]
+    mid = len(vals) // 2
+    med = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2.0
+    return med, "median of last %d (%s..%s)" % (len(vals), prior[-1], prior[0])
+
+
 def validate_batch(res: dict, accepted_uct: set, prev_counts: dict) -> dict:
     """{date: {"ok": bool, "problems": [...], "absent_by_rule": [...]}} — every gate, fail closed."""
     out = {}
@@ -452,9 +477,8 @@ def validate_batch(res: dict, accepted_uct: set, prev_counts: dict) -> dict:
             if not uc or uc <= 0:
                 P.append("%s universe_count %s" % (u, uc))
             else:
-                prevd = max((x for x in counts.get(u, {}) if x < d and counts[u][x].get("universe_count")), default=None)
-                if prevd:
-                    pv = counts[u][prevd]["universe_count"]
+                pv, prevd = _count_baseline(counts.get(u, {}), d)
+                if pv:
                     if abs(uc - pv) / pv > POP_TOLERANCE:
                         P.append("%s universe_count %s vs %s on %s (> %d%%)" % (u, uc, pv, prevd, POP_TOLERANCE * 100))
             if len(mem[u]) != (sess.get("universe_sizes") or {}).get(u):

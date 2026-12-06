@@ -146,3 +146,68 @@ def _analyze(ticker, asof):
             "raw": raw, "candles": candles, "cycle": cyc, "buydays": buys, "gaps": gaps,
             "watches": watches, "market": market, "timing": T,
             "version": _version.VERSION, "built_s": round(time.time() - t0, 2)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# v5 (api/services/chart_iq/v5): the rebuilt engine, one pure pass over the bars. Served to admins only, on ?engine=v5
+# (api/routers/chart_iq.py), until it beats v4 on the sealed answer key. Same point-in-time read and the same payload keys the
+# overlay draws (clean / card / thesis), plus `read` (the typed read: bases, levels, cycle, setups, grade, watch items).
+
+def analyze_v5(ticker, asof=None, opts=None):
+    try:
+        return _analyze_v5(ticker.upper().strip(), asof, opts)
+    except Exception as e:  # noqa: BLE001  one chart never takes the caller down
+        logger.exception("chart_iq v5 analyze failed for %s %s", ticker, asof)
+        return {"error": "%s: %s" % (ticker, type(e).__name__)}
+
+
+V5_BEAR = ("Wedge drop", "Exhaustion extension", "Downtrend (no long)")
+CYCLE_LEGS = 6          # the latest legs of the cycle; older history is noise on the chart
+
+
+def _v5_cycle(read, first_day):
+    """The cycle of price action on the chart (2026-12-05: v5 named the current state in text only). Each state change in the
+    window becomes a marker in the v4 shape the overlay already draws: a bear stage above the bar, a bull stage below it."""
+    out = []
+    for e in (read.get("cycle") or {}).get("events") or []:
+        if e["d"] < first_day or (out and out[-1]["stage"] == e["state"]):      # a repeat of the same state is not a new leg
+            continue
+        out.append({"d": e["d"], "stage": e["state"], "why": e.get("why", ""), "shown": True, "bear": e["state"] in V5_BEAR})
+    return out[-CYCLE_LEGS:]
+
+
+def _v5_watches(read):
+    """What would make this a trade from here, as trigger / stop lines (v4 shape). The pivot is left out: the base draws it."""
+    return [{"kind": w["kind"], "trigger": round(w["price"], 2), "stop": round(w["stop"], 2) if w.get("stop") else None}
+            for w in read.get("watch") or [] if w.get("price") and w["kind"] != "pivot"]      # the base already draws its pivot
+
+
+def _daily(ticker, asof, n=520):
+    rows = _db.bars().execute(
+        "SELECT ts,o,h,l,c,v FROM (SELECT ts,o,h,l,c,v FROM ohlcv WHERE ticker=? AND tf='D' AND ts<=? ORDER BY ts DESC LIMIT ?) ORDER BY ts",
+        (ticker, int(asof.replace("-", "")), n)).fetchall()
+    return [{"t": _ymd(r[0]), "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5] or 0} for r in rows if r[1] and r[4]]
+
+
+def _analyze_v5(ticker, asof, opts):
+    from .v5 import read as V5
+    t0 = time.time()
+    latest = asof is None
+    asof = asof or latest_day()
+    if not asof:
+        return {"error": "no daily bars available"}
+    bars = _daily(ticker, asof)
+    if len(bars) < 120:
+        return {"error": "%s: not enough daily bars as of %s (%d)" % (ticker, asof, len(bars))}
+    last = bars[-1]["t"]
+    if latest and _days(last, asof) > STALE_LATEST_DAYS:
+        return {"error": "%s: no daily bars since %s" % (ticker, last)}
+    bench = {b["t"]: b["c"] for b in _daily("SPY", last)} if ticker != "SPY" else None
+    r = V5.analyze_bars(bars, ticker, bench=bench, opts=opts)
+    if "error" in r:
+        return r
+    w = bars[-WINDOW:]
+    return {"ticker": ticker, "asof": last, "requested": asof, "window": [w[0]["t"], last], "bars": bars,
+            "clean": r["clean"], "card": r["card"], "thesis": r["thesis"], "read": r["read"], "context": "", "rs": [],
+            "candles": [], "cycle": _v5_cycle(r["read"], w[0]["t"]), "buydays": [], "gaps": [], "watches": _v5_watches(r["read"]),
+            "market": "", "raw": [], "timing": {}, "engine": "v5", "version": r["version"], "built_s": round(time.time() - t0, 2)}

@@ -200,7 +200,7 @@ describe('Event Timing: one interaction, one sample', () => {
     const c = cellsOf(p.inst.take())
     expect(c['0:typed'].n[2]).toBe(2)
     expect(c['0:other'].n[2]).toBe(1)
-    expect(c['0:tf'].n[5]).toBe(1)
+    expect(c['0:tf'].n[6]).toBe(1)   // 64 ms: over the 60 ms goal edge (bucket 6 since the 66 -> 60 move)
     expect(c['0:menu'].n[1]).toBe(1)
     expect(c['0:menu'].n[0]).toBe(0)
   })
@@ -512,7 +512,7 @@ describe("the double buffer's decisions (`buf`)", () => {
     for (const why of given) expect(RUM_BUFFER, why).toContain(why)
     // APPEND ONLY: an index keeps its meaning, so 'other' stays where it was and newer reasons follow it
     expect(RUM_BUFFER[30]).toBe('other')
-    expect(RUM_BUFFER.slice(31)).toEqual(['shadow-abandoned', 'device-hold'])
+    expect(RUM_BUFFER.slice(31)).toEqual(['shadow-abandoned', 'device-hold', 'date-replay'])
     expect(new Set(RUM_BUFFER).size).toBe(RUM_BUFFER.length)
   })
 })

@@ -483,6 +483,15 @@ def test_a_new_unrelated_indicator_after_a_script_takes_the_new_indicator_path(c
     assert "<current_script>" not in str(client.calls) and r.get("turn") not in ("script", "js")
 
 
+def test_a_build_verb_that_is_also_a_change_verb_over_unknown_words_is_asked(conv, clean_env, model, lane):
+    """(2026-12-05, AE-29) "make me a squiggle wave" after a script: "make" opens both a build and an edit, the words name
+    nothing of the script and nothing the door recognises, so the member is asked which they mean, with no call. Read
+    as a change verb, it would have been a paid edit of the script."""
+    client = model([])
+    r = ask(conv, "make me a squiggle wave", script=CARRIED)
+    assert client.calls == [] and r.get("carried_ask") is True, (r.get("turn"), r.get("gate"))
+
+
 def test_a_setting_follow_up_after_a_script_is_still_its_edit(conv, clean_env, model, lane):
     client = model([writes(ZIGZAG_8)])
     r = ask(conv, "make it 8%", script=CARRIED, snippets=SNIPPETS)

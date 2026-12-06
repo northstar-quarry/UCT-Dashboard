@@ -16,6 +16,7 @@ import json
 import math
 import re
 import socket
+import threading
 import time
 from datetime import datetime
 
@@ -30,7 +31,7 @@ from api.services.uct_agent.study import policy, present, series as S, today as 
 from api.services.uct_agent.study.store import STORE
 
 #: UCT_AGENT_STUDY_DATASETS fails closed; this module studies other things, so every dataset is listed by name
-from tests._study_fixtures import study_datasets_listed  # noqa: F401 — fixture used by name
+from tests._study_fixtures import WaitSpyPool, study_datasets_listed  # noqa: F401 — fixture used by name
 pytestmark = pytest.mark.usefixtures("study_datasets_listed")
 
 NOW = datetime(2026, 11, 25, 18, 0, tzinfo=T.ET)           # Wednesday, after the close
@@ -81,6 +82,23 @@ class World:
         self.breadth_skip: set = set()
         self.breadth_delay = 0.0
         self.breadth_calls: list = []
+        # a GATED store read (slow_store_bounded): the read starts, then waits for the test to open the gate, so whether
+        # the study waited for it is a fact about WORK (the read still in flight), never about the wall clock
+        self.gate = None
+        self.read_started = threading.Event()
+        self.read_finished = threading.Event()
+
+    def wait_gate(self):
+        if self.gate is None:
+            return
+        self.read_started.set()
+        self.gate.wait(GATE_MAX_S)
+        self.read_finished.set()
+
+
+#: how long a gated read waits for its gate at most: an UNBOUNDED wait in the study then gets the finished read after
+#: this long, so the test still fails on that mutant instead of hanging
+GATE_MAX_S = 5.0
 
 
 @pytest.fixture()
@@ -98,6 +116,7 @@ def world(monkeypatch):
 
     def sealed(universe, metric):
         w.breadth_calls.append(universe)
+        w.wait_gate()
         if w.breadth_delay:
             time.sleep(w.breadth_delay)
         if universe in w.breadth_refuse:
@@ -321,17 +340,29 @@ def test_freshness_honesty(world, monkeypatch, ds, rule):
         if ds == "price.daily":
             assert any("session in progress is not used" in x for x in res["tables"]["n1"].meta["notes"])
     elif rule == "slow_store_bounded":
+        # series.load waits for each field's pooled read at most LOAD_TIMEOUT_S (`fut.result(timeout=…)`), then answers
+        # `warming`. Measured as WORK, not wall time (the old `elapsed < 0.25 s` could flake on loaded CI runners): the
+        # store's read is GATED shut, so a bounded study answers `warming` while the read is still in flight; an
+        # unbounded wait would sit until the gate times out (GATE_MAX_S) and answer with the finished read instead.
         monkeypatch.setattr(S, "LOAD_TIMEOUT_S", 0.05)
-        if ds == "breadth.daily":
-            world.breadth_delay = 0.3
-        else:
+        pool = WaitSpyPool(S._pool)
+        monkeypatch.setattr(S, "_pool", pool)
+        world.gate = threading.Event()
+        if ds != "breadth.daily":
             slow = price_reads._load_bars
-            monkeypatch.setattr(price_reads, "_load_bars", lambda *a, **k: (time.sleep(0.3), slow(*a, **k))[1])
-        t0 = time.monotonic()
-        norm, why = P.validate(_read_plan(d["ref"]))
-        res = X.run(norm, user_id=7, turn_id=f"t-{ds}-{rule}")
-        assert time.monotonic() - t0 < 0.25
-        assert (res["nodes"][0]["status"], res["nodes"][0]["code"]) == ("unavailable", "warming")
+            monkeypatch.setattr(price_reads, "_load_bars", lambda *a, **k: (world.wait_gate(), slow(*a, **k))[1])
+        try:
+            norm, why = P.validate(_read_plan(d["ref"]))
+            res = X.run(norm, user_id=7, turn_id=f"t-{ds}-{rule}")
+            assert (res["nodes"][0]["status"], res["nodes"][0]["code"]) == ("unavailable", "warming"), res["nodes"][0]
+            # every field's wait HONOURS LOAD_TIMEOUT_S (read at call time): never no bound, never a fixed one (AUDIT-2 F3s)
+            assert pool.waits and all(w == S.LOAD_TIMEOUT_S for w in pool.waits), pool.waits
+            # the read WAS dispatched (however slowly the pool picked it up) and had NOT finished when the study answered
+            assert world.read_started.wait(GATE_MAX_S)
+            assert not world.read_finished.is_set()
+        finally:
+            world.gate.set()                                 # let the pooled read finish (no thread left waiting)
+            world.read_finished.wait(GATE_MAX_S)
     elif rule == "era_cut":
         _n, res = _run(_read_plan(d["ref"]), f"t-{ds}-{rule}")
         assert res["tables"]["n1"].rows[0]["date"] >= T.ERA_FLOOR["price.daily"]
@@ -443,8 +474,10 @@ def test_values_at_flags_dates_after_the_dataset_s_last_session(world):
                                                "at": "$n1"}, "args": {}}], "show": {"tables": ["$n2"]}}
     _n, res = _run(plan, "t-after")
     c = res["nodes"][1]["counts"]
-    assert c["after_history"] == 1 and c["missing"] == 0 and "after this dataset's latest session (2026-11-24)" in c["after_note"]
-    assert res["tables"]["n2"].rows[0]["pct_above_50sma"] is None
+    # KNOWABILITY (K1 / K3, 2026-12-05): breadth is published after the close, so the value read at an SPY event is the
+    # one published BY its close: 11-24's, which breadth holds (the store's SPY ends 11-25, so nothing is past it)
+    assert c["after_history"] == 0 and c["missing"] == 0 and c["read_before_close"] == ["UCT breadth"]
+    assert res["tables"]["n2"].rows[0]["pct_above_50sma.date"] == "2026-11-24"
 
 
 @pytest.mark.parametrize("op,qualifies", [("lte", True), ("lt", False), ("gte", True), ("gt", False), ("eq", True)])
@@ -494,7 +527,8 @@ def test_values_at_snaps_on_or_before_within_max_gap(world):
                                                "at": "$n1"}, "args": {"max_gap": "2S"}}], "show": {"tables": ["$n2"]}}
     _n, res = _run(plan, "tv")
     rows = res["tables"]["n2"].rows
-    assert rows[0]["date"] == "2008-10-15" and rows[0]["pct_above_50sma.date"] == "2008-10-15"
+    # KNOWABILITY (K1 / K3, 2026-12-05): read at an SPY event, breadth is the value published by its close (the session before)
+    assert rows[0]["date"] == "2008-10-15" and rows[0]["pct_above_50sma.date"] == "2008-10-14"
     last = rows[-1]                                  # 2026-10-21 is inside the breadth history
     assert last["pct_above_50sma"] is not None
 

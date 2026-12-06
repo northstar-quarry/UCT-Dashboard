@@ -103,6 +103,8 @@ function gridEntries(chartApiById, grid) {
       snap: {
         ref: c.id, label: `${name} (${c.sym || 'empty'})`, position: pos || null,
         symbol: c.sym, tf: c.tf, cs: r?.cs || {}, stored: r?.stored ?? null,
+        // C2-094: a cell's popover is mounted with the cell's id (GridChartCell chartId={cell.id})
+        alertScope: c.id,
         linkedCount: 0, group: null,
         cell: { x: i % cols, y: Math.floor(i / cols), w: 1, h: 1 },
         ...(sel === c.id ? { selected: true } : {}),
@@ -146,6 +148,9 @@ export function buildChartSource({ chartApiById, getWidgets, selectedChart = nul
         snap: {
           ref: e.ref, label: `${name} (${e.r.symbol})`, position: pos || null,
           symbol: e.r.symbol, tf: e.r.tf, cs: e.r.cs, stored: e.r.stored,
+          // C2-094: the id this chart's Indicator Alerts popover is mounted with (ChartWidget's paneChartId: the widget id, or
+          // widget:tab on an added chart tab) — what a "this chart only" indicator alert is scoped to
+          alertScope: e.r.tabId ? `${e.r.chartId}:${e.r.tabId}` : e.r.chartId,
           // the chart's hand-placed watermark (opts.watermarkPos), which beats cs.watermark.x/y; null = centred
           watermarkPos: e.r.watermarkPos ?? null,
           // the workspace chart theme this chart draws with ('sunrise' overrides the member's canvas colors)
@@ -868,7 +873,16 @@ export function scopeHostToGrid(host, { readCells = readServerCells } = {}) {
     epoch: () => `multichart:${host.epoch?.() ?? ''}`,
     boardVisit: () => `multichart:${host.boardVisit?.() ?? 0}`,
     otherWidgets: () => [],
-    persist: async () => (await grid()?.persist()) || { ok: false, reason: 'not-saved' },
+    // The grid's save, then the board's: a cell's SETTINGS are the main chart's, saved with the board (owner 2026-12-05,
+    // 1a), so a grid write is confirmed only once both are. No board writer (the screener): the grid's answer stands.
+    // Only when a board save is armed (a settings edit wrote the main chart): a cell's ticker or timeframe change is the
+    // grid's alone and must not wait on, or be failed by, the board's save.
+    persist: async (opts) => {
+      const g = (await grid()?.persist()) || { ok: false, reason: 'not-saved' }
+      if (!g.ok || typeof host.persist !== 'function') return g
+      if (typeof host.boardSavePending === 'function' && !host.boardSavePending()) return g
+      return host.persist(opts)
+    },
     saveBlocked: (keys = GRID_SAVE_KEYS) => hasWorkspaceConflict(keys),
     widgetInSync: buildCellSync({ readCells, localCell: (id) => grid()?.cells().find(c => c.id === id) || null }),
   }
@@ -902,6 +916,7 @@ export function buildWorkspaceHost({ chartApiById, getWidgets, selectedChart, bo
     // The board's persistence acknowledgment (ChartsWorkspace `persist`): resolves once the
     // server has accepted — or refused — this tab's current board. → { ok, conflict, reason }
     ...(widgetOps?.persist ? { persist: (opts) => widgetOps.persist(opts) } : {}),
+    ...(widgetOps?.savePending ? { boardSavePending: () => widgetOps.savePending() } : {}),
     // a save that persist would refuse as a conflict already — asked before a write touches the screen
     saveBlocked: (keys = BOARD_SAVE_KEYS) => hasWorkspaceConflict(keys),
     otherWidgets: () => (getWidgets() || []).filter(w => w.type !== 'chart').map(w => widgetLabel(w.type)),

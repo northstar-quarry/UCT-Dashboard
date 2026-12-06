@@ -27,7 +27,8 @@ const core = createWorkerCore({
   fetchFn: (...a) => fetch(...a),
   tabId,
   engineOpts: { codeId },
-  // the START of every pack / delta download waits a random 0-10 min (workerCore DOWNLOAD_JITTER_MS)
+  // the START of a pack / delta download waits a random 0-10 min; only the first seed of a timeframe on screen (never
+  // D) does not (workerCore DOWNLOAD_JITTER_MS)
   jitterMs: DOWNLOAD_JITTER_MS,
 })
 

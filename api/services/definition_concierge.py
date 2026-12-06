@@ -67,7 +67,9 @@ import logging
 import math
 import os
 import re
+import sys
 import threading
+import traceback
 from datetime import datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -134,9 +136,12 @@ MAX_MODEL_CALLS: int = 2
 #: reason `tests/test_llm_timeout_census.py` exists. The shared client's 60 s
 #: stays; only the attempt COUNT moves.
 #:
-#: The trade: a transient 429/503 is no longer retried for free. It also is not
+#: The trade: the SDK no longer retries a transient 429/503 for free. It also is not
 #: BILLED (nothing generated), and a member's own retry is ledgered and
-#: cap-checked -- which an SDK retry is not.
+#: cap-checked -- which an SDK retry is not. ⭐⭐ (2026-12-03, T165) the Create
+#: Indicator door makes its own ONE retry, outside the SDK, of a call that failed
+#: before any token (`transport_retryable`: a 503 / 529, a connection never made),
+#: and only with room left in the turn; a timeout is never retried.
 MAX_HTTP_RETRIES: int = 0
 
 #: The per-user daily cap, ON TOP OF ``cost_guard``'s global one. The global cap
@@ -1883,6 +1888,32 @@ def model_failure_gate(exc: Optional[BaseException]) -> str:
     return "model:transport"
 
 
+#: ⭐⭐ (2026-12-03 regression re-check, T165) provider statuses that say "not now" before a single token is generated:
+#: unavailable, overloaded. (review of #3838, 7: never a 502, which a proxy can answer after the request reached the
+#: model)
+_RETRY_STATUSES = frozenset({503, 529})
+
+
+def transport_retryable(exc: Optional[BaseException]) -> bool:
+    """May a failed model call be made ONCE MORE at no cost? True when the provider answered 503 / 529 (an error
+    RESPONSE: nothing was generated and nothing is billed), or when the connection was never made (refused or reset
+    while connecting, or the connect phase timed out: the request was never sent).
+
+    ⛔ NEVER a read timeout or a connection dropped after the request was sent: the model may have generated every token
+    by then (`charge_unreported` bills it at its worst case), and a second try would spend that budget twice. Every other
+    status (a 500, a 400, an account refusal) is not retried either. Never raises."""
+    try:
+        import anthropic
+        import httpx
+        if isinstance(exc, anthropic.APIStatusError):
+            return int(getattr(exc, "status_code", 0) or 0) in _RETRY_STATUSES
+        if isinstance(exc, anthropic.APIConnectionError):     # (an APITimeoutError is one too: its cause decides)
+            return isinstance(exc.__cause__, (httpx.ConnectError, httpx.ConnectTimeout))
+    except Exception:                               # noqa: BLE001
+        pass
+    return False
+
+
 #: WHY the provider refused the account, as a CLOSED set of words. The first whose pattern the provider's text
 #: matches is the class; a refusal by status alone is classed by the status.
 _ACCOUNT_REFUSAL_CLASSES: Tuple[Tuple[str, "re.Pattern"], ...] = (
@@ -2870,6 +2901,63 @@ def _foreign_words(words: List[Any], lexicon: Mapping[str, Any]) -> List[str]:
     return out
 
 
+def _catalogue_holds(phrase: str, text: str = None) -> bool:
+    """`data_catalogue.holds_name`, never raising (a catalogue that cannot load holds nothing)."""
+    try:
+        from api.services import data_catalogue
+        return data_catalogue.holds_name(phrase, text)
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return False
+
+
+def _catalogue_spans(text: Any) -> List[Tuple[int, int]]:
+    """`data_catalogue.name_spans`, never raising (a catalogue that cannot load writes no name)."""
+    try:
+        from api.services import data_catalogue
+        return data_catalogue.name_spans(text)
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return []
+
+
+def _inside_a_catalogue_name(phrase: Any, text: Any) -> bool:
+    """Is ``phrase`` part of a LONGER catalogue read name that ``text`` writes whole (hyphens read as spaces)? Never
+    raises."""
+    try:
+        from api.services import data_catalogue
+        fold = lambda x: re.sub(r"\s+", " ", str(x or "").replace("-", " ")).strip().lower()  # noqa: E731
+        p, words = fold(phrase), fold(text)
+        if len(p) < 3:
+            return False
+        rx = re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+        for seg in data_catalogue._name_segments():
+            seg = fold(seg)
+            if len(seg) > len(p) and rx.search(seg) and re.search(r"(?<![a-z0-9])" + re.escape(seg) + r"(?![a-z0-9])", words):
+                return True
+    except Exception:                              # noqa: BLE001 -- the refusal stands as it was
+        return False
+    return False
+
+
+def _named_output_line(phrase: str, text: str) -> bool:
+    """⭐⭐ (2026-12-04, capability matrix C0161) Is ``phrase`` an output line of a named indicator the same request names
+    ("just the Stop Long line of Chande Kroll Stop")? "Stop Long" was refused as an unknown indicator. Never raises."""
+    try:
+        from api.services import named_indicators
+        p, words = phrase.strip().lower(), " " + re.sub(r"\s+", " ", str(text or "").lower()) + " "
+        for e in named_indicators.entries():
+            labels = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
+            if p in labels and any(f" {n} " in words or f" {n}'" in words or f" {n}," in words or f" {n}." in words
+                                   for n in [str(e.get("name") or "").lower(), *[str(a).lower() for a in e.get("aliases") or []]] if n):
+                return True
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return False
+    return False
+
+
+#: Words a member closes or opens a request with ("Thanks a lot"): never the last word of an indicator's name.
+_COURTESY_WORDS = frozenset({"thanks", "thank", "thx", "ty", "cheers", "please", "pls", "plz", "appreciated"})
+
+
 def _named_phrases(prompt: str, already_found: List[dict],
                    strict_lexicon: Optional[Mapping[str, Any]] = None) -> List[dict]:
     """Runs of two-or-more proper-noun-shaped words `prompt` contains that no
@@ -2911,8 +2999,25 @@ def _named_phrases(prompt: str, already_found: List[dict],
         # ⭐ A REQUEST OPENER IS NOT PART OF A NAME (`strict_lexicon` only): "Add Inside bar" is the
         # word "Inside" after a verb, not an indicator called "Add Inside".
         first = i + 1 if strict_lexicon is not None and _opens_a_sentence(text, words[i]) else i
-        if j - first >= 2:
-            start, end = words[first].start(), words[j - 1].end()
+        # ⭐⭐ (2026-12-04, capability matrix Set I, five "long" items) A COURTESY WORD IS NO PART OF A NAME
+        # (`strict_lexicon` only): "add Hikkake Pattern Thanks a lot, ..." read "Hikkake Pattern Thanks" as an unknown
+        # indicator, the request was cut out with it, and the member was told nothing had been asked for
+        k = j
+        while strict_lexicon is not None and k > first and words[k - 1].group(0).lower().strip(".,!") in _COURTESY_WORDS:
+            k -= 1
+        # ⭐⭐ (2026-12-05, capability matrix sealed half: 7 false refusals) A WORD OF A CATALOGUE NAME THE MEMBER WROTE
+        # WHOLE IS DATA, NOT PART OF AN UNKNOWN NAME (`strict_lexicon` only): taken off the run's ends, so "Large
+        # Speculators If" leaves "If" (no name) and "Stocks Above" inside "% of Stocks Above two hundred-Day MA over US"
+        # leaves nothing (`data_catalogue.name_spans`). A name with an unknown word in its MIDDLE stays one name.
+        if strict_lexicon is not None and k - first >= 1:
+            covered = _catalogue_spans(text)
+            inside = lambda w: any(a <= w.start() and w.end() <= b for a, b in covered)   # noqa: E731
+            while k > first and inside(words[k - 1]):
+                k -= 1
+            while first < k and inside(words[first]):
+                first += 1
+        if k - first >= 2:
+            start, end = words[first].start(), words[k - 1].end()
             phrase = text[start:end]
             overlaps = any(start < f["end"] and f["start"] < end for f in already_found)
             # ⭐ THE WHOLE-PHRASE RULE (`strict_lexicon`): one known word inside a short Title-Case
@@ -2924,18 +3029,21 @@ def _named_phrases(prompt: str, already_found: List[dict],
             # ⭐ 2026-11-25 -- AND A SCREENER COLUMN THE REQUEST NAMES WHOLE ("the Market Cap") accounts for its
             # own words in the same way: its words are no vocabulary (`_lexicon_vocabulary`), so they are taken
             # off the run here, where the column itself was matched.
-            rest = [w for w in words[first:j]
+            rest = [w for w in words[first:k]
                     if not any(((whole and f.get("section") == whole) or _is_column_entry(f))
                                and f["start"] <= w.start() and w.end() <= f["end"] for f in already_found)]
             # ⭐ 2026-11-21 -- A RUN MADE ONLY OF RELATION WORDS IS A RELATION, never a name (`strict_lexicon` only).
-            only_relations = strict_lexicon is not None and _only_relation_words(words[first:j], strict_lexicon)
-            if (not overlaps or (strict_lexicon is not None and j - first <= NAME_MAX_WORDS
-                                 and _foreign_words(rest, strict_lexicon))) and not only_relations:
+            only_relations = strict_lexicon is not None and _only_relation_words(words[first:k], strict_lexicon)
+            # ⭐⭐ (2026-12-04, matrix A0820) A NAME THE DATA CATALOGUE HOLDS IS DATA (`strict_lexicon` only): "Small
+            # Speculators" in "Aluminum COT · Small Speculators" names a series UCT serves, never an unknown indicator
+            held = strict_lexicon is not None and (_catalogue_holds(phrase, text) or _named_output_line(phrase, text))
+            if (not overlaps or (strict_lexicon is not None and k - first <= NAME_MAX_WORDS
+                                 and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
                 out.append({"kind": NAMED_ENTRY, "key": phrase, "section": None,
                             "start": start, "end": end, "matched_as": phrase})
             i = j
         else:
-            i += 1
+            i = j if k < j else i + 1
     return out
 
 
@@ -3260,6 +3368,14 @@ def plan(prompt: str, kind: str = INDICATOR_KIND, *,
                     "and reviewed."),
             })
             continue
+        if strict_names and _inside_a_catalogue_name(match["matched_as"], text):
+            # ⭐⭐ (2026-12-04, capability matrix A2552) a vocabulary word INSIDE a catalogue read's name the member wrote
+            # whole is that read: "put Small-Cap vs Nasdaq" (UCTSC, IWM/QQQ) was refused as the concept "small cap"
+            continue
+        if strict_names and concept_vocabulary.refused_elsewhere(match["key"], text, vocab):
+            # ⭐⭐ (2026-12-04, capability matrix Set F F0084) "show me if the trend is strong or weak" asks for trend
+            # strength (ADX, the slope of an average), never RS, momentum or quality: the model builds it and says which
+            continue
         answer = concept_vocabulary.resolve(match["key"], vocab=vocab, table=table)
         if answer["ok"]:
             concepts_by_clause.setdefault(index, []).append(
@@ -3518,6 +3634,22 @@ def _repair_turns(messages: List[dict], msg: Any, tool_input: Optional[dict],
     return out
 
 
+def crash_site(exc: Optional[BaseException] = None) -> str:
+    """⭐⭐ (2026-12-03) WHERE A DOOR TURN RAISED, ON ONE LOG LINE: the exception's TYPE and its innermost frame
+    (``KeyError at door_shape_gates.py:85 in _bounds``), never its message, which can echo the member's words or the
+    model's answer. ⚰️ Prod splits a traceback into one log entry per line and interleaves them with other requests,
+    so the ERROR line of an internal:error carried no type and no frame; finding the exception meant fetching the
+    surrounding second of every line. Call it inside the ``except`` (no argument: the exception being handled)."""
+    exc = exc if exc is not None else sys.exc_info()[1]
+    if exc is None:
+        return "no exception"
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return type(exc).__name__
+    last = frames[-1]
+    return f"{type(exc).__name__} at {os.path.basename(last.filename)}:{last.lineno} in {last.name}"
+
+
 def _internal_error(stage: str, not_understood: Any,
                     understanding: Mapping[str, Any]) -> Dict[str, Any]:
     """⭐ P0 (2026-10-05) -- THE CONTROLLED ANSWER FOR A GENUINE BUG after the
@@ -3525,7 +3657,7 @@ def _internal_error(stage: str, not_understood: Any,
     HTTP 500 after the spend. ⛔ NOT SWALLOWED: the traceback is LOGGED at error
     level (call this only from inside an ``except``), and the gate names it as an
     internal fault, never as a refusal of the member's request."""
-    logger.exception("[concierge] unexpected failure at the %s stage", stage)
+    logger.exception("[concierge] unexpected failure at the %s stage: %s", stage, crash_site())
     return {"ok": False, "gate": "internal:error",
             "reason": REFUSALS["internal:error"],
             "not_understood": not_understood,

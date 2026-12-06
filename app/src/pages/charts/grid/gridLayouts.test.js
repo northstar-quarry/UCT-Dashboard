@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   LAYOUTS, GRID_MAX_CELLS, makeLayout, parseLayoutId,
-  makeDefaultState, reconcileCells, sanitizeState, makeEmptyCell,
+  makeDefaultState, reconcileCells, sanitizeState, makeEmptyCell, gridTemplateLayout,
 } from './gridLayouts'
 
 describe('gridLayouts', () => {
@@ -116,5 +116,20 @@ describe('gridLayouts', () => {
     expect(s2.groupsMode).toBe(true)
     // no group + no flag stays off
     expect(sanitizeState({ layout: '2x2', cells: [] }).groupsMode).toBe(false)
+  })
+})
+
+// Owner 2026-12-05 (1a): cells draw the main chart, so a saved grid is tickers, timeframes and shape.
+// A member's stored per-cell settings stay in their grid state (kept, not read): never deleted.
+describe('a saved grid carries no chart settings', () => {
+  const state = { layout: '1x2', cells: [
+    { id: 'a', sym: 'SPY', tf: 'D', chartType: 'bars', settings: { background: '#000000' } },
+    { id: 'b', sym: 'QQQ', tf: 'W', chartType: null },
+  ] }
+  it('gridTemplateLayout stores sym and tf only', () => {
+    expect(gridTemplateLayout(state).cells).toEqual([{ sym: 'SPY', tf: 'D' }, { sym: 'QQQ', tf: 'W' }])
+  })
+  it('sanitizeState still keeps a stored cell blob (not read, not deleted)', () => {
+    expect(sanitizeState(state).cells[0].settings).toEqual({ background: '#000000' })
   })
 })

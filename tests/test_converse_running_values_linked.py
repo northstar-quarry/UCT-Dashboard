@@ -278,11 +278,13 @@ def test_asked_for_by_a_name_that_is_not_checked_yet_it_is_built_and_says_both_t
     model([emits(env(0, [{"op": "create", "name": "Two-pole smoother of the close", "placement": "price",
                           "outputs": [{"key": "smooth", "label": "Smoothed close", "tree": SMOOTHER}]}],
                      reply="A two-pole smoother of the close."))])
-    r = conv.converse("add the super smoother, period 10", user_id="u1", view=empty_view(0))
+    # (2026-12-03, checked smoothing recipes) the Super Smoother is a checked entry now; the Instantaneous Trendline, also
+    # an Ehlers two-pole filter, is a name still waiting for its check
+    r = conv.converse("add the instantaneous trendline, period 10", user_id="u1", view=empty_view(0))
     assert r["ok"] is True and r["attempts"] == 1, r.get("reason")
     texts = [a["text"] for a in r["envelope"]["assumptions"]]
     assert len(texts) == 2
-    assert any(t.startswith("Super Smoother is not in UCT's checked library yet") for t in texts)
+    assert any(t.startswith("Instantaneous Trendline is not in UCT's checked library yet") for t in texts)
     assert any("2 linked running values" in t for t in texts)
 
 

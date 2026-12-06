@@ -51,3 +51,24 @@ describe('TreemapView valFontSize (newsletter internals panel, 2026-09-26)', () 
     expect(captured.label.rich.val.lineHeight).toBe(29)
   })
 })
+
+describe('TreemapView gutter (newsletter Signature skin, 2026-12-05)', () => {
+  it('a gutter colour draws card-coloured 2px gutters and softly rounded tiles', () => {
+    render(<TreemapView {...base} options={{ weightBy: 'curated', gutter: '#1a1b1f' }} />)
+    for (const c of children()) {
+      expect(c.itemStyle).toMatchObject({ borderColor: '#1a1b1f', borderWidth: 2, borderRadius: 5 })
+    }
+    const [l0, l1] = captured.series[0].levels
+    expect(l0.itemStyle).toMatchObject({ gapWidth: 2, borderColor: '#1a1b1f' })
+    expect(l1.itemStyle).toMatchObject({ borderColor: '#1a1b1f', borderRadius: 5 })
+  })
+  it('CONTROL: no gutter -> 1px page-ground borders, no radius (the Breadth page as before)', () => {
+    render(<TreemapView {...base} options={{ weightBy: 'curated' }} />)
+    for (const c of children()) {
+      expect(c.itemStyle.borderWidth).toBe(1)
+      expect(c.itemStyle.borderRadius).toBeUndefined()
+      expect(c.itemStyle.borderColor).not.toBe('#1a1b1f')
+    }
+    expect(captured.series[0].levels[0].itemStyle.gapWidth).toBe(1)
+  })
+})

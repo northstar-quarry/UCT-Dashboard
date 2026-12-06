@@ -57,6 +57,8 @@ import { widgetControls } from '../../widgets/widgetControls'
 import { isHidden, refusalFor, DEFAULT_SORT, DEFAULT_ORDER_WORDS, hiddenPhraseIn, FLOW_FIELDS } from './scanHidden'
 import { composeRefine, refineRefusal, persistLastScreen, restoreLastScreen, NO_LAST_SCREEN, UNIVERSE_KEYS } from './scanRefine'
 import { keepPlan, withValue, unknownNotes } from './scanUnknowns'
+import { COMPARE_KEEPS, compareSymbols, compareWords, readIncomplete, tooWide } from './screenCompare'
+import { resolveAsOfDate, asOfSpec, readAsOf, refusedLine, asOfAnswer, asOfSymbols, asOfCard, asOfRunCard } from './screenAsOf'
 
 // W1.1 R-05: a message shaped like a screen or a refinement of one (a screen verb, "only / just", a universe noun, a
 // "which stocks" question) — the gate for claiming a hidden-field PHRASE before the planner (screener.run `fast`)
@@ -152,14 +154,31 @@ async function json(r, what) {
 }
 
 const cache = { meta: null, metaAt: 0, metaP: null, options: null, optionsAt: 0, optionsP: null, saved: null, savedAt: 0, last: null, lastConv: null, restoreP: null, said: null }
-export function _resetScreenerCache() { cache.said = null; cache.meta = null; cache.metaAt = 0; cache.metaP = null; cache.options = null; cache.optionsAt = 0; cache.optionsP = null; cache.saved = null; cache.savedAt = 0; cache.last = null; cache.lastConv = null; cache.restoreP = null }
+export function _resetScreenerCache() { cache.said = null; cache.meta = null; cache.metaAt = 0; cache.metaP = null; cache.options = null; cache.optionsAt = 0; cache.optionsP = null; cache.saved = null; cache.savedAt = 0; cache.last = null; cache.lastConv = null; cache.restoreP = null; cache.lastTurn = null; RUN_ATTEMPT.turn = null }
 
 // ── the LAST SCREEN, per conversation (W1-C C-01) ──
 /** Record the screen just run as the conversation's last screen and persist it server-side (fire-and-forget). */
 function setLast(last) {
   cache.last = last
   cache.lastConv = activeConversationId()
+  cache.lastTurn = currentTurnId()                 // SC-5: the member turn the last screen ran in (never persisted)
   persistLastScreen(last)
+}
+// ── SC-5: did a screen this request tried to run NOT run? (screener.saveAs must then never save the EARLIER one) ──
+// `attemptTurn` is set when screener.run / screener.runSaved starts answering; `lastTurn` when a screen actually ran.
+// Keyed on trace.js's member turn (one per message / panel action), so Apply (a later turn) is never affected.
+const RUN_ATTEMPT = { turn: null }
+const noteAttempt = () => { RUN_ATTEMPT.turn = currentTurnId() }
+/** True only when, in THIS member turn, a screen was attempted and none ran. */
+export function screenFailedThisTurn() {
+  const t = currentTurnId()
+  return !!t && RUN_ATTEMPT.turn === t && cache.lastTurn !== t
+}
+/** A wire spec in the Screener's own words, with its order or rank: what a saved screen will hold (the saveAs card). */
+export function specWordsOf(spec) {
+  const s = spec || {}
+  const order = s.rank ? `ranked by ${rankWords(s.rank)}` : s.sort?.key ? `sorted by ${fieldOf(s.sort.key)?.label || s.sort.key}, ${s.sort.dir === 'asc' ? 'lowest' : 'highest'} first` : null
+  return [specWords(s), order].filter(Boolean).join('; ')
 }
 /** Is the screen held here the CURRENT conversation's? A screen run before the chat had an id (a new chat gets its
  *  id on its first turn) belongs to whichever chat is open now; one from another chat does not. Sync. */
@@ -1032,6 +1051,54 @@ async function produceSymbols(spec, { name = null, savedId = null, notes: extra 
   }
 }
 
+// ── SC-7: COMPARE TWO SAVED SCREENS (screener.runSaved `compare`; the set logic is screenCompare.js) ──
+const savedSpecOf = (s) => ({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null })
+// SC-7 × SC-8: a compare runs both screens TODAY; a past-day compare is not built, so the two are refused together —
+// never a today's compare said as of a past day, never a past day with the compare dropped
+export const COMPARE_AND_DATE = "I can compare two screens on today's results, or run one screen as of a past day, but not both at once yet"
+/** Before anything runs: the second screen exists, and NEITHER screen names a hidden rating (F-16, by its own name). */
+function comparePrecheck(lib, first, compare) {
+  const { s: second, why } = resolveSavedOrSay(lib, compare?.screen)
+  if (!second) return why || "I couldn't find that saved screen"
+  for (const x of [first, second]) {
+    const hidden = hiddenRefusal(savedSpecOf(x))
+    if (hidden) return `your screen “${x.name}” can't run here: ${hidden}`
+  }
+  if (!COMPARE_KEEPS.includes(compare?.keep)) return 'say which names you want: the ones in both, or the ones in only one of them'
+  return null
+}
+/** Both screens run fresh (the Screener's own route, every match up to FILL_MAX) → the set, or { error }. */
+async function compareSaved(lib, first, compare) {
+  const why = comparePrecheck(lib, first, compare)
+  if (why) return { error: why }
+  const second = resolveSavedOrSay(lib, compare.screen).s
+  const [ra, rb] = await Promise.all([first, second].map(x => resultOf(savedSpecOf(x), ['ticker'], FILL_MAX)))
+  const side = (r) => ({ symbols: r.rows.map(x => x.ticker).filter(Boolean), total: r.total, cut: !!r.cut })
+  const a = side(ra)
+  const b = side(rb)
+  const c = compareSymbols(a, b, compare.keep)
+  const nameOf = (w) => (w === 'first' ? first.name : second.name)
+  if (!c.ok) return { error: c.incomplete ? readIncomplete(nameOf(c.which)) : c.which ? tooWide(nameOf(c.which), c.total, FILL_MAX) : 'say which names you want: the ones in both, or the ones in only one of them' }
+  return { first, second, a, b, symbols: c.symbols, res: ra.res }
+}
+async function answerCompare(lib, first, compare, show) {
+  let c
+  try { c = await compareSaved(lib, first, compare) } catch (e) { return `I didn't compare them: ${String(e?.message || 'the Screener could not answer').replace(/\.$/, '')}.` }
+  if (c.error) return `I didn't compare them: ${c.error}.`
+  const w = compareWords(compare.keep, c.first.name, c.second.name)
+  const of = ` (of ${c.a.total.toLocaleString()} in “${c.first.name}” and ${c.b.total.toLocaleString()} in “${c.second.name}”)`
+  const when = c.res?.snapshot_date ? ` Data: ${c.res.snapshot_date} snapshot.` : ''
+  if (!c.symbols.length) return `${w.none}${of}.${when}`
+  const shown = Math.min(SHOW_MAX, Math.max(1, show || SHOW_DEFAULT))
+  const rows = c.symbols.slice(0, shown)
+  const placeIn = (list, sym) => { const i = list.indexOf(sym); return i < 0 ? '—' : String(i + 1) }
+  return {
+    text: `${w.found(c.symbols.length)}${of}.${rows.length < c.symbols.length ? ` Showing the first ${rows.length}.` : ''}${when}`,
+    table: { columns: [{ key: 'ticker', label: 'Symbol' }, { key: 'a', label: `# in ${c.first.name}` }, { key: 'b', label: `# in ${c.second.name}` }],
+      rows: rows.map(sym => ({ ticker: sym, a: placeIn(c.a.symbols, sym), b: placeIn(c.b.symbols, sym) })) },
+  }
+}
+
 /** Can the Screener page itself hold this spec (no measure conditions)? */
 export const screenerExpressible = (spec) => !(spec?.post || []).length
 
@@ -1110,7 +1177,11 @@ const COMPOSE_RULES = 'filters are ANDed. Field vs field: {field, op: gt_col|gte
   + 'Up 5% today or 15% on the week: logic = "{\\"any\\":[{\\"field\\":\\"chg_pct_1d\\",\\"op\\":\\"gte\\",\\"value\\":5},{\\"field\\":\\"chg_pct_1w\\",\\"op\\":\\"gte\\",\\"value\\":15}]}". '
   + 'rank = a JSON STRING of [{"field":…,"weight":…,"lower_better":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member\'s, ask if unclear. '
   + 'Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. '
-  + 'mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.'
+  + 'mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. '
+  // SC-8 for screener.run: its hint is at the manifest's 1000-character cap, so the rule is said here, with the other screen
+  // rules — kept this short because the fullest screen contexts sit ~50 bytes under CONTEXT_BUDGET_BYTES (a longer rule
+  // compacts their field notes away; SAT-1 capture)
+  + 'date: a past day they name; else null.'
 const LOGIC_OFF_RULE = 'logic is OFF on this server: a tree runs only if it is exactly a flat screen (any of one list field\'s values, none of them), and anything else is refused. Say so, offer the conditions one at a time, never approximate it.'
 // Does a screen use a list field (its values must be read before it can run)?
 const usesList = (args) => [...(args?.filters || []), ...leavesOfArgs(args)].some(x => fieldOf(String(x?.field ?? x?.key ?? ''))?.type === 'list')
@@ -1163,6 +1234,35 @@ export function fieldNotes(fields) {
     notes[f.key] = sentencesOf(f.description).map(s => (mark.has(s) ? `[${mark.get(s)}]` : s)).join(' ')
   }
   return Object.keys(notes).length ? { notes, key } : null
+}
+
+// ── SC-8 for screener.run: an ad-hoc screen AS OF a past session (the #3907 past-day route, screenAsOf.js) ──
+// ⛔ The date words resolve through the ONE resolver (resolveAsOfDate): a future day is refused, a missing year that lands in
+//    the future is asked, a span / today are said — before any card or fetch.
+// ⛔ A watchlist universe (`within`) is TODAY's list: never read back onto a past day — refused, never stripped.
+// ⛔ A latest-session condition ("(latest session)" fields, spec.post) is today's session: refused, never re-read as that day.
+// ⛔ A hidden UCT rating (F-16) is refused by name, as for every screen. Nothing else differs from runSaved's past-day read.
+/** The date / universe problems readable from the args alone → the sentence (no period), or null. */
+export function runDateProblem(args) {
+  const d = resolveAsOfDate(args?.date)
+  if (d.error) return d.error.replace(/\.$/, '')
+  if (args?.within != null && String(args.within).trim() !== '') return 'A past-day scan reads the whole market — a watchlist is today\'s list, so I can\'t limit that day\'s screen to it. Ask for the past day without the list, or run the list\'s screen for today'
+  return null
+}
+/** The spec problems for a past-day read → the reason (no period), or null. */
+export function asOfSpecProblem(spec) {
+  if ((spec?.post || []).length) return 'it uses the latest session\'s data, which is today\'s, not that day\'s'
+  return hiddenRefusal(asOfSpec({ spec }))
+}
+/** One past-day read of a built screen → { res } | { error: <the sentence to say, with its period> }. */
+async function runAsOf(b, date) {
+  const d = resolveAsOfDate(date)
+  if (d.error) return { error: d.error }
+  const name = b.name || null
+  const p = asOfSpecProblem(b.spec)
+  if (p) return { error: refusedLine(name, d.day, p) }
+  const r = await readAsOf(asOfSpec({ spec: b.spec }), d.day)
+  return r.error ? { error: refusedLine(name, d.day, r.error) } : r
 }
 
 let registered = false
@@ -1240,11 +1340,13 @@ export function registerScreenerCapabilities() {
         rank: { type: ['string', 'null'] },
         // P4 SCAN-E2E: a saved screen to start from (an id in savedScreens); this op's conditions / order / rank compose onto it
         base: { type: ['string', 'null'] },
+        // SC-8: this screen AS OF a past session (screenAsOf.js); null = today's screen, exactly as before
+        date: { type: ['string', 'null'] },
       },
-      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base'], additionalProperties: false,
+      required: ['filters', 'sort_field', 'sort_dir', 'mode', 'show', 'as', 'within', 'logic', 'rank', 'base', 'date'], additionalProperties: false,
     },
-    // args from before composition existed (fast paths, stored plans, older tests) read as no group, no rank, no base
-    absentAsNull: ['logic', 'rank', 'base'],
+    // args from before composition existed (fast paths, stored plans, older tests) read as no group, no rank, no base, today
+    absentAsNull: ['logic', 'rank', 'base', 'date'],
     // `within`: one of the member's own watchlists — the Screener's own "My Lists" universe (wl:<id>)
     argRefs: { within: 'watchlist' },
     // W1.1 R-01 (LT-3, live "sort them by 3 month performance" refused as off-schema): a refinement that only re-orders
@@ -1269,21 +1371,34 @@ export function registerScreenerCapabilities() {
     produces: SYMBOLS,
     // Checked before a proposal (catalog permitting; the engine re-checks at apply).
     validateProduce(args, _target, host) {
+      // SC-8: a past day the member named is checked first (a future day, a span, today), before any card
+      if (args?.date != null) { const d = runDateProblem(args); if (d) return d }
       if (!cache.meta) return null
       if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return null     // re-checked at apply (specFor reads them)
       const b = buildSpec(args, { lenient: true, host })
+      if (!b.error && args?.date != null) { const p = asOfSpecProblem(b.spec); if (p) return p }
       return b.error ? `the screen can't run: ${b.error}` : null
     },
     describeProduce(args, _target, host) {
       // K8: the saved screens not read yet: said as such (read fresh at Apply, where an unknown one is refused), never guessed
       if (args?.base != null && String(args.base).trim() !== '' && !cache.saved) return 'Run your saved screen with the changes you asked for — your screens are read when you apply, and nothing runs if it isn\'t there'
       const b = buildSpec(args, { lenient: true, host })
+      // SC-8: AS OF that day on the card, before anything runs
+      const day = args?.date != null && !b.error ? resolveAsOfDate(args.date).day : null
+      if (day) return asOfRunCard(`${b.name ? `your screen “${b.name}” as ` : ''}${specWords(b.spec)}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''}`, day)
       const when = (b.spec?.post || []).length ? ' (latest completed session)' : ''
       return b.error ? 'Run the screen' : `${b.name ? `Run your screen “${b.name}” as ` : 'Screen for '}${specWords(b.spec)}${when}${b.spec.sort ? `, sorted by ${fieldOf(b.spec.sort.key)?.label || b.spec.sort.key}` : ''}${b.spec.rank ? `, ranked by ${rankWords(b.spec.rank)}` : ''} — run fresh when you apply`
     },
     async produce(args, host) {
+      if (args?.date != null) { const d = runDateProblem(args); if (d) throw new Error(d) }
       const b = await specFor(args, host)
       if (b.error) throw new Error(b.error)
+      if (args?.date != null) {
+        // SC-8: that day's names, in the server's order — one read of the past-day route; never today's screen
+        const r = await runAsOf(b, args.date)
+        if (r.error) throw new Error(r.error.replace(/\.$/, ''))
+        return asOfSymbols(b.name || null, r.res, FILL_MAX)
+      }
       return produceSymbols(b.spec, { notes: b.notes, name: b.name || null })
     },
     // ⭐ STABILIZATION (2026-10-11 live check, owner ruling: the WHOLE market). Two obvious phrasings,
@@ -1333,10 +1448,19 @@ export function registerScreenerCapabilities() {
       return null
     },
     async answer(_snap, args, host) {
+      noteAttempt()                                 // SC-5: a screen is attempted in this turn (see screenFailedThisTurn)
+      // SC-8: a past day the member named that can't be read (future, a span, today) is said before anything is fetched
+      if (args?.date != null) { const d = runDateProblem(args); if (d) return `${d}.` }
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let b
       try { b = await specFor(args, host) } catch (e) { return `I didn't run it: ${e?.message || 'the Screener could not be read'}.` }
       if (b.ask) return b.ask
+      if (args?.date != null && !b.error) {
+        // SC-8: AS OF a past session — one read of the past-day route; never the conversation's last screen (a later "these"
+        // must not re-run TODAY's screen in its place)
+        const r = await runAsOf(b, args.date)
+        return r.error ? r.error : asOfAnswer(b.name || null, r.res, Math.min(SHOW_MAX, args.show || SHOW_DEFAULT))
+      }
       if (b.error) return `I didn't run it: ${b.error}.`
       // the engine's own refusal (a group on a server that has them off, a rule of its own) is the answer, in a sentence
       try {
@@ -1357,25 +1481,61 @@ export function registerScreenerCapabilities() {
     hints: 'target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). '
       + 'as: name its RESULT when a later op in the same request uses its stocks; else null. '
       + 'A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. '
-      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.',
-    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] }, }, required: ['screen', 'show', 'as'], additionalProperties: false },
+      + 'A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.'
+      + ' TWO saved screens compared ("in both", "in X but not Y"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null.'
+      + ' date: a PAST day the member names for it ("as of Nov 20", "on last Friday"), in their words; else null.',
+    args: { type: 'object', properties: { screen: { type: 'string' }, show: { type: ['integer', 'null'] }, as: { type: ['string', 'null'] },
+      // SC-7: compare with a second saved screen (screenCompare.js); null = run this one screen, exactly as before
+      compare: { type: ['object', 'null'], properties: { screen: { type: 'string' }, keep: { type: 'string', enum: COMPARE_KEEPS } }, required: ['screen', 'keep'], additionalProperties: false },
+      // SC-8: that screen AS OF a past session (screenAsOf.js); null = today's screen, exactly as before
+      date: { type: ['string', 'null'] },
+    }, required: ['screen', 'show', 'as', 'compare', 'date'], additionalProperties: false },
+    // a plan written before `compare` / `date` existed (fast paths, stored plans) runs the one screen today, exactly as before
+    absentAsNull: ['compare', 'date'],
     produces: SYMBOLS,
     // P4 SCAN-E2E: a screen that is not there is refused before any card (it used to be found missing only at Apply)
-    validateProduce({ screen }) {
+    validateProduce({ screen, compare, date }) {
+      if (compare && date != null) return COMPARE_AND_DATE
+      if (date != null) { const d = resolveAsOfDate(date); if (d.error) return d.error.replace(/\.$/, '') }
       if (!cache.saved) return null
       const { s, why } = resolveSavedOrSay(cache.saved, screen)
-      return s ? null : (why || "I couldn't find that saved screen")
+      if (!s) return why || "I couldn't find that saved screen"
+      return compare ? comparePrecheck(cache.saved, s, compare) : null
     },
-    describeProduce({ screen }) {
-      const s = cache.saved && resolveSavedOrSay(cache.saved, screen).s
+    describeProduce({ screen, compare, date }) {
+      if (compare && cache.saved) {
+        const a = resolveSavedOrSay(cache.saved, screen).s
+        const b = resolveSavedOrSay(cache.saved, compare.screen).s
+        if (a && b) return `${compareWords(compare.keep, a.name, b.name).card} — both run fresh when you apply`
+      }
+      const d = date != null ? resolveAsOfDate(date) : null
+      const named = cache.saved && resolveSavedOrSay(cache.saved, screen).s
+      if (d?.day && named) return asOfCard(named.name, d.day)
+      const s = named
       const label = s ? `“${s.name}”` : String(screen).startsWith(BY_NAME) ? `“${String(screen).slice(BY_NAME.length)}”` : String(screen)
       return `Run your screen ${label} — fresh when you apply`
     },
-    async produce({ screen }) {
+    async produce({ screen, compare, date }) {
       await loadMeta()
       const lib = await loadSaved()
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) throw new Error(why || "that saved screen isn't there any more")
+      if (compare && date != null) throw new Error(COMPARE_AND_DATE)
+      if (compare) {
+        const c = await compareSaved(lib, s, compare)
+        if (c.error) throw new Error(c.error)
+        const w = compareWords(compare.keep, c.first.name, c.second.name)
+        return { symbols: c.symbols, count: c.symbols.length, cap: FILL_MAX, summary: c.symbols.length ? w.found(c.symbols.length) : w.none }
+      }
+      if (date != null) {
+        const d = resolveAsOfDate(date)
+        if (d.error) throw new Error(d.error.replace(/\.$/, ''))
+        const hidden = hiddenRefusal(asOfSpec(s))                     // SC-1 §2d: refused, never stripped
+        if (hidden) throw new Error(hidden)
+        const r = await readAsOf(asOfSpec(s), d.day)
+        if (r.error) throw new Error(refusedLine(s.name, d.day, r.error).replace(/\.$/, ''))
+        return asOfSymbols(s.name, r.res, FILL_MAX)
+      }
       return produceSymbols({ filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }, { name: s.name, savedId: s.kind === 'yours' ? s.id : null })
     },
     fast: ({ raw }) => {
@@ -1394,12 +1554,25 @@ export function registerScreenerCapabilities() {
       const one = f.kind === 'fuzzy' ? all.filter(s => s.name === f.name) : []
       return one.length === 1 ? { screen: one[0].id, show: null, as: null } : null
     },
-    async answer(_snap, { screen, show }) {
+    async answer(_snap, { screen, show, compare, date }) {
+      noteAttempt()                                 // SC-5: a screen is attempted in this turn (see screenFailedThisTurn)
       try { await metaWithin() } catch { return META_UNAVAILABLE }
       let lib
       try { lib = await loadSaved() } catch (e) { return `I couldn't run it: ${e?.message || 'your screens could not be read'}.` }
       const { s, why } = resolveSavedOrSay(lib, screen)
       if (!s) return why ? `${why}.` : "I couldn't find that saved screen."
+      if (compare && date != null) return `${COMPARE_AND_DATE}.`
+      if (compare) return answerCompare(lib, s, compare, show)
+      // SC-8: as of a past session — one read of the past-day route; never the conversation's last screen (a later
+      // "these" must not re-run TODAY's screen in its place)
+      if (date != null) {
+        const d = resolveAsOfDate(date)
+        if (d.error) return d.error
+        const hidden = hiddenRefusal(asOfSpec(s))
+        if (hidden) return `I didn't run “${s.name}”: ${hidden}.`
+        const r = await readAsOf(asOfSpec(s), d.day)
+        return r.error ? refusedLine(s.name, d.day, r.error) : asOfAnswer(s.name, r.res, Math.min(SHOW_MAX, show || SHOW_DEFAULT))
+      }
       const sspec = { filters: s.spec?.filters || [], sort: s.spec?.sort || null, rank: s.spec?.rank || null, logic: s.spec?.logic || null }
       // the member's OWN screen is run by id (the server resolves it among THEIR screens only); a starter by its spec
       if (usesGateway(sspec)) return runViaGateway(sspec, { show: show || SHOW_DEFAULT, name: s.name, savedId: s.kind === 'yours' ? s.id : null })

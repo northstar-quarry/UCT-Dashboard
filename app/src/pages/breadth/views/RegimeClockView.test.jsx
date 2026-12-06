@@ -116,7 +116,7 @@ describe('RegimeClockView', () => {
       for (const q of ['Recovery', 'Expansion', 'Contraction', 'Distribution']) {
         expect(container.textContent, `the ${q} corner lost its name`).toContain(q)
       }
-      expect(container.textContent).toContain('PARTICIPATION LEVEL %')
+      expect(container.textContent).toContain('Participation level, %')
     })
   })
 

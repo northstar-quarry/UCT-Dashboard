@@ -123,8 +123,8 @@
    "id": "DOOR-6",
    "mutant": "the Pine lane is not told the formula-only data",
    "file": "api/services/script_conversation.py",
-   "from": "    return (f\"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()} \"",
-   "to": "    return (f\"<member_request>{dc.escape_json(message)}</member_request>{on} \"",
+   "from": "    return (f\"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} \"",
+   "to": "    return (f\"<member_request>{dc.escape_json(message)}</member_request>{on}{facts} \"",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_vocabulary_derived.py",
    "expectRed": "new_own_series"
   },

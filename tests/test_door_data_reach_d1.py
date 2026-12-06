@@ -150,7 +150,7 @@ def test_the_bars_route_and_the_server_lanes_refuse_it_by_name(exchange):
     exchange(False)
     resp = bars._unserved_read_refusal("nyse:ad")
     body = json.loads(resp.body)
-    assert resp.status_code == 409 and body["bars"] == [] and "NYSE:AD (NYAD)" in body["error"]
+    assert resp.status_code == 409 and body["bars"] == [] and "NYSE:AD (NYADL)" in body["error"]
     assert ads.lane_refusal("NYSE:AD", "D")[0] == ads.UNAVAILABLE
     exchange(True)
     assert bars._unserved_read_refusal("NYSE:AD") is None

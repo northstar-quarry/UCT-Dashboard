@@ -45,22 +45,12 @@ import { TF_ORDER, shortcutClaimsKey } from '../keyboardShortcuts'
 import useMarketOpen from '../../../hooks/useMarketOpen'
 import { getExtSessionCached } from '../../../utils/extSession'
 import { useFlagged } from '../../../hooks/useFlagged'
-import useHeaderSnapshot from './useHeaderSnapshot'
-import useHeaderExtrasWarm from './useHeaderExtrasWarm'
-import { useChartPerformance as useWatchlistPerformance, useChartMeta as useWatchlistMeta } from '../restedReaders'
-import { useChartVolumeCurve as useVolumeCurve, useChartThemes as useWatchlistThemes } from '../restedReaders'
-import { useChartColumnFacts } from '../restedReaders'
-import useRealtimePrices from '../../../hooks/useRealtimePrices'
+import useHeaderStatItems from './useHeaderStatItems'
+import { SIGN_POS, SIGN_NEG } from '../headerFields'
 import {
-  PERF_HEADER_KEYS, QUOTE_HEADER_KEYS, META_HEADER_KEYS,
-  THEME_HEADER_KEYS, CURVE_HEADER_KEYS, SIGN_POS, SIGN_NEG,
-} from '../headerFields'
-import {
-  headerStatKeys, statLabelsOf, statNeedsQuote, statFactFields, headerStatItems,
   HEADER_STAT_BY_KEY, withStatLabel, headerStatTogglePatch, statStylesFor, withHeaderStatStyle,
 } from '../headerStatCatalog'
-import { customStatsOf, customStatKey, customStatFor, isCustomStatKey } from '../headerCustomStats'
-import { withDevStatFill } from './devStatFill'
+import { customStatFor, isCustomStatKey } from '../headerCustomStats'
 // The header stat quick-edit menu (owner 11-17) loads on the first click of a stat.
 const HeaderStatMenu = lazy(() => import('./HeaderStatMenu'))
 import usePreferences from '../../../hooks/usePreferences'
@@ -69,7 +59,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairQuoteView, pairSourceLine, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, pairSourceName, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -96,7 +86,6 @@ import styles from '../../../pages/charts/ChartsWorkspace.module.css'
 
 import { STUDIO_DOCK_W_MAX, STUDIO_DOCK_W_MIN, STUDIO_DOCK_MIN_CHART_W, studioDockWidth } from './studioDock'
 import { resolveShowExtended, sessionToggleWrite } from '../../../utils/viewSession'
-import { noteSessionUse, noteSessionHover } from '../doubleBuffer'
 import { uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { modifyDefinition } from './modifyDoor'
 
@@ -107,6 +96,12 @@ import { modifyDefinition } from './modifyDoor'
 const TICKER_KEY_RE = /^[A-Za-z.]$/
 
 const DWM = ['D', 'W', 'M']
+// The breadth universes whose live readings are provisional (server: `breadth_minute_bars.PROVISIONAL`).
+const PROVISIONAL_BREADTH_UNIVERSES = new Set(['us', 'nyse', 'nasdaq'])
+const BREADTH_PROVISIONAL_NOTE = {
+  text: 'Provisional until tonight',
+  title: "Today's readings for this universe are live estimates and are replaced by tonight's final count. Earlier sessions are final.",
+}
 
 /** What can change a header row's width WITHOUT asking for a layout: its text, how many elements it holds and their
  *  classes (an abbreviated label, a shed button, a bolded active timeframe). The fit checks below read layout
@@ -258,6 +253,7 @@ const SHIFT_F = chordById('SHIFT_F')
  *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
+ *   onTfIntent             (code) => void   a left mouse press on a timeframe button, before its click (ChartTfBar)
  *   density                "full" | "compact" | "mini"; compact drops the meta
  *                          row, the session toggle and the clock (keeps
  *                          identity + TFs + the settings gear). mini drops all
@@ -310,6 +306,7 @@ function ChartPane({
   onTypedIntent = null,
   typedIntentTfs = null,
   onTfChange = null,
+  onTfIntent = null,
   density = 'full',
   // Host features for the settings modal's Indicators tab (a ChartWidget's
   // Earnings Strip / Company Info). Passed straight through; null elsewhere.
@@ -379,11 +376,6 @@ function ChartPane({
   const sym = (_sameSym || !_plain(chartSym) || !_plain(paintedSym)) ? chartSym : paintedSym
 
   const { isFlagged, toggle: toggleFlag } = useFlagged()
-  // Fundamentals feed ONLY ChartMetaRow, which `compact`/`mini` density drops
-  // entirely (and which never renders at all when `showTfBar` is false, since
-  // the meta row lives inside the TF bar). Gate the fetch — and its 5-min poll
-  // loop — on whether that row can even render, so a compact/mini/no-tf-bar
-  // pane across ~20 surfaces never opens a request it can't show.
   // ⭐ ECONOMIC SERIES (`ECON:USCPI`) — a registry-backed NON-INSTRUMENT identity:
   // no ticker meta, no delisted lookup, no snapshot, no logo, no quote, no session.
   const isEcon = isEconomicId(sym)
@@ -391,7 +383,6 @@ function ChartPane({
   const econCat = useEconomicCatalog(isEcon)
   const econRow = isEcon ? (econCat.list.find((r) => r && String(r.symbol).toUpperCase() === econSym) || null) : null
   const econName = econRow ? (econRow.name || econRow.short_name || econSym) : econSym
-  const { data: fund } = useHeaderSnapshot(sym, !compact && !mini && showTfBar && !isEcon)
   const [flagToast, setFlagToast] = useState(null)
   useEffect(() => {
     if (!flagToast) return
@@ -409,6 +400,9 @@ function ChartPane({
   const breadth = useBreadthSymbols()
   const breadthRec = breadth.get(sym)
   const isBreadth = !!breadthRec
+  // (owner 2026-12-04) US / NYSE / Nasdaq readings are counted live on a provisional basis and replaced by tonight's
+  // final count, so today's candles (intraday and the daily one) say so; UCT is final in real time.
+  const breadthProvisional = isBreadth && PROVISIONAL_BREADTH_UNIVERSES.has(String(breadthRec.universe || '').toLowerCase())
   // ⭐ A MARKET-INDICATOR SERIES IS BREADTH-LIKE TOO (finishing pass, 2026-10-07). NYSE:MCO,
   // NASDAQ:AD, US:ZBT, the A/D ratios, NAAIM… are daily values with no live quote, no volume
   // and no company — they were falling through to the STOCK treatment (candles, a market-cap
@@ -430,12 +424,14 @@ function ChartPane({
       ? String(miRec.display_symbol || miRec.symbol) : sym)
   const breadthLikeName = isBreadth ? breadthRec.name
     : (_miPrefix && _miDisplay.startsWith(_miPrefix) ? _miDisplay.slice(_miPrefix.length) : _miDisplay)
-  // A CURRENCY PAIR (BTCUSD; dark behind the server switch CRYPTO_BARS_ENABLED). `pair` is null
-  // for every other symbol (no request is sent for one), while the switch is off, and for a
-  // member it does not admit: then nothing below changes. For an admitted pair the chart is
-  // daily / weekly / monthly only (the server carries no intraday for a pair), takes no live
-  // ticks (the price stream carries stocks), shows no stock-session switch, and the header
-  // carries the pair's price with its source and that source's own time for it.
+  // A CURRENCY PAIR (BTCUSD, ETHUSD ... every USD pair FMP lists; dark behind the server switch
+  // CRYPTO_BARS_ENABLED). `pair` is null for every other symbol (no request is sent for one), while
+  // the switch is off, and for a member it does not admit: then nothing below changes. For an
+  // admitted pair the chart takes every timeframe (since 2026-12-04 the server serves 1-60 minute
+  // bars around the clock), shows every hour (no regular-session clip, no extended-hours shading:
+  // a pair has no session), takes no live ticks (the price stream carries stocks; its bars refresh
+  // by the bars poll), shows no stock-session switch, and the header carries the pair's price with
+  // its source and that source's own time for it.
   const pair = useCryptoPair(sym)
   const isPair = !!pair
   const pairQuote = useCryptoQuote(sym, isPair && !compact && !mini)
@@ -444,10 +440,14 @@ function ChartPane({
   // Funds/indexes/breadth have no meaningful "market cap" — the info row shows a
   // dash for them (like Next Earnings), only real stocks get a value.
   const isFundLike = isEtf(sym) || themeIdx.isIndex || isBreadthLike || isEcon || String(sym || '').startsWith('^')
-  const breadthTf = DWM.includes(tf) ? tf : 'D'
+  // ⭐ (2026-12-04, owner) A BREADTH SERIES TAKES EVERY TIMEFRAME: 1-60 minute candles from the live minute record
+  // (server: breadth_minute_bars, going forward only) beside its D/W/M history. A market-indicator series and an
+  // economic series stay daily-only (no intraday record exists for them).
+  const breadthTfSet = isBreadth ? TF_ORDER : DWM
+  const breadthTf = breadthTfSet.includes(tf) ? tf : 'D'
   // The timeframe the CHART actually draws -- one value for StockChart, the drawing/period
   // tools and the region's accessible name, so the name can never drift from the chart.
-  const effectiveTf = (isBreadthLike || isEcon || isPair) ? breadthTf : (themeIdx.isIndex ? indexTf : tf)
+  const effectiveTf = (isBreadthLike || isEcon) ? breadthTf : (themeIdx.isIndex ? indexTf : tf)
   const synthDailyOnly = themeIdx.isIndex || isBreadthLike || isEcon   // no live feed, D/W/M only
   // A theme index has no live-price feed (it's a synthetic pseudo-ticker), so
   // its header $/% change is the last bar's close vs the prior bar's close.
@@ -570,9 +570,6 @@ function ChartPane({
   // Written over what the canvas SHOWS (canvasCs), so flipping EXT changes nothing else the member sees
   // (a partial blob would otherwise take the defaults for every key it lacked).
   const setExtHours = useCallback((on) => {
-    // (E1) the one derivation of this write (utils/viewSession.sessionToggleWrite): the double buffer's session layer is
-    // drawn with exactly this blob
-    noteSessionUse()   // (E1 review F2) the member uses the toggle: the double buffer prepares the other session from now on
     writeActiveSettings(sessionToggleWrite(canvasCs, on))
   }, [canvasCs, writeActiveSettings])
 
@@ -746,7 +743,7 @@ function ChartPane({
   // A breadth symbol has no intraday basis, so lock its TF bar to D/W/M (no overflow
   // escape to intraday) exactly like a host-supplied tfCodes lock. An explicit host
   // tfCodes still wins.
-  const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon || isPair) ? DWM : null)
+  const effTfCodes = Array.isArray(tfCodes) ? tfCodes : ((isBreadthLike || isEcon) ? breadthTfSet : null)
   // The /charts integrated header is ONE row at every width (owner 11-14).
   const oneRowMode = !!slots?.identityDragClass && !mini && showTfBar
   // Header size (owner 12-01): on the board the header is drawn zoomed by the chart's scale text size
@@ -815,65 +812,13 @@ function ChartPane({
   // for the day change (headerDefaultColors.js; the Chart Settings swatches read the same authority).
   const _hdrInk = headerColors(chartCs, resolvedTheme)
 
-  // Info Row — the fields the user picked (migrates a legacy show* blob). Each extra data
-  // source (live quote / perf / rvol+ipo meta / theme) is fetched for THIS one symbol ONLY
-  // when a field that needs it is actually shown.
-  // An economic series has no market cap, earnings, quote or theme — no info row.
-  // (owner 11-16) the stat library: `header.fields` may hold any catalog stat (headerStatCatalog.js), in the
-  // member's order, each with an optional short rename in `header.statLabels`. Absent = today's exact row.
-  const infoFieldKeys = useMemo(() => (isEcon ? [] : headerStatKeys(hdr)), [hdr, isEcon])
-  const statLabels = useMemo(() => statLabelsOf(hdr), [hdr])
+  // Info Row (the member's header stats): the fields, their data and the items, in ONE hook that Multi chart cells share
+  // (useHeaderStatItems.js). Each extra data source is fetched for THIS one symbol only when a field that needs it shows.
   const infoGate = !compact && !mini && showTfBar
-  // A delisted ticker has no live feed, so never open the live-quote poll for one
-  // (it would return nothing and render a broken 0.00%). Its Info-Row quote fields
-  // simply don't show — every other (static) field still resolves.
-  const wantsQuote = infoGate && !isDelisted && infoFieldKeys.some((k) => QUOTE_HEADER_KEYS.has(k) || statNeedsQuote(k))
-  const wantsMeta = infoGate && infoFieldKeys.some((k) => META_HEADER_KEYS.has(k))
-  const wantsTheme = infoGate && infoFieldKeys.some((k) => THEME_HEADER_KEYS.has(k))
-  const wantsPerf = infoGate && infoFieldKeys.some((k) => PERF_HEADER_KEYS.has(k))
-  const wantsCurve = infoGate && infoFieldKeys.some((k) => CURVE_HEADER_KEYS.has(k))
-  const { prices: hdrPrices } = useRealtimePrices(wantsQuote ? [sym] : [])
-  const { metaData: hdrMeta } = useWatchlistMeta(wantsMeta ? [sym] : [])
-  const { themeData: hdrTheme } = useWatchlistThemes(wantsTheme ? [sym] : [])
-  const { perfData } = useWatchlistPerformance(wantsPerf ? [sym] : [])
-  // One request per chart symbol (its own curve rides the market one), never per tick.
-  const volCurve = useVolumeCurve(wantsCurve, wantsCurve ? [sym] : [])
-  // The library stats from the nightly snapshot: asked for only while one is shown, only the fields it needs.
-  const factFields = useMemo(() => (infoGate && !isEcon ? statFactFields(infoFieldKeys) : []), [infoGate, isEcon, infoFieldKeys])
-  const hdrFacts = useChartColumnFacts(factFields.length ? [sym] : [], factFields)
-  const factsRow = factFields.length ? (hdrFacts?.[sym] || null) : null   // a stable row (the hook's `{}` is new each render)
-  // The rows a member is about to reach have these same reads asked for ahead, each only
-  // while this header makes it (the delisted check: for every real ticker, on a pane whose
-  // info row can show, as with the snapshot: a compact or mini pane asks for no row).
-  useHeaderExtrasWarm({ perf: wantsPerf, theme: wantsTheme, meta: wantsMeta, curve: wantsCurve, delisted: infoGate && !(synthDailyOnly || exhibit) })
-  // Custom stats (owner 11-16, headerCustomStats.js): the chosen ones are handed to StockChart, which computes each
-  // over the chart's own bars (engine/customStatCompute.js) and reports the values back only when one changes.
-  const shownCustomStats = useMemo(() => {
-    if (!infoGate) return null
-    const on = new Set(infoFieldKeys)
-    const list = customStatsOf(hdr).filter((c) => on.has(customStatKey(c.id)))
-    return list.length ? list : null
-  }, [hdr, infoFieldKeys, infoGate])
-  const [customValues, setCustomValues] = useState(null)
-  const onHeaderCustomStats = useCallback((v) => setCustomValues(v && Object.keys(v).length ? v : null), [])
-  const metaItems = useMemo(() => {
-    const ctx = { fund, quote: hdrPrices?.[sym], meta: hdrMeta?.[sym], perf: perfData?.[sym], theme: hdrTheme?.[sym], name: companyName, isFundLike, facts: factsRow, custom: customValues, header: hdr, volCurve, sym }
-    // one pure builder (headerStatCatalog.js): value, colour override / sign tint, and the member's rename
-    const items = headerStatItems(infoFieldKeys, statLabels, hdrColors, ctx)
-    // ⛔ DEV ONLY (owner 11-17): placeholder values for empty stats on localhost, so a stat's look can be judged.
-    // `import.meta.env.DEV` is false in a build, so Vite drops this branch AND devStatFill.js; `?realstats` turns it off.
-    if (import.meta.env.DEV && import.meta.env.MODE !== 'test') {
-      return withDevStatFill(items, sym, {
-        colors: hdrColors,
-        isSigned: (it) => (isCustomStatKey(it.key) ? !!customValues?.[it.key]?.signed : !!HEADER_STAT_BY_KEY[it.key]?.signed),
-      })
-    }
-    return items
-  }, [infoFieldKeys, statLabels, hdrColors, fund, hdrPrices, hdrMeta, hdrTheme, perfData, factsRow, sym, companyName, isFundLike, volCurve, customValues, hdr])
-  // The SAME next-earnings date the header's "Next Earnings" field shows, handed to the chart's "E" marker so the two
-  // always agree (owner test 11-16: the header read 12/9 while /api/chart/markers had no upcoming row → no E).
-  const nextEarningsHint = (fund?.next_earnings || hdrMeta?.[sym]?.next_earnings || null)
-  const nextEarningsHintDate = typeof nextEarningsHint === 'string' ? nextEarningsHint.slice(0, 10) : null
+  const { metaItems, shownCustomStats, onHeaderCustomStats, nextEarningsHintDate, customValues, statLabels } = useHeaderStatItems({
+    sym, cs: chartCs, enabled: infoGate, isEcon, isFundLike, isDelisted, companyName,
+    warmDelisted: infoGate && !(synthDailyOnly || exhibit),
+  })
 
   // ── Wrap-fit measurement (drives tfCap / infoForceAbbrev declared above) ──
   // A signature of what occupies the row besides the timeframe buttons: the info
@@ -1360,48 +1305,6 @@ function ChartPane({
   const paintMember = useContext(PaintMemberContext)
   const paintMemberRef = useRef(paintMember)
   paintMemberRef.current = paintMember
-  // ⭐ (2026-12-02, typed top-2) THE SECOND CANDIDATE is named beside the top one (publishTypedNext([top, second])) once
-  // ITS rows cover the view too: at once when they do, else when its join landed (the pool below already warms it). A
-  // widget with three hidden layers prepares both; every other reader sees the top one only.
-  const typedSecondRef = useRef(null)   // { s, center, tf }: the newest second candidate
-  const typedTfLiveRef = useRef(effectiveTf)   // (review of #3719, F2) the timeframe NOW: a pending tell of another one names nothing
-  typedTfLiveRef.current = effectiveTf
-  const coversTyped = useCallback((s) => {
-    try {
-      const need = viewNeed(paintMemberRef.current, effectiveTf)
-      return (storeHeldRows(s, effectiveTf, { showExtended: extOnRef.current, upTo: need }) || 0) >= need
-    } catch { return false }
-  }, [effectiveTf])
-  /** Name `top` for the charts on `center`, with the second candidate when it stands and covers. */
-  const tellTyped = useCallback((center, top) => {
-    const sec = typedSecondRef.current
-    const T = String(top || '').toUpperCase()
-    publishTypedNext(center, sec && sec.center === center && sec.tf === effectiveTf && sec.s !== T && coversTyped(sec.s) ? [T, sec.s] : T)
-  }, [effectiveTf, coversTyped])
-  const nameTypedSecond = useCallback((s) => {
-    const center = symRef.current
-    const S = s ? String(s).toUpperCase() : null
-    const cur = typedSecondRef.current
-    if (cur && cur.s === S && cur.center === center && cur.tf === effectiveTf) return
-    const mine = S && S !== center ? { s: S, center, tf: effectiveTf } : null
-    typedSecondRef.current = mine
-    // ⛔ (review of #3719, F1) THE TOP ONE IS THE ONE THIS PANE INTENDS (typedNextRef), never whatever stands published:
-    // with [A, B] held and the list now [B, C], the published top is still A while B's warm is pending. Naming C beside
-    // A would refresh A and move B's layer to C, and Enter on B would be a normal switch. So the second is published
-    // here only when the published top IS the intended one; otherwise it is only remembered, and tellTyped pairs them
-    // when the intended top is told.
-    const top = () => {
-      const want = typedNextRef.current
-      const pub = typedNextFor(center)
-      return want && want.center === center && pub && pub === want.s ? pub : null
-    }
-    if (!mine) { if (cur) { const t = top(); if (t) publishTypedNext(center, t) } return }   // the second one left the list
-    // (F2) a tell that waited across a timeframe change names nothing: its rows were measured on the old timeframe
-    const tell = () => { if (typedSecondRef.current !== mine || symRef.current !== center || typedTfLiveRef.current !== mine.tf) return; const t = top(); if (t && t !== S && coversTyped(S)) publishTypedNext(center, [t, S]) }
-    if (coversTyped(S)) { tell(); return }
-    const dateTf = effectiveTf === 'D' || effectiveTf === 'W' || effectiveTf === 'M'
-    Promise.resolve(dateTf ? storeDeepJoined(S, effectiveTf, { showExtended: extOnRef.current }) : storeLakeJoined(S, effectiveTf)).then(tell).catch(() => {})
-  }, [effectiveTf, coversTyped])
   // ⭐ (2026-12-02, zero-network item 1) THE DEVICE LANE OF THE TYPED TEXT (../typedLocal): on every text change, with no
   // pause, the top three completions are read from the device store (no network), and the top one is named this chart's
   // typed next symbol as soon as its device copy paints and covers the view: its hidden pane starts a keystroke before
@@ -1485,7 +1388,7 @@ function ChartPane({
     Promise.resolve(warm).then((r) => {
       if (!live()) return
       if (r === 'unknown' || r === 'superseded') { publishTypedNext(center, null); return }
-      if (r && covers()) { tellTyped(center, s); return }
+      if (r && covers()) { publishTypedNext(center, s); return }
       // ⛔ (review of #3093) D/W/M: THE LAKE CARRIES INTRADAY ONLY, so its join resolves at once there. The deep sealed
       // history's join is what brings a D/W/M view's rows: the pane is told once it landed and the rows cover the view, or
       // nothing more is coming (a young listing's whole history); a join that timed out still short tells nothing
@@ -1494,12 +1397,12 @@ function ChartPane({
           if (!live()) return
           let more = true
           try { more = !!storeDeepPending(s, effectiveTf, { showExtended: extOnRef.current }) } catch { more = true }
-          if (covers() || !more) tellTyped(center, s)
+          if (covers() || !more) publishTypedNext(center, s)
         })
       }
-      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) tellTyped(center, s) })
+      return storeLakeJoined(s, effectiveTf).then(() => { if (live()) publishTypedNext(center, s) })
     }).catch(() => {})
-  }, [effectiveTf, tellTyped])
+  }, [effectiveTf])
   // ⭐⭐ (2026-11-28, zero-network plan 1.4) THE TYPED CANDIDATE POOL. The search reports, on every keystroke and on a
   // paste, the text's likeliest completions (SymbolSearch onTypedCandidates, lib/tickerUniverse rankedCompletions). All
   // of them are warmed (data/barStore/prefetch warmTypedCandidates: each its own abort; a list that drops one aborts it),
@@ -1512,25 +1415,24 @@ function ChartPane({
   // (review of #3719, F3) the names are withdrawn for the centre they were PUBLISHED under: a result picked in the search
   // changes the chart's symbol before the close is handled, and the old centre's pair would stand for TYPED_NEXT_MS
   const withdrawTyped = useCallback(() => {
-    const centers = [typedNextRef.current?.center, typedSecondRef.current?.center, symRef.current].filter((c, i, a) => c && a.indexOf(c) === i)
-    typedSecondRef.current = null
+    const centers = [typedNextRef.current?.center, symRef.current].filter((c, i, a) => c && a.indexOf(c) === i)
     typedNextRef.current = null
     lastTopRef.current = null
     for (const c of centers) if (typedNextFor(c)) publishTypedNext(c, null)
   }, [])
   // ...and when the pane goes away with a search open: nothing pending tells late (the refs are cleared)
-  useEffect(() => () => { if (typedNextRef.current || typedSecondRef.current) withdrawTyped() }, [withdrawTyped])
+  useEffect(() => () => { if (typedNextRef.current) withdrawTyped() }, [withdrawTyped])
   const handleTypedCandidates = useCallback((list, opts) => {
-    // ⭐ (2026-12-02, typed top-2) `null`: THE SEARCH CLOSED (SymbolSearch). The typed names are withdrawn at once, so the
-    // hidden layers go back to the list's rows instead of holding two typed names for TYPED_NEXT_MS. Nothing is aborted:
+    // ⭐ (2026-12-02) `null`: THE SEARCH CLOSED (SymbolSearch). The typed name is withdrawn at once, so the hidden layer
+    // goes back to the list's row instead of holding the typed name for TYPED_NEXT_MS. Nothing is aborted:
     // a warm in flight (the symbol Enter just chose) lands as before.
     // ⛔ (re-check of #3723) ...UNLESS THE CLOSE IS A SELECTION (`selected`): Enter chooses X and closes in one handler,
     // and the hand-off may release X up to COLUMNS_WAIT_MS later. Withdrawn here, the hook would re-plan after the
     // paint, move X's layer to the row ahead and clear its report: X then lands on no layer, a normal switch where a
-    // name left standing flips. So a selection only ENDS THE LANE: nothing pending names a second candidate late; the
-    // names stand until the new centre's plan replaces them or they expire (TYPED_NEXT_MS), as before this PR.
+    // name left standing flips. So a selection only ENDS THE LANE; the name stands until the new centre's plan replaces it
+    // or it expires (TYPED_NEXT_MS).
     if (list === null) {
-      if (opts?.selected) { typedSecondRef.current = null; lastTopRef.current = null } else withdrawTyped()
+      if (opts?.selected) { lastTopRef.current = null } else withdrawTyped()
       return
     }
     const syms = Array.isArray(list) ? list.filter(Boolean) : []
@@ -1540,9 +1442,8 @@ function ChartPane({
     try { storeWarmTypedCandidates(syms, effectiveTf, { viewWindow, showExtended: extOnRef.current }) } catch { /* a warm never breaks search */ }
     const top = syms[0] ? String(syms[0]).toUpperCase() : null
     if (top && top !== lastTopRef.current) { lastTopRef.current = top; handleTypedIntent(top) }
-    nameTypedSecond(top && syms[1] ? syms[1] : null)   // (F1) after the top one's intent is recorded
-  }, [effectiveTf, handleTypedIntent, nameTypedSecond, withdrawTyped])
-  useEffect(() => { lastTopRef.current = null; typedSecondRef.current = null }, [chartSym, effectiveTf])   // (F2) and the second candidate: named again on the new key
+  }, [effectiveTf, handleTypedIntent, withdrawTyped])
+  useEffect(() => { lastTopRef.current = null }, [chartSym, effectiveTf])
 
   const handleChartClick = useCallback((e) => {
     // ⛔ A PORTAL CLICK IS NOT A CHART CLICK (a11y gate §12.2, 2026-11-08). React
@@ -1687,7 +1588,7 @@ function ChartPane({
   const oneRowHeader = oneRowMode
   const sessionCfg = (compact || isEcon || isPair) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: integratedHeader || sessionForceAbbrev }
-    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, onHover: noteSessionHover, abbrev: integratedHeader || sessionForceAbbrev })
+    : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: integratedHeader || sessionForceAbbrev })
   // The chart widget's symbol menu (▾ after the company name): leverage + holdings.
   // (2026-11-30, zero shifts) `symbolActionsSlot`: the host reserves the ▾'s place whether or not the symbol has actions
   // (an inert, invisible caret of the same box until it has): actions arriving after the paint move nothing
@@ -1697,9 +1598,10 @@ function ChartPane({
   const tfBarEl = showTfBar ? (
     <ChartTfBar
       rootRef={tfBarRef}
-      tf={(isBreadthLike || isEcon || isPair) ? breadthTf : tf}
+      tf={(isBreadthLike || isEcon) ? breadthTf : tf}
       visibleTfs={responsiveTfs}
       onTf={handleTf}
+      onTfIntent={onTfChange ? onTfIntent : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
@@ -1816,10 +1718,11 @@ function ChartPane({
           delistedDate={isDelisted ? delistedInfo.delisted_date : null}
           sourceNote={isPair ? {
             text: pairView.kind === 'price'
-              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairView.source}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
-              : `${pair.source || 'FMP'} daily bars`,
-            title: `${pairSourceLine(pairView)}. Daily, weekly and monthly bars only, with a bar for every day of the week. The price is read again every 30 seconds.`,
-          } : null}
+              ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
+              : `${pair.source || 'FMP'} bars`,
+            // (2026-12-04) the newest candle follows CoinGecko's price while the server holds one (api/crypto_live.py)
+            title: `${pairSourceLine(pairView)}. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows CoinGecko's price within seconds while CoinGecko prices the pair (Data provided by CoinGecko).`,
+          } : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
@@ -1881,16 +1784,17 @@ function ChartPane({
              managed by the /charts Tools → Compare Symbols panel now (rendering via
              cs.comparisonSymbols is unchanged). */
           hideCompare
-          /* /charts chart widget: a tighter price-axis floor (less empty space at the right). */
-          axisFloor={integratedHeader ? 60 : null}
+          /* (2026-12-02) no tighter price-axis floor for the /charts widget: a 60 px column was out-grown by any 4-digit
+             price and re-measured per symbol, a follow-up frame per press (chart/axisWidth.js). Every chart takes the pin. */
           {...(isBreadthLike ? {
             // UCT BREADTH: /api/bars serves the synthetic candles, so NO barsOverride —
             // just freeze the live paths. Watermark = the SYMBOL on top (e.g. UCTA50)
             // with the indicator's full name beneath it, mirroring a stock's ticker +
             // company name.
             liveUpdates: false,
-            // a breadth / indicator series: daily-only, no intraday feed (StockChart
-            // paints its cached history at once and skips intraday prefetches)
+            // a breadth / indicator series: no stock feed (StockChart paints its cached history at once and skips
+            // intraday prefetches). A breadth series' intraday candles tick through the bars poll at the server's
+            // live cadence (`live_poll_ms`), not a price stream.
             breadthSeries: true,
             watermark: breadthLikeSym,
             watermarkName: breadthLikeName,
@@ -1914,11 +1818,15 @@ function ChartPane({
             watermarkBrandMark: true,   // UCT compass mark, not a company-logo lookup
           } : {})}
           {...(isPair ? {
-            // CURRENCY PAIR: /api/bars serves its daily bars (one for every day of the week),
-            // so no barsOverride. No live ticks and no today-seed (both follow the stock
-            // session), and only the D/W/M warm-up (`breadthSeries`: daily-only series).
+            // CURRENCY PAIR: /api/bars serves its bars on every timeframe (one daily bar for every
+            // day of the week; intraday around the clock), so no barsOverride. No live ticks and
+            // no today-seed (both follow the stock session), only the D/W/M warm-up
+            // (`breadthSeries`), every hour shown (`forceExtendedHours`) and no pre/post-market
+            // shading (`roundTheClock`): a pair has no session.
             liveUpdates: false,
             breadthSeries: true,
+            forceExtendedHours: true,
+            roundTheClock: true,
             watermarkName: pair.name,
           } : {})}
           {...(isEcon ? {

@@ -129,7 +129,9 @@ def register(reg) -> None:
         gate=("kind:fundamentals",), loader="api.services.uct_agent.study.periods.load",
         ops=_OPS, inventory_rows=(18, 21),
         limits={"max_last": MAX_LAST[QUARTERLY], "max_symbols": MAX_SYMBOLS, "max_fields": MAX_FIELDS},
-        derived_from=_FROM))
+        derived_from=_FROM,
+        # KNOWABILITY: placed in time only through period_events, by the filing day (the session after it), never here
+        known_after_close=False))
     reg.register(DatasetSpec(
         id=ANNUAL, family="fundamentals", title="Company results by fiscal year (financial statements)",
         grain="table", keys=({"name": "symbol", "type": "ticker"},), fields=annual_fields, alignment="as_of",
@@ -139,4 +141,6 @@ def register(reg) -> None:
         gate=("kind:fundamentals",), loader="api.services.uct_agent.study.periods.load",
         ops=_OPS, inventory_rows=(18,),
         limits={"max_last": MAX_LAST[ANNUAL], "max_symbols": MAX_SYMBOLS, "max_fields": MAX_FIELDS},
-        derived_from=_FROM))
+        derived_from=_FROM,
+        # KNOWABILITY: placed in time only through period_events, by the filing day (the session after it), never here
+        known_after_close=False))

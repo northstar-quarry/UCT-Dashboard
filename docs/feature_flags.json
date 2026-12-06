@@ -72,6 +72,9 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "BREADTH_BRIEF_COMPOSE_ENABLED": {"status": "dark", "since": "2026-12-02", "where": [], "default": "unset (off)", "values": ["1"], "note": "DARK on purpose: DEV ONLY. POST /api/breadth-monitor/brief/compose composes a Breadth summary from a snapshot the CALLER sends, which is how the localhost demo data (VITE_BREADTH_DEMO=1) runs through the real brief code. Never set on Railway: any member could post a made-up snapshot and get a summary back."},
+    "BREADTH_BRIEF_ENABLED": {"status": "armed", "since": "2026-12-03", "where": ["web"], "note": "ARMED on web 2026-12-03 (owner: ship the summary enabled for everyone; no members yet). The Breadth page's Breadth summary (Today tab): api/services/breadth_brief_writer.py::enabled_for / served_to. Values: unset/'off' = off (GET /api/breadth-monitor/brief 404s and the section hides), 'admin' = admins only, '1' = everyone. The scheduler job breadth_brief_tick writes Claude's versions at checkpoints only while it is on."},
+    "BREADTH_TIP_ENABLED": {"repo": "uct-dashboard", "read_at": "api/services/breadth_tip.py::enabled (read every tick and every read; only 0/off/false/no disables)", "kind": "kill-switch", "status": "armed", "since": "2026-12-04", "default": "on", "note": "2026-12-04 (owner: breadth that moves like a ticker, not once a minute). The live TIP: the scheduler job breadth_live_tip re-reads breadth every 2 s (5 s until the owner asked for faster, same day) in the regular session off the SHARED whole-market snapshot the live scanners already pull every ~2 s (no extra vendor call while they run; ~3 ms compute for the universe), values every saved custom metric on it, and publishes one row to /data/breadth_tip.db; GET /api/breadth-monitor/live/tip serves it and the Today tab moves the end of every line. The minute path (breadth_intraday) is unchanged and still the record. The first tick of a session also records its first point (~9:30:05 instead of 9:31). The default IS the decision: on, set on no service. Set 0 on web to stop it (a variable, no deploy): the page falls back to the minute path. Rails: tests/test_breadth_tip.py."},
     "BARS_API_ACCESS_LOG_ENABLED": {"status": "dark", "since": "2026-11-28", "where": [], "default": "unset (off)", "values": ["1"], "note": "DARK on purpose. bars-api's uvicorn access log (api/bars_api_main.py::_access_log): '1' writes one line per request from each process's event loop to the shared stdout, which Railway rate-limits (~500 lines/s per replica). At 500 members (~1,500 req/s) a stdout that blocks would stall every request outside its handler. The capacity bench's run-7 night phase measured seconds of exactly that shape. Railway HTTP logs (`railway logs --http`) already carry each request's path, status and duration, and slow answers log themselves as [bars-slow]. Set to 1 only for a short debugging window."},
     "BARS_API_PIN_CPUS_ENABLED": {"status": "pending", "since": "2026-11-28", "where": [], "default": "unset (off)", "values": ["1"], "note": "PENDING (#3120). Read once at bars-api lifespan start (api/services/bars_cpu_pin.py, only with BARS_API_ENABLED=1): exactly '1' pins the SERVING threads (the event-loop thread; the anyio workers it creates inherit it) to one CPU of their own, claimed by an flock on <DATA_DIR>/.bars-cpu-<n>.lock (CPU 0 skipped, first hardware thread of each core first), and every background thread started at boot to the other CPUs (allowed minus the serving CPUs; the full set in the single process). The reason is a measured multi-core GIL convoy: on the 32 vCPU Railway bench, one unpinned process fell from 66 to 27 req/s between 1 and 16 concurrent, and pinned to one CPU it went from 59 to 107. /api/health reports `cpu` (the claim, the background set, cgroup cpuset.cpus.effective and cpu.max). Unset = today's behaviour."},
     "BARS_HISTORY_PARTIAL_UNTIL_DEEP_ENABLED": {"status": "pending", "since": "2026-11-28", "where": [], "default": "unset (off)", "values": ["1"], "note": "PENDING (#3053). Read per request in api/routers/bars.py::serve_bars_history: exactly '1' makes a plain-stock D/W/M answer whose stored series is not KNOWN complete (no deep graft, no valid proof in bars.db's history_proof table, no cached listing date at its first bar; a cached listing date more than a week before the first bar outranks a proof) answer `partial` (no-store, X-Bars-History: partial) and, on the worker, kick its deep warm; with it on the body's `version` is 2.<first bar>.<last sealed>. Unset = the behaviour before #3053 exactly (version 1.<last sealed>, the stored depth served sealed). Arm ONLY after HISTORY_PROOF_BACKFILL_ENABLED's coverage, READ ON BARS-API, reads >= 99% (a read-only dry pass over a local store found 3,911 of 5,944 series unproven), on EVERY service that serves /api/bars-history: bars-api (the tier the edge sends it to), the worker origin and web's fallback."},
@@ -3630,6 +3633,16 @@
       "last_changed": "never set",
       "note": "The repeat-visit board snapshot's build default (app/src/lib/boardSnapshot.js boardSnapshotEnabled, read AFTER localStorage `uct.boardSnapshot`, '1' on / '0' off, which wins). '1' lets a returning member's /charts render its first frame from the board this device last saw stored for that member (uct.boardSnapshot.v1, never another member's, nothing written from it) and arms the early-paint proof rule of the charts' saved copies (data/barStore/earlyPaint.js, #3364). Unset or anything else: off. Deleting the record (sign-out, another member, the signed-in mark cleared) runs either way."
     },
+    "VITE_BREADTH_DEMO": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-03, #3825)",
+      "last_changed": "never set",
+      "note": "DEV-ONLY, never set on Railway: the Breadth section's synthetic demo data and the replay of a captured day on localhost (app/src/dev/breadthDemo). main.jsx imports it only under `import.meta.env.DEV && VITE_BREADTH_DEMO === '1'`, so a production build never contains the module; the ARG exists because the build-args rail requires every VITE_* the frontend reads to be declared."
+    },
     "VITE_CHART_CONFLATION": {
       "status": "dark",
       "where": [],
@@ -3638,7 +3651,7 @@
       "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
       "baked_measured_on": "not measured (declared 2026-12-01 with the read, #3624)",
       "last_changed": "never set",
-      "note": "Zoomed-out chart conflation (app/src/components/chart/conflationSwitch.js, read once at module load AFTER localStorage `uct.conflation`, which wins: '1' on, '0' off). '1' turns on lightweight-charts' timeScale.enableConflation with a 1 CSS px threshold: it acts only while bars are narrower than a pixel (zoomed out). Live A/B #3624 (rig 46721003521): zoomed-out SPY tick receive->paint p50 21 ms on vs 85 off, p100 88 vs 261. Unset or anything else: off (the library default)."
+      "note": "(2026-12-04) ON BY DEFAULT IN CODE: unset means on; '0' turns it off (owner delegated the call; measured on his board: zoomed-out flips 104-248 ms off vs 72-168 on). Zoomed-out chart conflation (app/src/components/chart/conflationSwitch.js, read once at module load AFTER localStorage `uct.conflation`, which wins: '1' on, '0' off). '1' turns on lightweight-charts' timeScale.enableConflation with a 1 CSS px threshold: it acts only while bars are narrower than a pixel (zoomed out). Live A/B #3624 (rig 46721003521): zoomed-out SPY tick receive->paint p50 21 ms on vs 85 off, p100 88 vs 261. Unset or anything else: off (the library default)."
     },
     "VITE_BOARD_KEEPALIVE": {
       "status": "dark",
@@ -4000,6 +4013,15 @@
   },
   "knobs": {
     "_readme": "X-16 (TERMINAL-NEXT ledger hygiene, 2026-10-02). Env vars that DECIDE behaviour but that `flags` cannot hold, because its rail admits only names the AST index classifies as a gate (ENABLED/DISABLE/_ON), a visibility flag or a *_MODE_FLAGS entry: a CUTOVER switch, a SAMPLE RATE, and a gate that lives in ANOTHER REPO. Each row says where it is read and what its unset value does. tests/test_flag_ledger_knobs.py holds every `repo: uct-dashboard` row to the AST scan (a name the code no longer reads fails) and every row to the same status vocabulary as `flags`.",
+    "COINGECKO_PLAN": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/coingecko.py (plan_name(), read once at process start: PLAN picks the row of PLAN_BUDGETS that sets DAILY_CALL_CAP, STREAM_DAILY_CREDIT_CAP and PLAN_MONTHLY_CREDITS)",
+      "kind": "config",
+      "status": "dark",
+      "default": "unset (basic: the Basic plan the owner bought 2026-12-03, 100k credits a month: 1,500 REST calls + 1,700 stream credits a UTC day)",
+      "where": [],
+      "note": "The CoinGecko plan the daily credit ceilings are budgeted for (2026-12-05). Unset or unknown = basic (the smaller plan, never more). analyst = the 500k-credit plan: 2,000 REST calls + 14,000 stream credits a UTC day (31 x 16,000 = 496,000). Set it ONLY after the owner has bought the Analyst plan: overage is OFF on the account, so a cap above the plan means an outage at month end, never a charge. Set on web (the only service that reads CoinGecko); a variable change redeploys web, which applies it. Revert: delete the variable AND redeploy web."
+    },
     "WEB_WORKERS": {
       "repo": "uct-dashboard",
       "read_at": "api/services/web_roles.py (workers(), clamped by memory_ceiling(); read by api/serve_dual.py, which starts uvicorn's supervisor only when it is > 1)",
@@ -4213,7 +4235,7 @@
       "where": ["web"],
       "since": "2026-10-06",
       "default": "unset (the built-in FIRST_COMMENT_TEXT)",
-      "note": "Optional override for the first YouTube comment, so time-limited wording never lives in source. Set on web 2026-10-06 to 'Join today! Use code JOINUCT for a nice discount: https://whop.com/c/uncharted/yt-desk'. The JOINUCT code expires 2026-10-31: clear or change this variable then (clearing falls back to the default; a delete needs a redeploy to reach the running process). It does nothing unless DESK_YT_FIRST_COMMENT is on."
+      "note": "Optional override for the first YouTube comment, so time-limited wording never lives in source. Set on web 2026-10-06 to 'Join today! Use code JOINUCT for a nice discount: https://whop.com/c/uncharted/yt-desk'; BLANKED 2026-12-04 (owner: JOINUCT paused everywhere, just good content), so the built-in no-code default posts. The JOINUCT code expires 2026-10-31: clear or change this variable then (clearing falls back to the default; a delete needs a redeploy to reach the running process). It does nothing unless DESK_YT_FIRST_COMMENT is on."
     },
     "DESK_YT_PLAYLISTS": {
       "repo": "uct-dashboard",

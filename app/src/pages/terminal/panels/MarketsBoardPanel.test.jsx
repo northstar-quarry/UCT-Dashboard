@@ -27,7 +27,7 @@ import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
 const SNAP_URL = '/api/snapshot'
-const PAIRS_URL = '/api/crypto/pairs'
+const PAIRS_URL = '/api/crypto/pairs?symbol=BTCUSD'
 const QUOTE_URL = '/api/crypto/quote/BTCUSD'
 const DASH = '—'
 /** The instant every read in this file "arrives" (2:32 PM New York time). */
@@ -395,6 +395,24 @@ describe('MKTS a source that does not answer says so', () => {
 })
 
 describe('MKTS Bitcoin', () => {
+  // ⭐ (2026-12-05) CoinGecko's Bitcoin change is its rolling 24-hour change: the row says so.
+  it('a CoinGecko snapshot price carries its change as 24h; a fund row keeps its day change', async () => {
+    serve({ ...BASE, [SNAP_URL]: { ...SNAP, futures: { BTC: { ...SNAP.futures.BTC, source: 'CoinGecko' } } } })
+    renderPanel()
+    await screen.findByTestId('terminal-mkts-table')
+    expect(text('terminal-mkts-row-BTC-chg')).toBe('-1.20% 24h')
+    expect(screen.getByTestId('terminal-mkts-row-BTC-chg').querySelector('span').getAttribute('title')).toMatch(/last 24 hours/)
+    expect(text('terminal-mkts-row-SPY-chg')).toBe('+0.43%')
+    expect(text('terminal-mkts-method')).toContain("a Bitcoin change marked 24h is CoinGecko's change over the last 24 hours")
+  })
+
+  it('CONTROL: a Yahoo or FMP snapshot price shows the bare change', async () => {
+    serve({ ...BASE, [SNAP_URL]: { ...SNAP, futures: { BTC: { ...SNAP.futures.BTC, source: 'FMP' } } } })
+    renderPanel()
+    await screen.findByTestId('terminal-mkts-table')
+    expect(text('terminal-mkts-row-BTC-chg')).toBe('-1.20%')
+  })
+
   it('with the quote route off it is the snapshot\'s price, in plain text: BTC alone is never a link', async () => {
     serve(BASE)
     renderPanel()

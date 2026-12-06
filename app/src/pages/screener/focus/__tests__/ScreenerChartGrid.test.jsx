@@ -64,9 +64,9 @@ test('Escape closes the layout menu', async () => {
   // The layout menu's own toggle, by its accessible name (the current layout), not by aria-expanded alone.
   const toggle = await screen.findByRole('button', { name: /2×2/ })
   fireEvent.click(toggle)
-  expect(screen.getByText('Layout')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Grid size' })).toBeInTheDocument()
   fireEvent.keyDown(document.body, { key: 'Escape' })
-  await waitFor(() => expect(screen.queryByText('Layout')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Grid size' })).not.toBeInTheDocument())
 })
 
 // Review M4: one key press is answered by the topmost surface only. A stand-in modal layer (what
@@ -87,14 +87,14 @@ test('Escape with a modal layer over the page leaves the menu; alone it closes t
   try {
     mount()
     fireEvent.click(await screen.findByRole('button', { name: /2×2/ }))
-    expect(screen.getByText('Layout')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Grid size' })).toBeInTheDocument()
     const close = openModalLayer()
     fireEvent.keyDown(document.body, { key: 'Escape' })
-    expect(screen.getByText('Layout')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Grid size' })).toBeInTheDocument()
     close()
     videoEscape.mockClear()
     fireEvent.keyDown(document.body, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByText('Layout')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Grid size' })).not.toBeInTheDocument())
     expect(videoEscape).not.toHaveBeenCalled()
   } finally { off() }
 })
@@ -110,10 +110,10 @@ test('Escape with the Symbol Search modal open over the layout menu closes only 
     <SymbolSearch ref={search} sym="R0" onSymbolChange={() => {}} />
   </SWRConfig></AuthContext.Provider></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: /2×2/ }))
-  expect(screen.getByText('Layout')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Grid size' })).toBeInTheDocument()
   await act(async () => { search.current.openWith('N') })
   expect(screen.getByRole('dialog', { name: 'Symbol search' })).toBeInTheDocument()
   fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Symbol search' })).not.toBeInTheDocument())
-  expect(screen.getByText('Layout')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Grid size' })).toBeInTheDocument()
 })

@@ -199,7 +199,7 @@
   },
   "chart.applyTemplate": {
    "domain": "chart",
-   "group": "charts",
+   "group": "chartSetup",
    "target": "chart",
    "risk": "confirm",
    "reversible": true,
@@ -550,7 +550,7 @@
   },
   "chartSetup.compareDisplay": {
    "domain": "chartSetup",
-   "group": "chartSetup",
+   "group": "charts",
    "target": "chart",
    "risk": "local",
    "reversible": true,
@@ -2133,6 +2133,19 @@
    "surfaces": [
     "charts",
     "screener"
+   ],
+   "fast": false
+  },
+  "screener.explain": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
    ],
    "fast": false
   },

@@ -150,6 +150,9 @@
   font-family: var(--font-sans, 'Instrument Sans', sans-serif); font-size: 13px; color: var(--menu-text, #ededed); }
 .stripCompact { padding: 8px 14px; }
 .chips { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 6px; }
+.readings { flex: 1 1 100%; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.readingRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.readingRow .chip { padding: 3px 8px; font-weight: 500; white-space: normal; }
 .lead { color: var(--menu-text-faint, #93939a); margin-right: 2px; }
 .chipWrap { position: relative; display: inline-flex; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--menu-border, #2c2c30);
@@ -172,6 +175,7 @@
 .optionOn:disabled { opacity: 1; }
 .optionText { font-weight: 600; }
 .optionNow { font-weight: 400; color: var(--menu-text-faint, #93939a); }
+.optionSpark { flex: none; align-self: center; color: var(--menu-accent, #dcbb5e); opacity: 0.85; }
 .optionCount { flex: none; color: var(--menu-text-dim, #b4b4ba); font-variant-numeric: tabular-nums; font-size: 12px; }
 .popNote { margin: 0; font-size: 11px; color: var(--menu-text-faint, #7d7d84); }
 .popRow { display: flex; align-items: center; gap: 8px; }

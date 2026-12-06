@@ -101,7 +101,7 @@ function OpenLink({ link }) {
 }
 
 function Details({ details, sources }) {
-  const has = details && (details.text || details.table || details.items?.length || details.headlines?.length)
+  const has = details && (details.text || details.table || details.items?.length || details.headlines?.length || details.facts?.length)
   if (!has && !sources?.length) return null
   return (
     <details className={styles.details} data-testid="agent-result-details">
@@ -109,6 +109,10 @@ function Details({ details, sources }) {
       <div className={styles.detailsBody}>
         {details?.headlines?.length > 0 && <Headlines items={details.headlines} />}
         {details?.items?.length > 0 && <Pairs items={details.items} variant="dense" />}
+        {/* a study's facts past the card's bound, and the criteria lines the server moved here (never dropped) */}
+        {details?.facts?.length > 0 && (
+          <ul className={styles.sectionList} data-testid="agent-details-facts">{details.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        )}
         {details?.text && <Prose text={details.text} />}
         {details?.table && <Rows table={details.table} testId="agent-details-table" label="Details" />}
         {details?.trimmed && <p className={styles.muted}>Some details were too long to keep with this conversation.</p>}
@@ -155,7 +159,29 @@ const METRIC = new Set(['value', 'comparison', 'metrics', 'range'])
 
 // structured views use the column's width (so their figures sit side by side); a single figure and
 // short prose stay as compact as their content
-const FULL = new Set(['comparison', 'metrics', 'range', 'table', 'headlines', 'research'])
+const FULL = new Set(['comparison', 'metrics', 'range', 'table', 'headlines', 'research', 'study'])
+
+// A UCT study (2026-12-03): the answer first (the interpretation of the computed summary), the summary table, then the
+// window, proxies and caveats. Everything here is visible; the full table and the methodology sit under Details.
+function Study({ view }) {
+  return (
+    <div className={styles.research} data-testid="agent-result-study">
+      {view.title && <div className={styles.title}>{view.title}</div>}
+      {view.interpretation?.length > 0 && (
+        <section className={styles.section} data-testid="agent-study-interpretation">
+          {view.interpretation.map((s, i) => <p key={i} className={styles.prose}>{s}</p>)}
+        </section>
+      )}
+      {view.summary && <Rows table={view.summary} testId="agent-study-summary" preview={12} label="Summary" />}
+      {view.facts?.length > 0 && (
+        <ul className={styles.sectionList} data-testid="agent-study-facts">{view.facts.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      )}
+      {view.caveats?.length > 0 && (
+        <ul className={`${styles.sectionList} ${styles.muted}`} data-testid="agent-study-caveats">{view.caveats.map((s, i) => <li key={i}>{s}</li>)}</ul>
+      )}
+    </div>
+  )
+}
 
 export default function AgentResult({ view, onOpenChart = null, busy = false }) {
   const body = (() => {
@@ -182,6 +208,8 @@ export default function AgentResult({ view, onOpenChart = null, busy = false }) 
             <Headlines items={view.headlines} />
           </>
         )
+      case 'study':
+        return <Study view={view} />
       case 'research':
         return (
           <>
@@ -204,7 +232,7 @@ export default function AgentResult({ view, onOpenChart = null, busy = false }) 
       {(() => {
         const target = onOpenChart && view.kind !== 'error' ? chartTarget(view.chart) : null
         const details = <Details details={view.details} sources={view.sources} />
-        const hasDetails = !!(view.details && (view.details.text || view.details.table || view.details.items?.length || view.details.headlines?.length)) || view.sources?.length > 0
+        const hasDetails = !!(view.details && (view.details.text || view.details.table || view.details.items?.length || view.details.headlines?.length || view.details.facts?.length)) || view.sources?.length > 0
         if (!target && !(METRIC.has(view.kind) && hasDetails)) return details
         return (
           <div className={styles.foot} data-testid="agent-result-foot">

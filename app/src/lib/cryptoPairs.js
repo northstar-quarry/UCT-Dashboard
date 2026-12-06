@@ -1,33 +1,45 @@
-// Currency pairs (Bitcoin, BTC/USD): how a page learns that a symbol is a pair, and reads its price.
+// Currency pairs (BTCUSD, ETHUSD, SOLUSD ... every USD pair FMP lists): how a page learns that a
+// symbol is a pair, and reads its price.
 //
 // Dark behind the server switch CRYPTO_BARS_ENABLED (api/crypto_bars.py). The browser holds no
-// flag of its own: it ASKS. `GET /api/crypto/pairs` lists the pairs this member may read, and
-// answers 404 while the switch is off (or for a member the switch does not admit). A 404, a
-// failed read and a read still in flight all mean the same thing here: NOT a pair, so every
-// page treats the symbol exactly as it does today.
+// flag of its own: it ASKS. `GET /api/crypto/pairs?symbol=<SYM>` answers the one pair this member
+// may read (`pairs: []` for a symbol that is not one), and answers 404 while the switch is off (or
+// for a member the switch does not admit). A 404, an empty answer, a failed read and a read still
+// in flight all mean the same thing here: NOT a pair, so every page treats the symbol exactly as
+// it does today.
 //
-// ⛔ THE ASK IS MADE ONLY FOR A SYMBOL IN `PAIR_CANDIDATES`. Every chart and every terminal
-//    panel calls `useCryptoPair`, and a stock must cost no request: for any other symbol the
-//    SWR key is null and nothing is sent. The list is pinned to the server's table by
-//    tests/test_crypto_bars.py; one more pair is one line here, one there.
+// ⛔ THE ASK IS MADE ONLY FOR A SYMBOL SHAPED LIKE A PAIR (`pairCandidate`: letters and digits
+//    ending in USD). Every chart and every terminal panel calls `useCryptoPair`, and a stock must
+//    cost no request: for any other symbol the SWR key is null and nothing is sent. The server
+//    decides what IS a pair (an exact FMP-listed symbol that is not also a stock's ticker).
 // ⛔ `BTC` IS NOT A CANDIDATE. It is a fund's ticker and stays one.
-// ⛔ NOTHING HERE SAYS "LIVE". The price is a quote the server read from FMP and holds for a
-//    few seconds; it is shown with FMP's own time for it, or without a time when FMP sent none.
+// ⛔ NOTHING HERE SAYS "LIVE". The price is a quote the server read and holds for a few seconds;
+//    it is shown with the vendor's own time for it, or without a time when it sent none.
 import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
 
+/** The pairs named in the server's own table (`crypto_bars.PAIRS`); every other FMP pair is asked about by shape. */
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
+/** A symbol that may be a pair: letters and digits, then USD (the shape of FMP's list). */
+export const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
 export const PAIRS_URL = '/api/crypto/pairs'
-/** The timeframes a pair is charted on: one bar per UTC day, and the week and month built from them. */
-export const PAIR_TFS = Object.freeze(['D', 'W', 'M'])
-/** How often a visible pair price is read again (the server holds a quote for 15 seconds). */
-export const PAIR_QUOTE_POLL_MS = 30 * 1000
+/** The timeframes the server charts a pair on (api/crypto_bars.SERVED_TFS): 1, 5, 15, 30 and 60-minute bars around
+ *  the clock, one bar per UTC day, and the week and month built from them. The chart resamples the rest (2m, 4h ...). */
+export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
+/** How often a visible pair price is read again. (2026-12-04) 10 s, from 30: while a pair is viewed the server lays
+ *  CoinGecko's price (about every 10 s) over FMP's quote from memory, so a read costs no vendor call; without it the
+ *  server still holds FMP's quote 15 s, whoever asks. */
+export const PAIR_QUOTE_POLL_MS = 10 * 1000
+/** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
+export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
+/** The words a surface shows for a quote's source: CoinGecko's own credit for a CoinGecko price, else the name. */
+export const pairSourceName = (source) => (source === 'CoinGecko' ? COINGECKO_CREDIT : source)
 
 /** The candidate symbol `sym` names (upper-cased), or null. */
 export function pairCandidate(sym) {
   if (typeof sym !== 'string') return null
   const s = sym.trim().toUpperCase()
-  return PAIR_CANDIDATES.includes(s) ? s : null
+  return PAIR_CANDIDATES.includes(s) || PAIR_SHAPE.test(s) ? s : null
 }
 
 /** Pure: the pair row the server admits this member to for `sym`, or null. */
@@ -46,7 +58,9 @@ export function admittedPair(body, sym) {
   }
 }
 
-export const pairsKey = (sym) => (pairCandidate(sym) ? [PAIRS_URL, 'crypto-pairs'] : null)
+/** The one-pair ask for `sym` (`/api/crypto/pairs?symbol=SOLUSD`). */
+export const pairsUrlFor = (sym) => `${PAIRS_URL}?symbol=${encodeURIComponent(sym)}`
+export const pairsKey = (sym) => (pairCandidate(sym) ? [pairsUrlFor(pairCandidate(sym)), 'crypto-pairs'] : null)
 export const pairQuoteUrl = (sym) => `/api/crypto/quote/${encodeURIComponent(sym)}`
 export const pairQuoteKey = (sym) => (pairCandidate(sym) ? [pairQuoteUrl(pairCandidate(sym)), 'crypto-quote'] : null)
 const firstOf = ([url]) => jsonFetcher(url)
@@ -128,7 +142,8 @@ export function pairQuoteView(quote) {
 
 /** The provenance words every pair surface carries: the source and FMP's time for the price. */
 export function pairSourceLine(view) {
-  if (!view || view.kind !== 'price') return `Source: ${view?.source || 'FMP'}`
-  if (!view.asOf) return `Source: ${view.source}, which sent no time for this price`
-  return `Source: ${view.source}, price as of ${view.asOf}${view.failed ? ' (the last read failed)' : ''}`
+  const lead = view?.source === 'CoinGecko' ? COINGECKO_CREDIT : `Source: ${view?.source || 'FMP'}`
+  if (!view || view.kind !== 'price') return lead
+  if (!view.asOf) return `${lead}, which sent no time for this price`
+  return `${lead}, price as of ${view.asOf}${view.failed ? ' (the last read failed)' : ''}`
 }

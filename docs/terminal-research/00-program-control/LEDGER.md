@@ -5489,3 +5489,22 @@ the unchanged full path. There are 2 deleted `api/` lines, both the rewritten ro
 - **What changed.** Four new Agent data kinds (`options.volatility`, `filings.search`, `filings.blackline`, `fundamentals.history`), each a held-only reader, all default OFF and model-isolated (MD-1 v1.22 §4.25); in `turn.py` only the `LOCAL_ONLY_ACTIONS` set gains the four capability names (and a comment).
 - **Flow-worker.** Reaches `turn.py` only through `api/routers/uct_agent.py`'s function-level imports; flow-worker serves no Agent turn, so the larger set is never read there. The new reader modules (`options_volatility_read`, `filing_search_read`, `filing_blackline_read`, `fundamentals_history_read`, `options_analytics/vol_held`, `filing_search_held`, `filing_blackline_held`, `fundamentals_pit/serving_held`) are new files outside its closure. `tools/flow_worker_watch_coverage.py` `verdict()` over this change's working tree: that one offender, nothing else.
 - **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.
+
+
+## Terminal COINS, the crypto market board (`GET /api/crypto/markets`) · `feat/crypto-market-board` · 2026-12-05
+
+| | |
+|---|---|
+| classification | **flow-worker stranded: NOT EXERCISED, safe; NO marker bump** |
+| stranded files | `api/routers/crypto.py`, `api/services/crypto_board.py` |
+
+- **What changed.** `api/routers/crypto.py` gains `GET /api/crypto/markets` (same gate as `/quote`: the crypto switch,
+  then the chart-data gate), answered by the new `api/services/crypto_board.py` (CoinGecko's daily top list as
+  `crypto_markets` holds it, plus FMP's batch crypto quote held 60 s and read in the background only). The rest is the
+  Terminal's COINS panel, its registry entry, share class (vendor) and tests in `app/src/pages/terminal`.
+- **Flow-worker.** Its closure reaches `routers/crypto.py` by one chain only (`flow_gap_autofill` -> `liveflow_monitor`
+  -> `bars_fetch` -> `bars_prewarm` -> `routers/bars`), for the helpers the bars route handlers name; flow-worker
+  mounts neither `routers/bars` nor `routers/crypto` (its `include_router` calls in `api/flow_worker_main.py`), so the
+  new route never runs there, and `crypto_board.py` is imported only inside that route's function.
+  `tools/flow_worker_watch_coverage.py` on this branch: those two offenders, nothing else.
+- **No marker bump.** A restart drops the OPRA socket for zero behavioural difference.

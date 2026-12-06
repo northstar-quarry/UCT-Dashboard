@@ -111,8 +111,8 @@ def sector_etf_map() -> dict[str, str]:
 
 
 def etf_of_sector(sector: Any) -> Optional[str]:
-    from api.services import licensed_reference as lr
-    return sector_etf_map().get(lr.normalize_sector(sector) or "")
+    from api.services import rs_benchmarks as rb
+    return rb.sector_etf(sector)                   # (2026-12-05) the one reading of a sector name
 
 
 class UniverseRefused(Exception):

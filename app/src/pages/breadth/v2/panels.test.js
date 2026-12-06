@@ -189,3 +189,26 @@ describe('W2-5 · sticky colours (dataviz: colour follows the entity, never its 
     expect(collisionsWithin([sel[0]])).toEqual([])
   })
 })
+
+describe('one unit, very different sizes → separate panes (owner 2026-12-04)', () => {
+  it('splits a large and a small series of the same unit, larger first, similar sizes stay together', async () => {
+    const { splitByScale } = await import('./panels')
+    const size = { a: 80, b: 6, c: 70, d: 5 }
+    const out = splitByScale([{ unit: 'pct', label: '%', keys: ['b', 'a', 'd', 'c'], weight: 1 }], k => size[k])
+    expect(out.map(p => p.keys)).toEqual([['a', 'c'], ['b', 'd']])
+    expect(out.every(p => p.unit === 'pct')).toBe(true)
+  })
+  it('leaves similar sizes, single keys and unmeasurable keys alone', async () => {
+    const { splitByScale } = await import('./panels')
+    const p = [{ unit: 'pct', keys: ['a', 'b'] }]
+    expect(splitByScale(p, k => ({ a: 60, b: 20 })[k])).toEqual(p)
+    expect(splitByScale(p, null)).toEqual(p)
+    const out = splitByScale([{ unit: 'pct', keys: ['a', 'b', 'x'] }], k => ({ a: 90, b: 2 })[k] ?? null)
+    expect(out.map(q => q.keys)).toEqual([['a', 'x'], ['b']])
+  })
+  it('typical size is the 90th percentile of |value|, nulls skipped', async () => {
+    const { typicalSize } = await import('./panels')
+    expect(typicalSize([null, ...Array.from({ length: 10 }, (_, i) => -(i + 1))])).toBe(9)
+    expect(typicalSize([null, NaN])).toBeNull()
+  })
+})

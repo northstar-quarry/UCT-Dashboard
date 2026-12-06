@@ -16,8 +16,8 @@ import math
 from typing import Optional
 
 from api.services.uct_agent.study import where as W
-from api.services.uct_agent.study.ops import (IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result, Table,
-                                              reads_nothing, register_op)
+from api.services.uct_agent.study.ops import (AFTER_EVENT, IDENTITY_KEYS, UNKNOWN_LINEAGE, OpRefused, OpSpec, Result,
+                                              Table, after_event, reads_nothing, register_op)
 
 MAX_ROWS = 2000
 MAX_TOP = 1000
@@ -92,7 +92,8 @@ def _rank(inputs: dict, a: dict, ctx: dict) -> Result:
     # LINEAGE: the rank is computed from `by` alone, so it carries `by`'s source (unknown lineage when `by` has none)
     by_src = t.column(by).get("source")
     cols = [c for c in t.columns if c["key"] != "rank"] + [{"key": "rank", "type": "count",
-                                                            "source": tuple(by_src) if by_src else UNKNOWN_LINEAGE}]
+                                                            "source": tuple(by_src) if by_src else UNKNOWN_LINEAGE,
+                                                            **(AFTER_EVENT if after_event(t.column(by)) else {})}]
     placement = {"last": "listed last", "first": "listed first", "drop": "left out"}[nulls]
     return Result(_derived(t, rows, columns=cols, ordered=True, used=(by,)),
                   counts={"ranked": len(ranked), "null": len(unknown), "null_placement": placement,
@@ -140,6 +141,13 @@ def _window_counts(t: Table, windows: list) -> dict:
     return out
 
 
+def _on_outcome(t: Table, cond) -> dict:
+    """{"on_outcome": k} when the condition reads k columns measured AFTER the event (the selection is on an outcome;
+    the answer says so: AUDIT-2 on #3864), else {}."""
+    k = sum(1 for c in W.columns_of(cond) if after_event(t.column(c)))
+    return {"on_outcome": k} if k else {}
+
+
 def _filter(inputs: dict, a: dict, ctx: dict) -> Result:
     t = inputs["t"]
     _cap(t)
@@ -150,7 +158,8 @@ def _filter(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(_derived(t, rows, used=W.columns_of(a["where"])),
                   counts={"matched": len(yes), "removed": len(no), "unknown": len(unk),
                           "unknown_kept": len(unk) if mode in ("keep", "only") else 0,
-                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows)})
+                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows),
+                          **_on_outcome(t, a["where"])})
 
 
 def _exclude(inputs: dict, a: dict, ctx: dict) -> Result:
@@ -163,7 +172,8 @@ def _exclude(inputs: dict, a: dict, ctx: dict) -> Result:
     return Result(_derived(t, rows, used=W.columns_of(a["where"])),
                   counts={"excluded": len(yes), "kept": len(no), "unknown": len(unk),
                           "unknown_kept": len(unk) if mode in ("keep", "only") else 0,
-                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows)})
+                          "unknown_dropped": len(unk) if mode == "drop" else 0, **_window_counts(t, windows),
+                          **_on_outcome(t, a["where"])})
 
 
 # ── top ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -244,8 +254,12 @@ def _join(inputs: dict, a: dict, ctx: dict) -> Result:
                 missing += 1
             for old, new in rename.items():
                 r[new] = None if other is None else other.get(old)
+    # KNOWABILITY (K1, 2026-12-05): the joined table keeps EVERY input's datasets (and member sources, notes), so an
+    # outcome step after it sees a source published after the close that came in through the join (entry_rule)
+    from api.services.uct_agent.study.ops import series_ops as SO
+    merged = SO._merge_meta(*(inputs[n] for n in names))
     out = Table(type="table", columns=cols, rows=rows, ordered=spine.ordered, sources=frozenset(srcs),
-                meta=dict(spine.meta))
+                meta={**spine.meta, **merged})
     return Result(out, counts={"rows": len(rows), "unmatched_cells": missing},
                   notes=(["some rows had no match and are left empty"] if missing else []))
 

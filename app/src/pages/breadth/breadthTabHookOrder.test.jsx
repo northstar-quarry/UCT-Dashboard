@@ -1,5 +1,5 @@
-// W2-C1 follow-up — every tab of /breadth renders the SAME hooks. The page returns early for the Daily, COT,
-// Data Charts and Analogues tabs; a hook called after those returns (the UCT Agent page host did, once) changes
+// W2-C1 follow-up — every tab of /breadth renders the SAME hooks. The page returns early for the Today,
+// Positioning, Charts and Analogues tabs; a hook called after those returns (the UCT Agent page host did, once) changes
 // the hook count when the member switches tab and React throws ("Rendered fewer / more hooks than expected").
 // Mounted INSIDE the AgentProvider — the real app's tree — and switched through every tab and back.
 import { describe, it, expect, vi, afterEach } from 'vitest'
@@ -7,11 +7,10 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('echarts-for-react', () => ({ default: () => <div data-testid="echart" /> }))
-vi.mock('../CotData', () => ({ default: () => <div data-testid="tab-cot" /> }))
+vi.mock('../positioning/PositioningTab', () => ({ default: () => <div data-testid="tab-cot" /> }))
 vi.mock('../BreadthCharts', () => ({ default: () => <div data-testid="tab-charts" /> }))
-vi.mock('./DailyOverview', () => ({ default: () => <div data-testid="tab-daily" /> }))
-vi.mock('./BreadthViews', () => ({ default: () => <div data-testid="tab-views" /> }))
-vi.mock('../../components/tiles/MarketBreadth', () => ({ default: () => <div /> }))
+vi.mock('./today/TodayTab', () => ({ default: () => <div data-testid="tab-today" /> }))
+vi.mock('./analogues/AnaloguesTab', () => ({ default: () => <div data-testid="tab-analogues" /> }))
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('../../hooks/useFlagged', () => ({
   useFlagged: () => ({
@@ -35,7 +34,7 @@ import AgentProvider from '../../agent/AgentProvider'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const TABS = ['COT data', 'Data charts', 'Analogues', 'Daily', 'Views']
+const TABS = ['Positioning', 'Charts', 'Today']
 
 describe('/breadth: switching tabs never changes the hook count', () => {
   it.each([
@@ -45,8 +44,10 @@ describe('/breadth: switching tabs never changes the hook count', () => {
     const errors = []
     vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a.map(String).join(' ')) })
     render(<MemoryRouter initialEntries={['/breadth']}>{wrap(<Breadth />)}</MemoryRouter>)
+    const shown = { Positioning: 'tab-cot', Charts: 'tab-charts', Analogues: 'tab-analogues', Today: 'tab-today' }
     for (const tab of TABS) {
       expect(() => fireEvent.click(screen.getByRole('button', { name: tab }))).not.toThrow()
+      expect(screen.getByTestId(shown[tab])).toBeTruthy()   // the early-return branch really rendered
       expect(() => fireEvent.click(screen.getByRole('button', { name: 'Monitor' }))).not.toThrow()
     }
     expect(screen.getByRole('button', { name: 'Monitor' })).toBeTruthy()

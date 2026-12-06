@@ -1,0 +1,334 @@
+"""Breadth minute candles: the OHLC of every live breadth reading, per universe, per minute (owner 2026-12-04).
+
+`breadth_intraday` keeps ONE sample a minute (a line). A candle needs more than that: the first, highest, lowest and
+last reading inside the minute. The live tip (`breadth_tip.tick`) reads breadth every TICK_S seconds off the shared
+whole-market snapshot; every tick folds its row into the CURRENT minute's candle here, for UCT and for every US / NYSE /
+Nasdaq universe that reconciled (`breadth_live_universes.tip_rows`). So the chart's intraday candles are real
+observations at the tip's cadence, and the forming minute moves every tick.
+
+⭐ ONE WRITER, ONE ROW PER (universe, minute). The tip job (max_instances=1) is the only writer. Each tick upserts the
+forming minute's row, so the store is always the whole truth: a worker serving `/api/bars` reads completed minutes
+AND the forming one from here, and a restart mid-minute continues the candle from its stored row instead of
+re-opening it at the next reading.
+
+⭐ LIVE MEANS FRESH. A row carries `updated_at` (when the tip last folded a reading into it). `bars()` says the
+newest candle is `live` only while it is the current ET minute's candle AND was written within STALE_AFTER_S; the
+chart ticks only then. A stalled feed or a closed market leaves the last candle as it was, never marked live.
+
+⛔ PROVISIONAL BY UNIVERSE. UCT's live row is final in real time. US / NYSE / Nasdaq rows are anchored to their last
+canonical session (`breadth_live_universes`), so their minutes are provisional until the canonical row lands the
+evening of D+1. `PROVISIONAL` names them; the serve path carries it to the chart.
+
+⛔ NOT A CANONICAL STORE. Nothing here is read by the daily authorities. Its own file, its own schema, a retention
+sweep (RETENTION_DAYS): the NAAIM rule — a provisional record must not be able to reach permanent history by accident.
+
+Values are rounded on the way in (VALUE_DP) so a row stays a few KB: ~390 rows a session per universe.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Optional
+from zoneinfo import ZoneInfo
+
+_log = logging.getLogger(__name__)
+_ET = ZoneInfo("America/New_York")
+
+UNIVERSES = ("uct", "us", "nyse", "nasdaq")
+#: Universes whose intraday values are anchored provisional readings (final the evening of D+1).
+PROVISIONAL = frozenset(("us", "nyse", "nasdaq"))
+#: Calendar days kept (~15 sessions): enough for a few weeks of 1h candles; the sweep runs at most hourly.
+RETENTION_DAYS = 21
+#: A forming candle not written for this long is not live (the tip ticks every 2 s; a few missed ticks are normal).
+STALE_AFTER_S = 15
+#: Decimal places kept per value (percentages carry 2 in the daily store; counts are integers anyway).
+VALUE_DP = 4
+#: Regular session (ET minutes): 9:30 → 16:00. Bars are only recorded inside it.
+OPEN_MIN, CLOSE_MIN = 9 * 60 + 30, 16 * 60
+#: The canonical intraday timeframes (`bars_tf.CANONICAL`) served, in minutes. Larger ones are aggregated from 1m.
+TF_MINUTES = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60}
+
+_lock = threading.Lock()
+_schema_ready: dict = {"path": None}
+_forming: dict = {}          # {universe: {"minute": int, "session": str, "bars": {metric: [o, h, l, c]}}}
+_last_prune = {"at": 0.0}
+_health = {"writes": 0, "last_error": None, "last_write_at": None}
+
+
+def _db_path() -> str:
+    override = os.environ.get("BREADTH_MINUTE_DB")
+    if override:
+        return override
+    data = os.environ.get("DATA_DIR") or ("/data" if os.path.exists("/data") else None)
+    if data:
+        return str(Path(data) / "breadth_minute_bars.db")
+    local = Path(__file__).parent.parent.parent / "data" / "breadth_minute_bars.db"
+    local.parent.mkdir(exist_ok=True)
+    return str(local)
+
+
+def _conn() -> sqlite3.Connection:
+    path = _db_path()
+    c = sqlite3.connect(path, timeout=5)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA synchronous=NORMAL")
+    c.execute("PRAGMA busy_timeout=2000")
+    if _schema_ready["path"] != path:
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS breadth_minute_bar (
+                universe     TEXT    NOT NULL,
+                minute       INTEGER NOT NULL,   -- unix seconds (UTC) of the minute's start
+                session_date TEXT    NOT NULL,   -- ET session, YYYY-MM-DD
+                bars         TEXT    NOT NULL,   -- JSON {metric: [o, h, l, c]}
+                updated_at   REAL    NOT NULL,   -- unix seconds of the last reading folded in
+                PRIMARY KEY (universe, minute)
+            )""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_bmb_session ON breadth_minute_bar(universe, session_date, minute)")
+        c.commit()
+        _schema_ready["path"] = path
+    return c
+
+
+def reset() -> None:
+    """Tests: forget the in-memory forming candles and the schema memo."""
+    _forming.clear()
+    _schema_ready["path"] = None
+    _last_prune["at"] = 0.0
+
+
+def _now() -> float:
+    """The clock (one seam, so a test moves this module's time and nothing else's)."""
+    return time.time()
+
+
+def _finite(v) -> Optional[float]:
+    if isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return round(f, VALUE_DP) if math.isfinite(f) else None
+
+
+def minute_of(ts: float) -> int:
+    return int(ts // 60) * 60
+
+
+def in_regular_session(ts: float) -> bool:
+    d = datetime.fromtimestamp(ts, timezone.utc).astimezone(_ET)
+    m = d.hour * 60 + d.minute
+    return d.weekday() < 5 and OPEN_MIN <= m < CLOSE_MIN
+
+
+# ── write ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _load_row(c: sqlite3.Connection, universe: str, minute: int) -> Optional[dict]:
+    r = c.execute("SELECT session_date, bars FROM breadth_minute_bar WHERE universe = ? AND minute = ?",
+                  (universe, minute)).fetchone()
+    if not r:
+        return None
+    try:
+        return {"session": r[0], "bars": json.loads(r[1])}
+    except Exception:                                # noqa: BLE001 - a corrupt row is re-opened, not served
+        return None
+
+
+def observe(rows: dict, session_date: str, now: Optional[float] = None) -> int:
+    """Fold one tick's readings into the forming minute: `rows` = {universe: {metric: value}}.
+
+    Opens a minute's candle at its first reading (o=h=l=c), then extends h/l and moves c. Writes every universe's
+    forming row in ONE transaction. Outside the regular session it records nothing. Never raises: the tip is the
+    product, this is a record of it. Returns the number of universes written."""
+    ts = float(now if now is not None else _now())
+    if not session_date or not rows or not in_regular_session(ts):
+        return 0
+    minute = minute_of(ts)
+    try:
+        with _lock, _conn() as c:
+            n = 0
+            for universe, row in rows.items():
+                if universe not in UNIVERSES or not row:
+                    continue
+                cur = _forming.get(universe)
+                if not cur or cur["minute"] != minute or cur["session"] != session_date:
+                    stored = _load_row(c, universe, minute)          # a restart mid-minute continues its candle
+                    cur = {"minute": minute, "session": session_date,
+                           "bars": (stored or {}).get("bars") if (stored or {}).get("session") == session_date
+                           else {}}
+                    cur["bars"] = cur["bars"] or {}
+                    _forming[universe] = cur
+                bars = cur["bars"]
+                for k, v in row.items():
+                    if str(k).startswith("_"):
+                        continue
+                    x = _finite(v)
+                    if x is None:
+                        continue
+                    b = bars.get(k)
+                    if b is None:
+                        bars[k] = [x, x, x, x]
+                    else:
+                        b[1] = max(b[1], x)
+                        b[2] = min(b[2], x)
+                        b[3] = x
+                if not bars:
+                    continue
+                c.execute("INSERT OR REPLACE INTO breadth_minute_bar (universe, minute, session_date, bars, updated_at)"
+                          " VALUES (?, ?, ?, ?, ?)",
+                          (universe, minute, session_date, json.dumps(bars, separators=(",", ":")), ts))
+                n += 1
+            c.commit()
+        _health.update(writes=_health["writes"] + n, last_error=None, last_write_at=ts)
+        _maybe_prune(ts)
+        return n
+    except Exception as e:                           # noqa: BLE001
+        _health["last_error"] = f"{type(e).__name__}: {e}"
+        _log.warning("[breadth-minute] observe failed: %s", e)
+        return 0
+
+
+def _maybe_prune(ts: float) -> None:
+    if ts - _last_prune["at"] < 3600:
+        return
+    _last_prune["at"] = ts
+    cutoff = time.strftime("%Y-%m-%d", time.gmtime(ts - RETENTION_DAYS * 86400))
+    try:
+        with _conn() as c:
+            c.execute("DELETE FROM breadth_minute_bar WHERE session_date < ?", (cutoff,))
+            c.commit()
+    except Exception as e:                           # noqa: BLE001
+        _log.warning("[breadth-minute] prune failed: %s", e)
+
+
+# ── read ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _rows(universe: str, since_minute: int = 0, session_date: Optional[str] = None) -> list:
+    """[(minute, session_date, bars_json, updated_at)] oldest first."""
+    try:
+        with _conn() as c:
+            if session_date:
+                return c.execute("SELECT minute, session_date, bars, updated_at FROM breadth_minute_bar "
+                                 "WHERE universe = ? AND session_date = ? ORDER BY minute",
+                                 (universe, session_date)).fetchall()
+            return c.execute("SELECT minute, session_date, bars, updated_at FROM breadth_minute_bar "
+                             "WHERE universe = ? AND minute >= ? ORDER BY minute",
+                             (universe, since_minute)).fetchall()
+    except Exception as e:                           # noqa: BLE001 - no record is an answer
+        _log.debug("[breadth-minute] read failed: %s", e)
+        return []
+
+
+def minute_series(universe: str, metric: str, since_minute: int = 0) -> list:
+    """[(minute, session_date, [o, h, l, c], updated_at)] for one metric, oldest first."""
+    out = []
+    for minute, sd, raw, upd in _rows(universe, since_minute):
+        try:
+            b = json.loads(raw).get(metric)
+        except Exception:                            # noqa: BLE001
+            continue
+        if b and len(b) == 4:
+            out.append((int(minute), sd, [float(x) for x in b], float(upd)))
+    return out
+
+
+def _session_open_ts(session_date: str) -> int:
+    y, mo, d = (int(x) for x in session_date.split("-"))
+    return int(datetime(y, mo, d, 9, 30, tzinfo=_ET).timestamp())
+
+
+def aggregate(series: list, tf_minutes: int) -> list:
+    """1m candles → `tf_minutes` candles: first open, max high, min low, last close.
+
+    Buckets are SESSION-ANCHORED (9:30 ET + k·tf), the way the stock charts bucket intraday bars, so a 1h candle is
+    9:30-10:30 and the session's last bucket is cut at the close. Each output carries the bucket start (unix s),
+    its session and the newest `updated_at` inside it. (A `session=eth` 60m chart reads CLOCK hours: the bars route
+    builds those from this series' 15m answer — `routers/bars._serve_eth_hourly` — never from here.)"""
+    if tf_minutes <= 1:
+        return [{"t": m, "session": sd, "o": b[0], "h": b[1], "l": b[2], "c": b[3], "upd": u}
+                for (m, sd, b, u) in series]
+    span = tf_minutes * 60
+    out: list = []
+    opens: dict = {}
+    for (m, sd, b, u) in series:
+        so = opens.get(sd)
+        if so is None:
+            so = opens[sd] = _session_open_ts(sd)
+        start = so + ((m - so) // span) * span
+        last = out[-1] if out else None
+        if last is not None and last["t"] == start and last["session"] == sd:
+            last["h"] = max(last["h"], b[1])
+            last["l"] = min(last["l"], b[2])
+            last["c"] = b[3]
+            last["upd"] = max(last["upd"], u)
+        else:
+            out.append({"t": start, "session": sd, "o": b[0], "h": b[1], "l": b[2], "c": b[3], "upd": u})
+    return out
+
+
+def live_state(last: Optional[dict], tf_minutes: int, now: Optional[float] = None) -> str:
+    """'live' when the newest candle is the forming one and was written within STALE_AFTER_S; 'stale' when it is the
+    forming bucket but the feed stopped; 'closed' otherwise (no bars, or the newest bucket is over)."""
+    now = float(now if now is not None else _now())
+    if not last:
+        return "closed"
+    if not in_regular_session(now):
+        return "closed"
+    span = max(1, tf_minutes) * 60
+    if not (last["t"] <= now < last["t"] + span):
+        return "closed" if now - last["upd"] > STALE_AFTER_S else "live"
+    return "live" if now - last["upd"] <= STALE_AFTER_S else "stale"
+
+
+def bars(universe: str, metric: str, tf_minutes: int, limit: int = 400, now: Optional[float] = None) -> dict:
+    """The served intraday candles for one breadth series: `{bars: [{t, o, h, l, c, v, ohlc}], live, provisional}`.
+
+    `t` is unix SECONDS (int), the time key every intraday lane of `/api/bars` emits. Every candle is an observation
+    (`ohlc: 1`). `live` is 'live' | 'stale' | 'closed' for the NEWEST candle (see `live_state`)."""
+    now = float(now if now is not None else _now())
+    tf_minutes = max(1, int(tf_minutes))
+    # Read only as far back as `limit` candles can reach (sessions are 390 minutes; a day off holds none).
+    sessions_back = max(1, math.ceil(limit * tf_minutes / 390)) + 4
+    since = minute_of(now) - int(sessions_back * 86400 * 7 / 5) - 86400
+    agg = aggregate(minute_series(universe, metric, since_minute=max(0, since)), tf_minutes)
+    if limit and len(agg) > limit:
+        agg = agg[-limit:]
+    state = live_state(agg[-1] if agg else None, tf_minutes, now)
+    out = [{"t": int(b["t"]), "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": 0, "ohlc": 1} for b in agg]
+    return {"bars": out, "live": state, "provisional": universe in PROVISIONAL,
+            "as_of": int(agg[-1]["upd"]) if agg else None}
+
+
+def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[str]] = None) -> dict:
+    """{metric: (o, h, l, c, minutes)} over one session's recorded minutes: the day's candle from the intraday record.
+    Empty when the session was not recorded."""
+    want = set(metrics) if metrics is not None else None
+    out: dict = {}
+    for _m, _sd, raw, _u in _rows(universe, session_date=session_date):
+        try:
+            bars_ = json.loads(raw)
+        except Exception:                            # noqa: BLE001
+            continue
+        for k, b in bars_.items():
+            if (want is not None and k not in want) or not b or len(b) != 4:
+                continue
+            cur = out.get(k)
+            if cur is None:
+                out[k] = [b[0], b[1], b[2], b[3], 1]
+            else:
+                cur[1] = max(cur[1], b[1])
+                cur[2] = min(cur[2], b[2])
+                cur[3] = b[3]
+                cur[4] += 1
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def health() -> dict:
+    return dict(_health, db=_db_path())

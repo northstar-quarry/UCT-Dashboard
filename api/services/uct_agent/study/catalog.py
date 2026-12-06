@@ -41,7 +41,8 @@ BASES = ("live", "delayed", "intraday", "provisional", "final", "historical")
 MD1_FRESHNESS = ("live", "delayed", "periodic", "historical")
 FIELD_TYPES = ("number", "percent", "count", "ratio", "date", "enum", "bool", "text")
 OPS = frozenset({"read", "find", "values_at", "compare", "forward", "backward", "stats", "similar", "event_study", "scan", "rank",
-                 "filter", "exclude", "top", "metric", "join", "show", "read_periods", "period_change"})
+                 "filter", "exclude", "top", "metric", "join", "show", "read_periods", "period_change",
+                 "calendar_events"})
 DISPLAY_CLASSES = ("A", "LA")
 #: = turn_v2.MAX_RESULT_CHARS (pinned by test): the most a describe may put in front of the model
 MAX_DESCRIBE_CHARS = 2000
@@ -92,6 +93,11 @@ class DatasetSpec:
     limits: Optional[dict] = None
     #: the source registry the fields are derived from (dotted path), named when the pinned index drifts
     derived_from: str = ""
+    #: KNOWABILITY (2026-12-05): a session's value is published only AFTER that session's close (UCT breadth), so an
+    #: outcome on data known at the close (price) can't start at that close: forward / event_study enter at the next
+    #: session's close (ops/series_ops.entry_rule). REQUIRED for every non-card dataset (the knowability rail, G1):
+    #: True or False, declared with its reason at the registration; None (undeclared) is refused by register()
+    known_after_close: Optional[bool] = None
 
 
 class CatalogRegistry:
@@ -119,6 +125,9 @@ class CatalogRegistry:
             raise ValueError(f"dataset {spec.id!r} must name the registry it is derived_from")
         if not callable(spec.fields) or not callable(spec.history):
             raise ValueError(f"dataset {spec.id!r} fields and history must be callables")
+        if spec.grain != "card" and not isinstance(spec.known_after_close, bool):
+            raise ValueError(f"dataset {spec.id!r} must declare known_after_close (True or False): when a session's "
+                             "value is known (the knowability rail)")
         self._ds[spec.id] = spec
 
     def get(self, ds_id: str) -> Optional[DatasetSpec]:
@@ -175,6 +184,33 @@ def licensing_class(source: Optional[tuple]) -> str:
     if key[0] in ("econ", "uct"):
         return _OWN_RAIL.get(key, "U")
     return plc.licensing_class_for(*key)
+
+
+#: PROXIES (owner live test 2026-12-03): a series that STANDS IN for something a member names. Declared here, per
+#: (dataset, key name, key value), so every answer that reads one discloses it (present.proxy_lines), whatever the
+#: question's words. Member-facing only: never part of `describe` (the model-facing schema stays digit-free).
+PROXIES: dict = {
+    ("price.daily", "symbol", "SPY"): {"stands_for": "S&P 500", "what": "S&P 500 ETF"},
+    ("price.daily", "symbol", "QQQ"): {"stands_for": "Nasdaq-100", "what": "Nasdaq-100 ETF"},
+    ("price.daily", "symbol", "DIA"): {"stands_for": "Dow Jones Industrial Average", "what": "Dow Jones Industrial Average ETF"},
+    ("price.daily", "symbol", "IWM"): {"stands_for": "Russell 2000", "what": "Russell 2000 ETF"},
+    ("price.daily", "symbol", "MDY"): {"stands_for": "S&P MidCap 400", "what": "S&P MidCap 400 ETF"},
+}
+
+
+def proxy_of(ds: Any, key: Any) -> Optional[dict]:
+    """The proxy declaration of one series reference ({stands_for, what, symbol}), or None."""
+    if not isinstance(key, dict):
+        return None
+    for name, value in key.items():
+        if name == "symbol":
+            # the loader normalises a ticker ("spy" is studied as SPY), so the disclosure must too (probe Q09)
+            from api.services.market_intel import price_reads
+            value = price_reads.normalize_symbol(value)
+        p = PROXIES.get((ds, name, value))
+        if p is not None:
+            return {**p, "symbol": value}
+    return None
 
 
 def displayable(source: Optional[tuple]) -> bool:
@@ -269,6 +305,17 @@ def dataset_refusal(ds: Any, *, gates: bool = True) -> Optional[str]:
     if ds not in listed_ids() or (gates and not available(spec)):
         return f"{spec.member_source_name} isn't available for studies right now"
     return None
+
+
+def after_close_sources(ds_ids) -> list:
+    """The member-facing names of the LISTED datasets among `ds_ids` whose sessions are published after the close, in
+    order, once each (KNOWABILITY, 2026-12-05). [] when none is."""
+    out = []
+    for d in ds_ids or ():
+        spec = resolve(d)
+        if spec is not None and spec.known_after_close and spec.member_source_name not in out:
+            out.append(spec.member_source_name)
+    return out
 
 
 def resolve(ds: Any) -> Optional[DatasetSpec]:

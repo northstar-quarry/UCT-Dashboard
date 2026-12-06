@@ -164,7 +164,8 @@ def test_registration_refuses_numbers_in_authored_text_and_duplicates():
     r = catalog.CatalogRegistry()
     good = dict(id="x.y", family="x", title="A title", grain="series", keys=(), fields=lambda: [], alignment="session",
                 history=lambda: {"since_year": None}, cadence="daily", freshness={"md1": "periodic", "basis": "final"},
-                source=("massive", "bars"), member_source_name="UCT", derived_from="a.registry")
+                source=("massive", "bars"), member_source_name="UCT", derived_from="a.registry",
+                known_after_close=False)            # the knowability rail: every non-card dataset declares it
     r.register(catalog.DatasetSpec(**good))
     with pytest.raises(ValueError):
         r.register(catalog.DatasetSpec(**good))
@@ -180,8 +181,14 @@ def test_the_registry_is_derived_from_its_sources():
     from api.services.screener import filters
     from api.services.uct_agent.scan import hidden
     r = catalog.registry()
-    assert [f.key for f in r.get("breadth.daily").fields()] == list(br.SLICE1_METRICS)
-    assert [f.label for f in r.get("breadth.daily").fields()] == [bm.get(m)["name"] for m in br.SLICE1_METRICS]
+    from api.services.uct_agent.study.datasets import breadth as dsb
+    from api.services.uct_agent.study import series as S
+    # breadth thrust (P3): the SLICE1 metrics, then the fields study/series.py derives from two of them
+    assert [f.key for f in r.get("breadth.daily").fields()] == list(br.SLICE1_METRICS) + list(S.DERIVED_BREADTH)
+    assert [f.key for f in dsb.DERIVED] == list(S.DERIVED_BREADTH)
+    assert {"advancing", "declining"} <= set(br.SLICE1_METRICS)
+    n = len(br.SLICE1_METRICS)
+    assert [f.label for f in r.get("breadth.daily").fields()][:n] == [bm.get(m)["name"] for m in br.SLICE1_METRICS]
     assert {f.key for f in r.get("price.daily").fields()} >= set(sa._TECH)
     want = [x["key"] for x in filters.field_catalog() if x["key"] not in hidden.hidden_keys() and not x.get("agent_omit")
             and x.get("category") != "relative_strength"]
@@ -314,7 +321,8 @@ def test_output_differs_only_where_the_registry_differs(monkeypatch):
                                    fields=lambda: [catalog.FieldSpec(key="k", label=label, type="number")],
                                    alignment="session", history=lambda: {"since_year": None}, cadence="daily",
                                    freshness={"md1": "periodic", "basis": "final"}, source=("massive", "bars"),
-                                   member_source_name="UCT", loader="x.y", derived_from="a.registry")
+                                   member_source_name="UCT", loader="x.y", derived_from="a.registry",
+                                   known_after_close=False)
     outs = []
     for label in ("First label", "Second label"):
         r = catalog.CatalogRegistry()

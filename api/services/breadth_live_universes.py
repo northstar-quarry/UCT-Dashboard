@@ -771,6 +771,9 @@ def compute(force: bool = False) -> dict:
                           if (live_today and data_at) else None),
            "universes": {}}
     close_rows = _state.setdefault("close_rows", {})
+    # (2026-12-04) what the 2-second tip needs to anchor a fresh snapshot exactly as this compute anchored today's
+    # row: per reconciled universe, the canonical anchor (raw_s, c_s) and the rolling window before today.
+    anchor_ctx: dict = {}
     for u in UNIVERSES:
         keys = _published_metrics(u)
         canon = canonical(u, keys)
@@ -805,9 +808,50 @@ def compute(force: bool = False) -> dict:
         if live_today:
             r = finish_row(anchor(live_today[u], raw_s, c_s), window)
             rows.append({"date": today_iso, "final": False, "metrics": r})
+        if bl._session_started() and today_iso > iso_dates[-1]:
+            anchor_ctx[u] = {"raw_s": raw_s, "c_s": c_s, "window": list(window)}
         _apply_nhnl(u, rows, highs, lows, st["members"][u], today_iso)
         out["universes"][u] = {"ok": True, "anchor": S, "population_drift": round(drift, 4),
                                "members": len(st["members"][u]), "rows": rows}
+    _state["tip_ctx"] = {"L": iso_dates[-1], "today": today_iso, "universes": anchor_ctx} if anchor_ctx else None
+    return out
+
+
+def tip_rows(prices: dict, vols: Optional[dict], opens: Optional[dict], highs: Optional[dict] = None,
+             lows: Optional[dict] = None, now_et: Optional[datetime] = None) -> dict:
+    """Today's anchored live row per reconciled universe, measured on a snapshot ALREADY IN HAND (the tip's).
+
+    ⭐ (2026-12-04, owner: breadth candles that tick) The same method, members, levels and anchor as `compute`'s
+    `live_today` row, but on the tip's fresh snapshot, so the 2-second tip can fold US / NYSE / Nasdaq into their
+    minute candles without a second snapshot or a state build. It anchors ONLY with a context the last `compute`
+    left for TODAY: no context (boot grace, a degraded universe, the kill switch, a new day the per-minute compute
+    has not reached yet) → that universe is simply absent. Never raises; never builds state."""
+    out: dict = {}
+    try:
+        if not serving() or not prices:
+            return out
+        from api.services import breadth_live as bl
+        st = _state.get("value")
+        ctx = _state.get("tip_ctx")
+        if not st or not ctx or st.get("levels_today") is None:
+            return out
+        today_iso = (now_et or bl._now_et()).date().isoformat()
+        if ctx.get("today") != today_iso or ctx.get("L") != _iso(st["dates"][-1]):
+            return out
+        us = st["members"]["us"]
+        traded = sum(1 for t in us if (vols or {}).get(t))
+        if not us or traded / len(us) < bl.MIN_TRADED_SHARE:
+            return out
+        lv = st["levels_today"]
+        for u, c in (ctx.get("universes") or {}).items():
+            raw = method_row(_subset_levels(lv, st["idx"][u], st["members"][u]), prices, vols, opens)
+            row = finish_row(anchor(raw, c["raw_s"], c["c_s"]), c["window"])
+            rows = [{"date": today_iso, "final": False, "metrics": row}]
+            if highs is not None:
+                _apply_nhnl(u, rows, highs, lows or {}, st["members"][u], today_iso)
+            out[u] = {k: v for k, v in rows[0]["metrics"].items() if v is not None}
+    except Exception as e:                       # noqa: BLE001 - a missed universe waits for the next tick
+        _log.warning("[breadth_live_universes] tip rows failed: %s", e)
     return out
 
 
@@ -868,6 +912,7 @@ def refresh(force: bool = False) -> dict:
             _last_good["rec"] = {"saved_at": now, "payload": p}
             _save_last_good(p)
             _record_intraday(p)
+            _record_intraday_samples(p)
         else:
             c = _carried(now)
             if c is not None:
@@ -1159,8 +1204,45 @@ def _record_intraday(p: dict) -> None:
         _log.warning("[breadth_live_universes] intraday record failed: %s", e)
 
 
+def _record_intraday_samples(p: dict) -> None:
+    """Today's live row per universe → `breadth_intraday.record_universe`, one sample a minute —
+    the Today tab's per-universe intraday panels (2026-12-01). Rides the refresh that already
+    runs (~55 s, the cached compute), so it costs no extra computation. Regular hours only; a
+    universe that did not reconcile (`ok` false / degraded) records nothing; the kill switch
+    (`serving()`) records nothing. Never raises."""
+    try:
+        if not serving():
+            return
+        if "PYTEST_CURRENT_TEST" in os.environ and not os.environ.get("BREADTH_INTRADAY_DB"):
+            return                               # never write the real store from a test run
+        from api.services import breadth_live as bl
+        from api.services import breadth_intraday as bi
+        if not (bl._session_started() and bl._market_open()):
+            return
+        today = bl._now_et().date().isoformat()
+        for u, uv in (p.get("universes") or {}).items():
+            if u not in bi.UNIVERSE_IDS or not (uv or {}).get("ok") or uv.get("degraded"):
+                continue
+            for row in uv.get("rows") or []:
+                if row.get("date") == today and not row.get("final"):
+                    bi.record_universe(u, today, row.get("metrics") or {})
+    except Exception as e:                       # noqa: BLE001
+        _log.warning("[breadth_live_universes] intraday samples failed: %s", e)
+
+
 def _intraday_path(date_iso: str, universe: str, metric: str):
-    """(open, high, low) of a recorded session, or None when it was not (well) recorded."""
+    """(open, high, low) of a recorded session, or None when it was not (well) recorded.
+
+    ⭐ (2026-12-04) The minute candles (`breadth_minute_bars`, every tip reading at ~2 s) are the session's record
+    when they hold it: the day's candle and the intraday chart are then one observation. The once-a-minute path
+    below answers only for a session the minute record did not see (the days before it shipped, a gap)."""
+    try:
+        from api.services import breadth_minute_bars as bmb
+        got = bmb.session_ohlc(universe, date_iso, [metric]).get(metric)
+        if got and got[4] >= INTRADAY_MIN_SAMPLES:
+            return got[0], got[1], got[2]
+    except Exception:                            # noqa: BLE001 - fall back to the minute path
+        pass
     with _intra_lock:
         _intra_load()
         cur = ((_intra.get(date_iso) or {}).get(universe) or {}).get(metric)

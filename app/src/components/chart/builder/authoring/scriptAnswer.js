@@ -400,6 +400,20 @@ export function scriptNeedsFixing(script) {
   return !!script && script.runs !== true && script.checking !== true && script.state !== UNCHECKED_STATE
 }
 
+/** (2026-12-06, Deepvue h2h round 2 item 1) The chart check's verdict on a script answer, in one line. */
+export function scriptCheckLine(script) {
+  if (!script) return ''
+  if (script.runs === true) return 'Chart check: passed on this chart.'
+  if (script.checking === true || script.state === UNCHECKED_STATE) return 'Chart check: not finished yet.'
+  return 'Chart check: did not pass on this chart.'
+}
+
+/** The member's one-click turn that asks for a script that failed the chart check to be fixed, with what the check said. */
+export function fixRequest(script) {
+  const errors = (script && Array.isArray(script.errors) ? script.errors : []).filter((e) => typeof e === 'string' && e)
+  return 'Fix the script so it passes the chart check.' + (errors.length ? ' The check said: ' + errors.slice(0, 3).join('; ') + '.' : '')
+}
+
 /**
  * ONE SCRIPT ANSWER, CHECKED AND REPAIRED. Given the door's first script answer, runs the paste
  * path on it; while it does not run fully, sends the engine's refusal back and checks the repair,
@@ -422,6 +436,8 @@ export async function settleScript(first, repair, { check = checkWithItsAdmissio
   while (!verdict.runs && rounds < MAX_REPAIR_ROUNDS && !stopped()) {
     const refusal = refusalOf(answer.script.pine, verdict, rounds + 1)
     if (!refusal) break
+    // ⭐⭐ (review of #3851) a second indicator's refusal carries the request it was written from (`script.request`)
+    if (typeof answer.script.request === 'string' && answer.script.request) refusal.request = answer.script.request
     const next = await repair(refusal)
     if (!next || !next.ok || !next.script || typeof next.script.pine !== 'string') break
     rounds += 1

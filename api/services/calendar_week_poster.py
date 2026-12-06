@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 from datetime import date, timedelta
 
@@ -146,6 +147,117 @@ MIN_WEEK_ENTRIES = 20
 # the worst case is rebuilding the same numbers and posting them anyway — and it
 # self-heals the transient provider blip that caused the 43-of-208 post.
 REFETCH_BELOW = 60
+
+
+# ── Econ rows: what a day's card shows ───────────────────────────────────────
+# ONE authority for the econ card's rows, shared by the Discord poster and the
+# newsletter's /r/calendar-week.png (both call build_payloads).
+#
+# Found on the W49 Sunday Scan (CPI Thursday 2026-12-10): FMP ships the CPI
+# INDEX LEVELS ("CPI s.a (Nov) est 337.8 prior 337.476", "CPI (Nov)", "Core CPI
+# (Nov)") beside the rates a trader reads ("Inflation Rate MoM/YoY", "Core
+# Inflation Rate MoM/YoY"). `_is_key_event` matches "cpi", so the index rows
+# drew bold while the rate rows drew plain -- and the per-day cap pushed a
+# headline rate into "+1 more". Same shape on trade day: "Imports"/"Exports"
+# are the two legs of the "Balance of Trade" print released beside them.
+_CPI_NAME_RE = re.compile(r"\b(?:core\s+)?cpi\b", re.I)
+_RATE_WORD_RE = re.compile(r"\b(?:mom|yoy|qoq|m/m|y/y|q/q)\b", re.I)
+_INFLATION_RATE_RE = re.compile(r"\b(?:core\s+)?inflation\s+rate\b", re.I)
+_INDEX_WORD_RE = re.compile(r"\b(?:index|s\.?a|n\.?s\.?a)\b", re.I)
+_TRADE_LEG_RE = re.compile(r"^\s*(?:imports|exports)\b", re.I)
+_TRADE_BALANCE_RE = re.compile(r"\b(?:balance\s+of\s+trade|trade\s+balance)\b", re.I)
+_NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def _figures(ev: dict) -> list[str]:
+    return [str(ev.get(k)) for k in ("estimate", "prior", "actual")
+            if ev.get(k) not in (None, "")]
+
+
+def _is_cpi_rate(ev: dict) -> bool:
+    """A CPI print stated as a RATE: "Inflation Rate YoY", "Core CPI m/m", "0.3%"."""
+    name = ev.get("event") or ""
+    if _INFLATION_RATE_RE.search(name):
+        return True
+    return bool(_CPI_NAME_RE.search(name)) and (
+        bool(_RATE_WORD_RE.search(name)) or any("%" in f for f in _figures(ev)))
+
+
+def _is_cpi_index_level(ev: dict) -> bool:
+    """A CPI INDEX LEVEL row: a CPI name with no rate word, no percent figure,
+    and either a level-sized figure (> 100; the CPI-U index is ~330) or an
+    index/s.a. marker in its name. Never true for a rate row."""
+    name = ev.get("event") or ""
+    if not _CPI_NAME_RE.search(name) or _is_cpi_rate(ev):
+        return False
+    nums = []
+    for f in _figures(ev):
+        m = _NUM_RE.search(f.replace(",", ""))
+        if m:
+            nums.append(float(m.group()))
+    return any(abs(n) > 100 for n in nums) or bool(_INDEX_WORD_RE.search(name))
+
+
+def _minutes(t) -> int | None:
+    """'8:30 AM' / '8:30am' / '13:00' -> minutes after midnight; else None."""
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*([ap])?\.?m?\.?\s*$", str(t or ""), re.I)
+    if not m:
+        return None
+    h, mi, ap = int(m.group(1)), int(m.group(2)), (m.group(3) or "").lower()
+    if ap == "p" and h != 12:
+        h += 12
+    elif ap == "a" and h == 12:
+        h = 0
+    return h * 60 + mi
+
+
+def curate_econ_day(events: list[dict], cap: int) -> list[dict]:
+    """One day's econ rows, in the order the card draws them.
+
+    1. CPI index-level rows are dropped when the same day carries CPI RATE rows
+       (the rate is the print; the level is its raw input). Without rate rows a
+       level row stays -- never empty a day of its only CPI line.
+    2. "Imports"/"Exports" are dropped when the day carries the "Balance of
+       Trade" row they are the legs of; alone, they stay.
+    3. Inflation-rate rows are marked key.
+    4. The `cap` rows the card draws are chosen key/Fed FIRST, so the cap can
+       never hide a headline print behind an ordinary one, then shown in time
+       order, key/Fed first within a time slot (the renderers draw in the order
+       given). The rest follow, counted
+       by the card's "+N more".
+    5. After key/Fed, a scheduled HEADLINE release that is not key
+       (`econ_release_schedule.release_family`: Initial Jobless Claims, JOLTS)
+       is chosen before an ordinary row, so a CPI Thursday cannot push initial
+       claims into "+N more" behind continuing claims or an auction (W49). A row
+       backfilled from the official schedule is chosen the same way: it is a
+       headline release by construction.
+    """
+    from api.services.econ_release_schedule import release_family
+
+    evs = [dict(e) for e in (events or [])]
+    if any(_is_cpi_rate(e) for e in evs):
+        evs = [e for e in evs if not _is_cpi_index_level(e)]
+    if any(_TRADE_BALANCE_RE.search(e.get("event") or "") for e in evs):
+        evs = [e for e in evs if not _TRADE_LEG_RE.search(e.get("event") or "")]
+    for e in evs:
+        if not e.get("is_fed") and _INFLATION_RATE_RE.search(e.get("event") or ""):
+            e["is_key"] = True
+
+    def _hot(i):
+        return bool(evs[i].get("is_fed") or evs[i].get("is_key"))
+    def _tier(i):
+        if _hot(i):
+            return 0
+        return 1 if (not evs[i].get("is_fed") and release_family(evs[i].get("event"))) else 2
+    order = list(range(len(evs)))
+    chosen = sorted(order, key=lambda i: (_tier(i), i))[:max(0, cap)]
+    picked = set(chosen)
+    rest = [i for i in order if i not in picked]
+
+    def _when(i):   # time order; within one time slot the headline leads
+        m = _minutes(evs[i].get("time"))
+        return (m if m is not None else 24 * 60, not _hot(i), i)
+    return [evs[i] for i in sorted(chosen, key=_when)] + [evs[i] for i in rest]
 
 
 def build_payloads(monday: date) -> tuple[list[dict], list[dict]]:
@@ -327,6 +439,10 @@ def build_payloads(monday: date) -> tuple[list[dict], list[dict]]:
                 d["events"] = fmp.get(d["ds"], [])
             _logger.info("[week-post] econ filled from FMP (%d events)",
                          sum(len(d["events"]) for d in econ_days))
+
+    from api.services.calendar_week_png import MAX_ECON_PER_DAY as _ECON_CAP
+    for d in econ_days:
+        d["events"] = curate_econ_day(d["events"], _ECON_CAP)
 
     return earnings_days, econ_days
 

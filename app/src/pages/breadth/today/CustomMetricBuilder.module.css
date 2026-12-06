@@ -1,0 +1,101 @@
+/* Custom breadth metrics builder (owner 2026-12-04), UCT Signature on the app's CURRENT theme.
+   It is portalled to <body>, outside the Breadth page (.page in pages/Breadth.module.css), so the page's
+   Signature roles are declared again here from the same theme tokens: every theme the Today cards follow,
+   this follows too. Gold only on the chosen ✓ (the gold "mix"). */
+.overlay {
+  --br-panel: var(--bg-surface);
+  --br-line: var(--border);
+  --br-well: var(--bg);
+  --br-soft: color-mix(in srgb, var(--text-bright) 6%, transparent);
+  --br-soft-hi: color-mix(in srgb, var(--text-bright) 11%, transparent);
+  --br-soft-top: color-mix(in srgb, var(--text-bright) 8%, transparent);
+  --br-soft-top-hi: color-mix(in srgb, var(--text-bright) 13%, transparent);
+  --br-hover: color-mix(in srgb, var(--text-bright) 4%, transparent);
+  --br-ring: color-mix(in srgb, var(--text-bright) 45%, transparent);
+  --br-down: var(--loss);
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: flex-start; justify-content: center; padding: 12vh 20px 20px;
+  background: color-mix(in srgb, var(--bg) 55%, rgba(0, 0, 0, 0.55));
+  font-family: var(--font-sans);
+}
+.dialog {
+  width: min(540px, 100%); box-sizing: border-box; padding: 18px 20px 20px; border-radius: 12px;
+  display: flex; flex-direction: column; gap: 14px;
+  background: var(--br-panel); border: 1px solid var(--br-line);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35); color: var(--text);
+}
+.dialog:focus { outline: none; }
+.head { display: flex; align-items: center; gap: 12px; }
+.title { margin: 0; font: 600 15px/1.3 var(--font-sans); color: var(--text-bright); }
+.close {
+  margin-left: auto; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.close:hover { color: var(--text-bright); background: var(--br-soft); }
+.link { border: 0; background: none; padding: 2px 0; font: 500 12.5px/1.2 var(--font-sans); color: var(--text-muted); cursor: pointer; }
+.link:hover { color: var(--text-bright); }
+.close:focus-visible, .link:focus-visible, .starter:focus-visible, .btn:focus-visible, .choice:focus-visible,
+.option:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
+.label { font: 500 12px/1.3 var(--font-sans); color: var(--text-muted); }
+.textarea, .input {
+  box-sizing: border-box; width: 100%; border-radius: 8px; border: 1px solid var(--br-line);
+  background: var(--br-well); color: var(--text-bright); font: 400 13.5px/1.5 var(--font-sans); outline: none;
+}
+.textarea { resize: none; padding: 10px 12px; }
+.textarea::placeholder, .input::placeholder { color: var(--ink-faint); }
+.input { height: 34px; padding: 0 11px; }
+.textarea:focus, .input:focus { border-color: var(--br-ring); }
+.starters { display: flex; flex-wrap: wrap; gap: 6px; }
+.starter {
+  height: 26px; padding: 0 10px; border: 0; border-radius: 7px; white-space: nowrap; cursor: pointer;
+  background: var(--br-soft); color: var(--text); font: 500 12px/26px var(--font-sans);
+}
+.starter:hover:not(:disabled) { background: var(--br-soft-hi); color: var(--text-bright); }
+.foot { display: flex; align-items: center; gap: 12px; }
+.note { font: 400 12px/1.4 var(--font-sans); color: var(--ink-faint); }
+.foot .note { margin-right: auto; }
+/* the Breadth page's own buttons (signature/sig.module.css .btn / .btnPrimary) */
+.btn {
+  display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 0; border-radius: 7px;
+  white-space: nowrap; cursor: pointer; background: var(--br-soft-top); color: var(--text-bright);
+  font: 600 12.5px/30px var(--font-sans);
+}
+.btn:hover:not(:disabled) { background: var(--br-soft-top-hi); }
+.starter:disabled, .btn:disabled { opacity: 0.5; cursor: default; }
+.error { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--br-down); }
+.readback { margin: 0; font: 400 13.5px/1.55 var(--font-sans); color: var(--text-bright); text-wrap: pretty; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 6px; position: relative; }
+/* "Show as": a Signature dropdown (never a segmented control) */
+.choice {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--br-line); border-radius: 8px; background: var(--br-well); cursor: pointer;
+  font: 500 13px/1 var(--font-sans); color: var(--text-bright);
+}
+.choice:hover { background: var(--br-hover); }
+.choiceList {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 1; margin: 0; padding: 5px; list-style: none;
+  background: var(--br-panel); border: 1px solid var(--br-line); border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+}
+.option {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px;
+  background: none; cursor: pointer; text-align: left; font: 500 13px var(--font-sans); color: var(--text);
+}
+.option:hover { background: var(--br-soft); color: var(--text-bright); }
+.option[aria-selected='true'] { font-weight: 600; color: var(--text-bright); }
+.check { width: 12px; color: var(--ut-gold); font-size: 12px; }
+.now {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 9px;
+  background: var(--br-soft);
+}
+.nowValue { font: 650 20px/1 var(--font-sans); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.mine { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--br-line); }
+.mineHead { font: 500 11.5px/1.2 var(--font-sans); color: var(--ink-faint); }
+.mineList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mineRow { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 6px; margin: 0 -6px; border-radius: 6px; }
+.mineRow:hover { background: var(--br-hover); }
+.mineName { flex: 1 1 auto; min-width: 0; font: 500 13px/1.3 var(--font-sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Signature: a row's action shows on hover (or keyboard focus) */
+.mineRow .link { opacity: 0; }
+.mineRow:hover .link, .mineRow .link:focus-visible { opacity: 1; }

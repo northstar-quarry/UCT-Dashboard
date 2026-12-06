@@ -72,6 +72,24 @@
    "title": "A moving average whose type is a setting",
    "shows": "ta.* calls in the arms of a switch over an input.string: the chosen arm runs on every bar, so each call sees every bar (a block that skips bars and runs again, such as an if on a price condition, is refused)",
    "file": "average-by-type.pine"
+  },
+  {
+   "id": "volume-profile",
+   "title": "A volume profile (fixed lookback, session or anchored) with its POC, value area, HVN and LVN",
+   "shows": "each bar's volume SPREAD EVENLY over ONLY the rows its range spans (rFrom..rTo: a rows x bars loop meets the 200,000-step limit on a year of daily bars) (no volume at price in bar data: say so in reply), the range by mode (session: var start bar reset on timeframe.change(\"D\"); anchored: ta.highestbars), POC by array.max/array.indexof, value area grown with while, one box per row made once and moved every bar, HVN/LVN as box text, POC and value-area edges PLOTTED",
+   "file": "volume-profile.pine"
+  },
+  {
+   "id": "simulated-backtest",
+   "title": "A backtest simulated inside an indicator: entries, stop, target, trailing stop, a stats table and an equity line",
+   "shows": "for a strategy needing an unconfirmed broker behaviour (trailing stop, partial exit) or stats on the chart: var position state, next-open fills, STOP taken first when a bar hits both (say so), no costs unless asked, equity plotted, stats table",
+   "file": "simulated-backtest.pine"
+  },
+  {
+   "id": "gaps-until-filled",
+   "title": "Zones that extend right until price fills them (fair value gaps, order blocks, unfilled gaps)",
+   "shows": "zones re-found every bar from a bounded lookback (open while the lowest low since stays above), boxes made once and moved to run to the current bar, spares made transparent, newest level PLOTTED. Order blocks and price gaps: the same loop, another test",
+   "file": "gaps-until-filled.pine"
   }
  ]
 }

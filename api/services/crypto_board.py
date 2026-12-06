@@ -1,0 +1,152 @@
+"""crypto_board.py — the Terminal's crypto market board (the COINS panel): `GET /api/crypto/markets`.
+
+WHY (owner, 2026-12-05: "yes do both and get them live"): one board of the biggest coins, with
+their rank, price, today's move, market value and volume, each row opening its chart.
+
+TWO SOURCES, NEITHER NEW:
+  * WHICH COINS AND THEIR SIZE: `crypto_markets`' top list (CoinGecko's biggest coins by market
+    value, read once a day, mapped to FMP's pairs by symbol AND name). Rank, name, logo, market
+    value and 24h volume come from it, as of `list_as_of`. No CoinGecko call is added here.
+  * THE PRICE AND TODAY'S MOVE: FMP's batch crypto quote (`fmp_client.get_crypto_quotes_batch`,
+    every pair in ONE call; rows `{symbol, price, change, volume}`), held in memory for `HOLD_S`
+    and read again in the BACKGROUND when a board is asked for after that. FMP's `change` is
+    measured from the pair's 00:00 UTC open, so `change_today_pct` is "since 00:00 UTC", never
+    "24h". Until FMP has answered once, a row shows the top list's own price
+    (`price_source: "coingecko_list"`, as of `list_as_of`) and no today's move.
+
+⛔ NEVER A VENDOR WAIT ON A REQUEST THREAD: the request reads what is held and, when it is old,
+starts one background read (`_kick`, the `crypto_markets` pattern). ⛔ STOCKS NEVER COME HERE:
+only `routers/crypto.py`'s `/markets` calls this module. ⛔ No env var: it is on whenever
+`CRYPTO_BARS_ENABLED` admits the caller (the router's gate).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Dict, Optional
+
+logger = logging.getLogger(__name__)
+
+#: A held FMP batch is served without a new read for this long.
+HOLD_S = 60
+#: After a failed FMP read, the next is not started before this.
+RETRY_S = 30
+#: Fewer usable rows than this is a refusal or a stub, never the batch.
+MIN_ROWS = 50
+FMP_TIMEOUT_S = 20
+SOURCES = {"list": "CoinGecko (rank, market value, 24h volume, logo; read daily)",
+           "price": "FMP (price and the move since 00:00 UTC)"}
+
+_now = time.time
+_lock = threading.Lock()
+_held: Dict[str, object] = {"quotes": None, "at": None, "failed_at": None, "inflight": False}
+
+
+def _num(v) -> Optional[float]:
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def parse_quotes(raw) -> Dict[str, dict]:
+    """FMP batch rows -> {PAIR: {price, change_pct}} for the `XXXUSD` pairs with a positive price.
+    `change_pct` = change / (price - change) x 100 (the move since the 00:00 UTC open), or None."""
+    out: Dict[str, dict] = {}
+    for r in raw if isinstance(raw, list) else []:
+        if not isinstance(r, dict) or not isinstance(r.get("symbol"), str):
+            continue
+        sym = r["symbol"].strip().upper()
+        price, change = _num(r.get("price")), _num(r.get("change"))
+        if not sym.endswith("USD") or price is None or price <= 0:
+            continue
+        opened = None if change is None else price - change
+        pct = round(change / opened * 100.0, 4) if opened and opened > 0 else None
+        out[sym] = {"price": price, "change_pct": pct}
+    return out
+
+
+def refresh() -> bool:
+    """One FMP batch read -> memory. False when it got nothing usable (the copy held stays)."""
+    from api.services import fmp_client
+    now = _now()
+    try:
+        quotes = parse_quotes(fmp_client.get_crypto_quotes_batch(timeout=FMP_TIMEOUT_S).value)
+    except Exception as e:                        # noqa: BLE001 - recorded; the copy held stays
+        logger.warning("[crypto_board] FMP batch quote read failed: %s", type(e).__name__)
+        quotes = {}
+    with _lock:
+        if len(quotes) < MIN_ROWS:
+            _held["failed_at"] = now
+            return False
+        _held["quotes"], _held["at"], _held["failed_at"] = quotes, now, None
+    return True
+
+
+def _spawn(fn, name: str) -> None:
+    """Run `fn` on a daemon thread off the serving CPU (tests replace this)."""
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(fn), name=name, daemon=True).start()
+
+
+def _kick(now: float) -> None:
+    """Start one background read when the held batch is missing or older than `HOLD_S` (never
+    while one is running, never sooner than `RETRY_S` after a failure)."""
+    with _lock:
+        at, failed = _held["at"], _held["failed_at"]
+        if _held["inflight"]:
+            return
+        if at is not None and now - float(at) < HOLD_S:
+            return
+        if failed is not None and now - float(failed) < RETRY_S:
+            return
+        _held["inflight"] = True
+
+    def _job():
+        try:
+            refresh()
+        finally:
+            with _lock:
+                _held["inflight"] = False
+    try:
+        _spawn(_job, "crypto-board-quotes")
+    except Exception:                             # noqa: BLE001
+        with _lock:
+            _held["inflight"] = False
+
+
+def _list_as_of() -> Optional[float]:
+    from api.services import crypto_markets as cm
+    with cm._lock:
+        at = cm._top["saved_at"]
+    return None if at is None else float(at)
+
+
+def board() -> dict:
+    """The board: every matched coin of the top list, biggest first. Never waits on a vendor."""
+    from api.services import crypto_markets as cm
+    now = _now()
+    cm.ensure()
+    _kick(now)
+    by_pair = cm.mapping()["by_pair"]
+    with _lock:
+        quotes, q_at = _held["quotes"] or {}, _held["at"]
+    rows = []
+    for r in sorted(by_pair.values(), key=lambda x: x["rank"]):
+        q = quotes.get(r["pair"])
+        if q:
+            price, pct, src = q["price"], q["change_pct"], "fmp"
+        else:
+            price, pct, src = r.get("price"), None, ("coingecko_list" if r.get("price") is not None else None)
+        rows.append({"rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
+                     "image": r.get("image"), "market_cap": r.get("market_cap"),
+                     "volume_24h": r.get("volume_24h"), "price": price, "change_today_pct": pct,
+                     "price_source": src})
+    return {"rows": rows, "count": len(rows), "list_as_of": _list_as_of(),
+            "quotes_as_of": None if q_at is None else float(q_at), "sources": SOURCES}
+
+
+def _reset_for_tests() -> None:
+    with _lock:
+        _held.update({"quotes": None, "at": None, "failed_at": None, "inflight": False})

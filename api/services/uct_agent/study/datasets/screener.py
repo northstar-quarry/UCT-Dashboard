@@ -70,7 +70,9 @@ def register(reg) -> None:
         source=("uct", "screener"), member_source_name="UCT Screener",
         gate=("kind:screen.run", "scan"), loader="api.services.screener.query.run_scan",
         ops=frozenset({"scan", "rank", "filter", "exclude", "top", "metric"}),
-        inventory_rows=(128, 23), derived_from=_FROM))
+        inventory_rows=(128, 23), derived_from=_FROM,
+        # KNOWABILITY: today's snapshot only, never a dated history (its steps can't take dates: plan.validate)
+        known_after_close=False))
     reg.register(DatasetSpec(
         id="earnings.dates", family="earnings", title="Next earnings date and session per stock",
         grain="events", keys=({"name": "symbol", "type": "ticker"},), fields=_earnings_fields, alignment="snapshot",
@@ -80,4 +82,6 @@ def register(reg) -> None:
         source=("fmp", "earnings"), member_source_name="UCT Screener",
         gate=("kind:screen.run", "scan"), loader="api.services.screener.query.run_scan",
         ops=frozenset({"filter", "exclude", "join"}),
-        inventory_rows=(28,), derived_from=_FROM))
+        inventory_rows=(28,), derived_from=_FROM,
+        # KNOWABILITY: the next earnings date per stock from today's snapshot, never a dated history
+        known_after_close=False))

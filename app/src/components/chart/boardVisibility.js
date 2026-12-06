@@ -49,6 +49,7 @@
 // No provider (today, and with the flag off): the context is null and every chart behaves exactly as before.
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { registerShortcuts } from '../../pages/command/shortcutRegistry'
+import { afterPaint as afterPaintCancelable } from '../../utils/afterPaint'
 
 export const BoardVisibilityContext = createContext(null)
 
@@ -194,7 +195,7 @@ export const HIDDEN_FEED_MIN_GAP_MS = 2000
 /** ...and of a HOT layer's (`vis.hot`: the double buffer's first targets). */
 export const HIDDEN_FEED_HOT_GAP_MS = 250
 const _hiddenNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
-const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0 }
+const _hiddenFeed = { scheduled: 0, coalesced: 0, ran: 0, prompt: 0, flushed: 0, small: 0, press: 0 }
 try { if (typeof window !== 'undefined') window.__uctHiddenFeed = _hiddenFeed } catch { /* no window */ }
 /** (rails, the rig) the hidden current layers' feed on this page: re-renders `scheduled` (rate limited), updates
  *  `coalesced` into a waiting one, slow ones `ran`, `prompt` ones run, and ones a press or the freshener `flushed`. */
@@ -213,7 +214,14 @@ export function __resetHiddenFeedForTests() { for (const k of Object.keys(_hidde
 // in its own task, never the old frame.
 // (#3753) `sameAsShown`: does the data the shown chart last rendered equal the store's now in everything that is NOT bars
 // (useBarSnapshot: the snapshot's status fields)? Only with it, and only true, may a proved flip defer its catch-up.
-export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null } = {}) {
+// ⚡ (2026-12-04, the owner's board: row clicks refused 'stale' after the press had prepared the row; members' typed Enter:
+// 249 'stale' refusals in one day) `smallFromShown`: is the store's change since the data the chart last rendered SMALL
+// (useBarSnapshot: the same history, at most a few newest rows added or the newest rows re-stated)? A HOT hidden layer's
+// small catch-up runs in a task of its own AT ONCE, never waiting for input quiet or its gap: the press that prepared the
+// row (or the keystroke that named it) is followed ~100 ms later by the click (or the Enter), and an input-quiet wait
+// (HIDDEN_QUIET_MS) left the layer one bar behind exactly then, so the click took a full switch instead of the flip.
+// A small catch-up costs an append; anything larger keeps every rule above (input quiet, the gap).
+export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idleNotify = null, sameAsShown = null, smallFromShown = null } = {}) {
   if (!vis || !vis.current) return forwardWhileShown(vis, notify, catchUp)
   let cancel = null
   // when this feed's last RATE-LIMITED re-render started. ⛔ (review of #3744, F3) a prompt run and a press's flush do
@@ -236,6 +244,14 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (vis.state === 'disposed') return
     if (!boardHiddenNow(vis)) { notify(...args); return }
     const promptNow = Number.isFinite(vis.promptUntil) && _hiddenNow() < vis.promptUntil
+    let smallNow = false
+    if (vis.hot === true && typeof smallFromShown === 'function' && !awayNow(vis) && !keptCurrentNow(vis)) {
+      try { smallNow = smallFromShown() === true } catch { smallNow = false }
+    }
+    // ⚡ (2026-12-04) the layer a press / rest / typed name just aimed (useDoubleBuffer `pressUntil`): ANY change, at once
+    const pressNow = Number.isFinite(vis.pressUntil) && _hiddenNow() < vis.pressUntil && !awayNow(vis) && !keptCurrentNow(vis)
+    // (a small or press-target catch-up does not wait behind a rate-limited re-render already waiting: it replaces it)
+    if (cancel && slow && (smallNow || pressNow)) { cancel(); cancel = null }
     // (a layer re-targeted while a rate-limited re-render waits is PROMPT from here: its wait is dropped for the prompt one)
     // ...and one that became HOT while it waits out the long gap takes the short one
     if (cancel && slow && !awayNow(vis) && !keptCurrentNow(vis)
@@ -266,8 +282,27 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     }
     let taskCancel
     // (2026-11-29) ...and never in front of a press (whenInputQuiet)
-    if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
-    else {
+    if (pressNow) {
+      // the click (or the Enter) is ~100 ms away: rendered NOW in a task of its own (never in the feed's call, never behind
+      // input quiet), synchronously, so its report is the store's before the press is decided. Only the aimed layers.
+      // ⚡ (2026-12-04, the owner's board: typing M-R-V-L, each letter that named a real ticker re-aimed the layer, and its
+      // setTimeout-0 pass, 55-125 ms, ran BEFORE the letter's own frame: keys of 176 and 360 ms) ...AFTER THE INPUT'S FRAME
+      // IS PAINTED (utils/afterPaint: the next frame, then a task), still synchronous and still long before the click or the
+      // Enter. A hidden page draws no frames: a task of its own, as before.
+      slow = false
+      const go = () => { cancel = null; pending().delete(runNow); lastRun = _hiddenNow(); _hiddenFeed.press += 1; if (vis.state !== 'disposed') notify() }
+      if (typeof document !== 'undefined' && document.hidden === true) { const t = setTimeout(go, 0); taskCancel = () => clearTimeout(t) }
+      else taskCancel = afterPaintCancelable(go)
+    } else if (prompt) { slow = false; taskCancel = whenInputQuiet(run) }
+    else if (smallNow) {
+      // ⛔ (review of #3843) AN INTERRUPTIBLE RENDER, NOT A SYNCHRONOUS ONE: every hot layer takes this path on a small
+      // change (a bar closing at the minute is one for each of them at once), and a plain notify() rendered each in the
+      // sync lane, ahead of any key queued behind it. It is the rate-limited path's own transition (`runIdle`: pending
+      // until it commits), started at once instead of after input quiet and the gap.
+      slow = false
+      const t = setTimeout(() => { _hiddenFeed.small += 1; runIdle() }, 0)
+      taskCancel = () => clearTimeout(t)
+    } else {
       // ⭐⭐ (2026-12-02, the owner's board at rest: idle 1% of the time, long frames 761 ms of every second, 150 hidden
       // canvases) A HIDDEN LAYER'S RE-RENDER IS RATE LIMITED, AND NEVER WAITS FOR IDLE TIME. It was asked of an idle
       // callback with a 500 ms timeout: a board that is never idle ran it AT the timeout, in whatever frame that was,
@@ -338,6 +373,9 @@ export function forwardWhileCurrent(vis, notify, catchUp = () => notify(), { idl
     if (!cancel) return
     cancel(); cancel = null
     let same = false
+    // ⚡ (2026-12-04) a TAIL flip (useDoubleBuffer: the shown layer drew the store's bars but the developing one): its
+    // catch-up applies only that bar, after the paint; the developing bar's live channel paints it meanwhile
+    if (vis.showsCurrent === 'tail') { deferCatchUp(); return }
     if (vis.showsCurrent === true && typeof sameAsShown === 'function') { try { same = sameAsShown() === true } catch { same = false } }
     if (same) { deferCatchUp(); return }
     catchUp()
@@ -436,7 +474,30 @@ export function msSinceBoardInput(now = Date.now()) { ensureInputClock(); return
 // takes the normal switch, instead of waiting behind the next row's draw. A member who pauses gets the row ahead drawn
 // before the next press as before. Held input (a key repeat) holds it at most HIDDEN_GATE_MAX_MS.
 /** How long after a press a hidden layer's full pass waits to start. */
-export const HIDDEN_QUIET_MS = 220
+// (2026-12-03, real members: 58 of 350 arrow presses refused 'shadow-unreported', the next press before the row ahead
+// was drawn) 120, was 220: a quick walker's next arrow goes TO the row being drawn, so waiting out the rest of its pass
+// and flipping beats the full switch it took when the pass had not started (rig A/B --arrow-gap=150).
+export const HIDDEN_QUIET_MS = 120
+// ⛔ MEASUREMENT ONLY (2026-12-04; the same rule as doubleBuffer's `uct.maxShadows.measure`): localStorage
+// `uct.hiddenQuiet.measure` = 0..220 sets the wait for THIS browser, read once per page load, so one production build
+// can be walked at several waits (production clocks, 0.3 s per row: the row ahead reported 7-21 ms before the next press).
+// No member surface writes the key; anything else, or no key, is HIDDEN_QUIET_MS.
+export const HIDDEN_QUIET_MEASURE_KEY = 'uct.hiddenQuiet.measure'
+let _quietMs = null
+/** The wait in force on this page. */
+export function hiddenQuietMs() {
+  if (_quietMs === null) {
+    _quietMs = HIDDEN_QUIET_MS
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(HIDDEN_QUIET_MEASURE_KEY) : null
+      const v = raw == null || raw === '' ? NaN : Number(raw)
+      if (Number.isInteger(v) && v >= 0 && v <= 220) _quietMs = v
+    } catch { /* storage refused: the default */ }
+  }
+  return _quietMs
+}
+/** Tests: re-read the wait. */
+export function __resetHiddenQuietForTests() { _quietMs = null }
 /** The longest continuous input holds a hidden pass back. */
 export const HIDDEN_GATE_MAX_MS = 2000
 const _inputPending = () => {
@@ -464,11 +525,12 @@ export function whenInputQuiet(fn, { sync = false } = {}) {
     const now = Date.now()
     held += Math.max(0, now - last)
     last = now
-    if (_lastInput > now) _lastInput = now - HIDDEN_QUIET_MS   // (a clock set back: the press is not in the future)
-    const left = _lastInput + HIDDEN_QUIET_MS - now
+    const quietMs = hiddenQuietMs()
+    if (_lastInput > now) _lastInput = now - quietMs   // (a clock set back: the press is not in the future)
+    const left = _lastInput + quietMs - now
     if ((left > 0 || _inputPending()) && held < HIDDEN_GATE_MAX_MS) {
       if (!heldOnce) { heldOnce = true; _gateStats.held++ }
-      timer = setTimeout(check, Math.max(0, Math.min(left, HIDDEN_QUIET_MS)))
+      timer = setTimeout(check, Math.max(0, Math.min(left, quietMs)))
       return
     }
     live = false

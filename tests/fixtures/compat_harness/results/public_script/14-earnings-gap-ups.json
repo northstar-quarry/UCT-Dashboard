@@ -20,8 +20,8 @@
     },
     "translate": {
       "status": "UNSUPPORTED",
-      "guard": "pine:no-output",
-      "message": "the pasted script offers no plot and no alert condition to filter on",
+      "guard": "pine:enum-unreadable",
+      "message": "this script has no plot or alert condition, and the line it draws at line 99 is withheld: the style, size or position of this drawing is a value this door cannot read (a constant it does not know, or a computation it cannot follow); the drawing is withheld rather than drawn with a default style, size or position",
       "unsupported_constructs": []
     },
     "canonical_ast": {
@@ -56,8 +56,8 @@
     },
     "refusal_behavior": {
       "status": "UNSUPPORTED",
-      "guard": "pine:no-output",
-      "message": "the pasted script offers no plot and no alert condition to filter on"
+      "guard": "pine:enum-unreadable",
+      "message": "this script has no plot or alert condition, and the line it draws at line 99 is withheld: the style, size or position of this drawing is a value this door cannot read (a constant it does not know, or a computation it cannot follow); the drawing is withheld rather than drawn with a default style, size or position"
     },
     "vendor_comparison": {
       "status": "SKIPPED_NOT_APPROPRIATE",

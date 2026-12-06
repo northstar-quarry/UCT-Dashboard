@@ -3,6 +3,8 @@
 screen.run / screen.count take exactly one of `spec`, `saved_id` (the member's own) or `text` (the
 screener's criteria language, deterministic — scan/sources.py). All three kinds need UCT_AGENT_DATA=1 and UCT_AGENT_SCAN=1 (the gateway enforces it), count as the turn's one
 scan read (MAX_SCANS_PER_TURN), and wrap the canonical screener — never /api/screener or /api/candidates.
+screen.explain (SC-3, explain.py) is a fourth: one ticker against one screen, model-isolated, the same rules plus
+UCT_AGENT_ISOLATED and its own UCT_AGENT_ISOLATED_KINDS entry.
 """
 from __future__ import annotations
 
@@ -21,3 +23,14 @@ def register(registry) -> None:
     registry.register(Kind(
         name="screen.saved", fn=screen.saved, freshness="periodic", category="scan", owner="agent-sc",
         description="The member's own saved screens (read-only), each marked runnable or not with a reason."))
+    # SC-3 (gap G3): one stock against one screen's conditions. MODEL-ISOLATED (ADR-005): the row's values are vendor
+    # values study/policy.py AI_USE has not cleared for a model, so the member sees them (local-only capability
+    # screener.explain) and a model never does. Dormant until armed on its own: UCT_AGENT_DATA_KINDS +
+    # UCT_AGENT_ISOLATED + UCT_AGENT_ISOLATED_KINDS + UCT_AGENT_SCAN. Not in production's lists.
+    from api.services.uct_agent.scan import explain
+    from api.services.uct_agent.marketdata.kinds import ONE_SYMBOL   # the one home of "one symbol" (entitlements rail)
+    registry.register(Kind(
+        name="screen.explain", fn=explain.explain, freshness="periodic", category="scan", owner="agent-sc",
+        validate=explain.precheck, model_isolated=True, max_symbols=ONE_SYMBOL,
+        description="One stock against one screen's conditions: in the results or not, each condition's verdict, "
+                    "the stock's value and the margin to each threshold (shown to the member only)."))

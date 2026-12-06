@@ -270,6 +270,7 @@ export default function ColumnsMenu({
         </span>
       </button>
       <ContextPopover
+        themed
         open={open}
         anchor={anchor}
         onClose={onPopoverClose}

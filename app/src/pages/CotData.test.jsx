@@ -29,8 +29,10 @@ global.fetch = vi.fn((url) => {
 })
 
 import CotData from './CotData'
+import { clearCotCache } from './cot/cotCache'
 
 beforeEach(() => {
+  clearCotCache()
   mockSwrData = {
     status: { last_updated: '2026-09-19 15:50:00', record_count: 128340, last_status: 'ok' },
     symbols: {
@@ -44,7 +46,7 @@ beforeEach(() => {
 test('fetches /api/cot/status on mount and renders the freshness line', async () => {
   render(<CotData />)
   await waitFor(() => {
-    expect(screen.getByText(/Data through 2026-09-19 15:50:00/)).toBeTruthy()
+    expect(screen.getByText('Data through Sep 19')).toBeTruthy()
   })
 })
 
@@ -59,7 +61,7 @@ test('the live "INDICES" group from /api/cot/symbols is reachable from the picke
   const dropdownBtn = await screen.findByRole('button', { name: /ES/ })
   dropdownBtn.click()
   await waitFor(() => {
-    expect(screen.getByText('INDICES')).toBeTruthy()
+    expect(screen.getByText('Indices')).toBeTruthy()
   })
 })
 
@@ -70,6 +72,13 @@ test('falls back to the hardcoded symbol list without crashing when /symbols has
   dropdownBtn.click()
   await waitFor(() => {
     // The fallback's own "MOST WATCHED" group name, never a blank picker.
-    expect(screen.getByText('MOST WATCHED')).toBeTruthy()
+    expect(screen.getByText('Most watched')).toBeTruthy()
   })
+})
+
+test('the freshness line never prints a raw ISO timestamp', async () => {
+  mockSwrData.status = { last_updated: '2026-11-27T20:50:02.310892+00:00', record_count: 1 }
+  render(<CotData />)
+  await waitFor(() => expect(screen.getByText('Data through Nov 27')).toBeTruthy())
+  expect(screen.queryByText(/T20:50/)).toBeNull()
 })

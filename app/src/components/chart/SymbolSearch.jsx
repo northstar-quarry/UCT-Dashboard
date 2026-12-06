@@ -91,6 +91,18 @@ function splitSymLabel(label, customColor = false, reserveName = false) {
   return <><span data-sym-ticker="" {...c}>{m[1]}</span> <span data-sym-name="" {...c} {...r}>{m[2]}</span></>
 }
 
+/** [[row, key]]: each result row with a key that names the ROW (its kind and ticker), stable while a keystroke moves it;
+ *  a second row of the same kind and ticker is numbered. */
+export function resultKeys(rows) {
+  const seen = new Map()
+  return (rows || []).map((r) => {
+    const base = `${r._typed ? 'go:' : r.economic ? 'econ:' : ''}${r.ticker}`
+    const n = seen.get(base) || 0
+    seen.set(base, n + 1)
+    return [r, n ? `${base}#${n}` : base]
+  })
+}
+
 const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -604,9 +616,12 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
             </div>
 
             <div ref={listRef} className={styles.resultList}>
-              {results.map((r, i) => (
+              {resultKeys(results).map(([r, k], i) => (
                 <button
-                  key={`${r.ticker}-${i}`}
+                  // ⚡ (2026-12-03, the owner's board: search keystrokes 32% <= 40 ms, 2.1 s of `set src` in 152 of them) KEYED BY
+                  // THE ROW, NOT ITS POSITION: an index key remounted every row a keystroke moved, and each remount set its
+                  // logo's src again (resultKeys: the ticker, a second row of one ticker numbered)
+                  key={k}
                   className={[
                     styles.resultRow,
                     r.ticker === sym ? styles.resultCurrent : '',
@@ -624,7 +639,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
                       <span className={styles.resultLogo}>
                         {isBreadthRow(r)
                           ? <img src={uctMark} alt="" width={20} height={20} style={{ display: 'block', objectFit: 'contain' }} />
-                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round />}
+                          // ⚡ (2026-12-03, the owner's board: slow search keystrokes paid 6.3 ms of `set src` for the rows a
+                          // keystroke mounted) each new row asks for its logo a frame after it mounts, out of the keystroke's
+                          // commit (CompanyLogo deferSrc): the monogram shows until the image loads, as before
+                          : <CompanyLogo sym={r.ticker} name={r.name || r.ticker} size={26} round deferSrc />}
                       </span>
                       <span className={styles.resultMain}>
                         <span className={styles.resultSym}>{highlighted(shownTicker(r), query, styles)}</span>

@@ -1,0 +1,274 @@
+"""⭐⭐ (2026-12-04, prod 9e14a5412d capability sweep + frontier run) THE BUILD RULES EVERY AUTHORING LANE READS.
+
+Each rule is a FACT about a build plus what to build or say, handed to the model in every lane's cached system block
+(the formula lane's `definition_conversation.system_prompt`, the JavaScript lane's `script_js_conversation.system_blocks`
+and the Pine lane's `script_conversation.system_blocks`). None reads the member's words: there is no classifier here,
+and nothing is cut from a member's build -- a lane that cannot draw what was asked says where it lands instead.
+
+ONE AUTHORITY PER LANE (review of #3870): a rule a lane's own instructions already state in that lane's terms is left
+out of the block there (`OWN_IN`), and a rule that touches an owner ruling is scoped so it never contradicts it:
+
+  * the standard error rule is for an explicit "standard error" ask; a regression channel's bands stay as the owner
+    ruled (`definition_conversation.VWAP_BANDS_RULE`: a formula cannot hold them);
+  * the clamp rule is the Parabolic SAR's own two-prior-bar clamp, never the chandelier or the house ATR trailing stop
+    (both read this bar by definition);
+  * the up-day rule is ONE text (`UP_DAY_RULE`, the owner's wording) that the formula lane's instructions and the
+    script lanes both read;
+  * the later-turn rule is for an ALERT: a condition added to an existing signal stays add_clause on it.
+
+The findings they answer, each a build that disagreed with its own reply or with the request:
+
+  * placement (T164 / a calendar marker): a line for the next earnings date drawn on the newest bar under a reply that
+    put it on the date; a marker from a read known the session AFTER its event, said to sit on the event's own bar.
+  * anchored sums (T042): an AVWAP anchored at a pivot confirmed 10 bars later summed from the confirmation bar, under
+    a reply that said "accumulated from its anchor bar".
+  * returns: "returns" asked, a statistic of price levels built (said, but in place of the explicit ask).
+  * standard error (F012): standard error bands from each bar's close minus ITS OWN regression endpoint.
+  * the Parabolic SAR (F002): clamped with the CURRENT bar's low, so price could never cross it.
+  * up / down days (F080): "down day" built as a red candle.
+  * a later turn (F105): an alert asked on a later turn folded INTO an existing colour rule, which then lost its own.
+"""
+from __future__ import annotations
+
+#: (T164; a calendar marker) where a drawing sits, said as built
+PLACEMENT_RULE = (
+    "SAY WHERE IT IS DRAWN, AS BUILT. A mark, label or line sits on the bar the build puts it on, and the reply names "
+    "that bar, never another. (1) A read UCT knows only AFTER its event (an earnings read, known from the session after "
+    "its report date; any read whose words say it is known from the session after) is first true on the session AFTER "
+    "the event, so a mark it drives sits on that later session: say \"on the session after the report\", never that it "
+    "is on the report day. Where the lane can place a drawing on an earlier bar (a JavaScript indicator's bar.label / "
+    "bar.line / bar.box take any bar index up to this one), put it back on the event's own bar and say so. (2) In a "
+    "formula or a JavaScript indicator nothing is drawn on a bar that does not exist yet: a line or label for a FUTURE "
+    "date (the next earnings date, an upcoming release) sits on the chart's newest bar, and the reply says it sits on "
+    "the newest bar, never that it stands on the date or appears there once the chart scrolls; extend 'right' / "
+    "'both' only lengthens a line, it never moves it.")
+
+#: (T042) a running sum from an anchor found later starts at the anchor
+ANCHORED_SUM_RULE = (
+    "A LINE SUMMED FROM AN ANCHOR FOUND LATER STARTS AT THE ANCHOR. An anchored VWAP, or any running total from an "
+    "anchor, whose anchor is only confirmed some bars after it prints (a pivot low confirmed R bars later) adds up "
+    "EVERY bar from the anchor bar on: on the bar the anchor is confirmed, first add the bars from the anchor to this "
+    "one (every earlier bar can be read back), then keep adding each new bar. Never start the sums at the confirmation "
+    "bar: that leaves out the anchor and the bars after it. The line itself can only show from the bar the anchor is "
+    "known (no earlier bar is redrawn); the reply says both: summed from the anchor bar, drawn from the confirmation.")
+
+#: (sealed, generic) an explicit ask for returns is built on returns; a distance is not a return
+RETURNS_RULE = (
+    "RETURNS MEAN RETURNS. When the request asks for returns, bar-to-bar percent changes or log returns (the "
+    "volatility, correlation, z-score, average or distribution OF returns), every statistic is computed on that return "
+    "series: close / close[1] - 1 (or the member's period), ln(close / close[1]) for log returns. Never on the price "
+    "levels: a statistic of price levels is a different number, and it is never built in place of the ask, said or "
+    "not. A DISTANCE is not a return: \"percent from the 52-week high\" or \"percent above the 50 SMA\" is this bar's "
+    "price against that level, as asked.")
+
+#: (F012) an explicit standard error is the scatter around the current fit (a regression CHANNEL keeps its own ruling)
+STANDARD_ERROR_RULE = (
+    "A STANDARD ERROR, ASKED BY NAME (\"standard error\", \"standard error bands\"), IS AROUND THE CURRENT FIT. It is "
+    "the residuals of the ONE N-bar line fitted on this bar: each of the last N closes minus that same line's value at "
+    "its own bar, squared, summed, divided by N - 2, square-rooted. Never each bar's close minus ITS OWN regression "
+    "endpoint (sum((close - linreg(close, N))^2, N): N different fits). In a formula it is "
+    "sqrt(max(pow(stdev(close, N), 2) - pow(linreg(close, N, 0) - linreg(close, N, 1), 2) * (N * N - 1) / 12, 0) * N / "
+    "(N - 2)) (stdev is the population form; linreg(close, N, 0) - linreg(close, N, 1) is the fit's slope; max(..., 0) "
+    "keeps a perfectly straight window at 0); in a "
+    "script, fit the window and sum the squared gaps to that line.")
+
+#: (F002) the Parabolic SAR's own clamp: the two PRIOR bars only
+PARABOLIC_SAR_RULE = (
+    "THE PARABOLIC SAR IS CLAMPED BY THE TWO PRIOR BARS ONLY (Wilder). The SAR for this bar may not sit inside the "
+    "ranges of the two bars BEFORE it (no higher than their lows while long, no lower than their highs while short); "
+    "this bar's own high and low are never in that clamp, because the flip compares this bar's price with the SAR, "
+    "and a SAR held below this bar's low can never be crossed by it. Keep the prior bars' highs and lows before "
+    "updating them for this bar.")
+
+#: (F080) THE OWNER'S UP-DAY RULING (2026-11-18), one text for every lane; `{formula}` is the lane's own spelling
+UP_DAY_RULE = (
+    "AN UP DAY is a close above the PREVIOUS close{formula}, a down day a "
+    "close below it; the same for an up or down week or month. That is what up/down volume, "
+    "accumulation and distribution days, and \"up on volume\" count. A close above its own OPEN "
+    "is an up BAR (a green candle): use that only when the member says candle, an up or down "
+    "bar, or \"above its open\". A colour alone (\"green shading\") says nothing about which.")
+
+
+def up_day_rule(formula: str = "") -> str:
+    """`UP_DAY_RULE` in a lane's spelling (the formula lane: " (close > offset 1 of close)")."""
+    return UP_DAY_RULE.format(formula=formula)
+
+
+#: (F105) an ALERT asked on a later turn is its own output; a condition added to a signal stays add_clause on it
+LATER_ALERT_RULE = (
+    "AN ALERT ASKED FOR ON A LATER TURN IS ITS OWN OUTPUT. Build it from the conditions it names (\"combine that with "
+    "X and alert\" is that condition AND X; in a script, its own variable and output), and leave every output that "
+    "colours, marks or shades as it was. A condition the member adds to an existing signal without asking for an "
+    "alert still narrows that signal (add_clause on it).")
+
+#: (T242, round 6) a stop that restarts on an event is re-seeded on it; say which value a max or a min keeps
+STOP_RESTART_RULE = (
+    "A STOP THAT RESTARTS ON AN EVENT IS RE-SEEDED ON IT. When the member asks for a stop that starts again or resets "
+    "on an event (a new breakout), on that event's bar the stop becomes the event's own value (the close less the ATR "
+    "multiple), even when that is LOWER than the running stop. Keeping the higher of the two is a ratchet, not a "
+    "restart. Say which value a max or a min keeps, as built: max(stop, new) keeps the HIGHER one (for a long stop the "
+    "tighter one, nearer price), min keeps the lower one (for a long stop the wider one). Never call a max \"the wider "
+    "of\" for a long stop.")
+
+#: (round 6, sealed run, generic) a state the member asks to leave uncoloured stays uncoloured
+UNCOLOURED_STATE_RULE = (
+    "A STATE THE MEMBER ASKS TO LEAVE UNCOLOURED STAYS UNCOLOURED. \"Leave X uncoloured\", \"no colour when ...\", "
+    "\"plain otherwise\" is binding: that state gets no fill, paint, background or bar colour, not even a second colour "
+    "said in the reply. Colour only the states the member names (a one-colour paint or fill, the other bars "
+    "unpainted; a paint or fill that must be given a colour for the plain state gets transparent), never a two-colour "
+    "fill or paint that colours the state asked to be left plain. A LINE OR HISTOGRAM keeps its own default colour in "
+    "the plain state, never transparent: \"green above zero, leave it uncoloured below\" keeps the bars below zero "
+    "drawn in the default colour.")
+
+#: (T042, round 6) the formula lane's own way to sum from a pivot: `pivotlow` is written on the pivot bar itself
+ANCHORED_SUM_FORMULA = (
+    "IN A FORMULA, A LINE FROM A PIVOT SUMS FROM THE PIVOT BAR. pivotlow(low, L, R) (and pivothigh) is written on the "
+    "pivot bar itself, known only once the R bars after it exist, so vwapAnchor(p, !na(pivotlow(low, L, R)), volume) "
+    "already sums from the most recent pivot bar. For the k-th most recent pivot (k = 0 the newest, 1 the one before, "
+    "2 the one before that), with c = !na(pivotlow(low, L, R)) and p = (high + low + close) / 3: "
+    "(cum(p * volume) - valuewhenOccurrence(c, offset 1 of cum(p * volume), k)) / (cum(volume) - "
+    "valuewhenOccurrence(c, offset 1 of cum(volume), k)). Build ONE output per anchor the member asks for (\"the last "
+    "3 swing lows\" is k = 0, 1 and 2), never fewer, and never a condition that cannot be true (barssince(x, n) < 0). "
+    "Say in `reply` that each line is summed from its swing low and drawn back to that low once it is known, R bars "
+    "after it prints, so each line's newest R bars are redrawn (a preview that repaints).")
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier run 3) three more rules every lane reads
+# --------------------------------------------------------------------------- #
+
+#: (F118) "show me the RSI line too" drew RSI (0 to 100) over the candles of a price indicator
+SCALE_PANE_RULE = (
+    "A SERIES ON ANOTHER SCALE FROM PRICE GETS ITS OWN PANE. An oscillator, a 0 to 100 reading (RSI, stochastic, "
+    "MFI), a ratio, a percentage or a volume is never drawn over the candles unless the member asks for it there. A "
+    "script draws in one pane (`overlay`): when the indicator already draws at price, keep that part, leave the series "
+    "out and say in the reply and in not_built that it is an indicator of its own; when it draws nothing at price, "
+    "draw it in its own pane.")
+
+#: (F001) a Klinger built as an EMA spread of CUMULATIVE signed volume, which is an OBV, not a Klinger
+KLINGER_RULE = (
+    "THE KLINGER VOLUME OSCILLATOR is built from each bar's VOLUME FORCE, never from a running total of signed volume "
+    "(that is on-balance volume). Trend is +1 when this bar's high + low + close is above the previous bar's and -1 "
+    "when it is below (an equal sum keeps the previous trend); volume force is this bar's volume times the trend (the "
+    "full form also multiplies by abs(2 * dm / cm - 1) * 100, with dm = high - low and cm the dm summed since the trend "
+    "last flipped). KVO = EMA(volume force, 34) - EMA(volume force, 55), and its signal line is EMA(KVO, 13). The reply "
+    "says which form was built.")
+
+#: (F063) "stretched above the 10-day" ranked the ABSOLUTE stretch, so names far below it ranked too
+DIRECTION_RULE = (
+    "DIRECTION WORDS ARE BINDING. \"Above\", \"over\", \"up\", \"rising\" and \"gaining\" select that side only, and "
+    "\"below\", \"under\", \"down\", \"falling\" and \"losing\" the other: \"stretched above the 10-day\" is the signed "
+    "distance (close - SMA 10) / SMA 10, highest first, where it is above zero; never its absolute value, which also "
+    "ranks what sits far below. Only a request with no direction (\"the most stretched\") may use the absolute value, "
+    "and then the reply says that both sides count.")
+
+
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier set on the local rig: two more models missed these, so they are the door's to say)
+# --------------------------------------------------------------------------- #
+
+def _ichimoku_rule() -> str:
+    """(F052) The Ichimoku displacement, from the checked library entry (its `ahead` setting and its span formulas):
+    one authority, never a number typed here."""
+    from api.services import named_indicators
+    e = named_indicators.entry("ichimoku_cloud") or {}
+    at = named_indicators.defaults(e) if e else {}
+    spans = [named_indicators.formula_at(o["formula"], at) for o in e.get("outputs") or ()
+             if o.get("key") in ("span_a", "span_b")]
+    ahead = at.get("ahead")
+    if not spans or ahead is None:
+        return ""
+    n = named_indicators.number_text(ahead)
+    return (f"AN ICHIMOKU CLOUD, however it is asked for (\"the cloud\", \"Ichimoku\"), has its two leading spans SHIFTED "
+            f"FORWARD {n} bars (UCT's checked form): each bar's Span A and Span B are the values worked out {n} bars "
+            f"before it (in a formula, {spans[0]} and {spans[-1]}; in a script, the value {n} bars back, or a plot "
+            f"offset of {n} bars where the script can draw ahead). Never draw the spans on their own bar. A formula "
+            f"draws only on bars that exist, so the {n} bars of cloud ahead of the last bar are not drawn: say so.")
+
+
+ICHIMOKU_RULE = _ichimoku_rule()
+
+#: (F074 t2) "label them" was answered "Want a table added?" while a table was buildable
+LABEL_RULE = (
+    "A REQUEST TO LABEL, MARK, TAG OR SHOW VALUES IS BUILT, never answered with an offer or a question about its form. "
+    "When a buildable form exists, pick the obvious one (each line's value in a table, a marker with its text, the "
+    "line's own label) and say in the reply which form was picked and that another is one ask away. Only when no form "
+    "can be built, say so.")
+
+#: (F049) implied minus realised volatility mixed a percent with a decimal
+VOLATILITY_UNITS_RULE = (
+    "IMPLIED AND REALISED VOLATILITY ARE COMPARED IN ONE UNIT. UCT's implied volatility (EV-FIV-D0) is annualised and "
+    "in percent (24 means 24%). A realised volatility set beside it, subtracted from it or held to it is annualised "
+    "and in percent too: the standard deviation of daily log returns times sqrt(252) times 100 on daily bars. Never a "
+    "daily or decimal figure beside it.")
+
+#: (F020) a 10-week average built as a daily 50-bar average
+WEEKS_RULE = (
+    "A LENGTH IN WEEKS OR MONTHS IS THAT TIMEFRAME, NEVER A COUNT OF DAILY BARS: a 10-week moving average is the "
+    "average of 10 WEEKLY closes, read on the weekly timeframe, even beside a daily measure such as a daily ATR; never "
+    "a 50-bar daily average. Only a price extreme may be its daily count (a 52-week high is the highest of 252 daily "
+    "bars, the same number). Where the lane cannot read that timeframe, build the nearest form and say the conversion "
+    "in the reply; never convert silently.")
+
+#: (F116) an explain turn said it "can't promise" whether a weekly read counts the forming week
+COMPLETED_PERIOD_RULE = (
+    "A HIGHER-TIMEFRAME READ SHOWS THE LAST COMPLETED PERIOD: a `tf` W or M read, and a whole indicator on a weekly or "
+    "monthly calculation timeframe, show on every bar the value of the last COMPLETED week or month, never the one "
+    "still forming, so the line holds flat through the week and steps on the first bar after the week closes (only a "
+    "`tf_live` read is the forming period, and it repaints). A question about it is answered from this, plainly.")
+
+
+#: (capability matrix A0802 / A1127 / A1807 / A2558, local rig) "show <a series> and its 50-bar moving average" on an
+#: empty chart was answered with "nothing is built yet, so I can't tell what 'its' refers to"
+SAME_REQUEST_PRONOUN_RULE = (
+    "A PRONOUN WHOSE NOUN IS IN THE SAME REQUEST REFERS TO THAT NOUN, even on an empty chart: in \"show <a series> and "
+    "its 50-bar moving average\" or \"label each change in <a series> with its new value\", \"its\" is that series, so "
+    "build it. Ask what \"it\" means only when the request names nothing it could refer to and nothing is built yet.")
+
+#: (capability matrix A1875, local rig) "Nasdaq · McClellan Oscillator" was rebuilt from Nasdaq advancing and declining
+#: issues, though UCT serves its own published series (NASDAQ:MCO), which a rebuild may not match
+HELD_SERIES_RULE = (
+    "A SERIES UCT SERVES BY NAME IS READ, NEVER REBUILT FROM ITS INPUTS: when the member names a series the data list "
+    "holds (a McClellan oscillator or summation index, an advance/decline line or ratio, a high-low index, a percent "
+    "above a moving average, a sentiment or positioning figure), read that series itself. Build it from its inputs "
+    "only when the member asks for their own calculation or a setting the served series does not have, and then say "
+    "in the reply that it is computed here and may differ from UCT's published series.")
+
+#: (capability matrix pilot v2, local rig) "% of Stocks Above 20-Day EMA over NASDAQ" was drawn as UCT's % above the
+#: 20-day SMA without a word; "Momentum Down over NYSE" as UCT's own Momentum Down without saying the NYSE series is not
+#: served right now (NYSE and Nasdaq exchange breadth were not served; the formula lane refuses them by name)
+UNSERVED_SWAP_RULE = (
+    "A NAMED SERIES THAT IS NOT SERVED RIGHT NOW IS NEVER SWAPPED IN SILENCE: when the member names a series the data "
+    "list holds but UCT is not serving right now (an exchange's breadth, NYSE or Nasdaq, among them), say by name that "
+    "it is not served right now. Stand in ONLY with a served series that counts the SAME thing (a count of stocks above "
+    "their 20-day EMA is never a count above their 20-day simple average; declining issues are declining issues), and "
+    "name it as UCT's own universe, which differs from the exchange's. With no served series that counts the same "
+    "thing, build nothing in its place: say so, and offer the nearest served series as a separate, named choice.")
+
+# --------------------------------------------------------------------------- #
+# The block: every rule above, bound ONCE (tests/test_no_shadowed_definitions.py)
+# --------------------------------------------------------------------------- #
+
+RULES = tuple(r for r in (
+    PLACEMENT_RULE, ANCHORED_SUM_RULE, RETURNS_RULE, STANDARD_ERROR_RULE, PARABOLIC_SAR_RULE, up_day_rule(),
+    LATER_ALERT_RULE, STOP_RESTART_RULE, UNCOLOURED_STATE_RULE,
+    SCALE_PANE_RULE, KLINGER_RULE, DIRECTION_RULE,
+    ICHIMOKU_RULE, LABEL_RULE, VOLATILITY_UNITS_RULE, WEEKS_RULE,
+    SAME_REQUEST_PRONOUN_RULE, HELD_SERIES_RULE, UNSERVED_SWAP_RULE) if r)
+#: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
+#: and the calculation timeframe are the formula lane's own words.
+ONLY_IN = {"formula": (ANCHORED_SUM_FORMULA, COMPLETED_PERIOD_RULE)}
+#: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
+#: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling, sum from a pivot by
+#: `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its case,
+#: review of #3887), state the pane rule (`SAME_PANE_RULE`) and the weeks rule ("A length the member gives in weeks,
+#: months or years ..."); the JavaScript contract states the anchored sum, the placement and the pane rule ("One pane
+#: per indicator") in its own terms.
+OWN_IN = {"formula": (up_day_rule(), ANCHORED_SUM_RULE, SCALE_PANE_RULE, WEEKS_RULE),
+          "js": (ANCHORED_SUM_RULE, PLACEMENT_RULE, SCALE_PANE_RULE)}
+
+
+def text(lane: str = "script") -> str:
+    """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
+    own = OWN_IN.get(lane, ())
+    return "BUILD RULES (every lane)\n" + "\n".join(f"- {r}" for r in RULES + ONLY_IN.get(lane, ()) if r not in own)

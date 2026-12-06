@@ -3,8 +3,8 @@
 // this view starts it, shows its progress, then lists the stocks in the same watchlist table —
 // every value as of that day's close, plus what happened next (1 week / 1 month / 3 months /
 // 6 months after entry, and since entry). ⛔ The entry is the NEXT session's close, never the
-// screened day's: that day's rows are published the next morning (asof_scan.entry_session), so the
-// banner and footer name both days. A criterion with no history is never answered with today's
+// screened day's: that day's rows are published the next morning (asof_scan.entry_session); the
+// banner's count line says so on hover. A criterion with no history is never answered with today's
 // value: the scan says which one and why.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Watchlists from '../../Watchlists'
@@ -64,10 +64,23 @@ function useAsOfRun(spec, date) {
   return st
 }
 
+/** 'YYYY-MM-DD' for a session given as 'YYYY-MM-DD…' or YYYYMMDD (the replay cutoff's form). */
+const isoDay = (v) => {
+  const t = String(v ?? '').replace(/-/g, '').slice(0, 8)
+  return /^\d{8}$/.test(t) ? `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}` : null
+}
+/** "Wednesday, October 21, 2020": the banner spells the screened day out in full. */
+const fmtLongDay = (v) => {
+  const d = isoDay(v)
+  if (!d) return ''
+  const [y, m, dd] = d.split('-').map(Number)
+  return new Date(y, m - 1, dd).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+}
+
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
 export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
+  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, exitReplay, startReplayAt } = useWorkspace() || {}
   const widgetId = useId()
   const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
   const scopedSymContext = useMemo(
@@ -84,22 +97,53 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   const defaultColCfg = useMemo(() => historyDefaultCols(spec, crit), [spec, crit])
   useEffect(() => { onCount?.(result && !result.refused ? symbols.length : null) }, [result, symbols.length, onCount])
 
-  // ── the banner under the title: which day this is, and the honest notes ──
+  // ── the banner under the title: what this is, which day, how many matched (owner 12-03: "a lot simpler").
+  // The fine print (SEC timing, today's classification, still-listed universe, the next-session entry) stays one
+  // hover away on the count line instead of a paragraph above the table.
+  // ⭐ "Replay this day" (owner 12-03): the workspace's replay cutoff set to the screened day, so every linked chart
+  // stops at that close while the member walks the list. Back to today ends a replay this banner started.
+  const day = result ? isoDay(result.session) : null
+  const replayingDay = !!day && replayCutoff === day
+  const toggleReplay = useCallback(() => {
+    if (!day) return
+    if (replayingDay) exitReplay?.()
+    else startReplayAt?.(day)
+  }, [day, replayingDay, exitReplay, startReplayAt])
+  const goToday = useCallback(() => {
+    if (replayingDay) exitReplay?.()
+    onToday?.()
+  }, [replayingDay, exitReplay, onToday])
   let banner
   if (result) {
+    const notes = [
+      result.entry ? `"After entry" columns are measured from ${fmtDay(result.entry, true)}'s close (the screened day's rows publish the next morning).` : null,
+      result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close.' : null,
+      STATICS_NOTE,
+      'Only stocks still listed today are included.',
+    ].filter(Boolean).join(' ')
+    // Option A, "quiet line" (owner 12-03): no card, one row on the widget's own canvas: the day in full, the count
+    // (fine print on hover), two soft buttons. Every colour comes from the widget theme; no gold (UCT Signature §2b).
     banner = (
       <div className={styles.banner} role="status">
-        <div className={styles.bannerTop}>
-          <span className={styles.day}>Screened on {fmtDay(result.session, true)}'s data (published the next morning){result.entry ? <>, entered at {fmtDay(result.entry, true)}'s close</> : null}</span>
-          {result.market_closed && <span className={styles.note}>· market closed {fmtDay(result.requested)}, showing the trading day before</span>}
-          <span className={styles.grow} />
-          <button type="button" className={styles.today} onClick={onToday}>Back to today</button>
+        <div className={styles.line}>
+          <span className={styles.day}>{fmtLongDay(result.session)}</span>
+          {!result.refused && (
+            <span className={styles.count} title={notes}>
+              {' · '}{result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks matched{result.total > rows.length ? ` (first ${rows.length.toLocaleString()} shown)` : ''}
+            </span>
+          )}
+          {result.market_closed && <span className={styles.count}>{' · '}market closed {fmtDay(result.requested)}, showing the day before</span>}
         </div>
-        {!result.refused && (
-          <div className={styles.sub}>
-            {result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks matched{result.total > rows.length ? ` (first ${rows.length} shown)` : ''}. {result.source === 'backfill' ? 'Fundamentals as SEC filings had made them public by that close. ' : ''}{STATICS_NOTE} Only stocks still listed today are included.
-          </div>
-        )}
+        <span className={styles.actions}>
+          {startReplayAt && (
+            <button type="button" className={`${styles.soft}${replayingDay ? ' ' + styles.softOn : ''}`} onClick={toggleReplay}
+              aria-pressed={replayingDay} title={replayingDay ? 'Show the linked charts up to today again' : `Stop the linked charts at ${fmtDay(day)}'s close`}>
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 1.5v7l6-3.5z" fill={replayingDay ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+              {replayingDay ? 'Replaying' : 'Replay this day'}
+            </button>
+          )}
+          <button type="button" className={styles.soft} onClick={goToday}>Back to today</button>
+        </span>
       </div>
     )
   }
@@ -110,7 +154,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
       <div className={styles.center}>
         <div className={styles.centerTitle}>This date isn't available</div>
         <div className={styles.centerHint}>{stale ? 'This result was measured the old way. Reload the page to run it again.' : (run.error || 'Try again.')}</div>
-        <button type="button" className={styles.today} onClick={onToday}>Back to today</button>
+        <button type="button" className={styles.soft} onClick={goToday}>Back to today</button>
       </div>
     )
   } else if (!result) {
@@ -127,15 +171,14 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
           {result.refused.map((r) => <li key={r.key}><b>{r.label}</b>: {r.reason}.</li>)}
         </ul>
         <div className={styles.centerHint}>Past dates cover price, volume and chart criteria, RS ratings and the main fundamentals (EPS and sales growth, margins, market cap). These criteria have no history; copy the scan without them to check it on a past date.</div>
-        <button type="button" className={styles.today} onClick={onToday}>Back to today</button>
+        <button type="button" className={styles.soft} onClick={goToday}>Back to today</button>
       </div>
     )
   }
 
   const scanFooter = result && !result.refused ? (
     <div className={styles.footer}>
-      <span>{symbols.length} {symbols.length === 1 ? 'stock' : 'stocks'} on {fmtDay(result.session)}</span>
-      <span className={styles.footFaint}>· values at that day's close · “after entry” columns measured from the entry at {result.entry ? fmtDay(result.entry) : 'the next session'}'s close</span>
+      <span className={styles.footText}>{symbols.length.toLocaleString()} {symbols.length === 1 ? 'stock' : 'stocks'} · {fmtDay(result.session)}</span>
     </div>
   ) : null
 

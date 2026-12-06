@@ -30,16 +30,32 @@ export function loadMarkCompute() {
   return pending
 }
 
+/** ⛔ (TERM-033, 2026-12-02) What the marks read when the engine's chunk FAILED to load (a network error, a deploy that
+ *  removed the old chunk): a refusal that says so. Before, the three callers wrote `loadMarkCompute().catch(() => null)`,
+ *  and a failed load read "the check is still loading" for good. */
+export const LOAD_FAILED = Object.freeze(() => ({
+  outputs: null,
+  refusal: { message: 'the check could not be loaded (a network error); close and open it again' },
+}))
+
 /** `computeHeadless` if it has loaded, the named refusal where the gate is off, else `null` (loading). */
 export const markComputeNow = () => (memberPaneEnabled() ? loaded : UNAVAILABLE)
 
-/** The check once loaded, starting the load while `active`; `null` until then. */
+/** The check once loaded, starting the load while `active`; `null` until then; LOAD_FAILED when the load failed (review
+ *  of #3769: the hook swallowed it, and ExpectationsPanel / DrawRulePanel / the Studio read "still loading" for good).
+ *  ⛔ A failed load is NOT kept: when the hook goes inactive (DrawRulePanel's <details> closed, BuilderSheet's marks gone)
+ *  it is dropped for what is true now (the engine, if another caller loaded it; else null), so "close and open it again"
+ *  asks again (`loadMarkCompute` forgets a failed load). A fresh mount asks again too. */
 export function useMarkCompute(active) {
   const [fn, setFn] = useState(() => markComputeNow())
   useEffect(() => {
-    if (!active || fn) return undefined
+    if (!active) {
+      if (fn === LOAD_FAILED) setFn(() => markComputeNow())
+      return undefined
+    }
+    if (fn) return undefined
     let live = true
-    loadMarkCompute().then((f) => { if (live) setFn(() => f) }).catch(() => {})
+    loadMarkCompute().then((f) => { if (live) setFn(() => f) }, () => { if (live) setFn(() => LOAD_FAILED) })
     return () => { live = false }
   }, [active, fn])
   return fn

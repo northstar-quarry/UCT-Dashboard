@@ -922,30 +922,18 @@
    "phrasings": {
     "put QQQ on the same scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"put QQQ on the same scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     },
     "move QQQ to the main price scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     },
     "make QQQ share the price scale": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"make QQQ share the price scale\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
     }
    }
   },
@@ -964,12 +952,58 @@
     },
     "show only the comparisons": {
      "digest": "44136fa355b3678a",
-     "gaps": [
-      "a"
-     ],
-     "modes": {
-      "a": "\"show only the comparisons\" → chartSetup.compareDisplay"
-     }
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "compare.display.onBoard.sameScale": {
+   "digest": "0bedf84c084c3a2c",
+   "phrasings": {
+    "put QQQ on the same scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "move QQQ to the main price scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make QQQ share the price scale": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "let QQQ use the same axis as NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "can QQQ sit on the left axis with the candles": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "compare.display.onBoard.groupOnly": {
+   "digest": "53919c76d482b3d0",
+   "phrasings": {
+    "show only the comparisons": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "leave just the overlay lines on screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "I only want to see the compared lines": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
     }
    }
   },
@@ -1397,6 +1431,56 @@
      "modes": {}
     },
     "open my saved Momentum Screen and run it": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.compareSaved": {
+   "digest": "549185ab7f978473",
+   "phrasings": {
+    "which names are in both my Momentum Screen and my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "what do my Momentum Screen and Pullback Screen have in common": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me the stocks that are in my Momentum Screen and also in my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "overlap between my Momentum Screen and my Pullback Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.runSavedAsOf": {
+   "digest": "14248ef39bddeeb1",
+   "phrasings": {
+    "what did my Momentum Screen show on Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "run my Momentum Screen as of Oct 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which stocks were in my Momentum Screen on October 30": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show me my Momentum Screen results from Oct 30": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
@@ -2387,6 +2471,56 @@
      "modes": {}
     },
     "which screens do I have": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.explain": {
+   "digest": "b4051735a462fd27",
+   "phrasings": {
+    "why is ZQAA in my Momentum Screen results": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "why isn't ZQAA in my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "which conditions of my Momentum Screen does ZQAA fail": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "how close is ZQAA to passing my Momentum Screen": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "screener.createFromWords": {
+   "digest": "be36eddb579bfe02",
+   "phrasings": {
+    "build me a screen for stocks with ADR over 4% and price over $10, call it Swing": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "create a screen named Swing: ADR > 4%, price > $10": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "set up a saved screen Swing for stocks over $10 with ADR above 4%": {
      "digest": "44136fa355b3678a",
      "gaps": [],
      "modes": {}
@@ -7613,6 +7747,124 @@
      "modes": {}
     }
    }
+  },
+  "widget.resize.wider": {
+   "digest": "f6c3386fb961d7af",
+   "phrasings": {
+    "make the left chart 4 columns wider": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "widen the NVDA chart by 4": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "drag the left chart's right edge 4 cells to the right": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "give the NVDA chart 4 more columns of width": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"give the NVDA chart 4 more columns of width\" → widget.resize"
+     }
+    }
+   }
+  },
+  "widget.move.left": {
+   "digest": "5a6d7cf3ffa558a3",
+   "phrasings": {
+    "move the AMD chart to the far left and make it 8 columns": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "put the right chart on the left side, 8 cells across": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "drag the AMD chart over to the left, narrower: 8 columns": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "pane.resize.volume": {
+   "digest": "e18b7aff8f68c171",
+   "phrasings": {
+    "make the volume pane 30% of the chart height": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "volume pane to 30 percent": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "resize the volume section so it takes 30% of the chart": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"resize the volume section so it takes 30% of the chart\" → pane.resize"
+     }
+    }
+   }
+  },
+  "chart.linkTab.b": {
+   "digest": "5556184f01806c7c",
+   "phrasings": {
+    "link the Swing tab to group B": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "put the Swing tab in the blue link group": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "set the Swing tab's link color to B": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "layout.saveCurrent.edited": {
+   "digest": "71cd05118a427ace",
+   "phrasings": {
+    "save these changes to my layout": {
+     "digest": "dcd51037b21b1b84",
+     "gaps": [],
+     "modes": {}
+    },
+    "save the layout": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "save my current arrangement into the Swing layout": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "keep these changes in my Swing layout": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
   }
  },
  "refusals": {
@@ -7782,7 +8034,7 @@
    "mode": null
   },
   "refuse.history.breadth-thrust": {
-   "digest": "0e87da9de073a809",
+   "digest": "569b781c2999816f",
    "gap": false,
    "mode": null
   },
@@ -7964,7 +8216,7 @@
    "mode": null
   },
   "GW-26.history-questions": {
-   "digest": "59120172a53f60a1",
+   "digest": "101cd6b955a12351",
    "gap": false,
    "mode": null
   },

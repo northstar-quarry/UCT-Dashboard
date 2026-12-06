@@ -1,0 +1,254 @@
+/**
+ * ⚡ (2026-12-03, the owner's board on his own PC: 24 of 24 row clicks were full redraws, 'shadow-other-row', content
+ * 33-66 ms warm) A MOUSE PRESS ON A ROW NAMES THAT ROW THE CHARTS' NEXT SYMBOL, so their hidden layer moves to it in the
+ * press's own task (useDoubleBuffer's urgent typed path) and the click that follows flips to it.
+ *   P1 a left mouse press on another row names it the next symbol of the symbol the charts show
+ *   P2 a press on the row already shown, a touch press and a right press name nothing
+ *   P3 (2026-12-04) the name is withdrawn once the charts leave the centre it was named from (the flip to it, or any
+ *      other symbol): a stale name took the hidden layer to an old row in a click's own frame
+ *   P4 ...not while the charts still show the centre (the press's click has not landed): only a change of symbol withdraws
+ *   P5 ...and never a name someone else published since (a typed search renamed the centre)
+ *   P6 the press names its row in a task of its own, never inside the pointerdown (Event Timing counts the press); a
+ *      press whose click already switched the charts before that task names nothing
+ * Mutation proof: the row's onPointerDown removed -> P1 red; its button/pointerType guard removed -> P2 red; the withdrawal
+ * effect removed -> P3 red; its still-standing check removed -> P5 red; the naming back in the press's task -> P1 red; its centre re-check removed -> P6b red.
+ */
+import React from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, waitFor, act, fireEvent } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
+import { ChartsSymContext } from './charts/ChartsSymContext'
+
+const BIG = 400          // > VIRTUALIZE_MIN_ROWS
+const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
+const mkItems = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, sym: `${prefix}${i}`, notes: '' }))
+const WITH_GAP = { order: ['flag', 'sym', 'price', 'vol', 'chg', 'gap'] }   // Gap %: a LIVE column of the library
+
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), prices: {}, named: [], typed: new Map(), flushed: 0 }))
+vi.mock('react-dom', async (orig) => { const m = await orig(); return { ...m, flushSync: (fn) => { hoisted.flushed += 1; return m.flushSync(fn) } } })
+
+vi.mock('../components/chart/neighborFrames', async (orig) => ({
+  ...(await orig()),
+  publishTypedNext: (c, t) => {
+    hoisted.named.push([c, t])
+    const k = String(c || '').toUpperCase()
+    if (t) hoisted.typed.set(k, String(t).toUpperCase()); else hoisted.typed.delete(k)
+  },
+  typedNextFor: (c) => hoisted.typed.get(String(c || '').toUpperCase()) ?? null,
+}))
+
+vi.mock('../components/mobile/RowSpark', () => ({
+  default: ({ sym }) => { hoisted.renders.set(sym, (hoisted.renders.get(sym) || 0) + 1); return null },
+}))
+vi.mock('swr', () => ({
+  default: (key) => {
+    const k = Array.isArray(key) ? key[0] : key
+    const path = typeof k === 'string' ? k.split('?')[0] : null
+    if (path === '/api/watchlists?include_prebuilt=0') return { data: [], mutate: () => {} }
+    if (path === '/api/watchlists/public') return { data: [], mutate: () => {} }
+    if (path === '/api/watchlists/prebuilt') return { data: hoisted.prebuilt, mutate: () => {} }
+    return { data: undefined, mutate: () => {} }
+  },
+  SWRConfig: ({ children }) => children,
+}))
+vi.mock('react-router-dom', () => ({ useNavigate: () => () => {} }))
+const MOCK_USER = { id: 'u1', role: 'user', display_name: 'Pat' }
+vi.mock('../context/AuthContext', async () => {
+  const { createContext } = await import('react')
+  return { useAuth: () => ({ user: MOCK_USER }), AuthContext: createContext({ user: MOCK_USER }) }
+})
+vi.mock('../utils/prefetchBars', () => ({
+  prefetchBars: () => {}, prefetchBarsToIDB: () => {}, prefetchAllTimeframes: () => {},
+  prefetchBarOnIntent: () => {}, prefetchListAllTimeframes: () => {}, warmMemFromIDB: () => {},
+  prefetchVisibleList: () => {}, prewarmVisibleList: () => {},
+}))
+// A NEW prices object on every call, as a live feed hands one over on every tick: the rows' values must not
+// depend on its identity.
+vi.mock('../hooks/useRealtimePrices', () => ({
+  default: () => ({ prices: { ...hoisted.prices }, staleSymbols: new Set(), isStreaming: false, status: 'idle' }),
+}))
+vi.mock('../hooks/useBulkQuotes', () => ({ default: () => ({}) }))
+
+const { default: Watchlists } = await import('./Watchlists')
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const press = async () => {
+  await act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+  await act(async () => { await sleep(30) })          // and whatever the press sets off
+}
+const mountedSyms = (container) => [...container.querySelectorAll('[data-watch-sym]')].map((el) => el.getAttribute('data-watch-sym'))
+const rerendered = () => [...hoisted.renders.keys()].sort()
+
+beforeEach(() => {
+  try { localStorage.clear() } catch { /* private mode */ }
+  hoisted.renders = new Map()
+  hoisted.prices = {}
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, value: 30 })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, value: 400 })
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 })
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 400 })
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return { top: 0, left: 0, bottom: 600, right: 400, width: 400, height: 600, x: 0, y: 0, toJSON() {} }
+  }
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb) { this.cb = cb }
+    observe(el) { this.cb([{ target: el, contentRect: el.getBoundingClientRect() }], this) }
+    unobserve() {}
+    disconnect() {}
+  })
+})
+afterEach(() => { vi.unstubAllGlobals() })
+
+
+function makeStore(v) {
+  const subs = new Set()
+  return { get: () => v, set: (x) => { v = x; for (const f of subs) f() }, sub: (f) => { subs.add(f); return () => subs.delete(f) } }
+}
+function Host({ store }) {
+  const sym = useSyncExternalStore(store.sub, store.get)
+  const ctx = React.useMemo(() => ({ sym, setSym: store.set }), [sym, store])
+  return (
+    <ChartsSymContext.Provider value={ctx}>
+      <Watchlists embedded pickList="community:small" pickName="small" />
+    </ChartsSymContext.Provider>
+  )
+}
+const row = (container, s) => container.querySelector(`[data-watch-sym="${s}"]`)
+const pointer = (el, init) => fireEvent.pointerDown(el, { bubbles: true, ...init })
+
+describe('a press on a watchlist row', () => {
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    hoisted.typed = new Map()
+    // jsdom without PointerEvent: React reads pointerType/button off the native event
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+
+  const mount = async () => {
+    const store = makeStore('D0')
+    const view = render(<Host store={store} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(30) })
+    hoisted.named.length = 0
+    view.store = store
+    return view
+  }
+
+  it('P3 the name is withdrawn once the charts leave the centre it was named from', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(5) })
+    await act(async () => { view.store.set('D3') })     // the click flipped to it
+    expect(hoisted.named).toEqual([['D0', 'D3'], ['D0', null]])
+    hoisted.named.length = 0
+    await act(async () => { pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(5) })
+    await act(async () => { view.store.set('D8') })     // the charts went elsewhere (an arrow, another list)
+    expect(hoisted.named).toEqual([['D3', 'D5'], ['D3', null]])
+  })
+
+  it('P4 not while the charts still show the centre', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(30) })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.typed.get('D0')).toBe('D3')
+  })
+
+  it('P5 never a name someone else published since', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(5) })
+    hoisted.typed.set('D0', 'ZZZ')                      // a typed search named the centre's next since
+    await act(async () => { view.store.set('D3') })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+    expect(hoisted.typed.get('D0')).toBe('ZZZ')
+  })
+
+  it('P1 a left mouse press on another row names it the next symbol of the symbol the charts show', async () => {
+    const view = await mount()
+    // P6: never inside the press's own task (Event Timing counts the press): in a task of its own.
+    // ⛔ read SYNCHRONOUSLY after the press: an async act() may let a 0 ms timer run before it returns (it did in CI), so
+    // the check would read the name the press's own task never published, and fail on correct code
+    act(() => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }) })
+    expect(hoisted.named, 'not in the pointerdown task').toEqual([])
+    await act(async () => { await sleep(5) })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+  })
+
+  it('P7 (review of #3842) the press names its row inside flushSync: rendered in its own task, not left at default priority', async () => {
+    const view = await mount()
+    act(() => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+    const before = hoisted.flushed
+    await act(async () => { await sleep(5) })
+    expect(hoisted.named).toEqual([['D0', 'D4']])
+    expect(hoisted.flushed - before, 'the naming ran in flushSync').toBeGreaterThan(0)
+  })
+
+  it('P6b a press whose click switched the charts before its task names nothing', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D3'), { pointerType: 'mouse', button: 0 }); view.store.set('D3') })
+    await act(async () => { await sleep(5) })
+    expect(hoisted.named).toEqual([])
+  })
+
+  it('P2 a press on the shown row, a touch press and a right press name nothing', async () => {
+    const view = await mount()
+    await act(async () => {
+      pointer(row(view.container, 'D0'), { pointerType: 'mouse', button: 0 })
+      pointer(row(view.container, 'D4'), { pointerType: 'touch', button: 0 })
+      pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 2 })
+    })
+    expect(hoisted.named).toEqual([])
+  })
+})
+
+describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+  const mount = async () => {
+    const store = makeStore('D0')
+    const view = render(<Host store={store} />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(1100) })        // (past ROW_HOVER_KEY_QUIET_MS of any earlier key)
+    hoisted.named.length = 0
+    return view
+  }
+  const enter = (el, pointerType = 'mouse') => fireEvent.pointerOver(el, { bubbles: true, pointerType })
+  const leave = (el, pointerType = 'mouse') => fireEvent.pointerOut(el, { bubbles: true, pointerType })
+
+  it('V1 a mouse resting on another row past the rest names it the next symbol', async () => {
+    const { ROW_HOVER_REST_MS } = await import('./Watchlists')
+    const view = await mount()
+    await act(async () => { enter(row(view.container, 'D3')) })
+    await act(async () => { await sleep(ROW_HOVER_REST_MS - 40) })
+    expect(hoisted.named, 'not before the rest').toEqual([])
+    await act(async () => { await sleep(80) })
+    expect(hoisted.named).toEqual([['D0', 'D3']])
+  })
+
+  it('V2 leaving before the rest, a touch pointer, and a key within the quiet window name nothing', async () => {
+    const view = await mount()
+    await act(async () => { enter(row(view.container, 'D3')); leave(row(view.container, 'D3')) })
+    await act(async () => { enter(row(view.container, 'D4'), 'touch') })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named).toEqual([])
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    await act(async () => { enter(row(view.container, 'D6')) })
+    await act(async () => { await sleep(150) })
+    expect(hoisted.named.filter(([, t]) => t === 'D6'), 'an arrow walk keeps the row ahead').toEqual([])
+  })
+})

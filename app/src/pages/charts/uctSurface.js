@@ -34,7 +34,11 @@ export function paintedSurface(el) {
       const m = img && img !== 'none' ? FIRST_STOP.exec(img) : null
       if (m) return m[1]
     }
-    node = node.firstElementChild
+    // ⛔ (2026-12-04, review of #3845) A SUBTREE THAT IS NOT DISPLAYED IS NOT THE CANVAS, NOR ANYTHING IN IT: a widget slot
+    // keeps visited tabs mounted, hidden (<Activity>: display:none on the tab's root), and a hidden tab's children report
+    // their own computed style, not `none`: descending into one painted the shown tab's header in the hidden tab's colour.
+    // Step to the next sibling instead (the shown tab).
+    node = cs && cs.display === 'none' ? node.nextElementSibling : node.firstElementChild
   }
   return null
 }

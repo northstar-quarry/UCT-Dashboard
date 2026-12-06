@@ -2,7 +2,10 @@
 //
 // GET /api/chart-iq/{sym} answers the engine's read of a DAILY chart (api/services/chart_iq). This turns it into three
 // lists the overlay renders: `segments` (levels, zones, trendlines, bases: two anchored points, a colour, a dash, a label),
-// `markers` (key candles, cycle stages, buy days: one bar, above or below it) and `hlines` (the setting-up trigger and stop).
+// `markers` (key candles, cycle stages, buy days: one bar, above or below it) and `hlines` (the setting-up trigger and stop),
+// plus `fills` for v5 drawings (2026-12-05): a shaded base box, the buy-zone band and gap-zone bands, drawn UNDER the lines.
+// A segment or fill with `toRight` runs past the last bar to the price scale, so a buy zone on a base that is still forming
+// (it ends on the last bar) is visible at all.
 // The drawing rules are the ones the engine was reviewed and tuned on (the lab's review pages), so a member sees the chart
 // the engine was judged on: levels red above / green below, zones as top + bottom lines, trendlines (the auto-trendline port
 // in blue), bases as a purple top + dotted low + cyan dashed buy point, double bottoms as a dotted W + a dashed pivot.
@@ -32,6 +35,7 @@ const AUTO_TL = '#60a5fa'
 const PURPLE = '#a78bfa'
 const CYAN = '#22d3ee'
 const GOLD = '#facc15'
+const ZONE_GOLD = '#dcbb5e'
 const RECENT = 30          // a marker's text shows only on the last RECENT bars (older marks are dots: no pile-up)
 const FRESH = 10           // a plain buy day is named only this close to today (the best buy day is always named)
 
@@ -57,7 +61,7 @@ export function levelsOnly(plan) {
 }
 
 export function buildPlan(payload, barTimes, layers = defaultLayers(), { weekly = false } = {}) {
-  const out = { segments: [], markers: [], hlines: [] }
+  const out = { segments: [], markers: [], hlines: [], fills: [] }
   if (!payload || !Array.isArray(barTimes) || !barTimes.length) return out
   const first = barTimes[0]
   const last = barTimes[barTimes.length - 1]
@@ -83,6 +87,11 @@ export function buildPlan(payload, barTimes, layers = defaultLayers(), { weekly 
     if (a == null || b == null || fx(p1) == null || fx(p2) == null) return
     out.segments.push({ t1: a, p1, t2: b, p2, color, dash: dash || null, label: label || '', ...extra })
   }
+  const fill = (t1, t2, top, bot, color, opacity, kind, toRight = false) => {
+    const a = clip(t1), b = clip(t2)
+    if (a == null || b == null || fx(top) == null || fx(bot) == null || top === bot) return
+    out.fills.push({ t1: a, t2: b, top: Math.max(top, bot), bot: Math.min(top, bot), color, opacity, kind, toRight })
+  }
   const along = (o, t) => {                             // a trendline's price on bar t (by bar index, like the engine)
     const d1 = clip(o.d1), d2 = clip(o.d2)
     const k1 = idx.get(d1), k2 = idx.get(d2), k = idx.get(t)
@@ -98,6 +107,7 @@ export function buildPlan(payload, barTimes, layers = defaultLayers(), { weekly 
       const end = o.end && idx.has(o.end) ? o.end : last
       seg(o.start || first, o.top, end, o.top, colorOf(o), o.dash, label, { kind: 'zone' })
       seg(o.start || first, o.bot, end, o.bot, colorOf(o), o.dash, '', { kind: 'zone' })
+      if (o.src === 'v5') fill(o.start || first, end, o.top, o.bot, colorOf(o), 0.13, 'zone', end === last)
     } else if (o.kind === 'trendline' && layers.lines) {
       const c = /dojiemoji/.test(o.src || '') ? AUTO_TL : colorOf(o)
       const d2 = clip(o.d2)
@@ -109,9 +119,15 @@ export function buildPlan(payload, barTimes, layers = defaultLayers(), { weekly 
       seg(o.d1, o.p1, t2, p2, c, o.dash, '', { kind: 'trendline' })
     } else if (o.kind === 'base' && layers.bases) {
       const top = fx(o.line) != null ? o.line : o.buy_point
+      if (o.src === 'v5') fill(o.start, o.end || last, top, o.low, PURPLE, 0.09, 'base')
       seg(o.line_start || o.start, top, o.end || last, top, PURPLE, null, o.ptype || 'Base', { kind: 'base' })
       if (fx(o.low) != null) seg(o.start, o.low, o.end || last, o.low, PURPLE, 'dotted', '', { kind: 'base' })
       if (fx(o.buy_point) != null) seg(o.line_start || o.start, o.buy_point, last, o.buy_point, CYAN, 'dashed', `Buy ${o.buy_point.toFixed(2)}`, { kind: 'buypoint' })
+      // v5: the live base's buy zone, pivot to +5% (IBD's chase limit), as a dotted cap over the buy point
+      if (Array.isArray(o.buy_zone) && fx(o.buy_zone[1]) != null && fx(o.buy_point) != null) {
+        seg(o.end || last, o.buy_zone[1], last, o.buy_zone[1], CYAN, 'dotted', `+5% ${o.buy_zone[1].toFixed(2)}`, { kind: 'buyzone', toRight: true })
+        fill(o.end || last, last, o.buy_zone[0], o.buy_zone[1], ZONE_GOLD, 0.16, 'buyzone', true)
+      }
     } else if (o.kind === 'double_bottom' && layers.bases) {
       const s = o.start || o.low1_date
       seg(s, o.pivot, o.low1_date, o.low1, GREEN, 'dotted', '', { kind: 'base' })

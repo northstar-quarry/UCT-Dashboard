@@ -17,6 +17,7 @@ vi.mock('react-chartjs-2', () => ({
 vi.mock('../hooks/useBreakpoint', () => ({ useIsTouch: () => false, useIsPhone: () => false }))
 
 import CotData from './CotData'
+import { clearCotCache } from './cot/cotCache'
 
 function mkRows(n) {
   const out = []
@@ -58,6 +59,7 @@ function routeFetch(url) {
 describe('CotData — one fetch per symbol, lookback slices client-side', () => {
   let fetchMock
   beforeEach(() => {
+    clearCotCache()
     fetchMock = vi.fn(url => routeFetch(String(url)))
     globalThis.fetch = fetchMock
   })
@@ -111,5 +113,54 @@ describe('CotData — one fetch per symbol, lookback slices client-side', () => 
     })
     expect(cotCalls()).toHaveLength(1)
     expect(barsCalls()).toHaveLength(1)
+  })
+})
+
+describe('CotData — Detailed trader groups', () => {
+  let fetchMock
+  const FINER = {
+    state: 'ok', report: 'tff', report_name: 'Traders in Financial Futures',
+    classes: ['dealer', 'asset_manager', 'leveraged_funds', 'other_reportable', 'nonreportable'].map(k => ({ key: k, cftc: k })),
+    rows: mkRows(520).map(r => ({ date: r.date, classes: { dealer: { long: 5, short: 2 } } })),
+  }
+  beforeEach(() => {
+    clearCotCache()
+    fetchMock = vi.fn(url => (String(url).includes('/breakdown')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(FINER) })
+      : routeFetch(String(url))))
+    globalThis.fetch = fetchMock
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('the COT rows are read before the price proxy is asked for', async () => {
+    render(<CotData />)
+    await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(5))
+    const urls = fetchMock.mock.calls.map(c => String(c[0]))
+    expect(urls.findIndex(u => u.startsWith('/api/bars/'))).toBeGreaterThan(urls.indexOf('/api/cot/ES?weeks=520'))
+  })
+
+  it('Detailed swaps the three legacy panes for the finer classes', async () => {
+    render(<CotData />)
+    await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(5))
+    expect(screen.getByRole('button', { name: 'Legacy' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
+    // price + 5 classes + OI
+    await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(7))
+    expect(fetchMock.mock.calls.some(c => String(c[0]) === '/api/cot/ES/breakdown?weeks=520')).toBe(true)
+    expect(screen.getByText('Leveraged funds')).toBeInTheDocument()
+    expect(screen.getByText(/by trader type \(Traders in Financial Futures\)/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Legacy' }))
+    await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(5))
+  })
+
+  it('Detailed with no finer report says so and keeps the legacy panes', async () => {
+    fetchMock.mockImplementation(url => (String(url).includes('/breakdown')
+      ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ state: 'no_record' }) })
+      : routeFetch(String(url))))
+    render(<CotData />)
+    await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(5))
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
+    expect(await screen.findByTestId('finer-unavailable')).toHaveTextContent('No detailed report for ES')
+    expect(screen.getAllByTestId('chart')).toHaveLength(5)
   })
 })

@@ -1,0 +1,186 @@
+{
+ "_": "THE BID-ASK SPREAD STAND-IN, as ONE checked formula (2026-12-05). UCT holds no quotes, so a spread is answered with an ESTIMATE from daily close, high and low: Abdi and Ranaldo (2017), 'A Simple Estimation of Bid-Ask Spreads from Daily Close, High, and Low Prices', Review of Financial Studies 30(12). Per bar, the paper's TWO-DAY CORRECTED estimate: sqrt(max(4 * (c[1] - eta[1]) * (c[1] - eta), 0)) with c the log close and eta the mid of the log high and log low (the paper's pair, one bar back so it never reads the future), averaged over `length` bars, in percent of price. (The uncorrected form, a root of the AVERAGED product, was 0 on 42-57% of real daily bars of AAPL, MSFT, NVDA, SPY, QQQ, IWM, CELH, SOUN; this form on none, median 0.33% SPY to 2.3% SOUN.) The lanes are handed THIS tree to copy, never asked to derive an estimator (a derived Corwin-Schultz tree ran 8-10k characters, took 60-144 s on the local rig, and differed run to run). `formula` is the text the tree was parsed from by the shipped parser (held equal by spreadEstimate.test.js); `tests/test_spread_estimate.py` holds the tree's values equal to a plain-Python calculation.",
+ "name": "Bid/ask spread (est.)",
+ "length": 21,
+ "formula": "100 * sma(sqrt(max(4 * (ln(close[1]) - (ln(high[1]) + ln(low[1])) / 2) * (ln(close[1]) - (ln(high) + ln(low)) / 2), 0)), 21)",
+ "tree": {
+  "type": "op",
+  "name": "*",
+  "args": [
+   {
+    "type": "num",
+    "value": 100
+   },
+   {
+    "type": "call",
+    "name": "sma",
+    "args": [
+     {
+      "type": "call",
+      "name": "sqrt",
+      "args": [
+       {
+        "type": "call",
+        "name": "max",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "*",
+            "args": [
+             {
+              "type": "num",
+              "value": 4
+             },
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "call",
+                "name": "ln",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "/",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "call",
+                    "name": "ln",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "high"
+                       }
+                      ]
+                     }
+                    ]
+                   },
+                   {
+                    "type": "call",
+                    "name": "ln",
+                    "args": [
+                     {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "low"
+                       }
+                      ]
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "call",
+              "name": "ln",
+              "args": [
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "/",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "call",
+                  "name": "ln",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "call",
+                  "name": "ln",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 2
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "num",
+      "value": 21
+     }
+    ]
+   }
+  ]
+ }
+}

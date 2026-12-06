@@ -1,8 +1,8 @@
 // app/src/pages/charts/grid/GridChartCell.settingsScope.test.jsx
 //
-// ⛔⛔ POLICY A, BEHAVIOURALLY (owner ruling 2026-11-02): "Changes to an individual
-// chart should remain scoped to that chart unless the user explicitly requests a
-// global change."
+// ⛔⛔ OWNER 2026-12-05 (1a), which REPLACES Policy A (2026-11-02) on the grid: every
+// cell follows the member's main chart, and an edit made in a cell lands on that main
+// chart. Still never on the global chart_settings seed.
 //
 // ⭐ THE REAL StockChart, NOT A STAND-IN. The defect lived INSIDE StockChart's
 // `handleUpdateChartSettings` (an override with no sink writes `indicatorInstances`
@@ -123,13 +123,13 @@ const chartSettingsWrites = () => H.setPref.mock.calls.filter(([k]) => k === 'ch
 const rsiOf = (s) => (s?.indicatorInstances || []).filter((i) => i && i.defId === 'rsi' && !i.deleted)
 const pressCtrlI = () => act(() => { fireEvent.keyDown(document, { ctrlKey: true, key: 'i', code: 'KeyI' }) })
 
-function renderCell(cell, onChange) {
+function renderCell(cell, onChange, writeMainChart = null) {
   return render(
     <GridChartCell
       cell={cell} badge={null} rationale="" scanning={false} onChange={onChange}
-      crosshairBus={null} rangeBus={null} volPanePct={null} isActive={() => true}
-      dailyDefaultBars={126} canvasTheme={null} onOpenSettings={() => {}} onBarsReady={() => {}}
-      isMaximized={false} onToggleMaximize={() => {}} deepWarm={false}
+      crosshairBus={null} rangeBus={null} isActive={() => true}
+      dailyDefaultBars={126} canvasTheme={null} onOpenSettings={writeMainChart ? () => {} : null} onBarsReady={() => {}}
+      isMaximized={false} onToggleMaximize={() => {}} deepWarm={false} writeMainChart={writeMainChart}
     />,
   )
 }
@@ -142,98 +142,87 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
 })
 
-describe('a multi-chart grid cell keeps its indicator edits to itself', () => {
-  it('an indicator ADD on an unforked cell never writes chart_settings and lands on the cell', () => {
+// ⭐ OWNER 2026-12-05 (1a), replacing Policy A on the grid: every cell draws the member's MAIN chart, and a
+// settings edit made in any cell is written TO the main chart (`writeMainChart`), so the main chart and every
+// cell change together. Never to the chart_settings seed (which a main chart with its own settings masks),
+// never onto the cell. A per-cell fork stored before (`cell.settings`, `cell.chartType`) is not read.
+describe('a multi-chart grid cell edits the main chart', () => {
+  it('an indicator ADD is written to the main chart, carrying the main chart\'s look; nothing on the cell, nothing global', () => {
     const onChange = vi.fn()
-    renderCell({ id: 'c1', sym: 'AAPL', tf: 'D', chartType: null }, onChange)
+    const write = vi.fn()
+    renderCell({ id: 'c1', sym: 'AAPL', tf: 'D', chartType: null }, onChange, write)
     pressCtrlI()
-    expect(onChange, 'the add reached nowhere — vacuous').toHaveBeenCalled()
+    expect(write, 'the add reached nowhere — vacuous').toHaveBeenCalled()
+    const next = write.mock.calls.at(-1)[0]
+    expect(rsiOf(next)).toHaveLength(1)
+    expect(next.background).toBe('#101418')
     expect(chartSettingsWrites()).toEqual([])
-    const next = onChange.mock.calls.at(-1)[0]
-    expect(next.id).toBe('c1')
-    expect(rsiOf(next.settings)).toHaveLength(1)
-    // The fork carries the own-chart look it started from.
-    expect(next.settings.background).toBe('#101418')
+    expect(onChange.mock.calls.filter(([c]) => c.settings)).toEqual([])
   })
 
-  it('a HIDE on a forked cell with a per-cell Style stays on the cell (the chartType override path)', () => {
-    const onChange = vi.fn()
-    const first = vi.fn()
-    renderCell({ id: 'c2', sym: 'AAPL', tf: 'D', chartType: 'bars' }, first)
+  it('a cell with a stored fork and a Style pick draws the main chart: its edit carries the main chart\'s look and type', () => {
+    const write = vi.fn()
+    renderCell({ id: 'c2', sym: 'AAPL', tf: 'D', chartType: 'bars', settings: { background: '#000000', chartType: 'line' } }, vi.fn(), write)
     pressCtrlI()
-    const forked = first.mock.calls.at(-1)[0]
-    expect(rsiOf(forked.settings)).toHaveLength(1)
-    // The per-cell Style lives on cell.chartType; the blob keeps its own type.
-    expect(forked.chartType).toBe('bars')
-    expect(forked.settings.chartType).not.toBe('bars')
-    cleanup()
-    renderCell(forked, onChange)
-    pressCtrlI()
-    expect(onChange).toHaveBeenCalled()
-    const hidden = onChange.mock.calls.at(-1)[0].settings
-    expect(rsiOf(hidden).every((i) => i.hidden === true)).toBe(true)
-    expect(chartSettingsWrites()).toEqual([])
+    const next = write.mock.calls.at(-1)[0]
+    expect(next.background).toBe('#101418')
+    expect(next.chartType).not.toBe('bars')
+    expect(next.chartType).not.toBe('line')
   })
 
-  it('the per-cell extended-hours toggle writes the cell, never global', () => {
+  it('the extended-hours toggle writes the main chart', () => {
     const onChange = vi.fn()
-    renderCell({ id: 'c3', sym: 'AAPL', tf: '5', chartType: null }, onChange)
+    const write = vi.fn()
+    renderCell({ id: 'c3', sym: 'AAPL', tf: '5', chartType: null }, onChange, write)
     fireEvent.click(screen.getByRole('button', { name: 'Regular Hours' }))
-    expect(onChange).toHaveBeenCalled()
-    expect(onChange.mock.calls.at(-1)[0].settings.extendedHoursShading).toBe(false)
+    expect(write.mock.calls.at(-1)[0].extendedHoursShading).toBe(false)
+    expect(onChange.mock.calls.filter(([c]) => c.settings)).toEqual([])
     expect(chartSettingsWrites()).toEqual([])
   })
 
-  it('a forked cell shows "Reset to my chart", and it clears the fork', () => {
-    const onChange = vi.fn()
-    renderCell({ id: 'c4', sym: 'AAPL', tf: 'D', chartType: null, settings: { background: '#000000' } }, onChange)
-    const btn = screen.getByRole('button', { name: 'Reset to my chart' })
-    expect(btn.textContent).toBe('Reset to my chart')
-    fireEvent.click(btn)
-    expect(onChange.mock.calls.at(-1)[0]).toMatchObject({ id: 'c4', settings: null })
-    expect(chartSettingsWrites()).toEqual([])
-  })
-
-  it('an unforked cell offers no Reset (there is nothing to reset)', () => {
-    renderCell({ id: 'c5', sym: 'AAPL', tf: 'D', chartType: null }, vi.fn())
+  it('no per-cell Style picker and no "Reset to my chart", even on a cell that was forked', () => {
+    renderCell({ id: 'c4', sym: 'AAPL', tf: 'D', chartType: 'bars', settings: { background: '#000000' } }, vi.fn(), vi.fn())
+    expect(screen.queryByRole('combobox', { name: /chart style/i })).toBeNull()
     expect(screen.queryByText('Reset to my chart')).toBeNull()
   })
 
-  it('the cell gear names the shared modal for what it is', () => {
-    renderCell({ id: 'c6', sym: 'AAPL', tf: 'D', chartType: null }, vi.fn())
-    expect(screen.getByRole('button', { name: 'Shared chart settings' })).toBeTruthy()
+  it('the cell gear opens your chart settings', () => {
+    renderCell({ id: 'c6', sym: 'AAPL', tf: 'D', chartType: null }, vi.fn(), vi.fn())
+    expect(screen.getByRole('button', { name: 'Chart settings' })).toBeTruthy()
   })
 
-  it('the sink settles: an edit fed back through a real container re-renders a BOUNDED number of times', async () => {
-    // Independent QA 2026-11-02: no test bounded the renders of the new sink. A
-    // container that stores what the cell hands it and renders it back is the
-    // real loop (MultiChartGrid); a sink that wrote on every render would spin here.
-    const { Profiler, useState } = await import('react')
+  it('without a writer (the screener) there is no gear, and an edit writes nothing anywhere', () => {
+    const onChange = vi.fn()
+    renderCell({ id: 'c7', sym: 'AAPL', tf: 'D', chartType: null }, onChange)
+    expect(screen.queryByRole('button', { name: 'Chart settings' })).toBeNull()
+    pressCtrlI()
+    expect(chartSettingsWrites()).toEqual([])
+    expect(onChange.mock.calls.filter(([c]) => c.settings)).toEqual([])
+  })
+
+  it('the sink settles: an edit re-renders the cell a BOUNDED number of times', async () => {
+    // Independent QA 2026-11-02: no test bounded the renders of the sink. A sink that wrote on every
+    // render would spin here.
+    const { Profiler } = await import('react')
     let commits = 0
-    let changes = 0
-    function Container() {
-      const [cell, setCell] = useState({ id: 'c1', sym: 'AAPL', tf: 'D', chartType: null })
-      return (
-        <Profiler id="cell" onRender={() => { commits += 1 }}>
-          <GridChartCell
-            cell={cell} badge={null} rationale="" scanning={false}
-            onChange={(next) => { changes += 1; setCell((c) => ({ ...c, ...next })) }}
-            crosshairBus={null} rangeBus={null} volPanePct={null} isActive={() => true}
-            dailyDefaultBars={126} canvasTheme={null} onOpenSettings={() => {}} onBarsReady={() => {}}
-            isMaximized={false} onToggleMaximize={() => {}} deepWarm={false}
-          />
-        </Profiler>
-      )
-    }
-    render(<Container />)
+    const write = vi.fn()
+    render(
+      <Profiler id="cell" onRender={() => { commits += 1 }}>
+        <GridChartCell
+          cell={{ id: 'c1', sym: 'AAPL', tf: 'D', chartType: null }} badge={null} rationale="" scanning={false}
+          onChange={() => {}} crosshairBus={null} rangeBus={null} isActive={() => true}
+          dailyDefaultBars={126} canvasTheme={null} onOpenSettings={() => {}} onBarsReady={() => {}}
+          isMaximized={false} onToggleMaximize={() => {}} deepWarm={false} writeMainChart={write}
+        />
+      </Profiler>,
+    )
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     commits = 0
     pressCtrlI()
-    // let debounced work (a settings write-back, a deferred repaint) land first
     await act(async () => { await new Promise((r) => setTimeout(r, 600)) })
     const afterEdit = commits
-    expect(changes, 'the edit never reached the container — vacuous').toBeGreaterThanOrEqual(1)
-    expect(changes).toBeLessThanOrEqual(2)
+    expect(write, 'the edit never reached the writer — vacuous').toHaveBeenCalled()
+    expect(write.mock.calls.length).toBeLessThanOrEqual(2)
     expect(afterEdit).toBeLessThan(20)
     await act(async () => { await new Promise((r) => setTimeout(r, 600)) })
     expect(commits, 'the cell kept re-rendering after the edit settled').toBe(afterEdit)

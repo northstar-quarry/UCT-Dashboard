@@ -20,6 +20,22 @@ import {
   intradayBarCurrentness, CURRENTNESS, expectedDailyTailForPaintET,
 } from '../../utils/marketSession'
 import { STATUS, isDateTf, unixToDateLabel } from './types'
+import { deviceCopyFresh } from '../deviceStore/fresh'
+
+/**
+ * ⭐ (2026-12-05) THE DEVICE'S STAMP IS A PROOF OF ABSENCE. A device copy says what it is COMPLETE up to (`deviceThrough`:
+ * the close of the seed's session, or the newest minute its live overlay applied). A name that did not trade in the last
+ * buckets of the session (or at all that day) ends before the frontier, and the tail's age alone read 'behind': the copy
+ * was provisional, the switch refused it ('status:provisional') and waited for the server to say the same bars. While the
+ * copy is fresh by its own stamp (deviceStore/fresh.deviceCopyFresh, the ONE rule the device's paint already answers to)
+ * nothing newer exists, exactly what the server's `verified_through` says of its own answer. Only an entry that holds
+ * the device's rows and no server answer, and never an extended-hours judgement (the seed is the regular session).
+ * INTRADAY ONLY: a daily copy behind its paint frontier keeps the chart's own daily age rule (the caller below).
+ */
+function _deviceProves(s, ctx, nowMs) {
+  if (s.restSeen || s.deviceRows !== true || ctx.session === 'eth') return false
+  try { return deviceCopyFresh(s.deviceThrough, s.tf, nowMs) } catch { return false }
+}
 
 /**
  * @param {import('./types').Snapshot} s
@@ -52,7 +68,7 @@ export function deriveStatus(s, ctx = {}) {
     pending: true,
   })
   const settled = c === CURRENTNESS.CURRENT || c === CURRENTNESS.NO_EXPECTATION
-  if (!s.restSeen) return settled ? STATUS.CONTEXT : STATUS.PROVISIONAL
+  if (!s.restSeen) return settled || _deviceProves(s, ctx, nowMs) ? STATUS.CONTEXT : STATUS.PROVISIONAL
   if (!settled) return STATUS.UPDATING
   // (Rows a TICK closed never downgrade this status — that flapped at every tick bucket roll. They
   // are the client's observation until the next poll replaces them: `tickClosedTail` below; the

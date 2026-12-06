@@ -119,6 +119,8 @@ READ_ONLY_OK = {
     "api/services/intraday_gap_audit.py": "intraday only: the door passes intraday rows untouched",
     "api/services/ffseed_intraday.py": "intraday only (the door passes intraday rows untouched): one stored bar's start "
                                        "time, read as a record of the as-of day's tail; never written back",
+    "api/services/ffseed_onemin.py": "intraday only (the door passes intraday rows untouched): the stored 1m / 5m session "
+                                     "tails and one bucket's volumes, read to prove a session whole; never written back",
 }
 
 

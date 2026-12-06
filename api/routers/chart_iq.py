@@ -9,6 +9,10 @@ Gates, read per call (docs/feature_flags.json):
   * CHART_IQ_ENABLED=1          the route answers at all; admins only. Unset: 404 for everyone.
   * CHART_IQ_MEMBERS_ENABLED=1  paid members too (only while CHART_IQ_ENABLED is also on).
 
+?engine=v5 serves the rebuilt engine (api/services/chart_iq/v5) to everyone the route admits (owner, 2026-12-05: there are no
+members, so nothing is admin-only); the app asks for it by default. No parameter is v4 and its nightly pack. v5 never reads or
+writes the nightly pack, and its cache keys are its own.
+
 The web pod is one process on one event loop: the engine runs in a worker thread, at most CHART_IQ_MAX_CONCURRENT (2) at once,
 each bounded by a timeout, and every answer is cached (a past day for a day, the latest session for 15 minutes).
 """
@@ -36,7 +40,7 @@ _MAX_CONCURRENT = 2
 _TIMEOUT_S = 25.0
 _SEMS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "thesis", "context", "rs", "candles", "cycle",
-                  "buydays", "gaps", "watches", "market", "version", "built_s")
+                  "buydays", "gaps", "watches", "market", "version", "built_s", "engine", "read")
 
 
 def enabled() -> bool:
@@ -147,16 +151,18 @@ async def chart_iq_feedback(sym: str, body: FeedbackIn, user: dict = Depends(req
 
 @router.get("/{sym}")
 async def chart_iq(sym: str, date: str | None = Query(default=None, description="YYYY-MM-DD; default the latest session"),
+                   engine: str | None = Query(default=None, description="v5: the rebuilt engine (the app's default)"),
                    user: dict = Depends(require_paid)):
     admin = _gate(user)
     sym = _clean_sym(sym)
     if date is not None and not _DATE.match(date):
         raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
     from api.services.chart_iq import pipeline   # lazy: the engine loads on first use, never at boot
-    key = "chart_iq:%s:%s" % (sym, date or "latest")
+    v5 = engine == "v5"
+    key = "chart_iq:%s%s:%s" % ("v5:" if v5 else "", sym, date or "latest")
     res = _CACHE.get(key)
     t_req = time.perf_counter(); served = "cache" if res is not None else None
-    if res is None:
+    if res is None and not v5:
         # The nightly pack (api/services/chart_iq/pack.py): every stock's latest-session read computed after the close, so a
         # latest-session ask is one lookup. A past date, a ticker the pack lacks, or a stale pack takes the live path below.
         from api.services.chart_iq import pack
@@ -170,7 +176,8 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
             res = _CACHE.get(key)
             if res is None:
                 try:
-                    res = await asyncio.wait_for(run_in_threadpool(pipeline.analyze, sym, date), timeout=_TIMEOUT_S)
+                    fn = pipeline.analyze_v5 if v5 else pipeline.analyze
+                    res = await asyncio.wait_for(run_in_threadpool(fn, sym, date), timeout=_TIMEOUT_S)
                 except asyncio.TimeoutError:
                     raise HTTPException(status_code=503, detail="Chart IQ is busy, try again")
                 if "error" not in res:

@@ -42,7 +42,7 @@ import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
-  tailRetriesExhausted,
+  tailRetriesExhausted, livePollOf,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
@@ -54,6 +54,7 @@ import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHist
 import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
+import { pairCandidate } from '../../lib/cryptoPairs'
 import { _closeMismatch } from '../../utils/barsMerge'
 
 /** (review of #2947, N1) A window answered `filling` is asked again after this many seconds (the server's Retry-After),
@@ -91,6 +92,13 @@ export const ERROR_RETRY_MAX_MS = 30_000
  *  the key counts as answered with the error: meanwhile a display holding for the key's answer keeps waiting (inside its
  *  hang guard) instead of committing a lake / device copy without its tail as current. */
 export const RATE_LIMIT_HOLD_ROUNDS = 3
+/** The server's "nothing older than this bar" for a key is not asked again for this long (`olderDone`). */
+export const OLDER_DONE_MS = 10 * 60_000
+/** ...for at most this many (key, oldest bar) notes (the oldest note goes first). */
+export const OLDER_DONE_MAX = 500
+/** A window answered `filling` with nothing added this many times running at one oldest bar is taken as nothing older
+ *  (2026-12-06, production: the 5m window at a ticker's first-ever session answered `filling` every time, for good). */
+export const OLDER_FILLING_TRIES = 3
 /** A terminal `no_data` key is re-asked this rarely (a listing can start trading). */
 export const NO_DATA_POLL_MS = 300_000
 /**
@@ -157,6 +165,9 @@ export const DEEP_WANT_MS = 5_000
  *  risen history_rev) is held while the new identity's deeper rows are fetched (`_stageDeep`), so the chart keeps its
  *  frame and then swaps to the whole depth in one task. Past it the answer lands alone, as before. */
 export const STAGE_DEEP_MAX_MS = 800
+/** (TERM-033) what a staged deeper-history read that FAILED answers (`_fetchStaged`): the stage is then `{ failed: true }`,
+ *  exactly as a window that answered nothing; named, so the failure is never the same `null` an answer could be. */
+const STAGE_READ_FAILED = Symbol('staged read failed')
 /** ⭐⭐ (2026-11-29, run 46252538603: DAR / WTM / TJX 15m, 23k rows -> ~11k after a server-wide history_rev bump) NEVER THE
  *  SHALLOW ANSWER ALONE. A deeper window that misses STAGE_DEEP_MAX_MS keeps the held frame (`historyStaging(key)` reads
  *  true meanwhile: the honest loading state) until it lands, at most this long in all; past it the answer the server
@@ -354,6 +365,7 @@ export function createNetwork({
   /** key → per-key slot + loop state */
   const keys = new Map()
   const lakeSeeds = new Map()      // key -> the lake load in flight (lakeSeed), shared by its callers
+  const lakeBounded = new Set()    // keys whose load in flight is a BOUNDED one (lakeSeed `bars`: a first frame's pieces)
   // keys whose lake load a display is WAITING on to paint (lakeSeed `awaited`): their pieces never yield (below)
   const lakeAwaited = new Set()
   /** key -> the wake of its running load's input-quiet wait (`lakeSeed`): a caller that WAITS on the load ends the wait */
@@ -454,6 +466,14 @@ export function createNetwork({
   const limitTimers = new Map()
   // (review of #3445, P2) key -> the floor pager's chain for the key's staged rise ({ rev, floor, pages, to, done, chain })
   const pageRuns = new Map()
+  // ⚡ (2026-12-06, a wide view of ~1,150 bars on a ticker listed in 2024: 54 server windows asked at the SAME oldest
+  // bar over 40 warm switches, each answering "nothing older") THE SERVER'S "NOTHING OLDER THAN THIS BAR" IS REMEMBERED.
+  // The chart's scroll rule asks an urgent window whenever its left edge is within two screens of the oldest bar
+  // (historyPrepend.wantsOlder), which on a history shorter than that is every draw of every switch. The answer for an
+  // oldest bar is kept OLDER_DONE_MS (by key: it outlives the key's record, which is dropped when no chart holds it);
+  // a window still filling is held to its Retry-After (see OLDER_FILLING_TRIES), and a key whose oldest bar changed
+  // asks again.
+  const olderDone = new Map()
   // key -> the Set of live waiters' signals (deepPrime wantSignal). Cleared with deepWanted (the join settled, the want
   // expired), so a waiter that finished without aborting leaves nothing behind; at most WANT_HOLDERS_MAX keys.
   const wantHolders = new Map()
@@ -662,7 +682,9 @@ export function createNetwork({
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
       const filling = json.filling === true
-      return { ok: true, delta, retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}) }
+      return { ok: true, delta, retryAfterSec: json.retry_after ?? (filling ? WINDOW_FILL_RETRY_S : null), ...(filling ? { filling: true } : {}),
+        // (2026-12-04) the server's live cadence for THIS answer (breadth intraday): present only while its candle forms
+        livePollMs: json.live_poll_ms ?? null }
     }, { front, side, fullRead, ...(viaLake || {}) })
   }
 
@@ -1442,22 +1464,26 @@ export function createNetwork({
       ? Promise.resolve(history.olderBars(r.key, oldest, { bars: want, signal }))
         .then((got) => (got && Array.isArray(got.bars) && got.bars.length ? { lake: got } : server()))
       : server()
-    const got = read.catch(() => null)
+    // (TERM-033) a window read that FAILED answers STAGE_READ_FAILED, and is `{ failed: true }` below, as one that answered
+    // nothing is: never the shallow answer, never data
+    const got = read.catch(() => STAGE_READ_FAILED)
     const within = (ms) => {
       let timer = null
       const cap = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), ms) })
       return Promise.race([got, cap]).finally(() => clearTimeout(timer))
     }
     const out = await within(STAGE_DEEP_MAX_MS)
+    // (the sentinel is a Symbol, which is TRUTHY: it is tested BEFORE the truthy answer, or a failed read spreads to `{}`
+    // and lands as an answer with no rows and no `failed`, so `_deepenAfterStage` never runs: #3769's review)
+    if (out === null || out === STAGE_READ_FAILED) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
     if (out) return { ...out, why, want }
-    if (out === null) return { failed: true, why, want }   // the window answered nothing (or failed): nothing to wait for
     // ⛔⛔ (c) MISSED THE CAP: NEVER THE SHALLOW ANSWER ALONE. The held frame stays (the old rows, shown as they were, never
     // relabelled as the new series) and `historyStaging(key)` says the deeper rows are on their way, until they land or
     // STAGE_DEEP_HOLD_MS has passed in all.
     _setStaging(r, true)
     try {
       const late = await within(Math.max(0, STAGE_DEEP_HOLD_MS - STAGE_DEEP_MAX_MS))
-      if (late) return { ...late, why, want }
+      if (late && late !== STAGE_READ_FAILED) return { ...late, why, want }   // (a late FAILURE is `{ failed: true }` below)
       ac?.abort()
       return { failed: true, why, want }
     } finally { _setStaging(r, false) }
@@ -1514,9 +1540,28 @@ export function createNetwork({
     const gen = s.gen
     const url = historyUrl(r.key, oldest, { bars: opts.bars, session: _session(r) })
     if (!url) return Promise.resolve({ empty: true })
+    // (noted per oldest bar, a few per key, and not per life: a crypto key's answers replaced its history on every
+    // poll, its oldest bar alternating between two sessions, and asked 60 windows over 100 switches)
+    const noteKey = `${r.key}@${oldest}`
+    const same = olderDone.get(noteKey) || null
+    if (same && now() < same.until) {
+      return Promise.resolve(same.final ? { ok: true, added: 0, refused: true }
+        : { ok: true, added: 0, filling: true, retryAfterMs: Math.max(1, same.until - now()) })
+    }
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
-      return _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      if (res?.added > 0) olderDone.delete(noteKey)
+      else if (res?.ok && (res.refused || res.filling)) {
+        // a window still filling that added nothing is not asked again before its Retry-After, and after
+        // OLDER_FILLING_TRIES such answers at one oldest bar it is taken as nothing older (for OLDER_DONE_MS)
+        const fills = res.filling ? (same?.fills || 0) + 1 : 0
+        const final = !res.filling || fills >= OLDER_FILLING_TRIES
+        olderDone.delete(noteKey)
+        olderDone.set(noteKey, { fills, final, until: now() + (final ? OLDER_DONE_MS : (res.retryAfterMs || 3000)) })
+        if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
+      }
+      return res
     })
   }
 
@@ -1790,12 +1835,20 @@ export function createNetwork({
     // A delta that found a new history needs the full read NOW (bounded: needsFull clears on it).
     if (res?.delta && s.needsFull) return 0
     // a windowed (replay / at-a-date) key is read ONCE, whole (a `filling` answer is asked again by `_armFillRetry`)
-    if (!isIntradayTf(p.tf) || p.window) return p.window ? Infinity : dailyPollMs
+    // ⭐ (2026-12-05) A CRYPTO PAIR'S DAY BAR FOLLOWS ITS SERVER'S LIVE CADENCE. A pair's D/W/M answer carries
+    // `live_poll_ms` while its forming bar is fed by the live price (api/crypto_bars.py `_live_fields`); without this the
+    // pair's day candle moved once every 5 min (the cadence lived only in the legacy hook, `_pairDailyLive`). Only a
+    // pair-shaped symbol may follow it: a stock's daily cadence never moves, whatever an answer carries.
+    if (!isIntradayTf(p.tf) || p.window) {
+      if (p.window) return Infinity
+      return (pairCandidate(p.sym) && livePollOf(res?.livePollMs)) || dailyPollMs
+    }
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
-    const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null })
+    const livePollMs = res?.livePollMs ?? null
+    const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null, livePollMs })
     _noteBudget(r.key, spent0, _exhausted(r))
-    const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus })
+    const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus, livePollMs })
     return Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
   }
 
@@ -1834,20 +1887,35 @@ export function createNetwork({
     const owed = r.owed
     r.owed = null
     if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
-    if (owed.has('prime') && history?.prime && _lakeCarries(r)) { try { history.prime(r.key) } catch { /* a warm only */ } }
     // (SHOWN_DEPTH_QUIET_MS) the flip's show is a press: the depth waits until presses are quiet, as a shown key's does
+    // (2026-12-04) ...the lake's prime too: it downloads the same whole depth, and a member passing through never reads it
+    if (owed.has('prime')) _deferShown(r, 'prime')
     if (owed.has('lake')) _deferShown(r, 'lake')
     if (owed.has('depth')) _deferShown(r, 'depth')
   }
   // ── (SHOWN_DEPTH_QUIET_MS) a shown key's depth, once the page has been free of presses that long, then in idle time ──
+  // ⭐ (2026-12-04, production: ~80-95 /api/hist requests a click on a 5m + 60m board, for symbols the member had left)
+  // WHAT IT STARTS IS THE KEY'S OWN, ENDED WHEN THE LAST CHART LEAVES THE KEY (`_leaveSignal`, aborted in `stop`): the
+  // pieces still out are aborted, a decode still queued is dropped and a join not yet landed is not applied (lakeSeed
+  // `own`), unless another caller that must not lose the load has joined it (lakeSeed `strong`).
   function _payShown(r, what) {
-    if (what.has('lake')) { try { api.lakeSeed(r.key).catch(() => false) } catch { /* a join only */ } }
+    const signal = _leaveSignal(r)
+    const seed = () => api.lakeSeed(r.key, signal ? { signal, own: true } : undefined)
+    if (what.has('prime') && history?.prime && _lakeCarries(r)) { try { if (signal) history.prime(r.key, { signal }); else history.prime(r.key) } catch { /* a warm only */ } }
+    if (what.has('lake')) { try { seed().catch(() => false) } catch { /* a join only */ } }
     if (what.has('depth') && history && _lakeCarries(r) && registry.getSnapshot(r.key).bars.length) {
       const window = () => api.scrollBack(r.key, { priority: 'background' }).catch(() => {})
       if (lakeSettled.has(r.key) && api.lakePending(r.key)) {   // a load left it deeper than it is now
-        Promise.resolve().then(() => api.lakeSeed(r.key)).catch(() => false).then((joined) => { if (!joined) return window() })
+        Promise.resolve().then(seed).catch(() => false).then((joined) => { if (!joined) return window() })
       } else window()
     }
+  }
+  /** The signal of `r`'s subscribed life: aborted when its last subscriber leaves (`stop`). Null where the platform has
+   *  no AbortController. */
+  function _leaveSignal(r) {
+    if (typeof AbortController !== 'function') return null
+    if (!r.leaveCtl) r.leaveCtl = new AbortController()
+    return r.leaveCtl.signal
   }
   function _deferShown(r, what) {
     if (!r.shownOwed) r.shownOwed = new Set()
@@ -1923,8 +1991,14 @@ export function createNetwork({
         _onHold(key)
         _schedule(r, 0)
         // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`); a hidden-only key owes it
+        // ⭐ (2026-12-04) ...ONLY FOR A KEY WITH NO ROWS, whose first paint may come from the lake (index._start asks that
+        // load `awaited` beside this). A shown key that already paints rows downloads the lake's whole depth for
+        // scroll-back only (20,000 - 50,000 bars: up to 24 pieces on 60m), so its prime waits with the rest of its depth
+        // (`_deferShown`: SHOWN_DEPTH_QUIET_MS free of presses, then idle) and is never asked for a symbol the member
+        // passes through (`stop` cancels the wait).
         if (history?.prime && _lakeCarries(r)) {
           if (_hiddenOnly(r)) _owe(r, 'prime')
+          else if (registry.peek(key)?.bars?.length) _deferShown(r, 'prime')
           else { try { history.prime(key) } catch { /* a warm only */ } }
         }
       } else if (!hid) _payOwed(r)
@@ -1955,6 +2029,8 @@ export function createNetwork({
       if (r.quietDepth) { try { r.quietDepth() } catch { /* gone */ } r.quietDepth = null }
       r.owed = null
       if (r.shownDepth) { try { r.shownDepth() } catch { /* gone */ } }
+      // (2026-12-04) ...and the depth reads it had already started (`_payShown`): cancelled, never applied
+      if (r.leaveCtl) { try { r.leaveCtl.abort() } catch { /* gone */ } r.leaveCtl = null }
       if (r.timer != null) { clearTimer(r.timer); r.timer = null }
       if (r.inflight) { r.inflight.ac?.abort(); r.inflight = null }
       if (r.side) { r.side.ac?.abort(); r.side = null }
@@ -2033,10 +2109,23 @@ export function createNetwork({
       if (r && r.refs > 0 && !opts.awaited && registry.peek(key)?.bars?.length) { _deferShown(r, 'lake'); return Promise.resolve(false) }
       return api.lakeSeed(key, opts)
     },
-    lakeSeed(key, { awaited = false, signal = null } = {}) {
+    // (2026-12-04) `own` (with `signal`): the load of a caller that LEAVES (a shown chart's own depth, `_payShown`; the
+    // switch's prepare, prefetch `_lakeLoad`), not a typed text's. The signal cancels it under the same rules (never once a
+    // strong caller joined), but its rows join exactly as an unsignalled load's do: at once for an awaited caller, else in
+    // a task of its own once presses AND input are quiet.
+    // ⭐⭐ (2026-12-04, production: 38-46 /api/hist requests a click remained after #3918) `bars`: A BOUNDED LOAD, the newest
+    // pieces holding that many bars and no more (a first frame's rows: prefetch `_frameBars`), where the whole depth is
+    // every piece back to lakeTargetBars (5m: each quarter back to 20,000 bars, 5 - 15 requests for a symbol the member may
+    // be passing through). It joins exactly as a whole load does, but SETTLES NOTHING unless the lake proved it holds
+    // nothing older (`complete`): the depth stays DUE (`lakePending`), so the shown chart's own load reads the rest once
+    // the member stays (`_payShown`), and scroll-back, the neighbour hold and a subscribe load it as if never asked. A
+    // caller that wants the whole depth while a bounded load is in flight gets its own load after that one.
+    lakeSeed(key, { awaited = false, signal = null, own = false, bars = 0 } = {}) {
       if (signal?.aborted) return Promise.resolve(false)
       if (!history?.olderBars || !lakeCarriesKey(key)) return Promise.resolve(false)
-      const target = lakeTargetBars(parseKey(key)?.tf)
+      const depth = lakeTargetBars(parseKey(key)?.tf)
+      const bounded = bars > 0 && Math.ceil(bars) < depth
+      const target = bounded ? Math.ceil(bars) : depth
       const held0 = registry.peek(key)
       if ((held0?.bars.length ?? 0) >= target) return Promise.resolve(false)
       let running = lakeSeeds.get(key)
@@ -2050,6 +2139,12 @@ export function createNetwork({
       const settled0 = lakeSettled.get(key)
       if (!running && held0?.restSeen && settled0 != null && held0.bars.length >= settled0) return Promise.resolve(false)
       if (awaited) lakeAwaited.add(key)
+      if (running && !bounded && lakeBounded.has(key)) {
+        // the load in flight is a first frame's: this caller's whole depth is asked once it has landed (still due then)
+        try { lakeWake.get(key)?.() } catch { /* the gate's own timer still runs */ }
+        const opts = { awaited, signal, own }
+        return running.then(() => api.lakeSeed(key, opts), () => api.lakeSeed(key, opts))
+      }
       if (running) {
         // (review of #3254, F1) a joiner that waits on it, or carries no signal of its own, keeps the typed load alive
         const t = lakeTyped.get(key)
@@ -2103,7 +2198,7 @@ export function createNetwork({
       let joined = false
       const p = Promise.resolve()
         .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
-        .then((got) => (typedLoad ? quiet().then(() => got)
+        .then((got) => (typedLoad && !own ? quiet().then(() => got)
           : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
@@ -2131,7 +2226,7 @@ export function createNetwork({
         })
         .catch(() => { failed = true; return false })
         .finally(() => {
-          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key) }
+          if (lakeSeeds.get(key) === p) { lakeSeeds.delete(key); lakeAwaited.delete(key); lakeWake.delete(key); lakeBounded.delete(key) }
           if (typedLoad && lakeTyped.get(key) === typedLoad) lakeTyped.delete(key)
           // ⛔ (F2, 2026-11-28) A LOAD THAT FAILED SETTLED NOTHING: recorded as settled at what is held, it read "nothing more
           // is coming" (lakePending false) and woke the hold to paint the shallow rows. Still due; a later load asks again.
@@ -2147,6 +2242,8 @@ export function createNetwork({
             return
           }
           lakeFailed.delete(key)
+          // (`bars`) a first frame's pieces are not the depth: still due, unless the lake holds nothing older than them
+          if (bounded && !complete) return
           const cur = registry.peek(key)
           const held = cur?.bars.length
           if (held == null) return          // nothing to join into: still due when the key is built
@@ -2170,6 +2267,7 @@ export function createNetwork({
         })
       lakeFailed.delete(key)   // a load is out again: due, not unavailable
       lakeSeeds.set(key, p)
+      if (bounded) lakeBounded.add(key); else lakeBounded.delete(key)
       return p
     },
     /** `cb` on each settle of `key`'s depth (its history join, its lake load), whatever it added; returns the unsubscribe. */

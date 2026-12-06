@@ -383,6 +383,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -395,7 +401,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -484,7 +491,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -502,12 +509,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -1558,6 +1597,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -1570,7 +1615,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -1659,7 +1705,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -1677,12 +1723,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -2676,34 +2754,6 @@
     "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
    },
    {
-    "name": "chart.applyTemplate",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-    "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "template": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "template"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "confirm",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.resetDefaults",
     "domain": "chart",
     "target": "chart",
@@ -2990,6 +3040,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -3002,7 +3058,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -3091,7 +3148,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -3109,12 +3166,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -4637,6 +4726,63 @@
     "shape": null
    },
    {
+    "name": "chartSetup.compareDisplay",
+    "domain": "chartSetup",
+    "target": "chart",
+    "summary": "Change how ONE chart's comparison overlays are shown (Tools → Compare Symbols): each overlay's scale (\"same\" = share the main price scale, \"new\" = its own % scale), showing or hiding an overlay, and \"Group only\" (hide the chart's own symbol). To add or remove overlays use chart.compare.",
+    "hints": "symbols = the compared tickers this applies to ([] = every comparison on the chart); scale = same | new | null (keep); visible = true | false | null (keep); groupOnly = true | false | null (keep).",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "scale": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "same",
+        "new",
+        null
+       ]
+      },
+      "visible": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "groupOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "scale",
+      "visible",
+      "groupOnly"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
     "name": "agent.capabilities",
     "domain": "agent",
     "target": "about",
@@ -4969,6 +5115,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -4981,7 +5133,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -5070,7 +5223,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -5088,12 +5241,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -5836,34 +6021,6 @@
     "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
    },
    {
-    "name": "chart.applyTemplate",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-    "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "template": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "template"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "confirm",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.resetDefaults",
     "domain": "chart",
     "target": "chart",
@@ -6150,6 +6307,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -6162,7 +6325,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -6251,7 +6415,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -6269,12 +6433,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -6726,6 +6922,63 @@
       "widget",
       "tab",
       "color"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
+    "name": "chartSetup.compareDisplay",
+    "domain": "chartSetup",
+    "target": "chart",
+    "summary": "Change how ONE chart's comparison overlays are shown (Tools → Compare Symbols): each overlay's scale (\"same\" = share the main price scale, \"new\" = its own % scale), showing or hiding an overlay, and \"Group only\" (hide the chart's own symbol). To add or remove overlays use chart.compare.",
+    "hints": "symbols = the compared tickers this applies to ([] = every comparison on the chart); scale = same | new | null (keep); visible = true | false | null (keep); groupOnly = true | false | null (keep).",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "scale": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "same",
+        "new",
+        null
+       ]
+      },
+      "visible": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "groupOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "scale",
+      "visible",
+      "groupOnly"
      ],
      "additionalProperties": false
     },
@@ -7301,34 +7554,6 @@
     "shape": "args {\"setting\": <one id from the list>, \"value\": …} — \"turn the gradient off\" = {\"setting\":\"bgMode\",\"value\":\"solid\"}, \"gradient on\" = {\"setting\":\"bgMode\",\"value\":\"gradient\"}, \"hide the grid\" = {\"setting\":\"grid.visible\",\"value\":false}. Never invent a setting id (no \"bgGradient.enabled\", no \"background.gradient\"): an on/off wish for a setting not listed is unsupported. grid.lines off|horizontal|vertical|both; scaleTime.{rightMargin 0–30,priceDecimals auto|0–4,timeFormat 12|24,timeZone exchange|local|utc|chicago|los_angeles|london|frankfurt|tokyo|hong_kong|sydney}; header.statLabels \"stat=name\""
    },
    {
-    "name": "chart.applyTemplate",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Apply one of the member's saved chart templates to ONE chart, exactly as clicking it does (Chart Settings → Chart templates, or right-click → Chart template): the chart takes the template's whole saved setup, its indicators included.",
-    "hints": "template = a name from chartTemplates, exactly. For several charts (\"all my charts\"), one op per chart.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "template": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "template"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "confirm",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.resetDefaults",
     "domain": "chart",
     "target": "chart",
@@ -7615,6 +7840,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -7627,7 +7858,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -7716,7 +7948,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -7734,12 +7966,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -8432,6 +8696,63 @@
     "shape": null
    },
    {
+    "name": "chartSetup.compareDisplay",
+    "domain": "chartSetup",
+    "target": "chart",
+    "summary": "Change how ONE chart's comparison overlays are shown (Tools → Compare Symbols): each overlay's scale (\"same\" = share the main price scale, \"new\" = its own % scale), showing or hiding an overlay, and \"Group only\" (hide the chart's own symbol). To add or remove overlays use chart.compare.",
+    "hints": "symbols = the compared tickers this applies to ([] = every comparison on the chart); scale = same | new | null (keep); visible = true | false | null (keep); groupOnly = true | false | null (keep).",
+    "args": {
+     "type": "object",
+     "properties": {
+      "symbols": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "scale": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "enum": [
+        "same",
+        "new",
+        null
+       ]
+      },
+      "visible": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "groupOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "symbols",
+      "scale",
+      "visible",
+      "groupOnly"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "exact",
+    "query": false,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
+   },
+   {
     "name": "agent.capabilities",
     "domain": "agent",
     "target": "about",
@@ -8641,6 +8962,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -8653,7 +8980,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -8742,7 +9070,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -8760,12 +9088,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -9383,6 +9743,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -9395,7 +9761,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -9484,7 +9851,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -9502,12 +9869,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -10048,6 +10447,12 @@
         "string",
         "null"
        ]
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
@@ -10060,7 +10465,8 @@
       "within",
       "logic",
       "rank",
-      "base"
+      "base",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -10149,7 +10555,7 @@
     "domain": "screener",
     "target": "screener",
     "summary": "Run one of the member's saved screens (or a UCT starter screen) and show the real matches.",
-    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing.",
+    "hints": "target = the ref of the screener entry; screen = the id of an entry in savedScreens (never invent one; clarify with the real names if unsure). show: rows (null = 10). as: name its RESULT when a later op in the same request uses its stocks; else null. A saved screen with ANYTHING added (a filter, an exclusion, a new sort or rank) is screener.run with base = this id and only the added conditions, not this. A saved screen the member names that is not in savedScreens: say so with the real names, plan nothing. TWO saved screens compared (\"in both\", \"in X but not Y\"): this with compare = {screen: the other id, keep: both|first_only|second_only}, else compare null. date: a PAST day the member names for it (\"as of Nov 20\", \"on last Friday\"), in their words; else null.",
     "args": {
      "type": "object",
      "properties": {
@@ -10167,12 +10573,44 @@
         "string",
         "null"
        ]
+      },
+      "compare": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "screen": {
+         "type": "string"
+        },
+        "keep": {
+         "type": "string",
+         "enum": [
+          "both",
+          "first_only",
+          "second_only"
+         ]
+        }
+       },
+       "required": [
+        "screen",
+        "keep"
+       ],
+       "additionalProperties": false
+      },
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
       }
      },
      "required": [
       "screen",
       "show",
-      "as"
+      "as",
+      "compare",
+      "date"
      ],
      "additionalProperties": false
     },
@@ -10278,8 +10716,8 @@
     "name": "indicatorAlert.create",
     "domain": "indicatorAlert",
     "target": "indicatorAlertLibrary",
-    "summary": "Create ONE indicator alert on an indicator that is ON a chart (RSI above 70, MACD crossing a level, price touching a band, the 9 EMA crossing the 20 EMA, the member's own yes/no signal turning on), as the Indicator Alerts popover does. It watches that chart's symbol with the instance's own settings, on the chart's timeframe or another native one. Undo deletes it.",
-    "hints": "target = the ref of the indicatorAlertLibrary entry; instance = the id of the indicator from that chart's indicators entry (never a name); chart = the ref of the chart it is on; plot = null, or for several lines the address the catalog names (macd.signal) — not sure which line: ask. condition = above | below | cross_above | cross_below | cross_zero | touch_upper | touch_lower (\"crosses above 70\" = cross_above; \"is over 70\" = above); threshold = the level, else null. MA cross: instance = the 9, crossWith = the 20 (ids), cross_above|cross_below, threshold null; crossWith = null otherwise. The member's own yes/no signal: trigger = becomes_true (\"turns on\") | becomes_false (\"turns off\") | is_true, condition and threshold null; trigger = null otherwise. timeframe = null for the chart's own, or 1 | 5 | 15 | 30 | 60 | D | W | M (\"alert on the weekly RSI\" = W). A PRICE level (\"when NVDA hits 150\") is alert.create. Always proposed (disposition propose). Not on any chart: say to add it first.",
+    "summary": "Create ONE indicator alert on an indicator that is ON a chart (RSI above 70, MACD crossing a level, price touching a band, the 9 EMA crossing the 20 EMA, the member's own yes/no signal turning on), as the Indicator Alerts popover does: that chart's symbol, the instance's settings (or others asked for), its timeframe or another native one, listed on every chart or that one only. Undo deletes it.",
+    "hints": "target = the indicatorAlertLibrary ref; instance = the indicator id from its chart's indicators entry (never a name); chart = its chart's ref. plot = null, or for several lines its address (macd.signal); unsure: ask. condition = above | below | cross_above | cross_below | cross_zero | touch_upper | touch_lower (\"crosses above 70\" = cross_above; \"is over 70\" = above); threshold = the level, else null. MA cross: instance = the 9, crossWith = the 20 (ids), cross_above|cross_below, threshold null; else crossWith null. Own yes/no signal: trigger = becomes_true (\"turns on\") | becomes_false (\"turns off\") | is_true, condition/threshold null; else trigger null. timeframe = null (the chart's) or 1|5|15|30|60|D|W|M (\"weekly RSI\" = W). chartOnly = true for \"only on this chart\"; else null. settings = null, or [{key, value}] to watch other settings (\"RSI 7\" on an RSI 14 → [{key:\"period\",value:7}]). A PRICE level (\"NVDA hits 150\") is alert.create. Always propose. Not on a chart: say add it first.",
     "args": {
      "type": "object",
      "properties": {
@@ -10333,6 +10771,38 @@
         "string",
         "null"
        ]
+      },
+      "chartOnly": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "settings": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "properties": {
+         "key": {
+          "type": "string"
+         },
+         "value": {
+          "type": [
+           "string",
+           "number",
+           "boolean"
+          ]
+         }
+        },
+        "required": [
+         "key",
+         "value"
+        ],
+        "additionalProperties": false
+       }
       }
      },
      "required": [
@@ -10343,7 +10813,9 @@
       "crossWith",
       "chart",
       "trigger",
-      "timeframe"
+      "timeframe",
+      "chartOnly",
+      "settings"
      ],
      "additionalProperties": false
     },
@@ -10911,7 +11383,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -11292,11 +11764,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -11552,7 +12024,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -11672,11 +12144,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -11930,7 +12402,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -12050,11 +12522,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -12314,7 +12786,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -12434,11 +12906,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -12691,7 +13163,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -12811,11 +13283,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -13069,7 +13541,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -13189,11 +13661,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -13447,7 +13919,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -13567,11 +14039,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -13831,7 +14303,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -14212,11 +14684,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -14471,7 +14943,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -14591,11 +15063,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -14848,7 +15320,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -14968,11 +15440,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -15225,7 +15697,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -15606,11 +16078,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -15864,7 +16336,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -15984,11 +16456,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -16248,7 +16720,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -16629,11 +17101,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -16887,7 +17359,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -17268,11 +17740,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -17526,7 +17998,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -17907,11 +18379,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -18165,7 +18637,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -18285,11 +18757,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -18549,7 +19021,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -18930,11 +19402,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -19188,7 +19660,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -19308,11 +19780,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -19572,7 +20044,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -19692,11 +20164,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -19956,7 +20428,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -20076,11 +20548,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -20340,7 +20812,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -20460,11 +20932,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -20718,7 +21190,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -20838,11 +21310,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -21096,7 +21568,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -21216,11 +21688,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -21473,7 +21945,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -21593,11 +22065,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -21851,7 +22323,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -21971,11 +22443,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -22228,7 +22700,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -22609,11 +23081,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -22868,7 +23340,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -23249,11 +23721,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -23507,7 +23979,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -23888,11 +24360,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -24146,7 +24618,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -24527,11 +24999,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",
@@ -24784,7 +25256,7 @@
        "n": "A session with no volume ends the run.",
        "o": "Blank without a full year, except a stock listed inside the year."
       },
-      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it.",
+      "compose": "filters are ANDed. Field vs field: {field, op: gt_col|gte_col|lt_col|lte_col, other: a second number key} (\"above the price target\" = price gt_col pt_target). Candle Type: op contains, values = pattern words (every word must match); op in = any of them. OR / NOT: logic = a JSON STRING holding one tree of {\"any\":[…]}, {\"all\":[…]}, {\"none\":[…]} or {\"not\":x}, at most 4 deep; a leaf is one filter object, numbers in value/max as in filters; it is ANDed with filters. Up 5% today or 15% on the week: logic = \"{\\\"any\\\":[{\\\"field\\\":\\\"chg_pct_1d\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":5},{\\\"field\\\":\\\"chg_pct_1w\\\",\\\"op\\\":\\\"gte\\\",\\\"value\\\":15}]}\". rank = a JSON STRING of [{\"field\":…,\"weight\":…,\"lower_better\":true|false}], number fields, percentile-weighted within the screen, sets the order (sort_field null). lower_better is the member's, ask if unclear. Never replace an any / none / not with a nearby flat filter, and never drop a condition you cannot say. mode: a request with its own stocks and conditions that does not point at the earlier results is new, even right after a screen; never copy lastScreen filters into it. date: a past day they name; else null.",
       "savedScreens": []
      }
     ],
@@ -24904,11 +25376,11 @@
     "groups": [
      {
       "id": "charts",
-      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume"
+      "title": "Chart symbol, timeframe, type, scale, session, theme, colors, display settings, volume, comparison overlays (add / remove, their scale, show / hide, Group only)"
      },
      {
       "id": "chartSetup",
-      "title": "Chart setup: save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, comparison scale / Group only, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
+      "title": "Chart setup: apply, save or delete chart templates, list / apply / save / delete indicator templates, make one chart look like another, remove a custom timeframe, star a timeframe, Replay Mode (hide bars after a date / exit replay), a chart’s date range (3M–5Y, YTD, Origin), Reset view, hide every indicator or moving average at once"
      },
      {
       "id": "compareGroups",

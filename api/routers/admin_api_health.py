@@ -29,6 +29,8 @@ _KEYS = {
         "FINNHUB_API_KEY",
         "FMP_API_KEY",
         "ALPHAVANTAGE_API_KEY",
+        # CoinGecko Basic API plan (2026-12-03, register T-110): the first Bitcoin/Ether quote source.
+        "COINGECKO_API_KEY",
     ],
     # Economic data (api/services/econ). FRED_API_KEY is gone on purpose: FRED is
     # retired as a source and api/services/fred_economic.py ignores the key.
@@ -168,4 +170,15 @@ def api_health(user=Depends(require_admin)) -> dict:
             "keys_missing": total - set_count,
         },
         "groups": groups,
+        "crypto": _crypto_health(),
     }
+
+
+def _crypto_health() -> dict:
+    """The currency pairs' live state (`crypto_bars.health`): stream, CoinGecko credits against the
+    plan's caps, list ages, preload progress, diverged prices. Counts and ages only, no secret."""
+    try:
+        from api import crypto_bars
+        return crypto_bars.health()
+    except Exception as e:  # noqa: BLE001 - the key report never fails for this section
+        return {"error": type(e).__name__}

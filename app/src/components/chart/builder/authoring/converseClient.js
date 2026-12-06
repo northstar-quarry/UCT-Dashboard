@@ -217,7 +217,10 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   if (read) body.readings = read
   // ⭐⭐ (2026-12-02) THE WORKING SCRIPT a follow-up changes (`workingScript.js`): only from a window that shows scripts,
   // and only while no formula is on the bench (then the formula is what the member is changing)
-  const carried = gateCtx && gateCtx.showsScripts === true && !(state && state.working) ? scriptCarrierBlock(script) : null
+  // ⭐⭐ (2026-12-04, Set H HD033 / HD040) ...or when the script IS the bench written again (`replacesBench`): then the
+  // member's next edit ("make the average 55") is about it, never the formula left on the bench
+  const carried = gateCtx && gateCtx.showsScripts === true && (!(state && state.working) || !!(script && script.replacesBench))
+    ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
   return body
 }
@@ -303,6 +306,7 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...scriptOf(body),
     ...jsScriptOf(body),
     ...savedValueOf(body),
+    ...secondIndicatorOf(body),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
@@ -345,7 +349,32 @@ export function scriptOf(body) {
     // this chart depends on the lane that draws it, which only the window knows: `scriptAnswer.scriptEntry`)
     ...(s.waits_for_the_bar === true ? { waitsForTheBar: true } : {}),
     ...admissionOf(s.admission),
+    // ⭐⭐ (2026-12-03, review of #3851) a SECOND indicator the door wrote beside the one being built carries the request
+    // it was written from; a refusal of it echoes that request back, so its repair is written from it too
+    ...requestOf(s.request),
   } }
+}
+
+/** The request a second indicator was written from, or nothing. Never shortened here (the window shortens no message:
+ *  `messageNeverShortened.test.jsx`); the door bounds what it reads back (`SECOND_REQUEST_MAX_CHARS`). */
+function requestOf(raw) {
+  if (typeof raw !== 'string') return {}
+  const text = raw.replace(/[ \t\r\n]+/g, ' ').trim()
+  return text ? { request: text } : {}
+}
+
+/**
+ * ⭐⭐ (2026-12-03, review of #3851) A CHANGE WITH A SECOND INDICATOR BESIDE IT (`definition_conversation.
+ * with_second_indicator`): the part of the request that belongs on this indicator was built as the change, and the part
+ * that draws in the other place was written as a Pine script of its own, offered after the change is applied. Kept only
+ * as a script answer (`scriptOf`) with its words; nothing else of it is read.
+ */
+export function secondIndicatorOf(body) {
+  const s = body && body.disposition === 'change' ? body.second_indicator : null
+  if (!s || typeof s !== 'object') return {}
+  const { script } = scriptOf(s)
+  if (!script) return {}
+  return { secondIndicator: { ok: true, turn: 'script', disposition: 'answer', reply: typeof s.reply === 'string' ? s.reply : '', script } }
 }
 
 /**
@@ -363,6 +392,8 @@ export function jsScriptOf(body) {
     name: typeof s.name === 'string' ? s.name.slice(0, SCRIPT_LIMITS.maxName) : '',
     data: Array.isArray(s.data) ? s.data.filter((d) => typeof d === 'string' && d.length <= 80).slice(0, 16) : [],
     round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
+    // ⭐⭐ (2026-12-04, Set H HD033) the bench written again with an edit a formula cannot hold: carried from now on
+    ...(s.replaces_bench === true ? { replacesBench: true } : {}),
   } }
 }
 
@@ -409,7 +440,8 @@ export function scriptRefusalBlock(refusal) {
     .slice(0, SCRIPT_LIMITS.maxErrors)
     .map((e) => e.replace(/[ \t\r\n]+/g, ' ').trim().slice(0, SCRIPT_LIMITS.maxErrorChars))
   if (!errors.length) return null
-  return { pine: refusal.pine, errors, round: Number.isInteger(refusal.round) && refusal.round >= 1 ? refusal.round : 1 }
+  return { pine: refusal.pine, errors, round: Number.isInteger(refusal.round) && refusal.round >= 1 ? refusal.round : 1,
+    ...requestOf(refusal.request) }
 }
 
 /** The settings an offer carries (one setting of a built-in), as a small map of short words, or

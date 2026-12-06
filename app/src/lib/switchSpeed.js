@@ -40,7 +40,7 @@
 export const SWITCH_VERSION = 1
 /** Upper edges of the first ten buckets, in ms; the eleventh is "this and above". A sample of exactly an
  *  edge belongs to the bucket ABOVE it, so "under 40 ms" is exactly the buckets below the 40 edge. */
-export const SWITCH_BUCKET_EDGES_MS = [16, 25, 33, 40, 50, 66, 100, 150, 250, 500]
+export const SWITCH_BUCKET_EDGES_MS = [16, 25, 33, 40, 50, 60, 100, 150, 250, 500]
 export const SWITCH_UNDER_MS = 40
 export const SWITCH_TF = ['intraday-1m', 'intraday-other', 'daily-plus']
 export const SWITCH_TRIGGER = ['list-key', 'click', 'typed', 'other']

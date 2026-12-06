@@ -483,6 +483,47 @@ def get_crypto_quote(pair_symbol: str, *, timeout: Optional[int] = None) -> _pe.
                    forbidden_scope=_CRYPTO_SCOPE)
 
 
+def get_crypto_intraday(pair_symbol: str, interval: str, from_date: Optional[str] = None,
+                        to_date: Optional[str] = None, *, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Intraday OHLCV for a currency pair (`BTCUSD`): `/stable/historical-chart/{interval}`,
+    `interval` one of FMP's `1min` / `5min` / `15min` / `30min` / `1hour`. Rows `{date, open, low,
+    high, close, volume}` NEWEST FIRST, `date` the bar's START as America/New_York wall-clock text
+    (verified live 2026-12-04 03:58 UTC: BTCUSD's newest stamp was 22:56 ET), every hour of every
+    day. Without dates FMP answers its default depth; `from`/`to` (YYYY-MM-DD) page older windows.
+    The one caller is `api/crypto_bars.py`, behind `CRYPTO_BARS_ENABLED` (licensing row
+    ("fmp", "crypto"), register T-109)."""
+    params = {"symbol": pair_symbol.upper()}
+    if from_date:
+        params["from"] = from_date
+    if to_date:
+        params["to"] = to_date
+    return _fetch(f"/stable/historical-chart/{interval}", params,
+                   source_activity="fmp_client.get_crypto_intraday", data_class="crypto",
+                   not_found_if=_empty_list, freshness="historical", timeout=timeout,
+                   forbidden_scope=_CRYPTO_SCOPE)
+
+
+def get_crypto_quotes_batch(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Every currency pair's quote in ONE call (`/stable/batch-crypto-quotes?short=true`, rows
+    `{symbol, price, change, volume}`). Read in the background about once a day by
+    `api/services/crypto_markets.py` to tell which pairs barely trade (the symbol search hides
+    those that CoinGecko does not know either); never inside a request."""
+    return _fetch("/stable/batch-crypto-quotes", {"short": "true"},
+                   source_activity="fmp_client.get_crypto_quotes_batch", data_class="crypto",
+                   not_found_if=_empty_list, freshness=None, timeout=timeout,
+                   forbidden_scope=_CRYPTO_SCOPE)
+
+
+def get_crypto_list(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """Every currency pair FMP carries (`/stable/cryptocurrency-list`, ~2,000 rows `{symbol: 'ATMUSD',
+    name, exchange: 'CCC', icoDate, circulatingSupply, totalSupply}`). Read in the background about
+    once a day by `api/crypto_bars.py` (never inside a request)."""
+    return _fetch("/stable/cryptocurrency-list", {},
+                   source_activity="fmp_client.get_crypto_list", data_class="crypto",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout,
+                   forbidden_scope=_CRYPTO_SCOPE)
+
+
 def get_earnings(ticker: str, *, limit: int = 20, timeout: Optional[int] = None) -> _pe.ProviderResult:
     return _fetch("/stable/earnings", {"symbol": ticker.upper(), "limit": limit},
                    source_activity="fmp_client.get_earnings", data_class="earnings",
@@ -671,6 +712,14 @@ def get_cash_flow_statement(ticker: str, *, period: str = "quarter", limit: int,
     return _fetch("/stable/cash-flow-statement", params,
                    source_activity="fmp_client.get_cash_flow_statement", data_class="fundamentals",
                    not_found_if=_empty_list, freshness="end_of_day", timeout=timeout if timeout is not None else 20)
+
+
+def get_dividends(ticker: str, *, limit: int, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """A company's dividend history (ex-date `date`, `adjDividend` on today's split basis, `declarationDate`) --
+    added 12-03 for the screener history's pre-SEC fundamentals (screener/fmp_history.py)."""
+    return _fetch("/stable/dividends", {"symbol": ticker.upper(), "limit": limit},
+                   source_activity="fmp_client.get_dividends", data_class="fundamentals",
+                   not_found_if=_empty_list, freshness="end_of_day", timeout=timeout)
 
 
 # ── 2026-09-11: D1 adapter gap G2 — typed functions for endpoints reached

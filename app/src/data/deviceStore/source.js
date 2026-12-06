@@ -38,6 +38,13 @@ let _loadFailures = 0
 const _clientUnavailable = () => { _loadFailures += 1; return null }
 /** Diagnostics: how many times this page failed to load the device client (0 or 1). */
 export function deviceClientLoadFailures() { return _loadFailures }
+/** (TERM-033, 2026-12-02) A W / M read that FAILED (the client's getBars or the join threw): a MISS, never an error, so the
+ *  chart asks the server, as for a key the device does not hold. COUNTED, as the client's load is, so a page whose W / M
+ *  reads fail says so instead of reading like a device that holds nothing. */
+let _readFailures = 0
+const _readFailed = () => { _readFailures += 1; return null }
+/** Diagnostics: how many W / M device reads failed on this page. */
+export function deviceReadFailures() { return _readFailures }
 function _load() {
   if (!_clientP) {
     _clientP = import('./client')
@@ -152,12 +159,17 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
           if (cols && newer && !(cols.through > newerThan)) return null
           return _hit(cols)
         })
-        .catch(() => null)
+        .catch(_readFailed)
     },
     /** Diagnostics: the client's worker requests in flight (client.inFlight), 0 before it loaded. */
     inFlight() {
       const c = current()
       try { return c?.inFlight ? c.inFlight() : 0 } catch { return 0 }
+    },
+    /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
+    packOf(sym, tf) {
+      const c = current()
+      try { return c?.packOf ? c.packOf(sym, String(tf)) : null } catch { return null }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */

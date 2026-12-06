@@ -378,7 +378,7 @@ function describeSet(b, a) {
     case 'applySaved': return `Opened your saved grid ${quote(d.name)} — it replaces every cell of the grid`
     case 'saveGrid': return `Saved this grid (${shape(b)}, ${plural(symsOf(b.cells).length, 'chart')}) as ${quote(d.name)} in My grids`
     case 'deleteSaved': return `Deleted your saved grid ${quote(d.name)} (the grid on screen is unchanged)`
-    case 'openSettings': return 'Opened Shared Chart Settings — changes there apply to every chart in the grid that hasn’t its own settings'
+    case 'openSettings': return "Opened Chart settings: your main chart's. Every chart in the grid follows it"
     case 'restoreGrid': return 'Restored the grid — every chart is on screen again'
     default: return null
   }
@@ -391,7 +391,7 @@ function noopSet(b, a, args) {
     case 'syncTimeRange': return `Time-range sync is already ${onOff(args.on)}`
     case 'groupsMode': return `Groups mode is already ${onOff(args.on)}`
     case 'pickGroup': return `${quote(b.group?.name || args.name)} is already loaded`
-    case 'openSettings': return 'Shared Chart Settings is already open'
+    case 'openSettings': return 'Chart settings is already open'
     case 'restoreGrid': return 'No chart is maximized — every chart is already on screen'
     default: return 'Nothing to change'
   }
@@ -471,7 +471,7 @@ export function registerMultiChartCapabilities() {
     describe: (b, a, _args, env) => {
       const label = env?.target?.label || 'That chart'
       if (a.do === 'maximize') return `${label} is maximized — it covers the whole grid; the other charts are hidden behind it until you restore the grid`
-      if (a.do === 'resetToMine') return `${label} is reset to your chart — it dropped its own settings and uses your shared chart settings again (its ticker, timeframe and Style stay)`
+      if (a.do === 'resetToMine') return `${label} draws your main chart — every chart in the grid follows it; I cleared the old per-chart settings it had saved (its ticker and timeframe stay)`
       return null
     },
     noop: (b, a, { op }, env) => (op === 'maximize' ? `${env?.target?.label || 'That chart'} is already maximized` : `${env?.target?.label || 'That chart'} already uses your own chart settings`),

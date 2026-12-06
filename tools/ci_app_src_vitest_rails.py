@@ -68,12 +68,9 @@ EXEMPT: dict[str, str] = {}
 #: 44618956890): drift and ratchet rails that other PRs broke while no PR job ran them, the class this file closes.
 #: ⚰️ formulaReference.route and AdoptSheet left the same day: #2077's own run found them PASSING (the strict step).
 #: ⚰️ swallowedFetch.census left on 2026-11-24: #2644 made it green (remote run 45326693389 on master).
-KNOWN_RED: dict[str, str] = {
-    "app/src/pages/terminal/a11y/terminalReachableContrast.test.js":
-        "new inline --loss/--gain colours and new text under WCAG AA (NavBar.module.css .brandNameTop, ...)",
-    "app/src/pages/terminal/themeColours.rail.test.js":
-        "hardcoded colours in terminal-mounted code: NavBar.module.css has 4 literals where the ledger allows 1",
-}
+#: ⚰️ terminalReachableContrast and themeColours.rail left on 2026-12-05: #4018 made both green (the Signature restyle's
+#: literals and inks recorded as shrink-only ledger debt with reasons; remote run on the branch).
+KNOWN_RED: dict[str, str] = {}
 
 #: DECLARED rails: vitest files that read NO other folder (so the census cannot see them) but guard code a PR can change
 #: without touching them. {test file: (the paths whose change must run it, the reason)}. Each joins the census with

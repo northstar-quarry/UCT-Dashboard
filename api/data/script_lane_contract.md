@@ -35,11 +35,17 @@ indicator({
 ```
 
 Output types: `line`, `histogram` (a number per bar), `marker` (true/false per bar: a marker is drawn on the true bars,
-`position` `'above'` or `'below'`; `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
+`position` `'above'` or `'below'`; `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'` (the only four
+the chart draws: a triangle is drawn as an arrow, and the reply says so; with no shape, an arrow pointing at the bar);
+`text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
 `value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
 `{ big: isBiggest, vol: bar.volume }`. Return `null` for "no value on this bar": it is not drawn. A value that is not a
 finite number is treated as `null`. Return only the declared keys. An output's name never contains `__`.
+A CHANGE IS BETWEEN TWO KNOWN VALUES: asked to mark or label each change (a new value, a flip, a revision), the first
+known value of the history has nothing before it, so it is never marked or labelled as a change. A marker's text is
+the number as returned: a series whose unit is millions or billions (its unit in `data`) is scaled to the unit the
+label names (`* 1e6` for millions to dollars) before it is a marker's text, so $1.5T never reads as 1.5K.
 
 Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
 teal. Never a colour name (`'red'`), never `rgba(...)`.
@@ -138,7 +144,9 @@ gave `bar.set`.
 numbers), `barssince(name)` (bars since the series `name` was last non-zero, or `null`),
 `macd(src, fast = 12, slow = 26, signal = 9)` → `{macd, signal, hist}`, `bb(src, len, mult = 2)` → `{basis, upper,
 lower}` (population deviation, as TradingView's), `stoch(len)` (%K, unsmoothed), `wpr(len)` (Williams %R),
-`cci(len)` (on hlc3), `obv()`.
+`cci(len)` (on hlc3), `obv()`, `periodReturn(unit)` (`unit` is `'W'`, `'M'`, `'Q'` or `'Y'`: the percent change from
+the LAST close of the PREVIOUS New York week / month / quarter / year to this bar's close, so on a period's last bar it
+is that whole period's return; `null` in the chart's first period, which has no close before it).
 
 Each returns `null` until it has enough history. A helper's answer depends only on the series' history, never on which
 bars you called it on, so it is safe inside an `if`. Anything else (VWAP, bands, pivots, a custom average) you write
@@ -241,14 +249,24 @@ many sessions may `bar.remove` the oldest.
 2. Never invent data. Use only `bar.*`, the data reads listed for this chart, and other symbols / timeframes read with
    `bar.symbol` / `bar.tf` and declared in `symbols` / `timeframes`. If the request needs data UCT does not have (an
    index's own letters, more than {{MAX_OTHER_SYMBOLS}} symbols, a timeframe outside {{SCRIPT_TIMEFRAMES}}), say so with
-   `disposition: "unsupported"` or in `not_built`.
+   `disposition: "unsupported"` or in `not_built`. A program is for EVERY chart: never decline because of the
+   chart's current symbol (a fund or an index has no earnings); build it and say in `reply` that on this symbol
+   it draws nothing until it is opened on one that has the data.
 3. No look-ahead: a bar's output may use only that bar and earlier ones (`bar.past`, the helpers, `bar.state`), and a
    drawing is placed only on that bar or earlier ones.
 4. Guard every division and every `null` (`x === null ? null : ...`); never return `NaN` on purpose.
 5. Keep it small and readable: named intermediate values, short comments where the rule is not obvious.
 6. `reply`: two or three plain sentences saying what is drawn and every default you chose. No code in `reply`.
+   Say only what the program draws: every pane, line and level the reply names is in `pane` and `outputs` (an
+   `hline` for a level). A program on `pane: 'price'` has no pane of its own; an RSI the program only reads is not
+   drawn. UCT checks the reply against the program and takes out a sentence that says otherwise.
 7. N bars, days or sessions is N values: "the 20-day average" is `bar.ta.sma(src, 20)`, the current bar and the 19 before it; "the 20 days before today" is `bar.past(src, 1)` to `bar.past(src, 20)`. A loop runs over exactly N values.
 8. When the script builds only PART of the request (a delivery, a data source or a capability this lane does not have), `reply` names the part left out and why, in one plain sentence: never a silent substitute.
 9. A COUNT of a run of bars ("higher highs and higher lows count", "consecutive up days", "how many days in a row") is the length of the CURRENT streak: the number of bars in a row, ending at this bar, that each meet the rule (for higher highs and higher lows, `high > bar.past(high, 1)` AND `low > bar.past(low, 1)`), back to 0 on a bar that does not. Keep it in `bar.state`. It is never a rolling total over a window unless the member names a window ("in the last 20 bars").
 10. "Previous day", "prior day", "yesterday's" and PDH / PDL / PDC are the LAST FINISHED day's values, never the current bar's: on a daily chart the bar before (`bar.past(high, 1)`), below a day the daily read of the last finished day (`bar.tf` on `'D'`). A line labelled as an earlier value that returns the current bar's value is wrong.
 11. UCT holds every data series listed under "UCT data" below. Before saying UCT does not have a series, look there: shares outstanding, short interest, open interest, the put/call ratio, 13F institutional holdings, insider buying, the next earnings date, the next quarter's consensus estimate and UCT's RS Rating are all read with `bar.data`. A ratio of a share price to a company's total (revenue, net income, free cash flow, equity) is taken over the company's value, price times shares outstanding.
+12. A break of the N-bar high ("new 20-day high", "breaks out above the 20-bar high", a Donchian break) is tested against the N bars BEFORE this one: `bar.ta.highest('high', 20)` includes this bar, so `bar.close > bar.ta.highest('high', 20)` can never be true. Keep the window with `bar.set('hi20', bar.ta.highest('high', 20))` and compare with `bar.past('hi20', 1)`; a line drawn for that level reads `bar.past('hi20', 1)` too. The same for a break below the lowest low. Only "AT a new high" includes this bar: `>=`. `bar.past` reads a series by its NAME: `bar.past(bar.ta.highest('high', 20), 1)` is this bar's window again, never the one a bar back.
+13. A TIME WINDOW BELOW A DAY IS A COUNT OF CLOSES: N minutes on M-minute bars is N / M bars, each a CLOSE that meets the rule ("30 minutes below VWAP" on a 5-minute chart is 6 closes below it, on a 15-minute chart 2). Count them in `bar.state` (`bar.state.below = (bar.state.below ?? 0) + 1` on a close below, back to 0 on a close that is not) and compare the count with N / M. Never time the streak by the minutes BETWEEN bar stamps: 6 closes span only 25 minutes from the first stamp to the last, so a streak of stamp gaps that starts at 0 on its first bar needs one bar more than asked. M is the chart's minutes per bar (keep the bar before's `bar.session.minute` in `bar.state` and take the difference within one session). Say the bars in `reply` ("30 minutes, 6 bars on a 5-minute chart").
+14. A PERIOD'S RETURN (a month's, a week's, a quarter's, a year's: seasonality, "average return of each month", monthly or yearly returns) is from the PRIOR period's LAST close to THIS period's LAST close, never from the period's first close (that drops the first session's move) and never from its open. Use `bar.ta.periodReturn('M')` (or `'W'`, `'Q'`, `'Y'`): on the first bar of a new period, `bar.past` of it read the bar before (`bar.set('mret', bar.ta.periodReturn('M'))` on every bar, then `bar.past('mret', 1)` on a bar whose month differs from the bar before's) is the period just finished. A period still forming at the chart's last bar is not finished: leave it out of an average, or mark it as so far. The first period of the chart has no close before it and is left out.
+15. AN ANCHOR CONFIRMED LATER IS SUMMED FROM THE ANCHOR. An anchored VWAP (or any running total) from a pivot low confirmed `right` bars after it prints starts its sums AT THE PIVOT BAR: on the bar the pivot is confirmed, first add the pivot bar and every bar after it from their history (`bar.past('high', k)`, `bar.past('low', k)`, `bar.past('close', k)`, `bar.past('volume', k)` for k = `right` down to 1), then this bar, then each new bar as it comes. Never start the sums on the confirming bar (that leaves out the pivot and the bars after it). Its output shows from the confirming bar on (an output is never redrawn on an earlier bar): say "summed from the pivot bar, drawn from the bar it is confirmed".
+16. AN EVENT KNOWN THE SESSION AFTER IS MARKED ON ITS OWN BAR BY PLACING THE DRAWING BACK. An earnings read is known from the session after its report date, so a test on it is first true one session late. To mark the report's own session, draw the label or line back on it from the session it becomes known (`bar.label(id, bar.index - 1, ...)`: the report date's session is the bar before when the report fell on a session); otherwise say the mark sits on the session after the report. A drawing for a FUTURE date (the next earnings date) can only sit on the chart's newest bar: put the date in its label and say it sits on the newest bar.

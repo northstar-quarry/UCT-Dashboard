@@ -165,6 +165,8 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.delenv("CRYPTO_BARS_ENABLED", raising=False)
     monkeypatch.setattr(crypto_bars, "_DISK_DIR", str(tmp_path / "crypto_bars_cache"))
     monkeypatch.setitem(crypto_bars.PAIRS[PAIR], "history_start", START)
+    # (2026-12-04) FMP's pair list is tests/test_crypto_pairs_all.py's: here it is never read
+    monkeypatch.setattr(crypto_bars, "_ensure_list", lambda: None)
     yield
     crypto_bars._reset_for_tests()
 
@@ -406,8 +408,10 @@ def test_a_month_is_keyed_on_its_first_day(clock, fmp, inline):
     assert octo["v"] == sum(d["volume"] for d in days)
 
 
-def test_no_intraday_is_served_and_none_is_asked_for(clock, fmp, deferred):
-    for tf in ("1", "5", "15", "30", "60", "240", "d", "w", "", "D ", "2D", "1D"):
+def test_a_timeframe_that_is_not_native_is_not_served_and_nothing_is_asked_for(clock, fmp, deferred):
+    # (2026-12-04) 1 5 15 30 60 ARE served now (tests/test_crypto_pairs_all.py); a timeframe the route's
+    # canonicalisation would never pass on is still answered "not carried", with no vendor read
+    for tf in ("240", "2", "d", "w", "", "D ", "2D", "1D", "60 "):
         status, body = crypto_bars.serve_bars(PAIR, tf, 100)
         assert status == 200, tf
         assert body["no_data"] is True and body["reason"] == "timeframe_not_carried", tf
@@ -947,7 +951,7 @@ def stock_path(monkeypatch):
     return seen
 
 
-CRYPTO_ROUTES = ["/api/crypto/pairs", "/api/crypto/quote/BTCUSD"]
+CRYPTO_ROUTES = ["/api/crypto/pairs", "/api/crypto/quote/BTCUSD", "/api/crypto/markets"]
 
 
 @pytest.mark.parametrize("raw", [None, "0", "true", "bogus"])
@@ -1096,12 +1100,14 @@ def test_the_history_route_honours_the_bar_count_when_the_newest_bar_has_settled
     assert body["count"] == 3 and body["last_sealed"] == "2026-11-13"
 
 
-def test_the_history_route_has_no_intraday_for_a_pair(app, as_caller, monkeypatch, fmp, inline):
+def test_the_history_route_has_nothing_for_a_timeframe_a_pair_is_not_served_on(
+        app, as_caller, monkeypatch, fmp, inline):
+    # (2026-12-04) intraday IS served now (tests/test_crypto_pairs_all.py); a non-native code is not
     monkeypatch.setenv("CRYPTO_BARS_ENABLED", "1")
     as_caller(MEMBER)
     _get(app, "/api/bars/BTCUSD?tf=D&bars=5")
-    r = _get(app, "/api/bars-history/BTCUSD?tf=5")
-    assert r.json() == {"ticker": "BTCUSD", "tf": "5", "bars": [], "sealed": False, "last_sealed": "",
+    r = _get(app, "/api/bars-history/BTCUSD?tf=240")
+    assert r.json() == {"ticker": "BTCUSD", "tf": "240", "bars": [], "sealed": False, "last_sealed": "",
                         "count": 0, "source": "FMP", "reason": "timeframe_not_carried"}
     assert r.headers["cache-control"] == "no-store, must-revalidate"
 
@@ -1155,6 +1161,9 @@ def test_a_stock_and_an_index_get_the_same_bytes_whatever_the_switch_says(
     as_caller(ADMIN)
     monkeypatch.setattr(crypto_bars, "serve_bars",
                         lambda *a, **k: pytest.fail("the crypto serve ran for a non-pair"))
+    # (2026-12-04) a pair list held and fresh, without ETHUSD in it: ETHUSD is then no pair and
+    # goes the stock path (the list itself is tests/test_crypto_pairs_all.py's)
+    crypto_bars._list_state.update({"loaded": True, "saved_at": SAT_NOON})
     answers = {}
     for raw in (None, "admin", "1"):
         if raw is None:
@@ -1243,8 +1252,10 @@ def test_the_bars_tier_hands_a_pair_to_the_web_pod_whatever_the_switch_says(monk
 
 
 def test_the_bars_tier_serves_everything_else_as_before(monkeypatch):
+    # (2026-12-04) ETHUSD left this list: a tier holding no pair list hands every pair-SHAPED
+    # symbol to web (tests/test_crypto_pairs_all.py), and web decides what is a pair
     bam, app, reached = _tier_app(monkeypatch)
-    others = ("AAPL", "BTC", "ETHUSD", "^GSPC", "UCTA50", "BTCUSDT", "X:BTCUSD")
+    others = ("AAPL", "BTC", "^GSPC", "UCTA50", "BTCUSDT", "X:BTCUSD", "BTC-USD")
     for t in others:
         assert _route(app, "/api/bars/{ticker}")(t, **TIER_BARS) == {"ticker": t, "bars": []}
         assert _route(app, "/api/bars-history/{ticker}")(t, **TIER_HISTORY) == {"ticker": t, "bars": []}
@@ -1321,11 +1332,11 @@ def test_the_browsers_candidate_list_is_the_servers_pair_table():
 
 
 def test_the_browser_offers_exactly_the_timeframes_the_server_serves():
-    assert tuple(_client_list("PAIR_TFS")) == tuple(crypto_bars.DAILY_TFS)
+    assert tuple(_client_list("PAIR_TFS")) == tuple(crypto_bars.SERVED_TFS)
 
 
 def test_the_chart_keys_its_sentence_on_the_word_the_server_sends():
-    _, body = crypto_bars.serve_bars(PAIR, "5", 10)
+    _, body = crypto_bars.serve_bars(PAIR, "240", 10)
     assert body["reason"] == "timeframe_not_carried"
     chart = open(os.path.join(REPO, "app", "src", "components", "StockChart.jsx"),
                  encoding="utf-8").read()

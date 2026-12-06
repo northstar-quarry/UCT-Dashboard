@@ -22,6 +22,7 @@ const GLYPH = '#0c0c0e' // near-black, matching the default dark canvas
 // `glyph` is the letter drawn in the pill ('E' earnings, 'S' split, 'D' dividend).
 // `color` (when set) is a FIXED pill color — used for splits/dividends. Earnings
 // leaves it null and colors per-point via beat/miss.
+import { handedMemo } from './optionsCovered'
 export function createEarningsBadgePrimitive(initial) {
   let opts = {
     enabled: false,
@@ -38,6 +39,8 @@ export function createEarningsBadgePrimitive(initial) {
   }
   let chart = null
   let series = null
+  // ⚡ (2026-12-02) a setter handed what it already holds asks for no frame (chart/optionsCovered.js handedMemo)
+  const memo = handedMemo()
   let requestUpdate = null
   // Screen rects of the badges drawn last frame (media coords, same space as
   // subscribeClick's param.point) → lets StockChart hit-test a click against the
@@ -164,7 +167,7 @@ export function createEarningsBadgePrimitive(initial) {
     hitTest,
     pointRect,
     estimateRect,
-    setPoints(points) { opts.points = Array.isArray(points) ? points : []; redraw() },
-    setOptions(patch) { opts = { ...opts, ...patch }; redraw() },
+    setPoints(points) { if (memo.same('points', Array.isArray(points) ? points : [])) return; opts.points = Array.isArray(points) ? points : []; redraw() },
+    setOptions(patch) { if (memo.samePatch(patch)) return; opts = { ...opts, ...patch }; redraw() },
   }
 }

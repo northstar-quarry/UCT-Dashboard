@@ -1,0 +1,64 @@
+//@version=5
+indicator("Volume profile (fixed, session or anchored) with HVN/LVN", overlay=true)
+// Assumption (say it): each bar's volume is spread evenly over the price range it spans.
+mode = input.string("Fixed", "Range", options=["Fixed", "Session", "Anchored"])
+len = input.int(50, "Fixed bars / anchor lookback", minval=5, maxval=300)
+rows = input.int(12, "Rows", minval=3, maxval=30)
+vaPct = input.float(70, "Value area %", minval=10, maxval=100)
+var int sStart = bar_index
+if timeframe.change("D")
+    sStart := bar_index
+// Session: from the day's first bar; Anchored: from the highest high of the lookback
+n = mode == "Session" ? math.min(bar_index - sStart + 1, 200) : mode == "Anchored" ? 1 - ta.highestbars(high, len) : len
+hi = high
+lo = low
+for i = 0 to n - 1
+    hi := math.max(hi, high[i])
+    lo := math.min(lo, low[i])
+step = (hi - lo) / rows
+vols = array.new_float(rows, 0.0)
+if step > 0
+    for i = 0 to n - 1
+        rng = high[i] - low[i]
+        // only the rows this bar spans (a full rows x bars loop runs into the step limit on a year of 24 rows)
+        rFrom = math.max(0, math.min(rows - 1, math.floor((low[i] - lo) / step)))
+        rTo = math.max(0, math.min(rows - 1, math.floor((high[i] - lo) / step)))
+        for r = rFrom to rTo
+            ov = math.min(high[i], lo + (r + 1) * step) - math.max(low[i], lo + r * step)
+            if rng > 0 and ov > 0
+                array.set(vols, r, array.get(vols, r) + volume[i] * ov / rng)
+maxV = array.max(vols)
+pocRow = array.indexof(vols, maxV)
+total = array.sum(vols)
+int upR = pocRow
+int dnR = pocRow
+float acc = maxV
+while acc < total * vaPct / 100 and (upR < rows - 1 or dnR > 0)
+    above = upR < rows - 1 ? array.get(vols, upR + 1) : -1.0
+    below = dnR > 0 ? array.get(vols, dnR - 1) : -1.0
+    if above >= below
+        upR += 1
+        acc += above
+    else
+        dnR -= 1
+        acc += below
+var box[] bs = array.new_box(0)
+if step > 0 and maxV > 0
+    for r = 0 to rows - 1
+        if array.size(bs) <= r
+            array.push(bs, box.new(bar_index, high, bar_index, low, border_color=color.new(color.gray, 100), text_color=color.white))
+        v = array.get(vols, r)
+        // HVN: heavier than both neighbour rows; LVN: lighter than both
+        vB = r > 0 ? array.get(vols, r - 1) : v
+        vA = r < rows - 1 ? array.get(vols, r + 1) : v
+        hvn = r != pocRow and v > vB and v > vA
+        lvn = v < vB and v < vA
+        b = array.get(bs, r)
+        c = r == pocRow ? color.new(color.orange, 40) : r >= dnR and r <= upR ? color.new(color.blue, 60) : color.new(color.gray, 75)
+        box.set_lefttop(b, bar_index - n + 1, lo + (r + 1) * step)
+        box.set_rightbottom(b, bar_index - n + 1 + math.round(v / maxV * n * 0.4), lo + r * step)
+        box.set_bgcolor(b, c)
+        box.set_text(b, hvn ? "HVN" : lvn ? "LVN" : "")
+plot(step > 0 ? lo + (pocRow + 0.5) * step : na, "POC", color=color.orange)
+plot(step > 0 ? lo + (upR + 1) * step : na, "Value area high", color=color.blue)
+plot(step > 0 ? lo + dnR * step : na, "Value area low", color=color.blue)

@@ -79,6 +79,9 @@ _BOOT_QUIET_S = {
     "breadth_self_heal": 240,
     "theme_index_prewarm": 150,
     "screener_deal_gate_warm": 120,
+    # the top-150 crypto pairs kept warm on disk (api/services/crypto_preload.py; one FMP read per
+    # 1.2 s at most, so it waits out the reconnect burst)
+    "crypto_preload": 300,
 }
 
 
@@ -148,6 +151,7 @@ import sentry_sdk
 from api.limiter import limiter
 from api.routers import snapshot, movers, engine_data, earnings, news, screener, traders, push, charts, calendar as calendar_router, bars as bars_router
 from api.routers import cot as cot_router
+from api.routers import positioning as positioning_router
 from api.routers import render_panels as render_panels_router
 from api.routers import chart_edge_service as chart_edge_service_router
 from api.routers import live_prices as live_prices_router
@@ -2290,8 +2294,53 @@ def _run_snapshot_resume() -> None:
                       f"samples={vc.get('samples')} reason={vc.get('reason')}")
             except Exception as e:  # noqa: BLE001
                 print(f"[scheduler] screener snapshot resume: volume curve error: {e}")
+            # The rows are now a complete build, so the two after-steps that need one run here too.
+            # Before 12-02 they did not: with web redeployed through 03:00 ET most nights, the history
+            # archive had never written a single nightly session (each day reached the archive only
+            # from the worker's rebuild, two sessions later). "Caught up" only says every row was
+            # touched; the nightly's own test also refuses OLD prices (a failed settled-bars fetch,
+            # under 95% of rows on the session), which would record membership on stale prices and
+            # archive the previous session over its good file. So the same test gates them here.
+            short = _nightly_shortfall(stats)
+            if short is None:
+                _record_screen_membership("resume")
+                _archive_screener_history("resume")
+            else:
+                print(f"[scheduler] screener snapshot resume: membership + history archive skipped ({short})")
     except Exception as e:  # noqa: BLE001
         print(f"[scheduler] screener snapshot resume error: {type(e).__name__}: {e}")
+
+
+def _record_screen_membership(source: str) -> None:
+    """"New today" (dark): record each screen's tickers. Call only after a COMPLETE build -- a
+    short build's membership would mark real names as dropped tomorrow. Never raises."""
+    try:
+        from api.services.screener import membership
+        if membership.job_enabled():
+            mr = membership.record_all()
+            print(f"[scheduler] screener membership ({source}): {mr}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler] screener membership ({source}) error: {e}")
+
+
+def _archive_screener_history(source: str) -> None:
+    """The history archive (Scanner "As of", owner 11-28): the built rows become the session they
+    describe, so a past-day scan reads them later. Call only after a COMPLETE build. Runs in its own
+    process (reading every row on a web thread costs minutes: asof_scan's GIL note). Never raises.
+    Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0."""
+    try:
+        if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") != "1":
+            return
+        import subprocess
+        import sys as _sys
+        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
+        if os.name == "posix":
+            cmd = ["nice", "-n", "10", *cmd]
+        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
+        print(f"[scheduler] screener history archive ({source}): rc={ar.returncode} "
+              f"{(ar.stdout or '').strip()[-300:]}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[scheduler] screener history archive ({source}) error: {e}")
 
 
 # -- UCT Relative Strength: the IBD-style rating history (engineering map --------
@@ -3053,31 +3102,11 @@ def register_screener_jobs(scheduler):
                           f"samples={vc.get('samples')} reason={vc.get('reason')}")
                 except Exception as e:  # noqa: BLE001
                     print(f"[scheduler] screener volume curve error: {e}")
-                # "New today" (dark): record each screen's tickers, but only after a
-                # COMPLETE build -- a short build's membership would mark real names
-                # as dropped tomorrow.
-                try:
-                    from api.services.screener import membership
-                    if membership.job_enabled() and _nightly_shortfall(stats) is None:
-                        mr = membership.record_all()
-                        print(f"[scheduler] screener membership: {mr}")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[scheduler] screener membership error: {e}")
-                # The history archive (Scanner "As of", owner 11-28): tonight's rows become the session they
-                # describe, so a past-day scan reads them later. Only after a COMPLETE build, and in its own
-                # process (reading every row on a web thread costs minutes: asof_scan's GIL note).
-                # Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0.
-                try:
-                    if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") == "1" and _nightly_shortfall(stats) is None:
-                        import subprocess
-                        import sys as _sys
-                        cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
-                        if os.name == "posix":
-                            cmd = ["nice", "-n", "10", *cmd]
-                        ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
-                        print(f"[scheduler] screener history archive: rc={ar.returncode} {(ar.stdout or '').strip()[-300:]}")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[scheduler] screener history archive error: {e}")
+                # "New today" + the history archive: only after a COMPLETE build (see the helpers). A
+                # build a deploy killed gets both from `_run_snapshot_resume` once it catches up.
+                if _nightly_shortfall(stats) is None:
+                    _record_screen_membership("nightly")
+                    _archive_screener_history("nightly")
             _alert_if_nightly_short(stats)
         except Exception as e:
             print(f"[scheduler] screener snapshot build error: {e}")
@@ -5977,6 +6006,18 @@ async def lifespan(app: FastAPI):
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to schedule the deal gate warm")
 
+    # ⭐ (2026-12-05) the top-150 crypto pairs' charts kept warm on disk (leader only: this is past
+    # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
+    try:
+        from api.services import crypto_preload as _crypto_preload
+        _cp = threading.Timer(_BOOT_QUIET_S["crypto_preload"], _crypto_preload.start)
+        _cp.daemon = True
+        _cp.name = "crypto-preload-delay"
+        if not _light_skip("crypto-preload"):
+            _cp.start()
+    except Exception:
+        logging.getLogger(__name__).exception("[startup] failed to schedule the crypto preload")
+
     try:
         readiness.register("rs_rankings")
         if _light_skip("rs-rankings-warmer"):
@@ -8522,6 +8563,44 @@ async def lifespan(app: FastAPI):
                 coalesce=True, misfire_grace_time=30, replace_existing=True)
             logging.getLogger(__name__).info(
                 "[startup] breadth-live intraday sampler scheduled (weekdays 9-16 ET, 1/min)")
+
+            # ⭐ (2026-12-04, owner: breadth that moves like a ticker) the live TIP: every 2 s (owner 2026-12-04, was 5 s) in the regular
+            # session, breadth off the shared whole-market snapshot the scanners already pull (no extra vendor
+            # call; ~3 ms compute), published for every worker. Its own job, so a slow minute sample never
+            # holds it up. Also records the session's first point at ~9:30:05. Off with BREADTH_TIP_ENABLED=0.
+            def _breadth_tip_tick():
+                try:
+                    from api.services import breadth_tip
+                    breadth_tip.tick()
+                except Exception as _e:
+                    logging.getLogger(__name__).debug("[breadth-tip] tick skipped: %s", _e)
+
+            _scheduler.add_job(
+                _breadth_tip_tick,
+                trigger=CronTrigger(day_of_week="mon-fri", hour="9-15", minute="*", second="*/2",
+                                    timezone=_ET),
+                id="breadth_live_tip", max_instances=1,
+                coalesce=True, misfire_grace_time=1, replace_existing=True)
+            logging.getLogger(__name__).info(
+                "[startup] breadth live tip scheduled (weekdays 9:30-16:00 ET, every 2 s)")
+
+            # ⭐ (2026-12-03) the Breadth summary writes on a CLOCK, in its own job (never on the sampler's
+            # minute): each checkpoint (open, 10:00, 11:30, 1:00, 2:30) and the close once the day's row lands.
+            # A no-op between checkpoints; off with BREADTH_BRIEF_ENABLED.
+            def _breadth_brief_tick():
+                try:
+                    from api.routers.breadth_monitor import brief_scheduler_tick
+                    brief_scheduler_tick()
+                except Exception as _e:
+                    logging.getLogger(__name__).warning("[breadth-brief] tick failed: %s", _e)
+
+            _scheduler.add_job(
+                _breadth_brief_tick,
+                trigger=CronTrigger(day_of_week="mon-fri", hour="9-18", minute="*/2", timezone=_ET),
+                id="breadth_brief_tick", max_instances=1,
+                coalesce=True, misfire_grace_time=60, replace_existing=True)
+            logging.getLogger(__name__).info(
+                "[startup] breadth summary writer scheduled (weekdays 9-18 ET, every 2 min)")
 
             # ⭐ (2026-10-12 incident) US / NYSE / Nasdaq live breadth gets its OWN minute job.
             # Its kick used to ride at the end of the UCT sampler above; on 2026-10-12 that job
@@ -12765,6 +12844,7 @@ app.include_router(bars_router.router, dependencies=_OPEN_READS)
 from api.routers import bars_stream_status as _bars_stream_status_router  # noqa: E402 (moved out of bars.py)
 app.include_router(_bars_stream_status_router.router, dependencies=_OPEN_READS)
 app.include_router(cot_router.router)
+app.include_router(positioning_router.router)
 app.include_router(breadth_monitor_router.router, dependencies=_OPEN_READS)
 # Market Indicators library — McClellan / Breadth-derived / Sentiment / Volatility.
 # ⚠️ Its `/api/market-indicators/{series_id:path}` is a greedy catch-all, so the two

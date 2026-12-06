@@ -123,30 +123,38 @@ describe('which panel draws what for a pair', () => {
 })
 
 describe('BTCUSD GP: the chart', () => {
-  it('a pair is charted on D, W and M; anything else is the daily chart, and says which was refused', () => {
+  it('a pair is charted on every native timeframe (intraday too, since 2026-12-04); anything else is the daily chart, and says which was refused', () => {
     expect(pairChartTf('D')).toEqual({ tf: 'D', refused: null })
     expect(pairChartTf('w')).toEqual({ tf: 'W', refused: null })
     expect(pairChartTf('M')).toEqual({ tf: 'M', refused: null })
     expect(pairChartTf(undefined)).toEqual({ tf: 'D', refused: null })
-    for (const tf of ['1', '5', '15', '30', '60', '2D', 'Q']) expect(pairChartTf(tf), tf).toEqual({ tf: 'D', refused: tf })
+    for (const tf of ['1', '5', '15', '30', '60']) expect(pairChartTf(tf), tf).toEqual({ tf, refused: null })
+    for (const tf of ['2D', 'Q']) expect(pairChartTf(tf), tf).toEqual({ tf: 'D', refused: tf })
   })
 
   it('draws GP\'s own chart with live ticks off and the daily-only warm-up', async () => {
     serve({ [BARS_URL]: BARS })
     renderPanel({ panel: 'Chart', Panel: OwnChart, tf: 'W' }, { code: 'GP' })
     expect(screen.getByTestId('own-chart')).toBeTruthy()
-    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'BTCUSD', tf: 'W', liveUpdates: false, chartProps: { breadthSeries: true, watermarkName: 'Bitcoin' } })
+    expect(chartSpy.mock.calls.at(-1)[0]).toEqual({ sym: 'BTCUSD', tf: 'W', liveUpdates: false, chartProps: { breadthSeries: true, forceExtendedHours: true, roundTheClock: true, watermarkName: 'Bitcoin' } })
     expect(screen.getByTestId('terminal-pair-chart').getAttribute('data-tf')).toBe('W')
     expect(screen.queryByTestId('terminal-pair-tf-note')).toBeNull()
     await waitFor(() => expect(asked()).toEqual([BARS_URL]))
   })
 
-  it('an intraday timeframe draws the daily chart and says so in one line', () => {
+  it('an intraday timeframe draws the intraday chart, with no note', () => {
     serve({ [BARS_URL]: BARS })
     renderPanel({ panel: 'Chart', Panel: OwnChart, tf: '5' }, { code: 'GP' })
+    expect(chartSpy.mock.calls.at(-1)[0].tf).toBe('5')
+    expect(screen.queryByTestId('terminal-pair-tf-note')).toBeNull()
+  })
+
+  it('a timeframe the server does not serve draws the daily chart and says so in one line', () => {
+    serve({ [BARS_URL]: BARS })
+    renderPanel({ panel: 'Chart', Panel: OwnChart, tf: '2D' }, { code: 'GP' })
     expect(chartSpy.mock.calls.at(-1)[0].tf).toBe('D')
     expect(screen.getByTestId('terminal-pair-tf-note').textContent).toBe(PAIR_TF_NOTE)
-    expect(PAIR_TF_NOTE).toBe('A currency pair is charted on daily, weekly and monthly bars only, so this is the daily chart.')
+    expect(PAIR_TF_NOTE).toBe('A currency pair is not charted on this timeframe, so this is the daily chart.')
   })
 
   it('the header gets the source and the newest bar\'s own day, and no day when there is no bar', async () => {
@@ -195,7 +203,7 @@ describe('BTCUSD DES: the price', () => {
     ])
     const source = screen.getByTestId('terminal-pair-source').textContent
     expect(source).toContain('Source: FMP, price as of Nov 14, 7:00 AM ET.')
-    expect(source).toContain('asks again every 30 seconds, so the price can trail the market')
+    expect(source).toContain('asks again every 10 seconds, so the price can trail the market')
     expect(source).toContain('has a bar for Saturdays and Sundays too')
     expect(source).toContain('financials, earnings, ownership and options panels have nothing for it')
     expect(screen.getByTestId('terminal-pair-quote').getAttribute('data-stale')).toBe('false')

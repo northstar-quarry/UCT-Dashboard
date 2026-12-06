@@ -42,6 +42,16 @@ RUNS_STATES = ("runs", "runs-with-notes")
 #: The longest script the assistant may write (characters). Far under the runtime document's own
 #: cap (`runtime_definitions.RUNTIME_MAX_DEFINITION_BYTES`), which a test holds this below.
 SCRIPT_MAX_CHARS = 24_000
+#: ⭐⭐ (2026-12-04, frontier F066) WHERE A DRAWING SITS. A Renko script placed each brick at `bar_index + slot` with `slot`
+#: growing over the whole history: the bricks drifted right of the bars that formed them, past the 500-bar future limit
+#: (the engine stops a script there, as TradingView does: `objectRuntime.FUTURE_BAR_LIMIT`).
+DRAWING_X_RULE = (
+    "a drawing's x (xloc.bar_index) is the bar that formed it, `bar_index` or an earlier bar, and never more than 500 "
+    "bars past the bar being computed (the script stops there). Never `bar_index + a counter` that keeps growing over "
+    "the history: drawings laid out in a row drift right of their bars and stop the script. Bricks or boxes laid out "
+    "from the chart's closes (Renko, point and figure) sit at the bar each one formed on (several formed on one bar "
+    "share that bar's x: a bar coordinate is a whole number, and a fraction is dropped), and the reply says they are an "
+    "approximation built from closes, not the chart's own bar type")
 NAME_MAX_CHARS = 60
 REPLY_MAX_CHARS = 600
 
@@ -228,11 +238,15 @@ def _literal(text: str) -> Optional[str]:
     return text[1:-1] if len(text) >= 2 and text[0] in "\"'" and text[-1] == text[0] else None
 
 
+#: a `barmerge.*` constant or a bool literal (a request's `gaps` / `lookahead`), as written
+_CONSTANT = re.compile(r"barmerge\.\w+|true|false")
+
+
 def _resolved(arg: str, code: str) -> Optional[str]:
     """What a request's argument IS: a chart name as written, a literal's text, or what a plain name was given
     (`sym = input.symbol("SPY", ...)`, `tf = "W"`). None when this cannot say for certain."""
     arg = arg.strip()
-    if arg in _CHART_SYMBOLS or arg in _CHART_TIMEFRAMES:
+    if arg in _CHART_SYMBOLS or arg in _CHART_TIMEFRAMES or _CONSTANT.fullmatch(arg):
         return arg
     lit = _literal(arg)
     if lit is not None:
@@ -243,7 +257,7 @@ def _resolved(arg: str, code: str) -> Optional[str]:
     if len(given) != 1:                                            # never assigned, or assigned more than once
         return None
     value = given[0].strip()
-    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES:
+    if value in _CHART_SYMBOLS or value in _CHART_TIMEFRAMES or _CONSTANT.fullmatch(value):
         return value
     lit = _literal(value)
     if lit is not None:
@@ -291,6 +305,14 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
             unsure = True
             continue
         own_symbol = sym in _CHART_SYMBOLS or (chart_sym and sym.upper().split(":")[-1] == chart_sym)
+        # ⭐⭐ (2026-12-04 sealed run, round 6) A BENCHMARK NAMED BY ITS TICKER IS ASKED FOR, WHATEVER CHART IS OPEN. A
+        # reusable script relative to SPY, written while the chart is ON SPY, read `request.security("SPY", ...)`: that
+        # was taken for "the chart's own symbol on its own timeframe" (a read nobody asked for), sent back, and the
+        # repair declined it. A symbol written by its letters (never `syminfo.tickerid`) that the member's words name is
+        # the benchmark the script is for: relative to it, it draws flat on this chart, and the reply says so
+        # (`definition_conversation.chart_is_benchmark_line` over `relative_symbols`).
+        if own_symbol and sym not in _CHART_SYMBOLS and sym.upper().split(":")[-1] in named:
+            continue
         if not own_symbol:
             ticker = sym.upper().split(":")[-1]
             if ticker not in named:
@@ -311,11 +333,174 @@ def other_read_asked(message: Any, script: Any, chart: Any = None) -> Tuple[str,
     return (OTHER_READ_NOT_ASKED, sorted(set(unasked))) if unasked else (OTHER_READ_ASKED, [])
 
 
+#: (review of #3886, B3) a symbol input's default, and a request whose symbol is a literal or such an input
+_SYMBOL_INPUT = re.compile(r"\b(\w+)\s*=\s*input(?:\.symbol|\.string)?\(\s*(?:defval\s*=\s*)?[\"']([^\"']+)[\"']")
+_REQUEST_VAR = re.compile(r"\b(\w+)\s*=\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,")
+
+
+def relative_symbols(script: Any) -> List[str]:
+    """⭐⭐ (review of #3886, B3) The tickers a script is RELATIVE to: a `request.security` of a symbol written by its
+    letters (or a symbol input's default) whose value is divided by, or differenced against, the chart's own `close`
+    (`close / spy`, `spy - close`, inline too). A script that only reads that symbol (its RSI, its own average, another
+    symbol over it) is relative to nothing here. Read from the code, never the prose; [] when unsure."""
+    if not isinstance(script, str) or not script.strip():
+        return []
+    code = _code_only(script)
+    inputs = {m.group(1): m.group(2) for m in _SYMBOL_INPUT.finditer(code)}
+    out: List[str] = []
+
+    def ticker(expr: str) -> Optional[str]:
+        expr = expr.strip()
+        lit = re.fullmatch(r"[\"']([^\"']+)[\"']", expr)
+        raw = lit.group(1) if lit else inputs.get(expr)
+        return raw.strip().upper().split(":")[-1] if raw else None
+
+    for m in _REQUEST_VAR.finditer(code):
+        t, var = ticker(m.group(2)), re.escape(m.group(1))
+        if t and re.search(r"\bclose\s*[-/]\s*" + var + r"\b|\b" + var + r"\s*[-/]\s*close\b", code):
+            out.append(t)
+    for m in re.finditer(r"\bclose\s*[-/]\s*request\.security\(\s*(?:symbol\s*=\s*)?([^,]+?)\s*,", code):
+        t = ticker(m.group(1))
+        if t:
+            out.append(t)
+    return list(dict.fromkeys(out))
+
+
 def other_read_repair(unasked: List[str], chart: Any = None) -> str:
     """What the assistant is told when its script reads what the member did not ask for."""
     kind = _timeframe_kind(chart.get("tf")) if isinstance(chart, Mapping) else None
     bar = {"D": "day", "W": "week", "M": "month"}.get(kind or "", "bar")
     return OTHER_READ_REPAIR_LINE.replace("{what}", " and ".join(unasked) or "another symbol or timeframe").replace("{bar}", bar)
+
+# ⭐⭐ (2026-12-03, frontier F036) A PRIOR DAY READ WITH LOOK-AHEAD OFF (rule 17). STRUCTURAL, never a word list: a
+# `request.security` of the DAY above an intraday chart (or a chart that does not say its timeframe), whose expression
+# reads ONLY past values (every series read in it is `x[k]`, k a literal of at least 1, or a call or bracket taken
+# `[k]` as a whole), and whose `lookahead` is not on (`barmerge.lookahead_on` or `true`, written in the call or given to
+# a plain name: `_resolved`). (review of #3852, B1) An expression that also reads a bar's own value (`close - close[1]`,
+# a `ta.*` over a bare series) is NOT this: look-ahead on would read today's forming bar for that part, so it is never
+# hinted. On a daily chart the request is the identity (the other-read repair's case). ⛔ Weekly and monthly reads are left
+# alone: look-ahead on at W / M is withheld on a forming newest bar until its capture is graded
+# (`docs/pine/evidence/2026-11-16-req-request-security/EVIDENCE.md`, Q-REQ1), so the hint would trade a stale value for a
+# blank one. A SOFT hint: one repair inside the turn's call limit; a second answer that keeps it is shipped (the author
+# may mean the earlier day), and so is the first answer when the repair fails (`script_turn`'s fallback).
+_OFFSET = re.compile(r"\[\s*([1-9]\d*)\s*\]")
+_NAME_OFFSET = re.compile(r"\b[A-Za-z_][\w.]*\s*\[\s*([1-9]\d*)\s*\]")
+_BAR_SERIES = re.compile(r"(?<![\w.])(?:open|high|low|close|volume|hl2|hlc3|ohlc4|hlcc4|time)\b(?!\s*\()")
+#: (re-review of #3852, N1) a `ta.*` built-in that reads the bar WITHOUT naming a series (high, low, close, volume read
+#: inside it: true range, VWAP, the volume accumulations, the money flow, SuperTrend, DMI, SAR, Keltner) is a bar's own
+#: value too: `close[1] + ta.atr(14)` is never hinted, while `ta.atr(14)[1]` (taken back as a whole) still is
+_IMPLICIT_BAR = re.compile(r"\bta\.(?:atr|tr|vwap|obv|accdist|pvt|mfi|wad|wvad|nvi|pvi|iii|supertrend|dmi|sar|kc|kcw)\b")
+_LOOKAHEAD_ON_VALUES = ("barmerge.lookahead_on", "true")
+LOOKAHEAD_REPAIR_LINE = (
+    "[script:lookahead] A past day's value read with look-ahead off: {calls}. On historical bars such a read answers "
+    "one day further back than written ({examples}), not the day the offset names. With look-ahead on, `x[k]` is the "
+    "day k finished days back: `request.security(syminfo.tickerid, \"D\", high[1], lookahead = "
+    "barmerge.lookahead_on)` is the prior day's high. Return the WHOLE script with `lookahead = barmerge.lookahead_on` "
+    "added to {those}, each offset kept. If you meant the earlier day, return the script unchanged. Change nothing "
+    "else.")
+
+
+def _call_args(code: str, start: int) -> Optional[Tuple[List[str], int]]:
+    """(every top-level argument, the index just past the closing bracket) of the call whose `(` ends at `start`, or
+    None when it does not close."""
+    depth, quote, args, cur = 1, None, [], []
+    for i in range(start, len(code)):
+        ch = code[i]
+        if quote:
+            cur.append(ch)
+            if ch == quote and code[i - 1] != "\\":
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+            if depth == 0:
+                args.append("".join(cur).strip())
+                return args, i + 1
+        elif ch == "," and depth == 1:
+            args.append("".join(cur).strip())
+            cur = []
+            continue
+        cur.append(ch)
+    return None
+
+
+def _past_only(expr: str) -> Optional[List[int]]:
+    """The offsets of an expression whose every series read is a PAST value, or None (no offset at all, or a bar's own
+    value read beside them). A call or a bracket taken `[k]` as a whole (`ta.sma(close, 3)[1]`) is one past value."""
+    text, offsets = expr, []
+    while True:                                                # a whole `( ... )[k]`, innermost-last: its call name too
+        m = re.search(r"\)\s*\[\s*([1-9]\d*)\s*\]", text)
+        if not m:
+            break
+        depth, i = 0, m.start()
+        while i >= 0:
+            depth += (text[i] == ")") - (text[i] == "(")
+            if depth == 0:
+                break
+            i -= 1
+        if i < 0:
+            return None
+        head = re.search(r"[A-Za-z_][\w.]*\s*$", text[:i])
+        start = head.start() if head else i
+        offsets.append(int(m.group(1)))
+        text = text[:start] + " 0 " + text[m.end():]
+    offsets += [int(k) for k in _NAME_OFFSET.findall(text)]
+    text = _NAME_OFFSET.sub(" 0 ", text)
+    if not offsets or _BAR_SERIES.search(text):
+        return None
+    if _IMPLICIT_BAR.search(text):                             # a built-in reading this bar unnamed (N1)
+        return None
+    return offsets
+
+
+def lookahead_problems(script: Any, chart: Any = None) -> List[Dict[str, Any]]:
+    """``[{call, code, offsets}]``: each `request.security` that reads only PAST values of the day above the chart with
+    look-ahead off (rule 17), its call as written (layout aside). [] for a script with none, or one unreadable."""
+    if not isinstance(script, str) or not script.strip():
+        return []
+    code = _code_only(script)
+    blanked = _strings_blanked(code)
+    chart_kind = _timeframe_kind(chart.get("tf")) if isinstance(chart, Mapping) else None
+    out: List[Dict[str, Any]] = []
+    for m in re.finditer(r"\brequest\.security\s*\(", blanked):     # the lower-timeframe form is not this rule's
+        parsed = _call_args(code, m.end())                         # the same offsets: blanking keeps the length
+        if parsed is None:
+            continue
+        args, end = parsed
+        positional = [a for a in args if not re.match(r"^[A-Za-z_]\w*\s*=(?!=)", a)]
+        named = {a.split("=", 1)[0].strip(): a.split("=", 1)[1].strip() for a in args
+                 if re.match(r"^[A-Za-z_]\w*\s*=(?!=)", a)}
+        tf_arg = named.get("timeframe", positional[1] if len(positional) > 1 else None)
+        expr = named.get("expression", positional[2] if len(positional) > 2 else None)
+        if tf_arg is None or expr is None:
+            continue
+        kind = _timeframe_kind(_resolved(tf_arg, code))
+        if kind != "D" or chart_kind not in (None, "intraday"):
+            continue
+        look = named.get("lookahead", positional[4] if len(positional) > 4 else None)
+        if look is not None:
+            said = _resolved(look, code)
+            if said is None or said in _LOOKAHEAD_ON_VALUES:       # on, or a value this cannot read: never hinted
+                continue
+        offsets = _past_only(_strings_blanked(expr))
+        if offsets is None:
+            continue
+        out.append({"call": "".join(code[m.start():end].split()), "code": kind, "offsets": sorted(set(offsets))})
+    return out
+
+
+def lookahead_repair(problems: List[Mapping[str, Any]]) -> str:
+    """What the assistant is told when its script reads a prior day with look-ahead off (one repair, soft): each
+    offset as written and the day it reads."""
+    calls = ", ".join(f"`{p['call']}`" for p in problems[:3]) or "This script's requests"
+    ks = sorted({k for p in problems for k in (p.get("offsets") or [1])})[:3]
+    examples = "; ".join(f"`[{k}]` reads {k + 1} days back, not {k}" for k in ks)
+    return (LOOKAHEAD_REPAIR_LINE.replace("{calls}", calls).replace("{examples}", examples)
+            .replace("{those}", "each of them" if len(problems) > 1 else "it"))
 
 #: ⭐ ONE SENTENCE PER PITFALL, keyed by the generator's pitfall id (`PITFALL_PROBES`). Printed only
 #: while the reference says that pitfall still STANDS (its probe did not run fully).
@@ -387,7 +572,8 @@ THE RULES
 14. {fill_in}
 15. {strict_pivot}
 16. N BARS, DAYS OR SESSIONS IS N VALUES. "The 20-day average" reads 20 values: the current bar and the 19 before it (ta.sma(x, 20), or a loop over offsets 0 to 19). "The 20 days BEFORE today" is offsets 1 to 20. A loop or a buffer over history runs over exactly N rows; count them before you return the script (19 is the usual slip).
-17. {financial_period}"""
+17. {prior_period}
+18. {financial_period}"""
 
 #: ⭐ RULE 15: STRICT WORDS ON BOTH SIDES OF A BAR ARE NOT ta.pivothigh (coordinator's ruling, 2026-11-25). cap-03's
 #: words ("a swing high is a bar whose high is above the highs of the 3 bars before it and the 3 bars after it") came
@@ -407,7 +593,24 @@ STRICT_PIVOT_RULE = (
     "\"pivot highs\", \"swing highs\" or TradingView's pivots, with no such words, is answered with `ta.pivothigh` / "
     "`ta.pivotlow` themselves (rule 10): they are TradingView's own, and the honest answer to those words.")
 
-#: ⭐ RULE 16: A FINANCIAL PERIOD IS A CONSTANT, OR A SETTING THAT OFFERS ONLY PERIODS THE ENGINE SERVES (coordinator's
+#: ⭐⭐ RULE 17 (2026-12-03, frontier F036): A PRIOR DAY'S VALUE FROM `request.security` IS `x[1]` WITH LOOK-AHEAD ON.
+#: "Prior day high, low and close lines" on a 5-minute chart came back as `request.security(syminfo.tickerid, "D",
+#: high[1])`: with look-ahead off (the default) a daily request on historical intraday bars answers the last daily bar
+#: that had closed BEFORE the bar's own day ended, so its `[1]` is the day BEFORE yesterday on every bar but the day's
+#: last; TradingView's prior-day idiom is `[1]` with `lookahead = barmerge.lookahead_on` (the `[1]` keeps it off the
+#: forming day, so it never repaints). UCT's engine runs that idiom as TradingView does (the runtime lane's previous-day
+#: read, `dailyExpressionAbove.test.js`). The shape is also checked after the script is written, as one soft repair
+#: (`lookahead_problems`), never a refusal.
+PRIOR_PERIOD_RULE = (
+    "A PRIOR DAY'S VALUE FROM `request.security` ON A CHART BELOW A DAY IS `x[1]` WITH LOOK-AHEAD ON: "
+    "`pdh = request.security(syminfo.tickerid, \"D\", high[1], lookahead = barmerge.lookahead_on)` is the last FINISHED "
+    "day's high on every bar of today, and never repaints (the `[1]` keeps it off the forming day). Never write `x[1]` "
+    "with look-ahead off (the default): on historical bars that reads the day BEFORE yesterday, two sessions back. Never "
+    "write look-ahead on WITHOUT the `[1]`: that is today's forming value. On a daily chart the prior day is the "
+    "chart's own `high[1]`, with no `request.security`. This comes before rule 8: a recipe that writes `x[1]` without look-ahead was checked on a daily "
+    "chart; below a day add the look-ahead.")
+
+#: ⭐ RULE 18: A FINANCIAL PERIOD IS A CONSTANT, OR A SETTING THAT OFFERS ONLY PERIODS THE ENGINE SERVES (coordinator's
 #: ruling, 2026-11-25; the assistant half of finding 2 of the Deepvue import probe). A Deepvue EPS line with a
 #: quarterly/annual setting was written three times as `request.financial(..., period)` with `period` an input.string,
 #: which the engine refused then. ⭐ TRAIN e98 (E4 x master rule 16, coordinator ruling 2026-11-26): engine 98's E4
@@ -676,13 +879,14 @@ def _lines(title: str, rows: List[str]) -> List[str]:
 
 def contract(ref: Optional[Mapping[str, Any]] = None) -> str:
     """The contract as the assistant reads it: the rules, with rule 10's examples taken from the reference.
-    Rule 16 names `request.financial`, so it is there only while the financial door answers every member
+    Rule 18 names `request.financial`, so it is there only while the financial door answers every member
     (`financial_open_to_members`): a read whose door is dark is never handed over, in a rule or anywhere else."""
-    rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n17. {financial_period}", "")
+    rules = CONTRACT if financial_open_to_members() else CONTRACT.replace("\n18. {financial_period}", "")
     return (rules.replace("{own_functions}", _own_functions_said(ref)).replace("{last_bar}", _last_bar_said(ref))
             .replace("{number_on_bars}", NUMBER_ON_BARS_RULE)
             .replace("{percent_format}", PERCENT_FORMAT_RULE).replace("{fill_in}", FILL_IN_RULE)
-            .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{financial_period}", FINANCIAL_PERIOD_RULE))
+            .replace("{strict_pivot}", STRICT_PIVOT_RULE).replace("{prior_period}", PRIOR_PERIOD_RULE)
+            .replace("{financial_period}", FINANCIAL_PERIOD_RULE))
 
 
 def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[str]] = None) -> str:
@@ -713,7 +917,7 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
     limits = ref.get("limits") or {}
     out += _lines("LIMITS", [f"- {family}: {row['default']} kept by default, at most {row['most']} "
                              f"(declare with `{row['declare']}` in `indicator(...)`)" for family, row in limits.items()]
-                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters"])
+                  + [f"- a script: at most {SCRIPT_MAX_CHARS:,} characters", f"- {DRAWING_X_RULE}"])
 
     out += _lines("TEXT", [", ".join(f"`{t}`" for t in ref.get("text") or [])])
     out += _lines("ARRAYS", [", ".join(f"`{a}`" for a in ref.get("arrays") or [])])
@@ -736,6 +940,133 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
         examples += [f"### {e['title']}", f"Shows: {e['shows']}.", "```pine", e["source"].rstrip("\n"), "```", ""]
     out += _lines("WORKED EXAMPLES (each runs on this engine as written)", examples)
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+# --------------------------------------------------------------------------- #
+# ⭐⭐ (2026-12-04, frontier F025) A SCRIPT THE ASSISTANT WROTE IS CHECKED AS A PROGRAM BEFORE IT IS OFFERED
+# --------------------------------------------------------------------------- #
+#
+# A script stopped inside its first `if`, called `gaptWidthDummy()` (defined nowhere) and drew nothing it described,
+# yet passed the first look (size and shape only) and was offered with a reply describing the whole indicator. The
+# server holds no Pine compiler (the chart's engine is the one), so this reads the structure a compiler would refuse:
+# an unclosed string or bracket, a script that ends inside a statement, a call to a function the script never defines
+# and Pine does not have (the closed list of real built-in names, `pineBuiltins.json`, the support loop's own), and a
+# script that shows nothing at all. Measured on the committed corpus (266 real scripts) and the worked examples: none of
+# these fires on any of them. A NAMESPACED name the list does not hold (`ta.someNewCall`) is only said, never refused:
+# the list is not complete for every namespace.
+#
+# ⛔ ONLY FOR THE ASSISTANT'S OWN ANSWER (the script turn's loop). A member's pasted script keeps the first look alone.
+PINE_BUILTINS_PATH = indicator_support.ALLOWLIST_PATH     # the one list the support loop reads too
+_PINE_KEYWORDS = frozenset({
+    "if", "for", "while", "switch", "and", "or", "not", "import", "export", "type", "var", "varip", "method", "return",
+    "else", "to", "by", "in", "true", "false", "na", "int", "float", "bool", "string", "color", "line", "label", "box",
+    "table", "array", "matrix", "map", "series", "simple", "const", "input", "enum"})
+_PINE_OUTPUTS = re.compile(
+    r"\b(?:plot|plotshape|plotchar|plotcandle|plotbar|plotarrow|hline|fill|bgcolor|barcolor|alertcondition|alert|"
+    r"(?:line|label|box|table|polyline|linefill)\s*\.\s*new|strategy\s*\.\s*\w+)\s*\(")
+_PINE_CALL = re.compile(r"(?<![\w.])([A-Za-z_]\w*(?:[ \t]*\.[ \t]*[A-Za-z_]\w*)*)[ \t]*(?:<[^<>()\n]*>)?[ \t]*\(")
+_PINE_DEF = re.compile(r"^\s*(?:export\s+)?(?:method\s+)?([A-Za-z_]\w*)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>", re.M)
+_PINE_TYPE = re.compile(r"^\s*(?:export\s+)?(?:type|enum)\s+([A-Za-z_]\w*)", re.M)
+_PINE_IMPORT = re.compile(r"^\s*import\s+\S+\s+as\s+([A-Za-z_]\w*)", re.M)
+_PINE_DANGLING = re.compile(r"(?:=>|[,(\[+\-*/?:=]|\band|\bor)\s*$")
+
+
+@lru_cache(maxsize=1)
+def pine_builtin_names() -> frozenset:
+    """The closed list of real Pine built-in names (`pineBuiltins.json`, read by the support loop too)."""
+    return frozenset(json.loads(PINE_BUILTINS_PATH.read_text(encoding="utf-8"))["names"])
+
+
+def _pine_code(src: str) -> Optional[str]:
+    """``src`` with `//` comments removed and string contents blanked (quotes kept; a string may run across lines to
+    its closing quote), or None when a string never closes."""
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == "/" and src.startswith("//", i):
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if c in "\"'":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            if j >= n:
+                return None
+            out.append(c + "\n" * src[i + 1:j].count("\n") + c)
+            i = j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _pine_calls(code: str) -> List[str]:
+    """Every call's dotted name in ``code`` (spaces taken out), in order."""
+    return [re.sub(r"\s+", "", m.group(1)) for m in _PINE_CALL.finditer(code)]
+
+
+def compile_problem(pine: Any) -> Optional[str]:
+    """Why THIS script, as the assistant wrote it, would not compile or would draw nothing, in one sentence for its
+    repair; None when its structure holds. (A first look of `script_problem` passed first.)"""
+    if not isinstance(pine, str) or not pine.strip():
+        return None
+    code = _pine_code(pine)
+    if code is None:
+        return "a string is never closed: the script was cut off. Return the whole script, complete"
+    closing = {"(": ")", "[": "]", "{": "}"}
+    stack: List[str] = []
+    for ch in code:
+        if ch in closing:
+            stack.append(closing[ch])
+        elif ch in ")]}":
+            if not stack or stack.pop() != ch:
+                return "its brackets do not match: the script does not compile. Return the whole script, complete"
+    if stack:
+        return "a bracket is never closed: the script was cut off. Return the whole script, complete"
+    lines = [ln for ln in code.split("\n") if ln.strip()]
+    if lines and (_PINE_DANGLING.search(lines[-1].rstrip()) or re.match(r"\s*(?:if|for|while|switch)\b", lines[-1])):
+        return ("it ends inside a statement (its last line is unfinished): the script was cut off. Return the whole "
+                "script, complete")
+    known = pine_builtin_names()
+    defined = set(_PINE_DEF.findall(code)) | set(_PINE_TYPE.findall(code)) | set(_PINE_IMPORT.findall(code))
+    undefined = []
+    for name in _pine_calls(code):
+        if "." in name or name.startswith("__") or name in _PINE_KEYWORDS or name in known or name in defined:
+            continue
+        undefined.append(name)
+    if undefined:
+        names = ", ".join(f"`{n}()`" for n in dict.fromkeys(undefined))
+        return (f"it calls {names}, which the script never defines and Pine does not have: the script does not "
+                f"compile. Define it, or use the built-in that does this")
+    if not _PINE_OUTPUTS.search(code):
+        return ("it shows nothing: no plot, shape, fill, background, bar colour or drawing. Return the whole script, "
+                "with what it draws")
+    return None
+
+
+def unconfirmed_calls(pine: Any) -> List[str]:
+    """The namespaced calls of a Pine namespace (``ta.``, ``math.`` ...) that the built-in list does not hold and the
+    script does not define: said to the member, never refused (the list is not complete for every namespace)."""
+    code = _pine_code(pine) if isinstance(pine, str) else None
+    if code is None:
+        return []
+    known = pine_builtin_names()
+    spaces = {n.split(".")[0] for n in known if "." in n}
+    defined = set(_PINE_DEF.findall(code)) | set(_PINE_TYPE.findall(code)) | set(_PINE_IMPORT.findall(code))
+    out = []
+    for name in _pine_calls(code):
+        parts = name.split(".")
+        if len(parts) < 2 or parts[0] not in spaces or parts[0] in defined or name in known:
+            continue
+        if any(".".join(parts[:k]) in known for k in range(1, len(parts))):
+            continue                                           # a method on a built-in value (box.all.size())
+        out.append(name)
+    return list(dict.fromkeys(out))
+
+
+UNCONFIRMED_LINE = ("UCT could not confirm {names} as Pine built-in{s}; the chart's own check decides whether the script "
+                    "runs.")
 
 
 _VERSION_LINE = re.compile(r"\s*//\s*@version\s*=\s*([0-9]+)\s*$")

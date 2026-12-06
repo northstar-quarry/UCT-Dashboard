@@ -264,7 +264,9 @@ def _check_event_study(mod=None):
     # an event before the price history, or after it
     late = _op("event_study", {"s": _series(first="2024-02-01"), "at": _events(["2024-01-10", "2024-05-01"])},
                {"horizons": [{"sessions": 1}]}, mod)
-    assert late.table.rows == [] and late.counts["no_entry_price"] == 1 and late.counts["entry_after_price_history"] == 1
+    # (2026-12-03: a date before the price history is `before_history`, no longer folded into `no_entry_price`)
+    assert late.table.rows == [] and late.counts["before_history"] == 1 and late.counts["no_entry_price"] == 0
+    assert late.counts["entry_after_price_history"] == 1
     # a STALE store (AUDIT S3): the price stops 5 sessions before its calendar ends; a window ending in that gap is
     # INCOMPLETE (counted, "too recent to measure"), never MISSING, and so is its baseline
     stale = _stale_series(stop="2024-04-23", today="2024-04-30")
@@ -425,7 +427,7 @@ def test_templates_are_draft_and_every_new_placeholder_is_a_count_the_operator_s
     known = {"event_study": {"events_used", "entry_words", "horizon", "positive", "n", "hit_ci", "median", "mean",
                              "baseline_positive_rate", "baseline_median", "incomplete_note", "missing_note",
                              "excluded_note", "overlap_note", "last_note", "small_sample_note"},
-             "stats": {"of", "n", "median", "mean", "min", "max", "hit", "hit_words", "hit_ci", "baseline_median",
+             "stats": {"of", "of_label", "n", "median", "mean", "min", "max", "hit", "hit_words", "hit_ci", "baseline_median",
                        "baseline_hit_rate", "baseline_note", "unknown_note", "small_sample_note"},
              "backward": {"horizon", "positive", "n", "median", "before_history_note", "missing_note", "small_sample_note"}}
     src = inspect.getsource(OC)
@@ -555,8 +557,8 @@ MUTANTS = [
     ("backward: start snaps forward", "return T.on_or_before(cal, target.isoformat())",
      "return T.first_on_or_after(cal, target.isoformat())", _check_backward),
     ("backward: before-history not counted", "before += first_cell", "pass", _check_backward),
-    ("backward: a missing start is snapped", "val = _measure(kind, known[f].get(st), known[f].get(d))",
-     "val = _measure(kind, known[f].get(st) or known[f].get(cal[max(0, idx[st] - 1)]), known[f].get(d))", _check_backward),
+    ("backward: a missing start is snapped", "val = _measure(kind, known[f].get(st), known[f].get(e))",
+     "val = _measure(kind, known[f].get(st) or known[f].get(cal[max(0, idx[st] - 1)]), known[f].get(e))", _check_backward),
     ("event_study: incomplete called missing", 'return "incomplete", None, None', 'return "missing", None, None',
      _check_event_study),
     ("event_study: AUDIT S3 stale store (exit past the last stored close)", "if ex is None or ex > p_last:",

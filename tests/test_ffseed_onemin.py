@@ -275,6 +275,22 @@ def test_forced_rebuild_of_the_newest_session_runs_once(seq, monkeypatch):
     assert ffseed.tick(SAT) is None and seq == []        # done once; the variable may stay set
 
 
+def test_a_session_is_forced_once_more_by_a_new_suffix_and_only_once(seq, monkeypatch):
+    ffseed._write_marker(20261120)
+    onemin._write_pass_marker("2026-11-20")
+    monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-20")
+    assert ffseed.tick(SAT)["asof"] == "2026-11-20"
+    seq.clear()
+    assert ffseed.tick(SAT) is None and seq == []        # spent
+    monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-20#2")
+    assert ffseed.tick(SAT)["asof"] == "2026-11-20"      # the same session, forced once more
+    assert ("publish", FRI) in seq
+    seq.clear()
+    assert ffseed.tick(SAT) is None and seq == []        # and that one is spent too
+    monkeypatch.setenv("FFSEED_FORCE_ASOF", "2026-11-19#2")
+    assert ffseed.forced_rebuild_due(SAT) is None        # a suffix never forces an older session
+
+
 @pytest.mark.parametrize("value", ["2026-11-19", "2026-11-23", "11/20/2026"])
 def test_forced_rebuild_is_refused_for_anything_but_the_newest_closed_session(seq, monkeypatch, value):
     ffseed._write_marker(20261120)
@@ -330,3 +346,57 @@ def test_before_the_close_no_pass_for_today_runs(seq):
     onemin._write_pass_marker("2026-11-19")
     assert ffseed.tick(datetime(2026, 11, 20, 14, 0, tzinfo=ET)) is None
     assert seq == []
+
+
+# ---- the proof: the pass read the symbol's as-of session whole -----------------------------------
+# (2026-12-05) 3,996 of the 1m ext pack's 8,224 symbols ended before the closing minute on build 20261205T0442Z; a
+# device handed none of them out as complete, although this pass had asked the provider for each after the close.
+
+def _min_bars(d, h, m, n=3):
+    return [{"t": et(d, h, m + i), "o": 1, "h": 1, "l": 1, "c": 1, "v": 1} for i in range(n)]
+
+
+def test_the_pass_proves_a_symbol_it_read_after_the_close_and_only_with_bars_of_the_asof_day(monkeypatch):
+    stored = {"THIN": et(FRI, 11, 0), "YONLY": None, "EMPTY": None, "NOREV": et(FRI, 11, 0)}
+    answers = {"THIN": _min_bars(FRI, 11, 0), "YONLY": _min_bars(THU, 11, 0), "EMPTY": [], "NOREV": _min_bars(FRI, 11, 0)}
+    revs = {"THIN": 4, "YONLY": 5, "EMPTY": 6}                       # NOREV: its revision cannot be read
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 16, 20)))
+    st = onemin.backfill(FRI, list(stored), fetch=lambda s, f, t: answers[s], store=lambda s, r, c: len(r),
+                         last_ts=stored.get, n_workers=1, rev=lambda s: revs[s])
+    led = onemin.load_complete(FRI)
+    assert led["symbols"] == {"THIN": [4, float(et(FRI, 16, 20))]} and st["proved"] == 1
+    assert onemin.load_complete(THU)["symbols"] == {}               # another session's ledger is empty
+    # asked BEFORE the regular close had settled: the answer may hold a forming minute, nothing is proven
+    monkeypatch.setattr(onemin.time, "time", lambda: float(et(FRI, 16, 0)) + 30)
+    st = onemin.backfill(FRI, ["EARLY"], fetch=lambda s, f, t: _min_bars(FRI, 15, 50), store=lambda s, r, c: len(r),
+                         last_ts=lambda s: None, n_workers=1, rev=lambda s: 9)
+    assert st["proved"] == 0 and "EARLY" not in onemin.load_complete(FRI)["symbols"]
+    assert onemin.load_complete(FRI)["symbols"] == {"THIN": [4, float(et(FRI, 16, 20))]}   # ...and what was proven stays
+
+
+def test_the_proof_holds_until_the_series_is_written_again_and_only_when_no_5m_bucket_shows_a_later_trade():
+    led = {"v": 1, "asof": FRI.isoformat(), "symbols": {"THIN": [4, 1.0], "MOVED": [4, 1.0], "LATER": [4, 1.0],
+                                                         "GONE": [4, 1.0], "SAMEBKT": [4, 1.0]}}
+    revs = {"THIN": 4, "MOVED": 5, "LATER": 4, "GONE": 4, "SAMEBKT": 4}
+    tails = {("THIN", "1"): et(FRI, 11, 2), ("THIN", "5"): et(FRI, 11, 0),
+             ("MOVED", "1"): et(FRI, 11, 2),
+             ("LATER", "1"): et(FRI, 11, 2), ("LATER", "5"): et(FRI, 11, 5),      # a 5m bucket after the last minute
+             ("SAMEBKT", "1"): et(FRI, 11, 0), ("SAMEBKT", "5"): et(FRI, 11, 0)}  # GONE: no 1m bar of the day held
+    led["symbols"].update({"LIGHT": [4, 1.0], "PAST": [4, 1.0]})
+    revs.update({"LIGHT": 4, "PAST": 4})
+    tails.update({("LIGHT", "1"): et(FRI, 11, 1), ("LIGHT", "5"): et(FRI, 11, 0),   # its 1m lacks volume the 5m has
+                  ("PAST", "1"): et(FRI, 11, 7), ("PAST", "5"): et(FRI, 11, 0)})    # the 1m runs past the 5m held
+    vols = {"LIGHT": (1000.0, 600.0), "PAST": (1000.0, 0.0)}
+    ok = onemin.known_complete(FRI, rev=revs.get, ledger=led, day_tail=lambda s, tf, d: tails.get((s, tf)),
+                               bucket_vol=lambda s, t5: vols.get(s, (500.0, 500.0)))
+    assert ok("THIN") and ok("thin") and ok("SAMEBKT") and ok("PAST")
+    assert not ok("MOVED") and not ok("LATER") and not ok("GONE") and not ok("NEVER") and not ok("LIGHT")
+    # the plan: an after-hours row is not the last regular minute, and a proven symbol is not asked again
+    stored = {"AH": et(FRI, 17, 5), "AHFULL": et(FRI, 17, 5), "THIN": et(FRI, 11, 2), "LATER": et(FRI, 11, 2)}
+    rth = {"AH": et(FRI, 14, 0), "AHFULL": et(FRI, 15, 59)}
+    assert dict(onemin.plan(FRI, list(stored), stored.get, rth.get, ok)) == {"AH": FRI, "LATER": FRI}
+
+    def broken(sym):
+        raise RuntimeError("store down")
+    assert not onemin.known_complete(FRI, rev=broken, ledger=led, day_tail=lambda s, tf, d: 1,
+                                     bucket_vol=lambda s, t5: (1.0, 1.0))("THIN")

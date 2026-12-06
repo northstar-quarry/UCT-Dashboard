@@ -5,7 +5,10 @@ nothing (the gateway's `validate` hook).
    "nodes": [{"id": "n1", "op": "<operator>", "in": {"<name>": "$nK"}, "args": {…}}],
    "show":  {"tables": ["$n3"], "summary": "<template id>"}}
 
-Checked: version; plan ≤ 8 KB; 1-12 nodes; ids `n1`..`n99`, unique; operators registered; input names match the
+  optional "dates": {"from"|"after": D, "to"|"before": D}: the member's time bound (study/bounds.py), enforced by exec
+  on every step's reported events and rows.
+
+Checked: version; plan ≤ 8 KB; dates well formed (and at least one step that reads history); 1-12 nodes; ids `n1`..`n99`, unique; operators registered; input names match the
 operator; every reference points to an EARLIER node (so the DAG is acyclic by construction) and its handle type is
 accepted; an inline series reference (study/series.py) names an ARMED catalog dataset, its own key and displayable
 fields; argument references (compare's `then: "$nK.selected"`) point to an earlier find; operator args well formed; ≤ 8 distinct dataset loads; ≤ 2 scan nodes; no hidden field (F-16 sentence)
@@ -79,13 +82,24 @@ def access_refusal(node: Any) -> Optional[str]:
     return None
 
 
+def _has_thrust(cond: Any) -> bool:
+    if not isinstance(cond, dict):
+        return False
+    if "all" in cond or "any" in cond:
+        return any(_has_thrust(c) for c in (cond.get("all") or cond.get("any") or []))
+    if "not" in cond:
+        return _has_thrust(cond["not"])
+    return cond.get("op") == "thrust"
+
+
 def validate(plan: Any) -> tuple:
     """(normalised plan, None) or (None, {"code", "detail"}). Pure: reads no data."""
     from api.services.uct_agent.study import ops as O
     from api.services.uct_agent.study import present
     from api.services.uct_agent.study import series as S
-    if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show"}:
-        return _refusal("bad_plan", "a study plan is {v, nodes, show}")
+    from api.services.uct_agent.study import bounds as B
+    if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show", "dates"}:
+        return _refusal("bad_plan", "a study plan is {v, nodes, show, dates?}")
     if plan.get("v") != PLAN_VERSION:
         return _refusal("bad_version", "this plan version is not supported")
     try:
@@ -94,6 +108,21 @@ def validate(plan: Any) -> tuple:
         return _refusal("bad_plan", "the plan must be plain JSON")
     if size > MAX_PLAN_BYTES:
         return _refusal("too_big", "the plan is too large")
+    if "dates" in plan:                             # the member's time bound (study/bounds.py), enforced by exec
+        why = B.check(plan["dates"])
+        if why:
+            return _refusal("bad_dates", why)
+        # an EVENT ANCHOR reads its series (study/anchors.py): the same access rail as a step's series reference
+        from api.services.uct_agent.study import anchors as A
+        from api.services.uct_agent.study import catalog
+        for _side, a in A.anchors_of(plan["dates"]):
+            ref = A.series_ref(a)
+            why = catalog.dataset_refusal(ref["ds"], gates=False)
+            if why:
+                return _refusal("dataset_unavailable", f"dates: {why}")
+            why = S.check_ref(ref, single=True)
+            if why:
+                return _refusal("bad_dates", f"dates: {why}")
     nodes = plan.get("nodes")
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         return _refusal("too_many_nodes", f"a plan has one to {MAX_NODES} steps")
@@ -158,8 +187,17 @@ def validate(plan: Any) -> tuple:
             src = ins.get(spec.same_type_as)
             m = REF_RE.match(src) if isinstance(src, str) else None
             out_type[nid] = out_type[m.group(1)] if m else "series" if isinstance(src, dict) else spec.out_type
+    if "dates" in plan and not any(O.OPS[n["op"]].dated for n in nodes):
+        return _refusal("dates_unsupported", "these steps read today's snapshot only, so they can't be limited to dates")
     if len(loads) > MAX_LOADS:
         return _refusal("too_many_loads", f"a plan reads at most {MAX_LOADS} datasets")
+    # ONE event rule that states its own lines (a calendar_events step, a thrust find, an analog search's criteria):
+    # their lines together with every other disclosure could pass the card's STUDY_MAX_FACTS, and a disclosure is
+    # never cut (#3912 merge 12-04; the analog search joined at the #3878 merge, 12-05)
+    if sum(1 for n in nodes if n["op"] in ("calendar_events", "similar")
+           or (n["op"] == "find" and ("name" in (n.get("args") or {}) or _has_thrust((n.get("args") or {}).get("cond"))))) > 1:
+        return _refusal("one_event_rule", "a study uses one analog search, one calendar rule or one breadth thrust; "
+                                          "ask for each separately")
     if scans > MAX_SCANS:
         return _refusal("too_many_scans", f"a plan runs at most {MAX_SCANS} scans")
     show = plan.get("show") or {}

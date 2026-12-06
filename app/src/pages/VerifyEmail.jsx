@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import AuthShell from '../components/auth/AuthShell'
 import styles from './AuthForm.module.css'
 
 export default function VerifyEmail() {
@@ -50,35 +51,31 @@ export default function VerifyEmail() {
   }, [token, navigate, refetch])
 
   return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <Link to="/" className={styles.brand}>UCT</Link>
+    <AuthShell>
+      {status === 'loading' && (
+        <>
+          <h1 className={styles.title}>Verifying your email…</h1>
+          <p className={styles.info}>This takes a moment.</p>
+        </>
+      )}
 
-        {status === 'loading' && (
-          <>
-            <h1 className={styles.title}>Verifying your email...</h1>
-            <p className={styles.info}>Please wait a moment.</p>
-          </>
-        )}
+      {status === 'success' && (
+        <>
+          <h1 className={styles.title}>Email verified</h1>
+          <div className={styles.success} role="status">Your email is verified. Taking you in…</div>
+        </>
+      )}
 
-        {status === 'success' && (
-          <>
-            <h1 className={styles.title}>Email verified</h1>
-            <div className={styles.success}>Your email has been verified. Redirecting...</div>
-          </>
-        )}
-
-        {status === 'error' && (
-          <>
-            <h1 className={styles.title}>Verification failed</h1>
-            <div className={styles.error}>{error}</div>
-            <p className={styles.info}>The link may have expired or already been used.</p>
-            <p className={styles.switchText}>
-              <Link to="/login" className={styles.switchLink}>Go to login</Link>
-            </p>
-          </>
-        )}
-      </div>
-    </div>
+      {status === 'error' && (
+        <>
+          <h1 className={styles.title}>We couldn't verify that link</h1>
+          <div className={styles.error} role="alert">{error}</div>
+          <p className={styles.info}>The link may have expired or already been used.</p>
+          <p className={styles.switchText}>
+            <Link to="/login" className={styles.switchLink}>Go to log in</Link>
+          </p>
+        </>
+      )}
+    </AuthShell>
   )
 }

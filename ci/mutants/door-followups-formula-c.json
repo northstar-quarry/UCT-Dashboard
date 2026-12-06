@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(re-review of #3806, 2026-12-03) the Create Indicator door's formula-lane follow-ups, part 3: \"the previous one\" is a claim by default (H1), \"for my long\" with a short named after it is both sides (H2), only a count of changes asks for changes (M2), a chore the member hands over keeps its event (L1); and (delta check) \"the 3 most recent changes\" is a count of changes, a drawn box is no earlier value. Every rule, broken once, must turn its rail red (tests/test_door_followups_formula_dec3.py). (2026-12-03, coordinator's ruling on #3814: the per-side lookahead after \"for my long\" / \"for my short\" is replaced by one rule over the whole message; FF-40 now mutates that rule, FF-41 is retired.)",
+ "mutants": [
+  {
+   "id": "FF-37",
+   "mutant": "(H1) \"the previous one\" after words that name something is no claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "any(w not in _PRIOR_NAMES_NOTHING for w in words)",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_CONTROL_the_previous_one\"",
+   "expectRed": "test_ITEM3_CONTROL_the_previous_one"
+  },
+  {
+   "id": "FF-38",
+   "mutant": "(H1) \"the previous one\" after a thing of the chart (\"the line replaces\") is a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "                                                      and not any(w in _PRIOR_NOT_A_VALUE for w in words))",
+   "to": "                                                      )",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_the_previous_one_with_no_value\"",
+   "expectRed": "test_ITEM3_the_previous_one_with_no_value"
+  },
+  {
+   "id": "FF-39",
+   "mutant": "(H1) a lead naming nothing (\"The previous one is replaced.\") makes it a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "_PRIOR_EMPTY_LEAD = frozenset((\"the\", \"a\", \"an\", \"and\", \"it\", \"this\", \"each\"))",
+   "to": "_PRIOR_EMPTY_LEAD = frozenset()",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_the_previous_one_with_no_value\"",
+   "expectRed": "test_ITEM3_the_previous_one_with_no_value"
+  },
+  {
+   "id": "FF-40",
+   "mutant": "(H2) a side is fixed with the other side's word named after it (the one rule off)",
+   "file": "api/services/door_member_spec.py",
+   "from": "    if _OTHER_NAMED[sides[0]].search(_DENIED_OTHER[sides[0]].sub(\" \", text)):",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM1_CONTROL_no_side_is_read\"",
+   "expectRed": "test_ITEM1_CONTROL_no_side_is_read"
+  },
+  {
+   "id": "FF-42",
+   "mutant": "(M2) any count of moves or values asks for changes",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + r\"\\s+(?:most\\s+recent\\s+|latest\\s+|last\\s+)?changes\\b\", re.I)",
+   "to": "    + r\"\\s+(?:\\w+\\s+)?(?:changes|moves|different\\s+values)\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_a_paraphrased_average_ask\"",
+   "expectRed": "test_ITEM4_a_paraphrased_average_ask"
+  },
+  {
+   "id": "FF-43",
+   "mutant": "(L1) \"I mark when ... by hand\" blanks the event",
+   "file": "api/services/definition_conversation.py",
+   "from": "    r\"see|monitor|follow|handle|trade)\\b",
+   "to": "    r\"see|monitor|follow|handle|mark|trade)\\b",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM2_CONTROL_an_event_the_build\"",
+   "expectRed": "test_ITEM2_CONTROL_an_event_the_build"
+  },
+  {
+   "id": "FF-44",
+   "mutant": "(delta) \"the 3 most recent changes\" is no count of changes",
+   "file": "api/services/definition_conversation.py",
+   "from": "    + r\"\\s+(?:most\\s+recent\\s+|latest\\s+|last\\s+)?changes\\b\", re.I)",
+   "to": "    + r\"\\s+(?:latest\\s+|last\\s+)?changes\\b\", re.I)",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM4_an_explicit_count_of_changes\"",
+   "expectRed": "test_ITEM4_an_explicit_count_of_changes"
+  },
+  {
+   "id": "FF-45",
+   "mutant": "(delta) \"the new box replaces the previous one\" is a claim",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"box\", \"signal\", \"drawing\", \"object\"))",
+   "to": "    ))",
+   "rail": "python -m pytest tests/test_door_followups_formula_dec3.py -q -p no:cacheprovider -k \"test_ITEM3_the_previous_one_with_no_value\"",
+   "expectRed": "test_ITEM3_the_previous_one_with_no_value"
+  }
+ ]
+}

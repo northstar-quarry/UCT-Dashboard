@@ -82,7 +82,7 @@ export function countFires(compute, definition, bars, { keys = null, tf = null, 
     for (let i = Math.max(start, offset); i < rows.length; i += 1) {
       if (yes(vals[i - offset])) { n += 1; last = i }
     }
-    return { count: n, key, days, last: last === null ? null : barTimeMs(rows[last]) }
+    return { count: n, key, days, last: last === null ? null : barTimeMs(rows[last]), values: vals }
   }
   return null
 }

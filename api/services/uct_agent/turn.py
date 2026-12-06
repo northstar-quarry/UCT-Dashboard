@@ -43,6 +43,8 @@ works on every current model, so the model knob can move without a rewrite.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import os
 import logging
@@ -438,6 +440,12 @@ _JSON_TYPES = {"string": str, "boolean": bool, "null": type(None), "object": dic
 def _value_ok(spec: dict, v: Any) -> bool:
     types = spec.get("type")
     types = [types] if isinstance(types, str) else list(types or [])
+    # null is "absent": where the schema's type allows null, None passes BEFORE any structural check (enum, items, a
+    # nested object's required properties apply only to a PRESENT value). Before, a nullable object with properties
+    # (screener.runSaved `compare`) refused its own null, and every model-planned runSaved was unreadable (capreg server
+    # replay, 2026-12-05). Only None is affected: every non-null value is checked exactly as before.
+    if v is None and "null" in types:
+        return True
 
     def is_t(t: str) -> bool:
         if t == "number":
@@ -1238,7 +1246,45 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         lines.append(BREADTH_RULE)
     if any(a["name"] == "screener.run" for a in capabilities):
         lines.append(SCREEN_RULE)
+    # ⭐ 2026-12-02 (live: study.run offered, but the model never saw a dataset, operator or plan format, so it declined):
+    # an action whose data kind carries a planner GUIDE (gateway Kind.guide; study.run's is study/guide.py) brings it into
+    # the SAME request — planner v1 is one call, so a catalog read's answer would never reach the model. [] while the kind
+    # is not activated. (planner v2's tool description takes only an action's FIRST line, turn_v2._description.)
+    # ⛔ turn.py never imports the gateway (isolation audit L6): the ROUTER registers the gateway's model_guide here.
+    # ⛔ PER CALLER (2026-12-02 review): a guide is asked for THIS turn's caller only (guide_caller, set by the router),
+    # and each kind's guide applies its own per-user gate — the client's capability list alone never brings one.
+    who = _GUIDE_CALLER.get()
+    if _CATALOG_GUIDE is not None and who:
+        for a in capabilities:
+            try:
+                lines.extend(str(x) for x in (_CATALOG_GUIDE(a["name"], dict(who)) or []))
+            except Exception:                   # a guide never breaks a turn: the action stays listed without it
+                log.warning("[uct-agent] catalog guide failed for %s", a["name"])
     return lines
+
+
+#: (name, caller) -> value-free planner guide lines for that action ([] for none): set ONCE by api/routers/uct_agent.py
+#: to gateway.model_guide (a kind's Kind.guide while the kind is activated and its gate admits the caller). None = no
+#: guides (a bare import of turn.py).
+_CATALOG_GUIDE = None
+#: the caller of the turn being planned ({"user_id", "role"}), set by the router around run_turn; None = no guide
+_GUIDE_CALLER: contextvars.ContextVar = contextvars.ContextVar("uct_agent_guide_caller", default=None)
+
+
+def register_catalog_guide(fn) -> None:
+    global _CATALOG_GUIDE
+    _CATALOG_GUIDE = fn
+
+
+@contextlib.contextmanager
+def guide_caller(caller: dict | None):
+    """The router's `with turn.guide_caller({"user_id", "role"}): run_turn(...)`: the caller the planner guides are
+    gated on, for this turn only (a ContextVar: concurrent turns never see each other's caller)."""
+    tok = _GUIDE_CALLER.set(dict(caller) if caller else None)
+    try:
+        yield
+    finally:
+        _GUIDE_CALLER.reset(tok)
 
 
 def _esc(s: str) -> str:
@@ -1370,7 +1416,12 @@ LOCAL_ONLY_ACTIONS = frozenset({"breadth.show", "breadth.history", "history.afte
                                 "stock.ftdMarket", "stock.oiChangeMarket", "stock.relatedPeers",
                                 "stock.optionsVolatility", "stock.edgarSearch", "stock.edgarChanges", "stock.fundamentalsHistory",
                                 # Research S4-3: a study's member answer is local; the model reads only study.forward's view
-                                "study.run"})
+                                "study.run",
+                                # SC-3 (scan gap G3): one stock against a screen's conditions reads screen.explain, a
+                                # model-isolated kind (the row's vendor values: bars T-14, fundamentals, the earnings
+                                # calendar T-44; study/policy.py AI_USE none), so the member sees the card and a model
+                                # never sees a value
+                                "screener.explain"})
 #: ⛔ DATA-READ ANSWERS (hotfix 2026-11-03, live: "when does nvda report" got a reply inventing a date and a
 #: beat while the stock.earnings card said the date was not in UCT's data). These read-only actions (manifest
 #: `query: true`, market / screen data) answer with UCT's own deterministic card; the model's `reply` is written
@@ -1617,7 +1668,12 @@ def hidden_screen_request(message: str) -> bool:
 
 
 #: Every notice UCT may give on a local plan — the ONLY agent text of such a plan ever shown or replayed.
-LOCAL_NOTICES = frozenset({LOCAL_NEWS_NOT_DONE, LOCAL_EXPLAIN_NOT_DONE, LOCAL_NEWS_AND_EXPLAIN_NOT_DONE})
+#: 2026-12-03: the member's words limit the dates, and the study plan still did not carry them after its repair round
+#: (turn.study_dates_problem). The study runs; UCT says so, and its answer states the dates it covers (study/bounds.py).
+STUDY_DATES_NOT_DONE = ("Your question limits the dates, but this study could not be limited to them; the dates it covers "
+                        "are stated with the answer.")
+LOCAL_NOTICES = frozenset({LOCAL_NEWS_NOT_DONE, LOCAL_EXPLAIN_NOT_DONE, LOCAL_NEWS_AND_EXPLAIN_NOT_DONE,
+                           STUDY_DATES_NOT_DONE})
 #: News / current-events words in the MEMBER's message (not "today": "breadth today" is a breadth question).
 _NEWS_WORDS = re.compile(r"\b(news|headlines?|catalysts?|press releases?|announce\w*|why (is|are)\b.{0,40}\b"
                          r"(moving|up|down|falling|rising|dropping|ripping|tanking|soaring))\b", re.I)
@@ -2624,6 +2680,20 @@ def nl1_coerce_ops(env: Any, capabilities: list[dict]) -> Any:
     return {**env, "ops": ops}
 
 
+def study_dates_problem(env: Any, msg: str | None) -> str | None:
+    """Why a study.run op's plan does not carry the time bound the member's words state (study/bounds.plan_problem: a
+    sentence the model can act on), else None. A CHECK on the planned op, never a router."""
+    if not isinstance(env, dict):
+        return None
+    from api.services.uct_agent import date_bounds as bounds
+    for o in env.get("ops") or []:
+        if isinstance(o, dict) and o.get("action") == "study.run":
+            why = bounds.plan_problem(bounds.plan_of_op(o) or {}, msg)
+            if why:
+                return why
+    return None
+
+
 def nl1_plan_problems(env: Any, capabilities: list[dict], valid_refs: set[str]) -> list[str]:
     """Why the server would reject this (compact) plan, as sentences the model can act on — without raising.
     Empty = nothing the server rejects (the browser's planner still checks everything)."""
@@ -3041,6 +3111,22 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     usage["false_claim"] = claim["family"]
                     messages = messages + extra
                     continue
+        # ⛔ 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the member's words name a time bound and
+        # the study plan does not carry it (study/bounds.py). ONE repair round with the reason; a plan that still lacks it
+        # runs, but the reply says so in UCT's fixed words and the answer states the dates it covers (never silently wider).
+        if not asks_groups and isinstance(env, dict) and "study.run" in cap_names:
+            dates_why = study_dates_problem(env, msg)
+            if dates_why and round_ == 0 and not repaired and (meter is None or meter.calls_left() >= 1):
+                extra = [{"role": "assistant", "content": text},
+                         {"role": "user", "content": _block("validation_error", {"errors": [dates_why]})}]
+                if _affords_next(meter, call_kw, extra):
+                    repaired = True
+                    usage["repaired"] = "server"
+                    usage["study_dates"] = "repaired"
+                    messages = messages + extra
+                    continue
+            if dates_why:
+                usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
         if nl1 and round_ == 0 and not repaired and not asks_groups:
             problems = nl1_plan_problems(env, caps, valid_refs)
             extra = [{"role": "assistant", "content": text},
@@ -3099,6 +3185,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 news = False
             explain = bool(env.get("wants_explanation")) if nl1 else bool(_EXPLAIN_WORDS.search(msg))
             notice = local_notice_for(news=news, explain=explain)
+            if notice is None and usage.get("study_dates") == "unbounded":
+                notice = STUDY_DATES_NOT_DONE
             if news:
                 wants = False
                 usage["local_research_skipped"] = True

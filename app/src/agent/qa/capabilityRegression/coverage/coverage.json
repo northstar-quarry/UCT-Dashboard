@@ -1,97 +1,57 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 303,
+  "all": 304,
   "withProductionKinds": 267,
-  "darkGated": 36
+  "darkGated": 37
  },
  "totals": {
-  "capabilities": 303,
-  "withAnyRegressionCase": 252,
+  "capabilities": 304,
+  "withAnyRegressionCase": 258,
   "perProtection": {
    "nl": {
-    "covered": 249,
-    "applicable": 303
+    "covered": 255,
+    "applicable": 304
    },
    "routing": {
-    "covered": 244,
-    "applicable": 303
+    "covered": 250,
+    "applicable": 304
    },
    "args": {
-    "covered": 252,
-    "applicable": 303
+    "covered": 258,
+    "applicable": 304
    },
    "execution": {
-    "covered": 249,
-    "applicable": 303
+    "covered": 255,
+    "applicable": 304
    },
    "receipt": {
-    "covered": 218,
-    "applicable": 303
+    "covered": 225,
+    "applicable": 304
    },
    "refusal": {
     "covered": 35,
-    "applicable": 303
+    "applicable": 304
    },
    "permission": {
-    "covered": 295,
-    "applicable": 303
+    "covered": 296,
+    "applicable": 304
    },
    "undo": {
-    "covered": 87,
+    "covered": 91,
     "applicable": 147
    },
    "multiStep": {
-    "covered": 46,
-    "applicable": 303
+    "covered": 47,
+    "applicable": 304
    },
    "phrasings": {
-    "covered": 239,
-    "applicable": 303
+    "covered": 245,
+    "applicable": 304
    }
   }
  },
  "knownGaps": [
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"put QQQ on the same scale\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.sameScale",
-   "phrasing": "put QQQ on the same scale"
-  },
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1+v2",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"move QQQ to the main price scale\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.sameScale",
-   "phrasing": "move QQQ to the main price scale"
-  },
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"make QQQ share the price scale\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.sameScale",
-   "phrasing": "make QQQ share the price scale"
-  },
-  {
-   "id": "GAP-COMPARE-DISPLAY-ROUTE",
-   "router": "v1",
-   "owner": "pl-compare",
-   "reason": "the fast path reads these with no model whenever the chart HAS comparisons (the only state they mean anything in: capreg (c) and the panel tests pass); a MODEL-routed paraphrase names no chartSetup word — chartSetup carries no scale / comparison words, and this branch adds none to an existing group (routing budget). Follow-up: comparison-display words for the chartSetup group, with a budget re-check.",
-   "mode": "\"show only the comparisons\" → chartSetup.compareDisplay",
-   "level": "a",
-   "intent": "compare.display.groupOnly",
-   "phrasing": "show only the comparisons"
-  },
   {
    "id": "GAP-HISTORY-PERIODS-ROUTE",
    "router": "v1+v2",
@@ -131,6 +91,26 @@
    "level": "a",
    "intent": "widget.readOptions",
    "phrasing": "how is that one set right now"
+  },
+  {
+   "id": "GAP-C5-RESIZE-WIDTH-ROUTE",
+   "router": "v1+v2",
+   "owner": "agent-lead",
+   "reason": "C5 charts sweep 12-05 (measured, not fixed): \"columns of width\" names no boardEdit word, so neither v1 nor v2 routing sends widget.resize; the model can still ask for the group (need_groups) and level c passes",
+   "mode": "\"give the NVDA chart 4 more columns of width\" → widget.resize",
+   "level": "a",
+   "intent": "widget.resize.wider",
+   "phrasing": "give the NVDA chart 4 more columns of width"
+  },
+  {
+   "id": "GAP-C5-PANE-SECTION-ROUTE",
+   "router": "v1+v2",
+   "owner": "agent-lead",
+   "reason": "C5 charts sweep 12-05 (measured, not fixed): \"volume section\" is not a pane word, so neither v1 nor v2 routing sends pane.resize; the model can still ask for the group (need_groups) and level c passes",
+   "mode": "\"resize the volume section so it takes 30% of the chart\" → pane.resize",
+   "level": "a",
+   "intent": "pane.resize.volume",
+   "phrasing": "resize the volume section so it takes 30% of the chart"
   },
   {
    "id": "CG-13",
@@ -978,7 +958,7 @@
   },
   "chart.applyTemplate": {
    "domain": "chart",
-   "group": "charts",
+   "group": "chartSetup",
    "target": "chart",
    "risk": "confirm",
    "reversible": true,
@@ -1387,28 +1367,46 @@
    ],
    "fast": false,
    "protections": {
-    "nl": false,
-    "routing": false,
-    "args": false,
-    "execution": false,
-    "receipt": false,
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
     "refusal": false,
     "permission": true,
-    "undo": false,
-    "multiStep": false,
-    "phrasings": false
+    "undo": true,
+    "multiStep": true,
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 3,
    "evidence": {
-    "nl": [],
-    "routing": [],
-    "args": [],
-    "execution": [],
-    "receipt": [],
+    "nl": [
+     "chart.linkTab.b: \"link the Swing tab to group B\"",
+     "chart.linkTab.b: \"put the Swing tab in the blue link group\"",
+     "chart.linkTab.b: \"set the Swing tab's link color to B\""
+    ],
+    "routing": [
+     "chart.linkTab.b: \"link the Swing tab to group B\"",
+     "chart.linkTab.b: \"put the Swing tab in the blue link group\"",
+     "chart.linkTab.b: \"set the Swing tab's link color to B\""
+    ],
+    "args": [
+     "corpus chart.linkTab.b"
+    ],
+    "execution": [
+     "chart.linkTab.b (c)"
+    ],
+    "receipt": [
+     "chart.linkTab.b (c)"
+    ],
     "refusal": [],
     "permission": [],
-    "undo": [],
-    "multiStep": [],
+    "undo": [
+     "chart.linkTab.b: undo restores"
+    ],
+    "multiStep": [
+     "chart.linkTab.b: after an earlier turn"
+    ],
     "phrasings": []
    }
   },
@@ -2566,7 +2564,7 @@
   },
   "chartSetup.compareDisplay": {
    "domain": "chartSetup",
-   "group": "chartSetup",
+   "group": "charts",
    "target": "chart",
    "risk": "local",
    "reversible": true,
@@ -2588,7 +2586,7 @@
     "multiStep": true,
     "phrasings": true
    },
-   "phrasings": 6,
+   "phrasings": 10,
    "evidence": {
     "nl": [
      "compare.display.sameScale: \"put QQQ on the same scale\"",
@@ -2599,20 +2597,30 @@
      "compare.display.groupOnly: \"show only the comparisons\""
     ],
     "routing": [
+     "compare.display.sameScale: \"put QQQ on the same scale\"",
+     "compare.display.sameScale: \"move QQQ to the main price scale\"",
+     "compare.display.sameScale: \"make QQQ share the price scale\"",
      "compare.display.groupOnly: \"hide the base symbol\"",
-     "compare.display.groupOnly: \"group only\""
+     "compare.display.groupOnly: \"group only\"",
+     "compare.display.groupOnly: \"show only the comparisons\""
     ],
     "args": [
      "corpus compare.display.sameScale",
-     "corpus compare.display.groupOnly"
+     "corpus compare.display.groupOnly",
+     "corpus compare.display.onBoard.sameScale",
+     "corpus compare.display.onBoard.groupOnly"
     ],
     "execution": [
      "compare.display.sameScale (c)",
-     "compare.display.groupOnly (c)"
+     "compare.display.groupOnly (c)",
+     "compare.display.onBoard.sameScale (c)",
+     "compare.display.onBoard.groupOnly (c)"
     ],
     "receipt": [
      "compare.display.sameScale (c)",
-     "compare.display.groupOnly (c)"
+     "compare.display.groupOnly (c)",
+     "compare.display.onBoard.sameScale (c)",
+     "compare.display.onBoard.groupOnly (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -7747,27 +7755,45 @@
    ],
    "fast": true,
    "protections": {
-    "nl": false,
-    "routing": false,
-    "args": false,
-    "execution": false,
-    "receipt": false,
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
     "refusal": false,
     "permission": true,
     "undo": null,
     "multiStep": false,
-    "phrasings": false
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 4,
    "evidence": {
-    "nl": [],
-    "routing": [],
-    "args": [],
-    "execution": [],
-    "receipt": [],
+    "nl": [
+     "layout.saveCurrent.edited: \"save these changes to my layout\"",
+     "layout.saveCurrent.edited: \"save the layout\"",
+     "layout.saveCurrent.edited: \"save my current arrangement into the Swing layout\"",
+     "layout.saveCurrent.edited: \"keep these changes in my Swing layout\""
+    ],
+    "routing": [
+     "layout.saveCurrent.edited: \"save these changes to my layout\"",
+     "layout.saveCurrent.edited: \"save the layout\"",
+     "layout.saveCurrent.edited: \"save my current arrangement into the Swing layout\"",
+     "layout.saveCurrent.edited: \"keep these changes in my Swing layout\""
+    ],
+    "args": [
+     "corpus layout.saveCurrent.edited"
+    ],
+    "execution": [
+     "layout.saveCurrent.edited (c)"
+    ],
+    "receipt": [
+     "layout.saveCurrent.edited (c)"
+    ],
     "refusal": [],
     "permission": [],
-    "undo": [],
+    "undo": [
+     "layout.saveCurrent.edited: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }
@@ -8463,27 +8489,42 @@
    ],
    "fast": true,
    "protections": {
-    "nl": false,
-    "routing": false,
-    "args": false,
-    "execution": false,
-    "receipt": false,
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
     "refusal": false,
     "permission": true,
-    "undo": false,
+    "undo": true,
     "multiStep": false,
-    "phrasings": false
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 3,
    "evidence": {
-    "nl": [],
-    "routing": [],
-    "args": [],
-    "execution": [],
-    "receipt": [],
+    "nl": [
+     "pane.resize.volume: \"make the volume pane 30% of the chart height\"",
+     "pane.resize.volume: \"volume pane to 30 percent\"",
+     "pane.resize.volume: \"resize the volume section so it takes 30% of the chart\""
+    ],
+    "routing": [
+     "pane.resize.volume: \"make the volume pane 30% of the chart height\"",
+     "pane.resize.volume: \"volume pane to 30 percent\""
+    ],
+    "args": [
+     "corpus pane.resize.volume"
+    ],
+    "execution": [
+     "pane.resize.volume (c)"
+    ],
+    "receipt": [
+     "pane.resize.volume (c)"
+    ],
     "refusal": [],
     "permission": [],
-    "undo": [],
+    "undo": [
+     "pane.resize.volume: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }
@@ -9032,6 +9073,60 @@
     "phrasings": []
    }
   },
+  "screener.explain": {
+   "domain": "screener",
+   "group": "screener",
+   "target": "screener",
+   "risk": "local",
+   "reversible": true,
+   "undo": "none",
+   "query": true,
+   "surfaces": [
+    "*"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": null,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "screener.explain: \"why is ZQAA in my Momentum Screen results\"",
+     "screener.explain: \"why isn't ZQAA in my Momentum Screen\"",
+     "screener.explain: \"which conditions of my Momentum Screen does ZQAA fail\"",
+     "screener.explain: \"how close is ZQAA to passing my Momentum Screen\""
+    ],
+    "routing": [
+     "screener.explain: \"why is ZQAA in my Momentum Screen results\"",
+     "screener.explain: \"why isn't ZQAA in my Momentum Screen\"",
+     "screener.explain: \"which conditions of my Momentum Screen does ZQAA fail\"",
+     "screener.explain: \"how close is ZQAA to passing my Momentum Screen\""
+    ],
+    "args": [
+     "corpus screener.explain"
+    ],
+    "execution": [
+     "screener.explain (c)"
+    ],
+    "receipt": [
+     "screener.explain (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
   "screener.listSaved": {
    "domain": "screener",
    "group": "screener",
@@ -9242,7 +9337,7 @@
     "multiStep": true,
     "phrasings": true
    },
-   "phrasings": 30,
+   "phrasings": 34,
    "evidence": {
     "nl": [
      "screener.adr: \"find stocks with ADR above 5%\"",
@@ -9250,7 +9345,7 @@
      "screener.adr: \"show me names with ADR greater than 5 percent\"",
      "screener.adr: \"scan for ADR > 5%\"",
      "screener.adr: \"which stocks have an ADR above 5%\"",
-     "earnings.this-week: \"what's on the calendar this week\""
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\""
     ],
     "routing": [
      "screener.adr: \"find stocks with ADR above 5%\"",
@@ -9258,31 +9353,31 @@
      "screener.adr: \"show me names with ADR greater than 5 percent\"",
      "screener.adr: \"scan for ADR > 5%\"",
      "screener.adr: \"which stocks have an ADR above 5%\"",
-     "earnings.this-week: \"what's on the calendar this week\""
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\""
     ],
     "args": [
      "corpus screener.adr",
+     "corpus screener.createFromWords",
      "corpus earnings.this-week",
      "corpus scan.owner-momentum",
      "corpus scan.refine.sector",
-     "corpus scan.refine.price",
-     "corpus scan.refine.sort"
+     "corpus scan.refine.price"
     ],
     "execution": [
      "screener.adr (c)",
+     "screener.createFromWords (c)",
      "earnings.this-week (c)",
      "scan.owner-momentum (c)",
      "scan.refine.sector (c)",
-     "scan.refine.price (c)",
-     "scan.refine.sort (c)"
+     "scan.refine.price (c)"
     ],
     "receipt": [
      "screener.adr (c)",
+     "screener.createFromWords (c)",
      "earnings.this-week (c)",
      "scan.owner-momentum (c)",
      "scan.refine.sector (c)",
-     "scan.refine.price (c)",
-     "scan.refine.sort (c)"
+     "scan.refine.price (c)"
     ],
     "refusal": [
      "refuse.rs-rank-hidden"
@@ -9292,12 +9387,12 @@
      "GW-25.scan-conversation"
     ],
     "multiStep": [
+     "screener.createFromWords: 2-op plan",
      "scan.refine.sector: after an earlier turn",
      "scan.refine.price: after an earlier turn",
      "scan.refine.sort: after an earlier turn",
      "scan.sector-word: after an earlier turn",
-     "GW-06.hidden-field-refused",
-     "GW-25.scan-conversation"
+     "GW-06.hidden-field-refused"
     ],
     "phrasings": []
    }
@@ -9326,28 +9421,38 @@
     "multiStep": false,
     "phrasings": true
    },
-   "phrasings": 4,
+   "phrasings": 12,
    "evidence": {
     "nl": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
-     "screener.runSaved: \"open my saved Momentum Screen and run it\""
+     "screener.runSaved: \"open my saved Momentum Screen and run it\"",
+     "screener.compareSaved: \"which names are in both my Momentum Screen and my Pullback Screen\"",
+     "screener.compareSaved: \"what do my Momentum Screen and Pullback Screen have in common\""
     ],
     "routing": [
      "screener.runSaved: \"run my Momentum Screen\"",
      "screener.runSaved: \"run the Momentum Screen\"",
      "screener.runSaved: \"show me the results of my Momentum Screen\"",
-     "screener.runSaved: \"open my saved Momentum Screen and run it\""
+     "screener.runSaved: \"open my saved Momentum Screen and run it\"",
+     "screener.compareSaved: \"which names are in both my Momentum Screen and my Pullback Screen\"",
+     "screener.compareSaved: \"what do my Momentum Screen and Pullback Screen have in common\""
     ],
     "args": [
-     "corpus screener.runSaved"
+     "corpus screener.runSaved",
+     "corpus screener.compareSaved",
+     "corpus screener.runSavedAsOf"
     ],
     "execution": [
-     "screener.runSaved (c)"
+     "screener.runSaved (c)",
+     "screener.compareSaved (c)",
+     "screener.runSavedAsOf (c)"
     ],
     "receipt": [
-     "screener.runSaved (c)"
+     "screener.runSaved (c)",
+     "screener.compareSaved (c)",
+     "screener.runSavedAsOf (c)"
     ],
     "refusal": [],
     "permission": [],
@@ -9374,44 +9479,54 @@
     "routing": true,
     "args": true,
     "execution": true,
-    "receipt": false,
+    "receipt": true,
     "refusal": true,
     "permission": true,
     "undo": false,
     "multiStep": true,
     "phrasings": true
    },
-   "phrasings": 4,
+   "phrasings": 8,
    "evidence": {
     "nl": [
      "screener.saveAs: \"save this screen as ADR Leaders\"",
      "screener.saveAs: \"save that scan as ADR Leaders\"",
      "screener.saveAs: \"save these results as a screen called ADR Leaders\"",
-     "screener.saveAs: \"keep this screen, call it ADR Leaders\""
+     "screener.saveAs: \"keep this screen, call it ADR Leaders\"",
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\"",
+     "screener.createFromWords: \"make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars\""
     ],
     "routing": [
      "screener.saveAs: \"save this screen as ADR Leaders\"",
      "screener.saveAs: \"save that scan as ADR Leaders\"",
      "screener.saveAs: \"save these results as a screen called ADR Leaders\"",
-     "screener.saveAs: \"keep this screen, call it ADR Leaders\""
+     "screener.saveAs: \"keep this screen, call it ADR Leaders\"",
+     "screener.createFromWords: \"build me a screen for stocks with ADR over 4% and price over $10, call it Swing\"",
+     "screener.createFromWords: \"make a new scan called Swing for names with an ADR above 4 percent trading over 10 dollars\""
     ],
     "args": [
      "corpus screener.saveAs",
+     "corpus screener.createFromWords",
      "refuse.screener.saveAs.dismissed"
     ],
     "execution": [
-     "screener.saveAs (c)"
+     "screener.saveAs (c)",
+     "screener.createFromWords (c)"
     ],
-    "receipt": [],
+    "receipt": [
+     "screener.createFromWords (c)"
+    ],
     "refusal": [
      "refuse.screener.saveAs.dismissed"
     ],
     "permission": [
-     "screener.saveAs: waits for Apply"
+     "screener.saveAs: waits for Apply",
+     "screener.createFromWords: waits for Apply"
     ],
     "undo": [],
     "multiStep": [
-     "screener.saveAs: after an earlier turn"
+     "screener.saveAs: after an earlier turn",
+     "screener.createFromWords: 2-op plan"
     ],
     "phrasings": []
    }
@@ -15966,27 +16081,43 @@
    ],
    "fast": false,
    "protections": {
-    "nl": false,
-    "routing": false,
-    "args": false,
-    "execution": false,
-    "receipt": false,
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
     "refusal": false,
     "permission": true,
-    "undo": false,
+    "undo": true,
     "multiStep": false,
-    "phrasings": false
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 3,
    "evidence": {
-    "nl": [],
-    "routing": [],
-    "args": [],
-    "execution": [],
-    "receipt": [],
+    "nl": [
+     "widget.move.left: \"move the AMD chart to the far left and make it 8 columns\"",
+     "widget.move.left: \"put the right chart on the left side, 8 cells across\"",
+     "widget.move.left: \"drag the AMD chart over to the left, narrower: 8 columns\""
+    ],
+    "routing": [
+     "widget.move.left: \"move the AMD chart to the far left and make it 8 columns\"",
+     "widget.move.left: \"put the right chart on the left side, 8 cells across\"",
+     "widget.move.left: \"drag the AMD chart over to the left, narrower: 8 columns\""
+    ],
+    "args": [
+     "corpus widget.move.left"
+    ],
+    "execution": [
+     "widget.move.left (c)"
+    ],
+    "receipt": [
+     "widget.move.left (c)"
+    ],
     "refusal": [],
     "permission": [],
-    "undo": [],
+    "undo": [
+     "widget.move.left: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }
@@ -16144,27 +16275,44 @@
    ],
    "fast": true,
    "protections": {
-    "nl": false,
-    "routing": false,
-    "args": false,
-    "execution": false,
-    "receipt": false,
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
     "refusal": false,
     "permission": true,
-    "undo": false,
+    "undo": true,
     "multiStep": false,
-    "phrasings": false
+    "phrasings": true
    },
-   "phrasings": 0,
+   "phrasings": 4,
    "evidence": {
-    "nl": [],
-    "routing": [],
-    "args": [],
-    "execution": [],
-    "receipt": [],
+    "nl": [
+     "widget.resize.wider: \"make the left chart 4 columns wider\"",
+     "widget.resize.wider: \"widen the NVDA chart by 4\"",
+     "widget.resize.wider: \"drag the left chart's right edge 4 cells to the right\"",
+     "widget.resize.wider: \"give the NVDA chart 4 more columns of width\""
+    ],
+    "routing": [
+     "widget.resize.wider: \"make the left chart 4 columns wider\"",
+     "widget.resize.wider: \"widen the NVDA chart by 4\"",
+     "widget.resize.wider: \"drag the left chart's right edge 4 cells to the right\""
+    ],
+    "args": [
+     "corpus widget.resize.wider"
+    ],
+    "execution": [
+     "widget.resize.wider (c)"
+    ],
+    "receipt": [
+     "widget.resize.wider (c)"
+    ],
     "refusal": [],
     "permission": [],
-    "undo": [],
+    "undo": [
+     "widget.resize.wider: undo restores"
+    ],
     "multiStep": [],
     "phrasings": []
    }

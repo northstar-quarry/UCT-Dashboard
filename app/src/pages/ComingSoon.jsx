@@ -9,13 +9,13 @@ import styles from './ComingSoon.module.css'
 // Scans — linking "today's Morning Wire" would send people somewhere it isn't.
 const SUBSTACK_URL = 'https://unchartedterritoryy.substack.com'
 
-// Launch target: Sat Dec 5 2026, 9am ET (owner's date — pushed back three
-// weeks from Nov 14, which was itself pushed back from Oct 16 and Sep 19).
-// Still deliberately NOT labelled "opening bell": Dec 5 is a Saturday, so
-// there is no session that day, and the first Morning Wire members receive
-// is Mon Dec 7. EST (DST ended Nov 1), so the offset is -05:00.
+// Launch target: Fri Jan 1 2027, 9am ET (owner's date — pushed back from
+// Dec 5, which was itself pushed back from Nov 14, Oct 16 and Sep 19).
+// Still deliberately NOT labelled "opening bell": Jan 1 is New Year's Day, a
+// market holiday, so there is no session that day, and the first Morning Wire
+// members receive is Mon Jan 4. EST, so the offset is -05:00.
 // Override without a code change via VITE_LAUNCH_DATE (ISO-8601 with offset).
-const FALLBACK_LAUNCH = '2026-12-05T09:00:00-05:00'
+const FALLBACK_LAUNCH = '2027-01-01T09:00:00-05:00'
 const LAUNCH_ISO = import.meta.env.VITE_LAUNCH_DATE || FALLBACK_LAUNCH
 
 function launchDate() {
@@ -23,7 +23,7 @@ function launchDate() {
   return Number.isNaN(d.getTime()) ? new Date(FALLBACK_LAUNCH) : d
 }
 
-// Short "DEC 5" label for the terminus annotation on the curve.
+// Short "JAN 1" label for the terminus annotation on the curve.
 function terminusLabel(d) {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York', month: 'short', day: 'numeric',

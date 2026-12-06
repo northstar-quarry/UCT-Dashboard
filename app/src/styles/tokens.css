@@ -230,6 +230,8 @@
      and every Signature surface follows. */
   --signature-panel: #111214;
   --signature-card: #1a1b1f;
+  --signature-raised: #222327;
+  --signature-row: #26282c;
   --signature-well: #0f1012;
   --signature-sel: #2c2e33;
   --signature-line: #2a2c31;

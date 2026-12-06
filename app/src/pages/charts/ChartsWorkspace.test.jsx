@@ -232,10 +232,12 @@ test('every workspace action a member needs is still reachable from the toolbar'
     // Adding a widget is now the WIDGETS menu's iconified chip grid — a representative
     // chip (Theme Tracker) being reachable proves the add affordance survived.
     /theme tracker/i, /merge widgets/i, /new layout/i, /open layout/i,
-    /save layout/i, /multi chart/i, /pop out layout/i,
+    /save layout/i, /pop out layout/i,
   ]) {
     expect(toolbarButton(name), `the toolbar no longer reaches ${name}`).toBeTruthy()
   }
+  // Multi chart moved out of the menus onto the dock as a permanent tab (owner 12-04).
+  expect(dockButton('Multi chart'), 'the toolbar no longer reaches Multi chart').toBeTruthy()
 })
 
 // Open the anchored WIDGETS quick-add menu and return its widget CHIPS — the buttons the
@@ -783,10 +785,17 @@ test('New Layout wipes the board to empty and persists the blank state', () => {
   )
 })
 
-test('the toolbar opens the MultiChartMenu', () => {
+test('Multi chart is a permanent dock tab; in the grid, the grid-size button opens the MultiChartMenu (owner 12-04)', () => {
   renderWS()
   expect(screen.queryByTestId('multichart-menu')).not.toBeInTheDocument()
-  clickToolbar(/multi chart/i)
+  // no longer a Layouts-menu dropdown
+  expect(toolbarButton(/multi chart/i), 'Multi Chart is still offered in the Layouts menu').toBeNull()
+  const tab = dockButton('Multi chart')
+  expect(tab, 'the dock has no permanent Multi chart tab').toBeTruthy()
+  act(() => { tab.click() })
+  expect(screen.getByTestId('multichart-grid')).toBeInTheDocument()
+  expect(dockButton('Multi chart')).toHaveAttribute('aria-current', 'true')
+  act(() => { screen.getByRole('button', { name: /^Grid size:/ }).click() })
   expect(screen.getByTestId('multichart-menu')).toBeInTheDocument()
 })
 
@@ -801,10 +810,10 @@ test('grid mode renders MultiChartGrid when multichart_state has mode:"grid"', (
   expect(toolbarButton(/add widget/i), 'Add Widget is still offered in grid mode').toBeNull()
   expect(toolbarButton(/save layout/i), 'Save Layout is still offered in grid mode').toBeNull()
   expect(screen.getByRole('button', { name: 'Workspace' })).toBeInTheDocument()
-  // Open layout + Multi Chart stay available in grid mode (both are the entry
-  // points that persist across modes).
+  // Open layout stays available in grid mode; the grid's own control is the grid-size button
+  // (Multi chart itself is the dock's permanent tab, owner 12-04).
   expect(toolbarButton(/open layout/i)).toBeTruthy()
-  expect(toolbarButton(/multi chart/i)).toBeTruthy()
+  expect(toolbarButton(/^Grid size:/)).toBeTruthy()
 })
 
 // ── Pop-out ────────────────────────────────────────────────────────────────

@@ -111,6 +111,7 @@ def _res() -> Dict[str, "re.Pattern[str]"]:
         "tf_word": re.compile(r["tfWord"], re.I),
         "after": re.compile(r["tfContextAfter"], re.I),
         "before": re.compile(r["tfContextBefore"], re.I),
+        "habit": re.compile(r["tfContextHabit"], re.I),
         "possessive": re.compile(r["possessiveTicker"]),   # case-SENSITIVE
         "adjacent": re.compile(r["adjacentTicker"]),       # case-SENSITIVE
         # ⭐ P3: "CAN SLIM" is a method, not ticker CAN (space or hyphen between words)
@@ -203,7 +204,11 @@ def is_advisory(message: Any) -> bool:
 @functools.lru_cache(maxsize=1)
 def _naming() -> Tuple["re.Pattern[str]", "re.Pattern[str]"]:
     n = rules()["naming"]
-    return re.compile(n["cue"], re.I), re.compile(n["stop"], re.I)
+    # ⭐⭐ (2026-12-04, capability matrix HD001) the STOP is case-sensitive: a lowercase connective ends a name ("call it
+    # Swing Line and colour it red"), a Title-Case one inside it does not ("rename it to My On Balance Volume" was cut to
+    # "My", and "On Balance Volume" read as a request for that indicator, so the rename was answered as already built).
+    # The browser reads the same rule (`derivedName.NAMING_STOP`).
+    return re.compile(n["cue"], re.I), re.compile(n["stop"])
 
 
 def _cue_name(raw: str) -> str:
@@ -353,6 +358,12 @@ def other_symbol(message: Any, chart: Any = None) -> Optional[str]:
     return _other_symbol(message, _norm_sym(chart.get("sym")))
 
 
+def habit_before(message: Any, at: int) -> bool:
+    """Is the timeframe at ``message[at]`` part of what the member says they usually do ("I mostly use daily charts")?
+    Context, never the ask (`tfContextHabit`)."""
+    return isinstance(message, str) and bool(_res()["habit"].search(message[:max(0, at)]))
+
+
 def _wanted_timeframe(message: str) -> Optional[str]:
     res = _res()
     hits: List[Tuple[int, int, str]] = []
@@ -367,6 +378,11 @@ def _wanted_timeframe(message: str) -> Optional[str]:
         code = {"daily": "D", "weekly": "W", "monthly": "M", "hourly": "60m"}[m.group(1).lower()]
         hits.append((m.start(), m.end(), code))
     for start, end, code in sorted(hits):
+        # ⭐⭐ (2026-12-05, capability matrix sealed half: 2; dev Set I "long") A TIMEFRAME IN WHAT THE MEMBER SAYS THEY
+        # USUALLY DO IS CONTEXT, NOT THE ASK: "I've been trading for a few years and mostly use daily charts, ... plot the
+        # 14 RSI" on a weekly chart was refused as a request for daily bars (`tfContextHabit`; the browser holds the same)
+        if res["habit"].search(message[:start]):
+            continue
         if res["after"].search(message[end:]) or res["before"].search(message[:start]):
             return code
     return None

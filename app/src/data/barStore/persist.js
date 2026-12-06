@@ -54,6 +54,7 @@ import { ACTION, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from
 import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing } from './reducer'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh } from '../deviceStore/fresh'
+import { isRthBar } from '../../components/chart/barTime'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { onDeviceStoreKill, deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { registerBarHolder } from '../../lib/barBudget'
@@ -417,11 +418,39 @@ export function createPersist({
     if (!before) return null
     if (before.restSeen) return 'answered'
     if (_empty(before) || before.source === 'device') return null
-    if (_stamped(before)) return 'stamped'
-    if (before.developing && !_devEq(before.developing, ownDev)) return 'forming'
-    if (!deviceCopyFresh(got.through, p.tf, now())) return 'not-fresh'
+    // ⭐ (2026-12-05) ...UNLESS THE SAVED ANSWER IS BEHIND THE DEVICE COPY. A returning member's browser holds a saved
+    // answer for every ticker they opened on an earlier day, and it took the key: the device's fresh copy was refused
+    // ('stamped'), the saved one did not paint (behind the session), and the switch waited for the server (measured on a
+    // returning profile: 6 of 20 late first visits, 73-369 ms). A saved answer whose newest row is OLDER than the device
+    // copy's is joined like any other local copy: only by a fresh device copy, only with no forming bar of its own, and
+    // the reducer joins them only where the rows they share prove one price basis. One that is as new stays its own.
+    const stamped = _stamped(before)
+    if (before.developing && !_devEq(before.developing, ownDev)) return stamped ? 'stamped' : 'forming'
+    if (!deviceCopyFresh(got.through, p.tf, now())) return stamped ? 'stamped' : 'not-fresh'
     const last = normT(got.rows[got.rows.length - 1].t, p.tf)
-    const tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    // ⭐ (2026-12-05) THE TAIL THE DEVICE COPY IS HELD TO IS THE HELD COPY'S NEWEST REGULAR-SESSION ROW. The device packs
+    // hold the regular session only; a held intraday copy (the lake's rows, a saved answer) ends with that day's
+    // after-hours rows, so its tail read "newer" than a device copy complete through the same close and every such key
+    // refused it ('held-newer' / 'stamped', measured: held 17 rows 12-04 09:00..12-05 00:00 UTC against a device copy
+    // ending 12-04 20:30). Rows after the close are not rows the device copy could hold or replace: the join keeps them.
+    // Only where the device copy vouches past them (`through`), and never a forming bar.
+    let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    if (isIntradayTf(p.tf) && !before.developing && tail > last && Number.isFinite(got.through) && tail < got.through) {
+      let i = before.bars.length - 1
+      while (i >= 0 && before.bars[i].t > last && !isRthBar(before.bars[i].t)) i--
+      if (i < 0 || before.bars[i].t <= last) tail = i < 0 ? -Infinity : before.bars[i].t
+    }
+    // ⭐ (2026-12-05) ...OR AS NEW AND NO DEEPER. A ticker opened earlier the same evening leaves a saved answer that ends on
+    // the device copy's own last row and holds the answer's first page only (measured on a returning profile: 16, 77, 104
+    // and 144 rows on keys whose device copy held 616 to 1,138). It took the key, was short of the view, and the switch
+    // waited for the server with the whole view on the device (5 of 10 late first visits, 105-280 ms). A saved answer that
+    // ends where the device copy ends and starts no earlier holds nothing the device copy lacks: joined like one behind it.
+    // One that is deeper stays its own (its own paint rule).
+    if (stamped) {
+      if (last > tail) return null
+      const first = before.bars.length ? before.bars[0].t : Infinity
+      return last === tail && normT(got.rows[0].t, p.tf) <= first ? null : 'stamped'
+    }
     if (!(last >= tail)) return 'held-newer'
     return null
   }
