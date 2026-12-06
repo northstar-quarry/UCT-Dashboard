@@ -2691,7 +2691,10 @@ def nl1_coerce_ops(env: Any, capabilities: list[dict]) -> Any:
 
 #: the CLOSED set of plan faults the default path repairs (DESIGN-PLAN-REPAIR-1206.md). Anything else — a rail, a refusal, a
 #: claim, `unsupported`, more than MAX_OPS, an unreadable reply — is never a fault here and is served exactly as before.
-PLAN_FAULTS = ("a1_empty_plan", "a2_unknown_action", "a3_unknown_target", "a4_args_schema", "a5_talk_with_writes")
+#: ⛔ AUDIT-1 (#4074, the REF-SHIFT door): an UNKNOWN TARGET REF is never repaired. Told "ref X is unknown", the model's cheapest
+#: fix is ANOTHER live ref — a safe ask turned into a wrong-object write. A plan holding one is not repaired at all (even beside
+#: another fault): it keeps today's outcome (sanitize_envelope asks "Which one do you mean?").
+PLAN_FAULTS = ("a1_empty_plan", "a2_unknown_action", "a4_args_schema", "a5_talk_with_writes")
 
 
 def _writes_in_talk(ops: list, cap_names: set[str]) -> list[str]:
@@ -2718,6 +2721,18 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
         if code not in codes:
             codes.append(code)
         errors.append(sentence)
+    known = set(valid_refs)
+    for o in ops:
+        if str(o.get("target") or "") not in known:
+            return [], []                     # an unknown ref anywhere: never repaired (the ref-shift door), asked as before
+        a = o.get("args") if isinstance(o.get("args"), dict) else None
+        if a is None and "args_json" in o:
+            try:
+                a = json.loads(o.get("args_json") or "{}")
+            except (TypeError, ValueError):
+                a = None
+        if isinstance(a, dict) and isinstance(a.get("as"), str) and a["as"]:
+            known.add(a["as"])
     if disp in ("answer", "clarify"):
         writes = _writes_in_talk(ops, set(by_name))
         if writes and not (writes == [UNDO_ACTION] and len(ops) == 1):
@@ -2728,7 +2743,6 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
         if not ops:
             fault("a1_empty_plan", f"Your disposition is {disp} but ops is empty, so nothing would change. Plan the change the "
                                    "member asked for with ops, or answer / clarify if they asked for no change.")
-        known = set(valid_refs)
         for o in ops:
             name = str(o.get("action") or "")
             cap = by_name.get(name)
@@ -2748,23 +2762,21 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
             if not (isinstance(args, dict) and args_match(cap["args"], args)):
                 fault("a4_args_schema", f"The arguments for {name} do not match its schema (its args: "
                                         f"{', '.join(sorted(cap['args'].get('properties') or {}))}).")
-            target = str(o.get("target") or "")
-            if target not in known:
-                fault("a3_unknown_target", f"{name} targets {_clean(target, 24)!r}, which is not a ref in <workspace_context> "
-                                           f"(use a ref of a {cap['target']} target listed there).")
-            alias = args.get("as") if isinstance(args, dict) else None
-            if isinstance(alias, str) and alias:
-                known.add(alias)
     return codes, errors[:MAX_REPAIR_ERRORS]
 
 
-def clamp_talk_repair(envelope: dict, usage: dict) -> dict:
-    """⛔ AUDIT-2 condition 1: a plan repaired from a TALK reply that carried writes (a5) never runs at once. If what came back
-    keeps a write, it is an approval card (propose), whatever the model said. Never makes anything LESS guarded."""
-    if ("a5_talk_with_writes" not in (usage.get("repair_cause") or []) or not isinstance(envelope, dict)
-            or envelope.get("disposition") != "apply"):
+def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = None) -> dict:
+    """A repaired plan never runs at once when the repair could have changed WHAT it writes. Never makes anything LESS guarded.
+    ⛔ AUDIT-2 condition 1 (a5): repaired from a TALK reply that carried writes, a plan that keeps a write is a card (propose).
+    ⛔ AUDIT-1 (#4074, a4): repaired from args off schema, a plan whose write targets any ref the faulted plan did not name
+    (`from_targets`: the first plan's op targets) is a card — only a plan that fixes the args on the SAME targets applies."""
+    cause = usage.get("repair_cause") or []
+    if not isinstance(envelope, dict) or envelope.get("disposition") != "apply":
         return envelope
-    if any(isinstance(o, dict) and o.get("action") not in DATA_READ_ACTIONS for o in envelope.get("ops") or []):
+    writes = [o for o in envelope.get("ops") or [] if isinstance(o, dict) and o.get("action") not in DATA_READ_ACTIONS]
+    if "a5_talk_with_writes" in cause and writes:
+        return {**envelope, "disposition": "propose"}
+    if "a4_args_schema" in cause and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
         return {**envelope, "disposition": "propose"}
     return envelope
 
@@ -3125,6 +3137,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     kn_ref = next((str(r.get("ref")) for r in ((context or {}).get("playbook") or [])
                    if isinstance(r, dict) and str(r.get("ref") or "") in valid_refs), None) if kn_caps else None
     repaired = bool(repair_in)               # a repair request (or one already made here) is never repaired again
+    repair_from: set[str] = set()            # plan repair: the faulted first plan's op targets (clamp_repair)
     if repair_in:
         usage["repaired"] = "browser"
     for round_ in range(MAX_RESEARCH_CALLS + 1):
@@ -3253,6 +3266,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     repaired = True
                     usage["repaired"] = "server"
                     usage["repair_cause"] = causes
+                    repair_from = {str(o.get("target") or "") for o in env.get("ops") or [] if isinstance(o, dict)}
                     messages = messages + extra
                     continue
         if kn_on and not asks_groups and not usage.get("hidden_phrase") and isinstance(env, dict):
@@ -3409,7 +3423,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             envelope = enforce_approval(finish(sanitize_envelope(env, valid_refs, cap_names, unselected_ids,
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
-            envelope = clamp_talk_repair(envelope, usage)
+            envelope = clamp_repair(envelope, usage, repair_from)
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
             usage["latency_ms"] = int((time.monotonic() - started) * 1000)
@@ -3439,7 +3453,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              claim_repaired=bool(usage.get("false_claim")),
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
-        envelope = clamp_talk_repair(envelope, usage)
+        envelope = clamp_repair(envelope, usage, repair_from)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
         usage["latency_ms"] = int((time.monotonic() - started) * 1000)

@@ -2,10 +2,12 @@
 
 Holds the server to:
   • flag OFF: every faulted plan is served exactly as before (one model call, today's outcome);
-  • flag ON: each fault of the CLOSED set (a1 empty plan, a2 unknown action, a3 unknown target, a4 args off schema, a5 a
-    talk reply carrying writes) gets ONE repair round with machine-readable errors, and whatever comes back passes every
+  • flag ON: each fault of the CLOSED set (a1 empty plan, a2 unknown action, a4 args off schema, a5 a talk reply carrying
+    writes) gets ONE repair round with machine-readable errors, and whatever comes back passes every
     check like a first answer;
   • a repaired a5 plan that keeps a write is an approval card (propose), never applied at once (AUDIT-2 condition 1);
+  • ⛔ AUDIT-1 (#4074, the ref-shift door): an UNKNOWN TARGET REF is never repaired — not alone, not beside another fault —
+    and keeps today's ask; a repaired a4 plan that writes a target the faulted plan did not name is a card (propose);
   • never triggered by a rail / refusal / claim / R-05 hidden phrase / unsupported / MAX_OPS / need_groups, never with no
     call left or over the turn cap, never twice (shared with the claim and study-date repairs), never on a browser repair,
     and never on any call but the turn's FIRST model reply (nothing has run yet);
@@ -35,6 +37,7 @@ BAD_TARGET = {"action": "chart.setType", "target": "c9", "args": {"type": "bars"
 GHOST = {"action": "broker.buy", "target": "c1", "args": {}}
 BAD_ARGS = {"action": "chart.setType", "target": "c1", "args_json": json.dumps({"kind": "bars"})}     # compact op, wrong key
 RENAME_OP = {"action": "watchlist.rename", "target": "w1", "args": {"name": "Swing Trades"}}
+EMPTY = env("apply", ops=[], reply="Sure.")                                   # a1: the cheapest faulted plan
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +75,6 @@ def test_the_flag_is_off_unless_set_to_1(monkeypatch):
 FAULTS = [
     ("a1_empty_plan", env("apply", ops=[], reply="Sure."), "ops is empty"),
     ("a2_unknown_action", env("apply", ops=[GHOST]), "'broker.buy'"),
-    ("a3_unknown_target", env("apply", ops=[BAD_TARGET]), "'c9'"),
     ("a5_talk_with_writes", env("answer", ops=[GOOD], reply="Switching to bars."), "chart.setType"),
 ]
 
@@ -132,16 +134,16 @@ def test_a5_does_not_fire_on_a_talk_reply_of_data_reads_or_the_lone_undo(on):
 
 
 def test_an_approval_is_never_loosened_by_a_repair(on):
-    c = caller_of(_resp(env("apply", ops=[{**RENAME_OP, "target": "w9"}])), _resp(env("apply", ops=[RENAME_OP])))
+    c = caller_of(_resp(env("apply", ops=[{**RENAME_OP, "args": {"name": 7}}])), _resp(env("apply", ops=[RENAME_OP])))
     out = run(c, message="rename swing to swing trades")
-    assert out["usage"]["repair_cause"] == ["a3_unknown_target"] and out["envelope"]["disposition"] == "propose"
+    assert out["usage"]["repair_cause"] == ["a4_args_schema"] and out["envelope"]["disposition"] == "propose"
 
 
 # ── never: the closed trigger set (negative pins) ─────────────────────────────────────────────────────────────────────
 def test_never_twice_a_second_fault_after_the_repair_is_served_as_before(on):
-    c = caller_of(_resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[GOOD])))
+    c = caller_of(_resp(EMPTY), _resp(EMPTY), _resp(env("apply", ops=[GOOD])))
     out = run(c)
-    assert len(c.calls) == 2 and out["envelope"]["disposition"] == "clarify" and out["envelope"]["ops"] == []
+    assert len(c.calls) == 2 and out["envelope"]["disposition"] == "answer" and out["envelope"]["ops"] == []
 
 
 class _Meter:
@@ -161,16 +163,16 @@ class _Meter:
 @pytest.mark.parametrize("meter,why", [(_Meter(left=0), "no_call"), (_Meter(left=1, affords=False), "turn_cap")])
 def test_never_without_a_call_left_or_over_the_turn_cap(on, monkeypatch, meter, why):
     monkeypatch.setattr(turn, "_paid", lambda m, category, fn, **kw: fn(**kw))
-    c = caller_of(_resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[GOOD])))
+    c = caller_of(_resp(EMPTY), _resp(env("apply", ops=[GOOD])))
     out = run(c, meter=meter)
     assert len(c.calls) == 1 and out["usage"]["repair_skipped"] == why and "repaired" not in out["usage"]
-    assert out["usage"]["plan_fault"] == ["a3_unknown_target"] and out["envelope"]["disposition"] == "clarify"
+    assert out["usage"]["plan_fault"] == ["a1_empty_plan"] and out["envelope"]["disposition"] == "answer"
 
 
 def test_the_repair_call_is_metered_as_repair(on, monkeypatch):
     seen = []
     monkeypatch.setattr(turn, "_paid", lambda m, category, fn, **kw: (seen.append(category), fn(**kw))[1])
-    c = caller_of(_resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[GOOD])))
+    c = caller_of(_resp(EMPTY), _resp(env("apply", ops=[GOOD])))
     run(c, meter=_Meter())
     assert seen == ["turn", "repair"]
 
@@ -210,12 +212,12 @@ def test_never_on_a_false_claim_and_never_after_the_claim_repair(on):
     # the claim repair is the turn's one round; the plan it brings back is faulted (unknown target): no second repair
     bad = {"action": "indicatorAlert.create", "target": "nowhere",
            "args": {"instance": "inst:ema:1", "plot": "ema", "condition": "cross_above", "threshold": None}}
-    c = caller_of(_resp(env("unsupported", reply=LT4_REPLY, cat="alerts")), _resp(env("propose", ops=[bad])), _resp(env("apply", ops=[GOOD])))
-    out = turn.run_turn(message="mark when the 9 ema crosses above the 20 on this chart", context=CLAIM_CTX, history=[],
-                        capabilities=CLAIM_CAPS, caller=c)
-    assert len(c.calls) == 2 and out["usage"]["false_claim"] == "indicatorAlerts"
-    assert "repair_cause" not in out["usage"] and "plan_fault" not in out["usage"]
-    assert out["envelope"]["disposition"] == "clarify" and out["envelope"]["ops"] == []
+    c = caller_of(_resp(env("unsupported", reply=LT4_REPLY, cat="alerts")), _resp(env("propose", ops=[{**bad, "target": "indicatorAlerts", "args": {"x": 1}}])),
+                  _resp(env("apply", ops=[GOOD])))
+    with pytest.raises(turn.TurnError):                            # served as before: args off schema end the turn, said
+        turn.run_turn(message="mark when the 9 ema crosses above the 20 on this chart", context=CLAIM_CTX, history=[],
+                      capabilities=CLAIM_CAPS, caller=c)
+    assert len(c.calls) == 2                                       # the claim repair was the one round: no third call
 
 
 def test_never_with_a_study_dates_repair_the_shared_round_is_spent(on, monkeypatch):
@@ -223,7 +225,7 @@ def test_never_with_a_study_dates_repair_the_shared_round_is_spent(on, monkeypat
     monkeypatch.setattr(turn, "study_dates_problem", lambda env_, msg: "The study must carry the dates the member named." if
                         isinstance(env_, dict) and env_.get("_first") else None)
     first = {**env("apply", ops=[GOOD]), "_first": True}
-    c = caller_of(_resp(first), _resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[GOOD])))
+    c = caller_of(_resp(first), _resp(EMPTY), _resp(env("apply", ops=[GOOD])))
     out = run(c, capabilities=ALL + [{"name": "study.run", "domain": "study", "target": "chart", "risk": "local",
                                        "reversible": True, "summary": "Run a study.", "hints": None, "args": ARGS0}])
     assert len(c.calls) == 2 and out["usage"]["study_dates"] == "repaired" and "repair_cause" not in out["usage"]
@@ -240,7 +242,7 @@ def test_never_after_the_first_model_reply_a_post_research_reply_is_not_repaired
     # round 1 (after research) returns a faulted plan: nothing is repaired (only the turn's FIRST reply ever is)
     monkeypatch.setattr(turn, "_research", lambda q, r: {"answer": "a", "citations": []})
     research = env("answer", reply="Let me check.", research={"query": "latest nvda news", "recency": "week"})
-    c = caller_of(_resp(research), _resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[GOOD])))
+    c = caller_of(_resp(research), _resp(EMPTY), _resp(env("apply", ops=[GOOD])))
     out = run(c, message="what's the latest news on nvda?")
     assert len(c.calls) == 2 and "plan_fault" not in out["usage"] and "repaired" not in out["usage"]
 
@@ -261,7 +263,7 @@ def test_never_on_a_request_for_more_groups_even_with_a_faulted_plan(on):
     # request's second call; nothing is repaired first (and plan_faults itself reads no fault on a group request)
     routing = {"version": 1, "groups": [{"id": "charts", "title": "Charts"}, {"id": "indicatorAlerts", "title": "Indicator alerts"},
                                         {"id": "agent", "title": "UCT Agent"}], "selected": ["charts", "agent"]}
-    first = {**env("apply", ops=[BAD_TARGET]), "need_groups": ["indicatorAlerts"]}
+    first = {**env("apply", ops=[]), "need_groups": ["indicatorAlerts"]}
     c = caller_of(_resp(first), _resp(env("apply", ops=[GOOD])))
     out = run(c, routing=routing, capabilities=CAPS)
     assert len(c.calls) == 1 and out["envelope"]["need_groups"] == ["indicatorAlerts"] and "plan_fault" not in out["usage"]
@@ -275,3 +277,60 @@ def test_never_on_nl1_even_for_a_fault_nl1_does_not_repair(on, monkeypatch):
     c = caller_of(_resp({**env("apply", reply="Sure."), "title": None, "correction": None}), _resp(env("apply", ops=[GOOD])))
     out = run(c, interpreter="nl1")
     assert len(c.calls) == 1 and "plan_fault" not in out["usage"] and "repaired" not in out["usage"]
+
+
+# ── ⛔ AUDIT-1 (#4074): the ref-shift door stays shut ──────────────────────────────────────────────────────────────────
+CTX_TWO = {"surface": "charts", "charts": [{"ref": "c1", "label": "Left chart (SPY)", "symbol": "SPY"},
+                                           {"ref": "c2", "label": "Right chart (QQQ)", "symbol": "QQQ"}]}
+BAD_TYPE = {"action": "chart.setType", "target": "c1", "args": {"type": "squiggles"}}       # a4: off the enum, on c1
+
+
+def test_an_unknown_ref_is_never_repaired_it_asks_exactly_as_master(on):
+    c = caller_of(_resp(env("apply", ops=[BAD_TARGET])), _resp(env("apply", ops=[GOOD])))
+    out = run(c)
+    assert len(c.calls) == 1 and "plan_fault" not in out["usage"] and "repaired" not in out["usage"]
+    assert out["envelope"]["disposition"] == "clarify" and out["envelope"]["question"]["text"] == "Which one do you mean?"
+    assert turn.plan_faults(env("apply", ops=[BAD_TARGET]), turn.validate_manifest(ALL), {"c1"}) == ([], [])
+    assert "a3_unknown_target" not in turn.PLAN_FAULTS
+
+
+def test_an_unknown_ref_beside_another_fault_disqualifies_the_whole_plan_no_repair(on):
+    # a stale ref + a separate a4 fault in ONE plan: no repair at all (never a repair that could re-aim the stale op)
+    first = env("apply", ops=[BAD_TYPE, BAD_TARGET])
+    assert turn.plan_faults(first, turn.validate_manifest(ALL), {"c1", "c2"}) == ([], [])
+    c = caller_of(_resp(first), _resp(env("apply", ops=[GOOD])))
+    with pytest.raises(turn.TurnError):                            # served exactly as master: the args fault ends the turn, said
+        run(c, context=CTX_TWO)
+    assert len(c.calls) == 1
+    # a talk reply carrying a write on an unknown ref (an a5 shape) is not repaired either
+    assert turn.plan_faults(env("answer", ops=[BAD_TARGET]), turn.validate_manifest(ALL), {"c1"}) == ([], [])
+
+
+def test_an_a4_repair_that_keeps_the_target_applies_normally(on):
+    c = caller_of(_resp(env("apply", ops=[BAD_TYPE])), _resp(env("apply", ops=[GOOD])))
+    out = run(c, context=CTX_TWO)
+    assert out["usage"]["repair_cause"] == ["a4_args_schema"]
+    assert out["envelope"]["disposition"] == "apply" and out["envelope"]["ops"] == [GOOD]
+
+
+def test_an_a4_repair_that_changes_the_target_is_a_card_never_applied(on):
+    moved = {**GOOD, "target": "c2"}
+    c = caller_of(_resp(env("apply", ops=[BAD_TYPE])), _resp(env("apply", ops=[moved])))
+    out = run(c, context=CTX_TWO)
+    assert out["usage"]["repair_cause"] == ["a4_args_schema"]
+    assert out["envelope"]["disposition"] == "propose" and out["envelope"]["ops"] == [moved]
+    # ... and one that keeps the target but ADDS a write on another target is a card too
+    c2 = caller_of(_resp(env("apply", ops=[BAD_TYPE])), _resp(env("apply", ops=[GOOD, moved])))
+    assert run(c2, context=CTX_TWO)["envelope"]["disposition"] == "propose"
+
+
+def test_a_ref_declared_earlier_in_the_same_plan_is_known_so_its_args_fault_is_repaired(on):
+    # `as` names a resource the plan itself creates (a transaction-local alias): a later op on it is NOT an unknown ref
+    create = {"name": "watchlist.create", "domain": "watchlist", "target": "watchlistLibrary", "risk": "local", "reversible": True,
+              "summary": "Create a watchlist.", "hints": None,
+              "args": {"type": "object", "properties": {"name": {"type": "string"}, "as": {"type": ["string", "null"]}},
+                       "required": ["name", "as"], "additionalProperties": False}}
+    caps = turn.validate_manifest(ALL + [create])
+    plan = env("apply", ops=[{"action": "watchlist.create", "target": "wlib", "args": {"name": "Breakouts", "as": "new1"}},
+                             {"action": "watchlist.rename", "target": "new1", "args": {"name": 7}}])
+    assert turn.plan_faults(plan, caps, {"c1", "wlib"}) == (["a4_args_schema"], [turn.plan_faults(plan, caps, {"c1", "wlib"})[1][0]])
