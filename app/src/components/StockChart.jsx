@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import './chart/engine/jsLane/install.js'
+import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
@@ -3316,25 +3317,15 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
 
   const startIdx = Math.max(0, Math.floor(visRange.from))
   const endIdx = Math.min(filteredBars.length - 1, Math.ceil(visRange.to))
-  const visBars = filteredBars.slice(startIdx, endIdx + 1)
-  if (!visBars.length) return
-
-  let minP = Infinity, maxP = -Infinity
-  for (const b of visBars) { if (b.l < minP) minP = b.l; if (b.h > maxP) maxP = b.h }
-  if (maxP <= minP) return
-
-  const N = Math.max(8, Math.min(50, vpCfg.bins || 24))
-  const bucketSize = (maxP - minP) / N
-  const bins = new Float64Array(N)
-  for (const b of visBars) {
-    const tp = (b.h + b.l + b.c) / 3
-    const idx = Math.min(N - 1, Math.floor((tp - minP) / bucketSize))
-    bins[idx] += b.v
-  }
-
+  // (coverage item 9) visible, fixed (anchored at `anchorTime`) or the newest session; computed by
+  // `volumeProfileCompute.js` (POC, 70% value area, HVN / LVN as local extrema)
+  const rangeBars = profileRange(filteredBars, vpCfg, filteredBars.slice(startIdx, endIdx + 1))
+  const prof = volumeProfile(rangeBars, { bins: Math.max(8, Math.min(50, vpCfg.bins || 24)), valueAreaPct: vpCfg.valueAreaPct || 70 })
+  if (!prof) return
+  const { rows: bins, minP, step: bucketSize, poc } = prof
+  const N = bins.length
   let maxVol = 0
-  let poc = 0
-  for (let i = 0; i < N; i++) { if (bins[i] > maxVol) { maxVol = bins[i]; poc = i } }
+  for (let i = 0; i < N; i++) if (bins[i] > maxVol) maxVol = bins[i]
   if (!maxVol) return
 
   const maxBarW = width * 0.15
@@ -3347,8 +3338,29 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
     if (yTop == null || yBot == null) continue
     const barH = Math.max(1, Math.abs(yBot - yTop))
     const barW = (bins[i] / maxVol) * maxBarW
+    ctx.globalAlpha = i >= prof.vaLow && i <= prof.vaHigh ? 1 : 0.55
     ctx.fillStyle = i === poc ? (vpCfg.pocColor || 'rgba(200,160,40,0.65)') : (vpCfg.color || 'rgba(120,160,100,0.25)')
     ctx.fillRect(width - barW, Math.min(yTop, yBot), barW, barH)
+  }
+  ctx.globalAlpha = 1
+  // value area high / low: dashed edges of the profile
+  ctx.strokeStyle = vpCfg.pocColor || 'rgba(200,160,40,0.65)'
+  ctx.setLineDash?.([4, 3])
+  for (const p of [prof.vah, prof.val]) {
+    const y = series.priceToCoordinate(p)
+    if (y == null) continue
+    ctx.beginPath(); ctx.moveTo(width - maxBarW, y); ctx.lineTo(width, y); ctx.stroke()
+  }
+  ctx.setLineDash?.([])
+  // HVN / LVN: a short tick at the profile's inner edge
+  if (vpCfg.showNodes !== false) {
+    for (const [prices, colour] of [[prof.hvnPrices, 'rgba(240,240,240,0.7)'], [prof.lvnPrices, 'rgba(120,120,120,0.7)']]) {
+      ctx.fillStyle = colour
+      for (const p of prices) {
+        const y = series.priceToCoordinate(p)
+        if (y != null) ctx.fillRect(width - maxBarW - 6, y - 1, 5, 2)
+      }
+    }
   }
 }
 
