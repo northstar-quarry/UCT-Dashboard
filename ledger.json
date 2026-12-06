@@ -38636,6 +38636,195 @@
     "PLYX",
     "CGC"
    ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-dd-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ACGC",
+    "NGVT",
+    "AEP",
+    "LBRT",
+    "BBDC",
+    "PBHC",
+    "ABCL",
+    "DUK",
+    "AVBH"
+   ],
+   "reused": [
+    "ACGC",
+    "NGVT",
+    "AEP",
+    "LBRT",
+    "BBDC",
+    "PBHC",
+    "ABCL",
+    "DUK",
+    "AVBH"
+   ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-tc-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "QNC",
+    "CROX",
+    "VIR",
+    "CMTV",
+    "ICL",
+    "UCFI",
+    "LILA",
+    "FSS",
+    "VRTX"
+   ],
+   "reused": [
+    "QNC",
+    "CROX",
+    "VIR",
+    "CMTV",
+    "ICL",
+    "UCFI",
+    "LILA",
+    "FSS",
+    "VRTX"
+   ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-m1-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "VIDA",
+    "TD",
+    "AMRC",
+    "JZ",
+    "GLAD",
+    "NX",
+    "WNEB",
+    "INVX",
+    "PKX"
+   ],
+   "reused": [
+    "VIDA",
+    "TD",
+    "AMRC",
+    "JZ",
+    "GLAD",
+    "NX",
+    "WNEB",
+    "INVX",
+    "PKX"
+   ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-m5h1-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FTRE",
+    "BIAF",
+    "DXCM",
+    "CRAI",
+    "BSBR",
+    "CNTY",
+    "TCOM",
+    "NRSN",
+    "INSW"
+   ],
+   "reused": [
+    "FTRE",
+    "BIAF",
+    "DXCM",
+    "CRAI",
+    "BSBR",
+    "CNTY",
+    "TCOM",
+    "NRSN",
+    "INSW"
+   ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-d30-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "FRGT",
+    "PAXG",
+    "SPGI",
+    "MOH",
+    "AUPH",
+    "FSBC",
+    "CBRE",
+    "WSO-B",
+    "BTBT"
+   ],
+   "reused": [
+    "FRGT",
+    "PAXG",
+    "SPGI",
+    "MOH",
+    "AUPH",
+    "FSBC",
+    "CBRE",
+    "WSO-B",
+    "BTBT"
+   ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-h4h2-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MCHB",
+    "PFS",
+    "LCLN",
+    "EDTK",
+    "ACEL",
+    "CIX",
+    "OPNW",
+    "VG",
+    "TSHA"
+   ],
+   "reused": [
+    "MCHB",
+    "PFS",
+    "LCLN",
+    "EDTK",
+    "ACEL",
+    "CIX",
+    "OPNW",
+    "VG",
+    "TSHA"
+   ]
+  },
+  {
+   "id": "cloud/47678381139-1/COV-def-wm-typed",
+   "at": "2026-12-06T17:24:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "RC",
+    "IDA",
+    "ORGO",
+    "GOOG",
+    "SUPN",
+    "USLM",
+    "SGHT",
+    "BSVN",
+    "HOG"
+   ],
+   "reused": [
+    "RC",
+    "IDA",
+    "ORGO",
+    "GOOG",
+    "SUPN",
+    "USLM",
+    "SGHT",
+    "BSVN",
+    "HOG"
+   ]
   }
  ]
 }
