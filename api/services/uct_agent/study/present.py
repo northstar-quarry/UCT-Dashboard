@@ -335,6 +335,52 @@ def _calendar(nodes: list, tables: dict) -> Optional[tuple]:
     return None
 
 
+#: COMPARED SERIES (2026-12-05, research refinements: "compare that with the Nasdaq"): a second outcome step that
+#: measures ANOTHER series at the same events ran, but the summary held only the first outcome table, unlabelled, so the
+#: comparison never reached the answer. Each such table is summarized too, every row named by its series.
+COMPARED_LINE = "Compared at the same events: {names}."
+COMPARED_CUT = "{n} measure(s) of the compared series are in their tables only (the summary holds {cap} rows)."
+_SERIES_INPUT = {"forward": "s", "backward": "s", "event_study": "s", "calendar_events": "s", "similar": "fwd"}
+
+
+def series_words(ref) -> Optional[str]:
+    """The member's name of one inline series reference: its key in words ("QQQ", "Nasdaq"), never a value."""
+    if not isinstance(ref, dict) or not isinstance(ref.get("key"), dict) or not ref["key"]:
+        return None
+    return " · ".join(UNIVERSE_WORDS.get(v, v) if k == "universe" else str(v) for k, v in ref["key"].items())
+
+
+def compared_steps(plan: dict, order: list, tables: dict, src_id: str) -> list:
+    """[(step id, series name)] of the shown outcome tables that measure ANOTHER series at the SAME events as the
+    summarized one: the same `at` input (forward, backward, event_study) or the same calendar rule (its args)."""
+    from api.services.uct_agent.study import display as D
+    pn = {n["id"]: n for n in plan.get("nodes") or ()}
+    src = pn.get(src_id) or {}
+    key = _SERIES_INPUT.get(src.get("op"))
+    if key is None:
+        return []
+    mine = series_words((src.get("in") or {}).get(key))
+
+    def same_events(n):
+        if n.get("op") != src.get("op"):
+            return False
+        if n["op"] == "calendar_events":
+            return (n.get("args") or {}) == (src.get("args") or {})
+        at = (n.get("in") or {}).get("at")
+        return isinstance(at, str) and at == (src.get("in") or {}).get("at")
+
+    out, seen = [], {mine}
+    for i in dict.fromkeys(order):
+        n = pn.get(i)
+        if i == src_id or n is None or i not in tables or not D.outcome_columns(tables[i]) or not same_events(n):
+            continue
+        name = series_words((n.get("in") or {}).get(key))
+        if name and name not in seen:
+            seen.add(name)
+            out.append((i, name))
+    return out
+
+
 def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = None) -> Optional[dict]:
     """The research block at the top of the answer (owner live test 2026-12-03): the window, the proxies, a summary
     computed HERE (display.outcome_summary, never a model) of the FIRST shown table with outcome columns, the
@@ -387,6 +433,13 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
         cov["skipped_overlapping"] = src.meta["coverage"]["skipped_overlapping"]
     elif isinstance(counts.get("skipped_overlapping"), int):
         cov["skipped_overlapping"] = counts["skipped_overlapping"]
+    # COMPARED SERIES: every row named by its series once a second series is measured at the same events
+    peers = compared_steps(plan, order, tables, src_id)
+    if peers:
+        sn = next((n for n in plan["nodes"] if n["id"] == src_id), {})
+        mine = series_words((sn.get("in") or {}).get(_SERIES_INPUT.get(sn.get("op"), "s")))
+        summ = [{**x, "label": f"{mine}: {x['label']}"} for x in summ] if mine else summ
+        align = align + [COMPARED_LINE.format(names=" and ".join([mine or "the first series"] + [p[1] for p in peers]))]
     rows = D.summary_rows(summ)
     # a sample under 30 is called SMALL for a calendar study (about 20 years of Decembers) and a breadth thrust (rare
     # events); under THRUST_TOO_FEW completed thrusts it is not summarized at all
@@ -403,9 +456,15 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     # and at most one comparison line (both n's, comparative words only, both samples of 30 or more)
     base = D.baseline_summary(src, summ)
     lines = D.interpret(summ, rows, win, noun=cal[1].get("noun") if cal else None) + D.baseline_lines(summ, rows, base)
+    out_rows = D.summary_with_baseline(summ, base)
+    extra = [{**x, "label": f"{name}: {x['label']}"} for i, name in peers for x in D.outcome_summary(tables[i])]
+    room = max(0, D.MAX_SUMMARY_ROWS - len(out_rows))
+    out_rows = out_rows + D.summary_rows(extra[:room])
+    if len(extra) > room:                                   # never cut silently
+        caveats = caveats + [COMPARED_CUT.format(n=len(extra) - room, cap=D.MAX_SUMMARY_ROWS)]
     return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria, "criteria_details": crit_more,
             "summary": {"columns": [{"key": k, "label": lab} for k, lab in D.SUMMARY_COLUMNS],
-                        "rows": D.summary_with_baseline(summ, base)},
+                        "rows": out_rows},
             # per-figure binding: each line keeps only if every number in it is one of ITS figures as displayed
             "interpretation": [x["text"] for x in lines if D.grounded_line(x["text"], x["figures"], x["names"])],
             "caveats": caveats}
