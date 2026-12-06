@@ -90,6 +90,20 @@ describe('asks: the words name a chart the board does not have, and the plan cha
   }, 60000)
 })
 
+describe('the shapes master WRITES the wrong chart on (probe 12-06 at f6a68be52c1): each now asks', () => {
+  it('1 chart: a chart-only plan, the words ALSO naming the board chart ("set the NVDA chart to weekly and switch the AMD chart to hourly", both on NVDA)', async () => {
+    const r = await run(ONE('NVDA'), 'set the NVDA chart to weekly and switch the AMD chart to hourly', (b) => [tf(b, 'NVDA', 'W'), tf(b, 'NVDA')])
+    expect(r.turns).toBe(1)
+    expect(r.out).toMatch(ASK)
+    expect(r.after).toEqual(r.before)
+  }, 60000)
+  it('2 charts (NVDA, SPY): a tab add for "the AMD chart" planned on SPY', async () => {
+    const r = await run(TWO('NVDA', 'SPY'), 'add a daily tab called Swing to the AMD chart', (b) => [tab(b, 'SPY', 'Swing', 'D')])
+    expect(r.out).toMatch(ASK)
+    expect(r.after).toEqual(r.before)
+  }, 60000)
+})
+
 describe('controls: unchanged', () => {
   it('the named ticker IS on the board → acts', async () => {
     const r = await run(ONE('NVDA'), 'add a weekly tab called Big Picture to the NVDA chart and switch the NVDA chart to hourly', (b) => [tab(b, 'NVDA'), tf(b, 'NVDA')])
