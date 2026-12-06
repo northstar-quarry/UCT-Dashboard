@@ -106,13 +106,13 @@ export function closeLabel(asof) {
   return `${MONTHS[Number(m[2]) - 1] || m[2]} ${Number(m[3])} close`
 }
 
-// Admins only (the read carries the admin-only `raw` layer): which engine draws this chart. v5 is the rebuild, served on
-// ?engine=v5 to admins alone (api/routers/chart_iq.py) until it beats v4 on the sealed answer key.
+// Which engine draws this chart (shown with the `raw` layer). v5, the rebuild, is the default (owner, 2026-12-05); v4 stays
+// one click away to compare.
 export function EngineSwitch({ engine, version }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0 0' }} data-testid="chart-iq-engine">
-      <span style={sub}>Engine (admin)</span>
-      {[['', 'v4'], ['v5', 'v5 (rebuild)']].map(([id, label]) => (
+      <span style={sub}>Engine</span>
+      {[['v5', 'v5'], ['', 'v4 (old)']].map(([id, label]) => (
         <button key={label} type="button" aria-pressed={engine === id} onClick={() => setChartIqEngine(id)}
           style={{ padding: '1px 8px', minHeight: 24, borderRadius: 4, cursor: 'pointer', fontSize: 11,
             border: `1px solid ${engine === id ? 'var(--gold, #e3b341)' : 'var(--border, #2a2f36)'}`,

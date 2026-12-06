@@ -21,17 +21,22 @@ describe('v5 engine switch', () => {
     expect(chartIqKey('abc', 'D', false, 'v5')).toBe(null)
   })
 
-  it('the switch persists and clears', () => {
-    expect(getChartIqEngine()).toBe('')
-    setChartIqEngine('v5')
+  it('v5 is the default; v4 persists only when chosen, and an old saved v5 reads as the default', () => {
     expect(getChartIqEngine()).toBe('v5')
     setChartIqEngine('')
     expect(getChartIqEngine()).toBe('')
+    expect(window.localStorage.getItem('uct.chartIq.engine')).toBe('v4')
+    setChartIqEngine('v5')
+    expect(getChartIqEngine()).toBe('v5')
+    window.localStorage.setItem('uct.chartIq.engine', 'v5')
+    expect(getChartIqEngine()).toBe('v5')
   })
 
   it('the buttons set the engine', () => {
-    render(<EngineSwitch engine="" version="v4.38" />)
-    fireEvent.click(screen.getByRole('button', { name: 'v5 (rebuild)' }))
+    render(<EngineSwitch engine="v5" version="v5.4" />)
+    fireEvent.click(screen.getByRole('button', { name: 'v4 (old)' }))
+    expect(getChartIqEngine()).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'v5' }))
     expect(getChartIqEngine()).toBe('v5')
   })
 

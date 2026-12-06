@@ -564,8 +564,8 @@ def test_reads_are_counted_by_how_they_were_served_for_the_past_date_decision(tm
     assert prewarm.ask_summary()["2026-11-03"]["pack"]["n"] == 3
 
 
-# ── v5 (the rebuilt engine): ?engine=v5 is admin-only; a member asking for it gets v4 ──
-def test_engine_v5_is_admin_only_and_cached_apart(monkeypatch, fbdb):
+# ── v5 (the rebuilt engine): ?engine=v5 for everyone the route admits (owner 2026-12-05: nothing is admin-only) ──
+def test_engine_v5_serves_everyone_and_caches_apart(monkeypatch, fbdb):
     from api.services.chart_iq import pack, pipeline
     calls = []
     monkeypatch.setattr(pipeline, "analyze_v5", lambda sym, date=None: calls.append(sym) or dict(FAKE, ticker=sym, thesis="v5", engine="v5"))
@@ -578,7 +578,8 @@ def test_engine_v5_is_admin_only_and_cached_apart(monkeypatch, fbdb):
     assert a.get("/api/chart-iq/ABC").json()["thesis"] == "pack"                   # the v4 read is untouched
     assert a.get("/api/chart-iq/ABC?engine=v5").json()["thesis"] == "v5" and calls == ["ABC"]   # cached, under its own key
     m = client(MEMBER, monkeypatch).get("/api/chart-iq/ABD?engine=v5").json()
-    assert m["thesis"] == "pack" and calls == ["ABC"]                              # a member asking for v5 gets v4
+    assert m["thesis"] == "v5" and calls == ["ABC", "ABD"]                         # a member asking for v5 gets v5
+    assert client(MEMBER, monkeypatch).get("/api/chart-iq/ABD").json()["thesis"] == "pack"   # no parameter: v4
 
 
 def test_real_v5_engine_runs_on_the_site_data_path(tmp_path, monkeypatch):

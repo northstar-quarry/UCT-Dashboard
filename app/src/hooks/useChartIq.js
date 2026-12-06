@@ -21,20 +21,20 @@ const fetcher = (url) =>
     return r.json()
   })
 
-// Which engine to ask for: '' (v4, the default) or 'v5' (the rebuilt engine). An ADMIN-only switch: the server honours
-// ?engine=v5 for admins only and answers v4 to anyone else, so a member with the key set still gets v4. Kept in localStorage
-// so it survives a reload; a change re-keys every open chart's read at once.
+// Which engine to ask for: 'v5' (the rebuilt engine, the default since 2026-12-05) or '' (v4, kept to compare). Only a
+// chosen v4 is stored ('v4'); anything else, an old saved 'v5' included, is v5. Kept in localStorage so it survives a reload;
+// a change re-keys every open chart's read at once.
 const ENGINE_KEY = 'uct.chartIq.engine'
 const ENGINE_EVENT = 'uct-chart-iq-engine'
 
 export function getChartIqEngine() {
-  try { return window.localStorage.getItem(ENGINE_KEY) === 'v5' ? 'v5' : '' } catch { return '' }
+  try { return window.localStorage.getItem(ENGINE_KEY) === 'v4' ? '' : 'v5' } catch { return 'v5' }
 }
 
 export function setChartIqEngine(engine) {
   try {
-    if (engine === 'v5') window.localStorage.setItem(ENGINE_KEY, 'v5')
-    else window.localStorage.removeItem(ENGINE_KEY)
+    if (engine === 'v5') window.localStorage.removeItem(ENGINE_KEY)
+    else window.localStorage.setItem(ENGINE_KEY, 'v4')
   } catch { /* storage unavailable: the switch simply does not stick */ }
   window.dispatchEvent(new Event(ENGINE_EVENT))
 }
@@ -46,7 +46,7 @@ function subscribeEngine(cb) {
 }
 
 export function useChartIqEngine() {
-  return useSyncExternalStore(subscribeEngine, getChartIqEngine, () => '')
+  return useSyncExternalStore(subscribeEngine, getChartIqEngine, () => 'v5')
 }
 
 export function chartIqKey(sym, tf, enabled, engine = '') {
