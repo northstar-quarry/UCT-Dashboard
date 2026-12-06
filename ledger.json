@@ -38825,6 +38825,87 @@
     "BSVN",
     "HOG"
    ]
+  },
+  {
+   "id": "cloud/47691540945-1/COV-def-dd-typed",
+   "at": "2026-12-06T19:27:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ETSS",
+    "VIVK",
+    "VVV",
+    "LILAK",
+    "GILT",
+    "BCHT",
+    "CABO",
+    "MPLT",
+    "DXST"
+   ],
+   "reused": [
+    "ETSS",
+    "VIVK",
+    "VVV",
+    "LILAK",
+    "GILT",
+    "BCHT",
+    "CABO",
+    "MPLT",
+    "DXST"
+   ]
+  },
+  {
+   "id": "cloud/47691540945-1/COV-def-m5h1-typed",
+   "at": "2026-12-06T19:27:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "ICUI",
+    "AEXA",
+    "BXDC",
+    "PMTR",
+    "ALLT",
+    "EBF",
+    "PASW",
+    "GGR",
+    "ARCI"
+   ],
+   "reused": [
+    "ICUI",
+    "AEXA",
+    "BXDC",
+    "PMTR",
+    "ALLT",
+    "EBF",
+    "PASW",
+    "GGR",
+    "ARCI"
+   ]
+  },
+  {
+   "id": "cloud/47691540945-1/COV-def-d30-typed",
+   "at": "2026-12-06T19:27:31+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BHC",
+    "CCCT",
+    "KRMD",
+    "KTF",
+    "SAGU",
+    "PCSA",
+    "CSL",
+    "OXLCZ",
+    "FBIN"
+   ],
+   "reused": [
+    "BHC",
+    "CCCT",
+    "KRMD",
+    "KTF",
+    "SAGU",
+    "PCSA",
+    "CSL",
+    "OXLCZ",
+    "FBIN"
+   ]
   }
  ]
 }
