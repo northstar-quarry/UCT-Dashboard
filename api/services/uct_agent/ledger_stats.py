@@ -38,7 +38,8 @@ OUTCOME_KEYS = ("done", "asked", "refused", "unsupported", "unaccounted")
 FINALS = ("done", "asked", "refused", "unsupported", "partial", "none")
 CAUSES = ("applied", "noop", "answered", "undone", "question", "card", "pick", "rail", "policy", "protected", "stale",
           "excluded", "failed", "limit", "dependency", "stopped", "member-cancelled", "step-target", "verify-mismatch",
-          "busy", "taken-back", "abandoned", "no-capability", "repair-dropped", "data-unavailable", "not-acted-on")
+          "busy", "taken-back", "abandoned", "no-capability", "repair-dropped", "data-unavailable", "not-acted-on",
+          "not-planned")   # PR-A: the client's ledger/outcomes.js NOT_PLANNED_CAUSE (a pin holds the two lists together)
 TOP_KEYS = ("v", "mode", "entry", "paths", "steps", "outcomes", "causes", "kinds", "unsaved", "final", "census", "ms")
 CENSUS_KEYS = ("pushes", "records", "unattributed", "late")
 MS_KEYS = ("elapsed", "output", "ledger_us")

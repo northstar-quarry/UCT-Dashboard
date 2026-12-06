@@ -1,0 +1,162 @@
+// PR-A (prose-only omission, design C:/w/DESIGN-PROSE-ONLY-OMISSION-1206.md, case (a)): when the model itself makes a turn
+// apply/propose and no op is left, the server serves its reply MARKED `unplanned` (turn.py sanitize_envelope), and the panel
+// says UCT's fixed sentence after it — "UCT Agent couldn't complete that request. No changes were made." — unless the reply
+// already says nothing was done (`unplanned_said`). The ledger accounts the request's own step from the envelope
+// (ENVELOPE_MAP.unplanned → unsupported/not-planned), never done/answered. Shown only, never recorded: no outcome row, so
+// nothing new reaches the model's history. Through the REAL panel; the model is scripted (CAPABILITY scope, no model call).
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { registerBuiltins } from './builtins'
+import { setupPanel, ONE, TWO, bareSettings } from './testing/panelHarness'
+import { installStepServer } from './testing/stepServer'
+import { _resetAgentConfig, FAILED } from './agentClient'
+import { ledgerCensus, _resetLedger } from './ledger/ledger.js'
+import { _clearAccountingSide, accountingSide } from './ledger/accountingRun.js'
+import { _setLedgerTestMode } from './ledger/flag.js'
+import { ENVELOPE_MAP, NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE } from './ledger/outcomes'
+import { CAUSES } from './ledger/types'
+import { templateOf } from './ledger/accounting'
+import { lineText } from './ledger/accountingView'
+
+vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+vi.mock('./ledger/flag', async (orig) => {
+  const m = await orig()
+  let forced = null
+  return { ...m, ledgerMode: () => forced ?? m.ledgerMode(), _setLedgerTestMode: (x) => { forced = x } }
+})
+registerBuiltins()
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const REPO = path.join(HERE, '..', '..', '..')
+// the server's sentences (turn.py), as the browser receives them in `reply`
+const NOTHING_DONE = 'I didn\u2019t do that \u2014 no action was planned, so nothing in UCT changed. Ask again a little more specifically (for example, \u201cscreen for the highest RS Rank stocks\u201d).'
+const MODEL_ONLY = 'tidy up my setup for swing trading please'      // no instant reader claims it: the model path
+
+let p, srv
+beforeEach(() => { _resetAgentConfig(); p = setupPanel(); _resetLedger(); _clearAccountingSide(); _setLedgerTestMode('shadow') })
+afterEach(() => { srv?.uninstall?.(); srv = null; _setLedgerTestMode(null); vi.restoreAllMocks(); cleanup() })
+
+const plain = (t) => String(t).replace(/\d{1,2}:\d{2}\s?[AP]M/g, '')
+const count = (hay, needle) => plain(hay).split(needle).length - 1
+const rows = () => ledgerCensus().rows
+const stepsOf = () => rows().flatMap(r => r.steps.map(s => [s.outcome?.outcome || null, s.outcome?.cause || null]))
+const recorded = () => p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => c[2])
+const unplanned = (reply, extra = {}) => ({ ...p.env('answer', [], reply), unplanned: true, ...extra })
+
+describe('PR-A: an apply/propose the model left empty is said, and accounted not-planned', () => {
+  it('pin unplanned-line: the reply, then UCT\u2019s fixed sentence once; the step is unsupported/not-planned (shadow), nothing recorded', async () => {
+    const { say } = p.mount(...ONE())
+    p.st.envelopes.push(unplanned('Sure.'))
+    await say(MODEL_ONLY)
+    const t = p.transcript()
+    expect(plain(t)).toContain('Sure.')
+    expect(count(t, FAILED)).toBe(1)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
+    expect(recorded().some(b => String(b?.outcome || '').includes(FAILED))).toBe(false)   // never an outcome row: not model-visible
+  })
+
+  it('pin unplanned-shadow-attribution (AUDIT-2 ii): the shadow accounting names the step by the not-planned template', async () => {
+    const { say } = p.mount(...ONE())
+    p.st.envelopes.push(unplanned('Sure.'))
+    await say(MODEL_ONLY)
+    const r = rows().find(x => x.paths.includes('model'))
+    expect(accountingSide(r.id)?.view?.templates).toEqual(['not-planned'])
+  })
+
+  it('pin unplanned-said (AUDIT-2 iii): the reply already says nothing was done (NOTHING_DONE) \u2192 exactly one such sentence, no FAILED line', async () => {
+    const { say } = p.mount(...ONE())
+    p.st.envelopes.push(unplanned(NOTHING_DONE, { unplanned_said: true }))
+    await say(MODEL_ONLY)
+    const t = p.transcript()
+    expect(count(t, 'nothing in UCT changed')).toBe(1)
+    expect(count(t, FAILED)).toBe(0)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])      // still accounted: nothing was done
+  })
+
+  it('pin answer-no-line (AUDIT-1 1): a genuine answer is not flagged \u2192 no line, the step is done/answered', async () => {
+    const { say } = p.mount(...ONE())
+    p.st.envelopes.push(p.env('answer', [], 'RSI is a momentum oscillator.'))
+    await say('what is rsi, in a sentence')
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf()).toEqual([['done', 'answered']])
+  })
+
+  it('pin ask-no-line (AUDIT-1 1): a question back to the member \u2192 no line', async () => {
+    const { say } = p.mount(...TWO())
+    p.st.envelopes.push({ ...p.env('clarify', [], ''), question: { text: 'Which chart do you mean?', choices: [] } })
+    await say(MODEL_ONLY)
+    expect(count(p.transcript(), FAILED)).toBe(0)
+  })
+
+  it('pin no-double-line-with-notDone (AUDIT-1 4): a partly-possible request left empty says ONE sentence; the Not-done line is for plans with ops', async () => {
+    const { say } = p.mount(...ONE())
+    p.st.envelopes.push({ ...unplanned('Sure.'), unsupported_category: null })
+    await say('switch it to weekly and email me a screenshot of it')
+    const t = plain(p.transcript())
+    expect(count(t, FAILED)).toBe(1)
+    expect(t).not.toMatch(/Not done: I can\u2019t send email/)
+    // and the other way round: a plan WITH ops keeps its Not-done line and gets no FAILED line
+    p.st.envelopes.push(p.env('apply', [{ action: 'chart.setTimeframe', target: p.lastTurnBody().context.charts[0].ref, args: { timeframe: 'W' } }]))
+    const before = count(p.transcript(), FAILED)
+    await say('switch it to weekly and email me a screenshot of it')
+    expect(plain(p.transcript())).toMatch(/Not done: I can\u2019t send email/)
+    expect(count(p.transcript(), FAILED)).toBe(before)
+  })
+
+  it('pin already-satisfied (AUDIT-2 i): the chart is already daily, "make it daily" left empty \u2192 the sentence is true (nothing changed), accounted not-planned, never failed', async () => {
+    const w = [{ id: 'c', type: 'chart', x: 0, y: 0, w: 24, h: 10, color: 'N', opts: { tf: 'D', settings: bareSettings() } }]
+    const { say, board } = p.mount(w, { 'N:c': 'SPY' })
+    const before = JSON.stringify(board.state.widgets)
+    p.st.envelopes.push(unplanned('Sure.'))
+    await say('keep that one on the daily timeframe for me')
+    expect(JSON.stringify(board.state.widgets)).toBe(before)          // "No changes were made" holds
+    expect(count(p.transcript(), FAILED)).toBe(1)
+    const st = stepsOf()
+    expect(st).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
+    expect(st.flat()).not.toContain('failed')
+    expect(st.flat()).not.toContain('refused')
+  })
+
+  it('pin v2-unchanged: planner v2 has no disposition (case (a) has no v2 form) \u2014 a prose-only v2 turn shows its reply and no FAILED line', async () => {
+    srv = installStepServer(p, [{ reply: 'Happy to help with your setup.' }])   // (a bare "Sure." is dropped by steps.js BARE_ACK: PR-B scope)
+    const { say } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 })
+    expect(p.turns()).toBe(0)
+    expect(plain(p.transcript())).toContain('Happy to help with your setup.')
+    expect(count(p.transcript(), FAILED)).toBe(0)
+  })
+})
+
+describe('PR-A: the not-planned cause is in every list that counts or renders a cause (no drift)', () => {
+  it('ENVELOPE_MAP.unplanned, CAUSES under its outcome, the row schema, the server\u2019s accepted causes, the template and its line', () => {
+    expect(NOT_PLANNED_OUTCOME).toBe('unsupported')
+    expect(NOT_PLANNED_CAUSE).toBe('not-planned')
+    expect(ENVELOPE_MAP.unplanned).toEqual({ outcome: NOT_PLANNED_OUTCOME, cause: NOT_PLANNED_CAUSE })
+    expect(CAUSES[NOT_PLANNED_OUTCOME]).toContain(NOT_PLANNED_CAUSE)
+    const schema = JSON.parse(fs.readFileSync(path.join(HERE, 'ledger', 'row.schema.json'), 'utf8'))
+    expect(JSON.stringify(schema)).toContain(`"${NOT_PLANNED_CAUSE}"`)
+    const stats = fs.readFileSync(path.join(REPO, 'api', 'services', 'uct_agent', 'ledger_stats.py'), 'utf8')
+    const causes = stats.match(/\nCAUSES = \(([^)]*)\)/)
+    expect(causes && causes[1]).toContain(`"${NOT_PLANNED_CAUSE}"`)
+    const step = { outcome: { outcome: NOT_PLANNED_OUTCOME, cause: NOT_PLANNED_CAUSE } }
+    expect(templateOf(step)).toBe('not-planned')
+    expect(lineText({ step: 's1', span: null, template: 'not-planned' }, '', null, new Map([['s1', 'that request']]))).toBe('Not done: that request \u2014 no change was planned for it.')
+  })
+
+  it('the shadow report prints the not-planned count on its own line, beside the accounted rate (AUDIT-2)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unplanned-a30c-'))
+    const step = (o, c) => ({ spanSource: 'whole', outcome: { outcome: o, cause: c } })
+    fs.writeFileSync(path.join(dir, 'f.json'), JSON.stringify({ file: 'f', tests: 1, orphans: 0, unmapped: 0, openAtEnd: 0, schemaProblems: 0,
+      rows: [{ entry: 'send', final: { outcome: 'unsupported' }, census: { unattributed: 0, late: 0 }, paths: ['model'],
+        steps: [step('unsupported', 'not-planned'), step('unsupported', 'not-planned'), step('done', 'answered')] }] }))
+    const out = execFileSync(process.execPath, [path.join(HERE, 'ledger', '__census__', 'shadowReport.mjs'), dir], { encoding: 'utf8' })
+    fs.rmSync(dir, { recursive: true, force: true })
+    expect(out).toMatch(/\n {2}not-planned \(a plan with no op left; counted not done\) 2 · accounted 1\n/)
+  })
+})

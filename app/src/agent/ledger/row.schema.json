@@ -99,6 +99,7 @@
         "repair-dropped",
         "data-unavailable",
         "not-acted-on",
+        "not-planned",
         "taken-back",
         "abandoned"
       ]

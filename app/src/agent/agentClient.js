@@ -1,7 +1,8 @@
 // The only module that knows the /api/agent/* wire shapes.
 import { ledgerMode } from './ledger/flag'
 
-const FAILED = "UCT Agent couldn't complete that request. No changes were made."
+// the fixed sentence for a request nothing was done for (a failed call; PR-A: a plan with no op left — useAgent)
+export const FAILED = "UCT Agent couldn't complete that request. No changes were made."
 
 async function post(url, body) {
   let r
