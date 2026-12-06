@@ -91,6 +91,10 @@ export const ERROR_RETRY_MAX_MS = 30_000
  *  the key counts as answered with the error: meanwhile a display holding for the key's answer keeps waiting (inside its
  *  hang guard) instead of committing a lake / device copy without its tail as current. */
 export const RATE_LIMIT_HOLD_ROUNDS = 3
+/** The server's "nothing older than this bar" for a key is not asked again for this long (`olderDone`). */
+export const OLDER_DONE_MS = 10 * 60_000
+/** ...for at most this many keys (the oldest note goes first). */
+export const OLDER_DONE_MAX = 500
 /** A terminal `no_data` key is re-asked this rarely (a listing can start trading). */
 export const NO_DATA_POLL_MS = 300_000
 /**
@@ -458,6 +462,13 @@ export function createNetwork({
   const limitTimers = new Map()
   // (review of #3445, P2) key -> the floor pager's chain for the key's staged rise ({ rev, floor, pages, to, done, chain })
   const pageRuns = new Map()
+  // ⚡ (2026-12-06, a wide view of ~1,150 bars on a ticker listed in 2024: 54 server windows asked at the SAME oldest
+  // bar over 40 warm switches, each answering "nothing older") THE SERVER'S "NOTHING OLDER THAN THIS BAR" IS REMEMBERED.
+  // The chart's scroll rule asks an urgent window whenever its left edge is within two screens of the oldest bar
+  // (historyPrepend.wantsOlder), which on a history shorter than that is every draw of every switch. The answer for an
+  // oldest bar is kept OLDER_DONE_MS (by key: it outlives the key's record, which is dropped when no chart holds it);
+  // a window still filling is never kept, and a key whose oldest bar or life changed asks again.
+  const olderDone = new Map()
   // key -> the Set of live waiters' signals (deepPrime wantSignal). Cleared with deepWanted (the join settled, the want
   // expired), so a waiter that finished without aborting leaves nothing behind; at most WANT_HOLDERS_MAX keys.
   const wantHolders = new Map()
@@ -1524,9 +1535,17 @@ export function createNetwork({
     const gen = s.gen
     const url = historyUrl(r.key, oldest, { bars: opts.bars, session: _session(r) })
     if (!url) return Promise.resolve({ empty: true })
+    const done = olderDone.get(r.key)
+    if (done && done.oldest === oldest && done.gen === gen && now() - done.at < OLDER_DONE_MS) return Promise.resolve({ ok: true, added: 0, refused: true })
     return _send(r, 'scroll', url, opts.priority || 'urgent', async (json) => {
       if (!json || !Array.isArray(json.bars)) return { error: true }
-      return _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      const res = await _landBackground(r, opts.priority || 'urgent', () => _joinServerWindow(r, gen, json))
+      if (res?.refused && !res.filling) {
+        olderDone.delete(r.key)
+        olderDone.set(r.key, { oldest, gen, at: now() })
+        if (olderDone.size > OLDER_DONE_MAX) olderDone.delete(olderDone.keys().next().value)
+      } else if (res?.added > 0) olderDone.delete(r.key)
+      return res
     })
   }
 

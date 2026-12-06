@@ -3,7 +3,7 @@
 // per key across both, and gives a subscribed chart one window of depth as soon as it is answered.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork } from './network'
+import { createNetwork, OLDER_DONE_MS } from './network'
 import { keyOf } from './types'
 import { LAKE_WINDOW_BARS } from '../../utils/historyPrepend'
 import { bucketStartUnix } from '../../components/chart/barTime'
@@ -89,6 +89,36 @@ describe('BarStore scroll-back from the history lake', () => {
     expect(serverWindows(w).length).toBe(2)
   })
 
+  it('the server saying nothing is older than a bar is not asked again at that bar, until the note is old', async () => {
+    const w = world({ server: (url) => (/to=/.test(url) ? { bars: [], series_rev: 1, history_rev: 1, cache_key: 'b1:SIM:5:eth-clock' } : answer('SIM_5')) })
+    const key = keyOf({ sym: 'SIM', tf: '5' })
+    w.net.start(key)
+    await vi.advanceTimersByTimeAsync(200)
+    await scroll(w, key)
+    const asked = serverWindows(w).length
+    expect(asked).toBeGreaterThan(0)
+    const again = await scroll(w, key)
+    await scroll(w, key)
+    expect(serverWindows(w).length).toBe(asked)        // the same oldest bar: answered from the note
+    expect(again).toMatchObject({ ok: true, added: 0, refused: true })
+    w.net.stop(key); w.net.start(key)                  // the key's record is dropped and made again: the note stays
+    await vi.advanceTimersByTimeAsync(200)
+    await scroll(w, key)
+    expect(serverWindows(w).length).toBe(asked)
+    await vi.advanceTimersByTimeAsync(OLDER_DONE_MS)
+    await scroll(w, key)
+    expect(serverWindows(w).length).toBe(asked + 1)    // an old note is asked again
+  })
+  it('a window still filling is never noted as nothing older', async () => {
+    const w = world({ server: (url) => (/to=/.test(url) ? { bars: [], filling: true, series_rev: 1, history_rev: 1, cache_key: 'b1:SIM:5:eth-clock' } : answer('SIM_5')) })
+    const key = keyOf({ sym: 'SIM', tf: '5' })
+    w.net.start(key)
+    await vi.advanceTimersByTimeAsync(200)
+    await scroll(w, key)
+    const asked = serverWindows(w).length
+    await scroll(w, key)
+    expect(serverWindows(w).length).toBe(asked + 1)
+  })
   it('an empty lake answer that is NOT exhausted falls back once but asks the lake again next time', async () => {
     const w = world({ lake: () => ({ bars: [], exhausted: false }) })
     const key = keyOf({ sym: 'SIM', tf: '5' })
