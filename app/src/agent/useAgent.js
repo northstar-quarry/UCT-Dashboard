@@ -82,7 +82,7 @@ import { endForNewRequest } from './guide/guideStore'
 import { createMemory, tickersOfAnswer, MEMORY_TTL_MS } from './memory'
 import { resolveReference, subjectTarget, pluralTarget, retargetCorrection } from './references'
 import { resolveFollowUp, resolvePicked } from './conversation'
-import { planCompound, resolveStep, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES, CLAUSE_SEP } from './compound'
+import { planCompound, resolveStep, listStepTickers, chartsShowing, MAX_STEP_OPS, workspaceConflict, workspaceQuestion, workspaceSteps, WORKSPACE_CHOICES, CLAUSE_SEP } from './compound'
 import { screenDuplicateAdds, wantsCopy } from './duplicates'
 import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindings, repairDropped, repairDroppedLines, repairedDisposition, withoutWordingApprovals } from './nl1/interpreter'
 import { NL1_MAX_NEED } from './nl1/selection'
@@ -2681,12 +2681,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // ordinal among this request's new charts), then the ordinary resolver, then the NLM-1 follow-up mechanisms. Shared by
   // runCompound and the NLM-1 whole-message pre-check (so the check reads each step exactly as the run would).
   const readStepRef = useRef(null)
-  readStepRef.current = (step, working) => {
+  readStepRef.current = (step, working, carry = null) => {
     // ⭐ NLM-1 D2 (dark): a step that refers to the chart IT creates ("…, add a chart for AMD and put the 21 ema on it, …")
     const made = routingV2Active() && step.kind === 'fast' ? planCreatedReference(step.text, host) : null
     // D2.1 (dark): "…, then make the second one weekly" — counted among the charts this request's grid step made
     const ord = !made?.ops && routingV2Active() ? rescopeOrdinal(step.text, { host, order: working || [] }) : null
-    let r = made?.ops ? { ops: made.ops } : ord?.ops ? { ops: ord.ops } : resolveStep(step, { host, memory: memoryRef.current, epoch: epochOf(host), working })
+    let r = made?.ops ? { ops: made.ops } : ord?.ops ? { ops: ord.ops } : resolveStep(step, { host, memory: memoryRef.current, epoch: epochOf(host), working, carry })
     // D2.2 (dark): a step no reader takes ("…, add the 21 ema and make it orange": the indicator the step before added),
     // read by the NLM-1 mechanisms over what THIS request has committed so far (memory's current turn)
     if (routingV2Active() && (r.say || !r.ops?.length) && !r.noop) {
@@ -2771,11 +2771,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     }
     let prevIds = null                        // the Undo entries the step before committed (null = no step yet)
     let prevFrom = null                       // (criterion F) the step those entries came from — what an Undo step takes back
+    let carry = null                          // (wa5) the tickers the step just before put on / took off a list (compound.listStepTickers)
     const stepIds = L().seed(compoundSeeds(steps, { whole }))
     if (whole) labelSteps(ledgerOwner.current, stepIds, steps.map(s => (s.text ? `“${s.text}”` : null)))                    // M1 PR3: an NLM-1 reading's step is said by its own clause
     try {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i]
+      const carryIn = carry                   // only the IMMEDIATELY previous step's: every step clears it, a landed list step sets it
+      carry = null
       L().enter(stepIds?.[i] ?? null)
       const stepDep = L().canRun(stepIds?.[i] ?? null)                                                  // M1 PR3 (H14)
       if (stepDep?.ok === false) { L().assign(stepIds?.[i] ?? null, 'dependency-stopped'); continue }
@@ -2796,7 +2799,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       }
       const idsBefore = undoRef.current.map(e => e.id)
       const chartRefsBefore = (() => { try { return (host?.charts?.list?.() || []).map(c => c.ref) } catch { return [] } })()
-      const r = readStepRef.current(step, working)
+      const r = readStepRef.current(step, working, carryIn)
       if (whole && stepUnread(r)) return await fallBack()
       if (r.noop) { if (r.note) { if (holdNoops) heldNoopNotes.push(r.note); else push({ role: 'outcome', text: r.note }) } L().assign(stepIds?.[i] ?? null, 'step-noop'); done += 1; prevIds = []; prevFrom = stepIds?.[i] ?? null; continue }
       if (r.note) push({ role: 'outcome', text: r.note })
@@ -2838,6 +2841,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       done += 1
+      carry = listStepTickers(r.ops)
       prevIds = undoRef.current.map(e => e.id).filter(id => !idsBefore.includes(id))
       prevFrom = stepIds?.[i] ?? null
       // review t4 M5: a grid that ADDED the charts beside others showing the same tickers ("Add 4 more") — the rest goes on the

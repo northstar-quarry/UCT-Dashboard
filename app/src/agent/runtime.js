@@ -69,8 +69,17 @@ async function compensate(host, landed) {
 const NOT_REVERSED_TAIL = ' — and some changes could not be reversed'
 const NOT_REVERSED_SAY = ' Some earlier changes could not be reversed.'
 
+// ⛔ (wa5 TRANSFER, 12-06; AUDIT-1 condition 2 / AUDIT-2 "atomic") a list's removal of symbols this same plan adds to ANOTHER list
+// commits AFTER that add: an add that fails stops the plan before anything is removed — a failed transfer never loses the symbol.
+// Every other plan keeps its order.
+export function transferOrder(real) {
+  const adds = (p) => (p.kind === 'watchlist' && Array.isArray(p.patch?.add) ? p.patch.add.map(s => String(s).toUpperCase()) : [])
+  const later = real.filter(p => p.kind === 'watchlist' && (p.patch?.remove || []).some(it => real.some(q => q !== p && adds(q).includes(String(it?.sym).toUpperCase()))))
+  return later.length ? [...real.filter(p => !later.includes(p)), ...later] : real
+}
+
 export async function commitPlan(host, plan, { env = {}, ctx = null } = {}) {
-  const real = plan.plans.filter(p => p.changed && !p.virtual)
+  const real = transferOrder(plan.plans.filter(p => p.changed && !p.virtual))
   const virt = plan.plans.filter(p => p.virtual)
   if (!real.length && !virt.length) return { ok: true, lines: [], failed: [], undo: null }
 
