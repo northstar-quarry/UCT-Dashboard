@@ -110,7 +110,9 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                # batch 5: prcheck.symexcl (symbol exclusions in plan-written ticker lists; AUDIT-2 custody 12-05)
                "0f1c9cc7eecfe006ea33d3d5d17283bdb37971a0050efda9a83f334fb2731326": "prcheck-symexcl-sealed-v1",
                # batch 6: prcheck.notenabled (member-armed not-enabled replies + near-neighbours; AUDIT-2 custody 12-05)
-               "1027ed8cde7378906e4fd3e98cb1eda1741ddd58a06820ddaef27d9dc2c672cc": "prcheck-notenabled-sealed-v1"}
+               "1027ed8cde7378906e4fd3e98cb1eda1741ddd58a06820ddaef27d9dc2c672cc": "prcheck-notenabled-sealed-v1",
+               # batch 8: the failure-family before/after set (rename_compound, saveas_screen, transfer, silent_omission; AUDIT-2 custody 12-06)
+               "175e7046bbf8ec359ecbb4099357163ebf9a25288159f3cd8824c47c070b7681": "family-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
