@@ -8,7 +8,10 @@ Candidates
 Score = touches (capped 4) + reaction (the move away from the level, in ATR, capped 6, x0.5) + event weight (gap 2.5,
 base pivot 2.0, 52-week high 1.5) + confluence (another candidate within 0.5 ATR +1; the 50/200-day +0.5; a round number
 +0.3) - age (sessions since last touch / 250).
-Selection: per side (support under price, resistance over it), candidates within 25% of price, strongest first, each at
+A swing level needs 2+ touches: on 2018-2021 random charts no level source drew a bounce more often than a random price at
+the same distance (lab dump_features.py), so levels are reference points for a plan, and a one-touch swing pivot is the least
+meaningful and the least stable of them.
+Selection: per side (support under price, resistance over it), candidates within 15% of price, strongest first, each at
 least 1.5 ATR from one already chosen, MAX_PER_SIDE per side. In a downtrend the nearest open gap overhead is always kept:
 it is where the supply is.
 """
@@ -17,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 MAX_PER_SIDE = 2
-WITHIN = 0.25
+WITHIN = 0.15
 SEP_ATR = 1.5
 
 
@@ -117,7 +120,8 @@ def select(S, cands, downtrend=False, max_per_side=MAX_PER_SIDE):
     price = S.c[k]
     chosen = []
     for side in ("support", "resistance"):
-        pool = [c for c in cands if (c.hi < price if side == "support" else c.lo > price) and abs(c.price / price - 1) <= WITHIN]
+        pool = [c for c in cands if (c.hi < price if side == "support" else c.lo > price) and abs(c.price / price - 1) <= WITHIN
+                and (c.src != "swing" or c.touches >= 2)]
         pool.sort(key=lambda c: -c.score)
         picked = []
         for c in pool:

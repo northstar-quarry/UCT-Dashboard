@@ -305,6 +305,82 @@ def _plain(text: Any) -> str:
     return re.sub(r"\s+", " ", re.sub(r"\s*·\s*", " · ", str(text or ""))).strip().lower()
 
 
+# ⭐⭐ (2026-12-05, capability matrix sealed half: 7 false refusals of the unknown-name rule; dev ID075, ID081) WHERE THE
+# MEMBER'S WORDS WRITE A CATALOGUE NAME WHOLE, word by word. The unknown-name rule judged a Title-Case RUN, and a run is
+# not a name: "Sugar No. 11 COT · Large Speculators If anything is unclear ..." ran the catalogue's "Large Speculators"
+# into the next sentence's "If", and "% of Stocks Above two hundred-Day MA over US" wrote the catalogue's 200 as words.
+# Neither run matched a name whole, so each was refused as an indicator nobody knows. `name_spans` finds every place a
+# name of 2+ words is written whole, numbers written as words read as their digits; the rule takes those words off the
+# run's ends (`definition_concierge._named_phrases`), and only what is left can be a name.
+_TOKEN = re.compile(r"[a-z0-9%]+")
+_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                     "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * (i + 2) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
+
+
+def _number_tokens(tokens: List[Tuple[str, int, int]]) -> List[Tuple[str, int, int]]:
+    """``tokens`` with each run of number words ("two hundred", "fifty two") as ONE token of its digits."""
+    out: List[Tuple[str, int, int]] = []
+    i = 0
+    while i < len(tokens):
+        w = tokens[i][0]
+        if w not in _UNITS and w not in _TENS:
+            out.append(tokens[i])
+            i += 1
+            continue
+        total, part, j = 0, 0, i
+        while j < len(tokens):
+            t = tokens[j][0]
+            if t in _UNITS:
+                part += _UNITS[t]
+            elif t in _TENS:
+                part += _TENS[t]
+            elif t == "hundred" and j > i:
+                part = max(part, 1) * 100
+            elif t == "thousand" and j > i:
+                total, part = total + max(part, 1) * 1000, 0
+            else:
+                break
+            j += 1
+        out.append((str(total + part), tokens[i][1], tokens[j - 1][2]))
+        i = j
+    return out
+
+
+def _tokens(text: Any) -> List[Tuple[str, int, int]]:
+    """``(token, start, end)`` of ``text``: lower case, hyphens and dots as spaces, number words as digits."""
+    s = str(text or "").lower()
+    return _number_tokens([(m.group(0), m.start(), m.end()) for m in _TOKEN.finditer(s)])
+
+
+@functools.lru_cache(maxsize=1)
+def _name_token_runs() -> frozenset:
+    """Every catalogue name a member may write whole (segments, comma prefixes, alternates, bracket labels, whole names),
+    as a tuple of tokens, 2+ tokens each."""
+    names = set(_name_segments()) | set(_name_comma_prefixes()) | set(_alternate_names()) | set(_bracket_labels())
+    names |= set(_read_names())
+    return frozenset(t for t in (tuple(x[0] for x in _tokens(n)) for n in names) if len(t) >= 2)
+
+
+def name_spans(text: Any) -> List[Tuple[int, int]]:
+    """``[(start, end)]`` in ``text`` of every catalogue name (2+ words) it writes whole, number words read as digits.
+    Never raises ([])."""
+    try:
+        toks = _tokens(text)
+        runs = _name_token_runs()
+        longest = max((len(r) for r in runs), default=0)
+        words = [t[0] for t in toks]
+        out: List[Tuple[int, int]] = []
+        for i in range(len(toks)):
+            for n in range(min(longest, len(toks) - i), 1, -1):
+                if tuple(words[i:i + n]) in runs:
+                    out.append((toks[i][1], toks[i + n - 1][2]))
+                    break
+        return out
+    except Exception:                              # noqa: BLE001 -- a name we could not read is no name
+        return []
+
+
 def holds_name(phrase: Any, text: Any = None) -> bool:
     """⭐⭐ (2026-12-04, capability matrix A0820, local rig) Is ``phrase`` data the catalogue names? "colour the background
     blue when Aluminum COT · Small Speculators is above its 10-bar average" was refused before the build landed: "Small

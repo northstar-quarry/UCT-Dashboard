@@ -62,6 +62,8 @@ def _private_and_offline(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for name in ("FFSEED_MIN_TAIL_PCT", "FFSEED_INTRADAY_BACKFILL", "FFSEED_1M_BACKFILL"):
         monkeypatch.delenv(name, raising=False)
+    for tf in ("5", "15"):                       # the depth request is off unless a test asks for it (`depth=`)
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", "0")
     for tf in ffseed.SEED_TFS:
         monkeypatch.delenv(f"FFSEED_MIN_TAIL_PCT_{tf}", raising=False)
         monkeypatch.delenv(f"FFSEED_MIN_SYMBOLS_{tf}", raising=False)
@@ -126,6 +128,9 @@ class FakeStore:
     def rev(self, sym, tf):
         return self.revs.get((sym, tf), 0)
 
+    def count(self, sym, tf):
+        return len(self.rows.get((sym, tf), {}))
+
     def last_ts(self, sym, tf):
         held = self.rows.get((sym, tf))
         return max(held) if held else None
@@ -155,6 +160,8 @@ class FakeStore:
 
     def kw(self, fetch, **more):
         more.setdefault("daily_ymd", lambda sym: None)
+        more.setdefault("depth", {})                 # the depth request is off unless a test asks for it
+        more.setdefault("count", self.count)
         return dict(fetch=fetch, derive=self.derive, store=self.put, rev=self.rev, last_ts=self.last_ts,
                     day_tail=self.day_tail, seal_checked=self.seal_checked, stored_bar=self.stored_bar,
                     n_workers=1, now=AFTER, **more)
@@ -1499,3 +1506,110 @@ def test_a_daily_bar_of_the_asof_day_or_an_empty_answer_is_never_a_quiet_session
     _held_through(st2, "QUIET", THU)
     intraday.complete_session(FRI, ["QUIET"], **st2.kw(provider([], quiet={"QUIET"}), daily_ymd=broken))
     assert not any(intraday.known_complete(FRI, rev=st2.rev)("QUIET", tf) for tf in ffseed.GATED_TFS)
+
+
+# --------------------------------------------------------------------------------------------
+# DEPTH: a series short of a pack's depth is asked for once from further back
+# --------------------------------------------------------------------------------------------
+
+DEEP = {"5": 20, "15": 40}
+
+
+def test_a_series_short_of_a_packs_depth_is_asked_from_further_back_and_its_derived_series_rebuilt(monkeypatch):
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_5", "400")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_15", "200")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_30", "100")
+    monkeypatch.setenv("FFSEED_INTRADAY_DEPTH_ROWS_60", "50")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("THIN", tf, rows)                     # one morning's rows: short at every timeframe
+    stats = intraday.complete_session(FRI, ["THIN"], **st.kw(provider(calls), depth=DEEP))
+    assert sorted(calls) == [("THIN", "15", FRI - timedelta(days=40), FRI), ("THIN", "5", FRI - timedelta(days=20), FRI)]
+    assert stats["tfs"]["5"]["deepened"] == 1 and stats["tfs"]["15"]["deepened"] == 1
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert all(proven("THIN", tf) for tf in ffseed.GATED_TFS)
+    # the store now reaches back the asked range at every timeframe, the derived ones rebuilt from the refetched 15m
+    first = {tf: min(st.rows[("THIN", tf)]) for tf in ffseed.GATED_TFS}
+    lo5, _ = intraday.day_bounds(FRI - timedelta(days=20))
+    lo15, _ = intraday.day_bounds(FRI - timedelta(days=40))
+    assert first["5"] < lo5 + 5 * 86400 and first["15"] < lo15 + 5 * 86400
+    assert first["30"] < lo15 + 5 * 86400 and first["60"] < lo15 + 5 * 86400
+    assert st.count("THIN", "60") >= 50
+    # what was asked is recorded, and a second pass asks nothing: the series is proven and deep
+    assert intraday.load_depth() == {"5": {"THIN": (FRI - timedelta(days=20)).isoformat()},
+                                     "15": {"THIN": (FRI - timedelta(days=40)).isoformat()}}
+    calls.clear()
+    again = intraday.complete_session(FRI, ["THIN"], **st.kw(provider(calls), depth=DEEP))
+    assert calls == [] and again["tfs"]["5"]["current"] == 1 and again["tfs"]["5"]["deepened"] == 0
+
+
+def test_a_symbol_that_simply_trades_little_is_asked_that_far_back_only_once(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "100000")       # never deep: it trades little
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("SLOW", tf, rows)
+    intraday.complete_session(FRI, ["SLOW"], **st.kw(provider(calls), depth=DEEP))
+    assert len(calls) == 2
+    # a write voids the proof (the next night's fetch): the series is still short, and is NOT asked that far back again
+    st.put("SLOW", "5", [bar(et(FRI, 19, 55))])
+    st.put("SLOW", "15", [bar(et(FRI, 19, 45))])
+    calls.clear()
+    intraday.complete_session(FRI, ["SLOW"], **st.kw(provider(calls), depth=DEEP))
+    assert sorted(calls) == [("SLOW", "15", FRI, FRI), ("SLOW", "5", FRI, FRI)]
+
+
+def test_a_series_already_proven_for_the_session_and_still_short_is_asked_again_from_further_back(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "400")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("SHRT", tf, rows)
+    intraday.complete_session(FRI, ["SHRT"], **st.kw(provider(calls)))            # proven, the depth request off
+    assert all(intraday.known_complete(FRI, rev=st.rev)("SHRT", tf) for tf in ffseed.GATED_TFS)
+    calls.clear()
+    stats = intraday.complete_session(FRI, ["SHRT"], **st.kw(provider(calls), depth=DEEP))   # a rebuild of the session
+    assert sorted(calls) == [("SHRT", "15", FRI - timedelta(days=40), FRI), ("SHRT", "5", FRI - timedelta(days=20), FRI)]
+    assert stats["tfs"]["5"]["done"] == 1 and stats["tfs"]["60"]["done"] == 1
+    assert all(intraday.known_complete(FRI, rev=st.rev)("SHRT", tf) for tf in ffseed.GATED_TFS)
+
+
+def test_a_deep_series_is_never_asked_further_back(monkeypatch):
+    for tf in ffseed.GATED_TFS:
+        monkeypatch.setenv(f"FFSEED_INTRADAY_DEPTH_ROWS_{tf}", "3")
+    st, calls = FakeStore(), []
+    for tf, rows in forming(FRI, 10, 16).items():
+        st.put("DEEP", tf, rows)
+    stats = intraday.complete_session(FRI, ["DEEP"], **st.kw(provider(calls), depth=DEEP))
+    assert sorted(calls) == [("DEEP", "15", FRI, FRI), ("DEEP", "5", FRI, FRI)]
+    assert stats["tfs"]["5"]["deepened"] == 0 and intraday.load_depth() == {}
+
+
+def test_a_symbol_with_nothing_stored_that_did_not_trade_is_proven_quiet_by_a_depth_answer_and_an_empty_one_proves_nothing():
+    st, calls = FakeStore(), []
+    stats = intraday.complete_session(
+        FRI, ["NEWQ", "NONE"], **st.kw(provider(calls, quiet={"NEWQ"}, empty={"NONE"}), depth=DEEP))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    # NEWQ: nothing stored, the answer holds earlier sessions and no bar of Friday, nothing shows a Friday trade
+    assert all(proven("NEWQ", tf) for tf in ffseed.GATED_TFS)
+    assert stats["tfs"]["5"]["quiet"] == 1
+    assert max(st.rows[("NEWQ", "5")]) < intraday.day_bounds(FRI)[0]
+    # NONE: an empty answer is not an answer, however far back it was asked
+    assert not any(proven("NONE", tf) for tf in ffseed.GATED_TFS) and ("NONE", "5") not in st.rows
+    # ...and with the depth request off, the same quiet symbol is never proven (a request for the as-of day alone)
+    st2, calls2 = FakeStore(), []
+    intraday.complete_session(FRI, ["NEWQ"], **st2.kw(provider(calls2, quiet={"NEWQ"})))
+    assert not any(intraday.known_complete(FRI, rev=st2.rev)("NEWQ", tf) for tf in ffseed.GATED_TFS)
+
+
+def test_the_depth_request_defaults():
+    import os
+    for tf in ("5", "15"):
+        os.environ.pop(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", None)
+    try:
+        assert intraday.depth_days("5") == 120 and intraday.depth_days("15") == 230
+        assert intraday.depth_days("30") == 0 and intraday.depth_days("60") == 0
+        assert intraday.depth_rows("60") == ffseed.depth_for("60") * 5 // 2
+    finally:
+        for tf in ("5", "15"):
+            os.environ[f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}"] = "0"

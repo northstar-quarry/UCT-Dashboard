@@ -2910,6 +2910,15 @@ def _catalogue_holds(phrase: str, text: str = None) -> bool:
         return False
 
 
+def _catalogue_spans(text: Any) -> List[Tuple[int, int]]:
+    """`data_catalogue.name_spans`, never raising (a catalogue that cannot load writes no name)."""
+    try:
+        from api.services import data_catalogue
+        return data_catalogue.name_spans(text)
+    except Exception:                              # noqa: BLE001 -- the unknown-name rule stands as it was
+        return []
+
+
 def _inside_a_catalogue_name(phrase: Any, text: Any) -> bool:
     """Is ``phrase`` part of a LONGER catalogue read name that ``text`` writes whole (hyphens read as spaces)? Never
     raises."""
@@ -2996,6 +3005,17 @@ def _named_phrases(prompt: str, already_found: List[dict],
         k = j
         while strict_lexicon is not None and k > first and words[k - 1].group(0).lower().strip(".,!") in _COURTESY_WORDS:
             k -= 1
+        # ⭐⭐ (2026-12-05, capability matrix sealed half: 7 false refusals) A WORD OF A CATALOGUE NAME THE MEMBER WROTE
+        # WHOLE IS DATA, NOT PART OF AN UNKNOWN NAME (`strict_lexicon` only): taken off the run's ends, so "Large
+        # Speculators If" leaves "If" (no name) and "Stocks Above" inside "% of Stocks Above two hundred-Day MA over US"
+        # leaves nothing (`data_catalogue.name_spans`). A name with an unknown word in its MIDDLE stays one name.
+        if strict_lexicon is not None and k - first >= 1:
+            covered = _catalogue_spans(text)
+            inside = lambda w: any(a <= w.start() and w.end() <= b for a, b in covered)   # noqa: E731
+            while k > first and inside(words[k - 1]):
+                k -= 1
+            while first < k and inside(words[first]):
+                first += 1
         if k - first >= 2:
             start, end = words[first].start(), words[k - 1].end()
             phrase = text[start:end]

@@ -209,7 +209,8 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           ) : null}
           {data.read?.grade?.factors?.length ? (
             <div style={{ margin: '6px 0 0' }} data-testid="chart-iq-grade">
-              <div style={{ ...tag, fontSize: 11 }}>Base grade {data.read.grade.letter}</div>
+              <div style={{ ...tag, fontSize: 11 }}>{data.read.grade.letter ? `Base grade ${data.read.grade.letter}`
+                : `Base checklist: ${data.read.grade.checks || `${data.read.grade.factors.filter((f) => f.ok).length} of ${data.read.grade.factors.length}`} pass`}</div>
               {data.read.grade.factors.map((f) => (
                 <div key={f.name} style={{ display: 'flex', gap: 6 }}>
                   <span aria-label={f.ok ? 'passes' : 'misses'} style={{ color: f.ok ? 'var(--up, #34d399)' : 'var(--down, #f87171)', width: 10 }}>{f.ok ? '+' : '-'}</span>

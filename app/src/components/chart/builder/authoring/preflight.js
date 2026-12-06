@@ -57,6 +57,7 @@ const RE = {
   tfWord: () => new RegExp(RULES.tfWord, 'gi'),
   after: new RegExp(RULES.tfContextAfter, 'i'),
   before: new RegExp(RULES.tfContextBefore, 'i'),
+  habit: new RegExp(RULES.tfContextHabit, 'i'),
   possessive: () => new RegExp(RULES.possessiveTicker, 'g'),  // case-SENSITIVE
   adjacent: () => new RegExp(RULES.adjacentTicker, 'g'),      // case-SENSITIVE
   // ⭐ P3: "CAN SLIM" is a method, not ticker CAN (space or hyphen between words)
@@ -186,6 +187,8 @@ function wantedTimeframe(message) {
   }
   hits.sort((a, b) => a[0] - b[0] || a[1] - b[1])
   for (const [start, end, code] of hits) {
+    // ⭐⭐ (2026-12-05) a timeframe in what the member says they usually do is context, not the ask (`tfContextHabit`)
+    if (RE.habit.test(message.slice(0, start))) continue
     if (RE.after.test(message.slice(end)) || RE.before.test(message.slice(0, start))) return code
   }
   return null

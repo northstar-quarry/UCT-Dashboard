@@ -614,6 +614,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-01, lane D2) an economic series a formula never reads (PIT class L or X: `formula_bars.refusal`)
     "envelope:data-read-econ": (
         "the assistant read an economic series UCT does not serve to a formula, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-05) another economic series read in place of the one the member named (`check_named_reads`)
+    "envelope:named-read-substituted": (
+        "the assistant read another series in place of the one you named, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-01, lane D2) a Breadth Library read not served right now (`breadth_published.library_refusal`)
     "envelope:data-read-breadth": (
         "the assistant read a breadth series that is not served to a formula right now, so nothing was offered to apply"),
@@ -7430,6 +7433,8 @@ def _chart_named(message: str) -> Optional[str]:
     or "the" with no "on") is no chart. None when no place qualifies."""
     for m in _CHART_BELOW_A_DAY.finditer(message):
         said = m.group(0)
+        if conversation_preflight.habit_before(message, m.start()):
+            continue                               # (2026-12-05) what the member usually does, not this request's chart
         unit = _BARE_UNIT.search(said)
         if unit and not _CHART_NOUN_AFTER.match(message, m.start() + unit.end()):
             continue                               # a bare unit with no chart noun after it: a period, not a chart
@@ -16313,6 +16318,80 @@ def unserved_named_script_facts(message: Any) -> str:
     return (" UCT DATA FOR THIS REQUEST (a fact): " + "; ".join(f"{n['name']} ({n['ticker']}): {n['why']}" for n in named)
             + ". Rule: " + UNSERVED_NAMED_RULE + "." + gap)
 
+
+#: ⭐⭐ (2026-12-05, capability matrix sealed half: 2 wrong values; dev A1529) A READ THE MEMBER NAMED BY ITS CATALOGUE NAME
+#: IS THE READ BUILT, NEVER ITS TWIN. "show me 2-year Treasury constant-maturity yield" is FRED:DGS2 by its own name; the
+#: build read ECON:UST2Y, UCT's own series of the same yield, whose values differ (another source, another publication
+#: timing, another unit). An economic read (`_RELEASE_UCT_PREFIXES`) read in place of the one named is refused for its
+#: repair (formula: `check_named_reads`; JavaScript: `script_js_conversation.js_turn`), with the named id.
+
+
+def catalogue_named_reads(message: Any) -> List[Dict[str, str]]:
+    """``[{ticker, name}]``: each SERVED read the member's words name by its catalogue name (`_read_name_index`), in the
+    order written. Never raises ([])."""
+    try:
+        if not isinstance(message, str) or not message.strip():
+            return []
+        from api.services.formula_data_reads_uct import stale_feed, unserved_now
+        pattern, names = _read_name_index()
+        data = formula_data_reads()
+        out: List[Dict[str, str]] = []
+        for m in pattern.finditer(_name_key(message)):
+            ticker = names.get(m.group(0))
+            if not ticker or any(o["ticker"] == ticker for o in out) or unserved_now(ticker) or stale_feed(ticker):
+                continue
+            name = re.split(r", | \(", str((data.get(ticker) or {}).get("words") or ticker))[0].strip()
+            out.append({"ticker": ticker, "name": re.sub(r"^the ", "", name, flags=re.I)})
+        return out
+    except Exception:                              # noqa: BLE001 -- a fact we could not read is no fact
+        logger.exception("[converse] the catalogue-named reading failed")
+        return []
+
+
+def named_read_substitute(message: Any, reads: Any) -> Optional[Tuple[Dict[str, str], str]]:
+    """``(named, used)`` when the member named an economic read by its catalogue name, the build does NOT read it, and
+    reads another economic read instead (`_RELEASE_UCT_PREFIXES`: its twin from the other source, or any other); else
+    None. A build that reads the named read (beside others or alone) is never questioned."""
+    got = [r for r in (reads or []) if isinstance(r, str)]
+    named_all = catalogue_named_reads(message)
+    asked = {n["ticker"] for n in named_all}
+    for named in named_all:
+        if not named["ticker"].startswith(_RELEASE_UCT_PREFIXES) or named["ticker"] in got:
+            continue
+        others = [r for r in got if r.startswith(_RELEASE_UCT_PREFIXES) and r not in asked]
+        if others:
+            return named, others[0]
+    return None
+
+
+def named_read_repair(named: Mapping[str, str], used: str) -> str:
+    """The repair a build reading ``used`` in place of the read the member named is sent back with."""
+    return (f"the member named {named['name']} by its catalogue name: that is {named['ticker']}. The build reads {used}, "
+            f"another series (another source or publication timing, so other values). Read {named['ticker']} itself "
+            f"and name it as {named['name']}; never {used} in its place.")
+
+
+def check_named_reads(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ (2026-12-05) A FORMULA reads the economic read the member named by its catalogue name, never another in its
+    place (`named_read_substitute`). Refused so the model gets its repair."""
+    if envelope.get("disposition") not in (None, "change"):
+        return
+    reads = [node.get("value") for _where, tree in _trees_of(envelope) for node in _walk(tree)
+             if node.get("type") == "sym"]
+    hit = named_read_substitute(message, reads)
+    if hit is not None:
+        raise _Refused("envelope:named-read-substituted", named_read_repair(*hit))
+
+
+def named_read_script_facts(message: Any) -> str:
+    """What a SCRIPT lane is told when the words name a served economic read by its catalogue name: its id. '' else."""
+    named = [n for n in catalogue_named_reads(message) if n["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
+    if not named:
+        return ""
+    return (" READS NAMED BY THEIR CATALOGUE NAME (a fact): " + "; ".join(f"{n['name']} is {n['ticker']}" for n in named)
+            + ". Read exactly these ids, never another series of the same name from another source.")
+
+
 _SAYS_NOT_SERVED = re.compile(r"\bnot (?:served|published|available|offered)\b|\bisn['\u2019]t (?:served|published|"
                               r"available)\b", re.I)
 
@@ -16881,6 +16960,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
             check_data_reads(envelope, chart)                  # a data read is for a chart it is served on (E106)
             check_current_reads(envelope)                      # a current level's past values are never read (E106 U7)
+            check_named_reads(envelope, message)               # a read named by its catalogue name is the read built
             check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number

@@ -223,6 +223,7 @@
   "tfWord": "\\b(daily|weekly|monthly|hourly)\\b",
   "tfContextAfter": "^\\s*(?:time\\s*frame|timeframe|tf|candles?|bars?|interval|rsi|ema|sma|macd|atr|close|closes|open|high|low|volume|data|values?)\\b",
   "tfContextBefore": "\\b(?:use|using|from|switch(?:ing)? to|change (?:it )?to)\\s+(?:the\\s+)?$",
+  "tfContextHabit": "(?:\\b(?:i|we)(?:['’](?:ve|m))?\\s+(?:(?:have|am|are|been|usually|mostly|normally|typically|generally|always|often|mainly|primarily|only|just|really)\\s+)*|\\b(?:usually|mostly|normally|typically|generally|always|often|mainly|primarily)\\s+)(?:use|using|trade|trading|look\\s+at|looking\\s+at|watch|watching|chart|charting|swing\\s+trade|day\\s+trade|stick\\s+(?:to|with)|live\\s+on)\\s+(?:(?:the|my|our|on|a|few)\\s+)*$",
   "copy": {
     "unsupported:other-symbol": "This asks for {symbol}, but the change that came back did not read {symbol}, so nothing was offered to apply rather than quietly using this chart's own symbol in its place.",
     "unsupported:symbol-ambiguous": "This asks for {symbol}. Those letters also name a market index or commodity outside UCT's bar store, so which instrument they mean can't be settled here.",

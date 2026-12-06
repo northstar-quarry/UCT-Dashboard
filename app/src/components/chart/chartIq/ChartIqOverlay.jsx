@@ -110,8 +110,17 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
   const bar = new Map((candles || []).map((c) => [c.time, c]))
   // Positions first, then ONE label layout over all of them (priority: watch lines, then levels / bases, then markers).
   const W = size.width
+  // where the plot ends (left of the price scale): a `toRight` segment or fill runs to here, past the last bar
+  const plotRight = (() => { try { const w = chart.priceScale('right').width(); return w > 0 ? W - w : W - 60 } catch { return W - 60 } })()
+  const fills = (plan.fills || []).map((f) => {
+    const x1 = tx(f.t1), x2 = f.toRight ? plotRight : tx(f.t2), y1 = pyRaw(f.top), y2 = pyRaw(f.bot)
+    if (x1 == null || x2 == null || y1 == null || y2 == null) return null
+    if ((y1 < 0 && y2 < 0) || (y1 > paneH && y2 > paneH)) return null
+    const x = Math.min(x1, x2), w = Math.abs(x2 - x1)
+    return w > 0 ? { f, x, w, y: Math.min(y1, y2), h: Math.max(1, Math.abs(y2 - y1)) } : null
+  })
   const segs = plan.segments.map((s) => {
-    const x1 = tx(s.t1), x2 = tx(s.t2), y1 = pyRaw(s.p1), y2 = pyRaw(s.p2)
+    const x1 = tx(s.t1), x2 = s.toRight ? plotRight : tx(s.t2), y1 = pyRaw(s.p1), y2 = pyRaw(s.p2)
     if (x1 == null || x2 == null || y1 == null || y2 == null) return null
     if ((y1 < 0 && y2 < 0) || (y1 > paneH && y2 > paneH)) return null   // wholly off the price pane
     return { s, x1, x2, y1, y2 }
@@ -138,6 +147,10 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
     <svg data-testid="chart-iq-overlay" width={size.width} height={size.height}
       style={{ position: 'absolute', top: 0, left: 0, pointerEvents: 'none', zIndex: 5, overflow: 'hidden' }}>
       <defs><clipPath id={clipId}><rect x={0} y={0} width={size.width} height={paneH} /></clipPath></defs>
+      {fills.map((o, k) => (o
+        ? <rect key={`f${k}`} data-chart-iq-fill={o.f.kind} x={o.x} y={o.y} width={o.w} height={o.h} fill={o.f.color}
+          fillOpacity={o.f.opacity} clipPath={`url(#${clipId})`} />
+        : null))}
       {segs.map((o, k) => {
         if (!o) return null
         const { s, x1, x2, y1, y2 } = o

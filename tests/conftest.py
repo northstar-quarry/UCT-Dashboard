@@ -392,6 +392,15 @@ def _no_live_tbd_session_resolver(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_econ_schedule_backfill(monkeypatch):
+    """The econ merge's last step reads the official release schedule (FRED, BEA,
+    Census) over HTTP. Off for every test so a calendar fixture never reaches a live
+    source and keeps the econ rows it was given; `tests/test_calendar_cross_check.py`
+    turns it back on with fakes in place."""
+    monkeypatch.setenv("CALENDAR_ECON_SCHEDULE_BACKFILL", "0")
+
+
+@pytest.fixture(autouse=True)
 def _own_daily_bars_cannot_answer(monkeypatch):
     """The earnings run-up and past-moves helpers read our own daily bars first
     and Yahoo only when those cannot answer. Off for every test (the read

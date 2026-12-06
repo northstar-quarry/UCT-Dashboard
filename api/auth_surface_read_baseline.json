@@ -103,6 +103,12 @@
   },
   {
    "method": "GET",
+   "path": "/api/calendar/cross-check",
+   "kind": "open",
+   "reason": "NOT GATED - same posture as /api/calendar, whose data it checks: the Sunday Scan generator (uct-sunday-scan) reads it with no session and prints its findings in the run report. Data: provider-vs-provider disagreements about the public earnings schedule and the official economic release schedule (no member data). Added 2026-12-05."
+  },
+  {
+   "method": "GET",
    "path": "/api/calendar/export.ics",
    "kind": "inline",
    "marker": "_decode_ics_token",
