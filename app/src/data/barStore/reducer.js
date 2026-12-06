@@ -490,7 +490,7 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom']
+const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -506,6 +506,14 @@ function finalize(prev, next, ctx) {
   if (n.awaitingClosed != null) {
     const last = n.bars && n.bars.length ? n.bars[n.bars.length - 1].t : null
     if ((last != null && last >= n.awaitingClosed) || (n.developing && n.developing.t > n.awaitingClosed)) n.awaitingClosed = null
+  }
+  // (2026-12-06) THE PROVISIONAL NO-DATA STATE (applyAbsent) ENDS WITH THE FIRST THING THAT KNOWS BETTER, whatever route it
+  // came by: rows or a developing bar (a server answer, a local copy, a push frame, a tick) take the claim's error and its
+  // reason with them, and any server answer ends the claim (an empty one too: then the entry says what the server said).
+  if (n.absentProvisional && (n.restSeen || n.bars.length || n.developing)) {
+    n.absentProvisional = false
+    if ((n.bars.length || n.developing) && n.error === 'no_data') n.error = null
+    if (n.error !== 'no_data') n.noDataReason = null   // (a confirming no_data keeps the server's own reason: applyError)
   }
   let { bars } = n
   // Depth cap: trims the OLDEST rows on tail growth, but never below the depth the user
@@ -1837,14 +1845,36 @@ export function invalidate(state, reason, ctx = {}) {
     needsFull: true, invalidatedFor: reason || 'invalidate', gen: state.gen + 1,
     // the device rows go with the rest (only an entry that held them carries the mark: never with the store off)
     ...(state.deviceRows ? { deviceRows: false, deviceThrough: null } : {}),
+    // (2026-12-06) ...and so does a provisional no-data claim (only an entry that carried one: applyAbsent)
+    ...(state.absentProvisional ? { absentProvisional: false, noDataReason: null } : {}),
   }, ctx)
+}
+
+/**
+ * (2026-12-06) THE BUILD PROVED THIS SYMBOL HAS NO INTRADAY BARS (ACTION.DEVICE_ABSENT: the seed manifest's `absent` list,
+ * as the device store vouches for it today; persist.js asks). About one typed ticker in ten is such a symbol: it is in no
+ * device pack, so its chart waited a server round trip (200-700 ms) to say "no data". The entry takes the server's own
+ * no-data shape NOW (`error: 'no_data'`, the reason the server gives such a symbol), marked `absentProvisional`.
+ * ⛔ IT IS NOT A SERVER ANSWER: `restSeen` stays false, so every request still leaves and nothing is persisted, and the
+ * server's answer always wins (rows replace it, finalize; its own no_data confirms it and records its reason, applyError).
+ * ⛔ ONLY AN ENTRY THAT KNOWS NOTHING: no answer, no row, no developing bar, no error of any kind. Anything else: unchanged.
+ */
+function applyAbsent(state, action, ctx) {
+  if (action.gen != null && action.gen !== state.gen) return state
+  if (state.restSeen || state.bars.length || state.developing || state.error != null) return state
+  return finalize(state, { error: 'no_data', noDataReason: 'no_provider_data', absentProvisional: true }, ctx)
 }
 
 function applyError(state, action, ctx) {
   const p = action.payload || {}
   if (action.gen != null && action.gen !== state.gen) return state
   const error = p.terminal || p.error === 'no_data' ? 'no_data' : String(p.error || p.status || 'error')
-  if (error === state.error) return state
+  // (2026-12-06) a provisional no-data claim (applyAbsent) holds `error: 'no_data'` with no server answer: the server's
+  // confirming no_data is NOT a repeat (it must land: `restSeen`, the server's reason, the claim over), and an error that
+  // is not an answer (warming, a network failure: the request is retried) leaves the claim as it is (no flicker)
+  const confirms = error === 'no_data' && !state.restSeen
+  if (error === state.error && !confirms) return state
+  if (state.absentProvisional && error !== 'no_data') return state
   // ⛔ (review of #2554, P3-L1) THE SERVER HAS NO DATA FOR A KEY HOLDING DEVICE ROWS (a seed symbol renamed or delisted
   // after the build): those rows go with the answer. Kept, they read as answered (`restSeen`: every device rule off),
   // painted, and persist wrote them as a server-backed copy. Only an entry holding device rows and no answer yet: never
@@ -1855,6 +1885,7 @@ function applyError(state, action, ctx) {
     return finalize(state, { error, restSeen: true, bars: EMPTY_BARS, developing: null, deviceRows: false, deviceThrough: null, noDataReason }, ctx)
   }
   // A terminal no-data answer IS a server answer (the entry never returns to local-only).
+  // (it ends a provisional claim: finalize, on `restSeen`)
   return finalize(state, error === 'no_data' ? { error, restSeen: true, noDataReason } : { error }, ctx)
 }
 
@@ -1906,6 +1937,7 @@ export function reduce(state, action, ctx = {}) {
     // marker stays: the refusal ('killed') keys on it. Only an entry holding device rows; never with the store off.
     case ACTION.DEVICE_KILLED:
       return state.deviceRows && state.deviceThrough != null ? Object.freeze({ ...state, deviceThrough: null }) : state
+    case ACTION.DEVICE_ABSENT: return applyAbsent(state, action, ctx)
     default: return state
   }
 }

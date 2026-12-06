@@ -532,7 +532,9 @@ export function createPrefetch(o = {}) {
   }
 
   const peek = (key) => S().peek(key)
-  const _satisfied = (s, until, depth = 0) => !!s && until.includes(s.status)
+  // (2026-12-06) a PROVISIONAL no-data state (reducer applyAbsent: the build's proof, no server answer) satisfies nothing:
+  // every ask that would have gone to the server still goes
+  const _satisfied = (s, until, depth = 0) => !!s && until.includes(s.status) && !s.absentProvisional
     && (!depth || s.depth >= depth || s.status === STATUS.UNAVAILABLE)
 
   /** `p`, or undefined when it has not settled within `ms` (the read goes on; nothing waits on it). */
@@ -657,7 +659,9 @@ export function createPrefetch(o = {}) {
     // ⭐ (review of fb6fed4328, LOW) AN ABORTED ASK WAS NEVER AN ASK: the row keeps the record it had before (its last
     // answer's cooldown, neither lost nor restarted). A tail ask aborted when its row left the tail used to delete it, so
     // a list or urgent warm re-asked a row answered seconds before.
-    if (signal?.aborted || (s?.error && s.error !== 'no_data')) {
+    // (2026-12-06) ...and so does one that left a provisional no-data state standing: its `no_data` is the build's claim,
+    // the server has not answered (a failed request leaves the claim as it is: reducer applyError)
+    if (signal?.aborted || (s?.error && s.error !== 'no_data') || s?.absentProvisional) {
       if (_trace) scanTrace({ ev: 'warm-done', call: _trace, key, outcome: signal?.aborted ? 'aborted' : 'error', error: s?.error ?? null })
       if (asked.get(key) === a) { if (signal?.aborted && prev) asked.set(key, prev); else asked.delete(key) }
     } else if (s) {
@@ -1110,6 +1114,24 @@ export function createPrefetch(o = {}) {
     return !!s && HANDOFF_PAINTS.includes(s.status) && !_behindClock(key, s, showExtended)
   }
 
+  /**
+   * (2026-12-06) SYNCHRONOUS: DOES THE CHART OF (sym, tf) SAY "NO DATA" NOW? True when the key's entry is UNAVAILABLE: the
+   * server said so in this life, or the nightly build proved the symbol has no intraday bars (the provisional state:
+   * reducer applyAbsent, persist `_deviceAbsent`). There is nothing to wait for then: the switch shows the chart's note
+   * in the key's own task (useSymbolHandoff), and the chart's own request still asks the server, whose answer wins.
+   * An unseen key is hydrated (its synchronous half is where the claim is made); an entry that holds nothing is looked
+   * at again the same way, as peekDisplayable does (the list may have reached the page since the entry was made).
+   */
+  function noDataNow(sym, tf, { showExtended, viewWindow = null } = {}) {
+    if (!sym || !tf) return false
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    if (!key) return false
+    const held = S().peek(key)
+    if (!held) _hydrate(key)
+    else if (!(held.depth || held.restSeen || held.developing || held.error)) { try { S().persist.hydrateMem(key) } catch { /* derived */ } }
+    return S().peek(key)?.status === STATUS.UNAVAILABLE
+  }
+
   /** Is the entry the device's copy (no server answer yet, and no other copy has taken the key since)? What the
    *  device's own PAINT and its re-reads key on (deviceVerdict, refreshDevice). Its REFUSALS key on `_deviceRows`. */
   function _deviceHeld(s) { return !!s && s.source === 'device' && !s.restSeen }
@@ -1189,7 +1211,8 @@ export function createPrefetch(o = {}) {
   /** Map a settled snapshot onto the legacy outcome. */
   function _outcome(s, { aborted = false, date = false } = {}) {
     if (aborted || !s) return 'error'
-    if (s.status === STATUS.UNAVAILABLE) return 'nodata'
+    // (2026-12-06) a provisional no-data state still standing is no answer: the request failed, as before the claim
+    if (s.status === STATUS.UNAVAILABLE) return s.absentProvisional ? 'error' : 'nodata'
     if (s.error) return 'error'
     if (DISPLAYABLE.includes(s.status)) return 'current'
     if (!s.restSeen) return date && s.depth ? 'current' : 'error'
@@ -2992,7 +3015,7 @@ export function createPrefetch(o = {}) {
 
   return {
     keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
-    deviceHold, askForDisplay,
+    deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, createNeighborHold, abortUrgentFamily, edgeWarmList,
@@ -3030,6 +3053,8 @@ export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sy
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }
+/** Does the chart of (sym, tf) say "no data" now (the server's word, or the build's proof)? (createPrefetch `noDataNow`) */
+export function noDataNow(sym, tf, opts = {}) { return _f().noDataNow(sym, tf, opts) }
 export function watch(sym, tf, opts = {}, cb) { return _f().watch(sym, tf, opts, cb) }
 export function prepareDailyForDisplay(sym, tf, opts = {}) { return _f().prepareDailyForDisplay(sym, tf, opts) }
 export function prefetchBars(tickers, tf = 'D', opts = {}) { return _f().prefetchBars(tickers, tf, opts) }

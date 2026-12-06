@@ -624,6 +624,25 @@ export function createPersist({
     }
     return after !== before
   }
+  /**
+   * (2026-12-06) THE BUILD PROVED `p.sym` HAS NO INTRADAY BARS: the entry says "no data" now, ahead of the server's answer
+   * (ACTION.DEVICE_ABSENT, reducer applyAbsent: provisional, never `restSeen`, never saved; the request still leaves).
+   * Asked of the device source SYNCHRONOUSLY (`absent`: the list the page already holds; deviceStore/client.isAbsent), at
+   * the two doors a switch looks through (hydrateMem, refreshDevice), after the device copy had its turn.
+   * ⛔ FAIL CLOSED: only a key the device serves (`_devKey`: never W / M, a window or the extended 60m grid), only an
+   * entry the device may answer that holds nothing and no error, never once this page saw a kill, and only on the
+   * source's own yes (which holds the list to its build, its day and its timeframes). Anything else: nothing happens.
+   */
+  function _deviceAbsent(key, p, gen) {
+    if (!_devKey(p) || deviceStoreKillSeen()) return false
+    const s = registry.peek(key)
+    if (!_deviceMay(s) || (s && (!_empty(s) || s.error != null))) return false
+    let absent = false
+    try { absent = DEV.absent?.(p.sym, p.cacheTf) === true } catch { absent = false }
+    if (!absent) return false
+    registry.dispatch(key, { type: ACTION.DEVICE_ABSENT, key, gen })
+    return registry.peek(key) !== s
+  }
   /** A saved copy just landed on a key the device copy held: when it JOINED it (the entry is now 'idb' / 'mem'),
    *  the device copy is applied again, as a join (`_joinRefused`), so the key and its saved time stay the
    *  device's: synchronously from the device's recent-read cache, else by one read. `ownDev`: the forming bar the
@@ -782,6 +801,8 @@ export function createPersist({
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
       try { _deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf)) } catch { /* a device copy is optional */ }
     }
+    // (2026-12-06) nothing held after both: a symbol the build proved has no intraday bars says so now (_deviceAbsent)
+    try { _deviceAbsent(key, p, gen) } catch { /* the server's answer says it */ }
     return m?.bars?.length ? m : null
   }
   /** `hydrate`'s reads. `holdable`: a warm read no chart shows (its IndexedDB reads wait for input quiet). */
@@ -940,6 +961,9 @@ export function createPersist({
       if (!p || p.window || !_devKey(p) || !_deviceMay(registry.peek(key))) return Promise.resolve(false)
       const gen = registry.getSnapshot(key).gen
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf))) return Promise.resolve(true) } catch { /* optional */ }
+      // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes
+      let claimed = false
+      try { claimed = _deviceAbsent(key, p, gen) } catch { claimed = false }
       const held = newer === true ? devThrough.get(key) : null
       if (Number.isFinite(held)) {
         const m = newerMiss.get(key)
@@ -948,8 +972,8 @@ export function createPersist({
       return Promise.resolve().then(() => _devRead(p, urgent, held)).then((got) => {
         const moved = _deviceHit(key, p, gen, got)
         if (Number.isFinite(held)) { if (moved) newerMiss.delete(key); else _noteMiss(key, held) }
-        return moved
-      }).catch(() => false)
+        return moved || claimed
+      }).catch(() => claimed)
     },
     /** Stop listening for a kill (the store's dispose). */
     dispose() {

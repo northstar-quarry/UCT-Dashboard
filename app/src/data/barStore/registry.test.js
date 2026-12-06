@@ -68,7 +68,10 @@ describe('BarStore registry', () => {
 
 describe('BarStore status', () => {
   it('the transition table: never back to local-only once a server answer is held', () => {
-    for (const from of ['current', 'updating', 'unavailable']) expect(isLegalTransition(from, 'provisional')).toBe(false)
+    for (const from of ['current', 'updating']) expect(isLegalTransition(from, 'provisional')).toBe(false)
+    // (2026-12-06) `unavailable` may be the build's provisional no-data claim (no server answer held: reducer applyAbsent),
+    // which a local copy's rows leave to `provisional`; a server-held no_data cannot (the reducer never drops `restSeen`)
+    expect(isLegalTransition('unavailable', 'provisional')).toBe(true)
     for (const s of Object.keys(TRANSITIONS)) {
       expect(isLegalTransition(s, s)).toBe(true)
       if (s !== 'empty') expect(isLegalTransition(s, 'empty')).toBe(true)
