@@ -86,6 +86,19 @@ describe('a reading that needed a typo correction is never an instant action', (
     expect(read('remove the volumes')?.ops?.[0]?.action).toBe('volume.setState')   // local + reversible: the plural reads
   })
 
+  it('a plural is never read as its singular when the typed word is itself something UCT knows (word, board ticker, capitals)', () => {
+    // the corrector only ever touches a token that is NOT a lexicon word, NOT a symbol on the board and NOT typed in capitals
+    // in a lowercase sentence (nl/lexicon.js correctTypos); the inflection rule inherits all three
+    const { board } = p.mount(...ONE())
+    const read = (t) => fastParse(t, { host: board.host })
+    expect(read('switch to lines')).toBeNull()                              // "lines" is a lexicon word: never "line"
+    expect(read('add the 21 emas')?.corrected).toEqual([{ from: 'emas', to: 'ema' }])   // the control: lowercase plural reads
+    expect(read('add the 21 EMAS')).toBeNull()                              // capitals in a lowercase sentence: a ticker
+    cleanup()
+    const onSym = setupPanel().mount(...ONE('EMAS'))                        // a board whose chart shows the symbol EMAS
+    expect(fastParse('add the 21 emas', { host: onSym.board.host })).toBeNull()        // a symbol on the board: never "ema"
+  })
+
   it('unit: inflectionReadings keeps only readings whose every change is word + s / es', () => {
     const v = (...changes) => ({ text: '', changes })
     expect(inflectionReadings([v({ from: 'EMAs', to: 'ema' })])).toHaveLength(1)
