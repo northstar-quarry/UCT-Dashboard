@@ -38956,6 +38956,130 @@
     "BYND",
     "ANET"
    ]
+  },
+  {
+   "id": "cloud/47703024400-1/COV-def-m5h1-arrows",
+   "at": "2026-12-06T21:18:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HUYA",
+    "BTOC",
+    "AAON",
+    "ZEO",
+    "ELWT",
+    "TLRY",
+    "NIQ",
+    "ITT",
+    "KSPI",
+    "MMI",
+    "IMUX",
+    "RAYA",
+    "REKR"
+   ],
+   "reused": [
+    "HUYA",
+    "BTOC",
+    "AAON",
+    "ZEO",
+    "ELWT",
+    "TLRY",
+    "NIQ",
+    "ITT",
+    "KSPI",
+    "MMI",
+    "IMUX",
+    "RAYA",
+    "REKR"
+   ]
+  },
+  {
+   "id": "cloud/47703024400-1/COV-def-m5h1-typed",
+   "at": "2026-12-06T21:18:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "MLR",
+    "TRV",
+    "PLPC",
+    "SBS",
+    "IMDX",
+    "YDKG",
+    "ALEC",
+    "FDMM",
+    "ECOR"
+   ],
+   "reused": [
+    "MLR",
+    "TRV",
+    "PLPC",
+    "SBS",
+    "IMDX",
+    "YDKG",
+    "ALEC",
+    "FDMM",
+    "ECOR"
+   ]
+  },
+  {
+   "id": "cloud/47703024400-1/COV-def-d30-arrows",
+   "at": "2026-12-06T21:18:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "BBDO",
+    "SLGN",
+    "DEI",
+    "API",
+    "JAN",
+    "CRUS",
+    "ATYR",
+    "KURA",
+    "DPU",
+    "BRLS",
+    "BCAL",
+    "AMCI",
+    "NE"
+   ],
+   "reused": [
+    "BBDO",
+    "SLGN",
+    "DEI",
+    "API",
+    "JAN",
+    "CRUS",
+    "ATYR",
+    "KURA",
+    "DPU",
+    "BRLS",
+    "BCAL",
+    "AMCI",
+    "NE"
+   ]
+  },
+  {
+   "id": "cloud/47703024400-1/COV-def-d30-typed",
+   "at": "2026-12-06T21:18:20+00:00",
+   "source": "cloud",
+   "tickers": [
+    "GRNQ",
+    "GRBK",
+    "AP",
+    "EIKN",
+    "REBN",
+    "GTE",
+    "SA",
+    "ORLY",
+    "CXT"
+   ],
+   "reused": [
+    "GRNQ",
+    "GRBK",
+    "AP",
+    "EIKN",
+    "REBN",
+    "GTE",
+    "SA",
+    "ORLY",
+    "CXT"
+   ]
   }
  ]
 }
