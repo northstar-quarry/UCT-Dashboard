@@ -350,12 +350,18 @@ describe('G · never stale, never invented', () => {
 
   it('G4 typos: "ad teh 20 ema" → "mak it grean"', async () => {
     const { board, say } = p.mount(...ONE())
+    // #4096 (backlog #3): a misspelled command is the model's to read, never an instant guess — one turn, its plan runs
+    p.st.envelopes.push((b) => p.env('apply', [{ action: 'indicator.add', target: b.context.indicatorEdits[0].ref, args: { defId: 'movingAverage', inputs: [{ key: 'period', value: 20 }, { key: 'maType', value: 'ema' }] } }]))
     await say('ad teh 20 ema')
+    expect(p.turns()).toBe(1)
+    expect(p.lastTurnBody().message).toBe('ad teh 20 ema')
     expect(p.brief(board, 'c')).toEqual(['movingAverage(20 ema)'])
-    // ⛔ AUDIT #1247 (owner D16): "mak" is no command — the state rail ASKS, nothing written, no card
+    // ⛔ AUDIT #1247 (owner D16): "mak" is no command — nothing written, no card. #4096: the follow-up is the model's to
+    // read (it only answered here), never a guessed instant restyle
     const was = colorOf(board, 'c', 'EMA 20')
     const out = await say('mak it grean')
-    expect(out).toMatch(/didn’t change anything/)
+    expect(p.turns()).toBe(2)
+    expect(out).toContain(MODEL_SENTINEL)
     expect(colorOf(board, 'c', 'EMA 20')).toBe(was)
     expect(p.proposals()).toHaveLength(0)
   }, 40000)
