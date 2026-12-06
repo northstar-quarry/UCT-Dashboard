@@ -799,6 +799,18 @@
         {"capture": "vw-library-import-rddt-1d-2026-10-02", "script": "UCTPROBE L1 library import", "community": false, "verdict": "MATCH", "runtimePane": "on", "library": {"path": "TradingView/ta/7", "sha256": "c6888dbdf18c0c19fe5ba915d0df0cb2361f4f2f26f1e67953ac35a8f0d60876"}}
       ],
       "note": "THE FIRST LIBRARY ROW (U15: one row per library version, pinned by the sha256 of the code its evidence graded; rollout_gate counts an entry only when its `library` names this path at this sha). TradingView/ta/7 (MPL-2.0), promoted runtime-only (#2046): no importer draws on the host lane. Evidence, graded at engine 85 with production's store: KPSaR [BackQuant] (community) and our probe vw-library-import, both MATCH with the runtime pane on and drawn by the runtime lane; each snapshot row is store-held at this sha (A8). The ta/7 importers this does not serve stay walled by their own guards: machine-learning-rsi-bullvision (runtime:conditional-history), smart-money-concept-tradingfinder (its five TFlab libraries), relative-volume-at-time (v6 on a v5 library, pine:library-version). Libraries chain, 2026-11-19."
+    },
+    "library:PineCoders/ConditionalAverages/2": {
+      "status": "conformant",
+      "admitted": true,
+      "admission": {"scriptEngineVersion": 98, "rowSha256": "7ee6ef0953d5248ac3fee80154c100e3b49671e1865c43e0da390acba4099e30"},
+      "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c",
+      "evidence": [
+        {"capture": "rolling-vwap-rddt-1d-2026-10-03", "script": "RVWAP", "community": true, "verdict": "MATCH", "runtimePane": "on", "library": {"path": "PineCoders/ConditionalAverages/2", "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c"}},
+        {"capture": "rolling-vwap-spy-1d-2026-10-03", "script": "RVWAP", "community": true, "verdict": "MATCH", "runtimePane": "on", "library": {"path": "PineCoders/ConditionalAverages/2", "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c"}},
+        {"capture": "vw-lib-conditional-averages-rddt-1d-2026-12-06", "script": "UCTPROBE CA2 conditional averages", "community": false, "verdict": "MATCH", "runtimePane": "on", "library": {"path": "PineCoders/ConditionalAverages/2", "sha256": "24f89264710a97c33672fe8d222858f94a5606580ccbeb1530649f39ee05e57c"}}
+      ],
+      "note": "Coverage item 3 (coordinator ruling 2026-12-06): PineCoders/ConditionalAverages/2 (MPL-2.0), promoted runtime-only: no importer draws on the host lane (Rolling VWAP: pine:block; the probe: pine:function-def). Evidence, graded at engine 98 with production's store, each snapshot row store-held at this sha (A8): Rolling VWAP (community) on RDDT and SPY 1D and our probe vw-lib-conditional-averages (RDDT 1D, captured 2026-12-06), all MATCH with the runtime pane on. The intraday capture rolling-vwap-spy-5-2026-11-16 grades INCONCLUSIVE on both lanes and is not evidence."
     }
   }
 }
