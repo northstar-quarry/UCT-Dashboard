@@ -319,7 +319,10 @@ def build(args, led: dict) -> tuple[dict, dict]:
         if getattr(args, "returning", False):
             # a RETURNING member's browser: the pass waits for the device files first (rig.mjs --wait-device), and types
             # at a person's pace (a key every 160 ms, Enter 250 ms after the last)
-            extra += ["--wait-device=1", "--type-gap=160", "--typed-pause=250"]
+            # (2026-12-06, run 47678381139: 0 device files after 480 s in all 24 runs) THE STORE IS SWITCHED ON. Its default is on
+            # only for a browser that reports a mouse (deviceStore/switch.js DEVICE_STORE_DESKTOP_QUERY: hover and a fine pointer),
+            # and the runner's headless Chrome reports neither, so a "returning" pass held no file. The member's own key says on.
+            extra += ["--wait-device=1", "--type-gap=160", "--typed-pause=250", "--ls=uct.deviceStore=1"]
         if pk["list"]:
             extra.append("--fresh-list=" + ",".join(pk["list"]))
         if pk["typed"]:
