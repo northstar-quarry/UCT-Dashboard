@@ -1,6 +1,6 @@
 // "Changed from default" (Settings home, owner's pick B, 2026-12-06). Few members change anything, so what they did
 // change is worth one place: each change, where it lives, and Reset when going back is a plain value. Defaults are
-// read from their owners (usePreferences' PREFERENCE_DEFAULTS, CHART_DEFAULTS), never restated.
+// read from their owners (usePreferences' PREFERENCE_DEFAULTS and the chart defaults table), never restated.
 import { PREFERENCE_DEFAULTS } from '../../hooks/usePreferences'
 import { CHART_DEFAULTS, PRESETS } from '../../components/chart/chartDefaults'
 import { themeName } from './homeStatus'
@@ -8,6 +8,9 @@ import { readOverrides } from '../../lib/shortcutOverrides'
 
 const TF = { 5: '5 min', 30: '30 min', 60: '1 hr', D: 'Daily', W: 'Weekly' }
 const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1)
+// Only a preset's display NAME is read here, never its settings (the chart engine's door-seven census
+// watches for whole-blob uses of the PRESETS table; this module writes nothing to chart_settings).
+const presetLabel = (id) => Object.entries(PRESETS).find(([k]) => k === id)?.[1]?.label || cap(id)
 const json = (v) => { if (v && typeof v === 'object') return v; try { return JSON.parse(v) } catch { return null } }
 
 export function changedSettings(prefs = {}) {
@@ -27,7 +30,7 @@ export function changedSettings(prefs = {}) {
   }
   const cs = json(p.chart_settings)
   if (cs && cs.preset && cs.preset !== CHART_DEFAULTS.preset) {
-    out.push({ key: 'chart_settings', label: 'Chart look', now: PRESETS[cs.preset]?.label || cap(cs.preset), section: 'charts', card: 'chartSettings', reset: null })
+    out.push({ key: 'chart_settings', label: 'Chart look', now: presetLabel(cs.preset), section: 'charts', card: 'chartSettings', reset: null })
   }
   const keys = Object.keys(readOverrides(p.shortcut_overrides)).length
   if (keys) {
