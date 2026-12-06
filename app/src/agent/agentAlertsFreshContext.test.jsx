@@ -61,7 +61,7 @@ describe('alert books in the model context are fresh or absent', () => {
     })
     expect(syms(b1, 'indicatorAlerts')).toEqual(['AAPL'])
     expect(b2.context.indicatorAlerts).toBeUndefined()
-    expect(library(b2, 'indicatorAlertLibrary')?.status).toMatch(/not read for this request/)
+    expect(library(b2, 'indicatorAlertLibrary')?.unread).toBe(IA_NOT_REREAD)          // the entry says it was not read (key `unread`)
   }, 30000)
 
   it('with no re-read at all (a path that never refreshes), a cached book is published as before', async () => {
@@ -83,11 +83,11 @@ describe('fresh or absent: AUDIT pins (#4069 T3)', () => {
 
   it('(3) the omission note is ONE fixed, value-free string, in the library entry only', async () => {
     expect(NOT_REREAD).toBe('alert.list')                          // as the key `unread` (#4069 bytes: never above the counts it replaces)
-    expect(IA_NOT_REREAD).toBe('not read for this request (indicatorAlert.list reads it now)')
+    expect(IA_NOT_REREAD).toBe('indicatorAlert.list')              // as the key `unread`, the same form as the price alerts'
     for (const note of [NOT_REREAD, IA_NOT_REREAD]) expect(note).not.toMatch(/\d|\$|[A-Z]{2,}/)       // no count, price or symbol
     const [, b2] = await twoTurns(OTHER_TURN, { board: 'ONE_DEFAULT_IA', seed: { alerts: [AAPL], indicatorAlerts: [RSI] }, arrive: arriveBoth })
     expect(library(b2)).toEqual({ ref: library(b2).ref, label: library(b2).label, unread: NOT_REREAD })
-    expect(library(b2, 'indicatorAlertLibrary')).toEqual({ ref: library(b2, 'indicatorAlertLibrary').ref, label: library(b2, 'indicatorAlertLibrary').label, status: IA_NOT_REREAD })
+    expect(library(b2, 'indicatorAlertLibrary')).toEqual({ ref: library(b2, 'indicatorAlertLibrary').ref, label: library(b2, 'indicatorAlertLibrary').label, unread: IA_NOT_REREAD })
     const all = JSON.stringify(b2.context)
     expect(all.split(NOT_REREAD).length - 1).toBe(1)
     expect(all.split(IA_NOT_REREAD).length - 1).toBe(1)
