@@ -3651,6 +3651,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!res.ok) { live.settle(null); push({ role: 'error', text: res.error }); return }
       if (res.data.conversationId !== conversationRef.current) setConversationId(res.data.conversationId)
       let env = res.data.envelope
+      // ledger (12-06, plan repair): a plan the server sent back through its ONE repair round is marked on the row (codes only)
+      if (res.data.usage?.repaired === 'server') L().onPath('repair')
       // ⭐ NL-1 REPAIR (owner decision 6): if UCT's planner would refuse the model's plan, the plan goes back
       // to the model ONCE with the planner's reasons — as a reroute of this same request, so the server's
       // 2-call ceiling bounds it (and a plan the server already repaired is never repaired again). The new
@@ -3671,6 +3673,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           mark('repair:received', r2.ok ? stagesOf(r2.data) : r2.status || 'error')
           if (r2.ok) {
             res = r2
+            L().onPath('repair')
             env = { ...r2.data.envelope, disposition: repairedDisposition(first, r2.data.envelope.disposition) }
             // a QUESTION back is not a drop (nothing runs; the answer continues the request); an answer in words drops all
             if (env.disposition !== 'clarify') {
