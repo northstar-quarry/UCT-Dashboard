@@ -301,7 +301,11 @@ def _stats(inputs: dict, a: dict, ctx: dict) -> Result:
     for k in of:
         c = t.column(k)
         if c is None:
-            raise OpRefused("unknown_column", f"the table has no column {k!r}", "refused", "rail")
+            # R3 (live "first 5 trading sessions"): name the columns the table HAS, so the refusal says what to use
+            # (a calendar window rule's outcome is close.window, never close.<N>s)
+            nums = [col["key"] for col in t.columns if col.get("type") in NUMERIC_TYPES][:8]
+            raise OpRefused("unknown_column", f"the table has no column {str(k)[:40]!r}"
+                            + (f"; its number columns: {', '.join(nums)}" if nums else ""), "refused", "rail")
         if c.get("type") not in NUMERIC_TYPES:
             raise OpRefused("not_numeric", f"{k!r} is not a number column", "refused", "rail")
         if c.get("source"):

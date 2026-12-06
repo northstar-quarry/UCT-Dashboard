@@ -100,11 +100,7 @@
     }
    },
    "expect": {
-    "code": "bad_args",
-    "names": [
-     "of is month, quarter or year",
-     "'each month'"
-    ]
+    "ok": true
    }
   },
   {
@@ -155,11 +151,7 @@
     }
    },
    "expect": {
-    "code": "bad_args",
-    "names": [
-     "of is month, quarter or year",
-     "'months'"
-    ]
+    "ok": true
    }
   },
   {
@@ -559,7 +551,11 @@
     }
    },
    "expect": {
-    "ok": true
+    "code": "bad_args",
+    "names": [
+     "close.window",
+     "'close.5s'"
+    ]
    }
   },
   {
@@ -1279,11 +1275,7 @@
     }
    },
    "expect": {
-    "code": "bad_template",
-    "names": [
-     "summary stats.v1 needs a step of stats",
-     "similar.v1"
-    ]
+    "ok": true
    }
   },
   {
@@ -1424,11 +1416,7 @@
     }
    },
    "expect": {
-    "code": "bad_args",
-    "names": [
-     "ref is today",
-     "(not 'latest')"
-    ]
+    "ok": true
    }
   },
   {
@@ -3017,6 +3005,337 @@
     "code": "bad_node",
     "names": [
      "in and args are objects"
+    ]
+   }
+  },
+  {
+   "id": "S12",
+   "family": "seasonality",
+   "shape": "of: 'every month' (a synonym)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "every month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "S13",
+   "family": "seasonality",
+   "shape": "of: 'monthly' (a synonym)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "monthly"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "S14",
+   "family": "seasonality",
+   "shape": "of: 'Each Month' (a synonym)",
+   "plan": {
+    "v": 1,
+    "dates": {
+     "from": "2015"
+    },
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "calendar_events",
+      "in": {
+       "s": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "rule": "first_sessions",
+       "n": 5,
+       "of": "Each Month"
+      }
+     },
+     {
+      "id": "n2",
+      "op": "stats",
+      "in": {
+       "t": "$n1"
+      },
+      "args": {
+       "of": "close.window"
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1",
+      "$n2"
+     ],
+     "summary": "stats.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A11",
+   "family": "analogs",
+   "shape": "ref 'now' (a synonym)",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "ref": "now",
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A12",
+   "family": "analogs",
+   "shape": "ref 'latest_available' (a synonym)",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "ref": "latest_available",
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "ok": true
+   }
+  },
+  {
+   "id": "A13",
+   "family": "analogs",
+   "shape": "ref 'yesterday' (not a synonym)",
+   "plan": {
+    "v": 1,
+    "nodes": [
+     {
+      "id": "n1",
+      "op": "similar",
+      "in": {
+       "a": {
+        "ds": "breadth.daily",
+        "key": {
+         "universe": "us"
+        },
+        "field": [
+         "pct_above_50sma",
+         "pct_above_200sma",
+         "net_new_high_low"
+        ]
+       },
+       "fwd": {
+        "ds": "price.daily",
+        "key": {
+         "symbol": "SPY"
+        },
+        "field": "close"
+       }
+      },
+      "args": {
+       "ref": "yesterday",
+       "top_n": 10,
+       "horizons": [
+        {
+         "sessions": 5
+        },
+        {
+         "sessions": 10
+        },
+        {
+         "sessions": 20
+        }
+       ]
+      }
+     }
+    ],
+    "show": {
+     "tables": [
+      "$n1"
+     ],
+     "summary": "similar.v1"
+    }
+   },
+   "expect": {
+    "code": "bad_args",
+    "names": [
+     "ref is today",
+     "(not 'yesterday')"
     ]
    }
   }

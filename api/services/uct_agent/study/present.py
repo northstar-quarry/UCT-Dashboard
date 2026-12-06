@@ -331,6 +331,83 @@ def calendar_lines(args: dict, cal: dict) -> list:
     return out
 
 
+#: R3 (live 2026-12-05: a crossing was asked, every session below was studied, and nothing said which): the EVENT
+#: DEFINITION of the plan's first find that ran with a level / crossing condition, in fixed words from its args
+EV_LINE = "Events: {cond}{episodes}{cooldown}."
+EV_OPS = {"lt": "below {v}", "lte": "at or below {v}", "gt": "above {v}", "gte": "at or above {v}", "eq": "equal to {v}",
+          "cross_below": "crossed below {v} (the session it went from at or above {v} to below)",
+          "cross_above": "crossed above {v} (the session it went from at or below {v} to above)"}
+EV_FIRST = "; the first session of each stretch the condition held"
+EV_ALL = "; every session the condition held"
+EV_COOLDOWN = "; at least {n} sessions apart"
+
+
+def _series_words(ref) -> str:
+    """A series reference in words: its key (US, SPY) and its field's catalog label."""
+    from api.services.uct_agent.study import catalog
+    if not isinstance(ref, dict):
+        return "the earlier step's value"
+    spec = catalog.resolve(ref.get("ds"))
+    field = ref.get("field")
+    field = field[0] if isinstance(field, list) and field else field
+    try:
+        f = next((x for x in (catalog._fields(spec) if spec is not None else ()) if getattr(x, "key", None) == field), None)
+    except Exception:                       # noqa: BLE001 -- a label never breaks the card: the field key stands
+        f = None
+    label = str(getattr(f, "label", None) or field or "value").strip()
+    n = (ref.get("params") or {}).get("n") if isinstance(ref.get("params"), dict) else None
+    label = label.replace("(N)", f"({n})").replace("N-day", f"{n}-day") if n is not None else label
+    key = ref.get("key") if isinstance(ref.get("key"), dict) else {}
+    who = [UNIVERSE_WORDS.get(str(v).lower(), str(v)) if k == "universe" else str(v) for k, v in key.items()]
+    return f"{' '.join(who)} {label}".strip()
+
+
+def _cond_words(c, ins: dict, depth: int = 0) -> Optional[str]:
+    if not isinstance(c, dict) or depth > 3:
+        return None
+    for k, joiner in (("all", " and "), ("any", " or ")):
+        if k in c and isinstance(c[k], list):
+            parts = [_cond_words(x, ins, depth + 1) for x in c[k]]
+            return joiner.join(parts) if parts and all(parts) else None
+    if "not" in c:
+        inner = _cond_words(c["not"], ins, depth + 1)
+        return f"not ({inner})" if inner else None
+    op = c.get("op")
+    if op == "between" and isinstance(c.get("v"), list) and len(c["v"]) == 2:
+        what = f"between {_num_words(c['v'][0])} and {_num_words(c['v'][1])}"
+    elif op in EV_OPS:
+        what = EV_OPS[op].format(v=_num_words(c.get("v")))
+    else:
+        return None
+    return f"{_series_words(ins.get(c.get('s')))} {what}"
+
+
+def _has_cross(c) -> bool:
+    if not isinstance(c, dict):
+        return False
+    subs = c.get("all") or c.get("any") or ([c["not"]] if "not" in c else [])
+    return c.get("op") in ("cross_below", "cross_above") or any(_has_cross(x) for x in subs or [])
+
+
+def event_line(nodes: list, plan: Optional[dict] = None) -> Optional[str]:
+    """The first find step that RAN with a level or crossing condition (a named or thrust find states its own rule), as
+    one fixed-words line: what an event is, which sessions of a stretch count, and the spacing. None otherwise."""
+    for n in nodes:
+        a = n.get("args") or {}
+        if n.get("op") != "find" or n.get("status") != "ok" or "name" in a:
+            continue
+        pn = next((x for x in (plan or {}).get("nodes") or [] if x.get("id") == n.get("id")), {})
+        cond = _cond_words(a.get("cond"), n.get("in") or pn.get("in") or {})
+        if not cond:
+            continue
+        cross_only = _has_cross(a.get("cond")) and not ("all" in a["cond"] or "any" in a["cond"])
+        eps = "" if cross_only else (EV_ALL if a.get("episodes") == "all" else EV_FIRST)
+        cd = a.get("cooldown")
+        m = re.fullmatch(r"(\d+)S", cd) if isinstance(cd, str) else None
+        return EV_LINE.format(cond=cond, episodes=eps, cooldown=EV_COOLDOWN.format(n=m.group(1)) if m else "")
+    return None
+
+
 def _calendar(nodes: list, tables: dict) -> Optional[tuple]:
     """(args, meta["calendar"] plus its overlap count) of the plan's first calendar_events step that ran, or None."""
     for n in nodes:
@@ -373,6 +450,9 @@ def research(plan: dict, nodes: list, tables: dict, window: Optional[dict] = Non
     analog = next((tables[i] for i in order if i in tables and isinstance(tables[i].meta.get("analogs"), dict)), None)
     # (never more than MAX_CRITERIA_LINES on the card; what moved goes to the card's Details, criteria_details)
     criteria, crit_more = D.criteria_parts(analog.meta["analogs"]) if analog is not None else ([], [])
+    ev = event_line(nodes, plan)                # R3: what an event IS, stated with the criteria (never an alignment rule)
+    if ev:
+        criteria = [ev] + criteria
     if src is None:
         if proxies or align or criteria or (win and plan.get("dates")):
             return {"window": win, "proxies": proxies, "alignment": align, "criteria": criteria,

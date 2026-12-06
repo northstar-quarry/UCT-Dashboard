@@ -137,8 +137,20 @@ CALENDAR_RULE = (
     "independence, labor, thanksgiving, christmas, or any (every scheduled NYSE holiday); pass a holiday the member "
     "names that is not on this list as its own snake_case name (UCT refuses it by name). Every rule but weekday "
     "measures each window close to close as column close.window: stats {of: close.window} summarises it. weekday "
-    "events are single sessions: measure them with forward. Opex, index rebalances and intraday seasonality are not "
-    "calendar rules.")
+    "events are single sessions: measure them with forward (a window rule has no close.Ns column). \"the first 5 "
+    "sessions of each month\" = rule first_sessions {n: 5, of: month}; sessions are always NYSE trading sessions. Opex, "
+    "index rebalances and intraday seasonality are not calendar rules.")
+
+
+#: R3 2026-12-05 (live: a crossing was asked, every session below the level was studied): what an event IS
+EVENTS_RULE = (
+    "STUDY EVENTS (find): \"crosses / falls below / drops under X\" = op cross_below (only the session it goes from at "
+    "or above X to below; cross_above mirrors it); \"while / when below X\" = op lt (lte, gt, gte: the level). For a "
+    "level, episodes first (the default) is the first session of each stretch the condition holds, episodes all is "
+    "EVERY session of it; a crossing is one session already. cooldown \"NS\" = at least N sessions between events "
+    "(no repeats after a brief bounce); forward non_overlapping: true skips an event inside an earlier event's window. "
+    "A return after events is shown against all sessions by default (forward baseline; false to leave it out). UCT "
+    "states the event definition in the answer.")
 
 
 #: breadth thrust (P3, 2026-12-04): the leaf, the derived fields and the one named thrust
@@ -161,6 +173,8 @@ ANALOG_RULE = (
     "shown beside today's by default (\"profile\": false only when the member asks for dates alone). The plan's dates "
     "limit which sessions may be similar. UCT "
     "states the similarity criteria (measures, weights, how closeness is measured, the sessions compared) in the answer. "
+    "Inputs: at most 5 in all, fwd included; one input carries up to 4 fields of one dataset (16 fields at most). ref today is each "
+    "dataset's LATEST available final session (\"the latest readings\"). Summary similar.v1. "
     "One analog step per plan, and never with a calendar rule or a thrust.")
 
 #: AUDIT-2 on #3864 (12-04): the split clause of JOIN_RULE
@@ -178,7 +192,7 @@ JOIN_RULE = (
     + SPLIT_KNOWN + (
         " Leave forward / event_study / similar entry out: UCT picks it (events from data published after the close, "
         "like breadth, enter at the next session's close; event_close is refused there). For \"what happened after "
-        "X\", add forward baseline: true (event_study keeps one itself): UCT shows all sessions beside the events. UCT "
+        "X\", forward keeps an all-sessions baseline by default (event_study and similar too; baseline false leaves it out): UCT shows it beside the events. UCT "
         "states these alignment rules in the answer."))
 
 #: 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the plan carries the member's time bound
@@ -267,10 +281,13 @@ def guide_lines() -> list:
              "<series ref> | \"$nK\"}, \"args\": {...}}], \"show\": {\"tables\": [\"$nK\", ...], \"summary\": <template>}}. "
              "Ids n1..n99, at most 12 steps, an input names only an EARLIER step. A series ref is {\"ds\": <dataset>, \"key\": "
              "{<key>: <value>}, \"field\": <field> | [<= 4 fields]} (a field listed as name(N) takes a period: add \"params\": {\"n\": N}). "
-             "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), tables.v1 (anything else).",
+             "summary templates: stats.v1 (ends in stats), period_change.v1 (ends in period_change), similar.v1 (a similar "
+             "step), event_study.v1 (find then event_study), tables.v1 (anything else); a template whose steps the plan "
+             "lacks is replaced by the one that fits.",
              DATES_RULE,
              JOIN_RULE,
              CALENDAR_RULE,
+             EVENTS_RULE,
              THRUST_RULE,
              ANALOG_RULE,
              "STUDY OPERATORS (inputs -> output):",

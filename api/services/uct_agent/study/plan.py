@@ -92,6 +92,50 @@ def _has_thrust(cond: Any) -> bool:
     return cond.get("op") == "thrust"
 
 
+#: R3 2026-12-05: THE PLAN VOCABULARY ACCEPTS THE NATURAL SYNONYMS of its closed tokens, the words the guide itself uses
+#: for them ("the first sessions of EACH month", "the LATEST available readings" = ref today, each dataset's latest final
+#: session). (op, arg) -> {synonym: token}; matched trimmed and case-blind; anything else is checked as written.
+_PER = ("each {u}", "every {u}", "per {u}", "{u}s", "{u}ly", "a {u}")
+PLAN_SYNONYMS = {
+    ("calendar_events", "of"): {**{w.format(u=u): u for u in ("month", "quarter", "year") for w in _PER},
+                                "monthly": "month", "quarterly": "quarter", "yearly": "year", "annually": "year",
+                                "annual": "year"},
+    ("similar", "ref"): {w: "today" for w in ("latest", "latest_available", "latest available", "now", "current",
+                                               "most recent", "most_recent")},
+}
+#: a forward-horizon column name (close.5s, pct_above_50sma.20d): what a calendar WINDOW step never has
+_HORIZON_COL = re.compile(r"^[a-z0-9_.]+\.[0-9]+[sdm]$")
+
+
+def _with_synonyms(plan: dict) -> dict:
+    """A copy of `plan` with every PLAN_SYNONYMS word replaced by its token (the input is never changed)."""
+    out = copy.deepcopy(plan)
+    for n in out.get("nodes") or [] if isinstance(out.get("nodes"), list) else []:
+        a = n.get("args") if isinstance(n, dict) else None
+        if not isinstance(a, dict):
+            continue
+        for (op, key), words in PLAN_SYNONYMS.items():
+            v = a.get(key)
+            if n.get("op") == op and isinstance(v, str) and v.strip().lower() in words:
+                a[key] = words[v.strip().lower()]
+    return out
+
+
+def _fit_template(tmpl: Any, ops: list) -> tuple:
+    """(template, None) or (None, why). A KNOWN summary template whose steps the plan lacks is replaced when exactly ONE
+    template fits the plan's steps (R3: a similar plan asked for stats.v1 gets similar.v1). Anything else is refused,
+    naming the templates that fit (an unknown id, none or several fitting)."""
+    from api.services.uct_agent.study import present
+    why = present.check_template(tmpl, ops)
+    if not why:
+        return tmpl, None
+    t = present.templates()
+    fit = [k for k, v in t.items() if v["requires"] and all(o in ops for o in v["requires"])]
+    if isinstance(tmpl, str) and tmpl in t and len(fit) == 1:
+        return fit[0], None
+    return None, why
+
+
 def validate(plan: Any) -> tuple:
     """(normalised plan, None) or (None, {"code", "detail"}). Pure: reads no data."""
     from api.services.uct_agent.study import ops as O
@@ -100,6 +144,7 @@ def validate(plan: Any) -> tuple:
     from api.services.uct_agent.study import bounds as B
     if not isinstance(plan, dict) or not set(plan) <= {"v", "nodes", "show", "dates"}:
         return _refusal("bad_plan", "a study plan is {v, nodes, show, dates?}")
+    plan = _with_synonyms(plan)
     if plan.get("v") != PLAN_VERSION:
         return _refusal("bad_version", f"this plan version is not supported; a plan says \"v\": {PLAN_VERSION}")
     try:
@@ -178,6 +223,9 @@ def validate(plan: Any) -> tuple:
         for dep, _attr in spec.arg_refs(args):
             if dep not in out_type or out_type[dep] != "events":
                 return _refusal("bad_ref", f"step {nid}: its arguments must refer to an earlier find step")
+        why = _window_column_refusal(n, nodes)
+        if why:
+            return _refusal("bad_args", f"step {nid}: {why}")
         why = access_refusal(n)                     # every dataset this step reads is LISTED and armed (fails closed)
         if why:
             return _refusal("dataset_unavailable", f"step {nid}: {why}")
@@ -214,8 +262,7 @@ def validate(plan: Any) -> tuple:
         m = REF_RE.match(ref) if isinstance(ref, str) else None
         if not m or m.group(1) not in out_type:
             return _refusal("bad_show", "show.tables names steps of this plan as \"$nK\"")
-    tmpl = show.get("summary", present.DEFAULT_TEMPLATE)
-    why = present.check_template(tmpl, [n["op"] for n in nodes])
+    tmpl, why = _fit_template(show.get("summary", present.DEFAULT_TEMPLATE), [n["op"] for n in nodes])
     if why:
         return _refusal("bad_template", why)
     norm = copy.deepcopy(plan)
@@ -224,6 +271,23 @@ def validate(plan: Any) -> tuple:
         n.setdefault("in", {})
         n.setdefault("args", {})
     return norm, None
+
+
+def _window_column_refusal(n: dict, nodes: list) -> Optional[str]:
+    """R3 (live "first 5 trading sessions of each month"): stats over a calendar WINDOW step (every rule but weekday) names
+    its outcome as close.window; a forward-horizon column (close.5s) does not exist there, so it is refused before the
+    plan runs, naming the column to use."""
+    if n.get("op") != "stats":
+        return None
+    m = REF_RE.match((n.get("in") or {}).get("t") or "") if isinstance((n.get("in") or {}).get("t"), str) else None
+    src = next((x for x in nodes if isinstance(x, dict) and m and x.get("id") == m.group(1)), None)
+    if not src or src.get("op") != "calendar_events" or (src.get("args") or {}).get("rule") == "weekday":
+        return None
+    of = (n.get("args") or {}).get("of")
+    of = [of] if isinstance(of, str) else of if isinstance(of, list) else []
+    bad = [k for k in of if isinstance(k, str) and _HORIZON_COL.match(k)]
+    return (f"a calendar window rule's outcome column is close.window (each window close to close), not "
+            f"{', '.join(repr(k[:24]) for k in bad[:3])}") if bad else None
 
 
 def check(params: Any) -> Optional[str]:

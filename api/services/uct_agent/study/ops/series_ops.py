@@ -546,6 +546,15 @@ def _forward_step(inputs: dict, a: dict, ctx: dict) -> Result:
     return res
 
 
+def baseline_on(a: dict, at) -> bool:
+    """forward's baseline (EVENTS vs ALL SESSIONS): ON by default for a return measured from an EVENTS table (find,
+    calendar_events, period_events, similar's sessions), so a study always says how the events compare with every
+    session (R3 2026-12-05: a plan without `baseline: true` showed no comparison); `baseline: false` opts out."""
+    if "baseline" in a:
+        return bool(a["baseline"])
+    return a.get("kind", "return") == "return" and getattr(at, "type", None) == "events"
+
+
 def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     s, at = inputs["s"], inputs["at"]
     info = _today(s)
@@ -633,7 +642,7 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
         counts["missing_note"] = (f"{missing} have no value on the entry or the exit session (a session missing from "
                                   "the stored history)")
     base_values, base_span = {}, {}
-    if a.get("baseline") and kind == "return":
+    if baseline_on(a, at) and kind == "return":
         # EVENTS vs ALL SESSIONS (2026-12-05): every session where the events' data AND the outcome series are held
         # (event_study's span rule), inside the plan's dates, measured over each horizon LIKE FOR LIKE: entered the way
         # the step's events are (the next session's close after data published after the close; event_study's entry_of)
