@@ -22,7 +22,6 @@
     "app/src/components/tiles/CatalystTable.jsx",
     "app/src/pages/Breadth.jsx",
     "app/src/pages/ProvenanceDemo.jsx",
-    "app/src/pages/breadth/views/TheReadStrip.jsx",
     "app/src/pages/charts/widgets/AiSearchWidget.jsx",
     "app/src/pages/charts/widgets/DockFinancials.jsx",
     "app/src/pages/charts/widgets/PeriodSortResults.jsx",

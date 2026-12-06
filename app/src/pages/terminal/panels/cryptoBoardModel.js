@@ -9,6 +9,8 @@
 // (`quotes_as_of`). Before FMP has answered, a row carries the top list's own price (`price_source:
 // 'coingecko_list'`) and no move: the panel says so rather than show a day-old price as today's.
 
+import { formatCompact, formatCurrency, formatPercent } from '../../../lib/presentation/presentationPrimitives'
+
 export const CRYPTO_CODE = 'COINS'
 export const CRYPTO_WHAT = 'The crypto market board'
 export const CRYPTO_URL = '/api/crypto/markets'
@@ -85,26 +87,30 @@ export function orderOf(sort) {
 /** A price in dollars: cents above $1, more places below so a small coin never reads $0.00. */
 export function priceWords(p) {
   if (p == null) return '—'
-  if (p >= 1) return `$${p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  if (p >= 0.01) return `$${p.toFixed(4)}`
-  return `$${p.toPrecision(3)}`
+  if (p >= 1) return formatCurrency(p, { decimals: 2, grouping: true })
+  if (p >= 0.01) return formatCurrency(p, { decimals: 4 })
+  // three significant figures below a cent ($0.0000123)
+  return formatCurrency(p, { decimals: p > 0 ? Math.min(12, 2 - Math.floor(Math.log10(p))) : 2 })
 }
 
 /** '+2.41%' / '-0.75%' / '0.00%' / '—'. */
 export function pctWords(v) {
   if (v == null) return '—'
-  return `${v > 0 ? '+' : ''}${v.toFixed(2)}%`
+  return formatPercent(v, { decimals: 2, signed: v > 0 })
 }
+
+/** The board's market-value ladder: T at two places, B and M at one, K whole. */
+const MONEY_TIERS = Object.freeze([
+  Object.freeze({ at: 1e12, suffix: 'T', decimals: 2 }),
+  Object.freeze({ at: 1e9, suffix: 'B', decimals: 1 }),
+  Object.freeze({ at: 1e6, suffix: 'M', decimals: 1 }),
+  Object.freeze({ at: 1e3, suffix: 'K', decimals: 0 }),
+])
 
 /** $1.23T / $456.7B / $12.3M / $950K. */
 export function moneyWords(v) {
   if (v == null) return '—'
-  const a = Math.abs(v)
-  if (a >= 1e12) return `$${(v / 1e12).toFixed(2)}T`
-  if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`
-  if (a >= 1e6) return `$${(v / 1e6).toFixed(1)}M`
-  if (a >= 1e3) return `$${(v / 1e3).toFixed(0)}K`
-  return `$${v.toFixed(0)}`
+  return formatCompact(v, { tiers: MONEY_TIERS, prefix: '$' })
 }
 
 /** '187 coins' / '4 of 187 coins match "sol"'. */
