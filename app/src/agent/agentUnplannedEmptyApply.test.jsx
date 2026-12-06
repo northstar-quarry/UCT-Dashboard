@@ -22,6 +22,8 @@ import { ENVELOPE_MAP, NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE } from './ledger/o
 import { CAUSES } from './ledger/types'
 import { templateOf } from './ledger/accounting'
 import { lineText } from './ledger/accountingView'
+import { BARE_ACK } from './useAgent'
+import { routingV2Active } from './nlm1/flag'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 vi.mock('./ledger/flag', async (orig) => {
@@ -130,6 +132,134 @@ describe('PR-A: an apply/propose the model left empty is said, and accounted not
     expect(p.turns()).toBe(0)
     expect(plain(p.transcript())).toContain('Happy to help with your setup.')
     expect(count(p.transcript(), FAILED)).toBe(0)
+  })
+})
+
+describe('PR-A (AUDIT-2): planner v2 — a turn that ends with only a bare acknowledgement and nothing landed is said', () => {
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+  const tfOf = (board) => board.state.widgets[0]?.opts?.tf || 'D'
+
+  it('pin v2-bare-ack: a bare "Sure." with no step → UCT\u2019s fixed sentence once (it showed NOTHING before); ONE not-planned step', async () => {
+    srv = installStepServer(p, [{ reply: 'Sure.' }])
+    const { say } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    expect(p.turns()).toBe(0)
+    expect(count(p.transcript(), FAILED)).toBe(1)
+    expect(stepsOf()).toEqual([[NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE]])
+    const r = rows().find(x => x.paths.includes('v2'))
+    expect(accountingSide(r.id)?.view?.templates).toEqual(['not-planned'])          // shadow attribution
+    expect(recorded().some(b => String(b?.outcome || '').includes(FAILED))).toBe(false)
+  })
+
+  it('pin v2-bare-ack-after-landed (control): a bare "Sure." after a step that DID land stays as today: no sentence, the change stands', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chart.setTimeframe', target: c.body.context.charts[0].ref, args: { timeframe: 'W' } }),
+      { reply: 'Sure.' },
+    ])
+    const { say, board } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    expect(tfOf(board)).toBe('W')
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf().flat()).not.toContain(NOT_PLANNED_CAUSE)
+  })
+
+  it.each([['do it', 'approved'], ['no', 'refused (said on its card)']])('pin v2-bare-ack-after-card (control): "%s" on a card, then a bare "Sure." → no sentence (the card’s outcome was %s)', async (answer) => {
+    const LISTS = [{ id: 'wl1', name: 'Swing', symbols: ['AAPL'] }]
+    srv = installStepServer(p, [
+      (c) => ({ action: 'watchlist.create', target: [].concat(c.body.context.watchlistLibrary)[0].ref, args: { name: 'Momentum Review', as: null }, mode: 'propose' }),
+      { reply: 'Sure.' },
+    ])
+    const { say } = p.mount(...TWO(), { watchlists: LISTS })
+    await say('curate a momentum review collection')
+    await settled()
+    expect(p.proposals()).toHaveLength(1)
+    await say(answer)
+    await settled()
+    expect(srv.resumes).toHaveLength(1)
+    expect(count(p.transcript(), FAILED)).toBe(0)
+  }, 30000)
+
+})
+
+describe('PR-A (AUDIT-1, W4): a card answered on a turn REBUILT by resumedTurn is never "nothing was done"', () => {
+  it('pin v2-card-after-failed-pause: pause on a card → the response fails (!res.ok: finish clears active) → "do it" (afterCard → resumedTurn) → a bare "Sure." → no sentence, no not-planned; the card\u2019s outcome recorded', async () => {
+    const LISTS = [{ id: 'wl1', name: 'Swing', symbols: ['AAPL'] }]
+    const STOPPED = 'The step server stopped after the card.'
+    srv = installStepServer(p, [
+      (c) => ({ action: 'watchlist.create', target: [].concat(c.body.context.watchlistLibrary)[0].ref, args: { name: 'Momentum Review', as: null }, mode: 'propose' }),
+      { reply: 'Sure.' },                                                        // the resumed turn's end: a bare acknowledgement
+    ])
+    // the paused response FAILS: after `paused`, an error event instead of the paused final → agentTurnV2 { ok: false } →
+    // finish() pushes the error and clears `active`, while `paused` (set by runGroup on 'proposed') stays
+    const base = globalThis.fetch
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url) === '/api/agent/turn/step' && init.body && JSON.parse(init.body).status === 'proposed' && srv.stream) {
+        const st = srv.stream, emit = st.emit
+        st.emit = (ev) => (ev.t === 'final' ? emit({ t: 'error', status: 500, detail: STOPPED }) : emit(ev))
+      }
+      return base(url, init)
+    }
+    const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+    await say('curate a momentum review collection')
+    await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 })
+    expect(p.proposals()).toHaveLength(1)
+    expect(plain(p.transcript())).toContain(STOPPED)                             // the failed response, said
+    await say('do it')                                                           // afterCard → resumedTurn (active was cleared)
+    await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 })
+    expect(srv.resumes).toHaveLength(1)
+    expect(srv.resumes[0]).toMatchObject({ status: 'done' })                    // the card's outcome recorded and sent
+    expect(board.state.server.lists.map(l => l.name)).toEqual(['Swing', 'Momentum Review'])
+    expect(count(p.transcript(), FAILED)).toBe(0)                                // never "nothing was done" after a card they acted on
+    expect(stepsOf().flat()).not.toContain(NOT_PLANNED_CAUSE)
+  }, 40000)
+})
+
+describe('PR-A (AUDIT-2 a/b/c): a v2 turn with no step that SAYS something is never the sentence, never not-planned', () => {
+  const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+  const shownOnly = async (reply, { routingV2 = false } = {}) => {
+    srv = installStepServer(p, [{ reply }])
+    if (routingV2) {
+      // the NLM-1 read-back path (steps.js finish: turn.stepRefs) is armed only with routing v2 on: config + this browser
+      const base = globalThis.fetch
+      globalThis.fetch = async (url, init) => {
+        const r = await base(url, init)
+        if (url !== '/api/agent/config') return r
+        return new Response(JSON.stringify({ ...(await r.json()), routing_v2: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      localStorage.setItem('uct.agent.routingV2', '1')
+    }
+    const { say } = p.mount(...ONE())
+    await say(MODEL_ONLY)
+    await settled()
+    if (routingV2) expect(routingV2Active()).toBe(true)
+    expect(p.turns()).toBe(0)
+    expect(plain(p.transcript())).toContain(reply)
+    expect(count(p.transcript(), FAILED)).toBe(0)
+    expect(stepsOf().flat()).not.toContain(NOT_PLANNED_CAUSE)
+  }
+  afterEach(() => { localStorage.removeItem('uct.agent.routingV2') })
+
+  it('pin v2-information-answer (a): an explanation answered in real text, no step → shown; no sentence, no not-planned', async () => {
+    await shownOnly('RSI is a momentum oscillator that runs from 0 to 100; above 70 is usually called overbought.')
+  })
+
+  it('pin v2-readback-path-no-step (b): routing v2 on (the NLM-1 read-back path armed), no step, a real reply → shown; no sentence, no not-planned', async () => {
+    await shownOnly('Your board has one daily SPY chart with no indicators on it.', { routingV2: true })
+  })
+
+  it('pin v2-short-substantive (c): a short substantive answer is not a bare acknowledgement → shown; no sentence, no not-planned', async () => {
+    await shownOnly('Yes, it’s above its 50-day.')
+  })
+
+  it('pin bare-ack-pattern (c): useAgent.BARE_ACK (the ONE pattern steps.js finish uses) matches pure acknowledgements only', () => {
+    expect(String(BARE_ACK)).toBe('/^(?:on it|sure(?: thing)?|ok(?:ay)?|got it|will do|doing (?:it|that)(?: now)?|right away|coming (?:right )?up|done|one moment|one sec)[.!…]*$/i')
+    for (const t of ['Sure.', 'sure thing!', 'OK', 'Okay.', 'Got it.', 'On it.', 'Will do!', 'Doing it now.', 'Right away.', 'Coming right up.', 'Done.', 'One moment…', 'One sec.'])
+      expect(BARE_ACK.test(t), t).toBe(true)
+    for (const t of ['Yes, it’s above its 50-day.', 'Yes.', 'No.', 'Sure, NVDA is above its 50-day.', 'Done: RSI is 55.', 'OK, the 20 EMA is above the 50.',
+      'It is above its 50-day.', 'Above.', 'Sure — it closed higher.', 'Got it, 3 charts are open.'])
+      expect(BARE_ACK.test(t), t).toBe(false)
   })
 })
 
