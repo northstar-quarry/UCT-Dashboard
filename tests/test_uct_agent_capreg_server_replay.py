@@ -49,8 +49,6 @@ EXPECT_ACT = [r for r in ROWS if r["envelope"]["disposition"] in ACTING and not 
 KNOWN = {
     "intent multiChart.grid.layout@0": "#4008: a dict-section context ref (the Multi Chart grid's) is not a valid target",
     "intent multiChart.grid.syncCrosshair@0": "#4008: a dict-section context ref (the Multi Chart grid's) is not a valid target",
-    "intent screener.runSaved@0": "#4011: a nullable object argument (compare) refuses its own null",
-    "intent screener.runSavedAsOf@0": "#4011: a nullable object argument (compare) refuses its own null",
 }
 
 

@@ -1,0 +1,272 @@
+{
+ "built": "2026-12-05",
+ "rows": {
+  "base: forming, broke out and +10% before -8%": {
+   "baseline": 0.411,
+   "both_halves": "worse",
+   "lift": 0.54,
+   "n": 1355,
+   "rate": 0.223
+  },
+  "plan: UnR": {
+   "baseline": 0.316,
+   "both_halves": "better",
+   "lift": 1.22,
+   "n": 427,
+   "rate": 0.387
+  },
+  "plan: pivot": {
+   "baseline": 0.331,
+   "both_halves": "worse",
+   "lift": 0.47,
+   "n": 868,
+   "rate": 0.155
+  },
+  "plan: setup today": {
+   "baseline": 0.252,
+   "both_halves": "no edge",
+   "lift": 1.0,
+   "n": 842,
+   "rate": 0.252
+  },
+  "resistance: HVC level": {
+   "baseline": 0.371,
+   "both_halves": "no edge",
+   "lift": 1.05,
+   "n": 243,
+   "rate": 0.391
+  },
+  "resistance: flat top": {
+   "baseline": 0.437,
+   "both_halves": "no edge",
+   "lift": 0.96,
+   "n": 395,
+   "rate": 0.418
+  },
+  "resistance: gap zone": {
+   "baseline": 0.41,
+   "both_halves": "no edge",
+   "lift": 1.06,
+   "n": 716,
+   "rate": 0.433
+  },
+  "resistance: swing level": {
+   "baseline": 0.428,
+   "both_halves": "no edge",
+   "lift": 1.04,
+   "n": 3743,
+   "rate": 0.447
+  },
+  "resistance: volume gap line (high)": {
+   "baseline": 0.42,
+   "both_halves": "better",
+   "lift": 1.16,
+   "n": 396,
+   "rate": 0.487
+  },
+  "resistance: volume gap line (low)": {
+   "baseline": 0.458,
+   "both_halves": "no edge",
+   "lift": 0.98,
+   "n": 328,
+   "rate": 0.451
+  },
+  "resistance: volume gap line (open)": {
+   "baseline": 0.426,
+   "both_halves": "better",
+   "lift": 1.14,
+   "n": 754,
+   "rate": 0.487
+  },
+  "setup: Breakout": {
+   "baseline": 0.178,
+   "both_halves": "worse",
+   "lift": 0.55,
+   "n": 358,
+   "rate": 0.098
+  },
+  "setup: EMA crossback": {
+   "baseline": 0.276,
+   "both_halves": "no edge",
+   "lift": 0.97,
+   "n": 664,
+   "rate": 0.268
+  },
+  "setup: Gap up": {
+   "baseline": 0.212,
+   "both_halves": "no edge",
+   "lift": 1.03,
+   "n": 55,
+   "rate": 0.218
+  },
+  "setup: Gap up kicker": {
+   "baseline": 0.246,
+   "both_halves": "no edge",
+   "lift": 1.0,
+   "n": 114,
+   "rate": 0.246
+  },
+  "setup: HVC": {
+   "baseline": 0.21,
+   "both_halves": "no edge",
+   "lift": 0.97,
+   "n": 98,
+   "rate": 0.204
+  },
+  "setup: Inside day": {
+   "baseline": 0.289,
+   "both_halves": "no edge",
+   "lift": 1.01,
+   "n": 965,
+   "rate": 0.292
+  },
+  "setup: Launch pad": {
+   "baseline": 0.298,
+   "both_halves": "no edge",
+   "lift": 0.72,
+   "n": 74,
+   "rate": 0.216
+  },
+  "setup: MA remount": {
+   "baseline": 0.272,
+   "both_halves": "no edge",
+   "lift": 0.96,
+   "n": 229,
+   "rate": 0.262
+  },
+  "setup: Mid-range pivot": {
+   "baseline": 0.283,
+   "both_halves": "worse",
+   "lift": 0.75,
+   "n": 459,
+   "rate": 0.211
+  },
+  "setup: Oops reversal": {
+   "baseline": 0.25,
+   "both_halves": "better",
+   "lift": 1.17,
+   "n": 157,
+   "rate": 0.293
+  },
+  "setup: Pocket pivot": {
+   "baseline": 0.262,
+   "both_halves": "better",
+   "lift": 1.36,
+   "n": 260,
+   "rate": 0.358
+  },
+  "setup: Power gap": {
+   "baseline": 0.166,
+   "both_halves": "no edge",
+   "lift": 0.59,
+   "n": 61,
+   "rate": 0.098
+  },
+  "setup: Reversal extension": {
+   "baseline": 0.255,
+   "both_halves": "better",
+   "lift": 1.17,
+   "n": 422,
+   "rate": 0.299
+  },
+  "setup: UnR": {
+   "baseline": 0.264,
+   "both_halves": "better",
+   "lift": 1.12,
+   "n": 1426,
+   "rate": 0.296
+  },
+  "setup: UnR at 20EMA": {
+   "baseline": 0.253,
+   "both_halves": "no edge",
+   "lift": 0.95,
+   "n": 342,
+   "rate": 0.239
+  },
+  "setup: Wedge pop": {
+   "baseline": 0.26,
+   "both_halves": "worse",
+   "lift": 0.79,
+   "n": 209,
+   "rate": 0.205
+  },
+  "support: HVC level": {
+   "baseline": 0.388,
+   "both_halves": "no edge",
+   "lift": 1.0,
+   "n": 225,
+   "rate": 0.386
+  },
+  "support: base breakout level": {
+   "baseline": 0.402,
+   "both_halves": "better",
+   "lift": 1.14,
+   "n": 602,
+   "rate": 0.458
+  },
+  "support: flat top": {
+   "baseline": 0.421,
+   "both_halves": "no edge",
+   "lift": 1.02,
+   "n": 145,
+   "rate": 0.428
+  },
+  "support: gap zone": {
+   "baseline": 0.417,
+   "both_halves": "better",
+   "lift": 1.15,
+   "n": 466,
+   "rate": 0.478
+  },
+  "support: power gap": {
+   "baseline": 0.396,
+   "both_halves": "no edge",
+   "lift": 1.03,
+   "n": 122,
+   "rate": 0.41
+  },
+  "support: recent hold": {
+   "baseline": 0.447,
+   "both_halves": "no edge",
+   "lift": 0.99,
+   "n": 1930,
+   "rate": 0.443
+  },
+  "support: swing level": {
+   "baseline": 0.455,
+   "both_halves": "no edge",
+   "lift": 1.01,
+   "n": 1240,
+   "rate": 0.461
+  },
+  "support: volume gap line (high)": {
+   "baseline": 0.426,
+   "both_halves": "no edge",
+   "lift": 1.05,
+   "n": 331,
+   "rate": 0.447
+  },
+  "support: volume gap line (low)": {
+   "baseline": 0.412,
+   "both_halves": "no edge",
+   "lift": 1.05,
+   "n": 643,
+   "rate": 0.433
+  },
+  "support: volume gap line (open)": {
+   "baseline": 0.435,
+   "both_halves": "no edge",
+   "lift": 0.98,
+   "n": 934,
+   "rate": 0.427
+  }
+ },
+ "source": "lab outcome_scoreboard.py, random liquid charts 2019-2025, both ticker halves pooled",
+ "tests": {
+  "base": "broke out within 20 sessions, then +10% before -8%; baseline: buy the close, +10% before -8%",
+  "plan": "triggered, then target before stop within 40; baseline: in at the close, same stop % and R",
+  "resistance": "the mirror of support",
+  "setup": "+2R before its stop within 20 sessions from the close; baseline: a random day, same stop %",
+  "support": "price came to it within 20 sessions, held 5 and bounced 1 ATR within 10; baseline: the level shifted 1 ATR"
+ }
+}

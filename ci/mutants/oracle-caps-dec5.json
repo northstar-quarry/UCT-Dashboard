@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Defects the capability matrix value oracle found (2026-12-05): FVG drawn two bars late; an equity as a rolling product; a JS backtest filled at the signal close; a sector name read by spelling; a volume profile past the step limit. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "OC-1",
+      "mutant": "the gaps example starts its loop two bars late again",
+      "file": "app/src/components/chart/supportLoop/assistantPineReference.json",
+      "from": "for j = 0 to lookback",
+      "to": "for j = 2 to lookback",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "draws_a_gap_on_the_bar"
+    },
+    {
+      "id": "OC-2",
+      "mutant": "a compounding running value is not found",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if any(m.get(\"type\") in (\"series\", \"offset\", \"call\", \"sym\") and not _is_self(m) for m in _walk(other)):",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "compounded_on_a_series"
+    },
+    {
+      "id": "OC-3",
+      "mutant": "the JS lane is not given the simulation rule",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    return (\" This is a simulated backtest: write it so that \" + strategy_authoring.SIMULATION_RULES +",
+      "to": "    return (\" This is a simulated backtest: write it so that \" + \"\" +",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "one_simulation_rule"
+    },
+    {
+      "id": "OC-4",
+      "mutant": "a sector name is matched on its spelling, not its reading",
+      "file": "api/services/rs_benchmarks.py",
+      "from": "        if (lr.normalize_sector(name) or name) == want:",
+      "to": "        if name == sector:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "vendor_spelling"
+    },
+    {
+      "id": "OC-5",
+      "mutant": "the volume profile loops every row of every bar again",
+      "file": "app/src/components/chart/supportLoop/assistantPineReference.json",
+      "from": "for r = rFrom to rTo",
+      "to": "for r = 0 to rows - 1",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "only_the_rows"
+    },
+    {
+      "id": "OC-6",
+      "mutant": "profit factor may show infinity again",
+      "file": "api/services/strategy_authoring.py",
+      "from": "    \"winning returns over gross losing returns, shown blank (never infinity) with no losing trade, and any reference \"",
+      "to": "    \"winning returns over gross losing returns, and any reference \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_oracle_caps_dec5.py tests/test_sector_etf_one_reading.py",
+      "expectRed": "one_simulation_rule"
+    }
+  ]
+}
