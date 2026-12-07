@@ -828,6 +828,9 @@ REFUSALS: Mapping[str, str] = {
     "envelope:reference": (
         "the assistant's change named a part of the indicator that does not exist, so "
         "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-07 speed5) never read by a member: the guard repairs only while a hint repair fits, else accepts
+    "envelope:reemitted": (
+        "the assistant re-sent much more of the indicator than a small change needs, so nothing was offered to apply"),
     "envelope:rename-unrequested": (
         "the assistant's change also renamed a line you did not name, so nothing was "
         "offered to apply"),
@@ -13705,6 +13708,34 @@ def check_output_renames(envelope: Mapping[str, Any], message: Any, view: Any,
         "line's label as it is; the indicator's own name is rename_definition.")
 
 
+#: ⭐⭐ (2026-12-07 speed5, diag a8476a4) A SMALL EDIT IS A SMALL PATCH. On the exam rig one patch-lane follow-up on a
+#: definition that already held outputs wrote 10,267 characters of ops (6,068 output tokens, 54 s) for an edit that
+#: needed a few ops. When an ask that is NOT heavy (`output_budget.is_heavy`) on a definition holding outputs comes back
+#: with more than `REEMIT_OPS_CHARS` of ops, it is repaired once for the minimal ops, ONLY while a hint repair fits the
+#: turn (`soft_repair_fits`); otherwise the patch is accepted as it is (it is valid; only its size is in question).
+REEMIT_OPS_CHARS = 4000
+REEMIT_GATE = "envelope:reemitted"
+
+
+def check_minimal_edit(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """Raises `REEMIT_GATE` for a re-emitted small edit (above). Never raises anything else."""
+    try:
+        from api.services import output_budget
+        definition = (view or {}).get("definition") if isinstance(view, Mapping) else None
+        outputs = (definition or {}).get("outputs") if isinstance(definition, Mapping) else None
+        if not outputs or envelope.get("disposition") != "change":
+            return
+        ops = envelope.get("ops") or []
+        size = len(json.dumps(ops, separators=(",", ":")))
+        if size <= REEMIT_OPS_CHARS or output_budget.is_heavy(message, None, len(outputs)):
+            return
+    except Exception:                              # noqa: BLE001 -- never a refusal by accident
+        return
+    raise _Refused(REEMIT_GATE, f"this small edit came back as {len(ops)} ops ({size} characters). Send ONLY the ops "
+                   "that change what the member asked: set_slot / set_style / set_marker / set_levels / add_output for "
+                   "what is new, and never re-send an output, a tree or a create for anything that does not change.")
+
+
 def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, Any]:
     """Structural pre-check of the model's answer. Returns it UNCHANGED, or raises
     ``_Refused``. ⛔ Never applies, never repairs, never strips: an envelope with
@@ -17737,6 +17768,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 raise _Refused(REPLAYED_GATE, "this is the patch you already sent on an earlier attempt; change it")
             check_not_cut(msg)                                 # (F022) a fragment cut at the output limit, said so
             envelope = check_envelope(candidate, revision, view)
+            if not soft_final:
+                check_minimal_edit(envelope, message, view)    # (speed5) a small edit re-sent whole: repaired if it fits
             if not final:
                 check_same_pane_built(envelope, message, view)   # (exam R) "in the same pane" builds here
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
