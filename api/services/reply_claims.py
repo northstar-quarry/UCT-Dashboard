@@ -329,7 +329,10 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) 
     m = _JS_TITLE.search(source or "")
     title = move(m.group(2)) if m else ""
     before, after = _js_outputs(prior_source), _js_outputs(source)
-    untouched = name.strip() == move(str(prior_name or "")).strip() or not name.strip()
+    pm = _JS_TITLE.search(prior_source) if isinstance(prior_source, str) else None
+    # the model already retitled the program (its source's title is not the old one): its title stands
+    retitled = bool(m and pm and title.strip() != move(pm.group(2)).strip())
+    untouched = (name.strip() == move(str(prior_name or "")).strip() or not name.strip()) and not retitled
     before_keys, after_keys = {o["key"] for o in before}, {o["key"] for o in after}
     joined = ""
     if before and after and before_keys != after_keys and untouched:

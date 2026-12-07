@@ -54,6 +54,12 @@ def test_a_named_line_gone_renames_to_what_is_drawn():
     assert name == "50 SMA" and "name: '50 SMA'" in src
 
 
+def test_a_program_the_model_retitled_keeps_its_own_title():
+    # the subject changed, but the answer already carries its own title: it is not overwritten with output keys
+    rewritten = EMA10_SMA.replace("ema: { type: 'line', label: '10 EMA' }, ", "").replace("name: '21 EMA'", "name: 'Trend'")
+    assert rc.synced_title_js(EMA10_SMA, "10 EMA", rewritten, "10 EMA") == (rewritten, "10 EMA")
+
+
 def test_CONTROL_a_peer_is_not_read_as_derived():
     # the derived reading can say no: a 50 SMA beside a 10 EMA shares no base word and is no band
     kept = [{"key": "ema", "label": "10 EMA", "type": "line"}]
