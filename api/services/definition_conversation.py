@@ -965,6 +965,9 @@ def turn_seconds_left() -> Optional[float]:
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
 #: the least a second call is expected to take when the calls so far were quick
 EXPECTED_SECOND_CALL_MIN_S = 20.0
+#: ⭐⭐ (2026-12-07 local rig, own asks) a second call runs LONGER than the first: a 36.5 s formula call's repair ran past
+#: its 53 s share and the turn took 91 s. A further call is expected to take this many times the longest so far.
+EXPECTED_SECOND_CALL_FACTOR = 1.5
 
 
 def note_call_seconds(seconds: Any) -> None:
@@ -981,12 +984,12 @@ def another_call_fits() -> bool:
     ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL. Three turns ran past the 90 s ceiling: a patch
     call handed to the JS writer, a script call re-asked after a long write, a browser-refused patch repaired, each a
     second call as long as the first started with the first's length or less left. A further call now starts only when
-    the turn so far plus the call EXPECTED (as long as the longest call so far, at least `EXPECTED_SECOND_CALL_MIN_S`)
+    the turn so far plus the call EXPECTED (1.5 x the longest call so far, at least `EXPECTED_SECOND_CALL_MIN_S`)
     ends inside the ceiling with `TURN_MARGIN_S` to spare. Otherwise the lane answers deterministically."""
     left = turn_seconds_left()
     if left is None:
         return True
-    expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get())
     return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
 
 
