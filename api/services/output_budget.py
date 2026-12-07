@@ -19,14 +19,15 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping, Optional
 
-#: ~60% of what a call reaches inside the 60 s bound (~5k output tokens)
-TARGET_OUTPUT_TOKENS = 3000
+#: ⭐⭐ (2026-12-07 diag 262168a) a HARD target: successful heavy calls still ran 4-6k output tokens at 3k, so the
+#: target is about half of what a call reaches inside its 60 s bound (~5k)
+TARGET_OUTPUT_TOKENS = 2500
 #: a script being EDITED is rewritten whole: past this many characters the rewrite alone is a heavy output
 LONG_SCRIPT_CHARS = 3500
 #: a request this long describes many parts
 LONG_ASK_CHARS = 420
 #: this many distinct things asked for ("and", commas, "plus", "also", list items) make a multi-output ask
-MANY_PARTS = 4
+MANY_PARTS = 3
 
 _HEAVY_WORDS = re.compile(
     r"\bstate\s*machine\b|\bstates?\b.*\b(?:transition|stage|phase)s?\b|\b(?:multi|several|\d+)[- ]?(?:stage|phase|"
@@ -39,12 +40,12 @@ _PART_SPLIT = re.compile(r",|;|\band\b|\bplus\b|\balso\b|\bthen\b|^\s*(?:[-*•]
 
 BUDGET_NOTE = (
     "OUTPUT BUDGET (this ask is large; the answer must arrive inside the time limit, and a late answer is lost "
-    "whole): keep the WHOLE answer under about {tokens} output tokens, planning included. Plan briefly. Write compact "
-    "code: no comments, no banners or section dividers, short variable names, one helper reused rather than repeated, "
-    "no unused inputs. Keep the reply to at most three plain sentences: never repeat the code or list every setting in "
-    "it. If everything asked cannot fit that budget, build the CORE now (the main logic and its main output, working "
-    "and complete), and in the reply say plainly which parts are not built yet and offer to add them next turn. Never "
-    "answer with nothing.")
+    "whole): a HARD limit of about {tokens} output tokens for the WHOLE answer, planning included. Plan in a few "
+    "lines. Write compact code: NO comments, NO blank lines, no banners or section dividers, short variable names, one "
+    "helper reused rather than repeated, no unused inputs. Never restate the request, the inputs or the settings, and "
+    "never repeat the code in the reply; the reply is at most two plain sentences. Build the CORE only (the main logic "
+    "and its main output, working and complete); in the reply name the parts not built yet and offer to add them next "
+    "turn. Never answer with nothing.")
 
 
 #: running state a formula cannot hold: stages, a state machine, a simulation, a counter of bars, trades
@@ -55,10 +56,78 @@ _STATE_WORDS = re.compile(
     r"\b(?:enter|entry)\b.*\bexit\b", re.I | re.S)
 
 
-def needs_state(message: Any) -> bool:
-    """Does the ask need running state the formula language cannot hold? Never raises (False)."""
+# ⭐⭐ (2026-12-07 diag 262168a) THE HEAVY READER IS STRUCTURAL. Six of nine class-A turns were not flagged by the word
+# lists: none named a state machine or a simulation, each had 1-3 parts, and each needed a structure that makes a long
+# program. Read off the SHAPE of what is asked, never a topic:
+#: (1) a SET of drawing objects (boxes, lines, polylines, labels kept per event, a path through points), not one plot
+_DRAWING_SET = re.compile(
+    r"\b(?:boxes|rectangles|polylines?|zones)\b|\b(?:box|line|label|polyline)\.new\b|\barrays?\b"
+    r"|\b(?:lines?|labels?|levels?|markers?|boxes|rays?)\s+(?:for|at|on|from|through)\s+(?:each|every|all|the\s+last)\b"
+    r"|\b(?:connect\w*|join\w*|through)\b.{0,40}\b(?:points|pivots|swings|highs|lows|peaks|troughs)\b"
+    r"|\b(?:path|zig\s*-?zag)\b", re.I | re.S)
+#: (2) GROUP-BY or per-session / per-period accumulation
+_GROUP_ACCUM = re.compile(
+    r"\bgroup\w*\b|\b(?:per|each|every|by)\s+(?:trading\s+)?(?:sessions?|weekdays?|months?|quarters?|years?|cycles?|"
+    r"(?:day|week)\s+of\s+the\s+(?:week|month|year))\b|\b(?:asia|asian|london|new\s+york|ny|tokyo|sydney|frankfurt)\b.{0,60}"
+    r"\bsessions?\b|\bsessions?\b.{0,30}\b(?:boxes|ranges)\b|\b(?:across|over)\s+(?:all\s+)?(?:the\s+)?(?:past\s+)?"
+    r"(?:\d+\s+)?(?:years|cycles|sessions)\b|\bseasonal\w*\b|\b(?:presidential|election|decennial)\s+cycle\b"
+    r"|\baverage(?:d)?\s+(?:year|path|cycle|seasonal)\b", re.I | re.S)
+#: (3) memory of a PRIOR event or extreme (a previous swing, the all-time high and the value at it)
+_PRIOR_EVENT = re.compile(
+    r"\b(?:previous|prior|last|most\s+recent|preceding)\s+(?:swing|pivot|peak|trough|signal|cross\w*|event|breakout|"
+    r"breakdown|top|bottom|extreme|higher\s+low|lower\s+high)s?\b|\b(?:all[-\s]time|record|lifetime)\s+(?:highs?|lows?)\b"
+    r"|\b(?:highest|lowest)\b.{0,30}\bever\b|\bremember\w*\b|\b(?:at|on)\s+(?:that|the\s+time\s+of\s+the)\s+"
+    r"(?:high|low|bar|peak|trough)\b", re.I | re.S)
+#: (4) a "last N points" set (more than one remembered point, not a lookback of N bars)
+_LAST_N = re.compile(
+    r"\b(?:last|past|previous|recent|latest)\s+(?:\d+|two|three|four|five|six|seven|eight|nine|ten|n)\s+(?:swing\s+|pivot\s+)?"
+    r"(?:points|swings|pivots|highs|lows|signals|cross(?:es|overs|unders)|peaks|troughs|touches|events|gaps|setups)\b",
+    re.I)
+_STRUCTURES = (("drawing_set", _DRAWING_SET), ("group_accum", _GROUP_ACCUM), ("prior_event", _PRIOR_EVENT),
+               ("last_n", _LAST_N))
+
+
+def structures(message: Any) -> list:
+    """The structural features the ask needs (`_STRUCTURES` names), in that order. Never raises ([])."""
     try:
-        return bool(_STATE_WORDS.search(str(message or "")))
+        text = str(message or "")
+        return [name for name, rx in _STRUCTURES if rx.search(text)]
+    except Exception:                              # noqa: BLE001
+        return []
+
+
+def _failure_texts() -> list:
+    try:
+        from api.services import definition_conversation as dconv
+        gates = set(dconv.OUT_OF_TIME_GATES) | {"internal:error"}
+        return [str(dconv.REFUSALS.get(g) or "")[:48].lower() for g in gates if dconv.REFUSALS.get(g)]
+    except Exception:                              # noqa: BLE001
+        return []
+
+
+def follows_an_empty_build(turns: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0) -> bool:
+    """(5) A follow-up on a build a FAILED turn left empty: nothing is on the bench or carried, and the last assistant
+    turn is the door's own failure (a timeout, a call not reached, an internal error). Its words are then a whole build
+    in follow-up words. Never raises (False)."""
+    try:
+        if prior or view_outputs or not isinstance(turns, (list, tuple)):
+            return False
+        rows = [t for t in turns if isinstance(t, Mapping) and t.get("role") in ("member", "assistant")]
+        last = next((t for t in reversed(rows) if t.get("role") == "assistant"), None)
+        if last is None or not any(t.get("role") == "member" for t in rows):
+            return False
+        said = str(last.get("text") or "").lower()
+        return any(f and f in said for f in _failure_texts())
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def needs_state(message: Any) -> bool:
+    """Does the ask need running state the formula language cannot hold (the state words, or a structure that keeps
+    objects or values across bars: a drawing set, a per-session accumulation, a remembered prior event, a last-N set)?
+    Never raises (False)."""
+    try:
+        return bool(_STATE_WORDS.search(str(message or ""))) or bool(structures(message))
     except Exception:                              # noqa: BLE001
         return False
 
@@ -69,13 +138,18 @@ def parts_asked(message: Any) -> int:
     return 1 + len(_PART_SPLIT.findall(text)) if text.strip() else 0
 
 
-def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0) -> bool:
-    """Does this ask need a long answer: heavy words, many parts, a long request, an edit of a long script, or new
-    outputs on a definition that already holds several? Never raises (False)."""
+def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
+             turns: Any = None, handoff: bool = False) -> bool:
+    """Does this ask need a long answer: heavy words, a structural feature (`structures`), many parts, a long request,
+    an edit of a long script, new outputs on a definition that already holds several, a follow-up on a build a failed
+    turn left empty, or a formula-to-script hand-off (⭐⭐ 2026-12-07 diag 262168a: the formula lane gave up on it, so
+    the script call is heavy whatever its words)? Never raises (False)."""
     try:
         text = str(message or "")
         if not text.strip():
             return False
+        if handoff or follows_an_empty_build(turns, prior, view_outputs) or structures(text):
+            return True
         if _HEAVY_WORDS.search(text) or len(text) >= LONG_ASK_CHARS or parts_asked(text) >= MANY_PARTS:
             return True
         if isinstance(prior, Mapping) and len(str(prior.get("source") or "")) >= LONG_SCRIPT_CHARS:
@@ -89,6 +163,7 @@ def budget_note() -> str:
     return BUDGET_NOTE.format(tokens=f"{TARGET_OUTPUT_TOKENS:,}")
 
 
-def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0) -> str:
+def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
+                turns: Any = None, handoff: bool = False) -> str:
     """The note appended to a heavy ask's per-turn message ("" for any other ask)."""
-    return ("\n\n" + budget_note()) if is_heavy(message, prior, view_outputs) else ""
+    return ("\n\n" + budget_note()) if is_heavy(message, prior, view_outputs, turns, handoff) else ""

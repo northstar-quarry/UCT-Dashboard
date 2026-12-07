@@ -49,6 +49,14 @@ def test_S_CONTROL_a_quick_first_call_leaves_room():
         _out(tokens)
 
 
+def test_S_a_repair_after_a_36_s_call_is_not_started_with_53_s_left():
+    tokens = _in_turn(left_s=53.5, longest_call_s=36.5)     # (local rig) the repair ran past its share: 91 s turn
+    try:
+        assert not dc.another_call_fits()
+    finally:
+        _out(tokens)
+
+
 def test_S_outside_a_bounded_turn_every_call_fits():
     assert dc.another_call_fits()
 
