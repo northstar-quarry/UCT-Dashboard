@@ -109,6 +109,7 @@ def _sealed_args(monkeypatch, roots, tmp_path, sealed_dir):
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {})
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "sealed", "items": [{"id": "x", "turns": []}]}, AUD1_NL))
+    monkeypatch.setattr(ab, "arm_kinds", lambda *_a: [])
     return got["a"]
 
 
@@ -226,23 +227,31 @@ def test_compare_call_count_missing_hashes_and_unpaired_items_are_inconclusive()
     assert one_sided["items"]["t"]["status"] == one_sided["items"]["other"]["status"] == "INCONCLUSIVE"
 
 
+
 # ── C-2: the master arm must be an ancestor of the head ────────────────────────────────────────────────────────
 MST, HD = "a" * 40, "b" * 40
+FX = "app/src/agent/qa/capabilityRegression/testing/harness.jsx"
+BOARD_JS = "app/src/agent/__fixtures__/board.js"
 MAN = {"schema": "agent-bench/2", "set_sha256": "s", "arm": {"mode": "replay"}, "master_arm": None, "schema_may_differ": False,
-       "fixture_code_sha256": {"f": "1"}, "runner_commit": "r"}
+       "fixture_code_sha256": {FX: "1", BOARD_JS: "2"}, "runner_commit": "r", "production_kinds": ["quote", "quotes"],
+       "start_fingerprints": {"t": "s1", "u": "s2"}}
 MASTER = {**MAN, "product_head": MST, "product_root": "C:/w/m"}
-HEAD = {**MAN, "product_head": HD, "product_root": "C:/w/h", "master_arm": {"commit": MST, "merge_base": MST, "master_is_ancestor": True}}
+HEAD = {**MAN, "product_head": HD, "product_root": "C:/w/h",
+        "master_arm": {"commit": MST, "merge_base": MST, "master_is_ancestor": True, "diff_files": [FX]}}
+NO_FIX = {"cross_arm": True, "schema_may_differ": False, "fixture_changed": []}
 
 
 def test_same_head_is_within_one_arm_and_other_fields_must_match():
-    assert ab.compare_mode(MASTER, {**MASTER, "arm": {"mode": "replay", "model": "x"}}) == {"cross_arm": False, "schema_may_differ": False}
+    assert ab.compare_mode(MASTER, {**MASTER, "arm": {"mode": "replay", "model": "x"}}) == {"cross_arm": False, "schema_may_differ": False, "fixture_changed": []}
     with pytest.raises(ab.Refused, match="differ outside the arm config"):
         ab.compare_mode(MASTER, {**MASTER, "product_root": "elsewhere"})
+    with pytest.raises(ab.Refused, match="differ outside the arm config"):          # strict within an arm
+        ab.compare_mode(MASTER, {**MASTER, "fixture_code_sha256": {FX: "9", BOARD_JS: "2"}})
 
 
 def test_across_arms_needs_the_master_record_and_reads_the_heads_declaration_either_order():
-    assert ab.compare_mode(MASTER, HEAD) == {"cross_arm": True, "schema_may_differ": False}
-    assert ab.compare_mode({**HEAD, "schema_may_differ": True}, MASTER) == {"cross_arm": True, "schema_may_differ": True}
+    assert ab.compare_mode(MASTER, HEAD) == NO_FIX
+    assert ab.compare_mode({**HEAD, "schema_may_differ": True}, MASTER) == {**NO_FIX, "schema_may_differ": True}
     assert ab.compare_mode(MASTER, {**HEAD, "schema_may_differ": True})["schema_may_differ"] is True
     with pytest.raises(ab.Refused, match="--master-arm-commit"):
         ab.compare_mode(MASTER, {**HEAD, "master_arm": None})
@@ -251,27 +260,116 @@ def test_across_arms_needs_the_master_record_and_reads_the_heads_declaration_eit
 
 
 def test_c2_a_master_that_is_not_an_ancestor_of_the_head_is_refused():
-    bad = {**HEAD, "master_arm": {"commit": MST, "merge_base": "c" * 40, "master_is_ancestor": False}}
+    bad = {**HEAD, "master_arm": {**HEAD["master_arm"], "merge_base": "c" * 40, "master_is_ancestor": False}}
     for pair in ((MASTER, bad), (bad, MASTER)):
         with pytest.raises(ab.Refused, match="not an ancestor of the head"):
             ab.compare_mode(*pair)
 
 
-def test_across_arms_fields_other_than_the_head_still_must_match():
+def test_across_arms_other_fields_still_must_match():
     with pytest.raises(ab.Refused, match="outside the arm config and the product head"):
-        ab.compare_mode(MASTER, {**HEAD, "fixture_code_sha256": {"f": "2"}})
+        ab.compare_mode(MASTER, {**HEAD, "set_sha256": "other"})
 
 
-def test_master_arm_record_reads_git_merge_base(monkeypatch):
+# ── production kinds (validation catalog only; the arm's own kinds) ─────────────────────────────────────────────
+def test_two_runs_whose_production_kinds_differ_are_refused_within_and_across_arms():
+    with pytest.raises(ab.Refused, match="production_kinds differ"):
+        ab.compare_mode(MASTER, {**HEAD, "production_kinds": ["quote"]})
+    with pytest.raises(ab.Refused, match="production_kinds differ"):
+        ab.compare_mode(MASTER, {**MASTER, "production_kinds": ["quote", "quotes", "themes"]})
+
+
+def _registry(tmp_path, body):
+    p = tmp_path / ab.PROD_KINDS_FILE
+    p.parent.mkdir(parents=True)
+    p.write_text(body, encoding="utf-8")
+    return str(tmp_path)
+
+
+def test_product_kinds_reads_the_arms_registry_and_refuses_an_unreadable_one(tmp_path):
+    root = _registry(tmp_path, "x\nexport const PROD_KINDS = ['quotes', 'quote',\n  'quote']\nexport const ALL_KINDS = ['z']\n")
+    assert ab.product_kinds(root) == ["quote", "quotes"]
+    assert ab.arm_kinds({"production_kinds": ["quotes", "quote"]}, root) == ["quote", "quotes"]
+    with pytest.raises(ab.Refused, match="differ from the validation catalog"):
+        ab.arm_kinds({"production_kinds": ["quote"]}, root)
+    with pytest.raises(ab.Refused, match="unreadable"):
+        ab.product_kinds(str(tmp_path / "nowhere"))
+    with pytest.raises(ab.Refused, match="no PROD_KINDS"):
+        ab.product_kinds(_registry(tmp_path / "e", "export const OTHER = ['a']\n"))
+
+
+def test_cmd_run_takes_the_data_kinds_from_the_arm_not_the_catalog(tmp_path, monkeypatch):
+    root = _registry(tmp_path, "export const PROD_KINDS = ['quote']\n")
+    got = {}
+    monkeypatch.setattr(ab, "cmd_run", lambda a: got.setdefault("a", a) and 0)
+    ab.main(["run", "--set", "s.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", str(tmp_path / "o")])
+    monkeypatch.setattr(ab, "cmd_run", REAL_CMD_RUN)
+    monkeypatch.setattr(ab, "product_paths", lambda a: (root, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": ["quote", "themes"]})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": "x", "turns": []}]}, "0" * 64))
+    with pytest.raises(ab.Refused, match="differ from the validation catalog"):
+        ab.cmd_run(got["a"])
+    assert not (tmp_path / "o").exists()
+
+
+# ── the cross-arm fixture-code rule: (a)-(d), AUDIT-JUDGED ──────────────────────────────────────────────────────
+def test_fixture_a_a_diff_file_with_identical_start_states_is_allowed_and_named():
+    assert ab.compare_mode(MASTER, {**HEAD, "fixture_code_sha256": {FX: "9", BOARD_JS: "2"}})["fixture_changed"] == [FX]
+
+
+def test_fixture_b_a_file_outside_the_prs_diff_is_refused():
+    with pytest.raises(ab.Refused, match="outside the head's own diff"):
+        ab.compare_mode(MASTER, {**HEAD, "fixture_code_sha256": {FX: "1", BOARD_JS: "9"}})
+    unknown_diff = {**HEAD, "master_arm": {**HEAD["master_arm"], "diff_files": None}, "fixture_code_sha256": {FX: "9", BOARD_JS: "2"}}
+    with pytest.raises(ab.Refused, match="outside the head's own diff"):
+        ab.compare_mode(MASTER, unknown_diff)
+
+
+def test_fixture_c_a_diff_file_that_changes_a_used_board_is_refused():
+    with pytest.raises(ab.Refused, match="start state of 1 item"):
+        ab.compare_mode(MASTER, {**HEAD, "fixture_code_sha256": {FX: "9", BOARD_JS: "2"}, "start_fingerprints": {"t": "s1", "u": "XX"}})
+
+
+def test_fixture_d_a_diff_file_that_changes_only_an_unused_board_is_allowed():
+    head = {**HEAD, "fixture_code_sha256": {FX: "9", BOARD_JS: "2"}, "start_fingerprints": {"t": "s1", "u": "s2", "never-run-here": "s7"}}
+    assert ab.compare_mode(MASTER, head)["fixture_changed"] == [FX]
+
+
+def test_identical_fixture_code_still_needs_identical_start_states_and_a_record():
+    with pytest.raises(ab.Refused, match="start state"):
+        ab.compare_mode(MASTER, {**HEAD, "start_fingerprints": {"t": "zz", "u": "s2"}})
+    with pytest.raises(ab.Refused, match="no start-state fingerprints"):
+        ab.compare_mode({**MASTER, "start_fingerprints": None}, HEAD)
+
+
+def test_an_allowed_fixture_difference_makes_every_item_audit_judged_never_pass_or_fail():
+    out = ab.compare_items([_res([FP]), _res([FP], rid="u")], [_res([FP], "fail"), _res([FP], rid="u")], cross_arm=True, audit_judged=True)
+    assert {v["status"] for v in out["items"].values()} == {ab.AUDIT_JUDGED} and out["audit_judged"] == 2
+    assert all(v == ZERO for v in out["dims"].values())
+    mismatched = ab.compare_items([_res([FP])], [_res([{**FP, "model": "x"}])], cross_arm=True, audit_judged=True)
+    assert mismatched["items"]["t"]["status"] == "INCONCLUSIVE"                  # a call mismatch stays INCONCLUSIVE
+
+
+def test_start_fingerprint_is_a_hash_of_the_whole_start_state():
+    s = {"charts": [{"id": "c1", "symbol": "NVDA"}], "lists": []}
+    assert ab.start_fingerprint(s) == ab.start_fingerprint(json.loads(json.dumps(s))) and len(ab.start_fingerprint(s)) == 64
+    assert ab.start_fingerprint({**s, "lists": [{"name": "X"}]}) != ab.start_fingerprint(s)
+    assert ab.start_fingerprint(None) is None
+
+
+def test_master_arm_record_reads_git_merge_base_and_the_heads_own_diff(monkeypatch):
     calls = []
 
     def fake(args, **k):
         calls.append(args)
-        return types.SimpleNamespace(stdout=fake.mb + "\n")
+        if args[1] == "merge-base":
+            return types.SimpleNamespace(stdout=fake.mb + "\n")
+        return types.SimpleNamespace(stdout=f"{FX}\napp\\src\\x.js\n\n")
     monkeypatch.setattr(ab.subprocess, "run", fake)
     fake.mb = MST
-    assert ab.master_arm_record("C:/w/h", HD, MST) == {"commit": MST, "merge_base": MST, "master_is_ancestor": True}
-    assert calls[-1] == ["git", "merge-base", HD, MST]
+    assert ab.master_arm_record("C:/w/h", HD, MST) == {"commit": MST, "merge_base": MST, "master_is_ancestor": True,
+                                                        "diff_files": [FX, "app/src/x.js"]}
+    assert calls[0] == ["git", "merge-base", HD, MST] and calls[1] == ["git", "diff", "--name-only", f"{MST}...{HD}"]
     fake.mb = "c" * 40
     assert ab.master_arm_record("C:/w/h", HD, MST)["master_is_ancestor"] is False
     assert ab.master_arm_record("C:/w/h", HD, None) is None
@@ -279,7 +377,7 @@ def test_master_arm_record_reads_git_merge_base(monkeypatch):
     def boom(args, **k):
         raise subprocess.CalledProcessError(1, args)
     monkeypatch.setattr(ab.subprocess, "run", boom)
-    assert ab.master_arm_record("C:/w/h", HD, MST) == {"commit": MST, "merge_base": None, "master_is_ancestor": False}
+    assert ab.master_arm_record("C:/w/h", HD, MST) == {"commit": MST, "merge_base": None, "master_is_ancestor": False, "diff_files": None}
 
 
 def test_the_run_flags_parse_and_a_short_commit_is_refused(monkeypatch):
@@ -316,14 +414,81 @@ def test_cmd_compare_across_arms_reports_the_system_difference_without_judging_i
     assert ab.cmd_compare(a) == 0
     out = capsys.readouterr().out
     assert "across arms (master vs head)" in out and "| intent | 1/0 | 0/1 |" in out and "INCONCLUSIVE 0" in out
-    assert "- t: recorded, not a verdict input (call 1: system_sha256 differs)" in out
+    assert "- t: recorded, not a verdict input (call 1: system_sha256 differs)" in out and "fixture changed" not in out
+
+
+def test_cmd_compare_names_every_changed_fixture_file_and_judges_nothing(tmp_path, capsys):
+    head = {**HEAD, "fixture_code_sha256": {FX: "9", BOARD_JS: "2"}}
+    a = _runs(tmp_path, MASTER, [_res([FP])], head, [_res([FP], "fail")])
+    assert ab.cmd_compare(a) == 0
+    out = capsys.readouterr().out
+    assert f"fixture changed: {FX}" in out and "AUDIT-JUDGED 1" in out and "| intent | 0/0 | 0/0 |" in out
 
 
 def test_cmd_compare_refuses_when_master_is_not_an_ancestor(tmp_path):
-    bad = {**HEAD, "master_arm": {"commit": MST, "merge_base": "c" * 40, "master_is_ancestor": False}}
+    bad = {**HEAD, "master_arm": {**HEAD["master_arm"], "merge_base": "c" * 40, "master_is_ancestor": False}}
     with pytest.raises(ab.Refused, match="not an ancestor"):
         ab.cmd_compare(_runs(tmp_path, MASTER, [_res([FP])], bad, [_res([FP])]))
 
 
-def test_selftest_holds_the_six_plants():
+# ── the Console bound (AUDIT-1) ───────────────────────────────────────────────────────────────────────────────
+def _led(reserved, settled, cap=50.0):
+    return types.SimpleNamespace(committed=lambda: (reserved, settled), cap=lambda: cap)
+
+
+def test_console_bound_45_01_refused_45_00_allowed_with_both_figures_named():
+    with pytest.raises(ab.Refused) as e:
+        ab.console_bound_check(_led(10.0, 30.0), 5.01)
+    assert "$40.00" in str(e.value) and "$5.01" in str(e.value) and "$45.01 > $45.00" in str(e.value)
+    assert ab.console_bound_check(_led(10.0, 30.0), 5.0) == {"committed": 40.0, "run_cap": 5.0, "bound": 45.0}
+
+
+def test_console_bound_counts_open_reservations_and_settled():
+    with pytest.raises(ab.Refused):
+        ab.console_bound_check(_led(5.01, 0.0), 40.0)
+    with pytest.raises(ab.Refused):
+        ab.console_bound_check(_led(0.0, 5.01), 40.0)
+
+
+def test_console_bound_a_file_may_only_lower_it():
+    with pytest.raises(ab.Refused):
+        ab.console_bound_check(_led(0.0, 0.0, 20.0), 20.01)                    # the cap file lowers it
+    with pytest.raises(ab.Refused):
+        ab.console_bound_check(_led(0.0, 0.0, 50.0), 45.01)                    # never raises it past the constant
+
+
+def test_console_bound_is_a_code_constant_no_env_flag_or_file_raises_it(monkeypatch):
+    assert ab.CONSOLE_BOUND_USD == 45.0
+    src = open(ab.SELF, encoding="utf-8").read()
+    assert src.count("CONSOLE_BOUND_USD = 45.0") == 1 and src.count("CONSOLE_BOUND_USD =") == 1
+    fn = src[src.index("def console_bound_check"):src.index("def product_kinds")]
+    assert "environ" not in fn and "getenv" not in fn and "argv" not in fn and "min(CONSOLE_BOUND_USD" in fn
+    for k in ("CONSOLE_BOUND_USD", "UCT_CONSOLE_BOUND_USD", "AGENT_BENCH_CONSOLE_BOUND"):
+        monkeypatch.setenv(k, "99")
+    with pytest.raises(ab.Refused):
+        ab.console_bound_check(_led(0.0, 0.0), 45.01)
+
+
+def test_a_live_run_is_refused_by_the_console_bound_before_any_reservation_or_send(tmp_path, monkeypatch):
+    from tools import agent_eval_ledger as L
+    monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": "x", "turns": []}]}, "0" * 64))
+    monkeypatch.setattr(ab, "arm_kinds", lambda *_a: [])
+    monkeypatch.setattr(L, "Ledger", lambda *a, **k: _led(1.0, 40.0))
+
+    def boom(*_a, **_k):
+        raise AssertionError("a paid path was reached")
+    monkeypatch.setattr(L, "preflight", boom)
+    monkeypatch.setattr(L, "eval_key", boom)
+    a = types.SimpleNamespace(
+        mode="live", max_usd=4.01, cap_usd=10.0, k=1, data_through=None, data_store=None, product_root=None,
+        replay_file=None, replay_sha256=None, runner_sha256=ab.sha256_file(ab.SELF), test_sha256=ab.sha256_file(__file__),
+        catalog="c.json", catalog_sha256="0" * 64, set="s.json", set_sha256="0" * 64, out=str(tmp_path / "out"))
+    with pytest.raises(ab.Refused, match="Console bound"):
+        ab.cmd_run(a)
+    assert not (tmp_path / "out").exists()
+
+
+def test_selftest_holds_every_plant():
     assert ab.selftest(quiet=True) is None
