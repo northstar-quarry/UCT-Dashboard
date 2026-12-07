@@ -5981,10 +5981,7 @@ def mixed_scale(envelope: Mapping[str, Any]) -> Optional[Tuple[str, float, str, 
             continue
         sizes: List[Tuple[float, str]] = []
         for o in op.get("outputs") or []:
-            # (a yes/no output is drawn as a marker or a paint, never a line on the pane's scale: the house
-            # distribution-day count beside its dots was sent back as "mixed scale")
-            if (not isinstance(o, Mapping) or o.get("hidden") or o.get("type") == "condition"
-                    or _is_yes_no_tree(o.get("tree")) or not _bars_only(o.get("tree"))):
+            if not isinstance(o, Mapping) or o.get("hidden") or not _bars_only(o.get("tree")):
                 continue
             if str(o.get("key")) in marked or _is_condition_tree(o.get("tree")):
                 continue
