@@ -234,6 +234,65 @@ export function unrefusedLines(targets, ops, refusals, env = {}, ctx = null) {
   if (!keep.length) return []
   try { const p = planOps(targets, keep, env, ctx); return p.ok ? p.lines : [] } catch { return [] }
 }
+
+// ── ⭐ PARTIAL EXECUTION WITH A PRECISE REFUSAL (2026-12-07, compound-planning investigation) · DEFAULT OFF ──────────────
+// Today one invalid op refuses the WHOLE plan (scorecard pl-b: the valid list add was lost; PR-check pch-a: one mis-targeted
+// indicator op refused a compound plan). With the switch on, a plan whose refusals EACH name an op runs the ops that do not
+// depend on a refused one, and says which part was not done and why. Dependency is STRUCTURAL, from the plan alone (no words):
+//   • a later op on the SAME target as a dropped op (it was planned on a state that included the dropped change);
+//   • an op on, or whose args name, an ALIAS a dropped op creates (a new widget / chart);
+//   • an op of the same EXPANSION unit as a dropped op (`fromExpand`: one request expanded into several ops counts as one);
+// closed transitively. A plan-level refusal (no op index: too many changes, used before created, mixed, exclusive) keeps the
+// request atomic, as before. The kept ops are planned AGAIN from scratch and go through every check after planning (protected
+// layouts, the chart rail, policy, approval) exactly as any plan does: nothing here bypasses a rail.
+// Switch: localStorage `uct.agent.partialBatch = '1'` (absent = off). Pinned by qa/chartsOutcome/partialBatch.outcome.test.jsx.
+export const PARTIAL_BATCH_KEY = 'uct.agent.partialBatch'
+export const partialBatchOn = () => { try { return globalThis.localStorage?.getItem(PARTIAL_BATCH_KEY) === '1' } catch { return false } }
+
+const mentions = (v, alias) => {
+  if (v === alias) return true
+  if (Array.isArray(v)) return v.some(x => mentions(x, alias))
+  if (v && typeof v === 'object') return Object.values(v).some(x => mentions(x, alias))
+  return false
+}
+/** The indices DROPPED when `failed` ops are refused: the failed ones and everything that depends on them (structural). */
+export function dependentClosure(ops, failed) {
+  const dropped = new Set(failed)
+  const aliasOf = ops.map(op => { try { const c = getCapability(op?.action)?.creates; return c && op?.args ? c(op.args)?.alias || null : null } catch { return null } })
+  let grew = true
+  while (grew) {
+    grew = false
+    for (let j = 0; j < ops.length; j++) {
+      if (dropped.has(j)) continue
+      const oj = ops[j]
+      const dep = [...dropped].some(i => {
+        const oi = ops[i]
+        if (i < j && oi?.target === oj?.target) return true                                    // later op, same target
+        if (aliasOf[i] && (oj?.target === aliasOf[i] || mentions(oj?.args, aliasOf[i]))) return true   // uses what i creates
+        if (oi?.fromExpand != null && oi.fromExpand === oj?.fromExpand) return true            // one expansion unit
+        return false
+      })
+      if (dep) { dropped.add(j); grew = true }
+    }
+  }
+  return dropped
+}
+/** With the switch on: { plan, keptOps, failed, dependents } when the refused plan can run partially; otherwise null (the
+ *  request stays refused as a whole). `failed` / `dependents` are indices into `ops`. */
+export function partialPlan(targets, ops, refusals, env = {}, ctx = null) {
+  if (!Array.isArray(ops) || ops.length < 2 || !Array.isArray(refusals) || !refusals.length) return null
+  if (refusals.some(r => !(Number.isInteger(r?.index) && r.index >= 0 && r.index < ops.length) || r?.code)) return null
+  const failed = [...new Set(refusals.map(r => r.index))]
+  const dropped = dependentClosure(ops, failed)
+  const keptOps = ops.filter((_, i) => !dropped.has(i))
+  if (!keptOps.length) return null
+  let plan = null
+  try { plan = planOps(targets, keptOps, env, ctx) } catch { plan = null }
+  if (!plan?.ok) return null
+  const dependents = [...dropped].filter(i => !failed.includes(i)).sort((a, b) => a - b)
+  return { plan, keptOps, failed: failed.sort((a, b) => a - b), dependents }
+}
+
 const plainOf = (s) => String(s || '').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 /** The one sentence appended to a whole-plan refusal of a request of 2+ ops: each line the refusal does not already name (its
  *  object, the line minus its verb), in the APPROVAL CARD's own plan-time words (proposalWording.pendingLines: "Add NVDA to
