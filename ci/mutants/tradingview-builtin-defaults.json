@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 built-in parity: ALMA / HMA / SMMA / VWMA / RCI named as TradingView's built-ins are built at TradingView's default inputs.",
+  "mutants": [
+    {
+      "id": "TD-1",
+      "mutant": "the door still asks a length of a named built-in",
+      "file": "api/services/definition_conversation.py",
+      "from": "        library = library or [{\"id\": \"tradingview_builtin\"}]",
+      "to": "        pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_tradingview_builtin_defaults.py",
+      "expectRed": "no_length_question"
+    },
+    {
+      "id": "TD-2",
+      "mutant": "the ALMA row's offset is not TradingView's",
+      "file": "api/data/door_readings.json",
+      "from": "\"value\": 0.85",
+      "to": "\"value\": 0.8",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_tradingview_builtin_defaults.py",
+      "expectRed": "alma"
+    },
+    {
+      "id": "TD-3",
+      "mutant": "the member's own number no longer wins",
+      "file": "api/data/door_readings.json",
+      "from": "\"unless\": \"\\\\d+(?:\\\\.\\\\d+)?[\\\\s-]*(?:bars?|days?|periods?|sessions?|candles?|length)?[\\\\s-]*(?:hull",
+      "to": "\"unless\": \"\\\\bNEVERMATCHES\\\\b(?:hull",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_tradingview_builtin_defaults.py",
+      "expectRed": "own_number_wins"
+    }
+  ]
+}

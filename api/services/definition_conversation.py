@@ -8851,6 +8851,11 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     # its own averages, as a library entry does: no question about an average's kind or length
     if any(h["term"].get("definition") and not h["term"].get("ask") for h in trader_terms.found(words)):
         library = library or [{"id": "trader_term"}]
+    # ⭐⭐ (2026-12-07, built-in parity) a TradingView built-in the door reads as a native function ("Hull Moving
+    # Average", "the ALMA indicator"), named with no number of the member's own, is built at TradingView's default
+    # inputs (`door_readings.json`, `builtin_defaults`): no question about its kind or length
+    if any(r.get("builtin_defaults") for r in door_readings.readings(words)):
+        library = library or [{"id": "tradingview_builtin"}]
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
         found.add("average_kind")
