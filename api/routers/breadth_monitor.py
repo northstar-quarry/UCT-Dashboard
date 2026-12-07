@@ -2391,6 +2391,13 @@ def get_breadth_custom_sources(user: dict = Depends(require_paid)):
             **_custom_mine(str(user["id"]))}
 
 
+def _history_note(rule: dict) -> dict:
+    """(owner 2026-12-06, Monitor columns) does this metric get a full daily history, or start today (and why)?"""
+    from api.services import breadth_custom_daily as bcd
+    ok, why = bcd.history_support(rule)
+    return {"ok": ok, "reason": why}
+
+
 def _with_within(out: dict, body: dict, uid: str, mine: dict) -> dict:
     """The builder's dropdown picked one of the member's lists / scans: the compiled rule counts across it."""
     from api.services import breadth_custom as bc
@@ -2435,6 +2442,7 @@ async def post_breadth_custom_compile(request: Request, user: dict = Depends(req
     if out.get("ok"):
         out["now"] = _custom_now(out["rule"])
         out["better"] = bc.better_of(out["rule"])
+        out["history"] = _history_note(out["rule"])
     return out
 
 
@@ -2449,7 +2457,7 @@ async def post_breadth_custom_preview(request: Request, _user: dict = Depends(re
     except bc.RuleError as e:
         return {"ok": False, "reason": str(e)}
     return {"ok": True, "rule": rule, "readback": bc.readback(rule), "now": _custom_now(rule),
-            "better": bc.better_of(rule)}
+            "better": bc.better_of(rule), "history": _history_note(rule)}
 
 
 @router.get("/api/breadth-monitor/custom")
@@ -2498,6 +2506,29 @@ def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
     if not bc.delete_metric(str(user["id"]), mid):
         raise HTTPException(status_code=404, detail="Not Found")
     return {"ok": True}
+
+
+@router.get("/api/breadth-monitor/custom/daily")
+def get_breadth_custom_daily(user: dict = Depends(require_paid)):
+    """(owner 2026-12-06) The member's metrics as Monitor columns: one value per session ([[date, value], …]) and
+    whether a full history is coming ("queued" / "running" / "done") or the column starts today ("today", with
+    the reason). Each finished session's close is recorded on the way (idempotent)."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_custom_daily as bcd
+    try:
+        bcd.record_closes()
+    except Exception as e:      # noqa: BLE001 - the columns still answer with what is stored
+        print(f"[breadth_custom] closes not recorded: {e}")
+    out = {}
+    for m in bc.list_metrics(str(user["id"])):
+        key = bc.rule_key(m["rule"])
+        try:
+            st = bcd.request_history(m["rule"])
+            out[m["key"]] = {"points": bcd.series(key), "history": st}
+        except Exception as e:  # noqa: BLE001
+            print(f"[breadth_custom] daily {m['key']} failed: {e}")
+            out[m["key"]] = {"points": [], "history": {"state": None}}
+    return {"ok": True, "columns": out}
 
 
 @router.get("/api/breadth-monitor/custom/{mid}/path")

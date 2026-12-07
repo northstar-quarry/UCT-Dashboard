@@ -46,6 +46,9 @@ import TodayTab from './breadth/today/TodayTab'
 import { TabBody as TodayTabBody } from './breadth/signature/sigKit'
 import { STUDY_VIEWS, legacyViewsTab } from './breadth/legacyViewsLink'
 import ColumnsMenu from './breadth/ColumnsMenu'
+import useMonitorCustomColumns from './breadth/customColumns'
+import useBreadthTip from './breadth/today/useBreadthTip'
+import CustomMetricBuilder from './breadth/today/CustomMetricBuilder'
 import customizeStyles from './breadth/CustomizePanel.module.css'
 import {
   pctColor, pairedUpColor, pairedDnColor, getMaStackTier,
@@ -449,7 +452,9 @@ const VALUE_CH = {
   hi_ratio: 5, lo_ratio: 5,                // 00.00
 }
 function valueCh(col) {
+  if (!col) return 5
   if (VALUE_CH[col.key] != null) return VALUE_CH[col.key]
+  if (col.custom) return col.measure === 'net' || col.measure === 'median' || col.measure === 'mean' ? 6 : 5
   if (col.fmt === fmtPct) return 5          // 100.0
   // Counts: a count of stocks can never exceed the universe (~2,700 names), so the
   // widest is four digits and a comma, "0,000" — 5ch, not a 6ch "00,000".
@@ -514,6 +519,11 @@ function colWidthStyle(col, isMa, { need, solo, extra }) {
 // padding follows --br-cell-px, so the widths scale with the wide-screen size too.
 const colMinWidth = (col) => `calc(${valueCh(col)}ch * var(--br-fs-ratio, 1.087) + 2 * var(--br-cell-px, 12px) + 8px)`
 
+/** A custom column's cell: shaded by rarity in its own history (breadth/customColumns.js). */
+function customShadeClass(s) {
+  return s ? styles[`sh${s.tone === 'bull' ? 'Up' : 'Dn'}${s.level}`] : ''
+}
+
 function cellClass(col, val, row = null, universe = DEFAULT_UNIVERSE) {
   const s = shadeFor(col.key, row, { universe })
   return s ? styles[`sh${s.tone === 'bull' ? 'Up' : 'Dn'}${s.level}`] : ''
@@ -576,10 +586,11 @@ const MONITOR_DEFAULTS = defaultsFor(COLS.map(c => c.key))
 
 // The member's column order (a preset's saved `order`, known keys only), then
 // every metric it does not name, in code order — so a new metric still appears.
-function orderedColKeys(order) {
-  const saved = Array.isArray(order) ? order.filter(k => COLS_BY_KEY[k]) : []
+function orderedColKeys(order, byKey = COLS_BY_KEY, extra = []) {
+  const saved = Array.isArray(order) ? order.filter(k => byKey[k]) : []
   const seen = new Set(saved)
-  return [...saved, ...COLS.map(c => c.key).filter(k => !seen.has(k))]
+  // (owner 2026-12-06) the member's own columns follow the built-ins until they are moved
+  return [...saved, ...[...COLS.map(c => c.key), ...extra].filter(k => !seen.has(k))]
 }
 // Every column a member can drill, in table order — the scan window's list picker.
 // The drill window names a metric in full ("Down 4%+ today", not "Dn 4%+"); the switcher lists the same.
@@ -871,6 +882,13 @@ export default function Breadth() {
   // The backend withholds the live read the moment the 4:15 collector writes
   // today's row, so an estimate never sits beside the number it estimated.
   const liveBreadth = useLiveBreadth({ enabled: activeTab === 'breadth' || activeTab === 'overview' || activeTab === 'charts' })
+  // (owner 2026-12-06) the member's custom metrics as Monitor columns: each session's value (history, else the recorded
+  // close) and today's from the 2-second tip
+  const monitorTip = useBreadthTip(activeTab === 'breadth' && !!liveBreadth.row, null)
+  const customCols = useMonitorCustomColumns(activeTab === 'breadth' ? monitorTip : null)
+  const colsByKey = useMemo(() => ({ ...COLS_BY_KEY, ...customCols.byKey }), [customCols.byKey])
+  const allCols = useMemo(() => [...COLS, ...customCols.cols], [customCols.cols])
+  const [addingColumn, setAddingColumn] = useState(false)
 
   // ⌨️ THE DRILL'S DOOR WAS MOUSE-ONLY. Every drillable cell was a bare
   // `<td onClick>` — no role, no tabIndex, no key handling — so it was invisible
@@ -914,8 +932,8 @@ export default function Breadth() {
 
   // Views/Overview read the latest window, today's live row on top.
   const rows = useMemo(
-    () => (liveBreadth.row ? [liveBreadth.row, ...storedRows] : storedRows),
-    [liveBreadth.row, storedRows],
+    () => customCols.merge(liveBreadth.row ? [liveBreadth.row, ...storedRows] : storedRows),
+    [liveBreadth.row, storedRows, customCols],
   )
 
   // The scan window's own navigation: another session of the same list, or
@@ -1176,10 +1194,11 @@ export default function Breadth() {
     : undefined
   // The member's full column order: the preset's saved order (known keys only),
   // then any metric it does not name, in code order.
-  const orderedKeys = useMemo(() => orderedColKeys(customize.order), [customize.order])
+  const orderedKeys = useMemo(() => orderedColKeys(customize.order, colsByKey, customCols.cols.map(c => c.key)),
+    [customize.order, colsByKey, customCols.cols])
   const visibleCols = useMemo(
-    () => orderedKeys.map(k => COLS_BY_KEY[k]).filter(col => !customize.hidden.has(col.key)),
-    [orderedKeys, customize.hidden],
+    () => orderedKeys.map(k => colsByKey[k]).filter(col => col && !customize.hidden.has(col.key)),
+    [orderedKeys, customize.hidden, colsByKey],
   )
 
   // ── Column header menu (Move left / Move right / Hide column) ──
@@ -1255,7 +1274,7 @@ export default function Breadth() {
         label = r.getBoundingClientRect().width
       }
       // The live "≈" sits in the cell's right padding (round 12), so no extra 1ch.
-      const value = COLS_BY_KEY[key]?.type === 'ma_stack' ? MA_DOTS_PX : valueCh(COLS_BY_KEY[key]) * ch
+      const value = colsByKey[key]?.type === 'ma_stack' ? MA_DOTS_PX : valueCh(colsByKey[key]) * ch
       const g = th.getAttribute('data-width-group')
       need[g] = Math.max(need[g] ?? 0, Math.ceil(Math.max(label, value) + pad))
     }
@@ -1461,8 +1480,9 @@ export default function Breadth() {
                 </div>
                 <div className={customizeStyles.anchor}>
                   <ColumnsMenu
-                    cols={COLS}
+                    cols={allCols}
                     customize={customize}
+                    onAddCustom={() => setAddingColumn(true)}
                     buttonClassName={`${styles.hdrBtn} ${styles.hdrBtnPrimary}`}
                     openClassName={styles.hdrBtnOpen}
                     chevronClassName={styles.hdrChevron}
@@ -1725,7 +1745,7 @@ export default function Breadth() {
                     const drillTo = gridDrill(row, col, liveBreadth)
                     const hasList = !!drillTo
                     // No list here: the cell still opens its reading (History).
-                    const isDrillable = hasList || (isCellReadable(col) && isFiniteNum(val))
+                    const isDrillable = !col.custom && (hasList || (isCellReadable(col) && isFiniteNum(val)))
                     // Off UCT: Health is hidden ("—") and the Phase 3 columns read "n/a".
                     const override = universeCellOverride(col.key, universe, row)
                     if (override) {
@@ -1761,7 +1781,7 @@ export default function Breadth() {
                     return (
                       <td
                         key={col.key}
-                        className={`${styles.td} ${cellClass(col, val, row, universe)} ${isStaleAaii && !carried ? styles.aaiiStale : ''} ${carried ? styles.carriedValue : ''} ${isDrillable ? styles.drillable : ''} ${liveGrade === 'carried' ? styles.liveCarried : ''} ${liveGrade === 'approximate' ? styles.liveApprox : ''}`}
+                        className={`${styles.td} ${col.custom ? customShadeClass(customCols.shade(col, val)) : cellClass(col, val, row, universe)} ${isStaleAaii && !carried ? styles.aaiiStale : ''} ${carried ? styles.carriedValue : ''} ${isDrillable ? styles.drillable : ''} ${liveGrade === 'carried' ? styles.liveCarried : ''} ${liveGrade === 'approximate' ? styles.liveApprox : ''}`}
                         title={
                           liveGrade === 'carried'
                             ? `Last night's reading (${liveBreadth.carriedFrom}) — not live`
@@ -1846,6 +1866,10 @@ export default function Breadth() {
         </div>
       )}
       {drillWindow}
+      {addingColumn && (
+        <CustomMetricBuilder forColumn onClose={() => setAddingColumn(false)}
+                             onCreated={() => { setAddingColumn(false); customCols.refresh() }} />
+      )}
     </div>
   )
 }
