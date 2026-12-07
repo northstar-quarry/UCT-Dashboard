@@ -561,6 +561,7 @@ MEMBER_NAMES: Dict[str, str] = {
     "supertrend": "SuperTrend", "supertrendDirection": "SuperTrend direction",
     "sar": "Parabolic SAR", "sarDirection": "Parabolic SAR direction",
     "fisher": "Fisher Transform", "laguerre": "Laguerre filter", "laguerreRsi": "Laguerre RSI",
+    "releaseAverage": "average of the last releases",
 }
 
 
