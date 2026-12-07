@@ -1,5 +1,5 @@
 {
-  "fingerprint": "tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
-  "posted_at": "2026-12-07T01:55:57.144606+00:00",
-  "reason": "still stuck after 6 h"
+  "fingerprint": "pipeline:master -> production=5 master commits not promoted yet (oldest landed 78 min ago): the deploy checks FAILED on d1aab8fc4b, so nothing new goes live until a fix lands on master|tests:nightly NEW failures=run 45066472928 found 4 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 45066472928)",
+  "posted_at": "2026-12-07T03:55:37.098739+00:00",
+  "reason": "new stuck item"
 }
