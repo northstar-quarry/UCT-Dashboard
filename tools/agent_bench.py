@@ -1684,8 +1684,18 @@ def _ctx_targets(context) -> tuple[set, dict]:
                 if isinstance(item, dict) and isinstance(item.get("ref"), str) and item["ref"]:
                     refs.add(item["ref"])
                     if isinstance(item.get("label"), str) and item["label"].strip():
-                        labels.setdefault(item["label"].strip().lower(), item["ref"])
+                        key = item["label"].strip().lower()
+                        # a label two targets share names neither (None), as the panel's choiceRefs does
+                        labels[key] = None if key in labels and labels[key] != item["ref"] else item["ref"]
     return refs, labels
+
+
+def _has_last_screen(context) -> bool:
+    """The context publishes the previous screen's result (an entry's `lastScreen`): `from: "lastScreen"` reads it."""
+    for section in (context or {}).values() if isinstance(context, dict) else ():
+        if isinstance(section, list) and any(isinstance(i, dict) and i.get("lastScreen") for i in section):
+            return True
+    return False
 
 
 def _refs_in(value, refs: set) -> set:
@@ -1724,8 +1734,10 @@ def signal_codes(kw, out) -> dict:
          distinct_targets   distinct string targets across the plan's ops
          declared_changes   the envelope's own `changes` count (#4095) when it is an int, else None
       S2 context_turn       the request carries history, a non-empty conversation_memory, or a pending proposal
-         plan_reads_prior_ref  an op targets a ref the conversation_memory names, or reads `from` a result that is not
-                            one of this plan's own `as` names
+         plan_reads_prior_ref  an op targets a ref the conversation_memory names, or its `from` arg is a PRIOR result:
+                            a ref the memory names, "lastScreen" while the context publishes one, or an `as` name an
+                            earlier turn's pending plan declared (never this plan's own `as`, never any other string:
+                            `from` is also a date, e.g. a bars window start)
       S4 need_groups_asked  the envelope asks for more groups (non-empty `need_groups`)
       S5 clarified          disposition is clarify
          matched_targets    (clarify only) distinct context targets the question's choices name, by ref or by exact label
@@ -1748,9 +1760,12 @@ def signal_codes(kw, out) -> dict:
     d["context_turn"] = bool(kw.get("history")) or bool(mem) or bool(kw.get("pending"))
     prior = _refs_in(mem, refs)
     own = {o["as"] for o in ops or [] if isinstance(o.get("as"), str)}
+    pend = kw.get("pending") if isinstance(kw.get("pending"), dict) else {}
+    earlier = {o["as"] for o in (pend.get("ops") if isinstance(pend.get("ops"), list) else []) if isinstance(o, dict) and isinstance(o.get("as"), str)} - own
+    prior_from = prior | earlier | ({"lastScreen"} if _has_last_screen(ctx) else set())
     d["plan_reads_prior_ref"] = any(
         (isinstance(o.get("target"), str) and o["target"] in prior)
-        or (isinstance(_op_args(o).get("from"), str) and _op_args(o)["from"] not in own)
+        or (isinstance(_op_args(o).get("from"), str) and _op_args(o)["from"] in prior_from)
         for o in ops or [])
     ng = env.get("need_groups")
     d["need_groups_asked"] = isinstance(ng, list) and len(ng) > 0
@@ -1763,9 +1778,9 @@ def signal_codes(kw, out) -> dict:
             if isinstance(c, dict):
                 if isinstance(c.get("ref"), str) and c["ref"] in refs:
                     named.add(c["ref"])
-                elif isinstance(c.get("label"), str) and c["label"].strip().lower() in labels:
+                elif isinstance(c.get("label"), str) and labels.get(c["label"].strip().lower()):
                     named.add(labels[c["label"].strip().lower()])
-            elif isinstance(c, str) and c.strip().lower() in labels:
+            elif isinstance(c, str) and labels.get(c.strip().lower()):
                 named.add(labels[c.strip().lower()])
         d["matched_targets"] = len(named)
     return d

@@ -84,13 +84,19 @@ def test_s2_plan_reads_prior_ref_through_the_memory_or_a_prior_result():
     _codes_only(on_mem)
     assert on_mem["plan_reads_prior_ref"] is True
     assert ab.signal_codes(_kw(context=mem), _out(ops=[_op("chart.setType", "c1")]))["plan_reads_prior_ref"] is False
-    # `from` a result the plan did not make itself (the previous screen) reads the conversation; its own `as` does not
+    # `from` the previous screen (published by the context) reads the conversation; this plan's own `as` does not
+    shown = {**CTX, "screener": [{"ref": "s1", "label": "Screener", "lastScreen": {"name": SECRET}}]}
     prior = _out(ops=[_op("watchlist.add", "w9", args={"from": "lastScreen", "top": 5})])
-    assert ab.signal_codes(_kw(), prior)["plan_reads_prior_ref"] is True
+    assert ab.signal_codes(_kw(context=shown), prior)["plan_reads_prior_ref"] is True
+    assert ab.signal_codes(_kw(), prior)["plan_reads_prior_ref"] is False          # no previous screen in the context
     own = _out(ops=[_op("stock.quote", "s1", **{"as": "screen1"}), _op("watchlist.add", "w9", args={"from": "screen1"})])
     assert ab.signal_codes(_kw(), own)["plan_reads_prior_ref"] is False
     compact = _out(ops=[{"action": "watchlist.add", "target": "w9", "args_json": json.dumps({"from": "lastScreen"})}])
-    assert ab.signal_codes(_kw(), compact)["plan_reads_prior_ref"] is True
+    assert ab.signal_codes(_kw(context=shown), compact)["plan_reads_prior_ref"] is True
+    # an `as` an EARLIER turn's pending plan declared is a prior result
+    pend = {"ops": [{"action": "stock.quote", "target": "s1", "as": "screen7"}]}
+    later = _out(ops=[_op("watchlist.add", "w9", args={"from": "screen7"})])
+    assert ab.signal_codes(_kw(pending=pend), later)["plan_reads_prior_ref"] is True
     # a memory string that is NOT a context ref names nothing
     stale = {**CTX, "conversation_memory": {"subject_chart": "c9"}}
     assert ab.signal_codes(_kw(context=stale), _out(ops=[_op("chart.setType", "c9")]))["plan_reads_prior_ref"] is False
@@ -240,3 +246,29 @@ def test_e2e_signals_land_in_their_items_measured_server_signals(tmp_path, monke
     assert sig[0]["clarified"] is True and sig[0]["matched_targets"] == 1 and sig[0]["context_turn"] is True
     assert row[0]["measured"]["server_turns"] == [{"repaired": "none"}]
     assert SECRET not in json.dumps(results)
+
+
+# ── 8j review: F1 (`from` is also a date) and N1 (label collisions null on both lanes) ──────────────────────────────
+def test_f1_a_bars_read_with_a_from_date_is_not_a_prior_ref():
+    bars = _out(ops=[_op("stock.dailyBars", "c1", args={"from": "2026-11-01", "to": "2026-12-01"})])
+    assert ab.signal_codes(_kw(), bars)["plan_reads_prior_ref"] is False
+    for s in ("2026-11-01", "1y", "lastScreen", SECRET):                      # never a bare string
+        assert ab.signal_codes(_kw(), _out(ops=[_op("stock.dailyBars", "c1", args={"from": s})]))["plan_reads_prior_ref"] is False
+
+
+def test_f1_twin_a_from_that_is_a_ref_the_memory_names_still_counts():
+    mem = {**CTX, "conversation_memory": {"subject_charts": ["c2"]}}
+    d = ab.signal_codes(_kw(context=mem), _out(ops=[_op("chart.compare", "c1", args={"from": "c2"})]))
+    _codes_only(d)
+    assert d["plan_reads_prior_ref"] is True
+    assert ab.signal_codes(_kw(context=mem), _out(ops=[_op("chart.compare", "c1", args={"from": "c3"})]))["plan_reads_prior_ref"] is False
+
+
+def test_n1_a_label_two_targets_share_names_neither():
+    dup = {"surface": "charts", "charts": [{"ref": "c1", "label": "Chart (AMD)"}, {"ref": "c2", "label": "chart (amd)"},
+                                           {"ref": "c3", "label": "Chart (QQQ)"}]}
+    assert ab.signal_codes(_kw(context=dup), _clarify(["Chart (AMD)"]))["matched_targets"] == 0
+    assert ab.signal_codes(_kw(context=dup), _clarify([{"label": "Chart (AMD)"}]))["matched_targets"] == 0
+    assert ab.signal_codes(_kw(context=dup), _clarify(["Chart (QQQ)", {"ref": "c1"}]))["matched_targets"] == 2   # twin
+    same = {"surface": "charts", "charts": [{"ref": "c1", "label": "Chart (AMD)"}, {"ref": "c1", "label": "Chart (AMD)"}]}
+    assert ab.signal_codes(_kw(context=same), _clarify(["Chart (AMD)"]))["matched_targets"] == 1   # same ref twice is still it
