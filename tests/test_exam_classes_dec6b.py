@@ -119,3 +119,35 @@ def test_E_a_capital_M_is_months_never_a_minute_chart(ask):
 def test_E_CONTROL_minutes_are_still_another_timeframe(ask):
     from api.services import conversation_preflight as cp
     assert cp.check(ask, {"sym": "AAPL", "tf": "D"})["gate"] == cp.GATE_TIMEFRAME
+
+
+# ── A ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+EMA_WITH_QQQ = ('//@version=5\nindicator("EMA 20", overlay=true)\nq = request.security("QQQ", "D", close)\n'
+                'plot(ta.ema(close, 20), "EMA 20")\nplot(q, "QQQ", display=display.none)')
+EMA_ONLY = '//@version=5\nindicator("EMA 20", overlay=true)\nplot(ta.ema(close, 20), "EMA 20")'
+
+
+def test_A_a_hint_repair_that_would_run_the_turn_long_is_not_started(conv, clean_env, model, lane, monkeypatch):
+    monkeypatch.setattr(dc, "soft_repair_fits", lambda last_call_s: False)
+    client = model([ew.writes(EMA_WITH_QQQ, reply="The 20 EMA.", name="EMA 20"),
+                    ew.writes(EMA_ONLY, reply="The 20 EMA.", name="EMA 20")])
+    r = ew.ask(conv, "write a pine script that plots the 20 EMA")
+    assert len(client.calls) == 1 and r["ok"] is True and "QQQ" in r["script"]["pine"]
+
+
+def test_A_CONTROL_with_room_the_unasked_read_is_still_repaired(conv, clean_env, model, lane):
+    client = model([ew.writes(EMA_WITH_QQQ, reply="The 20 EMA.", name="EMA 20"),
+                    ew.writes(EMA_ONLY, reply="The 20 EMA.", name="EMA 20")])
+    r = ew.ask(conv, "write a pine script that plots the 20 EMA")
+    assert len(client.calls) == 2 and r["script"]["pine"] == EMA_ONLY
+
+
+def test_A_the_budget_is_the_turn_so_far_plus_one_more_call_like_the_last(monkeypatch):
+    import time
+    started = time.monotonic() - 5.0                   # 5 s into a bounded turn
+    token = dc._TURN_DEADLINE.set(started + dc.TURN_CEILING_S)
+    try:
+        assert dc.soft_repair_fits(30.0) is True        # ~35 s: inside 45
+        assert dc.soft_repair_fits(42.0) is False       # ~47 s: past it
+    finally:
+        dc._TURN_DEADLINE.reset(token)
