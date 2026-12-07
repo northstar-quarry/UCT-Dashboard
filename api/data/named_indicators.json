@@ -27250,6 +27250,2505 @@
      "why": "first entry (checked smoothing recipes: a catalogue-only name built from memory, with no check)"
     }
    ]
+  },
+  {
+   "id": "median_atr_bands",
+   "name": "Median ATR Bands",
+   "aliases": [
+    "median indicator",
+    "median atr bands",
+    "median with atr bands",
+    "median channel"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Median length",
+     "default": 3,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "atr_length",
+     "label": "ATR length",
+     "default": 14,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "multiplier",
+     "label": "ATR multiplier",
+     "default": 2,
+     "min": 0.001,
+     "max": 1000,
+     "integer": false
+    }
+   ],
+   "outputs": [
+    {
+     "key": "median",
+     "label": "Median",
+     "type": "value",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50)",
+     "says": "the median of (high + low) / 2 over the window",
+     "tree": {
+      "type": "call",
+      "name": "percentileNearestRank",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "+",
+          "args": [
+           {
+            "type": "series",
+            "name": "high"
+           },
+           {
+            "type": "series",
+            "name": "low"
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 2
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 3
+       },
+       {
+        "type": "num",
+        "value": 50
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "median_ema",
+     "label": "Median EMA",
+     "type": "value",
+     "formula": "ema(percentileNearestRank((high + low) / 2, {length}, 50), {length})",
+     "says": "an exponential average of the median, the other edge of its cloud",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "call",
+        "name": "percentileNearestRank",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             },
+             {
+              "type": "series",
+              "name": "low"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 2
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 3
+         },
+         {
+          "type": "num",
+          "value": 50
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 3
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        0,
+        1
+       ],
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "upper",
+     "label": "Upper band",
+     "type": "value",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) + {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
+     "says": "the median plus a multiple of the average true range",
+     "tree": {
+      "type": "op",
+      "name": "+",
+      "args": [
+       {
+        "type": "call",
+        "name": "percentileNearestRank",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             },
+             {
+              "type": "series",
+              "name": "low"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 2
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 3
+         },
+         {
+          "type": "num",
+          "value": 50
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 2
+         },
+         {
+          "type": "call",
+          "name": "rma",
+          "args": [
+           {
+            "type": "call",
+            "name": "max",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               },
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "max",
+              "args": [
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 14
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        0,
+        1
+       ]
+      ],
+      "atr_length": [
+       [
+        1,
+        1,
+        1
+       ]
+      ],
+      "multiplier": [
+       [
+        1,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "key": "lower",
+     "label": "Lower band",
+     "type": "value",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) - {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
+     "says": "the median minus a multiple of the average true range",
+     "tree": {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "call",
+        "name": "percentileNearestRank",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "+",
+            "args": [
+             {
+              "type": "series",
+              "name": "high"
+             },
+             {
+              "type": "series",
+              "name": "low"
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 2
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 3
+         },
+         {
+          "type": "num",
+          "value": 50
+         }
+        ]
+       },
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "num",
+          "value": 2
+         },
+         {
+          "type": "call",
+          "name": "rma",
+          "args": [
+           {
+            "type": "call",
+            "name": "max",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "high"
+               },
+               {
+                "type": "series",
+                "name": "low"
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "max",
+              "args": [
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 14
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "length": [
+       [
+        0,
+        1
+       ]
+      ],
+      "atr_length": [
+       [
+        1,
+        1,
+        1
+       ]
+      ],
+      "multiplier": [
+       [
+        1,
+        0
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::median_atr_bands",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000644897-median",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Median",
+       "url": "https://www.tradingview.com/support/solutions/43000644897-median",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "The median of (high + low) / 2 over Median Length, compared with its EMA of the same length (a cloud); bands = median +/- ATR x multiplier.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults hl2, 3, ATR 14 x 2 are TradingView's (the parity inventory, not on the page). The median is Pine's nearest-rank 50th percentile; the ATR is Pine's (Wilder's RMA of the true range). On the price chart."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:054c95c6086666a74db50883e2c44583d5388a5062e6403af66fe1343e6d8447",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "bbtrend",
+   "name": "BBTrend",
+   "aliases": [
+    "bbtrend",
+    "bb trend",
+    "bollinger bands trend"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "short",
+     "label": "Short BB length",
+     "default": 20,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long",
+     "label": "Long BB length",
+     "default": 50,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "multiplier",
+     "label": "StdDev",
+     "default": 2,
+     "min": 0.001,
+     "max": 50,
+     "integer": false
+    }
+   ],
+   "outputs": [
+    {
+     "key": "bbtrend",
+     "label": "BBTrend",
+     "type": "value",
+     "formula": "(abs(bbLower(close, {short}, {multiplier}) - bbLower(close, {long}, {multiplier})) - abs(bbUpper(close, {short}, {multiplier}) - bbUpper(close, {long}, {multiplier}))) / bbMiddle(close, {short}) * 100",
+     "says": "how far the short Bollinger Bands' edges sit from the long ones', as a percent of the short middle band",
+     "tree": {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "call",
+            "name": "abs",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "call",
+                "name": "bbLower",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 20
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "bbLower",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 50
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "abs",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "call",
+                "name": "bbUpper",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 20
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "bbUpper",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "num",
+                  "value": 50
+                 },
+                 {
+                  "type": "num",
+                  "value": 2
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "sma",
+          "args": [
+           {
+            "type": "series",
+            "name": "close"
+           },
+           {
+            "type": "num",
+            "value": 20
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 100
+       }
+      ]
+     },
+     "sites": {
+      "short": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1
+       ]
+      ],
+      "long": [
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        0,
+        1,
+        1
+       ]
+      ],
+      "multiplier": [
+       [
+        0,
+        0,
+        0,
+        0,
+        0,
+        2
+       ],
+       [
+        0,
+        0,
+        0,
+        0,
+        1,
+        2
+       ],
+       [
+        0,
+        0,
+        1,
+        0,
+        0,
+        2
+       ],
+       [
+        0,
+        0,
+        1,
+        0,
+        1,
+        2
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::bbtrend",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000726749-bbtrend",
+     "sources": [
+      {
+       "title": "TradingView Help Center: BBTrend",
+       "url": "https://www.tradingview.com/support/solutions/43000726749-bbtrend",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "BBTrend = (abs(shortLower - longLower) - abs(shortUpper - longUpper)) / shortMiddle x 100.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 50, StdDev 2 are TradingView's (the parity inventory, not on the page). TradingView draws it as a histogram around zero, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:0f9ab289d55c6b9e9847fd6a6376e4e5ca53e17750492217abf336136ee832b9",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "klinger_oscillator",
+   "name": "Klinger Oscillator",
+   "aliases": [
+    "klinger oscillator",
+    "klinger volume oscillator",
+    "klinger"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "fast",
+     "label": "Fast length",
+     "default": 34,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "slow",
+     "label": "Slow length",
+     "default": 55,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 13,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "kvo",
+     "label": "Klinger",
+     "type": "value",
+     "formula": "ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {fast}) - ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {slow})",
+     "says": "the fast minus the slow average of volume signed by whether the typical price rose",
+     "tree": {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "series",
+            "name": "volume"
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "num",
+              "value": 0
+             },
+             {
+              "type": "series",
+              "name": "volume"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 34
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "?:",
+          "args": [
+           {
+            "type": "op",
+            "name": ">=",
+            "args": [
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "high"
+                 },
+                 {
+                  "type": "series",
+                  "name": "low"
+                 }
+                ]
+               },
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             },
+             {
+              "type": "op",
+              "name": "+",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "series",
+            "name": "volume"
+           },
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "num",
+              "value": 0
+             },
+             {
+              "type": "series",
+              "name": "volume"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 55
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema(ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {fast}) - ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {slow}), {signal})",
+     "says": "an exponential average of the Klinger line",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "-",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "op",
+            "name": "?:",
+            "args": [
+             {
+              "type": "op",
+              "name": ">=",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "num",
+                "value": 0
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 34
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "op",
+            "name": "?:",
+            "args": [
+             {
+              "type": "op",
+              "name": ">=",
+              "args": [
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "high"
+                   },
+                   {
+                    "type": "series",
+                    "name": "low"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               },
+               {
+                "type": "op",
+                "name": "+",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "+",
+                  "args": [
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "high"
+                     }
+                    ]
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "low"
+                     }
+                    ]
+                   }
+                  ]
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "num",
+                "value": 0
+               },
+               {
+                "type": "series",
+                "name": "volume"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 55
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 13
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::klinger_oscillator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000589157-klinger-oscillator",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Klinger Oscillator",
+       "url": "https://www.tradingview.com/support/solutions/43000589157-klinger-oscillator",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "KO = EMA34(VF) - EMA55(VF), the trend T set by (H + L + C) against the bar before; a 13-period signal line.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. The page's VF also scales volume by a running range term (dm / cm); TradingView's built-in script signs volume by the typical price's change only, which is what is built here. The capture decides which TradingView draws. In its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:29f0e7f0cf4c5187fcab5873a60b8a2d46505d76b532af153eee682f97f888ba",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "percentage_volume_oscillator",
+   "name": "Percentage Volume Oscillator",
+   "aliases": [
+    "percentage volume oscillator",
+    "percent volume oscillator",
+    "volume ppo"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "fast",
+     "label": "Fast length",
+     "default": 12,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "slow",
+     "label": "Slow length",
+     "default": 26,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 9,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "pvo",
+     "label": "PVO",
+     "type": "value",
+     "formula": "(ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100",
+     "says": "the fast volume average's distance from the slow one, in percent",
+     "tree": {
+      "type": "op",
+      "name": "*",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "op",
+          "name": "-",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "num",
+              "value": 12
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "num",
+              "value": 26
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "series",
+            "name": "volume"
+           },
+           {
+            "type": "num",
+            "value": 26
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 100
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        0,
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        1,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema((ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100, {signal})",
+     "says": "an exponential average of the PVO",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 12
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 26
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "num",
+              "value": 26
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 100
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 9
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        0,
+        0,
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "histogram",
+     "label": "Histogram",
+     "type": "value",
+     "formula": "(ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100 - ema((ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100, {signal})",
+     "says": "the PVO minus its signal line",
+     "tree": {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "op",
+        "name": "*",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 12
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 26
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "series",
+              "name": "volume"
+             },
+             {
+              "type": "num",
+              "value": 26
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 100
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "*",
+          "args": [
+           {
+            "type": "op",
+            "name": "/",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 12
+                 }
+                ]
+               },
+               {
+                "type": "call",
+                "name": "ema",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "volume"
+                 },
+                 {
+                  "type": "num",
+                  "value": 26
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "series",
+                "name": "volume"
+               },
+               {
+                "type": "num",
+                "value": 26
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 100
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 9
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "fast": [
+       [
+        0,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+       ]
+      ],
+      "slow": [
+       [
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        0,
+        0,
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        0,
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::percentage_volume_oscillator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000591350-percentage-volume-oscillator-pvo",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Percentage Volume Oscillator (PVO)",
+       "url": "https://www.tradingview.com/support/solutions/43000591350-percentage-volume-oscillator-pvo",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "PVO = (Fast Volume MA - Slow Volume MA) / Slow Volume MA x 100; Signal = MA of PVO; Histogram = PVO - Signal.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 12, 26, 9 with EMAs are TradingView's (the parity inventory, not on the page). Lines plus a histogram, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:95957e8e567a0ee4f44ca61619050759fbd322f9b59ab3036912d6a36a7bbfab",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "smi_ergodic_indicator",
+   "name": "SMI Ergodic Indicator",
+   "aliases": [
+    "smi ergodic indicator",
+    "smi ergodic",
+    "ergodic smi",
+    "stochastic momentum index ergodic"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "long",
+     "label": "Long length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short",
+     "label": "Short length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "smi",
+     "label": "SMI",
+     "type": "value",
+     "formula": "ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short})",
+     "says": "the doubly smoothed change of the close over the doubly smoothed size of that change",
+     "tree": {
+      "type": "op",
+      "name": "/",
+      "args": [
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "op",
+            "name": "-",
+            "args": [
+             {
+              "type": "series",
+              "name": "close"
+             },
+             {
+              "type": "offset",
+              "value": 1,
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 20
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 5
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "abs",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 20
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 5
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "long": [
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        0,
+        1
+       ]
+      ],
+      "short": [
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema(ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}), {signal})",
+     "says": "an exponential average of the SMI line",
+     "tree": {
+      "type": "call",
+      "name": "ema",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 20
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 5
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "abs",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 20
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 5
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 5
+       }
+      ]
+     },
+     "sites": {
+      "long": [
+       [
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        0,
+        1
+       ]
+      ],
+      "short": [
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::smi_ergodic_indicator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000594669-smi-ergodic-indicator",
+     "sources": [
+      {
+       "title": "TradingView Help Center: SMI Ergodic Indicator",
+       "url": "https://www.tradingview.com/support/solutions/43000594669-smi-ergodic-indicator",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "SMI = the change double-smoothed over the slow then fast period, divided by the absolute change smoothed the same way; SIGNAL = EMA of SMI.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 5, 5 are TradingView's (the parity inventory). It is Pine's ta.tsi, which is NOT multiplied by 100 (the True Strength Index entry is). In its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:d3290d0a2ebbab7f72617c80d717403b6e6355c5aa77a74d7dba00a860c8372c",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "smi_ergodic_oscillator",
+   "name": "SMI Ergodic Oscillator",
+   "aliases": [
+    "smi ergodic oscillator",
+    "ergodic oscillator",
+    "smi ergodic histogram"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "long",
+     "label": "Long length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short",
+     "label": "Short length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "oscillator",
+     "label": "SMIEO",
+     "type": "value",
+     "formula": "ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}) - ema(ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}), {signal})",
+     "says": "the SMI Ergodic line minus its signal line",
+     "tree": {
+      "type": "op",
+      "name": "-",
+      "args": [
+       {
+        "type": "op",
+        "name": "/",
+        "args": [
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "op",
+              "name": "-",
+              "args": [
+               {
+                "type": "series",
+                "name": "close"
+               },
+               {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 20
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 5
+           }
+          ]
+         },
+         {
+          "type": "call",
+          "name": "ema",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "abs",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 20
+             }
+            ]
+           },
+           {
+            "type": "num",
+            "value": 5
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "call",
+        "name": "ema",
+        "args": [
+         {
+          "type": "op",
+          "name": "/",
+          "args": [
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "op",
+                "name": "-",
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 },
+                 {
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 20
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 5
+             }
+            ]
+           },
+           {
+            "type": "call",
+            "name": "ema",
+            "args": [
+             {
+              "type": "call",
+              "name": "ema",
+              "args": [
+               {
+                "type": "call",
+                "name": "abs",
+                "args": [
+                 {
+                  "type": "op",
+                  "name": "-",
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   },
+                   {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                     {
+                      "type": "series",
+                      "name": "close"
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "num",
+                "value": 20
+               }
+              ]
+             },
+             {
+              "type": "num",
+              "value": 5
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "num",
+          "value": 5
+         }
+        ]
+       }
+      ]
+     },
+     "sites": {
+      "long": [
+       [
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        0,
+        1
+       ],
+       [
+        1,
+        0,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        0,
+        1,
+        0,
+        1
+       ]
+      ],
+      "short": [
+       [
+        0,
+        0,
+        1
+       ],
+       [
+        0,
+        1,
+        1
+       ],
+       [
+        1,
+        0,
+        0,
+        1
+       ],
+       [
+        1,
+        0,
+        1,
+        1
+       ]
+      ],
+      "signal": [
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::smi_ergodic_oscillator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000594671-smi-ergodic-oscillator",
+     "sources": [
+      {
+       "title": "TradingView Help Center: SMI Ergodic Oscillator",
+       "url": "https://www.tradingview.com/support/solutions/43000594671-smi-ergodic-oscillator",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "SMIEO = SMI - SIGNAL, the same SMI and SIGNAL as the SMI Ergodic Indicator.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 5, 5 are TradingView's (the parity inventory). TradingView draws it as a histogram, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "sha256:aa4d5b8ff8174fd4df9878d0c56305f23e74852cbce12a2363d0213544f50f5e",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
   }
  ],
  "held": [
