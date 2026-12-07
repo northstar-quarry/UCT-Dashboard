@@ -39080,6 +39080,56 @@
     "ORLY",
     "CXT"
    ]
+  },
+  {
+   "id": "cloud/47751662466-1/COV-def-dd-arrows",
+   "at": "2026-12-07T04:47:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "EAF",
+    "ANNA",
+    "BRRK",
+    "DBX",
+    "GWAV",
+    "PUBM",
+    "EXK",
+    "EQS",
+    "TACT",
+    "LSTA",
+    "RS",
+    "ED",
+    "TRAX"
+   ],
+   "reused": [
+    "EAF",
+    "ANNA",
+    "BRRK",
+    "DBX",
+    "GWAV",
+    "PUBM",
+    "EXK",
+    "EQS",
+    "TACT",
+    "LSTA",
+    "RS",
+    "ED",
+    "TRAX"
+   ]
+  },
+  {
+   "id": "cloud/47751662466-1/COV-def-tabs",
+   "at": "2026-12-07T04:47:16+00:00",
+   "source": "cloud",
+   "tickers": [
+    "HFWA",
+    "REPX",
+    "SCNX"
+   ],
+   "reused": [
+    "HFWA",
+    "REPX",
+    "SCNX"
+   ]
   }
  ]
 }
