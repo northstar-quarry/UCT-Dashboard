@@ -1,0 +1,69 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "speed5 (2026-12-07): the Create Indicator door's reply is read against what was built (internal ids, hidden-plot purposes, net insider marks, see-through shades).",
+ "mutants": [
+  {
+   "id": "RT-1",
+   "mutant": "the scrub keeps bare ids",
+   "file": "api/services/reply_claims.py",
+   "from": "        out = INTERNAL_ID.sub(\"that series\", out)",
+   "to": "        out = out",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "no_internal_id"
+  },
+  {
+   "id": "RT-2",
+   "mutant": "without_internal_ids dropped from converse",
+   "file": "api/services/definition_conversation.py",
+   "from": "    result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane",
+   "to": "    pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "converse_scrubs"
+  },
+  {
+   "id": "RT-3",
+   "mutant": "the alert-purpose rewrite ignores the program's own alert",
+   "file": "api/services/reply_claims.py",
+   "from": "        if _ALERT_CODE.search(code):\n            return reply",
+   "to": "        if False:\n            return reply",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "sets_an_alert"
+  },
+  {
+   "id": "RT-4",
+   "mutant": "the hidden-plot rewrite dropped",
+   "file": "api/services/definition_conversation.py",
+   "from": "        said = reply_claims.hidden_plot_reasons_cut(reply, source) if source else reply",
+   "to": "        said = reply",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "hidden_plot_purpose"
+  },
+  {
+   "id": "RT-5",
+   "mutant": "the net-insider line never added",
+   "file": "api/services/reply_claims.py",
+   "from": "        return ([NET_BUYING_LINE] if \"buy\" in sides else [])",
+   "to": "        return ([] if \"buy\" in sides else [])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "net_insider"
+  },
+  {
+   "id": "RT-6",
+   "mutant": "the translucent Pine shade not applied",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if n:\n                script[\"pine\"] = pine",
+   "to": "            if False:\n                script[\"pine\"] = pine",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "see_through"
+  },
+  {
+   "id": "RT-7",
+   "mutant": "clarify cards not scrubbed",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if isinstance(env.get(\"questions\"), list):",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_reply_truth_speed5.py",
+   "expectRed": "clarify_cards"
+  }
+ ]
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 cookbook blocks as call expansions: ATR bands, chandelier stops, confirmed crosses, gaps, relative strength.",
+  "mutants": [
+    {
+      "id": "CB-1",
+      "mutant": "the chandelier long stop reads the lowest low",
+      "file": "api/services/call_expansions.py",
+      "from": "return _op(\"-\", [_call(\"highest\", [_series(\"high\"), _num(n)]), _op(\"*\", [a[1], _atr_of(n)])])",
+      "to": "return _op(\"-\", [_call(\"lowest\", [_series(\"high\"), _num(n)]), _op(\"*\", [a[1], _atr_of(n)])])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_call_expansions_parity.py",
+      "expectRed": "chandelier"
+    },
+    {
+      "id": "CB-2",
+      "mutant": "the confirmed cross looks back one bar too few",
+      "file": "api/services/call_expansions.py",
+      "from": "return _op(\"&&\", [{\"type\": \"offset\", \"value\": k - 1, \"args\": [cross]}, held])",
+      "to": "return _op(\"&&\", [{\"type\": \"offset\", \"value\": k - 2, \"args\": [cross]}, held])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_call_expansions_parity.py",
+      "expectRed": "confirmed_cross"
+    },
+    {
+      "id": "CB-3",
+      "mutant": "the gap percent divides by the open",
+      "file": "api/services/call_expansions.py",
+      "from": "return _op(\"/\", [_op(\"*\", [_num(100), _op(\"-\", [_series(\"open\"), prev])]), prev])",
+      "to": "return _op(\"/\", [_op(\"*\", [_num(100), _op(\"-\", [_series(\"open\"), prev])]), _series(\"open\")])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_call_expansions_parity.py",
+      "expectRed": "gaps"
+    },
+    {
+      "id": "CB-4",
+      "mutant": "the JS lane's chandelier short adds the ATR to the highest high",
+      "file": "app/src/components/chart/engine/ast/callExpansions.js",
+      "from": ": cOp('+', [cCall('lowest', [cSeries('low'), cNum(n)]), cOp('*', [a[1], atrOf(n)])])",
+      "to": ": cOp('+', [cCall('highest', [cSeries('low'), cNum(n)]), cOp('*', [a[1], atrOf(n)])])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_call_expansions_parity.py",
+      "expectRed": "byte_identical"
+    }
+  ]
+}
