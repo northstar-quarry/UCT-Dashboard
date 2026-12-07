@@ -128,63 +128,64 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
     }
   }, [text, busy, editing, source])
 
-  const setMeasure = useCallback(async measure => {
-    if (!draft || busy || draft.rule.measure === measure) return
-    setBusy(true)
+  // (owner 2026-12-07: "that next screen … should also be extremely fast") a choice shows at once; the read-back and
+  // "right now" follow a moment later. The latest choice wins; a refused one puts the last good rule back.
+  const seq = useRef(0)
+  const [pending, setPending] = useState(false)
+  const choose = useCallback(async (rule, undo) => {
+    const n = ++seq.current
+    setPending(true)
     setErr(null)
     try {
-      const out = await previewMetric({ ...draft.rule, measure })
-      if (out?.ok) setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now, history: out.history }))
-      else setErr(out?.reason || 'That change could not be made.')
-    } catch (e) {
-      setErr(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }, [draft, busy])
-
-  const pickSource = useCallback(async v => {
-    if (!draft) { setSource(v); return }
-    if (busy || sourceOf(draft.rule) === v) return
-    setBusy(true)
-    setErr(null)
-    try {
-      const { universe, within } = sourceParts(v)
-      const { within: _old, ...rest } = draft.rule
-      const out = await previewMetric({ ...rest, universe, ...(within ? { within } : {}) })
+      const out = await previewMetric(rule)
+      if (n !== seq.current) return
       if (out?.ok) {
-        setSource(v)
-        setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now, history: out.history }))
-      } else setErr(out?.reason || 'That change could not be made.')
+        setDraft(d => ({ ...d, rule: { ...out.rule, ...(d.better ? { better: d.better } : {}) }, readback: out.readback,
+          now: out.now, history: out.history }))
+      } else { undo(); setErr(out?.reason || 'That change could not be made.') }
     } catch (e) {
-      setErr(e.message)
+      if (n === seq.current) { undo(); setErr(e.message) }
     } finally {
-      setBusy(false)
+      if (n === seq.current) setPending(false)
     }
-  }, [draft, busy])
+  }, [])
 
-  const pickSplit = useCallback(async v => {
-    if (!draft || busy || (draft.rule.by || 'none') === v) return
-    setBusy(true)
-    setErr(null)
-    try {
-      const { by: _drop, ...rest } = draft.rule
-      const out = await previewMetric(v === 'none' ? rest : { ...rest, by: v })
-      if (out?.ok) setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now, history: out.history }))
-      else setErr(out?.reason || 'That change could not be made.')
-    } catch (e) {
-      setErr(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }, [draft, busy])
+  const setMeasure = useCallback(measure => {
+    if (!draft || draft.rule.measure === measure) return
+    const before = draft.rule
+    const rule = { ...draft.rule, measure }
+    setDraft(d => ({ ...d, rule }))
+    choose(rule, () => setDraft(d => ({ ...d, rule: before })))
+  }, [draft, choose])
+
+  const pickSource = useCallback(v => {
+    if (!draft) { setSource(v); return }
+    if (sourceOf(draft.rule) === v) return
+    const was = source
+    const before = draft.rule
+    const { universe, within } = sourceParts(v)
+    const { within: _old, ...rest } = draft.rule
+    const rule = { ...rest, universe, ...(within ? { within } : {}) }
+    setSource(v)
+    setDraft(d => ({ ...d, rule }))
+    choose(rule, () => { setSource(was); setDraft(d => ({ ...d, rule: before })) })
+  }, [draft, source, choose])
+
+  const pickSplit = useCallback(v => {
+    if (!draft || (draft.rule.by || 'none') === v) return
+    const before = draft.rule
+    const { by: _drop, ...rest } = draft.rule
+    const rule = v === 'none' ? rest : { ...rest, by: v }
+    setDraft(d => ({ ...d, rule }))
+    choose(rule, () => setDraft(d => ({ ...d, rule: before })))
+  }, [draft, choose])
 
   const setBetter = useCallback(better => {
     setDraft(d => (d && d.better !== better ? { ...d, better, rule: { ...d.rule, better } } : d))
   }, [])
 
   const add = useCallback(async () => {
-    if (!draft || busy) return
+    if (!draft || busy || pending) return
     setBusy(true)
     setErr(null)
     try {
@@ -195,7 +196,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
       setErr(e.message || 'The metric could not be saved.')
       setBusy(false)
     }
-  }, [draft, busy, create, update, editing, name, onCreated])
+  }, [draft, busy, pending, create, update, editing, name, onCreated])
 
   const onKeyDown = useCallback(e => {
     if (e.key === 'Escape') {
@@ -281,7 +282,8 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
           </>
         ) : (
           <>
-            <p className={styles.readback} data-testid="custom-metric-readback">{draft.readback}</p>
+            <p className={`${styles.readback}${pending ? ' ' + styles.stale : ''}`} aria-busy={pending || undefined}
+               data-testid="custom-metric-readback">{draft.readback}</p>
             <div className={styles.field}>
               <label htmlFor={nameId} className={styles.label}>Name</label>
               <Input id={nameId} className={styles.input} value={name} maxLength={40}
@@ -299,7 +301,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
               <Choice label="Split by" options={SPLIT_BY} value={draft.rule.by || 'none'} onPick={pickSplit}
                       disabled={busy} open={splitOpen} setOpen={only('split')} testId="custom-metric-split" />
             </div>
-            <div className={styles.now} data-testid="custom-metric-now">
+            <div className={`${styles.now}${pending ? ' ' + styles.stale : ''}`} data-testid="custom-metric-now">
               {nowText != null ? (
                 <>
                   <span className={styles.note}>Right now</span>
@@ -323,8 +325,8 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
                     : 'Its full daily history fills in behind it; today updates every 2 seconds.')
                   : 'Updates every 2 seconds, today and every day after'}
               </span>
-              <button type="button" className={styles.btn} onClick={add} disabled={busy}
-                      data-testid="custom-metric-add">{busy ? 'Saving…' : editing ? 'Save changes' : 'Add card'}</button>
+              <button type="button" className={styles.btn} onClick={add} disabled={busy || pending}
+                      data-testid="custom-metric-add">{busy ? 'Saving…' : editing ? 'Save changes' : forColumn ? 'Add column' : 'Add card'}</button>
             </div>
           </>
         )}
