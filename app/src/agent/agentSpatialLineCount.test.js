@@ -128,3 +128,15 @@ describe('a side word before a keep-tail is a PLACE, never an intensifier to dro
       expect(lineCountForm(`leave the top row ${w} as it is`, live(FOUR()))).toBe('leave the top row as it is')
   })
 })
+
+// ── review of 496149cb: a bare count at the very END of the words (nothing after it) is the line ──
+describe('a bare count that ends the words', () => {
+  it.each([['no trailing text', 'leave the top two'], ['trailing spaces', 'leave the top two   '], ['a trailing newline', 'leave the top two\n']])(
+    '%s: "the top two" is the top row (two on top)', (_l, t) => {
+      expect(lineCountForm(t, live(TWO_THREE())).trimEnd()).toBe('leave the top row')
+      expect(lineCountForm(t, live(TWO_THREE())).startsWith('leave the top row')).toBe(true)
+    })
+})
+it('a bare count at the very end, exactly: "leave the top two" → "leave the top row"', () => {
+  expect(lineCountForm('leave the top two', live(TWO_THREE()))).toBe('leave the top row')
+})
