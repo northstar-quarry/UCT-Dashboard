@@ -270,7 +270,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"carryover": True} if carryover_enabled() else {}),
             # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
             # browser sends no `choose` and the manifest is master's
-            **({"choose_lines": True} if turn.choose_lines_enabled() else {})}
+            **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
+            # v1 supplement (UCT_AGENT_V1_SUPPLEMENT_ENABLED, default OFF; turn.v1_supplement_enabled): ABSENT while off, so the
+            # browser's v1 routing is master's
+            **({"v1_supplement": True} if turn.v1_supplement_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

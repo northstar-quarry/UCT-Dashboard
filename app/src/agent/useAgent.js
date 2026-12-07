@@ -74,7 +74,8 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn, v1SupplementOn } from './carryover'
+import { v1Supplement } from './nlm1/v1Supplement'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -3632,6 +3633,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
       const router = pickRouter()
+      // V1 SUPPLEMENT, ⛔ only while UCT_AGENT_V1_SUPPLEMENT_ENABLED is on (default OFF; off = master's request byte for byte) and only
+      // on routing v1: v2's top-scored band rides LAST, never displacing this message's own groups (nlm1/v1Supplement.js)
+      if (!routingV2Active() && v1SupplementOn()) routeOpts.supplement = v1Supplement(full, routeOpts.correct)
       // (2026-12-07) carry-over tools, ⛔ only while UCT_AGENT_CARRYOVER is on (default OFF; off = master's request byte for
       // byte): what the LAST turn planned or ran rides along, outside the budget (carryover.js: tools only — no context, refs
       // or targets; marked `routing.carried`; first to drop on a new subject). A size drop's code is marked either way.

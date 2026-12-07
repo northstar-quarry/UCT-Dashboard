@@ -1035,6 +1035,15 @@ export function warnBudgetCut(manifest, groupOf, ids) {
  * the model about the groups it was NOT given (null = the full manifest, no routing).
  * `extra` adds groups (the bounded reroute).
  */
+/** V1 SUPPLEMENT: the caller's groups for this message, kept only when they are real, not always-on / add-only, not already in. */
+function supplementGroups(fn, message, already) {
+  let ids = []
+  try { ids = fn(message) } catch { ids = [] }
+  const skip = new Set(GROUPS.filter(g => g.always || g.addOnly || g.ridesAlong).map(g => g.id))
+  return [...new Set((Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && GROUPS.some(g => g.id === id)
+    && !skip.has(id) && !already.includes(id)))]
+}
+
 export function routeManifest(manifest, message, opts = {}, extra = []) {
   const limit = opts.limit ?? Infinity                     // the server's per-request maximum
   const budget = Math.min(opts.budget ?? limit, limit)     // what one request may carry (routingThreshold)
@@ -1049,6 +1058,12 @@ export function routeManifest(manifest, message, opts = {}, extra = []) {
   // `opts.after` (review #771 delta H1): the groups an ANSWER to the model's question carries over — packed AFTER the
   // message's own groups (never displacing them), and before any fill
   const after = (opts.after || []).filter(id => GROUPS.some(g => g.id === id))
+  // V1 SUPPLEMENT (UCT_AGENT_V1_SUPPLEMENT_ENABLED, default OFF: no `opts.supplement`, so master's routing byte for byte): when
+  // the message's OWN words matched, the caller's `supplement(message)` (nlm1/v1Supplement.js: v2's top-scored band) names
+  // groups packed LAST, after the message's own groups and any carried answer, so it never displaces them. Never an
+  // always-on or add-only group (agent, undo), never one already selected; a supplement group the budget cannot carry is
+  // not a needed cut (no warning).
+  const supplemented = matched && typeof opts.supplement === 'function' ? supplementGroups(opts.supplement, message, [...priority, ...after]) : []
   if (!matched && !extra.length && !after.length && manifest.length <= limit) return { manifest, routing: null }
   // A reroute's requested groups come straight after the always-on ones.
   const always = GROUPS.filter(g => g.always).map(g => g.id)
@@ -1074,7 +1089,7 @@ export function routeManifest(manifest, message, opts = {}, extra = []) {
   const bySize = (a, b) => sizeOf(a) - sizeOf(b)
   const fillOrder = (a, b) => (LAST.has(a) - LAST.has(b)) || bySize(a, b)
   const carried = after.filter(id => !pinned.includes(id))
-  const own = matched ? [...new Set([...rest.filter(id => !carried.includes(id)).sort(bySize), ...carried])]
+  const own = matched ? [...new Set([...rest.filter(id => !carried.includes(id)).sort(bySize), ...carried, ...supplemented.filter(id => !pinned.includes(id))])]
     : [...new Set([...carried, ...(soft || []).filter(id => rest.includes(id)), ...rest.filter(id => id === 'charts'), ...rest.filter(id => id !== 'charts').sort(fillOrder)])]
   const order = [...new Set([...pinned, ...own])]
   // PACK under the budget, in priority order. A group that would overflow is NOT sent — it is
@@ -1090,7 +1105,7 @@ export function routeManifest(manifest, message, opts = {}, extra = []) {
   }
   // a group this message NEEDED (pinned, its own words, a carried answer, soft vocabulary) that the budget cut is logged —
   // the fallback's fill groups are not: past the catalog size they are expected not to fit
-  const needed = new Set([...pinned, ...carried, ...(matched ? own : (soft || []))])
+  const needed = new Set([...pinned, ...carried, ...(matched ? own.filter(id => !supplemented.includes(id)) : (soft || []))])
   warnBudgetCut(manifest, groupOf, over.filter(id => needed.has(id)))
   const present = GROUPS.filter(g => counts.has(g.id))
   const routed = manifest.filter(c => want.has(groupOf(c.name)) || groupOf(c.name) === null)
