@@ -26,6 +26,10 @@ from api.services import breadth_custom as bc
 #: Sessions before a block's first day that its levels need (the 52-week window is 251 prior closes; the Wilder RSI /
 #: ATR and the 20-day EMA converge well inside this).
 WARMUP = 260
+#: Universes with a point-in-time membership history (the official breadth history's own).
+HISTORY_UNIVERSES = ("uct", "us", "nyse", "nasdaq")
+#: A failed backfill is tried again after this long.
+RETRY_FAILED_S = 6 * 3600
 #: Fields a daily bar can answer. Everything else is intraday-only.
 DAILY_FIELDS = frozenset({
     "price", "day_open", "day_high", "day_low", "volume", "prev_close", "avg_volume_20d", "ema_20", "high_52w",
@@ -38,6 +42,8 @@ def history_support(rule: dict) -> tuple:
     """(True, None) when every part of the rule has a daily history, else (False, a plain reason)."""
     if rule.get("within"):
         return False, "A list or scan has no past membership, so this column starts today."
+    if (rule.get("universe") or "uct") not in HISTORY_UNIVERSES:
+        return False, "This index has no point-in-time membership yet, so this column starts today."
     for c in bc._conds(rule):
         if bc._for_minutes(c):
             return False, "“For the last N minutes” is intraday only, so this column starts today."
@@ -328,6 +334,14 @@ def status(rule_key: str) -> dict:
     return {"state": r[0], "reason": r[1], "first": r[2], "last": r[3]} if r else {"state": None}
 
 
+def rule_of(rule_key: str) -> Optional[dict]:
+    import json
+    with bc._conn() as c:
+        _schema(c)
+        r = c.execute("SELECT rule FROM metric_history WHERE rule_key=?", (rule_key,)).fetchone()
+    return json.loads(r[0]) if r else None
+
+
 def set_status(rule_key: str, rule: dict, state: str, reason: Optional[str] = None,
                first: Optional[str] = None, last: Optional[str] = None) -> None:
     import json
@@ -351,13 +365,14 @@ def request_history(rule: dict) -> dict:
 
 
 def queued(limit: int = 20) -> list:
-    """[(rule_key, rule)] waiting for a backfill, oldest first."""
+    """[(rule_key, rule)] waiting for a backfill (a failed one again after RETRY_FAILED_S), oldest first."""
     import json
+    import time
     with bc._conn() as c:
         _schema(c)
         return [(k, json.loads(r)) for k, r in c.execute(
-            "SELECT rule_key, rule FROM metric_history WHERE state IN ('queued') ORDER BY updated_at LIMIT ?",
-            (limit,))]
+            "SELECT rule_key, rule FROM metric_history WHERE state='queued' OR (state='failed' AND updated_at < ?) "
+            "ORDER BY updated_at LIMIT ?", (time.time() - RETRY_FAILED_S, limit))]
 
 
 def _session_over(session_date: str, now_et=None) -> bool:

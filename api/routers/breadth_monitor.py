@@ -2508,6 +2508,44 @@ def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
     return {"ok": True}
 
 
+@router.get("/api/breadth-monitor/custom/internal/queue")
+def get_breadth_custom_internal_queue(meta: int = 0, _auth: None = Depends(require_push_secret)):
+    """The breadth runner's history backfill: the metrics waiting for a history, and (meta=1) today's categories.
+    PUSH_SECRET-gated (a service credential, never a member)."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_custom_daily as bcd
+    out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in bcd.queued()]}
+    if meta:
+        m = bc._static_meta()
+        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
+                                                     for t, r in (m["rows"] or {}).items()}}
+    return out
+
+
+@router.post("/api/breadth-monitor/custom/internal/history")
+async def post_breadth_custom_internal_history(request: Request, _auth: None = Depends(require_push_secret)):
+    """The runner posts a metric's history a year at a time, and its state. PUSH_SECRET-gated."""
+    from api.services import breadth_custom_daily as bcd
+    body = await _json_body(request)
+    key = str(body.get("key") or "")
+    if not re.fullmatch(r"[0-9a-f]{16}", key):
+        raise HTTPException(status_code=400, detail="bad key")
+    st = bcd.status(key)
+    if not st.get("state"):
+        raise HTTPException(status_code=404, detail="unknown metric")
+    rows = []
+    for r in body.get("rows") or []:
+        if (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])
+                and isinstance(r[1], (int, float))):
+            rows.append((r[0], float(r[1])))
+    bcd.put(key, rows, "history")
+    state = body.get("state")
+    if state in ("running", "done", "failed", "today"):
+        bcd.set_status(key, bcd.rule_of(key) or {}, state, body.get("reason"),
+                       body.get("first") or st.get("first"), body.get("last") or st.get("last"))
+    return {"ok": True, "stored": len(rows)}
+
+
 @router.get("/api/breadth-monitor/custom/daily")
 def get_breadth_custom_daily(user: dict = Depends(require_paid)):
     """(owner 2026-12-06) The member's metrics as Monitor columns: one value per session ([[date, value], …]) and

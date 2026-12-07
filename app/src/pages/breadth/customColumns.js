@@ -68,17 +68,19 @@ export default function useMonitorCustomColumns(tip) {
       byDate[c.key] = new Map(pts.map(([d, v]) => [d, v]))
       sorted[c.key] = pts.map(p => p[1]).filter(Number.isFinite).sort((a, b) => a - b)
     }
-    const merge = rows => (cols.length ? rows.map(r => {
+    const mergeRow = r => {
+      if (!r || !cols.length) return r
       const add = {}
       for (const c of cols) {
         const live = r._live ? tip?.custom?.[c.key] : undefined
         add[c.key] = Number.isFinite(live) ? live : byDate[c.key].get(r.date) ?? null
       }
       return { ...r, ...add }
-    }) : rows)
+    }
+    const merge = rows => (cols.length ? rows.map(mergeRow) : rows)
     const shade = (col, v) => shadeOf(v, sorted[col.key], {
       better: col.better, signedZero: col.measure === 'net' || col.measure === 'median' || col.measure === 'mean',
     })
-    return { cols, byKey: Object.fromEntries(cols.map(c => [c.key, c])), merge, shade, refresh: mutate }
+    return { cols, byKey: Object.fromEntries(cols.map(c => [c.key, c])), merge, mergeRow, shade, refresh: mutate }
   }, [metrics, data, tip, mutate])
 }

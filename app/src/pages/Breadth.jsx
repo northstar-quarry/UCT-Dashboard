@@ -519,6 +519,16 @@ function colWidthStyle(col, isMa, { need, solo, extra }) {
 // padding follows --br-cell-px, so the widths scale with the wide-screen size too.
 const colMinWidth = (col) => `calc(${valueCh(col)}ch * var(--br-fs-ratio, 1.087) + 2 * var(--br-cell-px, 12px) + 8px)`
 
+/** What a custom column counts, and where its history stands (its header's description). */
+function customColumnNote(col) {
+  const h = col.history ?? {}
+  const where = h.state === 'done' ? `History from ${h.first ?? 'the start'}.`
+    : h.state === 'queued' || h.state === 'running' ? 'Building its history; new days fill in as they finish.'
+      : h.state === 'today' ? (h.reason || 'This column starts today.')
+        : h.state === 'failed' ? 'Its history could not be built yet; it will be retried.' : ''
+  return `${col.readback ?? col.label} ${where}`.trim()
+}
+
 /** A custom column's cell: shaded by rarity in its own history (breadth/customColumns.js). */
 function customShadeClass(s) {
   return s ? styles[`sh${s.tone === 'bull' ? 'Up' : 'Dn'}${s.level}`] : ''
@@ -531,7 +541,16 @@ function cellClass(col, val, row = null, universe = DEFAULT_UNIVERSE) {
 
 // A column's name in plain words + what it measures (breadth/columnInfo.js): the
 // top of the header's click menu, and its screen-reader description.
-function ColumnInfoBlock({ colKey, universe = DEFAULT_UNIVERSE }) {
+function ColumnInfoBlock({ colKey, universe = DEFAULT_UNIVERSE, custom = null }) {
+  if (custom) {
+    // (owner 2026-12-06) the member's own column: what it counts, and where its history stands
+    return (
+      <div className={styles.colInfo}>
+        <div className={styles.colInfoName}>{custom.label}</div>
+        <div className={styles.colInfoDesc}>{customColumnNote(custom)}</div>
+      </div>
+    )
+  }
   const info = columnInfo(colKey)
   if (!info) return null
   // Off UCT: what this column is on THIS universe (market-wide, ratio-adjusted, not available).
@@ -1625,6 +1644,11 @@ export default function Breadth() {
                       </button>
                       {/* The explanation for screen readers (the visible one is the
                           menu's header): visually hidden, never a native title. */}
+                      {col.custom && (
+                        <span className={styles.srOnly} data-testid={`custom-col-note-${col.key}`}>
+                          {customColumnNote(col)}
+                        </span>
+                      )}
                       {columnInfo(col.key) && (
                         <span id={`breadth-col-info-${col.key}`} className={styles.srOnly}>
                           {`${columnInfo(col.key).name}. ${columnInfo(col.key).desc}`}
@@ -1650,7 +1674,7 @@ export default function Breadth() {
               )}
               {virtualItems.map((vi) => {
                 const ri = vi.index
-                const row = grid.getRow(ri)
+                const row = customCols.mergeRow(grid.getRow(ri))
                 if (!row) {
                   // Not fetched yet — the date is known from the timeline index;
                   // the metric cells fill in the instant the block lands.
@@ -1850,7 +1874,7 @@ export default function Breadth() {
           returnFocusTo={colMenuBtn}
           width={264}
           signature
-          header={colMenu ? <ColumnInfoBlock colKey={colMenu.key} universe={universe} /> : null}
+          header={colMenu ? <ColumnInfoBlock colKey={colMenu.key} universe={universe} custom={customCols.byKey[colMenu.key]} /> : null}
           items={colMenu ? [
             { key: 'move-left', label: 'Move left', disabled: colMenu.index === 0, onClick: () => moveCol(colMenu.key, -1) },
             { key: 'move-right', label: 'Move right', disabled: colMenu.index === visibleCols.length - 1, onClick: () => moveCol(colMenu.key, 1) },
