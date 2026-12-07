@@ -2921,7 +2921,8 @@ def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = No
     # duplicate included. So every completed a6 repair is a card, and the member confirms the full plan.
     if "a6_partial_plan" in cause:
         before = Counter(from_writes or [])
-        if any(n > before[pair] for pair, n in Counter(_write_pairs(writes)).items()):
+        # _write_pairs is the ONE write filter for this rule (data reads and knowledge ops are not writes), on the plan's own ops
+        if any(n > before[pair] for pair, n in Counter(_write_pairs(envelope.get("ops"))).items()):
             return {**envelope, "disposition": "propose"}
     return envelope
 

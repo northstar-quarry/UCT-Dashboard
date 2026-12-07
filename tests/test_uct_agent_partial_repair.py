@@ -279,3 +279,41 @@ def test_q1_a_repair_that_adds_no_write_is_not_clamped_by_a6():
     usage = {"repair_cause": ["a6_partial_plan"]}
     env_ = {"disposition": "apply", "ops": [BARS1]}
     assert turn.clamp_repair(env_, usage, {"c1"}, [("chart.setType", "c1")])["disposition"] == "apply"
+
+
+# ── blind review (#4161 ba16dcda HOLD): an a6 repair that ADDS no write stays APPLY, on BOTH return paths ───────────────
+def test_main_path_an_a6_repair_whose_writes_equal_the_partial_plans_stays_apply():
+    """The repaired plan's write multiset EQUALS the partial plan's (the model re-planned the same op): nothing was added, so
+    the clamp leaves it APPLY (and #4095's line says it is still partial). Kills CS-main (the main path's clamp called
+    without repair_writes) and RW-empty (repair_writes left empty)."""
+    c = caller_of(_resp(decl(env("apply", ops=[BARS1]), changes=2)), _resp(decl(env("apply", ops=[BARS1]), changes=2)))
+    out = run(c)
+    assert len(c.calls) == 2 and out["usage"]["repair_cause"] == ["a6_partial_plan"]
+    assert out["envelope"]["disposition"] == "apply" and out["envelope"]["ops"] == [BARS1]
+    assert out["envelope"].get("partial_planned") is True
+
+
+def test_pre_research_path_an_a6_repair_whose_writes_equal_the_partial_plans_stays_apply(monkeypatch):
+    """The mixed research + change return path (the change planned before the research runs). With MAX_RESEARCH_CALLS = 1 a
+    repaired plan cannot also research; MAX_RESEARCH_CALLS = 2 reaches the path: round 0 partial (a6 repair), round 1 the same
+    write + research, round 2 the researched answer. Kills CS-pre (the pre-research clamp called without repair_writes) and
+    RW-empty."""
+    monkeypatch.setattr(turn, "MAX_RESEARCH_CALLS", 2)
+    monkeypatch.setattr(turn, "_research", lambda q, r: {"answer": "SPY moved on a report.", "citations": ["https://x"]})
+    ask = {"query": "why is SPY moving today", "recency": "day"}
+    c = caller_of(_resp(decl(env("apply", ops=[BARS1], reply="Checking.", research=ask), changes=2)),
+                  _resp(decl(env("apply", ops=[BARS1], reply="Checking.", research=ask), changes=2)),
+                  _resp(decl(env("answer", reply="SPY moved on a report."), asked_for="information")))
+    out = run(c, message="Why is SPY moving today? Also make both charts bars.")
+    assert out["usage"]["research_calls"] == 1 and out["usage"]["repair_cause"] == ["a6_partial_plan"]
+    assert out["envelope"]["disposition"] == "apply" and out["envelope"]["ops"] == [BARS1]
+
+
+def test_a_repair_whose_only_extra_op_is_a_data_read_stays_apply():
+    """A data read is not a write: a repaired plan that adds only a read adds no write. Kills WP-noread (_write_pairs without
+    the DATA_READ_ACTIONS filter)."""
+    read = {"action": "stock.quote", "target": "c1", "args": {}}
+    assert read["action"] in turn.DATA_READ_ACTIONS
+    usage = {"repair_cause": ["a6_partial_plan"]}
+    out = turn.clamp_repair({"disposition": "apply", "ops": [BARS1, read]}, usage, {"c1"}, [("chart.setType", "c1")])
+    assert out["disposition"] == "apply"
