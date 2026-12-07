@@ -156,7 +156,7 @@ export function vendorXResolver(capture) {
       if (!Number.isInteger(x) || x < 0 || x >= X.indexes.length) return { missing: 'the vendor x is outside its x table' }
       // ⭐ S11 (inside-bar-setup, smart-money-concepts RDDT): TradingView files some objects at
       // timepoint -2000000, far below any model bar: an `na` x, or one off the loaded bars. Named.
-      if (X.indexes[x] <= -1000000) return { missing: 'the vendor x is TradingView\'s off-chart timepoint (-2000000: an na x, or one off the loaded bars)' }
+      if (X.indexes[x] <= -1000000) return { missing: 'the vendor x is TradingView\'s off-chart timepoint (-2000000: an na x, or one off the loaded bars)', offChart: true }
       const k = X.indexes[x] - mb.first
       if (!Number.isInteger(k) || k < 0) return { missing: 'the vendor x is before the first loaded bar' }
       // ⛔ the table's own time must be the bar's: a table that disagrees is not trusted
@@ -212,6 +212,7 @@ export function fieldRow(spec, ctx, v, p) {
     }
     return { field, x: true, state: vr.bar === or.bar ? 'agree' : 'differ', vendor: vr.bar, ours: or.bar }
   }
+  if (kind === 'pointsX' || kind === 'pointsY') return pointsRow(spec, ctx, v, p)
   if (kind === 'colour') {
     // ⛔ ONLY THE FIELDS THE CAPTURE HOLDS ARE GRADED: an absent colour key is
     // undecoded, never read as the na colour (review #1150 note 1).
@@ -249,12 +250,55 @@ export function fieldRow(spec, ctx, v, p) {
     const decoded = spec.codes[String(vendor)]
     return { field, state: decoded === ours ? 'agree' : 'differ', vendor: decoded, ours: ours ?? null }
   }
+  if (kind === 'bool') {
+    const a = ours === true || ours === 1
+    const b = vendor === true || vendor === 1
+    return { field, state: a === b ? 'agree' : 'differ', vendor: b, ours: a }
+  }
   if (kind === 'text') {
     const a = ours === undefined ? null : ours === null ? null : String(ours)
     const b = vendor === null || vendor === undefined ? '' : String(vendor)
     return { field, state: a === b ? 'agree' : 'differ', vendor: b, ours: a }
   }
   throw new Error(`objects v2: unknown field kind ${JSON.stringify(kind)}`)
+}
+
+/** ⭐⭐ ENGINE 102 — a polyline's points, as ONE row per axis (`OBJECTS_V2_FIELDS.polylines`). A different number of
+ *  points differs on both. x: each point's bar through U13's two resolvers; a point TradingView files at its off-chart
+ *  timepoint agrees with one of ours BEFORE the capture's window (both sides say "left of the loaded bars"), and any
+ *  other unresolvable x is `xMissing` (blocks a MATCH). y: the capture's price tolerance, point by point. */
+function pointsRow(spec, ctx, v, p) {
+  const { field, kind } = spec
+  const vp = v && Array.isArray(v.points) ? v.points : null
+  const op = p && Array.isArray(p.points) ? p.points : null
+  const isX = kind === 'pointsX'
+  const base = isX ? { field, x: true } : { field }
+  if (!vp) {
+    return isX ? { ...base, state: 'xMissing', why: 'the vendor record holds no points', vendor: null, ours: null }
+      : { ...base, state: 'undecoded', vendor: 'absent', ours: op ? op.length : null }
+  }
+  if (!op || op.length !== vp.length) {
+    return { ...base, state: 'differ', vendor: `${vp.length} points`, ours: `${op ? op.length : 0} points` }
+  }
+  const xloc = p.xloc !== undefined && p.xloc !== null ? p.xloc : (ctx.D.polyline ? ctx.D.polyline.xloc : undefined)
+  for (let i = 0; i < vp.length; i += 1) {
+    if (isX) {
+      const vr = ctx.vendorX.at(vp[i] ? vp[i].x : undefined)
+      const or = ctx.ourX.at(op[i] ? op[i].x : undefined, xloc)
+      if (vr.offChart && !or.missing && or.bar < 0) continue
+      if (vr.missing || or.missing) {
+        return { ...base, state: 'xMissing', why: vr.missing || or.missing, vendor: vr.bar ?? null, ours: or.bar ?? null, point: i }
+      }
+      if (vr.bar !== or.bar) return { ...base, state: 'differ', vendor: vr.bar, ours: or.bar, point: i }
+    } else {
+      const a = op[i] ? op[i].y : undefined
+      const b = vp[i] ? vp[i].y : undefined
+      if (!valuesAgree(isNa(a) ? NaN : a, isNa(b) ? NaN : b, ctx.tol)) {
+        return { ...base, state: 'differ', vendor: isNa(b) ? null : b, ours: isNa(a) ? null : a, point: i }
+      }
+    }
+  }
+  return { ...base, state: 'agree', vendor: `${vp.length} points`, ours: `${op.length} points` }
 }
 
 /** Every field of one paired record. */
@@ -300,7 +344,7 @@ export function pairRecords(capture, objects) {
   }
   const families = {}
   // lines first: a linefill's references are graded against the line pairing
-  for (const family of ['lines', 'labels', 'boxes']) {
+  for (const family of ['lines', 'labels', 'boxes', 'polylines']) {
     const spec = OBJECTS_V2_FIELDS[family]
     const vendor = [...(R[family] || [])].filter(Boolean).sort(byId)
     const ours = live.filter((o) => o && o.family === spec.ourFamily)

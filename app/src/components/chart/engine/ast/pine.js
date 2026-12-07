@@ -1769,6 +1769,7 @@ const PHASE1_MODERN_SPELLING = Object.freeze({
   alma: 'ta.alma',
   rci: 'ta.rci',
   swma: 'ta.swma',
+  range: 'ta.range',
   tsi: 'ta.tsi',
   acos: 'math.acos',
   // keyed as `normaliseName` reads a name: lower case, underscores dropped
@@ -2846,6 +2847,14 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
   // (`* 1` is dropped: multiplying by one is exact, so the number is the same).
   // `na` anywhere in the four bars is `na`, by plain arithmetic, as there.
+  // ⭐ COVERAGE C (2026-12-06, audit item 8) — `ta.range(source, length)`, TradingView's reference: "Returns the
+  // difference between the min and max values in a series", i.e. `ta.highest(source, length) - ta.lowest(source,
+  // length)`, the table's own `highest` / `lowest` (window, `na` hold and warm-up theirs). Rail
+  // ast/taRangeBuiltin.test.js (each bar against the window's own max - min).
+  range: (a) => {
+    if (a.length !== 2) return null
+    return cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+  },
   swma: (a) => {
     if (a.length !== 1) return null
     const x = a[0]

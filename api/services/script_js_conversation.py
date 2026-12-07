@@ -1221,6 +1221,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             """The program the member is answered with (a new one, or the changed working program)."""
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
+            # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
+            from api.services import reply_claims
+            if prior:
+                source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name)
+                name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             said = reply or door_reply(source)
@@ -1250,6 +1255,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = _sc.with_kept_line(said, prior, source)
+            steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
+            if steps and steps not in said:
+                trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
+                said = f"{said} {steps}".strip()
             trace["js"]["chars"] = len(source)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
@@ -1359,24 +1368,34 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
-            if answered and _edit.repaint_unanswered(message, reply):
+            # ⭐⭐ (2026-12-06, JS explain repaint) AN EXPLAIN THAT HANDS THE MEMBER'S PROGRAM BACK UNCHANGED IS AN EXPLAIN
+            # TOO: the JavaScript writer answers "explain it, does it repaint?" with the same program and its reply, which
+            # ships by the `unchanged` branch below, past the `answered`-only repaint check. Both are held to it.
+            same = (not declined and problem is None and prior is not None
+                    and _edit.unchanged(prior.get("source"), source))
+            if (answered or same) and _edit.repaint_unanswered(message, reply):
                 # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left
                 if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
                     trace["js"]["repaint_repaired"] = True
                     messages = _with_repair(messages, tool_use_id, answer,
                                             _edit.REPAINT_REPAIR.replace("[script:explain]", "[js:explain]"))
                     continue
-                reply = _edit.said_with_line(reply, _edit.REPAINT_UNANSWERED_LINE)
+                reply = _edit.said_with_line(reply, _edit.REPAINT_UNANSWERED_LINE, REPLY_MAX_CHARS)
+            # ⭐⭐ (2026-12-06, JS explain repaint) ...and the reply ships at THIS lane's limit (1,200), never Pine's 600:
+            # an explain of about 700 characters was cut back to its last whole sentence, which was the repaint answer
+            # the check above had just passed
             if answered:
                 trace["js"]["answered"] = True
-                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
+                                              cap=REPLY_MAX_CHARS)
             if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
-                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
+                                              cap=REPLY_MAX_CHARS)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")

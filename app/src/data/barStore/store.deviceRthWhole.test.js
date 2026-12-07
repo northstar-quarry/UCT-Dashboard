@@ -1,0 +1,87 @@
+// A SHORT DEVICE COPY THAT IS THE WHOLE SERIES COVERS THE VIEW (2026-12-07), through the real store (registry + reducer +
+// persist) and the real prefetch facade. Measured on production 2026-12-07: every typed ticker that painted late was a
+// thin or young series (4 to 225 regular-session 5m rows on the server), its device copy short of the 600 rows a view
+// needs, so the chart waited 100-700 ms on the network for rows that do not exist. The pack now names such a copy
+// (deviceStore/source.js `rthWholeFrom`) and the rows the view asks about are covered:
+//   RW1 (red first) a named 5m copy of 78 rows covers the view (heldRows = what was asked), regular hours
+//   RW2 the same copy NOT named: its 78 rows, as before
+//   RW3 the extended-hours view of a named copy: its rows, as before (the copy holds the regular session only)
+//   RW4 once the server's answer is the entry, the name no longer speaks for it, and a shorter answer (the serve path's
+//       first read of a thin ticker reaches ~30 days) removes none of the copy's older rows
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { createBarStore } from './index'
+import { createPrefetch } from './prefetch'
+import { keyOf, ACTION } from './types'
+import { COVER_ROWS } from './coverRows'
+import { installFakeIndexedDB } from './testing/fakeIndexedDB'
+import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
+import { memClear } from '../../utils/barsMemCache'
+
+vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
+
+const NIGHT = Date.UTC(2026, 10, 19, 2, 0)                 // Wed 2026-11-18 21:00 ET (after the build)
+const OPEN = Date.UTC(2026, 10, 18, 14, 30) / 1000         // that session's 09:30 ET
+const ROWS = Array.from({ length: 78 }, (_, i) => ({ t: OPEN + i * 300, o: 5 + i / 100, h: 5.1 + i / 100, l: 4.9 + i / 100, c: 5.05 + i / 100, v: 100 + i }))
+
+function fakeDevice({ named }) {
+  const through = Date.UTC(2026, 10, 19) / 1000
+  const hit = (s, t) => (s === 'THIN' && t === '5'
+    ? { rows: ROWS, n: ROWS.length, through, savedAt: through * 1000, lastT: ROWS[ROWS.length - 1].t, wholeFrom: null, rthWholeFrom: named ? ROWS[0].t : null }
+    : null)
+  return { peek: vi.fn((s, t) => hit(s, t)), read: vi.fn(async (s, t) => hit(s, t)) }
+}
+
+let fakeDb
+beforeAll(() => { fakeDb = installFakeIndexedDB() })
+beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); vi.setSystemTime(NIGHT) })
+afterEach(() => { vi.useRealTimers() })
+
+function boot(device) {
+  const request = vi.fn(() => new Promise(() => {}))        // the server never answers: the device copy decides
+  const store = createBarStore({
+    request, device, io: { idbGet: async () => null, idbGetHistoryEntry: async () => null, idbPutMonotonic: async () => {}, memPutMonotonic: () => {} },
+    stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(), isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+    history: null,
+  })
+  return { store, pf: createPrefetch({ store, tickerMeta: () => {}, extended: () => false }) }
+}
+async function landed(named) {
+  const b = boot(fakeDevice({ named }))
+  await b.pf.deviceWarm('THIN', '5')
+  await vi.advanceTimersByTimeAsync(20)
+  const key = keyOf({ sym: 'THIN', tf: '5' })
+  expect(b.store.peek(key)?.source).toBe('device')
+  expect(b.store.peek(key).bars.length + (b.store.peek(key).developing ? 1 : 0)).toBe(78)
+  return { ...b, key }
+}
+
+describe('a named short device copy covers a regular-hours view', () => {
+  it('RW1 (red first) the named copy covers what the view asks for', async () => {
+    const { store, pf, key } = await landed(true)
+    expect(store.persist.deviceRthWhole(key)).toBe(true)
+    expect(pf.heldRows('THIN', '5', { showExtended: false })).toBe(COVER_ROWS)
+    expect(pf.heldRows('THIN', '5', { showExtended: false, upTo: 825 })).toBe(825)
+  })
+
+  it('RW2 the same copy not named: its own rows', async () => {
+    const { store, pf, key } = await landed(false)
+    expect(store.persist.deviceRthWhole(key)).toBe(false)
+    expect(pf.heldRows('THIN', '5', { showExtended: false })).toBe(78)
+  })
+
+  it('RW3 the extended-hours view counts the rows it holds', async () => {
+    const { pf } = await landed(true)
+    expect(pf.heldRows('THIN', '5', { showExtended: true })).toBe(78)
+  })
+
+  it('RW4 the server\'s answer replaces the copy: the name no longer speaks for the entry', async () => {
+    const { store, pf, key } = await landed(true)
+    const s = store.peek(key)
+    store.registry.dispatch(key, { type: ACTION.REST_FULL, key, gen: s.gen, payload: { ticker: 'THIN', tf: '5', bars: ROWS.slice(-40) } })
+    expect(store.peek(key).source).not.toBe('device')
+    expect(store.persist.deviceRthWhole(key)).toBe(false)
+    // ...and the answer's 40 rows never take the copy's older rows off the chart (the entry still holds all 78)
+    expect(store.peek(key).bars.length + (store.peek(key).developing ? 1 : 0)).toBe(78)
+    expect(pf.heldRows('THIN', '5', { showExtended: false })).toBe(78)
+  })
+})

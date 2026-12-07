@@ -13,7 +13,7 @@ def _store(tmp_path, monkeypatch, request):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     # the store / route mechanics use toy epochs (1_000…): the 9:35 start of a day-range line is tested on its own
     if "real_start" not in request.keywords:
-        monkeypatch.setattr(bc, "_start_epoch", lambda d: 0)
+        monkeypatch.setattr(bc, "_start_epoch", lambda d, m=5: 0)
     bc.reset()
     yield
     bc.reset()
@@ -301,9 +301,9 @@ def test_the_members_own_direction_wins_and_is_kept_through_validation():
 def test_a_day_range_line_starts_at_935(monkeypatch):
     open_ = bc._start_epoch("2026-12-07") - 5 * 60
     s = {"as_of": [open_ + 60 * i for i in range(10)], "frames": [None] * 10, "fps": ["f"] * 10,
-         "levels": {"f": (TICKERS, None)}}
+         "levels": {"f": (TICKERS, None, {})}}
     monkeypatch.setattr(bc, "_session", lambda d: s)
-    monkeypatch.setattr(bc, "evaluate", lambda rule, fr, lv: {"value": 1, "count": 1, "of": 4})
+    monkeypatch.setattr(bc, "evaluate", lambda rule, fr, lv, ctx=None: {"value": 1, "count": 1, "of": 4})
     p = bc.path(AT_LOW, "2026-12-07")
     assert [pt["t"] for pt in p["points"]] == s["as_of"][5:]
     assert len(bc.path(AT_HIGH | {"measure": "pct"}, "2026-12-07")["points"]) == 5       # same rule family

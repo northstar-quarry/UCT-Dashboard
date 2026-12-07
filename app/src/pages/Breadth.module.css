@@ -83,6 +83,19 @@
 .page .sigHeader h1 { font-size: 18px; font-weight: 700; color: var(--br-bright, var(--text-bright)); letter-spacing: 0; }
 .page .sigHeader > div { gap: 8px; row-gap: 6px; align-items: center; flex-wrap: wrap; }
 .page .sigHeader > div:first-of-type { align-items: stretch; }
+/* (owner 2026-12-06) The tab row is the SAME size on every tab. Each tab draws its own header with its own buttons
+   on the right (Monitor: Agent, status, date, Back to latest; Today / Charts: their own; Positioning: none), and the
+   bar wrapped whenever a tab's buttons did not fit beside the tabs, so it grew and shrank as the member switched.
+   On a desktop-width window it is one 44px row whatever sits on the right: the button group gives up space (the
+   status text truncates) instead of the bar gaining a row. Narrow windows keep the wrap. */
+@media (min-width: 761px) {
+  .page .sigHeader { height: 44px; min-height: 44px; max-height: 44px; flex-wrap: nowrap; }
+  .page .sigHeader > div { flex-wrap: nowrap; }
+  .page .sigHeader > div:first-of-type { flex: none; }
+  .page .sigHeader > div:last-of-type { min-width: 0; flex: 0 1 auto; }
+  .page .sigHeader > div:last-of-type > * { flex-shrink: 0; }
+  .page .sigHeader > div:last-of-type > .status { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 
 .pageCot { padding: 0; --page-pad-top: 0px; --page-pad-x: 0px; }
 

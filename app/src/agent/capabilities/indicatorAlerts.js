@@ -482,15 +482,17 @@ export function registerIndicatorAlertCapabilities() {
     risk: 'confirm',
     createsResource: true,
     summary: 'Create ONE indicator alert on an indicator that is ON a chart (RSI above 70, MACD crossing a level, price touching a band, the 9 EMA crossing the 20 EMA, the member\'s own yes/no signal turning on), as the Indicator Alerts popover does: that chart\'s symbol, the instance\'s settings (or others asked for), its timeframe or another native one, listed on every chart or that one only. Undo deletes it.',
-    hints: 'target = the indicatorAlertLibrary ref; instance = the indicator id from its chart\'s indicators entry (never a name); chart = its chart\'s ref. '
+    hints: 'target = indicatorAlertLibrary ref; instance = indicator id from its chart\'s indicators (never a name); chart = its chart\'s ref. '
       + 'plot = null, or for several lines its address (macd.signal); unsure: ask. '
-      + 'condition = above | below | cross_above | cross_below | cross_zero | touch_upper | touch_lower ("crosses above 70" = cross_above; "is over 70" = above); threshold = the level, else null. '
+      + 'condition = above | below | cross_above | cross_below | cross_zero | touch_upper | touch_lower ("crosses above 70" = cross_above); threshold = level, else null. '
       + 'MA cross: instance = the 9, crossWith = the 20 (ids), cross_above|cross_below, threshold null; else crossWith null. '
       + 'Own yes/no signal: trigger = becomes_true ("turns on") | becomes_false ("turns off") | is_true, condition/threshold null; else trigger null. '
+      // (coverage item 2, 2026-12-06) a member script's own messages: the catalog's "<name>: the script's bar.alert() messages"
+      + 'bar.alert() messages of a script: plot = .__alert, trigger = is_true. '
       + 'timeframe = null (the chart\'s) or 1|5|15|30|60|D|W|M ("weekly RSI" = W). '
       + 'chartOnly = true for "only on this chart"; else null. '
-      + 'settings = null, or [{key, value}] to watch other settings ("RSI 7" on an RSI 14 → [{key:"period",value:7}]). '
-      + 'A PRICE level ("NVDA hits 150") is alert.create. Always propose. Not on a chart: say add it first.',
+      + 'settings = null or [{key, value}] ("RSI 7" on an RSI 14 → [{key:"period",value:7}]). '
+      + 'A PRICE level ("NVDA hits 150") is alert.create. Always propose. Not on a chart: add it first.',
     args: { type: 'object', properties: {
       instance: { type: 'string' }, plot: { type: ['string', 'null'] }, condition: { type: ['string', 'null'] }, threshold: { type: ['number', 'null'] },
       crossWith: { type: ['string', 'null'] }, chart: { type: ['string', 'null'] },

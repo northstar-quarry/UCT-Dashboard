@@ -126,9 +126,20 @@ def _daily_whole_series():
     return {"YNG": (young[:-1], young), "DEEP": (deep[:-1], deep)}
 
 
-def _case(tf, series, depth, comp, splits, whole=False, partial=()):
-    pb = fmt.PackBuilder(tf, asof=BASE_ASOF, build=BASE_BUILD, depth=depth, comp=comp, whole=whole, partial=partial)
-    pn = fmt.PackBuilder(tf, asof=NEW_ASOF, build=NEW_BUILD, depth=depth, comp=comp, whole=whole, partial=partial)
+def _intraday_thin_series():
+    """RTH_WHOLE (2026-12-07): a young listing (2 sessions, then 3: every regular-session bar there is) beside a
+    symbol at the pack's depth."""
+    end = date(2026, 11, 20)
+    thin = _bars(_days(end, 3), 12.0, 3)
+    full = _bars(_days(end, 6), 40.0, 5)
+    return {"THIN": (thin[:-78], thin), "FULL": (full[:-78][-300:], full[-300:])}
+
+
+def _case(tf, series, depth, comp, splits, whole=False, partial=(), rth_whole=()):
+    pb = fmt.PackBuilder(tf, asof=BASE_ASOF, build=BASE_BUILD, depth=depth, comp=comp, whole=whole, partial=partial,
+                         rth_whole=rth_whole)
+    pn = fmt.PackBuilder(tf, asof=NEW_ASOF, build=NEW_BUILD, depth=depth, comp=comp, whole=whole, partial=partial,
+                         rth_whole=rth_whole)
     for sym, (b, n) in sorted(series.items()):
         if b:
             pb.add_served(sym, b)
@@ -168,8 +179,10 @@ def fixture() -> dict:
     assert daily["ops"] == {"AAA": "merge", "BRK-B": "merge"}, daily["ops"]
     whole = _case("D", _daily_whole_series(), 60000, "gzip", [], whole=True, partial=["DEEP"])
     assert whole["ops"] == {"DEEP": "merge", "YNG": "merge"}, whole["ops"]
+    thin = _case("5", _intraday_thin_series(), 300, "gzip", [], rth_whole=["THIN"])
+    assert thin["ops"] == {"FULL": "merge", "THIN": "merge"}, thin["ops"]
     return {"base_build": BASE_BUILD, "build": NEW_BUILD, "base_asof": BASE_ASOF, "asof": NEW_ASOF,
-            "cases": {"5": five, "D": daily, "Dwhole": whole}}
+            "cases": {"5": five, "D": daily, "Dwhole": whole, "5rth": thin}}
 
 
 def main() -> int:
