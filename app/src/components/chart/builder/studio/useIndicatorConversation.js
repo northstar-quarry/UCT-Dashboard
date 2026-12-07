@@ -182,7 +182,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcriptRef.current)
     // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
-    const script = before.working ? null : currentScriptOf(transcriptRef.current)
+    // ⭐ (2026-12-06, diag fc76b4b class V) ...or a COMPANION split off beside the bench, whatever the bench holds
+    const working = currentScriptOf(transcriptRef.current)
+    const script = !before.working || (working && working.companion) ? working : null
     const prior = transcriptRef.current
     say({ role: 'member', text: words })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser

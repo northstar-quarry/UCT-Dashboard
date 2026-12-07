@@ -661,6 +661,14 @@ const NO_FIGURES = 'reply: one short line, no figures.'
 const HELD_ONLY = 'Answered only from what the SERVER already HOLDS, so it may say none is held.'
 const symbolRows = { type: 'object', properties: { symbol: { type: 'string' }, rows: { type: ['integer', 'null'] } }, required: ['symbol', 'rows'], additionalProperties: false }
 const symbolOnly = { type: 'object', properties: { symbol: { type: 'string' } }, required: ['symbol'], additionalProperties: false }
+// (2026-12-07, qa/toolChoiceLint.test.js) the six and study.run claim the same trigger words (a stock's history, its returns,
+// a "study"): each says, by the other's name or group, when it is NOT the tool — a ready-made record of ONE stock is here;
+// a condition the member defines over UCT's history is study.run
+export const STOCK_STUDY_CHOOSE = Object.freeze({
+  words: ['study', 'history', 'returns'],
+  when: 'one stock’s ready-made record that UCT already holds (what the summary lists), for one ticker.',
+  notWhen: { 'study.run': 'a condition the member defines over dates or data (when X happened, what did Y do next; a backtest; a redo or change of an earlier study): that is study.run.' },
+})
 const unregister = {}
 
 /** Idempotent; registers each of the six ONLY while the server serves its kind. Returns the names registered by this call. */
@@ -676,6 +684,7 @@ export function registerTerminalWave10Capabilities() {
       hints: `${TARGET_HINT} ${SYMBOL_HINT} ROWS 1-${STATS_MAX_ROWS} DECLINES (null = ${STATS_DEFAULT_ROWS}). The date is the NEWEST SESSION's CLOSE: never today. A RECORD, not a FORECAST and not ADVICE. ${HELD_ONLY} `
         + `IMPLIED VOLATILITY and IV are not this answer. ${NO_FIGURES}`,
       args: symbolRows,
+      choose: STOCK_STUDY_CHOOSE,
       answer: (_snap, args) => answerStats(args || {}),
     })
     armRoutes('stats', true)
@@ -691,6 +700,7 @@ export function registerTerminalWave10Capabilities() {
       hints: `${TARGET_HINT} ${SYMBOL_HINT} ROWS 1-${FOOTPRINT_MAX_ROWS} PIVOTS and GAPS (null = ${FOOTPRINT_DEFAULT_ROWS}). The date is the NEWEST SESSION's CLOSE: never today. A RECORD, not a FORECAST and not ADVICE. ${HELD_ONLY} `
         + `The MARKET's DISTRIBUTION DAYS are not this answer. ${NO_FIGURES}`,
       args: symbolRows,
+      choose: STOCK_STUDY_CHOOSE,
       answer: (_snap, args) => answerFootprint(args || {}),
     })
     armRoutes('footprint', true)
@@ -706,6 +716,7 @@ export function registerTerminalWave10Capabilities() {
       hints: `${TARGET_HINT} ${SYMBOL_HINT} The date is the NEWEST SESSION's CLOSE: never today. HOW the STOCK TRADED, not a FORECAST and not ADVICE. ${HELD_ONLY} `
         + `The CHART's STYLE is not this answer. ${NO_FIGURES}`,
       args: symbolOnly,
+      choose: STOCK_STUDY_CHOOSE,
       answer: (_snap, args) => answerFactors(args || {}),
     })
     armRoutes('factors', true)
@@ -721,6 +732,7 @@ export function registerTerminalWave10Capabilities() {
       hints: `${TARGET_HINT} ${SYMBOL_HINT} ROWS 1-${SETUPS_MAX_ROWS} SIGNALS PER SETUP (null = ${SETUPS_DEFAULT_ROWS}). The date is the NEWEST SESSION's CLOSE: never today. A RECORD, not a FORECAST and not ADVICE. ${HELD_ONLY} `
         + `SETUPS the CHART JUDGE CONFIRMED are not this answer. ${NO_FIGURES}`,
       args: symbolRows,
+      choose: STOCK_STUDY_CHOOSE,
       answer: (_snap, args) => answerSetups(args || {}),
     })
     armRoutes('setups', true)
@@ -736,6 +748,7 @@ export function registerTerminalWave10Capabilities() {
       hints: `${TARGET_HINT} ${SYMBOL_HINT} ROWS 1-${RECORDS_MAX_ROWS} PER LIST (null = ${RECORDS_DEFAULT_ROWS}). EACH SECTION HAS its own READ TIME: never today. RECORDS, not ADVICE. ${HELD_ONLY} `
         + `OPTIONS CONTRACTS and FDA NEWS are not this answer. ${NO_FIGURES}`,
       args: symbolRows,
+      choose: STOCK_STUDY_CHOOSE,
       answer: (_snap, args) => answerRecords(args || {}),
     })
     armRoutes('records', true)
@@ -751,6 +764,7 @@ export function registerTerminalWave10Capabilities() {
       hints: `${TARGET_HINT} ${SYMBOL_HINT} ROWS 1-${FUNDS_MAX_ROWS} FUNDS (null = ${FUNDS_DEFAULT_ROWS}). The date is the NEWEST FUND REPORT PERIOD: never today. FILINGS, not ADVICE. ${HELD_ONLY} `
         + `HEDGE FUNDS (13F) and FUND FLOWS are not this answer. ${NO_FIGURES}`,
       args: symbolRows,
+      choose: STOCK_STUDY_CHOOSE,
       answer: (_snap, args) => answerFunds(args || {}),
     })
     armRoutes('funds', true)
