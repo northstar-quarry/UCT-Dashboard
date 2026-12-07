@@ -37,8 +37,9 @@ describe('golden manifest (the JS ⇄ Python contract)', () => {
     if (process.env.UPDATE_AGENT_GOLDEN === '1') fs.writeFileSync(GOLDEN, now)
     expect(JSON.parse(now)).toEqual(JSON.parse(fs.readFileSync(GOLDEN, 'utf8')))
   })
-  it('every entry carries exactly the v1 keys', () => {
-    for (const c of manifest) expect(Object.keys(c).sort(), c.name).toEqual([...MANIFEST_CONTRACT.entryKeys].sort())
+  it('every entry carries exactly the v1 keys (plus, only where declared, an optional one: `choose`, 2026-12-07)', () => {
+    const optional = new Set(MANIFEST_CONTRACT.optionalEntryKeys || [])
+    for (const c of manifest) expect(Object.keys(c).filter(k => !optional.has(k)).sort(), c.name).toEqual([...MANIFEST_CONTRACT.entryKeys].sort())
   })
   it('fits the server limits from the shared contract (nothing is cut on the way to the model)', () => {
     const L = MANIFEST_CONTRACT.limits

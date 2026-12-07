@@ -138,6 +138,12 @@ export function registerStudyCapabilities() {
       summary: 'Run a STUDY over UCT data (a plan of steps from study.catalog: read a dataset, compute, filter, rank, compare). UCT shows the member the answer; you see only what UCT allows of it.',
       hints: 'target = the stockData ref. plan = the study plan as JSON TEXT: {"v": 1, "nodes": [{"id", "op", "in", "args"}], "show": {...}}, built from study.catalog fields only. reply: one short line, no figures.',
       args: { type: 'object', properties: { plan: { type: 'string' } }, required: ['plan'], additionalProperties: false },
+      // (2026-12-07, qa/toolChoiceLint.test.js) the stockStudies group claims the same trigger words: say when it is not this
+      choose: {
+        words: ['study', 'history', 'returns', 'backtest'],
+        when: 'a question the member defines over UCT history: a condition, its dates, and what followed (an event study, a backtest), and a redo or change of an earlier study (edit its prior_request).',
+        notWhen: { stockStudies: 'one stock’s ready-made record (its stats, volume footprint, factor exposure, setup history, public records or fund holders): those are the stock.* answers.' },
+      },
       answer: (_snap, args) => answerStudy(args),
     }),
   ]
