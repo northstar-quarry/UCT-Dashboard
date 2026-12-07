@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+from collections import Counter
 import json
 import os
 import logging
@@ -137,6 +138,9 @@ ASKED_FOR_ENV = "UCT_AGENT_ASKED_FOR"
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
 PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
+# PARTIAL-PLAN REPAIR (12-07, DESIGN-PARTIAL-PLAN-REPAIR-1207.md; OFF unless UCT_AGENT_PARTIAL_REPAIR=1 AND the two flags it builds
+# on are on): plan_faults gains a6_partial_plan -- the model DECLARED more changes than it planned write ops (none batched).
+PARTIAL_REPAIR_ENV = "UCT_AGENT_PARTIAL_REPAIR"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -267,6 +271,12 @@ def choose_lines_enabled() -> bool:
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
+
+
+def partial_repair_enabled() -> bool:
+    """a6_partial_plan: only when its own flag is exactly "1" AND plan repair (#4074) AND the declared-intent marks (#4095) are on,
+    so turning those two on for their own purposes never adds this repair."""
+    return (os.environ.get(PARTIAL_REPAIR_ENV, "").strip() == "1" and plan_repair_enabled() and asked_for_enabled())
 
 
 def nl1_enabled() -> bool:
@@ -2689,16 +2699,44 @@ def mark_intent(envelope: dict, raw: Any) -> dict:
         if str(out.get("reply") or "") in (NOTHING_DONE, NOTHING_LOOKED_UP):
             out["unplanned_said"] = True
     elif disp in MUTATING and ops and changes is not None:
-        writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
-        # ⛔ AUDIT-2 (#4095): only when it is CERTAIN parts are missing. The comparison is per write OP; an op that may carry
-        # several units of change in one (any list- or object-valued arg: "add AAPL, MSFT and NVDA" as ONE watchlist.add of
-        # three symbols, a {from, top} reference, a list of filters) makes the count uncertain, so NO line (a missed line,
-        # never a false one). Structural, from the ops' own args, never the member's words.
-        batched = any(isinstance(v, (list, dict)) for o in writes for v in (o.get("args") or {}).values()
-                      ) if all(isinstance(o.get("args"), dict) for o in writes) else True
-        if len(writes) < changes and not batched:
+        if certainly_partial(ops, changes) is not None:
             out["partial_planned"] = True
     return out
+
+
+def certainly_partial(ops: list, changes: int | None) -> int | None:
+    """The number of write ops when the plan CERTAINLY holds fewer than the `changes` the model declared, else None.
+    ⛔ AUDIT-2 (#4095): only when it is CERTAIN parts are missing. The comparison is per write OP; an op that may carry
+    several units of change in one (any list- or object-valued arg: "add AAPL, MSFT and NVDA" as ONE watchlist.add of
+    three symbols, a {from, top} reference, a list of filters) makes the count uncertain, so None (a missed line or repair,
+    never a false one). Structural, from the ops' own args, never the member's words. Shared by mark_intent (the line) and
+    plan_faults a6 (the repair)."""
+    if changes is None:
+        return None
+    ops = [o for o in ops or [] if isinstance(o, dict)]
+    writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+    # B1 (joint review of #4161): the model's ops are COMPACT by default ({action, target, args_json}); read their args the
+    # way plan_faults' a4 check does. Args that cannot be read as an object keep the count uncertain (None, as before).
+    parsed = [_op_args(o) for o in writes]
+    batched = any(isinstance(v, (list, dict)) for a in parsed for v in a.values()) if all(isinstance(a, dict) for a in parsed) else True
+    return len(writes) if (len(writes) < changes and not batched) else None
+
+
+def _op_args(o: dict) -> dict | None:
+    """An op's args as an object: embedded `args`, else the compact `args_json` parsed (as plan_faults' a4 check reads it)."""
+    if isinstance(o.get("args"), dict) and "args_json" not in o:
+        return o["args"]
+    try:
+        a = json.loads(o.get("args_json") or "{}") if "args_json" in o else None
+    except (TypeError, ValueError):
+        return None
+    return a if isinstance(a, dict) else None
+
+
+def _write_pairs(ops: Any) -> list[tuple[str, str]]:
+    """(action, target) of each WRITE op (not a data read, not a knowledge op): the multiset clamp_repair compares."""
+    return [(str(o.get("action") or ""), str(o.get("target") or "")) for o in (ops if isinstance(ops, list) else [])
+            if isinstance(o, dict) and o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
 
 
 def enforce_approval(envelope: dict, caps: list[dict] | None) -> dict:
@@ -2850,10 +2888,19 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
             if not (isinstance(args, dict) and args_match(cap["args"], args)):
                 fault("a4_args_schema", f"The arguments for {name} do not match its schema (its args: "
                                         f"{', '.join(sorted(cap['args'].get('properties') or {}))}).")
+        if ops and partial_repair_enabled():
+            # a6 (DESIGN-PARTIAL-PLAN-REPAIR-1207.md): the model's OWN declaration says more changes than it planned write ops,
+            # none batched (certainly_partial: the #4095 rule). Numbers only in the sentence: no member word, no value.
+            asked, changes = declared_intent(env)
+            n = certainly_partial(ops, changes) if asked == "change" else None
+            if n is not None:
+                fault("a6_partial_plan", f"You declared {changes} separate changes but planned {n} change op(s). Plan every part "
+                                         "the member asked for, or, if they asked for fewer, set changes to the number planned.")
     return codes, errors[:MAX_REPAIR_ERRORS]
 
 
-def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = None) -> dict:
+def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = None,
+                 from_writes: list[tuple[str, str]] | None = None) -> dict:
     """A repaired plan never runs at once when the repair could have changed WHAT it writes. Never makes anything LESS guarded.
     ⛔ AUDIT-2 condition 1 (a5), and a2 (blind review): repaired from a TALK reply that carried writes, or from an unknown action,
     a plan that keeps a write is a card (propose).
@@ -2869,6 +2916,14 @@ def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = No
         return {**envelope, "disposition": "propose"}
     if "a4_args_schema" in cause and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
         return {**envelope, "disposition": "propose"}
+    # ⛔ a6 (joint review of #4161, Q1): a repaired plan that ADDS any write is a card, whatever its target. Compared as a
+    # MULTISET of (action, target) against the partial plan's writes: any write beyond that pair's count is added, an exact
+    # duplicate included. So every completed a6 repair is a card, and the member confirms the full plan.
+    if "a6_partial_plan" in cause:
+        before = Counter(from_writes or [])
+        # _write_pairs is the ONE write filter for this rule (data reads and knowledge ops are not writes), on the plan's own ops
+        if any(n > before[pair] for pair, n in Counter(_write_pairs(envelope.get("ops"))).items()):
+            return {**envelope, "disposition": "propose"}
     return envelope
 
 
@@ -3229,6 +3284,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                    if isinstance(r, dict) and str(r.get("ref") or "") in valid_refs), None) if kn_caps else None
     repaired = bool(repair_in)               # a repair request (or one already made here) is never repaired again
     repair_from: set[str] = set()            # plan repair: the faulted first plan's op targets (clamp_repair)
+    repair_writes: list[tuple[str, str]] = []  # a6: the partial plan's write (action, target) multiset (clamp_repair)
     if repair_in:
         usage["repaired"] = "browser"
     for round_ in range(MAX_RESEARCH_CALLS + 1):
@@ -3358,6 +3414,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     usage["repaired"] = "server"
                     usage["repair_cause"] = causes
                     repair_from = {str(o.get("target") or "") for o in env.get("ops") or [] if isinstance(o, dict)}
+                    repair_writes = _write_pairs(env.get("ops"))
                     messages = messages + extra
                     continue
         if kn_on and not asks_groups and not usage.get("hidden_phrase") and isinstance(env, dict):
@@ -3517,7 +3574,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             envelope = enforce_approval(finish(sanitize_envelope(env, valid_refs, cap_names, unselected_ids,
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
-            envelope = clamp_repair(envelope, usage, repair_from)
+            envelope = clamp_repair(envelope, usage, repair_from, repair_writes)
             envelope = mark_intent(envelope, pre_research.get("declared") or {})
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
@@ -3548,7 +3605,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              claim_repaired=bool(usage.get("false_claim")),
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
-        envelope = clamp_repair(envelope, usage, repair_from)
+        envelope = clamp_repair(envelope, usage, repair_from, repair_writes)
         envelope = mark_intent(envelope, env)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
