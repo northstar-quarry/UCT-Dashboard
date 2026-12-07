@@ -51,6 +51,15 @@ import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
+import { takeProxyNotes, clearProxyNotes } from './marketdata/client'
+// RESEARCH QUALITY: a stand-in any read of the turn used (the server's proxy sentence on the read) is said once, as its own
+// visible line, at the turn's ONE end (every turnEnd below), whatever path read it: an answer, a producer at Apply, a step.
+// Taking the turn's notes also clears them, so nothing is left behind in marketdata/client.js.
+const sayProxyNotes = (pushFn) => {
+  const id = currentTurnId()
+  if (!id) return
+  for (const s of takeProxyNotes(id)) pushFn?.({ role: 'outcome', text: s })
+}
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
@@ -902,10 +911,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (lockRef.current) { L().busy(entry); return undefined }
     lockRef.current = true
     const traced = turnStart('click')
+    if (traced) clearProxyNotes()
     L().open(entry, null)
     setBusy(true)
     // (AUDIT P1: never an `await` while off — a verify that returns nothing costs no tick before the lock opens)
-    try { return await fn(...args) } finally { const lv = L().verify(host); if (lv) await lv; const acct = L().accounting(); if (acct?.item) accountPushRef.current?.(acct.item); L().close(); releaseLock(); if (traced) turnEnd() }
+    try { return await fn(...args) } finally { const lv = L().verify(host); if (lv) await lv; const acct = L().accounting(); if (acct?.item) accountPushRef.current?.(acct.item); if (traced) sayProxyNotes(accountPushRef.current); L().close(); releaseLock(); if (traced) turnEnd() }
   }, [releaseLock, host])
   const [conversationId, setConversationIdState] = useState(() => readLocal(AGENT_CONVERSATION_KEY))
   const conversationRef = useRef(conversationId)
@@ -2902,7 +2912,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // pl-teach round 6 (pl-auto new-command): a new request, from any input path, ends a walkthrough on screen (a guide request
     // then starts its own; "do it for me" still finds it: guideStore keeps what was last shown)
     endForNewRequest()
-    turnStart('send')
+    if (turnStart('send')) clearProxyNotes()
     // carry-over tools: the turn that just ended (its planned + run actions) is what this one's request is guaranteed — never older
     carryRef.current.begin(lastActionsRef.current)
     L().open('send', text)
@@ -2958,6 +2968,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const q = continueQuestion(askedFor0)
       push({ role: 'question', text: q, choices: [...CONTINUE_CHOICES, { label: 'Cancel', cancel: true }], local: true })
       record({ member: text, outcome: q, outcomeData: { kind: 'clarify-referent' }, telemetry: { path: 'fast', disposition: 'clarify', voice } })
+      sayProxyNotes(push)
       L().close()
       releaseLock()
       turnEnd()
@@ -4141,6 +4152,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       undoneFirstRef.current = false
       committedRef.current = false
       questionSetAsideRef.current = false
+      sayProxyNotes(push)
       // W2 audit: a partly-possible request never reads as complete — what wasn't done is said last, in UCT's own words
       const notDoneIds = L().seed(notDoneSeeds(notDoneRef.current))
       labelSteps(ledgerOwner.current, notDoneIds, notDoneRef.current)                                                       // M1 PR3: each said by its own sentence

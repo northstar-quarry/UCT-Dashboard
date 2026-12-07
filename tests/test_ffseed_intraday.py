@@ -143,6 +143,10 @@ class FakeStore:
         ts = [t for t in self.rows.get((sym, tf), {}) if lo <= t < hi]
         return max(ts) if ts else None
 
+    def day_volume(self, sym, tf, d):
+        lo, hi = intraday.day_bounds(d)
+        return float(sum(b.get("v") or 0 for t, b in self.rows.get((sym, tf), {}).items() if lo <= t < hi))
+
     def derive(self, sym, tf, from_ts):
         """`bars_fetch._derive_from_stored_base` over this store: its bucket start, resampler and filter."""
         fb = bars_fetch._derived_bucket_start(tf, from_ts)
@@ -163,6 +167,8 @@ class FakeStore:
 
     def kw(self, fetch, **more):
         more.setdefault("daily_ymd", lambda sym: None)
+        more.setdefault("day_shares", lambda sym, d: None)   # no daily volume known: the thin-day rule names nothing
+        more.setdefault("day_volume", self.day_volume)
         more.setdefault("depth", {})                 # the depth request is off unless a test asks for it
         more.setdefault("count", self.count)
         return dict(fetch=fetch, derive=self.derive, store=self.put, rev=self.rev, last_ts=self.last_ts,
@@ -656,6 +662,20 @@ def test_the_stored_tail_of_a_day_is_read_under_a_later_day(store):
     assert intraday._stored_day_tail(sym, "5", MON) == et(MON, 9, 40)
     assert intraday._stored_day_tail(sym, "5", THU) is None and intraday._stored_day_tail(sym, "5", SAT) is None
     assert intraday._stored_day_tail("ZZNONE", "5", FRI) is None
+
+
+def test_the_thin_day_reads_of_the_real_store(store):
+    sym = "ZZTHIN"
+    bs.put_bars(sym, "5", day_bars(THU, 5, first=10 * 60, last=10 * 60 + 15, v=7)
+                + day_bars(FRI, 5, first=10 * 60, last=10 * 60 + 10, v=0))
+    assert intraday._stored_day_volume(sym, "5", THU) == 21.0 and intraday._stored_day_volume(sym, "5", FRI) == 0.0
+    assert intraday._stored_day_volume("ZZNONE", "5", FRI) == 0.0
+    assert intraday._daily_shares(sym, FRI) is None                   # no daily of the symbol at all
+    bs.put_bars(sym, "D", [dict(bar(0, 10.0, 55), t="2026-11-19")], date_tf=True)
+    assert intraday._daily_shares(sym, THU) == 55.0 and intraday._daily_shares(sym, FRI) == 0.0
+    bs.put_bars(sym, "D", [dict(bar(0, 10.0, 40), t="2026-11-20")], date_tf=True)
+    assert intraday._daily_shares(sym, FRI) == 40.0 and intraday.thin_day(FRI)(sym) is True
+    assert intraday.thin_day(FRI, limit=40)(sym) is False
 
 
 def test_a_store_replaced_wholesale_voids_every_proof(store):
@@ -1457,6 +1477,66 @@ def test_the_builder_packs_a_proven_quiet_symbol_and_no_other_symbol_that_stops_
     table1 = {("QUIET", "1"): day_bars(THU, 1, first=9 * 60 + 30, last=16 * 60)}
     data, st = ffseed.build_tf("1", ["QUIET"], FRI, "B", read=_read(table1), quiet=quiet)
     assert (st["symbols"], st["stale"], st["quiet"]) == (0, 1, 0)
+
+
+# ---- A THIN DAY (2026-12-07) ---------------------------------------------------------------------
+def test_a_thin_day_is_proven_complete_and_a_day_with_real_volume_or_a_traded_intraday_bar_is_not(monkeypatch):
+    names = ("THIN", "BUSY", "NODAILY", "ZERO15", "VOL15", "MIN0", "MIN1")
+    st, calls = FakeStore(), []
+    for sym in names:
+        _held_through(st, sym, THU)
+    st.put("MIN0", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3, v=0))   # stored minutes of under a share
+    st.put("MIN1", "1", day_bars(FRI, 1, first=11 * 60, last=11 * 60 + 3, v=50))  # stored minutes that traded
+    fetch = provider(calls, quiet=set(names))
+
+    def answer(sym, tf, frm, to):                    # the 15m answer alone holds a Friday bar: of no volume / of 300
+        rows = fetch(sym, tf, frm, to)
+        if tf == "15" and sym in ("ZERO15", "VOL15"):
+            rows = rows + day_bars(FRI, 15, first=10 * 60, last=10 * 60 + 15, v=0 if sym == "ZERO15" else 300)
+        return rows
+    shares = {"THIN": 40.0, "BUSY": 5000.0, "ZERO15": 8.0, "VOL15": 8.0, "MIN0": 3.0, "MIN1": 3.0}
+    kw = dict(daily_ymd=lambda sym: 20261120, day_shares=lambda sym, d: shares.get(sym))
+    stats = intraday.complete_session(FRI, list(names), **st.kw(answer, **kw))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    for sym in ("THIN", "ZERO15", "MIN0"):
+        assert all(proven(sym, tf) for tf in ffseed.GATED_TFS), sym
+    assert not any(proven(s, tf) for s in ("BUSY", "NODAILY", "MIN1") for tf in ffseed.GATED_TFS)
+    assert not proven("VOL15", "5") and proven("VOL15", "15")        # its 15m traded: the 5m answer is cut short
+    assert max(st.rows[("THIN", "5")]) < intraday.day_bounds(FRI)[0]   # nothing of Friday was written
+    assert (stats["tfs"]["5"]["thin"], stats["tfs"]["5"]["quiet"], stats["tfs"]["5"]["empty"]) == (3, 3, 4)
+    assert stats["tfs"]["15"]["thin"] == 2                            # THIN and MIN0; ZERO15's 15m holds the day
+    # the limit is the daily's shares, and 0 turns the rule off
+    assert intraday.thin_day(FRI, day_shares=lambda s, d: 999.0)("X") is True
+    assert intraday.thin_day(FRI, day_shares=lambda s, d: 1000.0)("X") is False
+    assert intraday.thin_day(FRI, day_shares=lambda s, d: None)("X") is False
+
+    def broken(sym, d):
+        raise RuntimeError("store down")
+    assert intraday.thin_day(FRI, day_shares=broken)("X") is False
+    monkeypatch.setenv("FFSEED_THIN_DAY_SHARES", "0")
+    st2 = FakeStore()
+    _held_through(st2, "THIN", THU)
+    intraday.complete_session(FRI, ["THIN"], **st2.kw(provider([], quiet={"THIN"}), **kw))
+    assert not any(intraday.known_complete(FRI, rev=st2.rev)("THIN", tf) for tf in ffseed.GATED_TFS)
+
+
+def test_the_builder_packs_a_proven_thin_day_symbol_that_stops_before_the_asof_session():
+    step = 5
+    table = {("FULL", "5"): day_bars(THU, step) + day_bars(FRI, step),
+             ("THIN", "5"): day_bars(WED, step) + day_bars(THU, step),
+             ("BUSY", "5"): day_bars(WED, step) + day_bars(THU, step)}
+    thin = {"THIN": True}.get
+    data, st = ffseed.build_tf("5", ["FULL", "THIN", "BUSY"], FRI, "B", read=_read(table), complete=_yes, thin=thin)
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["FULL", "THIN"]
+    assert (st["symbols"], st["quiet"], st["thin"], st["stale"]) == (2, 1, 1, 1)
+    # never without the gate's proof, whatever the daily says
+    data, st = ffseed.build_tf("5", ["FULL", "THIN"], FRI, "B", read=_read(table),
+                               complete=lambda sym, tf: sym == "FULL", thin=thin)
+    assert sorted(fmt.read_trailer(data)["symbols"]) == ["FULL"] and (st["incomplete"], st["thin"]) == (1, 0)
+    # 1m and the daily are not gated: never
+    table1 = {("THIN", "1"): day_bars(THU, 1, first=9 * 60 + 30, last=16 * 60)}
+    data, st = ffseed.build_tf("1", ["THIN"], FRI, "B", read=_read(table1), thin=thin)
+    assert (st["symbols"], st["stale"]) == (0, 1) and "thin" not in st
 
 
 # ---- review of #3948 / #3950 ---------------------------------------------------------------------

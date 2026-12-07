@@ -16311,7 +16311,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 return _bench_rewrite_answer(written)
-        elif ok_with_lane_limit(on_bench_result):
+        elif ok_with_lane_limit(on_bench_result) or ok_with_lookback_limit(on_bench_result, trace, words):
             # ⭐⭐ (2026-12-06 diag fc76b4b class D) a drawing limit the formula lane claimed on a formula ON THE BENCH: the
             # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
             if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
@@ -16320,7 +16320,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js_rewrite_of_bench(js, words, bounded_view)
                 if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                     return _bench_rewrite_answer(written)
-            on_bench_result = without_lane_limit(on_bench_result)
+            on_bench_result = (without_lane_limit(on_bench_result) if ok_with_lane_limit(on_bench_result)
+                               else without_lookback_limit(on_bench_result))
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)
@@ -16393,6 +16394,19 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         trace["handed_to_formula"] = True
         return formula_turn()
 
+    def core_retry(failed: Dict[str, Any]) -> Dict[str, Any]:
+        # ⭐⭐ (2026-12-07 speed4) A HEAVY CALL THAT RAN OUT ITS TIME IS FOLLOWED BY ONE CORE-ONLY SCRIPT CALL, never by
+        # nothing (`output_budget.CORE_ONLY_NOTE`): the first parts built, the rest named and offered. The failed answer
+        # stands when there is no room for it or it does not build.
+        from api.services import output_budget as _ob
+        if not out_of_time(failed) or (cancelled is not None and cancelled.is_set()):
+            return failed
+        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():
+            return failed
+        trace["core_retry"] = True
+        again = script()
+        return again if again.get("ok") else failed
+
     if not own:
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
@@ -16421,7 +16435,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # bars) goes to the script lane FIRST: the formula lane cannot hold running state, and its call on "a multi-stage
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
-        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words))
+        # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
+        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
+             or output_budget.many_part_rule_ask(words))
                 and not door_answers_by_name(words, chart, can_add)
                 and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
@@ -16432,10 +16448,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
-            return handed_on(script())
+            return core_retry(handed_on(script()))
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
+    if out_of_time(result):
+        return core_retry(result)
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
         # is built as the SMA (the change) with the RSI written beside it, never dropped
@@ -16471,10 +16489,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
     # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)
     # hands the turn to the script lanes; when neither builds, the formula answer stands WITHOUT the false sentence.
-    lane_limit = ok_with_lane_limit(result) and another_call_fits()
+    lookback_limit = not ok_with_lane_limit(result) and ok_with_lookback_limit(result, trace, words)
+    lane_limit = (ok_with_lane_limit(result) or lookback_limit) and another_call_fits()
     if lane_limit:
         trace["patch_lane_limit_rerouted"] = True
-        result = without_lane_limit(result)
+        result = without_lookback_limit(result) if lookback_limit else without_lane_limit(result)
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
@@ -17123,6 +17142,49 @@ def without_lane_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
     kept = " ".join(s for s in re.split(r"(?<=[.!?])\s+", str(out.get("reply") or "").strip()) if s and s not in bad)
     out["reply"] = kept or (LANE_LIMIT_NOOP_REPLY if out.get("disposition") != "change"
                             else "Built a stand-in on the chart for that drawing.")
+    if isinstance(out.get("envelope"), Mapping):
+        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
+    return out
+
+
+#: ⭐⭐ (2026-12-07 diag 614fe0d, wrong refusal) THE LOOKBACK REFUSAL IS READ OFF WHAT PRODUCED IT, NEVER ITS WORDING. The
+#: formula lane declined an opening-range ask saying the range "reaches back a whole session": no look-back / budget
+#: word, so `_LANE_BUDGET_SENTENCE` missed it and the member was told no. Two things produce that refusal, and both are
+#: read here: the lookback GATE (`LOOKBACK_GUARD`) refused an attempt this turn, or the prompt's only lookback rule
+#: (`OPENING_RANGE_ONCE_RULE`) applies, because the ask (or the formula lane's own answer) is about an opening range.
+_OPENING_RANGE_ASK = re.compile(r"\bopening[-\s]+range\b|\bORB\b|\bopeningRange(?:High|Low)\b|\bfirst\s+\d+\s*"
+                                r"(?:min(?:ute)?s?|m)\s+(?:range|high|low)\b", re.I)
+LOOKBACK_LIMIT_NOOP_REPLY = ("This needs a script: the formula language's look-back cannot hold it, and no script could "
+                             "be built for it this turn, so nothing changed. Ask again to have it written as a script.")
+
+
+def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None,
+                           words: Any = None) -> bool:
+    """Is this a formula-lane answer that built nothing BECAUSE of the formula engine's lookback budget (the gate
+    refused an attempt this turn, or the opening-range rule applied), whatever its reply says? Never raises."""
+    try:
+        if result.get("answered_by") == "door" or (result.get("ok") and result.get("disposition") == "change"):
+            return False
+        if result.get("ok") is not True and result.get("gate") == LOOKBACK_GUARD:
+            return True
+        if result.get("ok") is not True or result.get("turn") not in ("patch", "noop")                 or result.get("disposition") not in ("unsupported", "answer"):
+            return False
+        gates = {r.get("gate") for r in ((trace or {}).get("refusals") or ()) if isinstance(r, Mapping)}
+        if LOOKBACK_GUARD in gates:
+            return True
+        ask = str(words or "")
+        if result.get("disposition") == "answer" and ask.rstrip().endswith("?"):
+            return False                           # a question answered about the opening range is an answer
+        return bool(_OPENING_RANGE_ASK.search(ask) or _OPENING_RANGE_ASK.search(str(result.get("reply") or "")))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def without_lookback_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """The formula answer when no script lane built the ask: the formula limit is said as a formula limit and the
+    way on is named (`LOOKBACK_LIMIT_NOOP_REPLY`). A NEW result."""
+    out = dict(result)
+    out["reply"] = LOOKBACK_LIMIT_NOOP_REPLY
     if isinstance(out.get("envelope"), Mapping):
         out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out
