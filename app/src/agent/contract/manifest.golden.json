@@ -2831,11 +2831,7 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null,
-   "dateWindow": {
-    "lo": "start",
-    "hi": "end"
-   }
+   "shape": null
   },
   {
    "name": "breadth.history",
@@ -2950,11 +2946,7 @@
    "coerce": null,
    "defaults": null,
    "defaultsWhen": null,
-   "shape": null,
-   "dateWindow": {
-    "lo": "start",
-    "hi": "end"
-   }
+   "shape": null
   },
   {
    "name": "settings.show",
@@ -8116,11 +8108,7 @@
     "markStart": "off"
    },
    "defaultsWhen": null,
-   "shape": "{\"start\":\"2026-10-01\",\"end\":null,\"group\":\"stocks\",\"replay\":false,\"markStart\":\"off\"}",
-   "dateWindow": {
-    "lo": "start",
-    "hi": "end"
-   }
+   "shape": "{\"start\":\"2026-10-01\",\"end\":null,\"group\":\"stocks\",\"replay\":false,\"markStart\":\"off\"}"
   },
   {
    "name": "periodSort.dock",

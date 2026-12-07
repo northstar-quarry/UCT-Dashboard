@@ -175,6 +175,12 @@ import json as _json  # noqa: E402
 import pathlib as _pathlib  # noqa: E402
 
 GOLDEN = _json.loads((_pathlib.Path(__file__).resolve().parents[1] / "app/src/agent/contract/manifest.golden.json").read_text("utf-8"))["capabilities"]
+#: R1: the golden manifest is the flag-OFF request (no dateWindow anywhere); the browser adds each capability's declared window
+#: only while research_bounds is on. TABLE is the PR's declared set (pinned against the live registry in agentResearchDateWindows).
+TABLE = {"breadth.show": {"lo": "start", "hi": "end"}, "breadth.history": {"lo": "start", "hi": "end"},
+         "periodSort.run": {"lo": "start", "hi": "end"}, "history.afterEvent": {"lo": "since", "hi": None},
+         "stock.periodChange": {"lo": "start", "hi": "end"}, "stock.callSearch": {"lo": "since", "hi": None}}
+GOLDEN_ON = [{**c, "dateWindow": TABLE[c["name"]]} if c["name"] in TABLE else c for c in GOLDEN]
 EDGE_NAMES = ("since", "start", "from", "end", "until")
 
 
@@ -195,17 +201,18 @@ def test_b1_exactly_the_declared_golden_capabilities_are_checked_and_no_other_st
             continue
         candidates.add(c["name"])
         plan = env("apply", ops=[{"action": c["name"], "target": "c1", "args": {k: "chart:1" for k in edges}}])
-        if turn.research_bounds_problem(plan, GOLDEN, msg):
+        if turn.research_bounds_problem(plan, GOLDEN_ON, msg):
             checked.add(c["name"])
     assert {"drawing.duplicateTo", "chartSetup.copyLook", "indicatorCopy.copyTo"} <= candidates
     assert checked == {"breadth.show", "breadth.history", "periodSort.run"}
-    assert checked == {c["name"] for c in GOLDEN if c.get("dateWindow")}
+    assert checked == {c["name"] for c in GOLDEN_ON if c.get("dateWindow")}
+    assert not any("dateWindow" in c for c in GOLDEN)                     # R1: the flag-off request carries none
 
 
 def test_b1_the_reported_false_positive_a_compact_duplicateTo_from_is_never_a_date():
     msg = "copy the drawings from chart 1 to chart 3 and set them all to show since 2020"
     dup = {"action": "drawing.duplicateTo", "target": "c1", "args_json": _json.dumps({"from": "chart:1"})}
-    assert turn.research_bounds_problem(env("apply", ops=[dup]), GOLDEN, msg) is None
+    assert turn.research_bounds_problem(env("apply", ops=[dup]), GOLDEN_ON, msg) is None
 
 
 # ── B3: compact ops ({action, target, args_json}) ───────────────────────────────────────────────────────────────────
@@ -262,3 +269,34 @@ def test_n1_an_unbounded_final_plan_is_said_even_with_no_earlier_mark():
     final = {"disposition": "apply", "ops": [op("history.afterEvent", symbol="AAA", since=None)]}
     out = turn.research_dates_unbounded(final, usage, SINCE, ALL)
     assert out.get("dates_unbounded") == "since 2015" and usage.get("research_bounds") == "unbounded"
+
+
+# ── R2 (blind review): only SERVED entries' windows count; a sent-but-not-served entry never repairs or says the note ─────
+def test_r2_a_sent_but_not_served_entry_with_a_date_window_never_triggers_the_repair_or_the_note():
+    """An entry the server leaves out (validate_manifest: an args schema outside its subset, here `format`) is not served, so
+    its dateWindow is never read: its op gets no repair round and no dates_unbounded. Kills MW6 (rb_caps not filtered to
+    the served names): the repair round would call the model a second time (TooManyCalls) and say the note."""
+    ghost = {**EVENT, "name": "history.afterEventGhost",
+             "args": {"type": "object", "properties": {"symbol": {"type": "string"}, "since": {"type": ["string", "null"], "format": "date"}},
+                      "required": ["symbol", "since"], "additionalProperties": False}}
+    assert "history.afterEventGhost" not in {c["name"] for c in turn.validate_manifest(ALL + [ghost])}
+    c = bounded(_resp(env("apply", ops=[op("history.afterEventGhost", symbol="AAA", since=None)])))
+    # the plan names an action UCT does not serve, so the turn ends in UCT's own refusal (TurnError) after ONE call; under MW6
+    # the research-bounds repair would call the model again first (TooManyCalls, a BaseException: never a TurnError)
+    with pytest.raises(turn.TurnError):
+        turn.run_turn(message=SINCE, context=CTX, history=[], capabilities=ALL + [ghost], caller=c)
+    assert len(c.calls) == 1
+
+
+def test_r1_the_config_key_is_absent_while_off_and_true_only_at_exactly_1(monkeypatch):
+    """R1: the browser sends `dateWindow` only while /api/agent/config says research_bounds; ABSENT while off, so the config
+    body (and every planner request) is master's."""
+    from api.routers import uct_agent as router
+    for v in (None, "", "0", "true", "on"):
+        if v is None:
+            monkeypatch.delenv(turn.RESEARCH_BOUNDS_ENV, raising=False)
+        else:
+            monkeypatch.setenv(turn.RESEARCH_BOUNDS_ENV, v)
+        assert "research_bounds" not in router.agent_config(user={"id": 1}), v
+    monkeypatch.setenv(turn.RESEARCH_BOUNDS_ENV, "1")
+    assert router.agent_config(user={"id": 1})["research_bounds"] is True

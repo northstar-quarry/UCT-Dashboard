@@ -46,6 +46,10 @@ export const CARRY_CODES = Object.freeze({
 export function carryoverOn() {
   try { return typeof agentClient.serverCarryover === 'function' && agentClient.serverCarryover() === true } catch { return false }
 }
+/** UCT_AGENT_RESEARCH_BOUNDS (config `research_bounds`): the same reading, for capabilities.manifestFor's `dateWindows` (#4163 R1) */
+export function researchBoundsOn() {
+  try { return typeof agentClient.serverResearchBounds === 'function' && agentClient.serverResearchBounds() === true } catch { return false }
+}
 /** UCT_AGENT_CHOOSE_LINES (config `choose_lines`): the same reading, for capabilities.manifestFor's `chooseLines` */
 export function chooseLinesOn() {
   try { return typeof agentClient.serverChooseLines === 'function' && agentClient.serverChooseLines() === true } catch { return false }

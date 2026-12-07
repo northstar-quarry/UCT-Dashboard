@@ -19,7 +19,7 @@
 import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
-import { chooseLinesOn } from './carryover'
+import { chooseLinesOn, researchBoundsOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps } from './useAgent'
 import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
@@ -455,7 +455,7 @@ export function createStepRunner() {
       const { host, capCtx, memoryRef, conversationRef, mark } = deps
       paused = null
       // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
-      const full = manifestFor({ ...capCtx, manageIndicators, chooseLines: chooseLinesOn() })
+      const full = manifestFor({ ...capCtx, manageIndicators, chooseLines: chooseLinesOn(), dateWindows: researchBoundsOn() })
       await refreshContext(1500, { host })
       mark?.('context:refreshed')
       const { context, refMap } = buildContext(host, { ...capCtx, message: text })
