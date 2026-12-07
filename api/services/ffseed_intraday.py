@@ -456,6 +456,72 @@ def save_depth(asked: dict) -> None:
         log.warning("[ffseed-intraday] could not write the depth record")
 
 
+def serve_reach_days(tf: str) -> int:
+    """The furthest back (calendar days) the serve path reads a timeframe from the provider (`bars_fetch` max_lookback).
+    Read from its source, so the two cannot drift (`tests/test_ffseed_intraday.py` holds this to the number there)."""
+    import inspect
+    import re
+    from api.services import bars_fetch
+    m = re.search(r"max_lookback\s*=\s*\{([^}]*)\}", inspect.getsource(bars_fetch))
+    table = {int(k): int(v) for k, v in re.findall(r"(\d+)\s*:\s*(\d+)", m.group(1))} if m else {}
+    return table[int(tf)]
+
+
+#: A listing this many days or more after the day a depth request started lies INSIDE the request: nothing older exists
+#: (the serve path's own rule for a young listing, `bars_fetch` `starts_inside`).
+LISTED_INSIDE_DAYS = 7
+
+
+def whole_series(asof: date, *, asked: Optional[dict] = None,
+                 first_daily: Optional[Callable[[str], Optional[int]]] = None,
+                 daily_count: Optional[Callable[[str], int]] = None,
+                 reach: Optional[Callable[[str], int]] = None) -> Callable[[str, str], bool]:
+    """`(symbol, tf) -> bool`: has this store been given EVERY regular-session bar of the series that the server can
+    serve as of `asof`? What lets a pack name a short copy complete (`ffseed.build_tf`, trailer `rth_whole`), so a
+    device paints a thin or young ticker at once instead of waiting on the server for rows that do not exist.
+
+    Proved only from the depth record (`load_depth`: the earliest day a fault-free provider request for the series
+    began; a derived timeframe's is its base's), one of two ways:
+      REACH    the request began on or before the day the serve path itself reads back to (`serve_reach_days`);
+      LISTING  the symbol's first DAILY bar is `LISTED_INSIDE_DAYS` or more after the day the request began, and the
+               daily series is short enough to be the store's whole one (under the daily pack's depth): it listed
+               inside the request, so there is nothing older.
+    Anything unknown or unreadable: False (the copy is then an ordinary short one, as before)."""
+    led = asked if asked is not None else load_depth()
+    _, derived, base = tf_roles()
+    reach = reach or serve_reach_days
+
+    def _first_daily(sym: str) -> Optional[int]:
+        from api.services import bars_sqlite
+        ft = bars_sqlite.get_first_ts(sym, "D")
+        return int(ft) if ft is not None else None
+
+    def _daily_count(sym: str) -> int:
+        from api.services import bars_sqlite
+        return int(bars_sqlite.get_count(sym, "D") or 0)
+
+    first_daily = first_daily or _first_daily
+    daily_count = daily_count or _daily_count
+
+    def proved(sym: str, tf: str) -> bool:
+        try:
+            was = (led.get(base if tf in derived else str(tf)) or {}).get(sym)
+            if not was:
+                return False
+            began = date.fromisoformat(was)
+            if began <= asof - timedelta(days=int(reach(str(tf)))):
+                return True
+            ymd = first_daily(sym)
+            if ymd is None or not (0 < daily_count(sym) < ffseed.depth_for("D")):
+                return False
+            listed = date(int(ymd) // 10000, int(ymd) // 100 % 100, int(ymd) % 100)
+            return listed >= began + timedelta(days=LISTED_INSIDE_DAYS)
+        except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+            return False
+
+    return proved
+
+
 #: ABSENT (2026-12-06). Measured on the 2026-12-04 pass: 1,451 of 13,413 symbols answered EMPTY at 5m. Such a symbol
 #: is in no pack, a typed visit to it waited a server round trip (200 to 700 ms) to learn there is nothing to draw, and
 #: nothing recorded that the provider had been asked and holds nothing. This ledger does: per provider timeframe and

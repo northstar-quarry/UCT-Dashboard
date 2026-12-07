@@ -77,7 +77,7 @@ export function encodeSeedBody(rows, { tunit }) {
 }
 
 /** A whole timeframe pack: {SYM: rows} → UFFSEED1 bytes. */
-export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '2026-11-18', comp = 'gzip', whole = null } = {}) {
+export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '2026-11-18', comp = 'gzip', whole = null, rthWhole = null } = {}) {
   const tunit = SEED_TUNIT[tf]
   const asofN = Number(asof.replace(/-/g, ''))
   const blobs = []
@@ -94,6 +94,8 @@ export function seedPackOf(bySym, { tf = 'D', build = '20261119T0131Z', asof = '
   const tr = { asof, basis: 'served', build, comp, depth, fields: [...SEED_FIELDS], grid: 'rth', kind: 'ffseed', symbols, tf, tunit, v: 1 }
   // `whole`: {partial: [syms]} writes the full-depth daily pack's keys (codec.wholeOf); null writes none
   if (whole) { tr.whole = true; tr.partial = [...(whole.partial || [])] }
+  // `rthWhole`: [syms] writes an intraday pack's `rth_whole` key (codec.rthWholeOf); null writes none
+  if (rthWhole) tr.rth_whole = [...rthWhole]
   const trailer = new TextEncoder().encode(JSON.stringify(tr))
   const out = new Uint8Array(at + trailer.length + 16)
   let p = 0
