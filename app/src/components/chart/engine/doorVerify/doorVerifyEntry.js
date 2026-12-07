@@ -34,7 +34,8 @@ export function formulaDefinition(envelope, { sym, tf } = {}) {
   if (!isObj(envelope)) return { skip: 'no-envelope' }
   const { state, result } = applyTurn(newAuthoringState(), envelope, { gateCtx: { symbol: sym, tf } })
   if (!result || result.status === 'refused' || result.status === 'question' || !state.working) {
-    return { skip: `patch-${(result && result.status) || 'unknown'}` }
+    return { skip: `patch-${(result && result.status) || 'unknown'}`,
+      why: JSON.stringify((result && result.errors) || []).slice(0, 300) }
   }
   return { definition: state.working }
 }
@@ -112,7 +113,7 @@ export function answer(req) {
     const where = { sym: typeof r.sym === 'string' ? r.sym : '', tf: typeof r.tf === 'string' ? r.tf : 'D' }
     const built = r.lane === 'formula' ? formulaDefinition(r.envelope, where)
       : r.lane === 'pine' ? pineDefinition(r.source) : { skip: 'unknown-lane' }
-    if (built.skip) return { ok: false, skip: built.skip }
+    if (built.skip) return { ok: false, skip: built.skip, why: built.why }
     const t0 = clock()
     const full = columnsOf(built.definition, bars, where)
     if (full.skip) return { ok: false, skip: full.skip, why: full.why }
