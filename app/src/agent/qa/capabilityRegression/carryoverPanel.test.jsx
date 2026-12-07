@@ -6,11 +6,11 @@
 //   bounded: the turn after an unrelated turn carries nothing from two turns back.
 // ⛔ Carry-over is behind UCT_AGENT_CARRYOVER (default OFF): these run with the config's `carryover: true`; the first case
 // runs the server default (no key) and pins that nothing is carried.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { registerBuiltins } from '../../builtins'
 import '../../terminalWaves'
-import { allCapabilityNames } from '../../capabilities'
+import { allCapabilityNames, registerCapability } from '../../capabilities'
 import { _resetAgentConfig } from '../../agentClient'
 import { _unregisterStudyForTest, studyArmed } from '../../capabilities/study'
 import { _setCarryoverForTest } from '../../carryover'
@@ -131,5 +131,64 @@ describe('carry-over through the real panel (UCT_AGENT_CARRYOVER on)', () => {
     await say(FOLLOW_UP)
     await waitFor(() => expect(turns.length).toBe(3), { timeout: 8000 })
     expect(turns[2].routing?.carried || []).not.toContain('study.run')
+  }, 60000)
+})
+
+// ── the CLIENT half of "default OFF = master" (review of 7cdf6139): a NON-EMPTY carry, and the `choose` lines ──────────────
+// "open the screener" runs app.open on the instant path: it is RECORDED as run, but routing never pins it for the next
+// message, so with the flag on the next request carries it (`routing.carried: ['app.open']`). With the server default (no
+// `carryover` key) the same two turns must send exactly what a panel with the carry-over seam disabled outright sends.
+const SEAM_TURN1 = 'open the screener'
+const bodyOf = ({ conversationId: _c, ...b }) => JSON.stringify(b)
+async function twoTurns(cfg, seamOn = true) {
+  cleanup(); turns = []; _unregisterStudyForTest(); _resetAgentConfig(); _setCarryoverForTest(seamOn); config = cfg
+  const say = await mount()
+  script = () => answer()
+  await say(SEAM_TURN1)
+  await say(OTHER)
+  await waitFor(() => expect(turns.length).toBeGreaterThanOrEqual(1), { timeout: 8000 })
+  return turns[turns.length - 1]
+}
+
+describe('flag OFF with a NON-EMPTY carry: the request is the seam-disabled request, byte for byte', () => {
+  it('control (flag on): the instant-path app.open IS carried into the next request', async () => {
+    const on = await twoTurns(ARMED)
+    expect(on.routing?.carried).toEqual(['app.open'])
+  }, 60000)
+  it('server default (no `carryover` key): nothing carried, no extra name, the body equals the seam-disabled body', async () => {
+    const off = await twoTurns(DEFAULT_OFF)
+    const disabled = await twoTurns(DEFAULT_OFF, false)
+    expect(off.routing?.carried).toBeUndefined()
+    expect(off.capabilities.map(c => c.name)).toEqual(disabled.capabilities.map(c => c.name))
+    expect(bodyOf(off)).toBe(bodyOf(disabled))
+  }, 60000)
+})
+
+// UCT_AGENT_CHOOSE_LINES: a test-only capability that DECLARES `choose` (ungrouped, so it is in every routed request)
+describe('flag OFF (no `choose_lines`): the planner-v1 request carries no choose text', () => {
+  let undo = null
+  beforeAll(() => {
+    undo = registerCapability({ name: 'zzprobe.choose', surfaces: ['*'], target: 'market', query: true, summary: 'Test-only capability.',
+      args: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'], additionalProperties: false },
+      choose: { words: ['zzprobeword'], when: 'a test-only question.', notWhen: {} }, answer: () => ({ text: 'x' }) })
+  })
+  afterAll(() => { if (typeof undo === 'function') undo() })
+  const sent = async (cfg) => {
+    cleanup(); turns = []; _unregisterStudyForTest(); _resetAgentConfig(); config = cfg
+    const say = await mount()
+    script = () => answer()
+    await say(OTHER)
+    await waitFor(() => expect(turns.length).toBe(1), { timeout: 8000 })
+    return turns[0]
+  }
+  it('server default: no entry has `choose` and no request text says "Use it for:"', async () => {
+    const b = await sent(DEFAULT_OFF)
+    expect(b.capabilities.map(c => c.name)).toContain('zzprobe.choose')
+    expect(b.capabilities.filter(c => 'choose' in c).map(c => c.name)).toEqual([])
+    expect(JSON.stringify(b)).not.toContain('Use it for:')
+  }, 60000)
+  it('control (`choose_lines: true`): the declaring capability carries its line', async () => {
+    const b = await sent({ ...DEFAULT_OFF, choose_lines: true })
+    expect(b.capabilities.find(c => c.name === 'zzprobe.choose')?.choose).toBe('Use it for: a test-only question.')
   }, 60000)
 })
