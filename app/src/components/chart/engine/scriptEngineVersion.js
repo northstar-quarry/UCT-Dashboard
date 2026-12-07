@@ -292,7 +292,8 @@
  *  (defaults counted) are pairwise disjoint, the call's count picks it (`sameTyByArity`, `resolveMethod`), where every
  *  such script refused `runtime:udt-method` (jason5480/chrono_utils/7 `init`; trailing-take-profit). Overlapping or
  *  equal counts and a count none takes still refuse by name. runtime/__tests__/methodOverloadArity.test.js. */
-export const SCRIPT_ENGINE_VERSION = 103
+/** 104 = (engine 104; coverage C audit item 8; feat/coverage-c-ta-range) `ta.range(source, length)` IS SERVED, both lanes: `ta.highest(source, length) - ta.lowest(source, length)` (pine.js BUILTIN_CALL_TREE `range`, modern spelling only), where it refused `pine:function` naming `ta.range`. Rail ast/taRangeBuiltin.test.js (every bar against the window's max - min). */
+export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
