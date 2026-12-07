@@ -106,7 +106,7 @@ export function streamingEnabled() {
 }
 // Whether THIS server streams turns (GET /api/agent/config, read once when the Agent opens). Until it
 // has answered yes, every turn is asked the old way — a server with streaming off sees no change at all.
-let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, carryover: false, chooseLines: false, failed: false, inflight: null, at: 0 }
+let serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, carryover: false, chooseLines: false, researchBounds: false, failed: false, inflight: null, at: 0 }
 const CONFIG_TTL_MS = 5 * 60 * 1000
 export function loadAgentConfig() {
   if (serverStream.inflight) return serverStream.inflight
@@ -125,6 +125,7 @@ export function loadAgentConfig() {
       serverStream.study = !!(c && c.study === true)            // Research S4 (UCT_AGENT_STUDY, a listed admin only): absent = off
       serverStream.carryover = !!(c && c.carryover === true)    // carry-over tools (UCT_AGENT_CARRYOVER, default OFF): absent = off
       serverStream.chooseLines = !!(c && c.choose_lines === true)  // tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF): absent = off
+      serverStream.researchBounds = !!(c && c.research_bounds === true)  // research bounds (UCT_AGENT_RESEARCH_BOUNDS, default OFF): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
     .catch(() => { serverStream.failed = true; return serverStream.on })
@@ -144,13 +145,17 @@ export const serverDataKinds = () => (serverStream.data === true && Array.isArra
 // News -> Agent (UCT_AGENT_NEWS): true / false once the config has answered (false on any error, or an Agent this
 // server does not serve), null while it has not.
 export const serverNewsState = () => (serverStream.at ? serverStream.news === true : (serverStream.failed ? false : null))
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, carryover: false, chooseLines: false, failed: false, inflight: null, at: 0 } }
+export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, carryover: false, chooseLines: false, researchBounds: false, failed: false, inflight: null, at: 0 } }
 // carry-over tools (UCT_AGENT_CARRYOVER -> config `carryover`, default OFF): false until the config has answered true, and on
 // any error. Off, every request is master's (carryover.js routeWith).
 export const serverCarryover = () => serverStream.carryover === true
 // tool-choice lines (UCT_AGENT_CHOOSE_LINES -> config `choose_lines`, default OFF): false until the config has answered true,
 // and on any error. Off, no manifest entry carries `choose` (capabilities.manifestFor ctx.chooseLines).
 export const serverChooseLines = () => serverStream.chooseLines === true
+// research bounds (UCT_AGENT_RESEARCH_BOUNDS -> config `research_bounds`, default OFF): false until the config has answered true,
+// and on any error. Off, no manifest entry carries `dateWindow` (capabilities.manifestFor ctx.dateWindows), so every
+// planner request is byte for byte master's (#4163 R1).
+export const serverResearchBounds = () => serverStream.researchBounds === true
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true

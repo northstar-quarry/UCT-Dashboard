@@ -554,6 +554,7 @@ const SPECS = {
     answer: (_snap, args) => answerStudy(args || {}),
   }),
   period: () => registerCapability({ ...COMMON,
+    dateWindow: { lo: 'start', hi: 'end' },   // #4163: the ranking's two dates (server research-bounds check)
     name: 'stock.periodChange',           // a LITERAL: the server's local-only mirror rail reads it
     localOnly: true,                    // ⛔ a model-isolated kind: the member sees the card, a model never sees a value
     summary: 'EVERY US STOCK\'s CHANGE BETWEEN TWO DATES as UCT RANKED it (the PCHG RANKING): the BIGGEST GAINERS or LOSERS with their CLOSES, SECTOR and INDUSTRY. '

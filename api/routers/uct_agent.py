@@ -270,7 +270,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"carryover": True} if carryover_enabled() else {}),
             # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
             # browser sends no `choose` and the manifest is master's
-            **({"choose_lines": True} if turn.choose_lines_enabled() else {})}
+            **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
+            # research bounds (UCT_AGENT_RESEARCH_BOUNDS, default OFF; turn.research_bounds_enabled): ABSENT while off, so the
+            # browser sends no `dateWindow` and every planner request is byte for byte master's (#4163 R1)
+            **({"research_bounds": True} if turn.research_bounds_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

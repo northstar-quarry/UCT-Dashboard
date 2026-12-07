@@ -74,7 +74,7 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn, researchBoundsOn } from './carryover'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -790,6 +790,9 @@ const atCommitOrder = (stack, entry) => {
 const PREFIX_SAID = /^I didn['’]t (?:change|add) (?:it|anything):\s*/
 const SUFFIX_SAID = /\s*Nothing (?:was|has) changed(?: yet)?\.?$/
 const bareReason = (r) => String(r ?? '').replace(PREFIX_SAID, '').replace(SUFFIX_SAID, '')
+// RESEARCH BOUNDS: UCT's fixed sentence when a research lookup could not be limited to the dates the member stated. The phrase
+// is the member's own date words, as the server read them (date_bounds.stated_in), shown back to them, capped.
+export const researchDatesNote = (phrase) => `Your question limits the dates (“${String(phrase).replace(/[“”"]/g, '').trim().slice(0, 60)}”), but this lookup couldn't be limited to them, so its result isn't limited to those dates.`
 // `nameOf(refusal)` (12-06): which change a refusal of ONE op is about (executor.refusedOpName) — said before its reason
 export function refusalText(refusals, nameOf = null) {
   const named = (r) => { const n = nameOf && Number.isInteger(r?.index) && r.index >= 0 ? nameOf(r) : null; return n ? `for ${n}, ${bareReason(r.reason)}` : bareReason(r.reason) }
@@ -3619,7 +3622,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
       // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
       const chooseLines = chooseLinesOn()
-      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines }), { armed: studyArmed() })
+      const dateWindows = researchBoundsOn()      // #4163 R1: research bounds (config `research_bounds`, default OFF)
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines, dateWindows }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3868,6 +3872,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // card would do — when UCT then refuses the plan, the refusal REPLACES it (it is taken back below), never both
       const replyId = env.reply && !bareAck && (!localPlan || env.local_notice === true) ? nid() : null
       if (replyId) push({ id: replyId, role: 'agent', text: env.reply, sources })
+      // RESEARCH BOUNDS (server UCT_AGENT_RESEARCH_BOUNDS): the plan still does not carry the date bound the member stated, after
+      // the server's one repair round. It runs, and the member is TOLD in UCT's fixed words (never silently wider)
+      if (typeof env.dates_unbounded === 'string' && env.dates_unbounded.trim()) push({ role: 'outcome', text: researchDatesNote(env.dates_unbounded) })
       if (p?.kind === 'proposal') { pendingRef.current = null; patchItem(p.id, { status: 'replaced' }) }
       // A reference that names a context target (a saved list's ref) is bound to
       // that target's own read-only producer before the refs are translated.

@@ -175,6 +175,7 @@ export function registerPeriodSortCapabilities() {
   registerCapability({
     ...common,
     name: 'periodSort.run',
+    dateWindow: { lo: 'start', hi: 'end' },   // #4163: the period's date edges (server research-bounds check)
     summary: 'Tools → Period Sort: rank US common stocks (or themes, sectors, industries) by their % change between a start and an end date, in a floating results panel — the popover\'s own Sort. Replay mode hides bars after the end date on every chart; Mark start draws the start date. A view: not saved; Undo closes it.',
     hints: 'start / end = YYYY-MM-DD or the member\'s words ("oct 1"); end null = today. group = stocks | theme | sector | industry ("rank sectors since …" = sector). '
       + 'replay = true only when asked to hide bars after the end ("as of the end date"); false otherwise — exactly as the popover, Sort without Replay mode also turns an active replay off. '

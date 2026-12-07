@@ -617,6 +617,7 @@ export function registerTerminalWave2Capabilities() {
   }
   if (!unregister.callSearch && kindServed(KINDS.callSearch)) {
     unregister.callSearch = registerCapability({
+      dateWindow: { lo: 'since', hi: null },   // #4163: the search's start date (server research-bounds check)
       name: 'stock.callSearch',         // a LITERAL: the server's local-only mirror rail reads it
       surfaces: ['*'],
       target: 'market', query: true,

@@ -370,3 +370,71 @@ def plan_of_op(op: Any) -> Optional[dict]:
     except (TypeError, ValueError):
         return None
     return p if isinstance(p, dict) else None
+
+
+#: B1 (blind review of #4163): a research op's date window is DECLARED by its capability (`dateWindow: {lo, hi}`, the arg
+#: names of its lower / upper date edge), never guessed from arg names: drawing.duplicateTo, chartSetup.copyLook and
+#: indicatorCopy.copyTo have a NON-date string `from` (the source chart). The declaration is honoured only when each
+#: named edge is a string-typed arg of that capability's own schema; anything else declares no window.
+def window_of(cap: Any) -> tuple:
+    """(lo arg name or None, hi arg name or None) from a manifest entry's `dateWindow`, checked against its args schema."""
+    if not isinstance(cap, dict) or not isinstance(cap.get("dateWindow"), dict):
+        return None, None
+    props = ((cap.get("args") or {}).get("properties") or {}) if isinstance(cap.get("args"), dict) else {}
+
+    def ok(k):
+        t = props.get(k, {}).get("type") if isinstance(k, str) and isinstance(props.get(k), dict) else None
+        return t == "string" or (isinstance(t, list) and "string" in t)
+    lo, hi = cap["dateWindow"].get("lo"), cap["dateWindow"].get("hi")
+    lo, hi = (lo if ok(lo) else None), (hi if ok(hi) else None)
+    return (lo, hi) if (lo or hi) else (None, None)
+
+
+def _edge(v: Any, side: str) -> Optional[str]:
+    """An arg value read as a resolved edge (YYYY, YYYY-MM or YYYY-MM-DD -> the first / last day), else None."""
+    m = ABS_RE.match(v.strip()) if isinstance(v, str) else None
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2)) if m.group(2) else None, int(m.group(3)) if m.group(3) else None
+    try:
+        return (first_day(y, mo, d) if side == "lo" else last_day(y, mo, d)).isoformat()
+    except ValueError:
+        return None
+
+
+def op_window_problem(action: str, window: tuple, args: Any, text: Any) -> Optional[str]:
+    """Why a research op whose args carry a date window does not carry the bound the member stated, else None (a sentence
+    the model can act on; it quotes only the member's date phrase and the expected ISO dates, never a market value).
+    Exactly plan_problem's comparison (each stated date against the op's resolved edge, in its own direction); a RELATIVE
+    phrase needs no particular date; an EVENT-anchored phrase ("since the March 2020 low") is never forced onto a plain
+    date arg (UCT resolves anchors, a guessed date would be worse), so the op is then not checked at all."""
+    lo_k, hi_k = window if isinstance(window, tuple) and len(window) == 2 else (None, None)
+    if not (lo_k or hi_k) or not isinstance(args, dict):
+        return None
+    found = _found(text)
+    if not found or any(k in ("anchor", "correction") for _p, k, _m in found):
+        return None
+    have = {"lo": _edge(args.get(lo_k), "lo") if lo_k else None, "hi": _edge(args.get(hi_k), "hi") if hi_k else None}
+    key = {"lo": lo_k, "hi": hi_k}
+    checks, periods = [], []
+    for p, kind, m in found:
+        exp = _expect(kind, m) or []
+        if kind in ("pair", "decade") or (len(exp) == 2 and kind == "prep"):
+            periods.append((p, exp))
+        else:
+            checks += [(p, side, ok) for side, ok in exp]
+    if len(periods) >= 2:
+        los = [next(iter(ok)) for _p, e in periods for side, ok in e if side == "lo"]
+        his = [next(iter(ok)) for _p, e in periods for side, ok in e if side == "hi"]
+        span = ", ".join(p for p, _e in periods)
+        checks += [(span, "lo", {min(los)}), (span, "hi", {max(his)})]
+    else:
+        checks += [(p, side, ok) for p, e in periods for side, ok in e]
+    for p, side, ok in checks:
+        if not key[side]:
+            continue                                  # this tool has no such edge: nothing to carry it in
+        if have[side] not in ok:
+            return (f"The member's request limits the dates (\"{p}\"): {action}'s {key[side]} must be "
+                    f"{' or '.join(sorted(ok))} (YYYY-MM-DD), but it is {have[side] or 'not set'}. "
+                    "Write the date the member named, exactly; never a guessed or relative date.")
+    return None
