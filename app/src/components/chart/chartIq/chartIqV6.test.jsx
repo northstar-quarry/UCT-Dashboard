@@ -67,7 +67,7 @@ describe('the overlay draws v6 marks through the chart', () => {
   it('a level is drawn at the chart\'s own y for its price and runs to the price scale', () => {
     const { container } = mount()
     const d = container.querySelector('[data-mark-id="sr:104.00"] path').getAttribute('d')
-    expect(d).toBe(`M ${X(FIX.areas.sr[0].d0)} ${(130 - 104) * 6} H ${600 - SCALE_W}`)
+    expect(d).toBe(`M ${X(FIX.areas.sr[0].d0)} ${(130 - 104) * 6} H ${800 - SCALE_W}`)
   })
   it('the trendline runs 3 bars past the last bar', () => {
     const { container } = mount()
