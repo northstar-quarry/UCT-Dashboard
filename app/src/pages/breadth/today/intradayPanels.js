@@ -100,12 +100,27 @@ export const PANEL_BY_ID = Object.fromEntries(PANEL_CATALOG.map(p => [p.id, p]))
 export const CUSTOM_GROUP = 'Custom'
 export const CUSTOM_ID_RE = /^custom:[0-9a-f]{12}$/
 export const isCustomId = id => typeof id === 'string' && CUSTOM_ID_RE.test(id)
-const CUSTOM_KIND = { count: 'count', pct: 'pct', net: 'net' }
+// (owner 2026-12-06) a median / mean reads with 2 signed decimals ('avg'), a ratio with 2 decimals
+const CUSTOM_KIND = { count: 'count', pct: 'pct', net: 'net', ratio: 'ratio', median: 'avg', mean: 'avg' }
+// (owner 2026-12-05) `better: 'lower'` (fewer stocks at their low is good news) turns the line's colors and its ▲▼ the
+// other way; `lateStart`: a line measured against the day's own high / low starts at 9:35 (the server drops the first
+// minutes, when every stock's range is a few cents wide), so its change reads "since 9:35".
+// (owner 2026-12-06) a metric counts its OWN universe (set when it is built): the card reads it from the metric, never
+// from the card's universe chip, and `startMin` says when its line starts (9:35 day range, 9:45 a 15-minute range…).
 export const customDefOf = m => ({
   id: m.key, label: m.name, kind: CUSTOM_KIND[m.measure] ?? 'count', group: CUSTOM_GROUP,
-  series: [{ key: m.key, label: m.name }], uctOnly: true, custom: true, about: m.readback,
+  series: [{ key: m.key, label: m.name, ...(m.better === 'lower' ? { better: 'lower' } : {}) }],
+  custom: true, about: m.readback, universe: m.universe || 'uct', ...(m.by ? { by: m.by } : {}),
+  // the chip's words: the member's list / scan by name, else the universe
+  universeLabel: m.within?.name || universeShort(m.universe || 'uct'),
   ...(m.measure === 'net' ? { zero: true } : {}),
+  ...(m.late_start ? { lateStart: true, startMin: Number(m.start_min) || 5 } : {}),
 })
+/** "9:35" for a line that starts 5 minutes after the open. */
+export const startClock = (min = 5) => {
+  const t = 9 * 60 + 30 + min
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+}
 let customIds = []
 /** The member's custom metrics, as panel defs (replaces the previous set). */
 export function setCustomDefs(metrics) {
@@ -120,7 +135,7 @@ export function setCustomDefs(metrics) {
 export const customCatalog = () => customIds.map(id => PANEL_BY_ID[id]).filter(Boolean)
 const customPlaceholder = id => ({
   id, label: 'Custom metric', kind: 'count', group: CUSTOM_GROUP, series: [{ key: id, label: 'Custom metric' }],
-  uctOnly: true, custom: true, pending: true,
+  custom: true, pending: true,
 })
 /** The def a panel id draws: a catalog metric, a loaded custom one, or a custom one still loading. */
 export const panelDef = id => PANEL_BY_ID[id] ?? (isCustomId(id) ? customPlaceholder(id) : undefined)
@@ -204,13 +219,24 @@ export const TITLE_MAX = 40
 // ── universes (owner 2026-12-01: "UCT, Nasdaq, NYSE, or US stocks") ─────────────────────────────
 
 export const UNIVERSE_IDS = MONITOR_UNIVERSES.map(u => u.id)
-export const universeShort = id => MONITOR_UNIVERSES.find(u => u.id === id)?.label ?? 'UCT'
+/** (owner 2026-12-06) the stocks a custom metric counts (the builder's and the Lab's dropdown). */
+// (owner 2026-12-06) a custom metric can also count an index's members
+export const INDEX_UNIVERSES = [
+  { id: 'sp500', label: 'S&P 500' }, { id: 'ndx', label: 'Nasdaq-100' }, { id: 'dow', label: 'Dow' },
+  { id: 'r2k', label: 'Russell 2000' },
+]
+export const UNIVERSE_CHOICES = [...MONITOR_UNIVERSES, ...INDEX_UNIVERSES].map(u => ({ value: u.id, label: u.label }))
+export const universeShort = id => [...MONITOR_UNIVERSES, ...INDEX_UNIVERSES].find(u => u.id === id)?.label ?? 'UCT'
 
 /** Can `def` be drawn over universe `u`? Market-wide panels read UCT's feed on any universe. */
-export const metricInUniverse = (def, u) => !!def && (u === DEFAULT_UNIVERSE || !def.uctOnly || !!def.market)
+export const metricInUniverse = (def, u) => !!def && (u === DEFAULT_UNIVERSE || !def.uctOnly || !!def.market || !!def.custom)
 
-/** The universe whose feed a panel reads: its own, except a market-wide panel (always UCT). */
-export const feedUniverse = p => (panelDef(p?.id)?.market ? DEFAULT_UNIVERSE : (p?.universe ?? DEFAULT_UNIVERSE))
+/** The universe whose feed a panel reads: its own, except a market-wide panel (always UCT) and a custom metric (its
+ *  line joins UCT's session path whatever universe it counts; owner 2026-12-06). */
+export const feedUniverse = p => {
+  const def = panelDef(p?.id)
+  return def?.market || def?.custom ? DEFAULT_UNIVERSE : (p?.universe ?? DEFAULT_UNIVERSE)
+}
 
 /**
  * A series' default color, in the app theme's own chart colors (owner 2026-12-01: on Slate the lines use
@@ -223,7 +249,7 @@ export const feedUniverse = p => (panelDef(p?.id)?.market ? DEFAULT_UNIVERSE : (
 export function defaultColor(s, i = 0, change = null) {
   if (s.tone === 'up') return 'var(--br-up)'
   if (s.tone === 'down') return 'var(--br-down)'
-  if (Number.isFinite(change)) return change < 0 ? 'var(--br-down)' : 'var(--br-up)'
+  if (Number.isFinite(change)) return (change < 0) !== (s.better === 'lower') ? 'var(--br-down)' : 'var(--br-up)'
   return THEME_LINES[i] ?? THEME_LINES[0]
 }
 
@@ -239,7 +265,7 @@ export function sanitizePanel(raw) {
   const out = { id: p.id }
   // A universe only where it can be drawn; UCT (the default) is never written.
   if (typeof p.universe === 'string' && p.universe !== DEFAULT_UNIVERSE && UNIVERSE_IDS.includes(p.universe)
-      && !def.market && metricInUniverse(def, p.universe)) out.universe = p.universe
+      && !def.market && !def.custom && metricInUniverse(def, p.universe)) out.universe = p.universe
   if (typeof p.title === 'string' && p.title.trim()) out.title = p.title.trim().slice(0, TITLE_MAX)
   if (p.colors && typeof p.colors === 'object') {
     const colors = {}
@@ -523,6 +549,7 @@ export function fmtPanel(kind, v) {
   if (kind === 'score') return formatNumber(n, { decimals: 1, grouping: false })
   if (kind === 'osc') return `${n > 0 ? '+' : n < 0 ? '−' : ''}${formatNumber(Math.abs(n), { decimals: 1, grouping: false })}`
   if (kind === 'ratio') return formatNumber(n, { decimals: 2, grouping: false })
+  if (kind === 'avg') return `${n > 0 ? '+' : n < 0 ? '−' : ''}${formatNumber(Math.abs(n), { decimals: 2, grouping: false })}`
   if (kind === 'price') return formatNumber(n, { decimals: 2 })
   const whole = formatNumber(Math.round(Math.abs(n)))
   if (kind === 'net') return `${n > 0 ? '+' : n < 0 ? '−' : ''}${whole}`
@@ -536,7 +563,7 @@ export function fmtChange(kind, d) {
   const a = Math.abs(d)
   const body = kind === 'pct' || kind === 'score' || kind === 'osc'
     ? formatNumber(a, { decimals: 1, grouping: false })
-    : kind === 'ratio' || kind === 'price' ? formatNumber(a, { decimals: 2, grouping: false })
+    : kind === 'ratio' || kind === 'price' || kind === 'avg' ? formatNumber(a, { decimals: 2, grouping: false })
       : formatNumber(Math.round(a))
   return `${sign}${body}`
 }
@@ -544,15 +571,18 @@ export function fmtChange(kind, d) {
 /** An axis label: compact, no % sign (the panel's name says it). */
 export function fmtAxis(kind, v) {
   if (!Number.isFinite(v)) return ''
-  if (kind === 'pct' || kind === 'score' || kind === 'osc' || kind === 'ratio' || kind === 'price') {
+  if (kind === 'pct' || kind === 'score' || kind === 'osc' || kind === 'ratio' || kind === 'price' || kind === 'avg') {
     if (Number.isInteger(v)) return v < 0 ? `−${Math.abs(v)}` : String(v)
-    const d = kind === 'ratio' || kind === 'price' ? 2 : 1
+    const d = kind === 'ratio' || kind === 'price' || kind === 'avg' ? 2 : 1
     return `${v < 0 ? '−' : ''}${formatNumber(Math.abs(v), { decimals: d, grouping: false }).replace(/0$/, '').replace(/\.$/, '')}`
   }
   const a = Math.abs(v)
   const s = a >= 10_000 ? `${formatNumber(a / 1000, { decimals: 0, grouping: false })}k` : formatNumber(Math.round(a))
   return `${v < 0 ? '−' : ''}${s}`
 }
+
+/** The tone a series' change is read with: a lower-is-better custom metric reads like a bearish series. */
+export const changeToneOf = s => (s?.better === 'lower' ? 'down' : s?.tone)
 
 /** Change tone: a rise in a bearish series (4% down, new lows) is deterioration. */
 export function changeTone(d, tone) {

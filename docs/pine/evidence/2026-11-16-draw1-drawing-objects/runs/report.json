@@ -3,33 +3,33 @@
   "capture": {
    "scripts": 1046,
    "admitted": 838,
-   "runtimeLane": 233,
+   "runtimeLane": 235,
    "hostLane": 323,
-   "refused": 282,
+   "refused": 280,
    "coreOnly": 51
   },
   "committed": {
    "scripts": 266,
-   "admitted": 195,
-   "runtimeLane": 51,
-   "hostLane": 62,
-   "refused": 82,
+   "admitted": 194,
+   "runtimeLane": 52,
+   "hostLane": 63,
+   "refused": 79,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 240,
    "runtimeLane": 46,
-   "hostLane": 112,
-   "refused": 82,
+   "hostLane": 113,
+   "refused": 81,
    "coreOnly": 7
   },
   "builtin": {
    "scripts": 142,
-   "admitted": 116,
-   "runtimeLane": 28,
-   "hostLane": 72,
-   "refused": 16,
+   "admitted": 117,
+   "runtimeLane": 29,
+   "hostLane": 74,
+   "refused": 14,
    "coreOnly": 30
   }
  },
@@ -2450,7 +2450,7 @@
   },
   {
    "capture": "linear-regression-channel-200-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -9032,7 +9032,7 @@
   },
   {
    "capture": "vw-cf-const-fold-2-spy-1d-2026-11-20",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -13680,9 +13680,9 @@
   },
   {
    "key": "committed:rsi-vwap-indicator__pTI5ZVw9n4",
-   "lane": null,
-   "guard": "budget:lookback",
-   "declined": "budget:lookback",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -16755,7 +16755,7 @@
   {
    "key": "reference:strategyrszigzag-pa-strategy-v41__2186",
    "lane": null,
-   "guard": "pine:request",
+   "guard": "pine:role-order",
    "declined": "runtime:request-with-state",
    "caps": [
     "conditional-ta",
@@ -16771,7 +16771,7 @@
   {
    "key": "reference:strategyrszigzag-pa-strategy-v4__2134",
    "lane": null,
-   "guard": "pine:request",
+   "guard": "pine:role-order",
    "declined": "runtime:request-with-state",
    "caps": [
     "conditional-ta",
@@ -17634,9 +17634,9 @@
   },
   {
    "key": "reference:vwapmvwapema-crossover__N16MOYK6AE",
-   "lane": null,
-   "guard": "budget:lookback",
-   "declined": "budget:lookback",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -18725,9 +18725,9 @@
   },
   {
    "key": "builtin:relative-strength-index__RSI",
-   "lane": null,
-   "guard": "pine:state",
-   "declined": "runtime:conditional-history",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -18801,9 +18801,9 @@
   },
   {
    "key": "builtin:rob-booker-ziv-ghost-pivots__Rob1Booker1G",
-   "lane": null,
-   "guard": "pine:request",
-   "declined": "lower-tf:lookahead",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "realtime-state",
@@ -19064,6 +19064,27 @@
    ]
   },
   {
+   "key": "builtin:volume-weighted-average-price__VWAP",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
+   "caps": [
+    "conditional-ta",
+    "core",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "realtime-state",
+    "reassign",
+    "request-events",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
    "key": "builtin:volume-weighted-moving-average__VWMA",
    "lane": "host",
    "guard": null,
@@ -19164,23 +19185,6 @@
     "realtime-state",
     "request-other",
     "ternary"
-   ]
-  },
-  {
-   "key": "committed:advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4",
-   "lane": null,
-   "caps": [
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "if-block",
-    "obj:table",
-    "realtime-state",
-    "reassign",
-    "request-other",
-    "ternary",
-    "var"
    ]
   },
   {
@@ -20156,7 +20160,7 @@
   },
   {
    "key": "committed:linear-regression-channel-200__243d67c804",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "compound-assign",
     "conditional-ta",

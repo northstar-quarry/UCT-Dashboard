@@ -1870,7 +1870,27 @@ export function compareObjects(vendorObjs, ourObjs, colour = null, records = nul
   return { ...graded, reason: `${graded.reason}; ${said}`, ...named }
 }
 
+/** ⭐ COVERAGE ITEM 5 (2026-12-06) — A POLYLINE TRADINGVIEW DRAWS IS NEVER GRADED AWAY. Until `tv_capture.js` read
+ *  `graphics().dwgpolylines()` no capture held a polyline, so a script whose drawing is a polyline graded on its other
+ *  families alone (multicator-table's seven HUD polylines were never seen).
+ *  ⭐⭐ ENGINE 102 — the runtime lane draws polylines (`runtime/objectStore.js`): a side that COUNTS its polylines
+ *  (`ourObjs.counts.polylines`) is graded on that count in the family loop (and field by field in v2,
+ *  `OBJECTS_V2_FIELDS.polylines`). A side that holds no polyline count (the host lane, which draws none) is still a
+ *  DIVERGE that names TradingView's, never a MATCH. */
+export function polylineGap(vendorObjs, ourObjs = null) {
+  const n = vendorObjs && vendorObjs.counts && Number.isFinite(vendorObjs.counts.polylines) ? vendorObjs.counts.polylines : 0
+  if (ourObjs && ourObjs.counts && Number.isFinite(ourObjs.counts.polylines)) return null
+  return n > 0 ? `TradingView draws ${n} polyline(s) and this chart draws no polyline` : null
+}
+
 function gradeObjects(vendorObjs, ourObjs, colour = null, records = null) {
+  const graded = gradeObjectsBeforePolylines(vendorObjs, ourObjs, colour, records)
+  const gap = polylineGap(vendorObjs, ourObjs)
+  if (!gap || graded.verdict === 'INCONCLUSIVE') return graded
+  return { ...graded, verdict: 'DIVERGE', polylines: vendorObjs.counts.polylines, reason: graded.verdict === 'MATCH' ? gap : `${graded.reason}; ${gap}` }
+}
+
+function gradeObjectsBeforePolylines(vendorObjs, ourObjs, colour = null, records = null) {
   if (!vendorObjs) return { verdict: 'INCONCLUSIVE', reason: 'our side draws objects but the capture recorded none — re-capture with graphics' }
   // ⭐ OUR SCRIPT HAS NO DRAWING PROGRAM AT ALL. That is an answer, not a missing
   // one: if TradingView drew nothing either, the two agree; if it drew something,
@@ -1878,7 +1898,7 @@ function gradeObjects(vendorObjs, ourObjs, colour = null, records = null) {
   // plot-only live capture read INCONCLUSIVE here while both sides drew zero.)
   if (ourObjs && ourObjs.drawsObjects === false) {
     const vc = vendorObjs.counts || {}
-    const vendorTotal = ['lines', 'labels', 'boxes', 'tables', 'tableCells', 'linefills']
+    const vendorTotal = ['lines', 'labels', 'boxes', 'tables', 'tableCells', 'linefills', 'polylines']
       .reduce((n, f) => n + (Number.isFinite(vc[f]) ? vc[f] : 0), 0)
     const unreadable = Array.isArray(vendorObjs.unreadable) && vendorObjs.unreadable.length
     if (unreadable) return { verdict: 'INCONCLUSIVE', reason: `our script draws no objects; the capture could not read ${vendorObjs.unreadable.join(', ')}` }
@@ -1892,13 +1912,13 @@ function gradeObjects(vendorObjs, ourObjs, colour = null, records = null) {
     return { verdict: 'DIVERGE', reason: `TradingView holds ${vendorTotal} drawing object(s) at the last bar and our script has no drawing program` }
   }
   if (!ourObjs || !ourObjs.ok) return { verdict: 'INCONCLUSIVE', reason: `our object lane did not run: ${(ourObjs && ourObjs.reason) || 'no result'}` }
-  const families = ['lines', 'labels', 'boxes', 'tables', 'tableCells']
+  const families = ['lines', 'labels', 'boxes', 'tables', 'tableCells', 'polylines']
   // ⭐ W-C22-DEL — a family our run WITHHELD WHOLE, by name (`withheldFamilies`,
   // runtime family names): not compared, and never part of a MATCH. A gap with a
   // name, the way F3 grades a withheld drawing — and where every other family
   // agrees the verdict is INCONCLUSIVE, since what TradingView holds of the
   // withheld family is not what we hold.
-  const RUNTIME_FAMILY = { lines: 'line', labels: 'label', boxes: 'box', tables: 'table', tableCells: 'table' }
+  const RUNTIME_FAMILY = { lines: 'line', labels: 'label', boxes: 'box', tables: 'table', tableCells: 'table', polylines: 'polyline' }
   const withheldFams = new Set(Array.isArray(ourObjs.withheldFamilies) ? ourObjs.withheldFamilies : [])
   // ⭐⭐ DISCLOSED PARTIAL (coordinator ruling 2026-11-19) — a family our side drew FEWER of than TradingView holds, BY
   // NAME (a create the program lost, an object the run withheld: `ourSide.js` `partialFamilies`), is graded on what it
@@ -1921,6 +1941,9 @@ function gradeObjects(vendorObjs, ourObjs, colour = null, records = null) {
       rows.push({ family: f, vendor: v ?? null, ours: null, agree: null, withheld: true })
       continue
     }
+    // ⭐ ENGINE 102 — a capture taken before `dwgpolylines()` was read and a side that draws none hold no polyline
+    // count at all: no row, so every signature written before polylines were graded stands as written.
+    if (f === 'polylines' && v === undefined && o === undefined) continue
     if (v === undefined || o === undefined) { rows.push({ family: f, vendor: v ?? null, ours: o ?? null, agree: null }); continue }
     const agree = v === o
     if (!agree && o < v && PARTIAL_GRADED.has(f) && partialOf(f)) {
@@ -2218,6 +2241,26 @@ export const OBJECTS_V2_FIELDS = Object.freeze({
     vendorKeysNotGraded: Object.freeze([]),
     ungraded: Object.freeze({}),
   }),
+  // ⭐⭐ ENGINE 102 — a polyline (`graphics().dwgpolylines()`, first read 2026-12-06): paired by creation order like
+  // a line; its points graded as two rows, every point's x on the window's bar (`pointsX`, U13's x: a point TradingView
+  // files at its off-chart timepoint agrees only with one of ours BEFORE the window) and every point's y (`pointsY`, the
+  // price tolerance); a different point count differs on both. `crv` / `cls` / `w` / `st` as recorded; `c` / `fc` the
+  // C44 colour reading (an index into a palette the capture does not hold is `undecoded`, named, never graded).
+  polylines: Object.freeze({
+    ourFamily: 'polyline',
+    fields: Object.freeze([
+      { field: 'points.x', vendor: 'points', ours: 'points', kind: 'pointsX' },
+      { field: 'points.y', vendor: 'points', ours: 'points', kind: 'pointsY' },
+      { field: 'curved', vendor: 'crv', ours: 'curved', kind: 'bool', default: false },
+      { field: 'closed', vendor: 'cls', ours: 'closed', kind: 'bool', default: false },
+      { field: 'line_width', vendor: 'w', ours: 'line_width', kind: 'number', default: 1 },
+      { field: 'line_style', vendor: 'st', ours: 'line_style', kind: 'enum', codes: LINE_STYLE_CODES, default: 'solid' },
+      { field: 'line_color', vendor: 'c', ours: 'line_color', kind: 'colour' },
+      { field: 'fill_color', vendor: 'fc', ours: 'fill_color', kind: 'colour' },
+    ]),
+    vendorKeysNotGraded: Object.freeze([]),
+    ungraded: Object.freeze({ xloc: XLOC_UNRECORDED, force_overlay: 'not recorded by the capture for polylines' }),
+  }),
 })
 export const OBJECTS_V2_FAMILIES = Object.freeze(Object.keys(OBJECTS_V2_FIELDS))
 
@@ -2278,7 +2321,7 @@ export function compareObjectsV2(v1, pairing, oursWithheldFamilies = []) {
   // (`ourSide.js` withheldFamilies, our family names), never inferred: a fill
   // our side still holds is graded even when its lines were withheld
   // (review #1150 note 3).
-  const OUR_TO_V2 = { line: 'lines', label: 'labels', box: 'boxes', table: 'tables', linefill: 'linefills' }
+  const OUR_TO_V2 = { line: 'lines', label: 'labels', box: 'boxes', table: 'tables', linefill: 'linefills', polyline: 'polylines' }
   for (const fam of oursWithheldFamilies || []) {
     const f = OUR_TO_V2[fam]
     if (f) withheld.add(f)
@@ -2864,6 +2907,29 @@ function compareTrades(refTrades, ourTrades, tick) {
         !sameCurrency(o.profit, r.profit) && 'profit',
       ].find(Boolean)
       if (bad) return { verdict: 'DIVERGE', reason: `${bad} differs at ${r.entryTime}`, first: { time: r.entryTime, rule: ruleOf(r) } }
+    }
+  }
+  // ⭐ (2026-12-06, coverage C) THE FILL SEQUENCE. Trades the canonical order cannot tell apart (one entry bar, one
+  // exit bar, one exit price, one size: w9-x2-partial's two take-profits one open gaps through) are still listed in
+  // the order their exits FILLED. Within each such tie, the exit ids both sides name are compared in list order (`n`,
+  // the trade number), so a run that fills the same two orders the other way round is a DIVERGE.
+  const tieKey = (t) => `${t.entryTime}|${t.exitTime}|${t.exitPrice}|${t.qty}`
+  const seqOf = (list) => {
+    const m = new Map()
+    for (const t of [...list].sort((x, y) => (x.n ?? 0) - (y.n ?? 0))) {
+      if (!m.has(tieKey(t))) m.set(tieKey(t), [])
+      m.get(tieKey(t)).push(t)
+    }
+    return m
+  }
+  const ourSeq = seqOf(ourTrades)
+  for (const [k, refTie] of seqOf(refTrades)) {
+    const ourTie = ourSeq.get(k) || []
+    if (refTie.length < 2 || ourTie.length !== refTie.length) continue
+    if (!refTie.every((t) => typeof t.exitLabel === 'string') || !ourTie.every((t) => typeof t.exitLabel === 'string')) continue
+    if (refTie.some((t, i) => t.exitLabel !== ourTie[i].exitLabel)) {
+      const r = refTie[0]
+      return { verdict: 'DIVERGE', reason: `fill sequence differs at ${r.entryTime} (reference ${refTie.map((t) => t.exitLabel).join(' > ')}, ours ${ourTie.map((t) => t.exitLabel).join(' > ')})`, first: { time: r.entryTime, rule: ruleOf(ourTie[0]) } }
     }
   }
   return { verdict: 'MATCH', reason: 'every trade and value equal', first: null }

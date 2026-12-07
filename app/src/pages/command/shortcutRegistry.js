@@ -157,6 +157,20 @@ export function validateDeclaration(d) {
 const decl = (d) => Object.freeze({ type: 'keydown', ...d, chord: Object.freeze({ ...d.chord }) })
 
 /**
+ * The keys a member may give a chart command in Settings > Charts: Alt + one of `alt`, or Alt+Shift + one of
+ * `altShift` (letters and digits, by physical key). Everything else Alt is taken: the chart's own Alt chords
+ * (StockChart + keyboardShortcuts SHORTCUTS, incl. Alt+U VWAP), the UCT Terminal's (1-4, M X Z C L O R), and
+ * Chrome's Alt+D. So a custom key can never answer what another binding answers; the live-set conflict rail in
+ * shortcutRegistry.test.js proves it. Read by `lib/shortcutOverrides.js` to refuse anything else.
+ */
+export const CUSTOM_CHART_KEYS = Object.freeze({
+  alt: Object.freeze(['b', 'k', '5', '6', '7', '8', '9', '0']),
+  altShift: Object.freeze([...'bcfghjklmnoqrstvxyz'.split(''), '5', '6', '7', '8', '9', '0']),
+})
+const SHIFTED_DIGIT = { 5: '%', 6: '^', 7: '&', 8: '*', 9: '(', 0: ')' }
+const asKeys = (list) => list.map((k) => SHIFTED_DIGIT[k] || k)
+
+/**
  * ⭐ THE DECLARED BINDINGS. The id is what a surface names; everything else is
  * the behaviour contract it inherits. `why` records where the rule came from.
  */
@@ -276,6 +290,20 @@ export const SHORTCUTS = Object.freeze([
     target: 'window', capture: false, inEditable: true, repeat: false,
     why: `Alt+${ch} ${does}. ${more} Physical key, and it fires from the command line.`,
   })),
+
+  // ── custom chart keys (components/ShortcutRemapper.jsx, lazy, only for a member who saved one) ──
+  decl({
+    id: 'charts.customKeys',
+    chord: { keys: [...CUSTOM_CHART_KEYS.alt], fold: true, alt: true, shift: false, ctrl: false, meta: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'A member\'s own Alt key replays a chart command\'s default key.',
+  }),
+  decl({
+    id: 'charts.customKeysShift',
+    chord: { keys: asKeys([...CUSTOM_CHART_KEYS.altShift]), fold: true, alt: true, shift: true, ctrl: false, meta: false },
+    target: 'window', capture: true, inEditable: false, repeat: true,
+    why: 'The same, for a member\'s own Alt+Shift key.',
+  }),
 
   // ── push-to-talk (hooks/usePushToTalkHotkey.js, mounted by GlobalVoiceLayer) ──
   decl({

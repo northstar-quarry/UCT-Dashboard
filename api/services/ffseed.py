@@ -459,12 +459,20 @@ def seed_window(sym: str, tf: str, n: int, asof_ymd: int,
                 read_max: int = READ_MAX) -> List[dict]:
     """The seed's bars for (sym, tf): read the chart's first-paint window and grow it until it
     holds `n` selectable bars or the store has no more rows."""
+    return seed_window_all(sym, tf, n, asof_ymd, read=read, read_max=read_max)[0]
+
+
+def seed_window_all(sym: str, tf: str, n: int, asof_ymd: int,
+                    read: Callable[[str, str, int], Tuple[List[dict], int]] = store_read,
+                    read_max: int = READ_MAX) -> Tuple[List[dict], bool]:
+    """(`seed_window`'s bars, were they selected from EVERY stored row?). True only when the last read came back
+    shorter than it asked for: the store holds nothing older. A read that stopped at `read_max` proves nothing."""
     count = FIRST_PAINT_READ[tf]
     while True:
         served, raw = read(sym, tf, count)
         sel = select_window(served, tf, n, asof_ymd)
         if len(sel) >= n or raw < count or count >= read_max:
-            return sel
+            return sel, raw < count
         count = min(read_max, count * 2)
 
 
@@ -607,6 +615,24 @@ def wm_recent_splits(asof: date, rows: Optional[Callable[[str, str], List[dict]]
     return frozenset(str(r.get("ticker") or "").upper() for r in got if r.get("ticker"))
 
 
+#: WHY THE OVERLAY REFUSED (2026-12-06: `overlay` alone left 2,044 symbols out of one M pack and could not say which
+#: rule did it). Each is counted beside `overlay` as `overlay-<reason>`: a SUBDIVISION of `overlay`, never more symbols
+#: (a reader that sums `underived_why` must skip the keys that begin `overlay-`). The reasons are the overlay's
+#: own (bars_fetch `_wm_overlay` / `_wm_derived_periods` tell them through `_wm_note`), in the order it tests them:
+#:   no-source     no stored daily tail (not reachable from the build, which proved it first: counted if it ever is)
+#:   daily-empty   the stored daily holds no row from the start of the stored W / M tail's period
+#:   daily-hole    the stored daily from that start is not exactly the NYSE sessions, and no cached listing proof
+#:   no-period     the daily derives no period at or after the stored tail's
+#:   tail-period   the newest derived period is not the as-of session's
+#:   ahead-range   the stored row of the period in progress has a higher high or a lower low than the daily derives
+#:   ahead-volume  that row has only more volume than the daily derives (its range is inside the daily's)
+#:   basis         the first derived period opens a split-sized step away from its stored row
+#:   error         the overlay raised
+#:   unknown       it answered None and told no reason (a path this list does not know: a rail fails first)
+OVERLAY_REASONS = ("no-source", "daily-empty", "daily-hole", "no-period", "tail-period", "ahead-range", "ahead-volume",
+                   "basis", "error", "unknown")
+
+
 def _why(counter: Optional[dict], reason: str) -> None:
     if counter is not None:
         counter[reason] = counter.get(reason, 0) + 1
@@ -633,7 +659,8 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
     daily's newest row is not the as-of session's), `basis-unknown` (cold metadata and the split list did not clear
     the symbol: `wm_recent_splits`), `stale-tail` (cold metadata and the newest stored W / M row is older than the
     split list's span, so a split the list cannot see may sit between it and today), `overlay` (the serve path's
-    overlay refused). `recent`: that split list."""
+    overlay refused; and beside it `overlay-<reason>`, which of its rules: `OVERLAY_REASONS`). `recent`: that split
+    list."""
     from api.services import bars_fetch, bars_sanitize, bars_sqlite
     from api.services.massive import to_polygon_symbol
     rows = bars_fetch.read_newest(sym, tf, count)
@@ -652,11 +679,13 @@ def wm_store_read(sym: str, tf: str, count: int, asof_ymd: int, recent: Optional
         elif cold and _tail_before_span(rows[-1], tf, asof_ymd):
             _why(why, "stale-tail")
         else:
-            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False)
+            said: List[str] = []
+            ov = bars_fetch._wm_overlay(S, tf, rows, count, d_last, daily_current=True, write=False, note=said.append)
             if ov is not None:
                 rows, derived = ov[0], True
             else:
                 _why(why, "overlay")
+                _why(why, "overlay-" + (said[-1] if said and said[-1] in OVERLAY_REASONS else "unknown"))
         return bars_fetch._fmt_sqlite_bars(rows, tf, sym), raw, derived
 
 
@@ -775,7 +804,9 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              wm_recent: Optional[Callable[[date], Optional[frozenset]]] = None,
              quiet: Optional[Callable[[str], Optional[date]]] = None,
              complete_1m: Optional[Callable[[str], bool]] = None,
-             packed: Optional[set] = None) -> Tuple[bytes, dict]:
+             packed: Optional[set] = None,
+             series_whole: Optional[Callable[[str, str], bool]] = None,
+             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -789,6 +820,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     `stale`: a gated timeframe's when its rows end on or before that day, the daily's when its newest bar IS that
     day (a daily that is merely behind stays out). Counted (`quiet`), and left out of `tail_share`: the share
     measures answers cut short, and a quiet symbol has no bucket of the session to reach. 1m, W and M: never.
+
+    A THIN DAY (2026-12-07, `thin(symbol)`, default `ffseed_intraday.thin_day` with the default proof): a gated
+    timeframe's symbol the pass PROVED complete, whose rows end before the as-of session and whose stored daily
+    shows under the thin-day limit that day (odd-lot prints, or its only bars outside regular hours), is packed
+    the same way (counted `quiet` and `thin`). The proof is the gate's; this only stops calling it `stale`.
 
     1m WITH `complete_1m` (the build passes `ffseed_onemin.known_complete`): a symbol whose last bar is not the
     session's last regular minute is packed only when `complete_1m(symbol)` says the 1m pass read its session whole
@@ -812,6 +848,20 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         from api.services import ffseed_intraday
         quiet = ffseed_intraday.quiet_day(asof)
     stats["quiet"] = 0
+    if thin is None and complete is None and tf in GATED_TFS:
+        from api.services import ffseed_intraday
+        thin = ffseed_intraday.thin_day(asof)
+    if tf in GATED_TFS:
+        stats["thin"] = 0
+    # RTH_WHOLE (2026-12-07): a gated timeframe's symbol packed SHORT of the depth from every stored row, whose series
+    # the fill pass proved has nothing older for the server to serve (`ffseed_intraday.whole_series`), is named in the
+    # trailer: a device paints that copy at once however few rows it holds. The default proof goes with the default
+    # gate (a caller that passes its own `complete` passes its own `series_whole`, or names nothing).
+    if series_whole is None and complete is None and tf in GATED_TFS and _int_env("FFSEED_RTH_WHOLE", 1):
+        from api.services import ffseed_intraday
+        series_whole = ffseed_intraday.whole_series(asof)
+    if tf in GATED_TFS:
+        stats["rth_whole"] = 0
     gate = (complete if complete is not None else _proven_complete(asof)) if tf in GATED_TFS else None
     last_bucket = last_rth_bucket_ts(tf, asof) if tf not in fmt.DATE_TFS else None
     for sym in symbols:
@@ -824,6 +874,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
                 stats["incomplete"] += 1
                 continue
         whole = False
+        every_row = False
         try:
             if wm:
                 bars, whole, derived = wm_full_window(sym, tf, n, asof_ymd, read=read, wm_read=wm_read,
@@ -834,7 +885,7 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             elif full:
                 bars, whole = daily_full_window(sym, n, asof_ymd, read=read)
             else:
-                bars = seed_window(sym, tf, n, asof_ymd, read=read)
+                bars, every_row = seed_window_all(sym, tf, n, asof_ymd, read=read)
         except OldGridSeries:
             stats["old_grid"] += 1
             continue
@@ -861,6 +912,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             last_ymd = session_ymd_of(bars[-1], tf)
             q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
             is_quiet = q_ymd is not None and q_ymd < asof_ymd and (last_ymd == q_ymd if tf == "D" else last_ymd <= q_ymd)
+            if not is_quiet and gate is not None and thin is not None:
+                try:
+                    is_quiet = bool(thin(sym))       # proven complete by the gate above (A THIN DAY)
+                except Exception:  # noqa: BLE001 - unknown is not thin
+                    is_quiet = False
+                if is_quiet:
+                    stats["thin"] += 1
             if not is_quiet:
                 stats["stale"] += 1
                 continue
@@ -886,6 +944,14 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             stats["partial"] += 1
         if facts["bars"] < n and not full:
             stats["short"] += 1
+            if series_whole is not None and tf in GATED_TFS and every_row and not clipped:
+                try:
+                    named = bool(series_whole(sym, tf))
+                except Exception:  # noqa: BLE001 - a proof that cannot be read is no proof
+                    named = False
+                if named:
+                    pb.mark_rth_whole(sym)
+                    stats["rth_whole"] += 1
         if is_quiet:
             stats["quiet"] += 1
         if last_bucket is not None and int(bars[-1]["t"]) == last_bucket:

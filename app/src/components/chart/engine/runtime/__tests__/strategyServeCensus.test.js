@@ -259,8 +259,10 @@ describe('the serve census over corpus/committed, broker gate on', () => {
     // stop-loss-and-take-profit at its run); macd-shortlong's own report capture pins it now, and both are served.
     const forex = 'tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy'
     expect(SERVER_ADMITS, forex).toContain(forex)
-    expect(pinned('B-EXIT-QTY')).toBe(false)
-    expect(rows.find((r) => r.key === forex)).toMatchObject({ state: 'refused', at: 'report', guard: 'runtime:strategy-unpinned', rule: 'B-EXIT-QTY' })
+    // coverage C (2026-12-06, engine 99): B-EXIT-QTY is pinned now (W9-X2 MATCH), so the control moves to the next wall
+    // the same script meets: a partial exit WITH a commission, which no capture combines (W9-K2), refused by name.
+    expect(pinned('B-EXIT-QTY')).toBe(true)
+    expect(rows.find((r) => r.key === forex)).toMatchObject({ state: 'refused', at: 'report', guard: 'runtime:strategy-unsettled', rule: 'W9-K2' })
     expect(rows.find((r) => r.key === forex).plotsDrawn).toBeGreaterThan(0)
     // what the two former controls show now: served, every number on a pinned rule (checked for every served row above)
     expect(rows.find((r) => r.key === 'macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99').served.trades).toBeGreaterThan(5)

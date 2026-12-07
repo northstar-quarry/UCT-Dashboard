@@ -1048,6 +1048,11 @@ OTHER.update(OTHER_L1)
 from tests.named_indicators_values_sweep import BLANKS_SWEEP, OTHER_SWEEP, REFERENCES_SWEEP  # noqa: E402
 REFERENCES.update(REFERENCES_SWEEP)
 OTHER.update(OTHER_SWEEP)
+# ⭐ BUILT-IN GAPS (2026-12-07): TradingView built-ins the parity inventory found missing, reference-checked, capture
+# pending (`tests/named_indicators_values_builtin_gaps.py`)
+from tests.named_indicators_values_builtin_gaps import OTHER_BUILTIN_GAPS, REFERENCES_BUILTIN_GAPS  # noqa: E402
+REFERENCES.update(REFERENCES_BUILTIN_GAPS)
+OTHER.update(OTHER_BUILTIN_GAPS)
 #: (entry, output) pairs whose reference is blank on some compared bars by definition: there the engine must be blank too
 BLANKS = frozenset(BLANKS_SWEEP)
 #: ... and at least this many of the compared bars must still have a value, so agreement is never blank == blank alone

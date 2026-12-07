@@ -1,8 +1,8 @@
 """The live tip: breadth every few seconds, between the minute points (owner 2026-12-04).
 
 The intraday path keeps ONE point a minute (`breadth_intraday`), like candles. The tip is the forming end of every
-line: a scheduler job (`tick`, every TICK_S in the regular session) re-reads breadth off the SHARED whole-market
-snapshot the live scanners already pull every ~2 s (`breadth_live.refresh_from_shared_snapshot`: no extra vendor
+line (UCT's, and since 2026-12-05 US / NYSE / Nasdaq's under `universes`): a scheduler job (`tick`, every
+TICK_S in the regular session) re-reads breadth off the SHARED whole-market snapshot the live scanners already pull every ~2 s (`breadth_live.refresh_from_shared_snapshot`: no extra vendor
 call while they run; the compute itself is ~3 ms for the universe), derives the same row the minute sampler records,
 values every saved custom metric on the same snapshot, and publishes the result to a one-row table every worker
 process reads (`read`). `GET /api/breadth-monitor/live/tip` serves it; the Today tab moves the end of each line.
@@ -138,7 +138,21 @@ def read(now: Optional[float] = None) -> Optional[dict]:
     return tip
 
 
-def _custom_values() -> dict:
+def _custom_splits(session_date: Optional[str] = None) -> dict:
+    """(owner 2026-12-06) each split metric's per-sector values on this tick's snapshot: {rule_key: {sector: v}}."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_live as live
+    lf = live.LAST_FRAME
+    if not lf or not lf.get("levels"):
+        return {}
+    rules = {k: r for k, r in bc.all_rules().items() if r.get("by")}
+    if not rules:
+        return {}
+    frame, levels = bc.live_frame(lf)
+    return bc.live_splits(rules, frame, levels, session_date=session_date)
+
+
+def _custom_values(session_date: Optional[str] = None) -> dict:
     from api.services import breadth_custom as bc
     from api.services import breadth_live as live
     lf = live.LAST_FRAME
@@ -147,8 +161,8 @@ def _custom_values() -> dict:
     rules = bc.all_rules()
     if not rules:
         return {}
-    frame = bc.build_frame(lf["levels"], lf["prices"], lf["opens"], lf["highs"], lf["lows"], lf["vols"])
-    return {k: v for k, v in bc.live_values(rules, frame, lf["levels"]).items() if v is not None}
+    frame, levels = bc.live_frame(lf)              # (owner 2026-12-06) every universe, with VWAP and categories
+    return {k: v for k, v in bc.live_values(rules, frame, levels, session_date=session_date).items() if v is not None}
 
 
 def _first_point(session_date: str) -> None:
@@ -212,12 +226,26 @@ def tick(now: Optional[float] = None) -> Optional[dict]:
         LAST_TIMINGS.update(uct=round((t1 - t0) * 1000, 1), universes=round((t2 - t1) * 1000, 1),
                             minute=round((t3 - t2) * 1000, 1), total=round((t3 - t0) * 1000, 1),
                             recorded=sorted(rows), at=time.time())
+        # (owner 2026-12-05: live updates for every universe) US / NYSE / Nasdaq ride the same tip, each gated on
+        # its own reconciliation, so a universe line ticks even on a tick where UCT's read is withheld.
+        universes = {u: r for u, r in rows.items() if u != "uct" and r}
         if not tip:
-            return None
+            if not universes or not payload.get("session_date"):
+                return None
+            tip = {"ok": True, "session_date": payload["session_date"],
+                   "t": int(now if now is not None else time.time()), "as_of": payload.get("as_of"),
+                   "data_as_of": payload.get("data_as_of"), "row": {}, "custom": {}, "universes": universes}
+            write(tip)
+            return tip
+        tip["universes"] = universes
         try:
-            tip["custom"] = _custom_values()
+            tip["custom"] = _custom_values(tip["session_date"])
         except Exception as e:                       # noqa: BLE001 - the built-in tip still publishes
             _log.warning("[breadth-tip] custom values skipped: %s", e)
+        try:
+            tip["split"] = _custom_splits(tip["session_date"])
+        except Exception as e:                       # noqa: BLE001 - the bars wait for their next tick
+            _log.warning("[breadth-tip] custom splits skipped: %s", e)
         write(tip)
         _first_point(tip["session_date"])
         return tip

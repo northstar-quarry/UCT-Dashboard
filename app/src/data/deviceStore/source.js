@@ -96,7 +96,13 @@ const _hit = (cols) => {
     // engine.js `whole`), and this is its first bar's time: nothing older exists, so the bar store asks no deep history
     // join for an entry that still starts there (persist.deviceWhole, network.deepPending). null: not known whole.
     wholeFrom: cols.whole === true ? cols.t[0] : null,
+    // `rthWholeFrom` (2026-12-07): the copy is every regular-session bar the server can serve of the symbol (engine.js
+    // `rthWhole`), and this is its first bar's time: a regular-hours view paints it at once however short. null: not known.
+    rthWholeFrom: cols.rthWhole === true ? cols.t[0] : null,
     n, through, savedAt: through != null ? through * 1000 : buildTimeMs(cols.build), formingT, lastT: cols.t[n - 1],
+    // `of` (2026-12-06): the frozen columns this hit reads (the client's copies are frozen objects, kept while the copy is
+    // the same): the IDENTITY of the copy, for a caller that remembers what a copy did (persist._deviceHit). Never read.
+    of: cols,
     get rows() { return rows || (rows = columnsToRows(cols)) },
   }
 }

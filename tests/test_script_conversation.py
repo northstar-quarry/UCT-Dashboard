@@ -299,7 +299,8 @@ def test_a_request_that_names_a_recipe_carries_it_and_any_other_request_is_what_
     assert sneaky.count("</member_request>") == 1
     # and the first message of a turn is that text (a repair carries it too: same request, same recipes)
     first = sc._messages("Add a zigzag", {"sym": "NVDA", "tf": "D"}, None)
-    assert first[0]["content"] == sc._request_text("Add a zigzag", {"sym": "NVDA", "tf": "D"})
+    # (diag 262168a) a zigzag is a drawing set: its first message is that text, then the output budget
+    assert first[0]["content"].startswith(sc._request_text("Add a zigzag", {"sym": "NVDA", "tf": "D"}))
     assert len(pa.recipes_for("Add a zigzag")) == 1
 
 
@@ -617,7 +618,7 @@ TRAIL_STRATEGY = ("//@version=5\nstrategy(\"Trail\", overlay=true)\nif ta.crosso
                   "    strategy.entry(\"L\", strategy.long)\nstrategy.exit(\"X\", \"L\", trail_points=50, trail_offset=10)\n")
 
 
-@pytest.mark.parametrize("rule", ["B-TRAIL", "B-EXIT-QTY", "B-CLOSE-QTY", "B-POC"])
+@pytest.mark.parametrize("rule", ["B-CLOSE-QTY", "B-POC"])   # B-TRAIL, B-EXIT-QTY pinned by engine 99 (87862ca05b)
 def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(conv, clean_env, model, lane, rule):
     sa = sc.strategy_authoring      # (read through the door: the census rail counts direct imports)
     assert rule not in sa.pinned_rules()
@@ -641,7 +642,7 @@ def test_a_pinned_rule_wall_still_refuses_by_name(conv, clean_env, model, lane):
 
 def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env, model, lane):
     client = model([writes(TRAIL_STRATEGY, reply="x"), writes(GOOD, reply="Simulated.")])
-    err = "strategy-wall run:runtime:strategy-unpinned:B-TRAIL: the broker rule B-TRAIL is not pinned"
+    err = "strategy-wall run:runtime:strategy-unpinned:B-POC: the broker rule B-POC is not pinned"
     r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
                        contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1},
                        strategy=True)

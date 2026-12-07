@@ -6,7 +6,7 @@ import {
 } from '../components/feedbackDoor'
 import { useAuth } from '../context/AuthContext'
 import usePreferences from '../hooks/usePreferences'
-import { beginPrefsOp } from '../lib/prefsSession'
+import { beginPrefsOp, prefsUser } from '../lib/prefsSession'
 import TileCard from '../components/TileCard'
 import JoystickSettingsCard from './settings/JoystickSettingsCard'
 // TERM-078: member-visible AI meters (read-only; GET /api/ai-search/meters).
@@ -20,7 +20,6 @@ import { keepIndicatorState } from '../components/chart/indicatorPreservation'
 import { averageSlotView, writeAverageSlot } from '../components/chart/maAdoption'
 import { MA_TYPES } from '../components/chart/movingAverages'
 import useTagColors from '../hooks/useTagColors'
-import { ALERT_SOUNDS, previewSound } from '../utils/alertSound'
 import VoiceMemoryPanel from '../components/voice/VoiceMemoryPanel'
 import VoiceTelemetryPanel from '../components/voice/VoiceTelemetryPanel'
 import VoiceSessionsPanel from '../components/voice/VoiceSessionsPanel'
@@ -49,6 +48,16 @@ import AppThemePicker from '../components/AppThemePicker'
 import { useVoice } from '../context/VoiceContext'
 import { formatETDate } from '../utils/timeAgo'
 import UIcon from '../components/ui/UIcon'
+import SettingsHome from './settings/SettingsHome'
+import SoundPicker from './settings/SoundPicker'
+import ChartPreview from './settings/ChartPreview'
+import ShortcutsCard from './settings/ShortcutsCard'
+import { useSaveToast, SaveToast } from './settings/SaveToast'
+import { readPoints, addPoint } from './settings/restorePoints'
+import { changedSettings } from './settings/changedFromDefault'
+import { readOverrides } from '../lib/shortcutOverrides'
+import { homeStatus, needsYou } from './settings/homeStatus'
+import { resolveSection } from './settings/sectionRoute'
 import styles from './Settings.module.css'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
@@ -267,59 +276,52 @@ function CompassVoicePicker({ value, onChange, enabled }) {
   // Stop on unmount
   useEffect(() => () => stopPreview(), [])
 
+  // Owner's pick B (2026-12-06): voices are cards in a grid; ▶ plays a sample with a moving waveform.
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
-      {COMPASS_VOICES.map((v) => {
+    <div className={styles.voiceGrid}>
+      {COMPASS_VOICES.map((v, vi) => {
         const selected = value === v.id
         const isPlaying = previewing === v.id
         return (
           <div
             key={v.id}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '6px 10px',
-              border: `1px solid ${selected ? 'var(--ut-gold, #c9a84c)' : 'var(--border)'}`,
-              borderRadius: 4,
-              background: selected ? 'rgba(201, 168, 76, 0.08)' : 'transparent',
-              cursor: enabled ? 'pointer' : 'not-allowed',
-              opacity: enabled ? 1 : 0.5,
-            }}
+            className={`${styles.voiceCard} ${selected ? styles.voiceCardOn : ''} ${isPlaying ? styles.voiceCardPlaying : ''}`}
+            data-disabled={String(!enabled)}
             onClick={() => enabled && onChange(v.id)}
           >
-            <Radio
-              name="compass-voice"
-              aria-label={v.label}
-              checked={selected}
-              onChange={() => enabled && onChange(v.id)}
-              disabled={!enabled}
-              onClick={(e) => e.stopPropagation()}
-            />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{v.label}</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{v.blurb}</div>
+            <div className={styles.voiceCardTop}>
+              <Radio
+                name="compass-voice"
+                aria-label={v.label}
+                checked={selected}
+                onChange={() => enabled && onChange(v.id)}
+                disabled={!enabled}
+                onClick={(e) => e.stopPropagation()}
+              />
+              <span className={styles.voiceName}>{v.label}</span>
+              <button
+                type="button"
+                className={styles.voicePlay}
+                onClick={(e) => { e.stopPropagation(); preview(v.id) }}
+                disabled={!enabled}
+                title={isPlaying ? 'Stop preview' : 'Hear this voice'}
+                aria-label={isPlaying ? `Stop ${v.label}` : `Hear ${v.label}`}
+              >
+                {isPlaying ? '■' : '▶'}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); preview(v.id) }}
-              disabled={!enabled}
-              style={{
-                padding: '4px 10px', fontSize: 11,
-                background: isPlaying ? 'var(--ut-gold, #c9a84c)' : 'transparent',
-                color: isPlaying ? '#000' : 'var(--ut-gold, #c9a84c)',
-                border: '1px solid var(--ut-gold, #c9a84c)',
-                borderRadius: 3, cursor: enabled ? 'pointer' : 'not-allowed',
-              }}
-              title={isPlaying ? 'Stop preview' : 'Hear this voice'}
-            >
-              {isPlaying ? '■ Stop' : '▶ Preview'}
-            </button>
+            <div className={styles.voiceBlurb}>{v.blurb}</div>
+            <div className={styles.voiceWave} aria-hidden="true">
+              {Array.from({ length: 14 }, (_, k) => (
+                <i key={k} style={{ '--h': `${6 + ((k * 7 + vi * 3) % 12)}px`, animationDelay: `${k * 0.05}s` }} />
+              ))}
+            </div>
           </div>
         )
       })}
     </div>
   )
 }
-
 
 // ── Voice Panel ──
 function VoicePanel() {
@@ -1407,28 +1409,6 @@ function DangerZonePanel() {
 // A single hook wraps setPref so every preference control benefits without
 // per-control state.
 
-function useSaveToast() {
-  const [msg, setMsg] = useState(null)
-  const timer = useRef(null)
-  const trigger = useCallback((text = 'Saved') => {
-    setMsg(text)
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setMsg(null), 1800)
-  }, [])
-  return { msg, trigger }
-}
-
-function SaveToast({ msg }) {
-  if (!msg) return null
-  return (
-    <div className={styles.saveToast} role="status" aria-live="polite">
-      <UIcon name="check" size={12} />
-      {msg}
-    </div>
-  )
-}
-
-
 // ── Preferences backup (client-side JSON export/import) ────────────────
 //
 // Exports the caller's preference dict wrapped in a versioned envelope so
@@ -1442,6 +1422,20 @@ const BACKUP_ENVELOPE_VERSION = 1
 export const RESTORE_STOPPED_SWITCH = 'Restore stopped: the signed-in account changed. Nothing more was written.'
 
 export function PreferencesBackupCard() {
+  // The member the preferences session belongs to (lib/prefsSession), the same identity every preference write checks.
+  const uid = prefsUser() || null
+  const [points, setPoints] = useState([])
+  // A daily restore point, taken when this card opens (at most one a day, only if something changed).
+  useEffect(() => {
+    if (!uid) return
+    let live = true
+    setPoints(readPoints(window.localStorage, uid))
+    fetch('/api/auth/preferences', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(p => {
+      if (!live || !p) return
+      if (addPoint(window.localStorage, uid, p)) setPoints(readPoints(window.localStorage, uid))
+    }).catch(() => {})
+    return () => { live = false }
+  }, [uid])
   const [exportBusy, setExportBusy] = useState(false)
   const [importBusy, setImportBusy] = useState(false)
   const [confirmData, setConfirmData] = useState(null)
@@ -1522,6 +1516,8 @@ export function PreferencesBackupCard() {
       let base = null
       try {
         const head = await fetch('/api/auth/preferences', { cache: 'no-store' })
+        // A restore point of what is about to be overwritten, so the restore itself can be undone.
+        try { const cur = await head.clone().json(); if (uid) addPoint(window.localStorage, uid, cur, { force: true, label: 'Before restore' }) } catch { /* no point taken */ }
         const m = /\bv=(\d+)/.exec(head.headers.get('X-Workspace-Doc') || '')
         base = m ? Number(m[1]) : (/reason=absent/.test(head.headers.get('X-Workspace-Doc') || '') ? 0 : null)
       } catch { base = null }
@@ -1580,6 +1576,26 @@ export function PreferencesBackupCard() {
             aria-label="Choose a preferences backup file"
           />
         </div>
+        {points.length > 0 && (
+          <div className={styles.prefRow} style={{ alignItems: 'flex-start' }}>
+            <div className={styles.prefLabelGroup} style={{ flex: 1 }}>
+              <span className={styles.prefLabel}>Restore points</span>
+              <span className={styles.prefDesc}>Saved automatically on this device: once a day and before every restore.</span>
+              <div className={styles.restoreList}>
+                {points.map(p => (
+                  <div key={p.at} className={styles.restoreItem}>
+                    <span>{new Date(p.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                    <span className={styles.prefDesc}>{p.label} · {Object.keys(p.prefs).length} settings</span>
+                    <button type="button" className={styles.btnMuted} disabled={importBusy}
+                      onClick={() => setConfirmData({ prefs: p.prefs, count: Object.keys(p.prefs).length, exported_at: new Date(p.at).toISOString() })}>
+                      Restore
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         {msg && <div className={styles.success}>{msg}</div>}
         {err && <div className={styles.error}>{err}</div>}
       </div>
@@ -1679,63 +1695,95 @@ function ShortcutHelpModal({ onClose }) {
 
 
 // ── Section registry — the Settings navigation rail ──
+// Owner's pick B (2026-12-06): an overview home (/settings with no section) and ten pages in three groups.
+// `desc` is the tile's footer and the page subtitle. Old names (preferences, legal) forward: settings/sectionRoute.js.
 const SECTIONS = [
-  { id: 'account',     label: 'Account',         icon: 'user',    desc: 'Profile, security & session' },
-  { id: 'billing',     label: 'Plan & Billing',  icon: 'dollar',  desc: 'Subscription, invoices & referrals' },
-  { id: 'preferences', label: 'Preferences',     icon: 'gear',    desc: 'Theme, alerts, digests & tags' },
-  { id: 'charts',      label: 'Charts',          icon: 'chart',   desc: 'Chart appearance & defaults' },
-  { id: 'compass',     label: 'Compass & Voice', icon: 'compass', desc: 'AI coach, voice & insights' },
-  { id: 'connections', label: 'Connections',     icon: 'link',    desc: 'Brokerage auto-import' },
-  { id: 'legal',       label: 'Data & Legal',    icon: 'shield',  desc: 'Your data, privacy & disclaimers' },
+  { id: 'account',       group: 'you',       label: 'Account & security', icon: 'user',     desc: 'Profile, password, sign-in' },
+  { id: 'billing',       group: 'you',       label: 'Plan & billing',     icon: 'dollar',   desc: 'Plan, AI allowance, referrals' },
+  { id: 'notifications', group: 'you',       label: 'Notifications',      icon: 'bell',     desc: 'Sound, push, where alerts go' },
+  { id: 'privacy',       group: 'you',       label: 'Privacy & data',     icon: 'shield',   desc: 'Export, backup, what syncs' },
+  { id: 'appearance',    group: 'tools',     label: 'Appearance',         icon: 'color',    desc: 'Theme' },
+  { id: 'charts',        group: 'tools',     label: 'Charts',             icon: 'chart',    desc: 'Look, defaults, speed' },
+  { id: 'alerts',        group: 'tools',     label: 'Alerts & watches',   icon: 'flag',     desc: 'Indicator alerts, filings, digest, tags' },
+  { id: 'compass',       group: 'tools',     label: 'Compass',            icon: 'compass',  desc: 'Voice, memory, documents' },
+  { id: 'study',         group: 'tools',     label: 'Notebook & study',   icon: 'book',     desc: 'Study goal, what it remembers' },
+  { id: 'connections',   group: 'connected', label: 'Connections',        icon: 'link',     desc: 'Brokers, note apps, capture' },
 ]
+const SECTION_IDS = SECTIONS.map(s => s.id)
+const RAIL_GROUPS = [{ id: 'you', label: 'You' }, { id: 'tools', label: 'Tools' }, { id: 'connected', label: 'Connected' }]
 
 // Static index behind the settings search box. `keywords` are matched as a
 // substring so word prefixes ("pass" → password) hit too.
 const SEARCH_INDEX = [
   { card: 'profile',        section: 'account',     title: 'Profile',                    keywords: 'avatar photo email display name full name member since verified' },
-  { card: 'security',       section: 'account',     title: 'Security',                   keywords: 'password change security' },
+  { card: 'security',       section: 'account',     title: 'Password',                   keywords: 'password change security' },
   { card: 'twoFactor',      section: 'account',     title: 'Two-Factor Authentication',  keywords: '2fa totp two factor authenticator google authy code backup codes qr security lock' },
+  { card: 'activeSessions', section: 'account',     title: 'Signed-in devices',          keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
   { card: 'session',        section: 'account',     title: 'Log Out',                    keywords: 'log out logout sign out session' },
-  { card: 'activeSessions', section: 'account',     title: 'Active Sessions',            keywords: 'sessions devices browsers logins revoke sign out everywhere lost stolen' },
   { card: 'dangerZone',     section: 'account',     title: 'Delete Account',             keywords: 'delete account danger zone close remove wipe permanent goodbye' },
   { card: 'subscription',   section: 'billing',     title: 'Subscription & Billing',     keywords: 'plan pro upgrade cancel invoice payment card stripe renewal price free' },
   { card: 'aiMeters',       section: 'billing',     title: 'AI Allowances',              keywords: 'ai usage limit allowance meter quota remaining ask search compass voice dictation chat explain daily monthly' },
   { card: 'referral',       section: 'billing',     title: 'Referral Program',           keywords: 'referral invite share friends rewards link' },
-  { card: 'indicatorMemory', section: 'charts',     title: 'What Create Indicator remembers', keywords: 'create indicator remembers memory remembered forget moving average kind length cross ask ai choices preferences learn' },
-  { card: 'joystick',       section: 'charts',      title: 'Joystick',                  keywords: 'joystick hub pad thumb touch gesture fan wheel hide hidden restore turn off disable enable mobile phone' },
-  { card: 'prefs',          section: 'preferences', title: 'Preferences',                keywords: 'theme dark oled black light custom uct app themes default chart timeframe appearance' },
-  { card: 'notifications',  section: 'preferences', title: 'Notifications',              keywords: 'alert sound tone browser desktop notification push phone mobile device' },
-  { card: 'study',          section: 'preferences', title: 'Study',                      keywords: 'study daily goal xp reminder streak leaderboard hide me sound haptics journal autopsy drills courses' },
-  { card: 'indicatorAlerts', section: 'preferences', title: 'Indicator Alerts',          keywords: 'indicator alert rsi macd chart alerts armed not firing needs attention manager list all symbols' },
-  { card: 'digest',         section: 'preferences', title: 'Watchlist Digest',           keywords: 'email digest daily weekly summary watchlist' },
-  { card: 'tags',           section: 'preferences', title: 'Color Tags',                 keywords: 'tag color label ticker right click rename' },
+  { card: 'notifications',  section: 'notifications', title: 'Alert sound & this browser', keywords: 'alert sound tone chime bell browser desktop notification push phone mobile device allow' },
+  { card: 'notifyRouting',  section: 'notifications', title: 'Where alerts go',            keywords: 'email push webhook routing suspend pause resume delivery channel' },
+  { card: 'notifyLists',    section: 'notifications', title: 'Screener & list alerts',     keywords: 'standing screener spec alerts list 52 week highs confluence accumulation repeat hit' },
+  { card: 'privacy',        section: 'privacy',     title: 'Download my data',           keywords: 'export download my data json terms privacy policy' },
+  { card: 'deviceSync',     section: 'privacy',     title: 'What Syncs Across Your Devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
+  { card: 'prefsBackup',    section: 'privacy',     title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
+  { card: 'disclaimers',    section: 'privacy',     title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
+  { card: 'appearance',     section: 'appearance',  title: 'App Theme',                  keywords: 'theme dark oled black light classic custom uct app themes appearance colour color nord navy' },
+  { card: 'shortcuts',      section: 'charts',      title: 'Keyboard shortcuts',         keywords: 'keyboard shortcuts hotkeys keys chords timeframe drawing tool custom rebind remap' },
+  { card: 'chartPreview',   section: 'charts',      title: 'Chart preview',              keywords: 'preview look how my chart looks colours' },
+  { card: 'chartDefaults',  section: 'charts',      title: 'Default chart timeframe',    keywords: 'default timeframe interval daily weekly minute opens charts' },
   { card: 'chartSettings',  section: 'charts',      title: 'Chart Settings',             keywords: 'candles hollow bars line area colors indicators sma ema volume hvc crosshair watermark drawing preset background grid reset' },
   { card: 'fasterCharts',   section: 'charts',      title: 'Faster charts on this device', keywords: 'faster charts speed instant load device on-device store storage disk space 80 mb download data cache automatic off turn off remove delete browser computer' },
-  { card: 'compassPanel',   section: 'compass',     title: 'Compass',                    keywords: 'voice speed wake word jarvis read aloud proactive dictate talk orb ai coach' },
-  { card: 'voiceMemory',    section: 'compass',     title: 'Voice Memory',               keywords: 'memory facts compass remembers' },
-  { card: 'voiceTelemetry', section: 'compass',     title: 'Voice Telemetry',            keywords: 'usage minutes latency telemetry stats' },
-  { card: 'voiceHallucinations', section: 'compass', title: 'Hallucination Audit',       keywords: 'flags mismatch numbers wrong audit re-audit' },
-  { card: 'voiceLearning',  section: 'compass',     title: 'Active Learning',            keywords: 'gaps obsessions memory consolidate learning knowledge' },
-  { card: 'voiceSessions',  section: 'compass',     title: 'Voice Session History',      keywords: 'transcripts past conversations session history' },
-  { card: 'voiceDocs',      section: 'compass',     title: 'Voice Documents',            keywords: 'upload pdf files knowledge documents' },
-  { card: 'voiceInsights',  section: 'compass',     title: 'Voice Insights Inbox',       keywords: 'proactive insights inbox compass noticed' },
+  { card: 'joystick',       section: 'charts',      title: 'Joystick',                  keywords: 'joystick hub pad thumb touch gesture fan wheel hide hidden restore turn off disable enable mobile phone' },
+  { card: 'indicatorAlerts', section: 'alerts',     title: 'Indicator Alerts',          keywords: 'indicator alert rsi macd chart alerts armed not firing needs attention manager list all symbols' },
+  { card: 'filingWatches',  section: 'alerts',      title: 'Filing Watches',             keywords: 'filing watch sec 8-k 10-q edgar filings expiry suspend' },
+  { card: 'digest',         section: 'alerts',      title: 'Watchlist Digest',           keywords: 'email digest daily weekly summary watchlist' },
+  { card: 'tags',           section: 'alerts',      title: 'Color Tags',                 keywords: 'tag color label ticker right click rename' },
+  { card: 'compassPanel',   section: 'compass',     title: 'Compass voice',              keywords: 'voice speed wake word jarvis read aloud proactive dictate talk orb ai coach' },
+  { card: 'voiceMemory',    section: 'compass',     title: 'What Compass remembers',     keywords: 'memory facts compass remembers forget' },
+  { card: 'voiceDocs',      section: 'compass',     title: 'Compass documents',          keywords: 'upload pdf files knowledge documents' },
+  { card: 'voiceInsights',  section: 'compass',     title: 'Compass insights inbox',     keywords: 'proactive insights inbox compass noticed' },
+  { card: 'voiceSessions',  section: 'compass',     title: 'Voice Session History',      keywords: 'transcripts past conversations session history', admin: true },
+  { card: 'voiceTelemetry', section: 'compass',     title: 'Voice Telemetry',            keywords: 'usage minutes latency telemetry stats', admin: true },
+  { card: 'voiceHallucinations', section: 'compass', title: 'Hallucination Audit',       keywords: 'flags mismatch numbers wrong audit re-audit', admin: true },
+  { card: 'voiceLearning',  section: 'compass',     title: 'Active Learning',            keywords: 'gaps obsessions memory consolidate learning knowledge', admin: true },
+  { card: 'study',          section: 'study',       title: 'Study',                      keywords: 'study daily goal xp reminder streak leaderboard hide me sound haptics journal autopsy drills courses' },
+  { card: 'indicatorMemory', section: 'study',      title: 'What Create Indicator remembers', keywords: 'create indicator remembers memory remembered forget moving average kind length cross ask ai choices preferences learn' },
   { card: 'broker',         section: 'connections', title: 'Brokerage Connections',      keywords: 'broker brokerage connect snaptrade robinhood schwab import trades positions sync auto-import' },
-  { card: 'noteConnectors', section: 'connections', title: 'Connected Apps',              keywords: 'notes connectors roam craft notion sync import notebook connect' },
-  { card: 'privacy',        section: 'legal',       title: 'Data & Privacy',             keywords: 'export download my data json terms privacy policy' },
-  { card: 'deviceSync',     section: 'legal',       title: 'What Syncs Across Your Devices', keywords: 'sync devices device browser phone laptop account local storage saved where cross-device this browser only drawings columns layout autosave auto-save prebuilt limit limits maximum max grid comparison templates' },
-  { card: 'prefsBackup',    section: 'legal',       title: 'Preferences Backup',        keywords: 'backup restore prefs preferences export import json theme chart tag' },
-  { card: 'disclaimers',    section: 'legal',       title: 'Disclaimers & Attributions', keywords: 'legal advice disclaimer market data tradingview attribution' },
+  { card: 'noteConnectors', section: 'connections', title: 'Connected Apps',              keywords: 'notes connectors roam craft notion obsidian evernote sync import notebook connect' },
+  { card: 'browserCapture', section: 'connections', title: 'Browser Capture',            keywords: 'browser extension capture clip save tweet page chrome' },
+  { card: 'personalApi',    section: 'connections', title: 'Personal API & shortcuts',   keywords: 'api token shortcut iphone automation personal' },
+  { card: 'sharing',        section: 'connections', title: 'Sharing & publishing',       keywords: 'share link publish public page revoke' },
+  { card: 'journalStyles',  section: 'connections', title: 'Notebook templates',         keywords: 'templates journal styles notebook starter' },
+  { card: 'inboundEmail',   section: 'connections', title: 'Email to Notebook',          keywords: 'email inbound forward address notebook' },
 ]
 
 // ── Main Settings Page ──
 export default function Settings() {
   const { user, plan, subscription, trial, logout, startCheckout, openPortal, refetch } = useAuth()
-  const { prefs, setPref: setPrefRaw } = usePreferences()
+  const { prefs, setPref: setPrefRaw, setPrefMerged } = usePreferences()
   const toast = useSaveToast()
-  // Wrap setPref so every preference write flashes a small "Saved" toast.
+  // Every preference write saves at once and flashes "Saved"; when there was an earlier value the toast offers
+  // Undo for a few seconds (owner's pick B, 2026-12-06: autosave + undo, no confirm dialogs). A key that had no
+  // value gets no Undo: writing '' is not the same as never set for every reader.
+  // "Changed from default" Reset, one named write per key so the persistence census can read every key
+  // (lib/persistence; a setPref(key) with a variable key is unresolvable). Values come from changedFromDefault.js.
+  const RESET = {
+    theme: (v) => setPref('theme', v),
+    default_chart_tf: (v) => setPref('default_chart_tf', v),
+    alert_sound: (v) => setPref('alert_sound', v),
+    alert_sound_type: (v) => setPref('alert_sound_type', v),
+    shortcut_overrides: () => setPrefMerged('shortcut_overrides', () => ({})),
+  }
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   const setPref = useCallback((key, value) => {
+    const prev = prefsRef.current?.[key]
     setPrefRaw(key, value)
-    toast.trigger('Saved')
+    toast.trigger('Saved', prev !== undefined && prev !== value ? () => { setPrefRaw(key, prev); toast.trigger('Put back') } : null)
   }, [setPrefRaw, toast])
   const { tagColors, setTagLabel } = useTagColors()
   const navigate = useNavigate()
@@ -1752,9 +1800,11 @@ export default function Settings() {
 
   // ── Section navigation (?section= deep-linkable, back/forward friendly) ──
   const [searchParams, setSearchParams] = useSearchParams()
-  const rawSection = searchParams.get('section')
-  const section = SECTIONS.some(s => s.id === rawSection) ? rawSection : 'account'
+  const section = resolveSection(searchParams.get('section'), SECTION_IDS)
   const activeSection = SECTIONS.find(s => s.id === section)
+  const isAdmin = user?.role === 'admin'
+  // Compass's internal tools (telemetry, audits, traces) are for admins only (owner ruling 2026-12-06).
+  const searchIndex = useMemo(() => SEARCH_INDEX.filter(e => isAdmin || !e.admin), [isAdmin])
 
   // A SnapTrade portal return (?broker=connected) MUST land on the
   // Connections section: BrokerConnectionsCard owns that param's handling
@@ -1786,13 +1836,45 @@ export default function Settings() {
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (q.length < 2) return null
-    return SEARCH_INDEX.filter(e =>
+    return searchIndex.filter(e =>
       e.title.toLowerCase().includes(q) || e.keywords.includes(q)
     )
-  }, [query])
+  }, [query, searchIndex])
 
   function goSection(id) {
-    if (id !== section) setSearchParams({ section: id })
+    if (id === section) return
+    setSearchParams(id === 'home' ? {} : { section: id })
+  }
+
+  // What the home's tiles and "Needs you" read: 2FA status (null until known, or when 2FA is not offered) and this
+  // browser's notification permission.
+  const [twoFactor, setTwoFactor] = useState(null)
+  useEffect(() => {
+    let live = true
+    fetch('/api/auth/totp/status')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (live && d) setTwoFactor(d.available === false ? null : !!d.enabled) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [])
+  const pushPermission = typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : null
+  const homeInput = { user, plan, subscription, prefs, twoFactor, push: pushPermission }
+
+  // ?card=<id> opens one card: the page scrolls to it and it flashes, so any link (a chart's gear, a Support
+  // article, the home's "Needs you" list) can point at the exact setting, not just its page.
+  const cardParam = searchParams.get('card')
+  useEffect(() => {
+    if (!cardParam) return undefined
+    setFlashCard(cardParam)
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById(`set-card-${cardParam}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }))
+    const t = setTimeout(() => setFlashCard(null), 1800)
+    return () => { cancelAnimationFrame(raf); clearTimeout(t) }
+  }, [cardParam, section])
+
+  function goCard(sectionId, cardId) {
+    setSearchParams(cardId ? { section: sectionId, card: cardId } : { section: sectionId })
   }
 
   function goResult(r) {
@@ -2137,8 +2219,23 @@ export default function Settings() {
         </TileCard>
   )
 
-  const preferencesCard = (
-        <TileCard icon="gear" title="Preferences">
+  // The old "Preferences" card split up (owner's pick B): the theme is Appearance, the opening timeframe is Charts.
+  const appearanceCard = (
+        <TileCard icon="color" title="App Theme">
+          <div className={styles.section}>
+            <div className={styles.prefRow} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
+              <div className={styles.prefLabelGroup}>
+                <span className={styles.prefLabel}>Theme</span>
+                <span className={styles.prefDesc}>OLED Black, Classic Dark and Light, or one of the UCT App Themes</span>
+              </div>
+              <AppThemePicker value={prefs.theme} onChange={v => setPref('theme', v)} />
+            </div>
+          </div>
+        </TileCard>
+  )
+
+  const chartDefaultsCard = (
+        <TileCard icon="clock" title="Defaults">
           <div className={styles.section}>
             <div className={styles.prefRow}>
               <div className={styles.prefLabelGroup}>
@@ -2156,83 +2253,38 @@ export default function Settings() {
                 ))}
               </Select>
             </div>
-            <div className={styles.prefRow} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
-              <div className={styles.prefLabelGroup}>
-                <span className={styles.prefLabel}>App Theme</span>
-                <span className={styles.prefDesc}>Customize your visual experience — OLED Black and Light, or a UCT App Theme</span>
-              </div>
-              <AppThemePicker value={prefs.theme} onChange={v => setPref('theme', v)} />
-            </div>
           </div>
         </TileCard>
   )
 
+  // Notifications (owner's pick B, 2026-12-06): the tones are a click-to-hear picker; this browser's permission is
+  // stated in place (no alert() dialogs); routing, standing and list alerts are their own cards below.
   const notificationsCard = (
-        <TileCard icon="bell" title="Notifications">
+        <TileCard icon="bell" title="Sound & this browser">
           <div className={styles.section}>
-            <div className={styles.prefRow}>
-              <div className={styles.prefLabelGroup}>
-                <span className={styles.prefLabel}>Alert Sound</span>
-                <span className={styles.prefDesc}>Play a sound when new price alerts trigger</span>
-              </div>
-              <Select
-                aria-label="Alert sound"
-                className={styles.select}
-                value={prefs.alert_sound || 'on'}
-                onChange={e => setPref('alert_sound', e.target.value)}
-              >
-                <option value="on">On</option>
-                <option value="off">Off</option>
-              </Select>
-            </div>
-            {prefs.alert_sound !== 'off' && (
-              <div className={styles.prefRow}>
-                <div className={styles.prefLabelGroup}>
-                  <span className={styles.prefLabel}>Sound Type</span>
-                  <span className={styles.prefDesc}>Choose your alert tone</span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <Select
-                    aria-label="Alert sound type"
-                    className={styles.select}
-                    value={prefs.alert_sound_type || 'chime'}
-                    onChange={e => setPref('alert_sound_type', e.target.value)}
-                  >
-                    {ALERT_SOUNDS.map(s => (
-                      <option key={s.key} value={s.key}>{s.label}</option>
-                    ))}
-                  </Select>
-                  <button
-                    className={styles.btn}
-                    onClick={() => previewSound(prefs.alert_sound_type || 'chime')}
-                    style={{ whiteSpace: 'nowrap' }}
-                  >Preview</button>
-                </div>
-              </div>
-            )}
-            <div className={styles.prefRow}>
-              <div className={styles.prefLabelGroup}>
-                <span className={styles.prefLabel}>Browser Notifications</span>
-                <span className={styles.prefDesc}>Show desktop notifications when alerts fire (even when tab is in background)</span>
-              </div>
-              <button
-                className={styles.btn}
-                onClick={async () => {
-                  if (!('Notification' in window)) { alert('Your browser does not support notifications'); return }
-                  const perm = await Notification.requestPermission()
-                  if (perm === 'granted') alert('Notifications enabled!')
-                  else if (perm === 'denied') alert('Notifications blocked. Enable in browser settings.')
-                }}
-              >
-                {typeof Notification !== 'undefined' && Notification.permission === 'granted' ? 'Enabled' : 'Enable'}
-              </button>
-            </div>
+            <SoundPicker
+              enabled={prefs.alert_sound !== 'off'}
+              value={prefs.alert_sound_type || 'chime'}
+              onPick={k => setPref('alert_sound_type', k)}
+              onToggle={on => setPref('alert_sound', on ? 'on' : 'off')}
+            />
+            <BrowserAlertsRow />
             <PushNotificationsRow />
-            <AlertRoutingPanel />
-            <StandingAlertsPanel />
-            {/* The Terminal list alerts (H52, CONFL, ACCUM). Renders nothing while the server setting is off. */}
-            <ListAlertsPanel />
           </div>
+        </TileCard>
+  )
+
+  const notifyRoutingCard = (
+        <TileCard icon="link" title="Where alerts go">
+          <AlertRoutingPanel />
+        </TileCard>
+  )
+
+  const notifyListsCard = (
+        <TileCard icon="flag" title="Screener & list alerts">
+          <StandingAlertsPanel />
+          {/* The Terminal list alerts (H52, CONFL, ACCUM). Renders nothing while the server setting is off. */}
+          <ListAlertsPanel />
         </TileCard>
   )
 
@@ -2454,36 +2506,50 @@ export default function Settings() {
       card('aiMeters', <AiMetersCard />),
       card('referral', <ReferralSection />),
     ],
-    preferences: [
-      card('prefs', preferencesCard),
+    notifications: [
       card('notifications', notificationsCard),
-      // Study (spec 2026-10-17 D14): goal, reminder, sound, Hide me, journal opt-in.
-      card('study', <StudySettingsCard />),
-      card('indicatorAlerts', indicatorAlertsCard),
-      card('filingWatches', filingWatchesCard),
-      card('digest', digestCard),
-      card('tags', tagsCard),
+      card('notifyRouting', notifyRoutingCard),
+      card('notifyLists', notifyListsCard),
+    ],
+    privacy: [
+      card('privacy', privacyCard),
+      // TERM-076: rendered from the persistence census manifest, never typed.
+      card('deviceSync', <DeviceSyncCard />),
+      card('prefsBackup', <PreferencesBackupCard />),
+      card('disclaimers', disclaimersCard),
+    ],
+    appearance: [
+      card('appearance', appearanceCard),
     ],
     charts: [
+      card('chartPreview', <TileCard icon="chart" title="Your charts"><div className={styles.chartPreview}><ChartPreview settings={mergeChartSettings(prefs.chart_settings)} /></div><p className={styles.prefDesc}>Drawn from your settings below: change a colour, the type, grid or volume and it redraws here. The ⚙ on any chart edits the same settings.</p></TileCard>),
+      card('chartDefaults', chartDefaultsCard),
       card('chartSettings', <ChartSettingsSection prefs={prefs} setPref={setPref} />),
       // The on-device bar store's own switch, per browser (never a server preference): Automatic / Off.
       card('fasterCharts', <FasterChartsCard />),
       // Phase 2.5: the ONE Phase 4 control pulled forward, so a persistent
       // "Hide joystick" has a real re-enable path beside it.
       card('joystick', <JoystickSettingsCard />),
-      // What Create Indicator remembers about this member (their answers to its questions):
-      // visible, changeable, forgettable. Renders nothing for a member without Create Indicator.
-      card('indicatorMemory', <IndicatorMemoryCard />),
+      card('shortcuts', <TileCard icon="document" title="Keyboard shortcuts"><ShortcutsCard overrides={prefs.shortcut_overrides} onSet={(command, chord) => setPrefMerged('shortcut_overrides', (cur) => { const o = { ...readOverrides(cur) }; if (chord) o[command] = chord; else delete o[command]; return o })} /></TileCard>),
+    ],
+    alerts: [
+      card('indicatorAlerts', indicatorAlertsCard),
+      card('filingWatches', filingWatchesCard),
+      card('digest', digestCard),
+      card('tags', tagsCard),
     ],
     compass: [
       card('compassPanel', <VoicePanel />),
-      card('voiceMemory', <TileCard icon="mic" title="Voice Memory"><VoiceMemoryPanel /></TileCard>),
-      card('voiceTelemetry', <TileCard icon="chart" title="Voice Telemetry"><VoiceTelemetryPanel /></TileCard>),
-      card('voiceHallucinations', <TileCard icon="warning" title="Hallucination Audit"><VoiceHallucinationsPanel /></TileCard>),
-      card('voiceLearning', <TileCard icon="sparkle" title="Active Learning"><VoiceLearningPanel /></TileCard>),
-      card('voiceSessions', <TileCard icon="clock" title="Voice Session History"><VoiceSessionsPanel /></TileCard>),
-      card('voiceDocs', <TileCard icon="document" title="Voice Documents"><VoiceDocumentsPanel /></TileCard>),
-      card('voiceInsights', <TileCard icon="sparkle" title="Voice Insights Inbox"><VoiceInsightsPanel /></TileCard>),
+      card('voiceMemory', <TileCard icon="mic" title="What Compass remembers"><VoiceMemoryPanel /></TileCard>),
+      card('voiceDocs', <TileCard icon="document" title="Documents Compass can read"><VoiceDocumentsPanel /></TileCard>),
+      card('voiceInsights', <TileCard icon="sparkle" title="Insights inbox"><VoiceInsightsPanel /></TileCard>),
+    ],
+    study: [
+      // Study (spec 2026-10-17 D14): goal, reminder, sound, Hide me, journal opt-in.
+      card('study', <StudySettingsCard />),
+      // What Create Indicator remembers about this member (their answers to its questions):
+      // visible, changeable, forgettable. Renders nothing for a member without Create Indicator.
+      card('indicatorMemory', <IndicatorMemoryCard />),
     ],
     connections: [
       card('broker', <BrokerConnectionsCard />),
@@ -2500,14 +2566,15 @@ export default function Settings() {
       card('journalStyles', <JournalStylesCard />),
       card('inboundEmail', <InboundEmailCard />),
     ],
-    legal: [
-      card('privacy', privacyCard),
-      // TERM-076: rendered from the persistence census manifest, never typed.
-      card('deviceSync', <DeviceSyncCard />),
-      card('prefsBackup', <PreferencesBackupCard />),
-      card('disclaimers', disclaimersCard),
-    ],
   }
+
+  // Compass's internal tools (owner ruling 2026-12-06): out of the member view, kept for admins under Compass.
+  const adminCompassCards = [
+    card('voiceSessions', <TileCard icon="clock" title="Voice Session History (admin)"><VoiceSessionsPanel /></TileCard>),
+    card('voiceTelemetry', <TileCard icon="chart" title="Voice Telemetry (admin)"><VoiceTelemetryPanel /></TileCard>),
+    card('voiceHallucinations', <TileCard icon="warning" title="Hallucination Audit (admin)"><VoiceHallucinationsPanel /></TileCard>),
+    card('voiceLearning', <TileCard icon="sparkle" title="Active Learning (admin)"><VoiceLearningPanel /></TileCard>),
+  ]
 
   return (
     <div className={styles.page}>
@@ -2573,37 +2640,91 @@ export default function Settings() {
             )}
           </div>
           <div className={styles.railItems}>
-            {SECTIONS.map(s => (
-              <button
-                key={s.id}
-                className={`${styles.railItem} ${s.id === section ? styles.railItemActive : ''}`}
-                onClick={() => goSection(s.id)}
-                aria-current={s.id === section ? 'page' : undefined}
-              >
-                <UIcon name={s.icon} size={14} />
-                <span>{s.label}</span>
-              </button>
+            <button
+              className={`${styles.railItem} ${section === 'home' ? styles.railItemActive : ''}`}
+              onClick={() => goSection('home')}
+              aria-current={section === 'home' ? 'page' : undefined}
+            >
+              <UIcon name="dashboard" size={14} />
+              <span>Overview</span>
+            </button>
+            {RAIL_GROUPS.map(g => (
+              <div key={g.id} className={styles.railGroup} role="group" aria-label={g.label}>
+                <div className={styles.railCap} aria-hidden="true">{g.label}</div>
+                {SECTIONS.filter(s => s.group === g.id).map(s => (
+                  <button
+                    key={s.id}
+                    className={`${styles.railItem} ${s.id === section ? styles.railItemActive : ''}`}
+                    onClick={() => goSection(s.id)}
+                    aria-current={s.id === section ? 'page' : undefined}
+                  >
+                    <UIcon name={s.icon} size={14} />
+                    <span>{s.label}</span>
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
         </nav>
 
         <div className={styles.content}>
-          <div className={styles.sectionHead}>
-            <span className={styles.sectionTitle}>
-              <UIcon name={activeSection.icon} size={15} />
-              {activeSection.label}
-            </span>
-            <span className={styles.sectionDesc}>{activeSection.desc}</span>
-          </div>
-          {sectionCards[section]}
+          {section === 'home' ? (
+            <SettingsHome
+              sections={SECTIONS}
+              status={homeStatus(homeInput)}
+              needs={needsYou(homeInput)}
+              user={user}
+              planLine={homeStatus(homeInput).billing.join(' · ')}
+              onGo={(id, cardId) => (cardId ? goCard(id, cardId) : goSection(id))}
+              changed={changedSettings(prefs)}
+              onReset={(key, value) => RESET[key]?.(value)}
+            />
+          ) : (
+            <>
+              <div className={styles.sectionHead}>
+                <h2 className={styles.sectionTitle}>{activeSection.label}</h2>
+                <span className={styles.sectionDesc}>{activeSection.desc}</span>
+              </div>
+              {sectionCards[section]}
+              {section === 'compass' && isAdmin && (
+                <>
+                  <div className={styles.adminCap}>Admin only</div>
+                  {adminCompassCards}
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
 
       {paletteOpen && (
-        <CommandPalette onClose={() => setPaletteOpen(false)} onPick={goResult} />
+        <CommandPalette index={searchIndex} onClose={() => setPaletteOpen(false)} onPick={goResult} />
       )}
       {helpOpen && <ShortcutHelpModal onClose={() => setHelpOpen(false)} />}
-      <SaveToast msg={toast.msg} />
+      <SaveToast toast={toast} />
+    </div>
+  )
+}
+
+// This browser's notification permission, said in place (it replaced two alert() dialogs). A blocked browser can only
+// be unblocked by the member in the browser's own site settings, so that state explains instead of offering a button.
+function BrowserAlertsRow() {
+  const supported = typeof window !== 'undefined' && 'Notification' in window
+  const [perm, setPerm] = useState(supported ? window.Notification.permission : 'unsupported')
+  const ask = async () => {
+    try { setPerm(await window.Notification.requestPermission()) } catch { /* the browser refused to ask */ }
+  }
+  const text = perm === 'granted' ? 'Allowed. Alerts show even when UCT is in a background tab.'
+    : perm === 'denied' ? 'Blocked by this browser. Allow notifications for this site in the browser settings (the padlock by the address).'
+      : perm === 'unsupported' ? 'This browser cannot show notifications.'
+        : 'Not allowed yet. Alerts only show while UCT is open and in front.'
+  return (
+    <div className={styles.prefRow}>
+      <div className={styles.prefLabelGroup}>
+        <span className={styles.prefLabel}>Notifications on this browser</span>
+        <span className={styles.prefDesc} role="status">{text}</span>
+      </div>
+      {perm === 'default' && <button type="button" className={styles.btn} onClick={ask}>Allow</button>}
     </div>
   )
 }
@@ -2614,7 +2735,7 @@ export default function Settings() {
 // index as the rail — the difference is muscle memory: `⌘K` from anywhere
 // beats hunting for a search box. Arrow keys navigate results; Enter fires;
 // Esc closes.
-function CommandPalette({ onClose, onPick }) {
+function CommandPalette({ index, onClose, onPick }) {
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
   const inputRef = useRef(null)
@@ -2622,11 +2743,11 @@ function CommandPalette({ onClose, onPick }) {
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase()
-    if (s.length === 0) return SEARCH_INDEX
-    return SEARCH_INDEX.filter(e =>
+    if (s.length === 0) return index
+    return index.filter(e =>
       e.title.toLowerCase().includes(s) || e.keywords.includes(s)
     )
-  }, [q])
+  }, [q, index])
 
   useEffect(() => { setIdx(0) }, [q])
 

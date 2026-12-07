@@ -41,8 +41,8 @@ describe('readings catalogue', () => {
     }
     // a fixed formula, read by its meaning
     const gap = readingsOf(defOf('(open - close[1]) / close[1] * 100 > 3')).find((r) => r.id === 'gap_reference')
-    expect(gap.says).toBe('gap = open vs prior close')
-    expect(gap.choices.map((c) => c.key)).toEqual(['prior_high'])
+    expect(gap.says).toBe('gap = open vs prior close, as % of prior close')
+    expect(gap.choices.map((c) => c.key)).toEqual(['prior_high', 'prior_low'])
   })
 
   it('T2: what a reading SAYS agrees with what it marks (mutant: the prior_high template saying "prior close")', () => {
@@ -67,7 +67,7 @@ describe('readingsOf', () => {
     const def = defOf('(open - close[1]) / close[1] * 100 > 3 && volume > sma(volume, 50)')
     const rs = readingsOf(def, { request: 'mark gap-ups over 3% on volume above average', tf: 'D' })
     const says = rs.map((r) => `${r.kind}:${r.says}`)
-    expect(says).toContain('interpretation:gap = open vs prior close')
+    expect(says).toContain('interpretation:gap = open vs prior close, as % of prior close')
     expect(says).toContain('interpretation:average volume = 50-bar SMA')
     expect(says).toContain('limit:daily bars only; intraday gaps not read')
     expect(rs.some((r) => r.kind === 'default' && r.setting && r.setting.value === 50)).toBe(true)
@@ -118,5 +118,17 @@ describe('A3 memory', () => {
     expect(r.choices.find((c) => c.key === 'ema').memory).toEqual({ question: 'average_kind', value: 'ema' })
     const g = readingsOf(defOf('open > close[1]')).find((x) => x.id === 'gap_reference')
     expect(g.choices.every((c) => !c.memory)).toBe(true)
+  })
+})
+
+describe('the gap % base follows the reference (prod walk 2026-12-06)', () => {
+  it('flipping a % gap to the prior high moves the base too, and offers one gap chip (mutants: base left on close[1]; inner reading kept)', () => {
+    const def = defOf('(open - close[1]) / close[1] * 100 > 3')
+    const gaps = readingsOf(def).filter((r) => r.id === 'gap_reference')
+    expect(gaps).toHaveLength(1)
+    const choice = gaps[0].choices.find((c) => c.key === 'prior_high')
+    const p = readingPatch({ working: def, revision: 1 }, gaps[0], choice)
+    const want = parseFormula('(open - high[1]) / high[1] * 100 > 3').ast
+    expect(JSON.stringify(p.ops[0].tree)).toBe(JSON.stringify(want))
   })
 })

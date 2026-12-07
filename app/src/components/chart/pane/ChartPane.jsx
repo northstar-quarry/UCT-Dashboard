@@ -57,7 +57,7 @@ import usePreferences from '../../../hooks/usePreferences'
 // every preference key ChartPane's render reads (chart_saved_colors; paneLookProps reads charts_vol_pane_pct)
 const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
-import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
+import useBreadthSymbols, { canonicalBreadthSymbol } from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
 import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, pairSourceName, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
@@ -300,7 +300,7 @@ const SHIFT_F = chordById('SHIFT_F')
 export const SHOWN_FALLBACK_MS = 1500
 
 function ChartPane({
-  sym: chartSym,
+  sym: hostSym,
   tf,
   onSymbolChange = null,
   onTypedIntent = null,
@@ -354,6 +354,13 @@ function ChartPane({
   // so this must key off both, not `stored` alone.
   const isOwnChartSurface = stored === null && !onStore
 
+  // ⛔⛔ (2026-12-06) A BREADTH ALIAS IS FETCHED BY ITS CANONICAL ID. A host may hold a conventional A/D ticker (`USAD`,
+  // `NSAD`, a saved layout, a quick Enter in search): a bare word the edge sends to the stock-bars tier, which answers
+  // `bars: []`, and the chart painted blank (production, owner). From here on the pane, its chart and its header all key
+  // on `US:NA`; the header still READS `USAD` (`display_symbol`). See `canonicalBreadthSymbol`.
+  const breadth = useBreadthSymbols()
+  const chartSym = canonicalBreadthSymbol(hostSym, breadth.get(hostSym))
+
   // ⭐⭐ THE HEADER FOLLOWS THE CANDLES (2026-11-27, owner on production: typing BL over REZI, the first frame showed the
   // header "BL" over REZI's chart and watermark). Everything this pane DISPLAYS about the symbol (the identity row, its
   // logo, company, day change, flags, the region's name) reads `sym`, the symbol the chart last DREW (StockChart
@@ -396,8 +403,7 @@ function ChartPane({
   const indexTf = DWM.includes(tf) ? tf : 'D'
   // UCT BREADTH pseudo-ticker (UCTA50 = % above 50-day MA, etc.): daily-basis
   // synthetic candles served by /api/bars — like a theme index it has no live quote
-  // and no intraday, uses a curated-name watermark, and locks the TF bar to D/W/M.
-  const breadth = useBreadthSymbols()
+  // and no intraday, uses a curated-name watermark, and locks the TF bar to D/W/M. (`breadth`: read above, with chartSym.)
   const breadthRec = breadth.get(sym)
   const isBreadth = !!breadthRec
   // (owner 2026-12-04) US / NYSE / Nasdaq readings are counted live on a provisional basis and replaced by tonight's
@@ -1531,6 +1537,8 @@ function ChartPane({
     stepBar: (dir) => dateNavApiRef.current?.stepBar?.(dir),
     ensureFullHistory: () => dateNavApiRef.current?.ensureFullHistory?.(),
     getDateMeta: (opts) => (dateNavApiRef.current?.getDateMeta?.(opts) || null),
+    // (2026-12-06) the rest of a hidden pass's split, applied in the caller's task (StockChart finishSplit); true when there was one
+    finishSplit: () => dateNavApiRef.current?.finishSplit?.() === true,
     // ⭐ UCT Agent: the range bar (and its Undo), Reset view, hide-all-indicators, the ◀ / ▶ step, Auto-scale and the + / - zoom, read back through getDateMeta. A VIEW; nothing saved here.
     viewDo: (op, arg) => {
       const fn = ['applyRange', 'restoreView', 'resetView', 'setIndicatorsHidden', 'stepBar', 'autoScale', 'zoom', 'positionCalc'].includes(op) ? dateNavApiRef.current?.[op]

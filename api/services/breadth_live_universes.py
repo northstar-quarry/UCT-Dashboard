@@ -355,7 +355,11 @@ def _iso(ts: int) -> str:
     return bl._iso(ts)
 
 
-def _load_frame_by_key(conn, tickers: list, dates: list):
+#: (owner 2026-12-06, Breadth Lab ATR / ADR) the daily high / low is kept for the last RANGE_KEEP sessions only.
+RANGE_KEEP = 261   # ATR seeds 260 sessions back: within ~1e-6 of a full-history ATR (the Monitor columns)
+
+
+def _load_frame_by_key(conn, tickers: list, dates: list, ranges: Optional[dict] = None):
     """`breadth_live._load_frame`'s output, read ONE TICKER AT A TIME.
 
     ⛔ `ohlcv`'s primary key is (ticker, tf, ts). `ticker IN (…800 names…) AND ts BETWEEN` let the
@@ -369,9 +373,15 @@ def _load_frame_by_key(conn, tickers: list, dates: list):
     closes = np.full((n, m), np.nan, dtype=np.float64)
     volumes = np.full((n, m), np.nan, dtype=np.float64)
     lo, hi = min(dates), max(dates)
-    q = "SELECT ts, c, v FROM ohlcv WHERE ticker=? AND tf='D' AND ts BETWEEN ? AND ?"
+    # the daily high / low only when asked (ATR / ADR); every other caller reads exactly what it always did
+    q = ("SELECT ts, c, v, h, l FROM ohlcv WHERE ticker=? AND tf='D' AND ts BETWEEN ? AND ?" if ranges is not None
+         else "SELECT ts, c, v, NULL, NULL FROM ohlcv WHERE ticker=? AND tf='D' AND ts BETWEEN ? AND ?")
+    keep = min(RANGE_KEEP, m)
+    if ranges is not None:
+        ranges["high"] = np.full((n, keep), np.nan)
+        ranges["low"] = np.full((n, keep), np.nan)
     for r, tk in enumerate(tickers):
-        for ts, cl, vol in conn.execute(q, (tk, lo, hi)):
+        for ts, cl, vol, hh, ll in conn.execute(q, (tk, lo, hi)):
             j = pos.get(int(ts))
             if j is None:
                 continue
@@ -379,10 +389,16 @@ def _load_frame_by_key(conn, tickers: list, dates: list):
                 closes[r, j] = cl
             if vol is not None:
                 volumes[r, j] = vol
+            jj = j - (m - keep)
+            if ranges is not None and jj >= 0:
+                if hh is not None:
+                    ranges["high"][r, jj] = hh
+                if ll is not None:
+                    ranges["low"][r, jj] = ll
     return closes, volumes
 
 
-def _load_frame_from_pack(tickers: list, L_iso: str):
+def _load_frame_from_pack(tickers: list, L_iso: str, ranges: Optional[dict] = None):
     """`(dates_int, closes, volumes)` from the published Universe Bars Pack, or None.
 
     ⭐ THE PACK IS THE FRAME, ALREADY BUILT. The worker publishes it every evening
@@ -434,6 +450,10 @@ def _load_frame_from_pack(tickers: list, L_iso: str):
     n, m = len(tickers), len(iso_dates)
     closes = np.full((n, m), np.nan, dtype=np.float64)
     volumes = np.full((n, m), np.nan, dtype=np.float64)
+    keep = min(RANGE_KEEP, m)
+    if ranges is not None:
+        ranges["high"] = np.full((n, keep), np.nan)
+        ranges["low"] = np.full((n, keep), np.nan)
     for sh in shards:
         doc = fetch(sh["name"])
         if doc is None:
@@ -445,7 +465,8 @@ def _load_frame_from_pack(tickers: list, L_iso: str):
             d = entry.get("D")
             if not d:
                 continue
-            for t, c, v in zip(d["t"], d["c"], d["v"]):
+            hs, ls = d.get("h") or (), d.get("l") or ()
+            for k, (t, c, v) in enumerate(zip(d["t"], d["c"], d["v"])):
                 j = pos.get(t)
                 if j is None:
                     continue
@@ -453,6 +474,12 @@ def _load_frame_from_pack(tickers: list, L_iso: str):
                     closes[r, j] = c
                 if v is not None:
                     volumes[r, j] = v
+                jj = j - (m - keep)
+                if ranges is not None and jj >= 0 and k < len(hs) and k < len(ls):
+                    if hs[k] is not None:
+                        ranges["high"][r, jj] = hs[k]
+                    if ls[k] is not None:
+                        ranges["low"][r, jj] = ls[k]
         del doc
     dates = [int(t.replace("-", "")) for t in iso_dates]
     return dates, closes, volumes
@@ -533,8 +560,9 @@ def _build_state(L: int) -> Optional[dict]:
     _stage("frame")
     t1 = time.time()
     source = "barspack"
+    ranges: dict = {}
     try:
-        packed = _load_frame_from_pack(union, _iso(L))
+        packed = _load_frame_from_pack(union, _iso(L), ranges)
     except Exception as e:
         _log.warning("[breadth_live_universes] pack frame failed: %s", e)
         packed = None
@@ -565,7 +593,7 @@ def _build_state(L: int) -> Optional[dict]:
         dates = bl._session_dates(conn, L, start, limit=bl._FRAME_SESSIONS + 15)
         if len(dates) < 240:
             return None
-        closes, vols = _load_frame_by_key(conn, union, dates)
+        closes, vols = _load_frame_by_key(conn, union, dates, ranges)
     t_frame = time.time() - t1
     _stage("dividend_basis")
     t2 = time.time()
@@ -576,6 +604,14 @@ def _build_state(L: int) -> Optional[dict]:
     _stage("levels")
     t3 = time.time()
     levels_today = bl.build_levels(union, closes, vols, L)
+    # (owner 2026-12-06, Breadth Lab) ATR(14) and the 20-day average daily range, from the kept highs / lows
+    if ranges.get("high") is not None:
+        try:
+            levels_today["atr14"], levels_today["adr_pct20"] = bl.range_state(
+                ranges["high"], ranges["low"], closes[:, -ranges["high"].shape[1]:])
+        except Exception as e:                   # noqa: BLE001 - the Lab's ATR reads blank, nothing else changes
+            _log.warning("[breadth_live_universes] ATR state failed: %s", e)
+    ranges.clear()
     timings = {"members_s": round(t_mem, 2), "frame_s": round(t_frame, 2),
                "dividend_basis_s": round(t_div, 2), "dividend_basis": div_state,
                "levels_s": round(time.time() - t3, 2),
@@ -685,7 +721,7 @@ def _snapshot():
     from api.services.massive import _get_client
     client = _get_client()
     snap = client.get_full_market_snapshot() or {}
-    return ({t: d["last_price"] for t, d in snap.items() if d.get("last_price")},
+    return ({t: px for t, d in snap.items() if (px := bl.engine_price(d))},
             {t: d["today_vol"] for t, d in snap.items() if d.get("today_vol")},
             {t: d["day_open"] for t, d in snap.items() if d.get("day_open")},
             {t: d["day_high"] for t, d in snap.items() if d.get("day_high")},

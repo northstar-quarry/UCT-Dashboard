@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Speed4 heavy multi-part formula asks: (2) a many-part rule ask starts on the script lane, (3) a heavy call that ran out its time is followed by one core-only script call, never nothing. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SP-2",
+      "mutant": "a many-part rule ask is not routed to the script lane first",
+      "file": "api/services/definition_conversation.py",
+      "from": "             or output_budget.many_part_rule_ask(words))\n",
+      "to": "             or False)\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "starts_on_the_script_lane"
+    },
+    {
+      "id": "SP-2b",
+      "mutant": "the rule words are not required (a list of plots is routed too)",
+      "file": "api/services/output_budget.py",
+      "from": "        return parts_asked(text) >= HEAVY_FORMULA_PARTS and bool(_RULE_WORDS.search(_NULL_CLAUSE.sub(\" \", text)))",
+      "to": "        return parts_asked(text) >= HEAVY_FORMULA_PARTS",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "CONTROL_a_list_of_plots"
+    },
+    {
+      "id": "SP-3",
+      "mutant": "a heavy timeout is never followed by the core-only call",
+      "file": "api/services/definition_conversation.py",
+      "from": "        trace[\"core_retry\"] = True\n        again = script()\n",
+      "to": "        return failed\n        again = script()\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "core_only_build"
+    },
+    {
+      "id": "SP-3b",
+      "mutant": "the formula lane's timeout is not followed by the core-only call",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if out_of_time(result):\n        return core_retry(result)\n",
+      "to": "    if out_of_time(result):\n        return result\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "formula-first"
+    },
+    {
+      "id": "SP-3c",
+      "mutant": "the core-only call is not told to build the first parts only",
+      "file": "api/services/script_conversation.py",
+      "from": "                         core_only=bool(isinstance(trace, Mapping) and trace.get(\"core_retry\")))",
+      "to": "                         core_only=False)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "core_only_build"
+    },
+    {
+      "id": "SP-3d",
+      "mutant": "a light timeout is retried too",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():",
+      "to": "        if not _ob.core_retry_fits():",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "light_timeout_is_not_retried"
+    },
+    {
+      "id": "SP-3e",
+      "mutant": "the room check never refuses",
+      "file": "api/services/output_budget.py",
+      "from": "        return rest is None or float(rest) - dconv.TURN_MARGIN_S >= CORE_RETRY_MIN_S",
+      "to": "        return True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
+      "expectRed": "no_room_left"
+    }
+  ]
+}

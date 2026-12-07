@@ -1613,21 +1613,36 @@ def _wm_period_start(tf: str, key: int) -> int:
     return int(s[:6] + "01")
 
 
-def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int):
-    """The W/M periods the stored daily derives from the period holding `wm_last` onward (iso bars), or None."""
+def _wm_note(note, reason: str) -> None:
+    """Tell `note` (the seed builder's counter, ffseed.py `OVERLAY_REASONS`) why nothing was derived. Never raises."""
+    if note is not None:
+        try:
+            note(reason)
+        except Exception:                  # noqa: BLE001 - a counter never changes an answer
+            pass
+
+
+def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int, note=None):
+    """The W/M periods the stored daily derives from the period holding `wm_last` onward (iso bars), or None
+    (`note`, when given, is told why: `_wm_note`)."""
     start = _wm_period_start(tf, wm_last)
     rows = _sqlite.get_bars_since(ticker_up, "D", start - 1)
     if not rows:
+        _wm_note(note, "daily-empty")
         return None
     # ⛔⛔ (delta review of #3001) a daily with a hole in the span derives NOTHING: deriving rewrote an EARLIER, completed
     # week/month from the holed daily over a correct stored row (`_wm_ahead_of_daily` checks only the last period)
     if not _wm_daily_contiguous(rows, start):
         _ls = _wm_listing_start(ticker_up, tf)
         if not (_ls and _ls > start and _wm_daily_contiguous(rows, _ls)):
+            _wm_note(note, "daily-hole")
             return None
     daily = _fmt_sqlite_bars(rows, "D", ticker_up)
     periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
-    return [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
+    out = [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
+    if out is None:
+        _wm_note(note, "no-period")
+    return out
 
 
 def _wm_differs(held, p) -> bool:
@@ -1653,7 +1668,7 @@ def _wm_ahead_of_daily(held, p) -> bool:
 
 
 def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
-                daily_current: bool = False, write: bool = True):
+                daily_current: bool = False, write: bool = True, note=None):
     """READ PATH (review of #2742): (rows, last_ts) with the periods the stored LIVE daily derives laid over the stored
     W/M rows, from the period holding the stored tail onward, when that reaches the daily tail's period; None otherwise.
     The answer carries them whatever happens to their write: the differing periods are written on a deduped background
@@ -1664,25 +1679,35 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read.
     `daily_current` / `write` (the seed builder, api/services/ffseed.py `wm_full_window`): the caller itself vouches
     that the stored daily runs through the session it builds for (so this process's live-daily state is not asked:
-    the worker runs no daily poll), and asks for the answer ONLY: no background write is started."""
+    the worker runs no daily poll), and asks for the answer ONLY: no background write is started. `note` (the seed
+    builder's counter): told the ONE reason this answers None (`_wm_note`); it changes no answer."""
     try:
         if d_last is _D_UNREAD:
             d_last = _sqlite.get_last_ts(ticker_up, "D")
         source = "stored" if daily_current else _wm_daily_source(ticker_up, d_last)
         if source is None or not d_last:
+            _wm_note(note, "no-source")
             return None
         wm_last = int(stored_rows[-1][0])
-        periods = _wm_derived_periods(ticker_up, tf, wm_last)
-        if not periods or int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
+        periods = _wm_derived_periods(ticker_up, tf, wm_last, note)
+        if not periods:
+            return None
+        if int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
+            _wm_note(note, "tail-period")
             return None
         by = {int(r[0]): tuple(r) for r in stored_rows}
         # (review of #3023) on BOTH sources: a stored row holding trading the daily lacks is never served over or
         # written over with the daily's partial bar
-        if _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
+        _held1 = by.get(int(periods[-1]["t"].replace("-", "")))
+        if _wm_ahead_of_daily(_held1, periods[-1]):
+            # which half of the rule: a range the daily does not reach, or only more volume inside the daily's range
+            _wm_note(note, "ahead-range" if (float(_held1[2]) > float(periods[-1]["h"])
+                                             or float(_held1[3]) < float(periods[-1]["l"])) else "ahead-volume")
             return None
         _held0 = by.get(int(periods[0]["t"].replace("-", "")))
         if _held0 is not None and not _wm_same_basis(
                 periods[0]["o"], _held0[1], ticker_up, _wm_period_start(tf, int(periods[0]["t"].replace("-", "")))):
+            _wm_note(note, "basis")
             return None                    # (follow-up to #3001) the daily is on another price basis than the W/M table
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
@@ -1700,6 +1725,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
                 todo.append(p)
             by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
+        _wm_note(note, "error")
         return None
     if write and todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",
@@ -3831,6 +3857,53 @@ def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
         return False
 
 
+# ⭐ (2026-12-07) THE ANCHOR MUST BE NEAR THE PAYLOAD'S NEWEST BAR. The chain below takes the stored tail's close as
+# "today". A tail weeks old is not today: once the price is 5% away from it every bar under 1,000 shares fails the
+# low-volume gate against it (50% away: every bar), the payload is refused, nothing is stored and the tail stays
+# stale, so every later fetch meets the same anchor. Production 2026-12-07: seven liquid tickers were served intraday
+# bars ending weeks to months ago beside a current daily, with "all sources failed validation" logged on every fetch.
+# A stored close this far (or less) before the payload's newest bar may speak for it: a long weekend plus a holiday.
+_ANCHOR_NEAR_S = int(float(_os.environ.get("BARS_ANCHOR_NEAR_DAYS", "5")) * 86400)
+
+
+def _payload_anchor(ticker: str, src_tf: str, anchor_tfs, bars):
+    """The stored close the backward chain starts from, or None: the newest stored row of `src_tf` (then of each of
+    `anchor_tfs`) when it is within `_ANCHOR_NEAR_S` of the payload's newest bar; else the stored DAILY's newest
+    close when its date is; else None (the chain starts at the payload's own newest bar, and `_overlap_disagrees`
+    still refuses another basis). Never raises."""
+    try:
+        newest = int(bars[-1]["t"])
+    except Exception:                      # noqa: BLE001
+        newest = None
+    t_up = str(ticker).upper()
+    for tf_ in (src_tf, *anchor_tfs):
+        try:
+            rows = _sqlite.get_bars(t_up, tf_, 1)
+        except Exception:                  # noqa: BLE001
+            rows = None
+        if not rows:
+            continue
+        try:
+            # (a payload that ends AT or BEFORE the stored tail, a deep scroll-back answer, keeps the tail as its anchor)
+            if newest is None or newest - int(rows[0][0]) <= _ANCHOR_NEAR_S:
+                return float(rows[0][4])
+        except Exception:                  # noqa: BLE001
+            return None
+        break                              # a stale tail: the daily below, never an older derived series
+    else:
+        return None                        # nothing stored at all: no anchor, as before
+    try:
+        day = _sqlite.get_bars(t_up, "D", 1)
+        if day:
+            ymd = int(day[0][0])
+            d_end = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, tzinfo=timezone.utc).timestamp() + 86400
+            if abs(newest - d_end) <= _ANCHOR_NEAR_S:
+                return float(day[0][4])
+    except Exception:                      # noqa: BLE001
+        pass
+    return None
+
+
 def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) -> bool:
     """THE validity question for an intraday provider payload (`fetch_with_validation`'s
     `validate_for`).
@@ -3850,14 +3923,27 @@ def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) ->
     bars = [b for b in (bars or []) if isinstance(b, dict) and isinstance(b.get("t"), (int, float))]
     if not bars:
         return False
-    anchor = None
-    for tf_ in (src_tf, *anchor_tfs):
-        anchor = _last_known_close(ticker, tf_)
-        if anchor is not None:
-            break
+    anchor = _payload_anchor(ticker, src_tf, anchor_tfs, bars)
+    # (2026-12-07) a payload that HAD bars and is refused says which rule refused it: "all sources failed validation"
+    # alone could not tell a refusal from an empty answer (TCBI, KOYN: stale beside a current daily, cause not known)
     if not _desc_chain_valid(bars, anchor):
+        _note_refused(ticker, src_tf, "chain", bars, anchor)
         return False
-    return not _overlap_disagrees(ticker, src_tf, bars)
+    if _overlap_disagrees(ticker, src_tf, bars):
+        _note_refused(ticker, src_tf, "overlap", bars, anchor)
+        return False
+    return True
+
+
+def _note_refused(ticker, src_tf, rule, bars, anchor) -> None:
+    """One log line for a refused intraday payload. Never raises."""
+    try:
+        import logging as _lg
+        _lg.getLogger(__name__).warning(
+            "[bars-refused] %s tf=%s rule=%s bars=%d newest_t=%s newest_c=%s anchor=%s",
+            ticker, src_tf, rule, len(bars), bars[-1].get("t"), bars[-1].get("c"), anchor)
+    except Exception:                      # noqa: BLE001 - a log line only
+        pass
 
 
 def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
@@ -5117,9 +5203,44 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     called partial and refetched on every poll. The hole behind a cut is filled by the
     chart's own scroll-back (`to=`, `_fill_to_window`) and the background deepfill."""
     t = str(ticker).upper()
-    raw = _sqlite.get_bars(t, tf, n)
-    rows = _contiguous_tail(t, tf, raw)
-    return (rows, len(raw or ())) if with_raw else rows
+    # ⭐ (2026-12-07) THE NEWEST `n` ROWS THE SERVE PATH KEEPS. `_fmt_sqlite_bars` drops an equity's rows outside its
+    # extended session (20:00-04:00 ET, weekends, holidays), and the store holds such rows (overnight prints). Read
+    # first and clamped after, a small ask was emptied all night (production 2026-12-07 08:08Z: AAPL tf=5 bars=60 -> 0
+    # rows, MSFT -> 1; the chart's ~1,152-row ask lost ~90) while the depth test called the series whole. So the rows
+    # the clamp would drop are dropped HERE and the read goes deeper while the store has more (bounded:
+    # `_READ_NEWEST_CAP`). `stored_n` counts the kept rows: the depth a chart can draw. No off-session rows: one read.
+    clamp = False
+    if tf in _INTRADAY_TFS_SET and n > 0:
+        try:
+            clamp = not _clamp_exempt(t)       # the serve path's own switch (`_fmt_sqlite_bars`): one answer for both
+        except Exception:                  # noqa: BLE001 - a clamp that cannot be read: the read as it was
+            clamp = False
+    k, cap = n, _READ_NEWEST_CAP(n)
+    while True:
+        raw = _sqlite.get_bars(t, tf, k)
+        if not clamp or not raw:
+            kept = raw
+            break
+        try:
+            kept = [r for r in raw if in_extended_session(r[0])]
+        except Exception:                  # noqa: BLE001 - an unreadable stamp: the rows as read
+            kept = raw
+            break
+        if len(kept) == len(raw):
+            kept = raw                     # (the common case: the very list the store returned)
+            break
+        if len(kept) >= n or len(raw) < k or k >= cap:
+            break
+        k = min(cap, max(k * 2, k + (n - len(kept)) * 2))
+    if kept and len(kept) > n:
+        kept = kept[-n:]
+    rows = _contiguous_tail(t, tf, kept)
+    return (rows, len(kept or ())) if with_raw else rows
+
+
+def _READ_NEWEST_CAP(n: int) -> int:
+    """How deep `read_newest` may read for an ask of `n` while off-session rows stand in the way."""
+    return max(int(n) * 4, int(n) + 2000)
 
 
 def _et_day_bounds(ymd: str) -> tuple[int, int]:

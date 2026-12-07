@@ -1,0 +1,886 @@
+"""flow_alert_receipt.py — the receipt a Discord flow alert links to.
+
+WHY THIS EXISTS
+---------------
+`api/flow_alert_link.py` mints a scoped, signed deep link onto the Discord flow
+cards. This is the other end of it: the read that verifies the token and the
+page that renders what it unlocks. Until this module existed the flag could not
+be armed at all, because every minted link pointed at a 404 (recorded in the
+minting commit and in `docs/feature_flags.json`).
+
+THE TWO TIERS, AND WHY THEY SPLIT HERE (owner decision, 2026-12-05)
+-------------------------------------------------------------------
+The link arrives inside a Discord message that every member of the channel can
+read and forward, so "who is holding this link" is genuinely unknown. The owner's
+ruling is that the receipt answers the alert's own claim to anybody holding a
+valid link, and opens the tape row by row only to a paid session:
+
+    SUMMARY  (valid token, NO session needed)
+        How many prints, how much size and premium, what share of the premium
+        was a spread leg, how many were ISO. This is exactly the question the
+        alert provokes -- "was that AA nine prints or one, and was any of it a
+        spread leg?" -- and it is an AGGREGATE, not the tape.
+
+    PRINTS   (valid token AND a paid session)
+        The per-print rows. This is paid market data: `/api/live/massive/recent`
+        and `/by-contract` are both classified `paid` in
+        `api/open_reads_gate.py`, under the 2026-10-02 "everything is paywall"
+        ruling, and a receipt that handed the rows to an anonymous caller would
+        be a hole in it.
+
+⛔ THE TOKEN IS NOT THE PAID CREDENTIAL, AND THAT IS THE WHOLE POINT. A valid
+token proves "this link was minted by us for THIS contract on THIS session". It
+proves nothing about who is holding it. `flow_alert_link.verify()`'s own
+docstring says so ("MINTING IS NOT ENTITLEMENT"), which is why the paid check
+below is a SEPARATE question asked of web's `auth.db`, never inferred from the
+token.
+
+⛔ WHY THIS LIVES ON WEB AND NOT ON FLOW-WORKER. The flow-worker cannot answer
+"is this member paid", for two separate reasons, and both were re-measured
+against master on 2026-12-05:
+
+  * `flow_proxy._inject_proxy_auth` builds its vouch out of
+    `auth_service.validate_session`, which does NOT return a plan
+    (`open_reads_gate.decide` reads it separately with `get_user_plan`). So the
+    payload's `"plan": user.get("plan")` is ALWAYS None.
+  * The vouch payload is exactly `{id, email, role, plan}`. `validate_session`
+    does return `created_at`, but the payload drops it, and `created_at` is what
+    the trial window reads.
+
+So a paid gate built on the vouch would refuse every paying member AND every
+member in trial. auth.db lives only on web, so the tier decision lives only on
+web.
+
+⛔ AND THE PATH MUST NOT START WITH `/api/flow`. `flow_proxy.PROXY_PREFIXES`
+forwards every path under `/api/flow` to the flow-worker by plain prefix match,
+so `/api/flow-alert/...` would be proxied away from the one pod that can answer
+it. Hence `/api/alert-receipt`.
+
+⚠️ WHAT THIS DELIBERATELY DOES NOT SHOW (deferred, not forgotten). The per-print
+BID/ASK SIDE (A/AA/B/BB) and the PRIOR OI both live in `flow.db`, which exists
+only on the flow-worker's volume, so showing them needs a route on that pod and
+therefore a hand-shipped flow-worker deploy. Everything here is served from the
+vendor's `/v3/trades` instead, so this change needs NO worker deploy to arm.
+Adding side is a follow-up that should ride the worker deploy the minting side
+needs anyway.
+"""
+from __future__ import annotations
+
+import hmac
+import html
+import logging
+import os
+from datetime import datetime
+from typing import Optional
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse, Response
+
+from api import flow_alert_link as _link
+from api import flow_print_conditions as _cond
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+#: Print clocks are quoted in ET, the session's own timezone and the one flow.db
+#: stores. Declared here rather than reaching for `flow_print_conditions._ET`,
+#: which is module-private.
+ET = ZoneInfo("America/New_York")
+
+#: Never cached, by anybody. The URL carries a token and the body carries market
+#: data whose paid tier depends on the caller's session, so a shared cache could
+#: replay one viewer's answer to another. Same reasoning as
+#: `open_reads_gate.PrivateCacheForGatedReads`, applied at the source.
+#:
+#: ⭐ `Referrer-Policy: no-referrer` IS LOAD-BEARING, not boilerplate. The token
+#: rides in the QUERY STRING, so without it any click off this page would hand
+#: the whole signed link to a third-party site in the `Referer` header.
+_NO_STORE = {
+    "Cache-Control": "no-store, private",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+
+# Status per classification. EXPIRED is 410 and not 403: the link WAS ours and
+# simply ran out, which is a different thing to tell a member than "refused".
+_STATUS = {
+    _link.MISSING: 401,
+    _link.INVALID: 403,
+    _link.SCOPE_MISMATCH: 403,
+    _link.EXPIRED: 410,
+}
+
+_MESSAGE = {
+    _link.MISSING: "This link is missing its token.",
+    _link.INVALID: "This link could not be verified.",
+    _link.SCOPE_MISMATCH: "This link does not match the contract it was asked for.",
+    _link.EXPIRED: "This link has expired. Alert links are good for 14 days.",
+}
+
+
+def mdy_from_iso(iso: str) -> str:
+    """`2027-06-18` to `6/18/2027`.
+
+    ⛔⛔ THIS CONVERSION IS NOT COSMETIC AND IT MUST NOT BE SKIPPED.
+    `flow_print_conditions.occ_symbol` parses `M/D/Y`, and the token's canonical
+    scope stores `Y-M-D`. Handing it the scope value directly does NOT raise --
+    it silently builds a DIFFERENT, non-existent contract:
+
+        occ_symbol('NVDA','C',950,'2027-06-18') -> 'O:NVDA18202706C00950000'
+        occ_symbol('NVDA','C',950,'6/18/2027')  -> 'O:NVDA270618C00950000'
+
+    The vendor then answers 200 with zero trades for the garbage symbol, so the
+    receipt would render "0 prints" for a $12.5M alert and look like a data
+    problem rather than a bug. Railed in tests/test_flow_alert_receipt.py.
+    """
+    y, m, d = iso.split("-")
+    return f"{int(m)}/{int(d)}/{int(y)}"
+
+
+def _viewer_is_paid(request: Request) -> bool:
+    """Is the CALLER (not the link) entitled to the per-print rows?
+
+    ⚠️ FAILS CLOSED, AND NEVER RAISES. Any problem -- no cookie, an expired
+    session, an auth.db hiccup -- resolves to False, which downgrades the
+    response to the summary tier. The alternative (raising) would turn a
+    database blip into a broken page for a paying member, and the alternative
+    (failing open) would publish the tape.
+
+    The predicate is the same one every `require_paid` surface uses --
+    `is_paid_user` = admin OR paid plan OR in-trial -- read the same way
+    `open_reads_gate.decide` reads it, so this surface cannot drift into its own
+    private definition of "paid".
+    """
+    # The one bypass, same as open_reads_gate's: the service credential every
+    # server-to-server caller already holds. It widens access to nobody who
+    # could not already do strictly more.
+    secret = (os.environ.get("PUSH_SECRET") or "").strip()
+    if secret:
+        auth = request.headers.get("authorization") or ""
+        if hmac.compare_digest(auth.encode(), f"Bearer {secret}".encode()):
+            return True
+    try:
+        from api.services.auth_service import get_user_plan, validate_session
+        from api.middleware.auth_middleware import is_paid_user
+        user = validate_session(request.cookies.get("uct_session"))
+        if not user:
+            return False
+        user = dict(user)
+        user["plan"] = get_user_plan(user["id"])
+        return bool(is_paid_user(user))
+    except Exception as e:  # noqa: BLE001 - see the docstring: never raise, never open
+        logger.warning("[alert-receipt] paid check unavailable (%s); serving the "
+                       "summary tier", type(e).__name__)
+        return False
+
+
+def verify_scope_token(s: str, cp: str, k: str, x: str, d: str,
+                       t: Optional[str]) -> tuple[str, str]:
+    """`(classification, scope)` for the query as given.
+
+    Split out so the JSON read and the HTML page cannot drift apart on what they
+    consider a valid link: there is one verifier and both call it.
+
+    ⛔ THE NAME IS THE AUDITOR'S MARKER. `api/auth_surface_read_baseline.json`
+    records both routes as `kind=inline` with marker `verify_scope_token`, and
+    `tests/test_auth_surface_reads.py` requires that string to stay in each
+    handler's comment-stripped body. So it is deliberately specific rather than
+    `classify`: a generic word could be reintroduced by something that is not a
+    gate, and the whole point of the marker is that deleting the gate turns the
+    auditor red instead of quietly opening the tape.
+    """
+    scope = _link.scope_key(s, cp, k, x, d)
+    return _link.verify(t, scope)[0], scope
+
+
+def _log_refusal(request: Request, kind: str, scope: str) -> None:
+    """⛔ NEVER THE TOKEN, NEVER THE QUERY STRING. The scope is the alert's own
+    public contract id, which is safe to log and is the only part worth having.
+
+    SCOPE_MISMATCH is logged at WARNING and on its own line because
+    `flow_alert_link` goes out of its way not to fold it into INVALID: a
+    correctly signed token aimed at a different contract is someone editing a
+    link, which is worth noticing, and a forged signature is not.
+    """
+    if kind == _link.SCOPE_MISMATCH:
+        logger.warning("[alert-receipt] SCOPE_MISMATCH scope=%s ua=%s", scope or "-",
+                       (request.headers.get("user-agent") or "-")[:60])
+    else:
+        logger.info("[alert-receipt] refused=%s scope=%s", kind, scope or "-")
+
+
+#: How many order rows the table shows before the "show every" link.
+DEFAULT_ROWS = 10
+_ROW_CHOICES = (5, 10, 25, 50)
+
+
+def _row_limit(n: str):
+    """`None` means every row. Anything unrecognised means the default.
+
+    ⚠️ An unparsable `n` must not 400 and must not show everything. This value
+    arrives on a link a member may have edited or a client may have mangled,
+    and a receipt that answers with 3,644 rows on a phone because of a typo is
+    a worse failure than one that quietly shows ten.
+    """
+    v = (n or "").strip().lower()
+    if v == "all":
+        return None
+    try:
+        iv = int(v)
+    except (TypeError, ValueError):
+        return DEFAULT_ROWS
+    return iv if iv in _ROW_CHOICES else DEFAULT_ROWS
+
+
+def _order_prints(rows: list, order: str) -> list:
+    """Biggest first by default; chronological on request.
+
+    ⛔ SIZE DESCENDING IS THE DEFAULT AND THAT IS A CORRECTNESS CHOICE, not a
+    preference. The vendor returns the tape in time order, so the old default
+    opened the receipt on the 07:30 pre-market one-lots: on the measured NVDA
+    session 42.5% of the rows are size-1 prints carrying 2.9% of the premium,
+    and the hundred prints that carry half the money were thousands of rows
+    down. A member who taps an alert about $30M is answering "what was that",
+    and the first screen has to be able to answer it.
+
+    ⚠️ Ranked by CONTRACTS, not premium. They order almost identically on one
+    contract in one session, because premium is size x price x 100 and the
+    price moves in a narrow band, but they are not the same question and the
+    owner asked for size.
+
+    ⚠️ Time order is kept, not thrown away: clustering and pacing are real reads
+    and size order destroys both.
+    """
+    if order == "time":
+        return sorted(rows, key=lambda r: int(r.get("ts_ns") or 0))
+    return sorted(rows, key=lambda r: int(r.get("size") or 0), reverse=True)
+
+
+def build_receipt(s: str, cp: str, k: str, x: str, d: str,
+                  paid: bool) -> dict:
+    """The receipt body for an ALREADY VERIFIED scope.
+
+    ⛔ TAKES `paid` AS AN ARGUMENT RATHER THAN A REQUEST. The tier decision is
+    made once, by `_viewer_is_paid`, and passed in; this function cannot
+    accidentally re-derive it from something weaker (a token, a header) because
+    it is never given one.
+    """
+    out: dict = {
+        "ok": True,
+        "contract": {"ticker": s, "cp": cp, "strike": k, "expiry": x},
+        "session_date": d,
+        "tier": "prints" if paid else "summary",
+    }
+
+    if not _cond.enabled():
+        # No vendor key configured. Say so rather than rendering a confident
+        # "0 prints", which is the same shape as a real empty answer.
+        out["available"] = False
+        out["reason"] = "The print tape is not configured on this service."
+        return out
+
+    prints = _cond.contract_prints(s, cp, k, mdy_from_iso(x), d)
+    summary = _cond.summarize(prints)
+    if summary is None:
+        # ⚠️ The vendor could not be read. `contract_prints` returns None on
+        # EVERY failure path precisely so a timeout cannot 500 a member's page.
+        out["available"] = False
+        out["reason"] = "The print tape could not be read just now. Try again shortly."
+        return out
+
+    out["available"] = True
+    out["summary"] = summary
+    # ⭐ AGGREGATE, SO IT IS NOT BEHIND THE PAYWALL. The owner's tier rule is
+    # summary free, per-print rows paid; a premium-per-quarter-hour curve names
+    # no print, no size and no price, so it sits on the free page with the band.
+    # It costs nothing extra -- `prints` is already fetched above.
+    # ⚠️ Additive key on `/api/alert-receipt`. The warning below is about
+    # REORDERING `prints`, which would change what an existing caller reads; a
+    # new key beside it cannot.
+    out["buckets"] = _cond.bucket_premium(prints)
+    if paid:
+        # ⭐ Type is FREE: every tag it reads is already on the print from the
+        # tape fetch. Side costs one consolidated-NBBO lookup per distinct
+        # timestamp, bounded by `SIDE_LOOKUP_CAP` and spent on the biggest
+        # prints. Neither needs flow.db, which is why both are here and not
+        # deferred to the worker.
+        try:
+            occ = _cond.occ_symbol(s, cp, k, mdy_from_iso(x))
+        except (ValueError, TypeError, AttributeError):
+            occ = ""
+        rows = _cond.annotate(prints, occ, d) if occ else prints
+        out["sides"] = _cond.side_summary(rows)
+        # ⛔ TAPE ORDER, DELIBERATELY. Sorting is a VIEW concern and this is the
+        # JSON contract: `/api/alert-receipt` has answered in tape order since
+        # it shipped, and reordering it here would change what an existing
+        # caller reads while looking like a cosmetic change. The page calls
+        # `_order_prints` on its own copy.
+        out["prints"] = rows
+    else:
+        # ⛔ The KEY IS PRESENT AND NULL on purpose, with the reason beside it, so
+        # the page renders a teaser rather than an empty table and a reader can
+        # tell "locked" from "no prints".
+        out["prints"] = None
+        out["locked"] = "Sign in with a paid plan to see the individual prints."
+    return out
+
+
+@router.get("/api/alert-receipt", include_in_schema=False)
+def alert_receipt(request: Request,
+                  s: str = Query(default=""), cp: str = Query(default=""),
+                  k: str = Query(default=""), x: str = Query(default=""),
+                  d: str = Query(default=""), t: str = Query(default="")):
+    """The JSON behind the receipt page.
+
+    ⚠️ ANONYMOUS-REACHABLE BY DESIGN, GATED INLINE BY THE TOKEN. Recorded in
+    `api/auth_surface_read_baseline.json` as `kind=inline`, marker
+    `flow_alert_link.verify` -- the auditor requires the marker to stay in this
+    handler's comment-stripped code, so deleting the verify call turns
+    tests/test_auth_surface_reads.py red rather than quietly opening the tape.
+
+    ⭐ THE SIGNATURE IS ALSO THE RATE LIMIT. A caller cannot enumerate contracts
+    here: every distinct scope needs a token minted with `FLOW_ALERT_LINK_SECRET`,
+    so the reachable surface is exactly the set of links we actually posted, and
+    `contract_prints` caches each one (60s for today, 12h for a closed session).
+    """
+    kind, scope = verify_scope_token(s, cp, k, x, d, t)
+    if kind != _link.VALID:
+        _log_refusal(request, kind, scope)
+        return JSONResponse({"ok": False, "error": kind,
+                             "message": _MESSAGE.get(kind, "This link is not valid.")},
+                            status_code=_STATUS.get(kind, 403), headers=_NO_STORE)
+    body = build_receipt(s, cp.upper()[:1], k, x, d, _viewer_is_paid(request))
+    return JSONResponse(body, headers=_NO_STORE)
+
+
+# ── The page ───────────────────────────────────────────────────────────────
+
+def _fmt_money(v) -> str:
+    try:
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        return "$0"
+    for cut, suf in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(v) >= cut:
+            return f"${v / cut:.2f}{suf}"
+    return f"${v:,.0f}"
+
+
+def _esc(v) -> str:
+    """⛔ EVERY interpolated value goes through this.
+
+    Where the exposure actually is, stated precisely rather than generously: the
+    REFUSAL page reflects nothing a caller controls -- it renders one of the
+    fixed strings in `_MESSAGE` -- so the vector is the SUCCESS page, which
+    renders `s`, `k`, `x` and `d` back through `_contract_label`.
+
+    ⚠️ That path needs a VALID token, so it is not reachable by a stranger. It is
+    escaped anyway for two concrete reasons. `scope_key` constrains `cp` to C/P,
+    `k` to something float-parseable and both dates to a real calendar date, but
+    it puts NO character restriction on the symbol beyond refusing a leading
+    `O:` -- so `<SCRIPT>` is a mintable scope. And the holder of the minting
+    secret is our own card builder today; "only we can mint it" is an argument
+    about who signs, not about what the page does with what it was handed.
+    """
+    return html.escape(str(v if v is not None else ""), quote=True)
+
+
+_CSS = """
+*{box-sizing:border-box}
+body{margin:0;background:#0b0c0e;color:#ededed;
+  font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:30px 20px 64px}
+.num{font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11.5px;color:#93939a}
+h1{font-size:28px;margin:.22em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-weight:700}
+.sub{color:#a9a59b;font-size:14px}
+.hero{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;
+  margin:20px 0 0;padding-bottom:18px;border-bottom:1px solid #26282c}
+.hero .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1;color:#f8f7f3;
+  font-variant-numeric:tabular-nums}
+.hero .cap{font-size:12px;color:#93939a;margin-top:5px}
+.stats{display:flex;gap:22px;flex-wrap:wrap;padding-bottom:3px}
+.stats .n{font-size:16px;font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
+.stats .l{font-size:11px;color:#93939a;margin-top:2px}
+.stats .hl .n{color:#dcbb5e}
+.note{color:#93939a;font-size:12.5px;margin:15px 0 0;line-height:1.55}
+.sec{margin:22px 0 0}
+.sec h2{font-size:13px;margin:0 0 4px;font-weight:600;color:#f8f7f3}
+.sec p.lead{margin:0 0 12px;font-size:11.5px;color:#93939a;line-height:1.55}
+/* the session chart: one measure, premium, so the bars carry no hue */
+.chart{display:flex;align-items:flex-end;gap:2px;height:132px}
+.chart .b{flex:1 1 0;min-width:0;display:flex;flex-direction:column;
+  justify-content:flex-end;height:100%}
+.chart .b i{display:block;background:#3a3c42;border-radius:3px 3px 0 0}
+.chart .b.pk i{background:#c9c6be}
+.chart .b em{font-style:normal;font-size:9.5px;color:#f8f7f3;text-align:center;
+  white-space:nowrap;height:13px;line-height:13px;font-variant-numeric:tabular-nums}
+.axis{display:flex;justify-content:space-between;border-top:1px solid #26282c;
+  padding-top:5px;font-size:10.5px;color:#6f7076;font-variant-numeric:tabular-nums}
+/* the ladder: one stacked bar plus a labelled legend, never colour alone */
+/* ⛔ SEPARATORS ARE CARVED OUT OF EACH SEGMENT, NEVER ADDED BETWEEN THEM.
+   `gap:2px` on five segments whose widths already sum to 100% makes the row
+   108% wide, and `overflow:hidden` then clips the LAST rung -- which is the
+   smallest one, so the bar silently drops the rung most in need of showing. A
+   right border inside the box takes its 2px from the segment itself. */
+.stack{display:flex;height:10px;border-radius:5px;overflow:hidden}
+.stack i{display:block;border-right:2px solid #0b0c0e}
+.stack i:last-child{border-right:0}
+/* a grid, so five rungs form tidy columns instead of wrapping one orphan */
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));
+  gap:7px 14px;margin-top:10px}
+.legend span{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#a9a59b}
+.legend i{width:8px;height:8px;border-radius:2px;flex:none}
+.legend b{font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
+/* one row per order. A table, because it is tabular data. */
+/* ⚠️ A SCROLL BOX, NOT A PROMISE THAT IT FITS. Four columns at 390px is
+   close, and a row carrying a mixed-side split is wider still; without
+   this the overflow becomes PAGE-wide horizontal scroll, which drags the
+   heading and the chart sideways too. Costs nothing when it does fit. */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tw table{min-width:330px}
+table{width:100%;border-collapse:collapse;margin-top:2px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-size:11px;font-weight:500;color:#93939a;padding:0 10px 7px;
+  border-bottom:1px solid #26282c}
+th.r,td.r{text-align:right}
+td{padding:9px 10px;border-bottom:1px solid #1c1d21;font-size:13px;vertical-align:middle}
+/* STRIPING IN CSS, NEVER A CLASS PER ROW: a class on every other row also
+   halves the row count the cap rails measure, so the markup stays uniform
+   and the stylesheet does the work. Keep row-tag literals OUT of this
+   stylesheet -- it is inlined into the page, so anything written here is
+   counted by those same rails. */
+tbody tr:nth-child(even) td{background:#121316}
+td.when{border-left:3px solid #3a3c42;white-space:nowrap}
+.fills{display:block;font-size:10.5px;color:#6f7076;margin-top:1px}
+.sd{display:flex;align-items:center;gap:6px}
+.sd i{width:8px;height:8px;border-radius:2px;flex:none}
+.sd span{font-size:11.5px;font-weight:600;color:#c9c6be}
+.s-none{color:#5f6066}
+.ty{display:block;font-size:10.5px;color:#6f7076;margin-top:1px}
+.sx{display:block;margin-top:2px;color:#6f7076;font-size:10.5px}
+.prem{font-size:16px;font-weight:700;color:#f8f7f3;letter-spacing:-.02em;white-space:nowrap}
+.tag{display:inline-block;font-size:10px;padding:1.5px 5px;border-radius:4px;margin-left:5px;
+  vertical-align:1px}
+.eh{background:#2b2318;color:#e0b878}
+.ord{font-size:11.5px;color:#93939a;margin:13px 0 0;line-height:1.6}
+.ord a{color:#c9c6be}
+.lock{border:1px solid #26282c;border-radius:9px;padding:20px;margin-top:22px;background:#1a1b1f}
+.lock h2{font-size:15px;margin:0 0 6px;color:#f8f7f3}
+.lock p{color:#a9a59b;font-size:13px;margin:0 0 14px}
+.btn{display:inline-block;background:#f8f7f3;color:#15161a;text-decoration:none;
+  font-weight:600;font-size:13.5px;padding:10px 17px;border-radius:7px}
+.foot{color:#6f7076;font-size:11.5px;margin-top:34px;border-top:1px solid #1c1d21;padding-top:14px}
+.bad{border:1px solid #3a2026;background:#160f12;border-radius:9px;padding:22px}
+.bad h1{font-size:19px;margin:0 0 8px}
+.bad p{color:#a9a59b;font-size:13.5px;margin:0}
+@media (max-width:560px){
+  h1{font-size:23px}
+  .hero{gap:16px}
+  .hero .big{font-size:31px}
+  td,th{padding-left:7px;padding-right:7px}
+  .prem{font-size:14.5px}
+  .chart{height:104px}
+}
+"""
+
+
+def _page(title: str, body: str) -> str:
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        # Belt and braces with the X-Robots-Tag header: a receipt URL that
+        # reaches a crawler must not become a search result.
+        "<meta name='robots' content='noindex,nofollow'>"
+        "<meta name='referrer' content='no-referrer'>"
+        f"<title>{_esc(title)}</title><style>{_CSS}</style></head>"
+        f"<body><div class='wrap'>{body}</div></body></html>"
+    )
+
+
+def _contract_label(s: str, cp: str, k: str, x: str) -> str:
+    # ⚠️ NOT `%-d`: that is a glibc extension. It is not portable to Windows,
+    # where this repo's tests run, so the zero is stripped by hand instead.
+    try:
+        dt = datetime.strptime(x, "%Y-%m-%d")
+        exp = f"{dt.strftime('%b')} {dt.day} {dt.year}"
+    except (ValueError, TypeError):
+        exp = x
+    side = "Call" if str(cp).upper().startswith("C") else "Put"
+    return f"{s} ${k} {side} - {exp}"
+
+
+#: Ask side green, bid side red, neutral between -- owner's call, 2026-12-06.
+#:
+#: ⛔ THE TWO GREENS DIFFER BY LIGHTNESS, NOT HUE, AND SO DO THE TWO REDS. The
+#: palette this replaced put AA and A at a CVD delta-E of 6.6 in NORMAL vision,
+#: under the 15 floor: the only bullish rung was near-indistinguishable from the
+#: ambiguous one beside it, for every reader, not only a colour-blind one.
+#: Re-stepping on lightness takes that pair to 34.6 and B/BB to 20.6 while
+#: keeping the ask side green, and every rung clears 3:1 on this surface.
+#: Checked with the dataviz validator, not by eye; re-run it before editing.
+_SIDE_INK = {"AA": "#74ead0", "A": "#0f7a5a", "MID": "#8a8c93",
+             "B": "#b84a40", "BB": "#ff8b78"}
+
+#: ⚠️ The deep green and deep red clear 3:1 as a SWATCH and not 4.5:1 as 11px
+#: TEXT, so a side is named in a text ink with a colour chip beside it. Text
+#: wears text tokens; the chip carries the identity.
+_INK_TEXT = "#c9c6be"
+
+_SIDE_WORD = {"AA": "above the ask", "A": "at the ask", "MID": "between",
+              "B": "at the bid", "BB": "below the bid"}
+
+
+def _render_prints(clusters: list) -> str:
+    """One row per ORDER, biggest first, not one row per tape print.
+
+    ⛔ THE COUNT BADGE IS LOAD-BEARING. A row reading 3,999 at 9.56 that was
+    actually three fills is a different fact from one print of 3,999, and a
+    reader pricing liquidity needs to tell them apart. "3 fills" is how the row
+    admits it is a rollup.
+
+    ⚠️ A mixed-side cluster names its dominant side AND shows the split. One
+    sweep crossing venues whose quotes differ is genuinely AA on one and A on
+    another; printing only the dominant would state a cleaner fact than the
+    tape supports.
+
+    ⛔ STILL A `<table>`, DELIBERATELY. The look is one object per row, but this
+    is five measures for each of ten orders, which is tabular data: a screen
+    reader needs the column a cell belongs to, and a stack of flex divs cannot
+    say it. Size and price share a cell because they are one fact, "1,037 at
+    9.65", not two.
+    """
+    rows = []
+    for c in clusters:
+        ts = c.get("ts_ns") or 0
+        try:
+            clock = datetime.fromtimestamp(ts / 1e9, tz=ET).strftime("%H:%M:%S")
+        except (ValueError, OSError, OverflowError, TypeError):
+            clock = "-"
+        tag = "<span class='tag eh'>EXT</span>" if c.get("is_extended_hours") else ""
+        n = int(c.get("count") or 1)
+        fills = f"<span class='fills'>{n:,} fills</span>" if n > 1 else ""
+
+        side = c.get("side")
+        # ⚠️ A dash, never a word. `side` is None both for a cluster we did not
+        # spend a lookup on and for one whose quote could not be read, and a
+        # word here would tell a reader those two silences apart when they are
+        # not. How many rows were priced is said once, in the footnote.
+        if side:
+            cell = (f"<span class='sd'><i style='background:{_SIDE_INK.get(side, '#5f6066')}'></i>"
+                    f"<span>{_esc(_SIDE_WORD.get(side, side))}</span></span>")
+        else:
+            cell = "<span class='s-none'>-</span>"
+        cell += f"<span class='ty'>{_esc((c.get('type') or '').title())}</span>"
+        if c.get("mixed"):
+            by = c.get("sides") or {}
+            split = " &middot; ".join(f"{code} {by[code]:,}"
+                                      for code in _cond.SIDE_CODES if by.get(code))
+            size_extra = f"<span class='sx'>{split}</span>"
+        else:
+            size_extra = ""
+
+        ink = _SIDE_INK.get(side, "#3a3c42")
+        rows.append(
+            "<tr>"
+            f"<td class='when' style='border-left-color:{ink}'>"
+            f"{_esc(clock)}{tag}{fills}</td>"
+            f"<td>{cell}</td>"
+            f"<td class='r'>{c.get('size') or 0:,} "
+            f"<span style='color:#6f7076'>at</span> "
+            f"{float(c.get('price') or 0):,.2f}{size_extra}</td>"
+            f"<td class='r'><span class='prem'>"
+            f"{_esc(_fmt_money(c.get('premium')))}</span></td></tr>")
+    if not rows:
+        return "<p class='note'>No prints on the tape for this contract on this session.</p>"
+    return ("<div class='tw'><table><thead><tr><th>Time (ET)</th><th>Side</th>"
+            "<th class='r'>Size at price</th><th class='r'>Premium</th>"
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
+
+
+def _render_ladder(sides: dict) -> str:
+    """Where the priced premium hit the quote.
+
+    ⛔ AA AND BB ARE THE ONLY RUNGS THAT MEAN A DIRECTION, and the footnote says
+    so rather than leaving a reader to assume at-the-bid is a sell. The measured
+    NVDA session is the argument for saying it out loud: 48% of the priced
+    premium went off AT the ask and 39% between the quotes, so a page that
+    folded A into "bullish" would report a conviction the tape does not support.
+
+    ⛔ IDENTITY IS NEVER COLOUR ALONE. Every rung carries its code and its
+    amount in the legend, which is also what makes the deep shades legal: they
+    clear 3:1 as a swatch, and the words do the work for anyone who cannot
+    separate the two greens.
+    """
+    by = (sides or {}).get("by_side") or {}
+    sided = float((sides or {}).get("sided_premium") or 0.0)
+    if sided <= 0:
+        return ""
+    segs, legend = [], []
+    for code in _cond.SIDE_CODES:
+        amt = float(by.get(code) or 0.0)
+        # ⚠️ The stacked widths are the EXACT shares so they sum to 100. Using
+        # the rounded percentages the legend prints overflowed the bar by 1%.
+        # ⛔ A rung of ZERO draws nothing -- a minimum-width sliver would put a
+        # mark on the bar for premium that does not exist. A rung that is merely
+        # TINY keeps a 4px floor: BB is 0.35% of this session, which is 2px, and
+        # at 2px it reads as a rendering artefact rather than a real rung.
+        if amt > 0:
+            segs.append(f"<i style='width:{amt / sided * 100:.2f}%;"
+                        f"min-width:4px;background:{_SIDE_INK[code]}'></i>")
+        # ⛔ CODE *AND* WORD. The rows name a side in words; without the word
+        # here, nothing on the page maps "AA" to "above the ask".
+        legend.append(f"<span><i style='background:{_SIDE_INK[code]}'></i>"
+                      f"{code} {_esc(_SIDE_WORD[code])} "
+                      f"<b>{_esc(_fmt_money(amt))}</b></span>")
+    amb = float((sides or {}).get("ambiguous_premium") or 0.0)
+    return ("<div class='sec'><h2>Where the premium hit the quote</h2>"
+            "<p class='lead'>Read from the consolidated NBBO at each print. "
+            "Green is the ask side, red the bid side, and the brighter shade is "
+            "the outer rung.</p>"
+            f"<div class='stack'>{''.join(segs)}</div>"
+            f"<div class='legend'>{''.join(legend)}</div>"
+            "<p class='note'>Read as direction, only <b>AA</b> (above the ask) "
+            "and <b>BB</b> (below the bid) count: a print at the bid is not "
+            "automatically a sell, and one at the ask is not automatically a "
+            f"buy, so {amb / sided * 100:.0f}% of this premium stays ambiguous "
+            "rather than being counted as a lean.</p></div>")
+
+
+def _render_band(sm: dict, orders: int = 0) -> str:
+    """Premium as the headline, the rest as a quiet stat row.
+
+    ⛔ "Spread-leg premium" KEEPS ITS WORDING AND ITS PLACE ON THE FREE PAGE.
+    It is the one number on this band that changes a read -- premium that was
+    hedged or paired rather than an outright bet -- and it is quoted BY PREMIUM,
+    never by count: on the vendor's own unusual-activity feed multi-leg was 20%
+    of prints but 90% of premium, so a count understates it fourfold.
+    """
+    def stat(n, label, hl=False):
+        return (f"<div class='{'hl' if hl else ''}'><div class='n'>{n}</div>"
+                f"<div class='l'>{label}</div></div>")
+
+    ml_pct = sm.get("ml_premium_pct") or 0.0
+    cells = [stat(f"{sm.get('size') or 0:,}", "Contracts")]
+    # ⚠️ Orders only where there are orders to count: clustering happens on the
+    # paid branch, so a 0 here would state a false fact on the free page.
+    if orders:
+        cells.append(stat(f"{orders:,}", "Orders"))
+    cells += [
+        stat(f"{sm.get('prints') or 0:,}", "Prints"),
+        stat(f"{ml_pct:.0f}%", "Spread-leg premium", hl=ml_pct >= 50),
+        stat(f"{sm.get('iso_prints') or 0:,}", "ISO sweeps"),
+    ]
+    return ("<div class='hero'><div>"
+            f"<div class='big'>{_esc(_fmt_money(sm.get('premium')))}</div>"
+            "<div class='cap'>traded on this contract</div></div>"
+            f"<div class='stats'>{''.join(cells)}</div></div>")
+
+
+def _render_session_chart(buckets: list) -> str:
+    """Premium per quarter hour, across the whole session.
+
+    ⛔⛔ THIS IS THE ONE THING THE TABLE CANNOT SAY. On the measured 4 Dec 2026
+    NVDA $150C session, $30.90M of the $51.35M -- 60.2% -- landed in the single
+    bucket 11:15-11:30, and every one of the ten biggest orders is inside it. A
+    reader given only the top orders sees a busy session; the truth is one burst
+    and a quiet day either side of it, and that changes what the alert means.
+
+    ⛔ ONE MEASURE, SO NO HUE. The bars are neutral and only the peak is
+    brightened. Painting them by side would invite reading a bar as a direction,
+    which is exactly the inference the ladder's own footnote refuses to support.
+
+    ⚠️ The peak's value is the only direct label. A number on every bar is
+    unreadable at 35 bars wide and buries the one that matters.
+    """
+    rows = [b for b in (buckets or []) if b is not None]
+    if len(rows) < 2:
+        # One bucket is not a distribution; the band already says the total.
+        return ""
+    peak = max((float(b.get("premium") or 0.0) for b in rows), default=0.0)
+    if peak <= 0:
+        return ""
+    bars = []
+    for b in rows:
+        v = float(b.get("premium") or 0.0)
+        hit = v >= peak
+        # A floor of 2px: a bucket that traded something must not render as
+        # nothing, or a quiet hour and a dead one look identical.
+        px = max(2, round(v / peak * 117)) if v > 0 else 1
+        klass = "b pk" if hit else "b"
+        money = _esc(_fmt_money(v))
+        label = _esc(b.get("label"))
+        bars.append(
+            f"<span class='{klass}' title='{label} {money}'>"
+            f"<em>{money if hit else ''}</em>"
+            f"<i style='height:{px}px'></i></span>")
+    marks = [rows[0], rows[len(rows) // 2], rows[-1]]
+    axis = "".join(f"<span>{_esc(m.get('label'))}</span>" for m in marks)
+    share = ""
+    total = sum(float(b.get("premium") or 0.0) for b in rows)
+    if total > 0:
+        top = max(rows, key=lambda b: float(b.get("premium") or 0.0))
+        share = (f" The busiest quarter hour, {_esc(top.get('label'))}, carries "
+                 f"{peak / total * 100:.0f}% of the session's premium on its own.")
+    return ("<div class='sec'><h2>When the money traded</h2>"
+            "<p class='lead'>Premium per 15 minutes, in ET."
+            f"{share}</p>"
+            f"<div class='chart'>{''.join(bars)}</div>"
+            f"<div class='axis'>{axis}</div></div>")
+
+
+def _render_order_note(r: dict, order: str, s: str, cp: str, k: str, x: str,
+                       d: str, t: str, shown: int = 0, total: int = 0,
+                       limit=None) -> str:
+    """The sort toggle, the row cap, and how much of the tape carries a side.
+
+    ⛔ THE COVERAGE SENTENCE IS NOT OPTIONAL. The Side column is filled for the
+    biggest prints only, so without this line a reader seeing dashes down the
+    page would reasonably conclude the tape had no quote for them. Saying how
+    many rows were priced, and what share of the premium that is, is what keeps
+    a bounded budget from reading as missing data.
+
+    ⛔ AND NEITHER IS SAYING WHAT WAS HIDDEN. The table shows ten orders out of
+    however many there were; a reader who is not told that reads the tenth row
+    as the smallest order of the session.
+    """
+    rows = r.get("prints") or []
+    if not rows:
+        return ""
+
+    def _q(**over):
+        base = {"s": s, "cp": cp, "k": k, "x": x, "d": d, "t": t, "o": order}
+        base.update(over)
+        return urlencode(base)
+
+    nxt = "premium" if order == "time" else "time"
+    word = "biggest first" if nxt == "premium" else "oldest first"
+
+    bits = [f"Showing the {shown:,} biggest of {total:,} orders"
+            if (limit is not None and total > shown)
+            else f"Showing all {total:,} orders"]
+    bits.append(f"grouped from {len(rows):,} tape prints that landed within "
+                f"{_cond.CLUSTER_WINDOW_NS // 1_000_000_000}s of each other")
+
+    links = [f"<a href='/flow/alert?{_q(o=nxt, n=('all' if limit is None else limit))}'>"
+             f"Show {word}</a>"]
+    if limit is not None and total > shown:
+        links.append(f"<a href='/flow/alert?{_q(n='all')}'>Show every order</a>")
+    else:
+        links.append(f"<a href='/flow/alert?{_q(n=DEFAULT_ROWS)}'>"
+                     f"Show the top {DEFAULT_ROWS}</a>")
+
+    sides = r.get("sides") or {}
+    sided = int(sides.get("sided_prints") or 0)
+    total_prem = float((r.get("summary") or {}).get("premium") or 0.0)
+    sided_prem = float(sides.get("sided_premium") or 0.0)
+    cover = ""
+    if sided and total_prem > 0:
+        cover = (f" Side is filled for the {sided:,} biggest prints, "
+                 f"{sided_prem / total_prem * 100:.0f}% of the session's premium; "
+                 "the rest show a dash.")
+    return (f"<p class='ord'>{_esc(', '.join(bits))}. "
+            + " &middot; ".join(links) + f".{_esc(cover)}</p>")
+
+
+@router.get("/flow/alert", include_in_schema=False)
+def alert_receipt_page(request: Request,
+                       s: str = Query(default=""), cp: str = Query(default=""),
+                       k: str = Query(default=""), x: str = Query(default=""),
+                       d: str = Query(default=""), t: str = Query(default=""),
+                       o: str = Query(default="premium"),
+                       n: str = Query(default="")):
+    """The member-facing page the Discord card links to.
+
+    ⚠️ `o` IS NOT PART OF THE SCOPE AND MUST NEVER BECOME PART OF IT. The token
+    signs the contract and the session; the sort order is a view preference, so
+    flipping it cannot be allowed to invalidate a link a member is holding.
+    `verify_scope_token` reads only the five scope parameters, which is what
+    makes adding this one safe.
+
+    ⛔ SERVER-RENDERED, AND NOT A ROUTE IN THE SPA. The summary tier answers a
+    caller with NO session, so it cannot live behind `AuthGuard`; and rendering
+    it here means the page needs neither the JS bundle nor a second round trip
+    to be readable, which is what a member tapping a Discord card on a phone
+    actually gets.
+
+    ⛔ IT MUST STAY REGISTERED AHEAD OF `spa_fallback` in api/main.py, which
+    answers ANY unmatched path with index.html -- an SPA shell that renders
+    nothing for this URL. Railed in tests/test_flow_alert_receipt.py.
+    """
+    kind, scope = verify_scope_token(s, cp, k, x, d, t)
+    if kind != _link.VALID:
+        _log_refusal(request, kind, scope)
+        body = ("<div class='bad'><h1>This link cannot be opened</h1>"
+                f"<p>{_esc(_MESSAGE.get(kind, 'This link is not valid.'))}</p></div>"
+                "<p class='foot'>UCT Massive - alert receipt</p>")
+        return Response(content=_page("Link unavailable", body),
+                        media_type="text/html; charset=utf-8",
+                        status_code=_STATUS.get(kind, 403), headers=_NO_STORE)
+
+    cp1 = cp.upper()[:1]
+    paid = _viewer_is_paid(request)
+    order = "time" if o == "time" else "premium"
+    limit = _row_limit(n)
+    r = build_receipt(s, cp1, k, x, d, paid)
+    label = _contract_label(s, cp1, k, x)
+
+    head = (f"<div class='eyebrow'>Alert receipt &middot; {_esc(d)}</div>"
+            f"<h1>{_esc(label)}</h1>"
+            "<div class='sub'>Every print the tape recorded for this contract on "
+            "this session, cancellations removed.</div>")
+
+    if not r.get("available"):
+        body = head + f"<div class='bad'><p>{_esc(r.get('reason'))}</p></div>"
+        return Response(content=_page(label, body),
+                        media_type="text/html; charset=utf-8", headers=_NO_STORE)
+
+    sm = r["summary"]
+    # ⛔ CLUSTER FIRST, THEN RANK. Ranking raw prints puts each shard of one
+    # routed order in the table separately and lets a third of an order outrank
+    # a whole one somewhere else. It is done here rather than inside the paid
+    # branch only so the band can print the order count; `clusters` is empty for
+    # an unpaid caller because `prints` is None, which is what keeps "Orders"
+    # off the free page instead of showing it as 0.
+    clusters = _cond.cluster_prints(r.get("prints") or []) or []
+    parts = [head, _render_band(sm, orders=len(clusters))]
+
+    # ⭐ The one line that answers the question the alert provokes. Spread-leg
+    # share is quoted BY PREMIUM, not by count: on the vendor's own
+    # unusual-activity feed multi-leg was 20% of prints but 90% of premium, so a
+    # count understates it fourfold (measured in flow_print_conditions.summarize).
+    if (sm.get("prints") or 0) > 0:
+        parts.append(
+            f"<p class='note'>{sm['prints']:,} print(s) made up this alert. "
+            f"{_fmt_money(sm.get('ml_premium'))} of the "
+            f"{_fmt_money(sm.get('premium'))} total "
+            f"({(sm.get('ml_premium_pct') or 0):.0f}%) printed as a spread leg, "
+            "which is premium that was hedged or paired rather than an outright bet.</p>")
+
+    # ⭐ Aggregate, so it is above the paywall with the band: it names no print.
+    parts.append(_render_session_chart(r.get("buckets") or []))
+
+    if paid:
+        ranked = _order_prints(clusters, order)
+        shown = ranked if limit is None else ranked[:limit]
+        parts.append(_render_ladder(r.get("sides") or {}))
+        head_n = (f"The {len(shown):,} biggest orders"
+                  if limit is not None and len(ranked) > len(shown)
+                  else f"All {len(ranked):,} orders")
+        parts.append(f"<div class='sec'><h2>{_esc(head_n)}</h2></div>")
+        parts.append(_render_prints(shown))
+        parts.append(_render_order_note(r, order, s, cp1, k, x, d, t,
+                                        shown=len(shown), total=len(ranked),
+                                        limit=limit))
+    else:
+        parts.append(
+            "<div class='lock'><h2>The individual prints</h2>"
+            f"<p>{_esc(r.get('locked'))}</p>"
+            "<a class='btn' href='/login'>Sign in</a></div>")
+
+    parts.append("<p class='foot'>UCT Massive - alert receipt. This link is scoped "
+                 "to one contract on one session and expires.</p>")
+    return Response(content=_page(label, "".join(parts)),
+                    media_type="text/html; charset=utf-8", headers=_NO_STORE)

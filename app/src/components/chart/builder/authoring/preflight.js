@@ -56,6 +56,7 @@ const RE = {
   tfNum: () => new RegExp(RULES.tfNumeric, 'gi'),
   tfWord: () => new RegExp(RULES.tfWord, 'gi'),
   after: new RegExp(RULES.tfContextAfter, 'i'),
+  minuteLetterAfter: new RegExp(RULES.tfMinuteLetterAfter, 'i'),
   before: new RegExp(RULES.tfContextBefore, 'i'),
   habit: new RegExp(RULES.tfContextHabit, 'i'),
   possessive: () => new RegExp(RULES.possessiveTicker, 'g'),  // case-SENSITIVE
@@ -178,7 +179,14 @@ function wantedTimeframe(message) {
   for (const m of message.matchAll(RE.tfNum())) {
     const n = Number(m[1])
     if (!(n > 0)) continue
+    // ⭐⭐ (2026-12-06 exam class E) a capital M is months, never minutes ("the 6M high"); the server reads it the same way
+    // (`conversation_preflight._wanted_timeframe`)
+    if (m[2] === 'M') continue
     const unit = m[2].toLowerCase()
+    // ⭐⭐ (2026-12-07 diag 262168a) a bare lowercase m is ambiguous ("the 6m high"): minutes only when the words say so
+    // ("5m bars", "use the 5m"); otherwise the model reads it (`conversation_preflight._wanted_timeframe` holds the same)
+    if (unit === 'm' && !(RE.minuteLetterAfter.test(message.slice(m.index + m[0].length))
+      || RE.before.test(message.slice(0, m.index)))) continue
     hits.push([m.index, m.index + m[0].length, unit.startsWith('m') ? `${n}m` : `${n * 60}m`])
   }
   for (const m of message.matchAll(RE.tfWord())) {

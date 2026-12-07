@@ -18,6 +18,9 @@
     "target",
     "undo"
   ],
+  "optionalEntryKeys": [
+    "choose"
+  ],
   "limits": {
     "maxCapabilities": 60,
     "maxCapBytes": 6000,
@@ -25,7 +28,8 @@
     "maxHints": 1000,
     "maxContextBytes": 24000,
     "maxOps": 12,
-    "maxShape": 600
+    "maxShape": 600,
+    "maxChoose": 500
   },
   "routingThreshold": 55,
   "catalog": {

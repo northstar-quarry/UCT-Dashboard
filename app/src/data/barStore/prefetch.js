@@ -1199,9 +1199,19 @@ export function createPrefetch(o = {}) {
     if (!s) return 0
     const p = key ? parseKey(key) : null
     const all = s.bars.length + (s.developing ? 1 : 0)
-    if (ext || !p || p.session != null || p.window || !isIntradayTf(p.tf)) return all
+    if (ext || !p || p.session != null || p.window || !isIntradayTf(p.tf)) {
+      // (2026-12-07) THE 1h REGULAR-SESSION KEY: every row of it is a regular-session row, so the short-copy rule below
+      // speaks for it too (desktop run 2026-12-07: thin typed tickers the pack names whole waited on the network at 1h)
+      if (!ext && p && p.session === 'rth' && !p.window && all > 0 && all < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true) return upTo } catch { /* the count stands */ } }
+      return all
+    }
     let n = s.developing && isRthBar(s.developing.t) ? 1 : 0
     for (let i = s.bars.length - 1; i >= 0 && n < upTo; i--) if (isRthBar(s.bars[i].t)) n++
+    // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds
+    // every regular-session bar the server can serve of it (the pack says so: persist.deviceRthWhole), so there is
+    // nothing to wait for: it covers whatever was asked (`upTo`). Measured 2026-12-07 on production: every typed
+    // ticker that painted late was such a series (4 to 225 rows at 5m), each waiting 100-700 ms on the network.
+    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true) return upTo } catch { /* the count stands */ } }
     return n
   }
 

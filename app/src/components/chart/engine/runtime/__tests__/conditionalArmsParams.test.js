@@ -96,10 +96,12 @@ describe('1 — a `ta.*` in one arm of `?:` keeps that arm\'s runs: refused by n
       expect(r.message).toMatch(/one arm of `\?:`/)
     }
   })
-  it('v6 `and` / `or` skip their right operand: refused there; v5 evaluates both: served', () => {
-    const r = refusalOf(v6('plot(close > open and ta.rising(close, 2) ? 1 : 0)\n'))
+  it('v6 `and` / `or` skip their right operand: the lazy `?:` arm rules there; v5 evaluates both: served', () => {
+    // coverage-b 4b: respelled `a ? b : false` (Q-CT1 vw-andor-history B01 / B02 / B04 MATCH, v6AndOrHistory.test.js);
+    // `ta.rising` is not served in an arm, so the run stops by name at the first bar the operand skips
+    const r = notDrawnOf(v6('plot(close > open and ta.rising(close, 2) ? 1 : 0)\n'))
     expect(r && r.guard).toBe(R4)
-    expect(r.message).toMatch(/right of v6's `and`/)
+    expect(r.at).toBe('run')
     expect(refusalOf('//@version=5\nindicator("t")\nplot(close > open and ta.rising(close, 2) ? 1 : 0)\n')).toBeNull()
   })
   it('SERVED: a test fixed before bar 0 takes one arm on every bar (input, chart timeframe, symbol text)', () => {

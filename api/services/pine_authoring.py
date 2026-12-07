@@ -124,6 +124,12 @@ NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     # timeframe or symbol is refused by name on every chart whose newest bar is forming, all session long
     "request-other": ("admitted for closed-bar history only: a script that requests another timeframe or symbol is "
                       "refused while the chart's newest bar is forming, so it is not offered until a forming bar is graded"),
+    # coverage item 4c (coordinator ruling 2026-12-06): admitted as UCT data, history-only; the assistant is handed
+    # `request.financial` through its own staged reads (`FINANCIAL_READS`), never through the capability words
+    "request-financial": ("admitted as UCT data (company filings) for closed-bar history only; the assistant is handed "
+                          "`request.financial` by its own staged rule, never as a capability"),
+    "request-events": ("admitted as UCT data (earnings, dividends, splits) for closed-bar history only; the assistant is "
+                       "handed the event reads by their own staged rule, never as a capability"),
 }
 
 #: ⭐ AND ONE OPEN FAMILY, named once, never one entry per id: `library:Author/Library/N` (U15, the libraries
