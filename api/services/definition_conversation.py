@@ -3670,6 +3670,9 @@ _RELEASE_WORDS = (
 #: (`ECON:`, the econ registry) and the FRED reads (`FRED:`), each saying its cadence in its own words
 #: (`formula_data_reads_uct`: "each month's release ...") and so read by the same words as the agencies' EV-F reads.
 _RELEASE_UCT_PREFIXES = ("ECON:", "FRED:")
+#: ⭐⭐ (2026-12-07) Any other UCT read is a release series when the catalogue marks its cadence (`"release": "week"`:
+#: COT, AAII, NAAIM, UCT's AAII spread; `formula_data_reads_uct._WEEKLY_RELEASE`). A daily read (breadth) has no mark.
+_RELEASE_MARKS = {"week": "W", "month": "M", "quarter": None}
 
 
 @functools.lru_cache(maxsize=1)
@@ -3687,11 +3690,16 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
     except Exception:                              # noqa: BLE001 -- the same
         uct = []
     reads = list(reads) + [r for r in uct if isinstance(r.get("ticker"), str)
-                           and r["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
+                           and (r["ticker"].startswith(_RELEASE_UCT_PREFIXES)
+                                or r.get("release") in _RELEASE_MARKS)]
     out: Dict[str, Tuple[Optional[str], str]] = {}
     for r in reads:
         ticker, words, period = r.get("ticker"), str(r.get("words") or ""), r.get("period")
-        if not (isinstance(ticker, str) and ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)):
+        if not (isinstance(ticker, str) and (ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)
+                                             or r.get("release") in _RELEASE_MARKS)):
+            continue
+        if r.get("release") in _RELEASE_MARKS:
+            out[ticker] = (_RELEASE_MARKS[r["release"]], r["release"])
             continue
         if period in ("FQ", "TTM"):
             out[ticker] = (None, "quarter")
@@ -5785,6 +5793,8 @@ def _one_named_indicators_lines(labels: Any) -> bool:
     try:
         from api.services import named_indicators
         want = {str(x or "").strip().lower() for x in labels}
+        if _opposite_labels(list(want)):           # (2026-12-07, N7) "Upper band" / "Lower band": never one line
+            return False
         for e in named_indicators.entries():
             own = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
             if len(want) > 1 and want <= own:
