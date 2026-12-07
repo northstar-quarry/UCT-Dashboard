@@ -1660,8 +1660,18 @@ def _with_live_price(pair: str, q: dict) -> dict:
     return out
 
 
-def _fmp_quote(pair: str) -> dict:
-    """The FMP quote with its `state` (the quote before the live feed existed)."""
+def list_quote(symbol) -> dict:
+    """`quote()` for a ROW of a list (a watchlist, a board: `/api/live-prices`). It never makes the pair's coin streamed
+    (a list naming twenty pairs would spend the live feed's day allowance, which the charts need), and it never waits on
+    a vendor read: a stale FMP quote starts its re-read and this answer carries the held one. A coin a chart is
+    streaming right now still gives its live price."""
+    pair = normalize(symbol)
+    return _with_live_price(pair, _fmp_quote(pair, wait=False))
+
+
+def _fmp_quote(pair: str, wait: bool = True) -> dict:
+    """The FMP quote with its `state` (the quote before the live feed existed). `wait` False: start the read, never
+    wait for it."""
     now = _now()
     with _lock:
         held = _quotes.get(pair)
@@ -1670,7 +1680,8 @@ def _fmp_quote(pair: str) -> dict:
     retry_ok = failed is None or now - failed >= RETRY_S
     if (held is None or age > QUOTE_TTL_S) and retry_ok:
         ev = _kick_quote(pair)
-        ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
+        if wait:
+            ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
         with _lock:
             held = _quotes.get(pair)
         failed = _quote_failed_at.get(pair)

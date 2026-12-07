@@ -50,6 +50,7 @@ export { typeWord, replyLines } from '../authoring/authoringSession'
 import { settingTurn, settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { settingsOf } from '../authoring/derivedSettings'
 import { savedVersionRows, restoreTurn } from '../authoring/restoreVersion'
+import { turnStepAction } from '../authoring/turnSteps'
 // ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
 import { keepCheck, keptLine } from '../../proof/variants'
 import { fetchDefinitionHistory } from '../../../../hooks/useUserDefinitions'
@@ -371,6 +372,18 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out
   }, [busy, saving, versionList, take])
 
+  /** ⭐⭐ (2026-12-06, ruling (a)) "Go back to this" on a transcript card: a formula turn goes back to the step it left
+   *  (`goBackTo`), a script turn is said again as the working script (`turnSteps.turnStepAction`). Stored nowhere. */
+  const stepActionOf = useCallback((index) => turnStepAction(transcriptRef.current, index, stateRef.current), [])
+  const goBackToEntry = useCallback((index) => {
+    if (busy || saving) return false
+    const act = turnStepAction(transcriptRef.current, index, stateRef.current)
+    if (!act) return false
+    if (act.kind === 'formula') return goBackTo(act.historyIndex)
+    say(act.entry)
+    setChangeSeq((n) => n + 1)
+    return true
+  }, [busy, saving, goBackTo, say])
   /** The earlier steps, oldest first (`historySteps`). */
   const steps = useMemo(() => historySteps(state, gateCtx), [state, gateCtx])
 
@@ -436,7 +449,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),

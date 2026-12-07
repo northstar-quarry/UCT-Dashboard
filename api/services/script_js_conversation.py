@@ -14,6 +14,7 @@ import json
 import logging
 import pathlib
 import re
+import time
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services.catalyst import cost_guard
@@ -70,6 +71,43 @@ TOOL = {
         "required": ["disposition", "reply", "not_built"],
     },
 }
+
+
+#: ⭐⭐ (2026-12-06 exam class J) the marker shapes the chart draws (`jsLane/prelude.js::__SHAPES`)
+MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown")
+_OUTPUTS_OPEN = re.compile(r"\boutputs\s*:\s*\{")
+_OUTPUT_ENTRY = re.compile(r"(\w+)\s*:\s*\{([^{}]*)\}")
+_OUTPUT_TYPE = re.compile(r"\btype\s*:\s*['\"](\w+)['\"]")
+_OUTPUT_STYLE = re.compile(r"\b(?:style|lineStyle|linestyle)\s*:\s*['\"](\w+)['\"]")
+_OUTPUT_SHAPE = re.compile(r"\bshape\s*:\s*['\"](\w+)['\"]")
+
+
+def undrawn_styles(source: Any) -> List[str]:
+    """⭐⭐ (2026-12-06 exam class J) THE STYLES A PROGRAM DECLARES THAT THE CHART DOES NOT DRAW, one plain sentence each.
+    "Make the line dotted" was answered "the line is now purple and dotted" while a plotted output's `style` is not
+    drawn at all (the chart draws an output line solid; only `bar.line` / `bar.box` drawings take a style), and a marker
+    shape outside the four the chart draws is drawn as the default arrow. The substitution is said, never hidden."""
+    if not isinstance(source, str):
+        return []
+    opened = _OUTPUTS_OPEN.search(source)
+    if not opened:
+        return []
+    depth, end = 1, opened.end()
+    while end < len(source) and depth:          # the outputs block, braces balanced
+        depth += {"{": 1, "}": -1}.get(source[end], 0)
+        end += 1
+    out: List[str] = []
+    for key, body in _OUTPUT_ENTRY.findall(source[opened.end():end - 1]):
+        kind = (_OUTPUT_TYPE.search(body) or [None, "line"])[1]       # an output with no type is a line
+        style = _OUTPUT_STYLE.search(body)
+        if kind in ("line", "histogram") and style and style.group(1).lower() != "solid":
+            out.append(f"The {key} line is drawn solid, not {style.group(1)}: a plotted line's style is not drawn here "
+                       "(a dashed or dotted style is for a drawn line).")
+        shape = _OUTPUT_SHAPE.search(body)
+        if kind == "marker" and shape and shape.group(1) not in MARKER_SHAPES:
+            out.append(f"The {key} markers are drawn as arrows, not {shape.group(1)}: the chart's marker shapes are a "
+                       "circle, a square, an up arrow and a down arrow.")
+    return out
 
 
 def accepts_js(accepts: Any) -> bool:
@@ -186,6 +224,43 @@ def with_pane_note(reply: str, source: Any) -> str:
     return reply
 
 
+# ⭐⭐ (2026-12-06 exam class D) A DRAWING LIMIT THE LANE DOES NOT HAVE IS NEVER SAID. A reply claimed a cap ("only
+# the last 50 labels are kept") for a program that keeps every one: the JavaScript lane's ONE cap is
+# `drawingBounds.json`'s maxDrawings (alive at once). A FACT read off the reply and the program: a sentence stating a
+# number as a cap on drawings is dropped when that number is neither the lane's cap nor written in the program (a
+# member-asked "keep the last 20" is in the source as 20).
+_DRAW_NOUN = r"(?:labels?|lines?|boxes|box|drawings?|shapes?|markers?|objects?|arrows?|tables?)"
+_LIMIT_CLAIM = re.compile(
+    r"\b(?:limit(?:s|ed|ation)?|caps?(?:ped)?|max(?:imum)?|at\s+most|up\s+to|no\s+more\s+than|only\s+(?:the\s+)?"
+    r"(?:last|latest|most\s+recent|newest|first)|keeps?\s+(?:only\s+)?(?:the\s+)?(?:last|latest|most\s+recent))\b"
+    r"[^.!?\n]{0,60}?\b(\d{1,5})\b[^.!?\n]{0,30}?\b" + _DRAW_NOUN + r"\b"
+    r"|\b(\d{1,5})\s*(?:[-\s]\s*)?" + _DRAW_NOUN + r"\b[^.!?\n]{0,40}?\b(?:limit|cap|max(?:imum)?|at\s+(?:a\s+)?time)\b"
+    r"|\b" + _DRAW_NOUN + r"\b[^.!?\n]{0,30}?\b(?:limited|capped|restricted)\s+(?:to|at)\s+(\d{1,5})\b",
+    re.I)
+_CAP_SENTENCE = re.compile(r"[^.!?\n]+(?:[.!?]+|$)")
+
+
+def without_false_drawing_limit(reply: Any, source: Any) -> Any:
+    """The reply without any sentence that claims a drawing cap the program and the lane do not have. Never raises."""
+    try:
+        if not isinstance(reply, str) or not reply:
+            return reply
+        from api.services import script_server_lane as ssl
+        cap = int(ssl.drawing_caps()["maxDrawings"])
+        code = str(source or "")
+        kept = []
+        for s in _CAP_SENTENCE.findall(reply):
+            m = _LIMIT_CLAIM.search(s)
+            n = (m.group(1) or m.group(2) or m.group(3)) if m else None
+            if n is not None and int(n) != cap and not re.search(r"(?<![\w.])" + n + r"(?![\w.])", code):
+                continue
+            kept.append(s)
+        out = re.sub(r"\s+", " ", " ".join(x.strip() for x in kept)).strip()
+        return out or reply
+    except Exception:                               # noqa: BLE001 -- the reply as written
+        return reply
+
+
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
 # drawing placed after the bar being computed (`prelude.js`: script:object-future), so a line for the next earnings date
 # stands on the chart's newest bar however the reply puts it ("marks the day once the chart scrolls there" was false).
@@ -265,7 +340,7 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
         return None, None
     meta = result.get("meta") or {}
     if meta.get("pane") != "price":
-        return None, None
+        return None, mixed_scale_hint(meta, result.get("columns") or {})
     low = min(b["l"] for b in bars)
     high = max(b["h"] for b in bars)
     for key, spec in (meta.get("outputs") or {}).items():
@@ -282,6 +357,34 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
                           f"keep the price part on 'price', leave that series out and say in `reply` and `not_built` "
                           f"that it is an indicator of its own; when it draws nothing at price, set pane: 'own'")
     return None, None
+
+
+#: ⭐⭐ (2026-12-06, Deepvue h2h fault "mixed-scale series in one pane") Deepvue IM177 drew the trade count (tens) in the
+#: same pane as the profit factor (about 1): the factor read as a flat line on the floor. Two visible series of one pane
+#: whose largest sizes are this many times apart are on different scales; the program is sent back once with the hint.
+MIXED_SCALE_RATIO = 10.0
+
+
+def mixed_scale_hint(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> Optional[str]:
+    """The hint for an own-pane program whose visible series sit on scales at least ``MIXED_SCALE_RATIO`` apart (by each
+    series' largest absolute value on UCT's check), or None."""
+    sizes: List[Tuple[float, str]] = []
+    for key, spec in (meta.get("outputs") or {}).items():
+        if not isinstance(spec, Mapping) or spec.get("type", "line") not in ("line", "histogram", "area") or spec.get("hidden"):
+            continue
+        values = [abs(v) for v in columns.get(key) or [] if isinstance(v, (int, float)) and v == v]
+        if len(values) >= 10 and max(values) > 0:
+            sizes.append((max(values), key))
+    if len(sizes) < 2:
+        return None
+    sizes.sort()
+    (small, s_key), (big, b_key) = sizes[0], sizes[-1]
+    if big / small < MIXED_SCALE_RATIO:
+        return None
+    return (f"the outputs `{b_key}` (up to {big:.4g}) and `{s_key}` (up to {small:.4g}) share one pane at scales "
+            f"{big / small:.0f} times apart, so `{s_key}` reads as a flat line: draw only the series on one scale in the "
+            f"pane and show the other as a number (a table cell or a label on the last bar), or leave it out and say so "
+            f"in `reply` and `not_built`")
 
 
 #: ⭐⭐ (2026-12-04, frontier F040) A PROGRAM IS NEVER SHIPPED UNDER A CANNED LINE WHILE A CALL IS LEFT. A Black-Scholes
@@ -1140,8 +1243,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), TTM_QUARTER_GATE) if x)
                 said = data_catalogue.with_ttm_quarter_line(said)
+            for line in undrawn_styles(source):   # (2026-12-06 exam class J) a style substitution is said
+                if line not in said:
+                    said = f"{said} {line}".strip()
             said = with_pane_note(said, source)
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
+            said = without_false_drawing_limit(said, source)   # ⭐⭐ (2026-12-06 exam class D)
             # (2026-12-04 sealed run; review of #3886, B3) a program RELATIVE to the benchmark, on the benchmark's own
             # chart, draws flat here: said (`relative_symbols`)
             bench = dconv.chart_is_benchmark_line(relative_symbols(source), chart)
@@ -1169,7 +1276,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             extra_state["attempts"] += 1
             request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
             try:
+                call_started = time.monotonic()
                 msg, in_tokens, out_tokens = _call_model(messages)
+                last_call_s = time.monotonic() - call_started
                 dc.note_model_answered()
             except Exception as exc:                   # noqa: BLE001 -- never raises out
                 gate = dc.model_failure_gate(exc)
@@ -1259,6 +1368,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
+            if answered and _edit.repaint_unanswered(message, reply):
+                # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left
+                if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+                    trace["js"]["repaint_repaired"] = True
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            _edit.REPAINT_REPAIR.replace("[script:explain]", "[js:explain]"))
+                    continue
+                reply = _edit.said_with_line(reply, _edit.REPAINT_UNANSWERED_LINE)
             if answered:
                 trace["js"]["answered"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
@@ -1269,7 +1386,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
-            if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS:
+            hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
+            if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
                 if note:
                     rewrite_repaired = True
@@ -1282,7 +1400,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ships it), and the last attempt ships whatever it holds
             flag = constant_flag_problem(source) if problem is None and fallback is None else None
             # (review of #3838, 3) only with room in the turn: never past the ceiling where the program would have shipped
-            if flag and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+            if flag and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 fallback = (answer, reply, source)
                 trace["js"]["constant_flag"] = True
                 messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
@@ -1296,7 +1414,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 continue
             # ⭐⭐ (frontier F118) a price-pane output on another scale from price: a hint, once, while a call is left
             if (problem is None and scale and fallback is None and extra_state["attempts"] < MAX_CALLS
-                    and dconv.another_call_fits()):
+                    and hint_fits):
                 fallback = (answer, reply, source)
                 trace["js"]["scale"] = True
                 messages = _with_repair(messages, tool_use_id, answer, f"[js:scale] {scale}.")

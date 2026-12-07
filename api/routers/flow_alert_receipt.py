@@ -72,6 +72,7 @@ import logging
 import os
 from datetime import datetime
 from typing import Optional
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request
@@ -211,6 +212,25 @@ def _log_refusal(request: Request, kind: str, scope: str) -> None:
         logger.info("[alert-receipt] refused=%s scope=%s", kind, scope or "-")
 
 
+def _order_prints(rows: list, order: str) -> list:
+    """Biggest first by default; chronological on request.
+
+    ⛔ PREMIUM DESCENDING IS THE DEFAULT AND THAT IS A CORRECTNESS CHOICE, not a
+    preference. The vendor returns the tape in time order, so the old default
+    opened the receipt on the 07:30 pre-market one-lots: on the measured NVDA
+    session 42.5% of the rows are size-1 prints carrying 2.9% of the premium,
+    and the hundred prints that carry half the money were thousands of rows
+    down. A member who taps an alert about $30M is answering "what was that",
+    and the first screen has to be able to answer it.
+
+    ⚠️ Time order is kept, not thrown away: clustering and pacing are real reads
+    and premium order destroys both.
+    """
+    if order == "time":
+        return sorted(rows, key=lambda r: int(r.get("ts_ns") or 0))
+    return sorted(rows, key=lambda r: float(r.get("premium") or 0.0), reverse=True)
+
+
 def build_receipt(s: str, cp: str, k: str, x: str, d: str,
                   paid: bool) -> dict:
     """The receipt body for an ALREADY VERIFIED scope.
@@ -246,7 +266,23 @@ def build_receipt(s: str, cp: str, k: str, x: str, d: str,
     out["available"] = True
     out["summary"] = summary
     if paid:
-        out["prints"] = prints
+        # ⭐ Type is FREE: every tag it reads is already on the print from the
+        # tape fetch. Side costs one consolidated-NBBO lookup per distinct
+        # timestamp, bounded by `SIDE_LOOKUP_CAP` and spent on the biggest
+        # prints. Neither needs flow.db, which is why both are here and not
+        # deferred to the worker.
+        try:
+            occ = _cond.occ_symbol(s, cp, k, mdy_from_iso(x))
+        except (ValueError, TypeError, AttributeError):
+            occ = ""
+        rows = _cond.annotate(prints, occ, d) if occ else prints
+        out["sides"] = _cond.side_summary(rows)
+        # ⛔ TAPE ORDER, DELIBERATELY. Sorting is a VIEW concern and this is the
+        # JSON contract: `/api/alert-receipt` has answered in tape order since
+        # it shipped, and reordering it here would change what an existing
+        # caller reads while looking like a cosmetic change. The page calls
+        # `_order_prints` on its own copy.
+        out["prints"] = rows
     else:
         # ⛔ The KEY IS PRESENT AND NULL on purpose, with the reason beside it, so
         # the page renders a teaser rather than an empty table and a reader can
@@ -339,6 +375,24 @@ td{text-align:right;padding:8px 10px;border-bottom:1px solid #141927;font-size:1
 .tag{display:inline-block;font-size:10px;letter-spacing:.05em;padding:1.5px 5px;
   border-radius:4px;margin-left:4px;vertical-align:1px}
 .ml{background:#2a2136;color:#c9a6f0}
+.sd{display:inline-block;min-width:34px;text-align:center;font-size:10.5px;
+  font-weight:650;letter-spacing:.04em;padding:2px 6px;border-radius:4px}
+.s-AA{background:#0f2b20;color:#5fd3a3}
+.s-A{background:#17241f;color:#93c9ae}
+.s-MID{background:#1a2030;color:#9aa3b5}
+.s-B{background:#2a1d1f;color:#d7a19e}
+.s-BB{background:#36181b;color:#f0736a}
+.s-none{color:#4b5365}
+.ty{display:inline-block;font-size:10px;letter-spacing:.06em;color:#8e9ab5}
+.lad{margin:18px 0 0;border:1px solid #1b2030;border-radius:10px;padding:14px 15px;background:#0f141f}
+.lad h2{font-size:12.5px;margin:0 0 11px;font-weight:620;color:#e6e9ef}
+.lrow{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.lbar{flex:1 1 auto;height:15px;background:#0b0e13;border-radius:3px;overflow:hidden}
+.lbar i{display:block;height:100%;border-radius:3px}
+.lamt{width:74px;text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums}
+.lpct{width:42px;text-align:right;font-size:11.5px;color:#7d8699;font-variant-numeric:tabular-nums}
+.ord{font-size:12px;color:#7d8699;margin:16px 0 0}
+.ord a{color:#f0b32d}
 .iso{background:#13262c;color:#7fd4c1}
 .eh{background:#2b2318;color:#e0b878}
 .lock{border:1px solid #1b2030;border-radius:10px;padding:20px;margin-top:20px;background:#0f141f}
@@ -378,14 +432,19 @@ def _contract_label(s: str, cp: str, k: str, x: str) -> str:
     return f"{s} ${k} {side} - {exp}"
 
 
+#: The bar colour for each rung. Lightness differs as well as hue, so the
+#: ladder is still readable to a reader who cannot separate red from green.
+_SIDE_INK = {"AA": "#3fbf9a", "A": "#7fb79d", "MID": "#5c6478",
+             "B": "#c9817d", "BB": "#e8665a"}
+
+_SIDE_WORD = {"AA": "above the ask", "A": "at the ask", "MID": "between",
+              "B": "at the bid", "BB": "below the bid"}
+
+
 def _render_prints(prints: list) -> str:
     rows = []
     for p in prints:
         tags = ""
-        if p.get("is_multi_leg"):
-            tags += "<span class='tag ml'>SPREAD LEG</span>"
-        if p.get("is_iso"):
-            tags += "<span class='tag iso'>ISO</span>"
         if p.get("is_extended_hours"):
             tags += "<span class='tag eh'>EXT</span>"
         ts = p.get("ts_ns") or 0
@@ -393,15 +452,63 @@ def _render_prints(prints: list) -> str:
             clock = datetime.fromtimestamp(ts / 1e9, tz=ET).strftime("%H:%M:%S")
         except (ValueError, OSError, OverflowError, TypeError):
             clock = "-"
+        side = p.get("side")
+        # ⚠️ A dash, never a word. `side` is None both for a print we did not
+        # spend a lookup on and for one whose quote could not be read, and a
+        # word here would tell a reader those two silences apart when they are
+        # not. How many rows were priced is said once, in the footnote.
+        side_cell = (f"<span class='sd s-{_esc(side)}'>{_esc(side)}</span>"
+                     if side else "<span class='s-none'>-</span>")
         rows.append(
             f"<tr><td>{_esc(clock)}{tags}</td>"
+            f"<td>{side_cell}</td>"
+            f"<td><span class='ty'>{_esc(p.get('type') or '')}</span></td>"
             f"<td>{p.get('size') or 0:,}</td>"
             f"<td>{float(p.get('price') or 0):,.2f}</td>"
             f"<td>{_esc(_fmt_money(p.get('premium')))}</td></tr>")
     if not rows:
         return "<p class='note'>No prints on the tape for this contract on this session.</p>"
-    return ("<table><thead><tr><th>Time (ET)</th><th>Size</th><th>Price</th>"
-            "<th>Premium</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
+    return ("<table><thead><tr><th>Time (ET)</th><th>Side</th><th>Type</th>"
+            "<th>Size</th><th>Price</th><th>Premium</th></tr></thead><tbody>"
+            + "".join(rows) + "</tbody></table>")
+
+
+def _render_ladder(sides: dict) -> str:
+    """Where the priced premium hit the quote.
+
+    ⛔ AA AND BB ARE THE ONLY RUNGS THAT MEAN A DIRECTION, and the footnote says
+    so rather than leaving a reader to assume at-the-bid is a sell. The measured
+    NVDA session is the argument for saying it out loud: 43% of the priced
+    premium went off AT the ask and 38% between the quotes, so a page that
+    folded A into "bullish" would report four times the conviction the tape
+    supports.
+    """
+    by = (sides or {}).get("by_side") or {}
+    sided = float((sides or {}).get("sided_premium") or 0.0)
+    if sided <= 0:
+        return ""
+    peak = max([float(v or 0.0) for v in by.values()] or [0.0]) or 1.0
+    out = ["<div class='lad'><h2>Where the premium hit the quote</h2>"]
+    for code in _cond.SIDE_CODES:
+        amt = float(by.get(code) or 0.0)
+        out.append(
+            "<div class='lrow'>"
+            f"<span class='sd s-{code}'>{code}</span>"
+            f"<span class='lpct' style='width:86px;text-align:left;color:#9aa3b5'>"
+            f"{_SIDE_WORD[code]}</span>"
+            f"<span class='lbar'><i style='width:{amt / peak * 100:.1f}%;"
+            f"background:{_SIDE_INK[code]}'></i></span>"
+            f"<span class='lamt'>{_esc(_fmt_money(amt))}</span>"
+            f"<span class='lpct'>{amt / sided * 100:.0f}%</span>"
+            "</div>")
+    amb = float((sides or {}).get("ambiguous_premium") or 0.0)
+    out.append(
+        "<p class='note' style='margin-top:11px'>Read from the consolidated NBBO "
+        "at each print. Only <b>AA</b> and <b>BB</b> carry a direction: a print "
+        "at the bid is not automatically a sell, and one at the ask is not "
+        f"automatically a buy, so {amb / sided * 100:.0f}% of this premium stays "
+        "ambiguous rather than being counted as a lean.</p></div>")
+    return "".join(out)
 
 
 def _render_band(sm: dict) -> str:
@@ -419,12 +526,49 @@ def _render_band(sm: dict) -> str:
     ]) + "</div>"
 
 
+def _render_order_note(r: dict, order: str, s: str, cp: str, k: str, x: str,
+                       d: str, t: str) -> str:
+    """The sort toggle, plus how much of the tape actually carries a side.
+
+    ⛔ THE COVERAGE SENTENCE IS NOT OPTIONAL. The Side column is filled for the
+    biggest prints only, so without this line a reader seeing dashes down the
+    page would reasonably conclude the tape had no quote for them. Saying how
+    many rows were priced, and what share of the premium that is, is what keeps
+    a bounded budget from reading as missing data.
+    """
+    rows = r.get("prints") or []
+    if not rows:
+        return ""
+    nxt = "premium" if order == "time" else "time"
+    word = "biggest first" if nxt == "premium" else "oldest first"
+    query = urlencode({"s": s, "cp": cp, "k": k, "x": x, "d": d, "t": t, "o": nxt})
+
+    sides = r.get("sides") or {}
+    sided = int(sides.get("sided_prints") or 0)
+    total_prem = float((r.get("summary") or {}).get("premium") or 0.0)
+    sided_prem = float(sides.get("sided_premium") or 0.0)
+    cover = ""
+    if sided and total_prem > 0:
+        cover = (f" Side is filled for the {sided:,} biggest prints, "
+                 f"{sided_prem / total_prem * 100:.0f}% of the session's premium; "
+                 "the rest show a dash.")
+    return (f"<p class='ord'>Sorted by {'time' if order == 'time' else 'premium'}. "
+            f"<a href='/flow/alert?{query}'>Show {word}</a>.{_esc(cover)}</p>")
+
+
 @router.get("/flow/alert", include_in_schema=False)
 def alert_receipt_page(request: Request,
                        s: str = Query(default=""), cp: str = Query(default=""),
                        k: str = Query(default=""), x: str = Query(default=""),
-                       d: str = Query(default=""), t: str = Query(default="")):
+                       d: str = Query(default=""), t: str = Query(default=""),
+                       o: str = Query(default="premium")):
     """The member-facing page the Discord card links to.
+
+    ⚠️ `o` IS NOT PART OF THE SCOPE AND MUST NEVER BECOME PART OF IT. The token
+    signs the contract and the session; the sort order is a view preference, so
+    flipping it cannot be allowed to invalidate a link a member is holding.
+    `verify_scope_token` reads only the five scope parameters, which is what
+    makes adding this one safe.
 
     ⛔ SERVER-RENDERED, AND NOT A ROUTE IN THE SPA. The summary tier answers a
     caller with NO session, so it cannot live behind `AuthGuard`; and rendering
@@ -448,6 +592,7 @@ def alert_receipt_page(request: Request,
 
     cp1 = cp.upper()[:1]
     paid = _viewer_is_paid(request)
+    order = "time" if o == "time" else "premium"
     r = build_receipt(s, cp1, k, x, d, paid)
     label = _contract_label(s, cp1, k, x)
 
@@ -477,7 +622,10 @@ def alert_receipt_page(request: Request,
             "which is premium that was hedged or paired rather than an outright bet.</p>")
 
     if paid:
-        parts.append(_render_prints(r.get("prints") or []))
+        rows = _order_prints(r.get("prints") or [], order)
+        parts.append(_render_ladder(r.get("sides") or {}))
+        parts.append(_render_prints(rows))
+        parts.append(_render_order_note(r, order, s, cp1, k, x, d, t))
     else:
         parts.append(
             "<div class='lock'><h2>The individual prints</h2>"

@@ -27,6 +27,7 @@
 // Save's, through `onChange`.
 // ⚰️ The old panel (`CreateIndicatorPanel.jsx`) was deleted with its tests on 2026-12-02 (recover from git history).
 
+import { GO_BACK_TO_THIS } from '../authoring/turnSteps'
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import * as engineRegistry from '../../engine/nativeRegistry'
@@ -1237,12 +1238,19 @@ export default function IndicatorStudio({
 
         {transcript.length > 0 && (
           <ol className={styles.log} data-testid="create-indicator-log" aria-live="polite">
-            {transcript.map((t) => (t.role === 'member'
+            {transcript.map((t, ti) => (t.role === 'member'
               ? <li key={t.id} className={styles.member} data-role="member">{t.text}</li>
               : (
                 <li key={t.id} className={styles.uct} data-role="uct" data-kind={t.kind}>
                   {renderUct(t)}
                   {t === buildEntry && card}
+                  {/* ⭐⭐ (2026-12-06, ruling (a)) each turn that changed the indicator can be gone back to; stored nowhere */}
+                  {conv.stepActionOf(ti) && (
+                    <div className={styles.cardActions}>
+                      <button type="button" className={styles.stepBtn} disabled={busy || saving} data-testid="create-indicator-go-back-to-this"
+                        onClick={() => conv.goBackToEntry(ti)}>{GO_BACK_TO_THIS}</button>
+                    </div>
+                  )}
                 </li>
               )))}
           </ol>

@@ -28,8 +28,9 @@ export const PAIRS_URL = '/api/crypto/pairs'
 export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'])
 /** How often a visible pair price is read again. (2026-12-04) 10 s, from 30: while a pair is viewed the server lays
  *  CoinGecko's price (about every 10 s) over FMP's quote from memory, so a read costs no vendor call; without it the
- *  server still holds FMP's quote 15 s, whoever asks. */
-export const PAIR_QUOTE_POLL_MS = 10 * 1000
+ *  server still holds FMP's quote 15 s, whoever asks. (2026-12-06) 3 s, the pair's candle cadence (`live_poll_ms`):
+ *  on production the header's price trailed the candle under it by up to 10 s (46,060 over a 46,073 candle). */
+export const PAIR_QUOTE_POLL_MS = 3 * 1000
 /** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
 export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
 /** The words a surface shows for a quote's source: CoinGecko's own credit for a CoinGecko price, else the name. */

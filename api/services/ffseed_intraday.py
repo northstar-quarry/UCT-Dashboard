@@ -398,8 +398,16 @@ def reach_days() -> int:
 #: and waited on the network. So a series this store holds fewer rows of than a pack needs is asked for ONCE from
 #: `depth_days` back (the same provider read, the same write, the derived series re-derived over that whole range), and
 #: the day that was asked is recorded: a symbol that simply trades little is not asked again every night.
+#: HOW FAR BACK (2026-12-06). It was 120 days at 5m and 230 at 15m, which fills a pack's depth for a symbol that prints
+#: most buckets. A thin one (a warrant, a unit, a small ETF) does not: measured on build 20261206T0545Z, 3,030 of the
+#: 8,289 long-tail 5m symbols were still packed short (one: 376 regular-session rows on the device, where the chart
+#: needs ~600 and `/api/bars` reaches a year back for it), and a symbol whose last trade was older than the window
+#: proved nothing and got no pack at all (1,463 at 5m). Typed on a device, each waited 100-380 ms on the network.
+#: Now 5m reaches what the serve path itself reaches (`bars_fetch` max_lookback 5: 365 days) and 15m the fill pass's
+#: own reach (`reach_days`, 400). A larger window is asked again once per symbol (`wants_depth`), the range read is
+#: paginated, and only a series held short of a pack's depth is asked at all.
 _DEPTH_FILE = "ffseed_intraday_depth.json"
-_DEPTH_DAYS = {"5": 120, "15": 230}
+_DEPTH_DAYS = {"5": 365, "15": 400}
 
 
 def depth_days(tf: str) -> int:
