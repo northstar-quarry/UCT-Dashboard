@@ -51,8 +51,8 @@
    "id": "AE-6",
    "mutant": "\"undo\" about a script is sent to the writer",
    "file": "api/services/definition_conversation.py",
-   "from": "        if undo_ask(words):\n",
-   "to": "        if False:\n",
+   "from": "        if undo_ask(words):\n            trace[\"carried\"][\"undo\"] = True\n",
+   "to": "        if False:\n            trace[\"carried\"][\"undo\"] = True\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "undo_about_a_script"
   },
