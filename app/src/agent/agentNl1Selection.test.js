@@ -160,9 +160,9 @@ describe('soft expansion, pins and limits', () => {
     expect(a.routing).toEqual(b.routing)
   })
 
-  it('the shipped budget is the contract\'s routed budget (55) under the unchanged 60-action limit', () => {
+  it('the shipped budget is the contract\'s routed budget (57; 55 until the 12-07 charts-budget measurement) under the unchanged 60-action limit', () => {
     expect(NL1_LIMIT).toBe(60)
-    expect(NL1_BUDGET).toBe(55)
+    expect(NL1_BUDGET).toBe(57)
     expect(NL1_CORE_MAX).toBe(45)
   })
 })

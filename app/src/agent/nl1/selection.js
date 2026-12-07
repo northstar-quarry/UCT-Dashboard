@@ -34,7 +34,7 @@ export const NL1_MOVED_FROM_CORE = Object.freeze({ 'chart.addTab': 'workspace', 
 export const nl1GroupOf = (name) => NL1_MOVED_FROM_CORE[name] || groupOfAction(name)
 /** The server's per-request maximum (60): never raised here. */
 export const NL1_LIMIT = MANIFEST_CONTRACT.limits.maxCapabilities
-/** What one NL-1 request may carry: the routed budget (55), the same as the legacy path. */
+/** What one NL-1 request may carry: the routed budget (57 since 12-07; was 55), the same as the legacy path. */
 export const NL1_BUDGET = MANIFEST_CONTRACT.routingThreshold
 /** A reroute adds at most this many groups (more would not fit the budget beside the core anyway). */
 export const NL1_MAX_NEED = 3
