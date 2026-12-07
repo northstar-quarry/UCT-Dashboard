@@ -5820,7 +5820,7 @@ MIXED_SCALE_RATIO = 10.0
 _PROBE_NODE_TYPES = frozenset({"series", "num", "op", "call", "offset"})
 
 
-def _probe_bars(n: int = 300) -> List[Dict[str, Any]]:
+def _scale_probe_bars(n: int = 300) -> List[Dict[str, Any]]:
     import datetime as _dt
     import math as _math
     out, price, day = [], 100.0, _dt.date(2024, 1, 1)
@@ -5855,7 +5855,7 @@ def mixed_scale(envelope: Mapping[str, Any]) -> Optional[Tuple[str, float, str, 
             if not isinstance(o, Mapping) or o.get("hidden") or not _bars_only(o.get("tree")):
                 continue
             try:
-                vals = ast_interpret.interpret(call_expansions.expand_calls(o["tree"]), _probe_bars())
+                vals = ast_interpret.interpret(call_expansions.expand_calls(o["tree"]), _scale_probe_bars())
             except Exception:                                           # noqa: BLE001 -- a probe never blocks a turn
                 continue
             sizes_of = [abs(v) for v in vals if isinstance(v, (int, float)) and v == v and abs(v) != float("inf")]
