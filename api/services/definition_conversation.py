@@ -828,6 +828,9 @@ REFUSALS: Mapping[str, str] = {
     "envelope:reference": (
         "the assistant's change named a part of the indicator that does not exist, so "
         "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-07 speed5) never read by a member: the guard repairs only while a hint repair fits, else accepts
+    "envelope:reemitted": (
+        "the assistant re-sent much more of the indicator than a small change needs, so nothing was offered to apply"),
     "envelope:rename-unrequested": (
         "the assistant's change also renamed a line you did not name, so nothing was "
         "offered to apply"),
@@ -8429,6 +8432,9 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
               state: Mapping[str, Any], snippets: List[Mapping[str, str]]) -> str:
     """The ONE place request data enters the conversation."""
+    from api.services import cookbook
+    # ⭐ (2026-12-07) the cookbook blocks the request names, in the formula lane's terms (UCT's text, never the member's)
+    blocks = cookbook.text(cookbook.blocks_for(message), "formula")
     return "\n\n".join([
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
@@ -8436,7 +8442,7 @@ def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
         _block("uct_indicator_data", view),
         _block("uct_authoring_state", state),
         _block("uct_recent_turns", snippets),
-    ])
+    ] + ([_block("uct_cookbook", blocks)] if blocks else []))
 
 
 # --------------------------------------------------------------------------- #
@@ -13737,6 +13743,34 @@ def check_output_renames(envelope: Mapping[str, Any], message: Any, view: Any,
         "line's label as it is; the indicator's own name is rename_definition.")
 
 
+#: ⭐⭐ (2026-12-07 speed5, diag a8476a4) A SMALL EDIT IS A SMALL PATCH. On the exam rig one patch-lane follow-up on a
+#: definition that already held outputs wrote 10,267 characters of ops (6,068 output tokens, 54 s) for an edit that
+#: needed a few ops. When an ask that is NOT heavy (`output_budget.is_heavy`) on a definition holding outputs comes back
+#: with more than `REEMIT_OPS_CHARS` of ops, it is repaired once for the minimal ops, ONLY while a hint repair fits the
+#: turn (`soft_repair_fits`); otherwise the patch is accepted as it is (it is valid; only its size is in question).
+REEMIT_OPS_CHARS = 4000
+REEMIT_GATE = "envelope:reemitted"
+
+
+def check_minimal_edit(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """Raises `REEMIT_GATE` for a re-emitted small edit (above). Never raises anything else."""
+    try:
+        from api.services import output_budget
+        definition = (view or {}).get("definition") if isinstance(view, Mapping) else None
+        outputs = (definition or {}).get("outputs") if isinstance(definition, Mapping) else None
+        if not outputs or envelope.get("disposition") != "change":
+            return
+        ops = envelope.get("ops") or []
+        size = len(json.dumps(ops, separators=(",", ":")))
+        if size <= REEMIT_OPS_CHARS or output_budget.is_heavy(message, None, len(outputs)):
+            return
+    except Exception:                              # noqa: BLE001 -- never a refusal by accident
+        return
+    raise _Refused(REEMIT_GATE, f"this small edit came back as {len(ops)} ops ({size} characters). Send ONLY the ops "
+                   "that change what the member asked: set_slot / set_style / set_marker / set_levels / add_output for "
+                   "what is new, and never re-send an output, a tree or a create for anything that does not change.")
+
+
 def check_envelope(envelope: Any, revision: int, view: Any = None) -> Dict[str, Any]:
     """Structural pre-check of the model's answer. Returns it UNCHANGED, or raises
     ``_Refused``. ⛔ Never applies, never repairs, never strips: an envelope with
@@ -14951,9 +14985,13 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
+        result = with_read_caveats_said(result)                        # ⭐⭐ (speed5) a read's catalogue caveat, always said
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
+    if door_value is None:
+        result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+    result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     latency_ms = int((time.monotonic() - started) * 1000)
     outcome = result.get("turn") if result.get("ok") else result.get("gate")
     try:
@@ -16738,6 +16776,32 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
     return out
 
 
+def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5) A BUILT answer that reads data with a catalogue caveat (`data_catalogue.READ_CAVEATS`: the
+    put/call ratio's open interest and start, implied volatility's start, insider filings' 180 days, short interest's
+    lag) always says it: each missing sentence is added after the reply. Read off what was BUILT (the patch's ops, the
+    script's source), never the request. A DISCLOSURE: never a refusal and never a cut. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        envelope = out.get("envelope") if isinstance(out.get("envelope"), Mapping) else {}
+        script = out.get("script") if isinstance(out.get("script"), Mapping) else {}
+        built = json.dumps(envelope.get("ops") or []) + " " + str(script.get("source") or script.get("pine") or "")
+        missing = data_catalogue.read_caveats_missing(out.get("reply"), built)
+        if not missing:
+            return out
+        said = " ".join([str(out.get("reply") or "").strip()] + missing).strip()
+        out["reply"] = said
+        if "reply" in envelope:
+            out["envelope"] = {**envelope, "reply": said}
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the read caveats failed")
+        return dict(result)
+    return out
+
+
 def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-03, frontier F046) A BUILT answer to a request for data UCT serves only on some charts (pre-market and
     after-hours bars: ``data_catalogue.CONDITIONAL_DATA``) always says where it does not draw, whichever lane built it:
@@ -16926,6 +16990,95 @@ def _read_name_index() -> Tuple["re.Pattern[str]", Dict[str, str]]:
     names = {n: next(iter(t)) for n, t in owners.items() if len(t) == 1}
     alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     return re.compile(r"(?<![\w])(?:" + alt + r")(?![\w])"), names
+
+
+def _said_after(out: Dict[str, Any], reply: str) -> None:
+    """Set the turn's reply, and the envelope's when it carries one."""
+    out["reply"] = reply
+    envelope = out.get("envelope")
+    if isinstance(envelope, Mapping) and "reply" in envelope:
+        out["envelope"] = {**envelope, "reply": reply}
+
+
+def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILT reply READ AGAINST WHAT WAS BUILT, on every lane:
+      - a hidden plot's invented purpose ("so the script can be used in alerts") becomes the true one when the program
+        sets no alert (`reply_claims.hidden_plot_reasons_cut`);
+      - a mark on the NET insider read compared with zero says it marks only the sessions one side outweighed
+        (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
+      - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
+        (`reply_claims.translucent_pine`); the admission verdict is re-read for the changed script.
+    (A formula's background shade is always drawn at `SIGNAL_BG_OPACITY`, whatever colour the op names.)
+    Returns a NEW result; never raises (the result as it came)."""
+    from api.services import reply_claims
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        envelope = out.get("envelope") if isinstance(out.get("envelope"), Mapping) else {}
+        script = dict(out["script"]) if isinstance(out.get("script"), Mapping) else {}
+        if out.get("turn") == "script" and isinstance(script.get("pine"), str):
+            pine, n = reply_claims.translucent_pine(message, script["pine"])
+            if n:
+                script["pine"] = pine
+                if "admission" in script:
+                    from api.services import pine_authoring, runtime_definitions
+                    admission = runtime_definitions.script_answer_admission(
+                        pine, pine_authoring.script_capabilities(pine))
+                    if admission is not None:
+                        script["admission"] = admission
+                    else:
+                        script.pop("admission", None)
+                out["script"] = script
+        source = str(script.get("source") or script.get("pine") or "")
+        reply = str(out.get("reply") or "")
+        said = reply_claims.hidden_plot_reasons_cut(reply, source) if source else reply
+        lines = reply_claims.narrowed_condition_lines(said, envelope.get("ops") or [], source)
+        said = " ".join([said.strip()] + lines).strip()
+        if said != reply:
+            _said_after(out, said)
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the built-truth pass failed")
+        return dict(result)
+    return out
+
+
+def without_internal_ids(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5) NO MEMBER READS AN INTERNAL CATALOGUE CODE (`EV-FSI-D0`, `SCR:IV_RANK`), on any lane or
+    turn: the reply, a refusal's reason, the envelope's reply, and each clarify card's text and choice labels are
+    scrubbed (`reply_claims.scrub_internal_ids`). The ops and the script keep their ids: they are code, not words.
+    Returns a NEW result; never raises."""
+    from api.services import reply_claims
+    scrub = reply_claims.scrub_internal_ids
+    out = dict(result)
+    try:
+        for k in ("reply", "reason"):
+            if isinstance(out.get(k), str):
+                out[k] = scrub(out[k])
+        envelope = out.get("envelope")
+        if isinstance(envelope, Mapping):
+            env = dict(envelope)
+            if isinstance(env.get("reply"), str):
+                env["reply"] = scrub(env["reply"])
+            if isinstance(env.get("questions"), list):
+                qs = []
+                for q in env["questions"]:
+                    if isinstance(q, Mapping):
+                        q = dict(q)
+                        for k in ("text", "why", "help"):
+                            if isinstance(q.get(k), str):
+                                q[k] = scrub(q[k])
+                        if isinstance(q.get("choices"), list):
+                            q["choices"] = [({**c, **{k: scrub(c[k]) for k in ("label", "text", "hint")
+                                                      if isinstance(c.get(k), str)}}
+                                             if isinstance(c, Mapping) else scrub(c)) for c in q["choices"]]
+                    qs.append(q)
+                env["questions"] = qs
+            out["envelope"] = env
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the internal-id scrub failed")
+        return dict(result)
+    return out
 
 
 def unserved_named(message: Any) -> List[Dict[str, str]]:
@@ -17827,6 +17980,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 raise _Refused(REPLAYED_GATE, "this is the patch you already sent on an earlier attempt; change it")
             check_not_cut(msg)                                 # (F022) a fragment cut at the output limit, said so
             envelope = check_envelope(candidate, revision, view)
+            if not soft_final:
+                check_minimal_edit(envelope, message, view)    # (speed5) a small edit re-sent whole: repaired if it fits
             if not final:
                 check_same_pane_built(envelope, message, view)   # (exam R) "in the same pane" builds here
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
