@@ -71,7 +71,7 @@ const fmtNow = (now, measure) => {
 }
 
 /** `editing` (a saved metric): rebuild it from its wording and save over it, same id (owner 2026-12-04). */
-export default function CustomMetricBuilder({ onClose, onCreated, editing = null }) {
+export default function CustomMetricBuilder({ onClose, onCreated, editing = null, forColumn = false }) {
   const { metrics, max, create, update, remove } = useCustomMetrics()
   const [text, setText] = useState(editing?.text || '')
   const [busy, setBusy] = useState(false)
@@ -134,7 +134,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
     setErr(null)
     try {
       const out = await previewMetric({ ...draft.rule, measure })
-      if (out?.ok) setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now }))
+      if (out?.ok) setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now, history: out.history }))
       else setErr(out?.reason || 'That change could not be made.')
     } catch (e) {
       setErr(e.message)
@@ -154,7 +154,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
       const out = await previewMetric({ ...rest, universe, ...(within ? { within } : {}) })
       if (out?.ok) {
         setSource(v)
-        setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now }))
+        setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now, history: out.history }))
       } else setErr(out?.reason || 'That change could not be made.')
     } catch (e) {
       setErr(e.message)
@@ -170,7 +170,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
     try {
       const { by: _drop, ...rest } = draft.rule
       const out = await previewMetric(v === 'none' ? rest : { ...rest, by: v })
-      if (out?.ok) setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now }))
+      if (out?.ok) setDraft(d => ({ ...d, rule: out.rule, readback: out.readback, now: out.now, history: out.history }))
       else setErr(out?.reason || 'That change could not be made.')
     } catch (e) {
       setErr(e.message)
@@ -224,7 +224,8 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
            aria-label={draft ? 'Confirm your breadth metric' : 'New breadth metric'} onKeyDown={onKeyDown}
            data-testid="custom-metric-builder">
         <div className={styles.head}>
-          <h2 className={styles.title}>{draft ? 'Here is what we will count' : editing ? 'Edit breadth metric' : 'New breadth metric'}</h2>
+          <h2 className={styles.title}>{draft ? 'Here is what we will count' : editing ? 'Edit breadth metric'
+            : forColumn ? 'New Monitor column' : 'New breadth metric'}</h2>
           {draft && (
             <button type="button" className={styles.link} onClick={() => { setDraft(null); setErr(null) }}>
               Edit wording
@@ -315,7 +316,13 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
             </div>
             {err && <p className={styles.error} role="alert">{err}</p>}
             <div className={styles.foot}>
-              <span className={styles.note}>Updates every 2 seconds, today and every day after</span>
+              <span className={styles.note} data-testid="custom-metric-history">
+                {forColumn
+                  ? (draft.history?.ok === false
+                    ? `${draft.history.reason} Updates every 2 seconds.`
+                    : 'Its full daily history fills in behind it; today updates every 2 seconds.')
+                  : 'Updates every 2 seconds, today and every day after'}
+              </span>
               <button type="button" className={styles.btn} onClick={add} disabled={busy}
                       data-testid="custom-metric-add">{busy ? 'Saving…' : editing ? 'Save changes' : 'Add card'}</button>
             </div>

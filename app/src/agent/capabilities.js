@@ -395,6 +395,7 @@ export function runWarmups(host) { for (const fn of WARMUPS) { try { Promise.res
 export const getCapability = (name) => CAPS.get(name) || null
 export const getTargetKind = (name) => KINDS.get(name) || null
 export const allCapabilityNames = () => [...CAPS.keys()]
+export const allTargetKindNames = () => [...KINDS.keys()]
 
 // ⭐ W2-C1 (multi-page host): a capability's `surfaces` names the pages it is offered on. `['*']`
 // (ALL_SURFACES) = every page the Agent is mounted on — QUERIES that read UCT's own data (stock.*,

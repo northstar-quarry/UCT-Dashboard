@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
+import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -65,7 +65,7 @@ import { readerItems } from './ledger/stepTargets'   // fix A: the instant reade
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
 import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
-import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
@@ -780,8 +780,10 @@ const atCommitOrder = (stack, entry) => {
 const PREFIX_SAID = /^I didn['’]t (?:change|add) (?:it|anything):\s*/
 const SUFFIX_SAID = /\s*Nothing (?:was|has) changed(?: yet)?\.?$/
 const bareReason = (r) => String(r ?? '').replace(PREFIX_SAID, '').replace(SUFFIX_SAID, '')
-export function refusalText(refusals) {
-  const reasons = [...new Set(refusals.map(r => bareReason(r.reason)))]
+// `nameOf(refusal)` (12-06): which change a refusal of ONE op is about (executor.refusedOpName) — said before its reason
+export function refusalText(refusals, nameOf = null) {
+  const named = (r) => { const n = nameOf && Number.isInteger(r?.index) && r.index >= 0 ? nameOf(r) : null; return n ? `for ${n}, ${bareReason(r.reason)}` : bareReason(r.reason) }
+  const reasons = [...new Set(refusals.map(named))]
   return reasons.length === 1
     ? `I didn't change anything: ${reasons[0]}`
     : `I didn't change anything:\n${reasons.map(r => `- ${r}`).join('\n')}`
@@ -1258,6 +1260,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
     // first, so "save + apply" reads as ONE confirmation; `lead.used` tells the caller it was said.
     const leadLines = lead && !lead.used ? lead.lines : []
+    // (12-06) which change a validation refusal is about: its target among the plan's own targets, else — an op whose action
+    // names no kind (an unknown capability) — among every kind's targets, read once and only when a refusal needs it
+    let everyTarget = null
+    const namerFor = (tg, list) => (r) => refusedOpName(tg, list[r.index]) || refusedOpName((everyTarget ||= collectTargets(host, allTargetKindNames())), list[r.index])
     const refusalPush = (text, { onScreen = false } = {}) => {
       const full = boardRefusalIn(text)
       if (full) { try { host?.widgets?.raiseBound?.(full) } catch { /* the words below still say it */ } }
@@ -1398,9 +1404,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           const producersNow = consumedProducers(allOps)
           const rest = allOps.filter(o => !producersNow.includes(o) && !getCapability(o?.action)?.query)
           if (rest.length) {
-            const gate = planOps(collectTargets(host, kindsOf(rest)), rest, await prepareOps(rest), capCtx)
+            const gateTargets = collectTargets(host, kindsOf(rest))
+            const gate = planOps(gateTargets, rest, await prepareOps(rest), capCtx)
             if (!gate.ok) {
-              const text = refusalText(gate.refusals)
+              const text = refusalText(gate.refusals, namerFor(gateTargets, rest))
               refusalPush(text)
               record({ member, outcome: text, outcomeData: { kind: 'refused', actions: rest.map(o => o.action) }, telemetry: { path, refused: true, voice } })
               return
@@ -1502,12 +1509,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const binds = []
       let needsCard = suggested !== 'apply'
       for (const o of fan) {
-        const one = planOps(collectTargets(host, kindsOf([o])), [o], { ...(await prepareOps([o])), keepTickers: keepTickers(railWordsRef.current, host, createdTickers([o])) }, capCtx)
+        const oneTargets = collectTargets(host, kindsOf([o]))
+        const one = planOps(oneTargets, [o], { ...(await prepareOps([o])), keepTickers: keepTickers(railWordsRef.current, host, createdTickers([o])) }, capCtx)
         if (one.ok) binds.push(approvalBinding(one, host))
         const guard = one.ok ? protectionRefusal(host, one, one.normalizedOps || [o]) : null   // W1.1 review NB-3: normalized
         // ⛔ CHART RAIL (hotfix 11-13): each chart's plan, before anything is proposed or written
         const railed = one.ok && !guard ? railOf(one, suggested === 'approved' ? 'approved' : decideMode(suggested, one)) : null
-        const why = !one.ok ? refusalText(one.refusals) : (guard ? `I didn't change anything: ${guard}` : railed)
+        const why = !one.ok ? refusalText(one.refusals, namerFor(oneTargets, [o])) : (guard ? `I didn't change anything: ${guard}` : railed)
         if (why) {
           refusalPush(why)
           record({ member, outcome: why, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
@@ -1568,8 +1576,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (!sp) return 'unsafe'
           const pre = []
           for (const part of sp.parts) {
-            const pp = planOps(collectTargets(host, kindsOf(part.ops)), part.ops, env, capCtx)
-            if (!pp.ok) return { text: refusalText(pp.refusals) }
+            const ppTargets = collectTargets(host, kindsOf(part.ops))
+            const pp = planOps(ppTargets, part.ops, env, capCtx)
+            if (!pp.ok) return { text: refusalText(pp.refusals, namerFor(ppTargets, part.ops)) }
             const g = protectionRefusal(host, pp, pp.normalizedOps || part.ops)
             if (g) return { text: `I didn't change anything: ${g}` }
             const rg = railOf(pp, 'apply', suggested === 'approved' ? 'approved' : 'apply')
@@ -1591,7 +1600,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
-      const why0 = refusalText(plan.refusals)
+      const why0 = refusalText(plan.refusals, namerFor(planTargets, ops))
       const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })

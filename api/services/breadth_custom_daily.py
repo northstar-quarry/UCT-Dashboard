@@ -1,0 +1,407 @@
+"""Custom breadth metrics over DAILY history (owner 2026-12-06: "a custom column on the Monitor, full history, live").
+
+A member's custom metric (`breadth_custom`: a rule over per-stock fields) becomes a Monitor column: one value per
+session, as far back as the official breadth history goes, plus today's live value. This module computes the past.
+
+⭐ ONE SET OF FORMULAS. The rule is evaluated by `breadth_custom`'s own `_mask` / `_term` / `_field` — the live
+engine's code — on a BLOCK of sessions at once: the per-stock rows are (stocks × days) instead of (stocks,), and the
+reference levels for each day are rebuilt from the daily bars exactly as `breadth_live.build_levels` builds them for
+"today" from the sessions before it (the 251-close 52-week window, complete windows only, the Wilder RSI / ATR state,
+pandas' ewm for the 20-day EMA). So a column's history and its live value are the same measurement, by construction.
+
+What has no daily history (it needs intraday data we do not keep for past sessions, or a member's list we cannot
+date): VWAP, opening ranges, time fields, "for the last N minutes", volume pace, earnings / IPO dates, the member's
+lists / scans. `history_support(rule)` says so, and such a column starts on the day it is made (its daily close is
+recorded from then on).
+"""
+from __future__ import annotations
+
+import warnings
+from typing import Optional
+
+import numpy as np
+
+from api.services import breadth_custom as bc
+
+#: Sessions before a block's first day that its levels need (the 52-week window is 251 prior closes; the Wilder RSI /
+#: ATR and the 20-day EMA converge well inside this).
+WARMUP = 260
+#: Universes with a point-in-time membership history (the official breadth history's own).
+HISTORY_UNIVERSES = ("uct", "us", "nyse", "nasdaq")
+#: A failed backfill is tried again after this long.
+RETRY_FAILED_S = 6 * 3600
+#: Fields a daily bar can answer. Everything else is intraday-only.
+DAILY_FIELDS = frozenset({
+    "price", "day_open", "day_high", "day_low", "volume", "prev_close", "avg_volume_20d", "ema_20", "high_52w",
+    "low_52w", "high_20d", "low_20d", "rsi_14", "atr_14", "atr_pct", "adr_pct", "prev_high", "prev_low",
+    *{f"sma_{w}" for w in bc.SMA_WINDOWS}, *{f"close_{b}d_ago" for b in bc.BACK_BARS},
+})
+
+
+def history_support(rule: dict) -> tuple:
+    """(True, None) when every part of the rule has a daily history, else (False, a plain reason)."""
+    if rule.get("within"):
+        return False, "A list or scan has no past membership, so this column starts today."
+    if (rule.get("universe") or "uct") not in HISTORY_UNIVERSES:
+        return False, "This index has no point-in-time membership yet, so this column starts today."
+    for c in bc._conds(rule):
+        if bc._for_minutes(c):
+            return False, "“For the last N minutes” is intraday only, so this column starts today."
+        for f in bc._fields_in(c):
+            if f not in DAILY_FIELDS:
+                return False, f"{bc.label(f).capitalize()} is intraday only, so this column starts today."
+    for t in _terms(rule):
+        if "market" in t:
+            return False, "Comparing with an ETF has no daily history yet, so this column starts today."
+    if rule.get("weight") == "market_cap":
+        return False, "Market cap has no daily history yet, so this column starts today."
+    return True, None
+
+
+def _terms(rule: dict):
+    def walk_cond(c):
+        (k, v), = c.items()
+        if k in ("all", "any"):
+            for x in v:
+                yield from walk_cond(x)
+        elif k in ("not",):
+            yield from walk_cond(v)
+        elif k == "for":
+            yield from walk_cond(v[1])
+        elif k == "cmp":
+            yield from walk_term(v[0])
+            yield from walk_term(v[2])
+
+    def walk_term(t):
+        yield t
+        if "group" in t:
+            yield from walk_term(t["group"][2])
+        if "rank" in t:
+            yield from walk_term(t["rank"])
+    for c in bc._conds(rule):
+        yield from walk_cond(c)
+    if rule.get("of"):
+        yield from walk_term(rule["of"])
+
+
+# ── the reference levels for every day of a block ───────────────────────────────────────────────────
+
+def _shift(a: np.ndarray, k: int) -> np.ndarray:
+    """a[:, t − k] at t (NaN before the start)."""
+    out = np.full(a.shape, np.nan)
+    if k < a.shape[1]:
+        out[:, k:] = a[:, :a.shape[1] - k]
+    return out
+
+
+def _prior_window(a: np.ndarray, width: int, how: str) -> np.ndarray:
+    """Over the `width` sessions BEFORE each day, complete windows only (pandas min_periods = width): sum / max /
+    min. NaN where the window is incomplete — `breadth_live._rolling_tail`'s rule."""
+    import pandas as pd
+    df = pd.DataFrame(a.T)
+    roll = df.rolling(width, min_periods=width)
+    val = {"sum": roll.sum, "max": roll.max, "min": roll.min, "mean": roll.mean}[how]().to_numpy().T
+    return _shift(val, 1)
+
+
+def _ewm_prior(a: np.ndarray, alpha: float) -> np.ndarray:
+    """The 20-day EMA as of the day before (`breadth_live._ewm_last`'s recursion, kept at every step)."""
+    n, m = a.shape
+    out = np.full((n, m), np.nan)
+    cur = np.full(n, np.nan)
+    old_wt = np.ones(n)
+    for j in range(m):
+        out[:, j] = cur                                          # as of the day before j
+        col = a[:, j]
+        ok = ~np.isnan(col)
+        seed = ok & np.isnan(cur)
+        cur[seed] = col[seed]
+        old_wt[seed] = 1.0
+        step = ~np.isnan(cur) & ~seed
+        old_wt[step] *= (1.0 - alpha)
+        upd = step & ok
+        cur[upd] = (old_wt[upd] * cur[upd] + alpha * col[upd]) / (old_wt[upd] + alpha)
+        old_wt[upd] += alpha
+    return out
+
+
+def _wilder_prior(x: np.ndarray, n: int) -> np.ndarray:
+    """Wilder's average of x as of the day before each day (seeded on the first n values of each row)."""
+    rows, m = x.shape
+    out = np.full((rows, m), np.nan)
+    avg = np.full(rows, np.nan)
+    seen = np.zeros(rows, dtype=np.int32)
+    acc = np.zeros(rows)
+    for j in range(m):
+        out[:, j] = avg
+        v = x[:, j]
+        ok = ~np.isnan(v)
+        seeding = ok & (seen < n)
+        acc[seeding] += v[seeding]
+        seen[ok] += 1
+        just = seeding & (seen == n)
+        avg[just] = acc[just] / n
+        run = ok & ~seeding
+        avg[run] = (avg[run] * (n - 1) + v[run]) / n
+    return out
+
+
+def _rsi_parts(c: np.ndarray) -> tuple:
+    """(avg gain, avg loss) as of the day before, `breadth_live.wilder_state`'s recursion (a gap skips a day)."""
+    last = np.full(c.shape[0], np.nan)
+    gains = np.full(c.shape, np.nan)
+    losses = np.full(c.shape, np.nan)
+    for j in range(c.shape[1]):
+        col = c[:, j]
+        ok = ~np.isnan(col) & ~np.isnan(last)
+        d = np.where(ok, col - last, np.nan)
+        gains[:, j] = np.where(ok, np.maximum(d, 0.0), np.nan)
+        losses[:, j] = np.where(ok, np.maximum(-d, 0.0), np.nan)
+        last = np.where(np.isnan(col), last, col)
+    return _wilder_prior(gains, bc.RSI_N), _wilder_prior(losses, bc.RSI_N)
+
+
+class Rows:
+    """A lazy (rows × stocks × days) block: a row is computed the first time a rule reads it."""
+
+    def __init__(self, keys: dict, make, shape: tuple):
+        self._idx = {i: k for k, i in keys.items()}
+        self._make = make
+        self._cache: dict = {}
+        self.shape = (len(keys),) + shape
+
+    def __getitem__(self, i):
+        k = self._idx[i]
+        if k not in self._cache:
+            self._cache[k] = np.asarray(self._make(k), dtype=np.float64)
+        return self._cache[k]
+
+
+def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None):
+    """The (frame, levels) of sessions start … end of the arrays (stocks × all sessions, the WARMUP before `start`
+    included). `members` = {universe: stocks × all sessions bool}; `meta` = {"<cat>_code": stocks, ...} (today's
+    categories: a stock's sector does not change with the date here). Returns lazy Rows the live code reads."""
+    sl = slice(start, None)
+    days = c.shape[1] - start
+    shape = (c.shape[0], days)
+    meta = meta or {}
+
+    def frame_row(k):
+        return {"price": c, "day_open": o, "day_high": h, "day_low": lo, "volume": v,
+                "prev_high": _shift(h, 1), "prev_low": _shift(lo, 1), "pclose": _shift(c, 1)}.get(
+            k, np.full(c.shape, np.nan))[:, sl]
+
+    rsi: dict = {}
+
+    def level_row(k):
+        if k == "prev_close":
+            return _shift(c, 1)[:, sl]
+        if k == "ema20_prev":
+            return _ewm_prior(c, bc.EMA20_ALPHA)[:, sl]
+        if k in ("max52", "min52"):
+            return _prior_window(c, 251, "max" if k == "max52" else "min")[:, sl]
+        if k in ("max20", "min20"):
+            return _prior_window(c, 19, "max" if k == "max20" else "min")[:, sl]
+        if k == "vol_avg20":
+            import pandas as pd
+            mean = pd.DataFrame(v.T).rolling(20, min_periods=1).mean().to_numpy().T
+            return _shift(mean, 1)[:, sl]
+        if k.startswith("sma_sum_"):
+            w = int(k[8:])
+            return _prior_window(c, w - 1, "sum")[:, sl] if w > 1 else np.zeros(shape)
+        if k.startswith("sma_ok_"):
+            w = int(k[7:])
+            return (~np.isnan(_prior_window(c, w - 1, "sum")[:, sl])).astype(float) if w > 1 else np.ones(shape)
+        if k.startswith("back_"):
+            return _shift(c, int(k[5:]))[:, sl]
+        if k in ("rsi_ag14", "rsi_al14"):
+            if not rsi:
+                rsi["ag"], rsi["al"] = _rsi_parts(c)
+            return rsi["ag" if k == "rsi_ag14" else "al"][:, sl]
+        if k == "atr14":
+            prev = _shift(c, 1)
+            with np.errstate(invalid="ignore"):
+                tr = np.fmax(h, prev) - np.fmin(lo, prev)
+            return _wilder_prior(tr, 14)[:, sl]
+        if k == "adr_pct20":
+            with np.errstate(invalid="ignore", divide="ignore"):
+                rng = (h / lo - 1.0) * 100.0
+            import pandas as pd
+            df = pd.DataFrame(rng.T).rolling(20, min_periods=10).mean().to_numpy().T
+            return _shift(df, 1)[:, sl]
+        if k.startswith("in_"):
+            m = members.get(k[3:])
+            return m[:, sl].astype(float) if m is not None else np.zeros(shape)
+        if k in meta:
+            return np.broadcast_to(np.asarray(meta[k], dtype=np.float64)[:, None], shape)
+        return np.full(shape, np.nan)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return Rows(bc._FI, frame_row, shape), Rows(bc._LI, level_row, shape)
+
+
+# ── the measure, one value per day ─────────────────────────────────────────────────────────────────
+
+def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None) -> list:
+    """The rule on every day of a block: [value or None per day]. The same masks as the live engine; the measure is
+    taken down each day's column."""
+    ctx = bc.Ctx(vocab=vocab or {})
+    with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
+        warnings.simplefilter("ignore", RuntimeWarning)
+        have = ~np.isnan(fr[bc._FI["price"]]) & bc._universe_mask(rule, lv)
+        ctx.pop = have
+        if rule.get("among"):
+            have = have & bc._mask(rule["among"], fr, lv, ctx)
+        ctx.pop = have
+        of = have.sum(axis=0)
+        m = rule["measure"]
+        if m in bc.STATS:
+            sel = have & bc._mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
+            vals = np.broadcast_to(bc._term(rule["of"], fr, lv, ctx), have.shape).astype(np.float64)
+            masked = np.where(sel & ~np.isnan(vals), vals, np.nan)
+            out = np.nanmedian(masked, axis=0) if m == "median" else np.nanmean(masked, axis=0)
+            return [None if np.isnan(x) else round(float(x), 2) for x in out]
+        hit = bc._mask(rule["when"], fr, lv, ctx) & have
+        count = hit.sum(axis=0)
+        w = None
+        if rule.get("weight"):
+            w = np.nan_to_num(bc._field(rule["weight"], fr, lv, ctx), nan=0.0)
+        if m in ("net", "ratio"):
+            mm = bc._mask(rule["minus"], fr, lv, ctx) & have
+            if m == "net":
+                return [int(a - b) if o_ else None for a, b, o_ in zip(count, mm.sum(axis=0), of)]
+            a = (w * hit).sum(axis=0) if w is not None else count.astype(float)
+            b = (w * mm).sum(axis=0) if w is not None else mm.sum(axis=0).astype(float)
+            return [round(float(x / y), 2) if y > 0 else None for x, y in zip(a, b)]
+        if m == "pct":
+            if w is not None:
+                tot = (w * have).sum(axis=0)
+                part = (w * hit).sum(axis=0)
+                return [round(100.0 * float(p) / float(t), 1) if t > 0 else None for p, t in zip(part, tot)]
+            return [round(100.0 * float(k) / float(o_), 1) if o_ else None for k, o_ in zip(count, of)]
+        return [int(k) if o_ else None for k, o_ in zip(count, of)]
+
+
+# ── the store: one value per metric per session ────────────────────────────────────────────────────
+#
+# Keyed by the RULE (rule_key), not the member: two members with the same metric share one history. `source`:
+#   history  rebuilt from the daily bars (point-in-time members), the authority for its day
+#   close    the live engine's last stored minute of the session, recorded from the day a metric exists; replaced by
+#            `history` when the backfill reaches that day
+SOURCES_RANK = {"close": 1, "history": 2}
+
+
+def _schema(c) -> None:
+    c.execute("""CREATE TABLE IF NOT EXISTS metric_daily (
+                   rule_key TEXT NOT NULL, date TEXT NOT NULL, value REAL, source TEXT NOT NULL,
+                   PRIMARY KEY (rule_key, date))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS metric_history (
+                   rule_key TEXT PRIMARY KEY, rule TEXT NOT NULL, state TEXT NOT NULL, reason TEXT,
+                   first_date TEXT, last_date TEXT, updated_at REAL NOT NULL)""")
+
+
+def put(rule_key: str, rows: list, source: str) -> int:
+    """Store [(date, value)] for a rule; a `close` never overwrites a `history` value."""
+    if not rows:
+        return 0
+    with bc._lock, bc._conn() as c:
+        _schema(c)
+        if source == "history":
+            c.executemany("INSERT OR REPLACE INTO metric_daily VALUES (?,?,?,?)",
+                          [(rule_key, d, v, source) for d, v in rows])
+        else:
+            c.executemany("INSERT INTO metric_daily VALUES (?,?,?,?) ON CONFLICT(rule_key, date) DO UPDATE SET "
+                          "value=excluded.value, source=excluded.source WHERE metric_daily.source='close'",
+                          [(rule_key, d, v, source) for d, v in rows])
+        c.commit()
+    return len(rows)
+
+
+def series(rule_key: str) -> list:
+    """[[date, value], …] oldest first."""
+    with bc._conn() as c:
+        _schema(c)
+        return [[d, v] for d, v in c.execute(
+            "SELECT date, value FROM metric_daily WHERE rule_key=? ORDER BY date", (rule_key,))]
+
+
+def status(rule_key: str) -> dict:
+    with bc._conn() as c:
+        _schema(c)
+        r = c.execute("SELECT state, reason, first_date, last_date FROM metric_history WHERE rule_key=?",
+                      (rule_key,)).fetchone()
+    return {"state": r[0], "reason": r[1], "first": r[2], "last": r[3]} if r else {"state": None}
+
+
+def rule_of(rule_key: str) -> Optional[dict]:
+    import json
+    with bc._conn() as c:
+        _schema(c)
+        r = c.execute("SELECT rule FROM metric_history WHERE rule_key=?", (rule_key,)).fetchone()
+    return json.loads(r[0]) if r else None
+
+
+def set_status(rule_key: str, rule: dict, state: str, reason: Optional[str] = None,
+               first: Optional[str] = None, last: Optional[str] = None) -> None:
+    import json
+    import time
+    with bc._lock, bc._conn() as c:
+        _schema(c)
+        c.execute("INSERT OR REPLACE INTO metric_history VALUES (?,?,?,?,?,?,?)",
+                  (rule_key, json.dumps(rule, sort_keys=True), state, reason, first, last, time.time()))
+        c.commit()
+
+
+def request_history(rule: dict) -> dict:
+    """Queue a rule's backfill (once). A rule with intraday-only parts is marked `today` with its reason."""
+    key = bc.rule_key(rule)
+    st = status(key)
+    if st.get("state"):
+        return st
+    ok, why = history_support(rule)
+    set_status(key, rule, "queued" if ok else "today", None if ok else why)
+    return status(key)
+
+
+def queued(limit: int = 20) -> list:
+    """[(rule_key, rule)] waiting for a backfill (a failed one again after RETRY_FAILED_S), oldest first."""
+    import json
+    import time
+    with bc._conn() as c:
+        _schema(c)
+        return [(k, json.loads(r)) for k, r in c.execute(
+            "SELECT rule_key, rule FROM metric_history WHERE state='queued' OR (state='failed' AND updated_at < ?) "
+            "ORDER BY updated_at LIMIT ?", (time.time() - RETRY_FAILED_S, limit))]
+
+
+def _session_over(session_date: str, now_et=None) -> bool:
+    from api.services import breadth_live as live
+    n = now_et or live._now_et()
+    today = n.date().isoformat()
+    return session_date < today or (session_date == today and n.hour * 60 + n.minute >= 16 * 60 + 1)
+
+
+def record_closes(now_et=None) -> int:
+    """Each saved metric's value at the last stored minute of every finished session still in the minute store
+    (kept 3 sessions), as its `close` for that day. Idempotent; cheap (each path is cached)."""
+
+    done = 0
+    with bc._conn() as c:
+        _schema(c)
+        sessions = [r[0] for r in c.execute("SELECT DISTINCT session_date FROM frame ORDER BY session_date")]
+        have = {(k, d) for k, d in c.execute("SELECT rule_key, date FROM metric_daily")}
+    rules = bc.all_rules()
+    for d in sessions:
+        if not _session_over(d, now_et):
+            continue
+        for key, rule in rules.items():
+            if (key, d) in have:
+                continue
+            try:
+                last = bc.path(rule, d).get("last") or {}
+            except Exception:                    # noqa: BLE001 - one rule never stops the rest
+                continue
+            if last.get("value") is not None:
+                done += put(key, [(d, float(last["value"]))], "close")
+    return done
