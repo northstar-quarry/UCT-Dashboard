@@ -96,7 +96,7 @@ def test_the_two_lanes_build_byte_identical_trees():
     server = [ce.expand_call({"type": "call", "name": name, "args": args}) for name, args in CASES]
     assert json.dumps(server, sort_keys=True) == json.dumps(browser, sort_keys=True)
     # 9 -> 14 (2026-10-30): five SAR settings outside the measured domain.
-    assert sum(1 for t in server if t is None) == 28    # declined in both: 15, dpo's 2, fisher's 3, the Laguerre pair's 6
+    assert sum(1 for t in server if t is None) == 32    # declined in both: 15, dpo's 2, fisher's 3, the Laguerre pair's 6, the cookbook's 4
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
