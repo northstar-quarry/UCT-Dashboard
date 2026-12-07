@@ -16394,6 +16394,19 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         trace["handed_to_formula"] = True
         return formula_turn()
 
+    def core_retry(failed: Dict[str, Any]) -> Dict[str, Any]:
+        # ⭐⭐ (2026-12-07 speed4) A HEAVY CALL THAT RAN OUT ITS TIME IS FOLLOWED BY ONE CORE-ONLY SCRIPT CALL, never by
+        # nothing (`output_budget.CORE_ONLY_NOTE`): the first parts built, the rest named and offered. The failed answer
+        # stands when there is no room for it or it does not build.
+        from api.services import output_budget as _ob
+        if not out_of_time(failed) or (cancelled is not None and cancelled.is_set()):
+            return failed
+        if not _ob.is_heavy(words, pine_prior or js_prior, turns=turns) or not _ob.core_retry_fits():
+            return failed
+        trace["core_retry"] = True
+        again = script()
+        return again if again.get("ok") else failed
+
     if not own:
         # ⭐ 2026-11-26 (coordinator ruling 1, step 2): a strategy request is WRITTEN as a strategy, on the script lane, first
         if asks_for_strategy(words):
@@ -16422,7 +16435,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # bars) goes to the script lane FIRST: the formula lane cannot hold running state, and its call on "a multi-stage
         # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
         from api.services import output_budget
-        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words))
+        # ⭐⭐ (2026-12-07 speed4) so does a MANY-PART RULE ask (`output_budget.many_part_rule_ask`)
+        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words)
+             or output_budget.many_part_rule_ask(words))
                 and not door_answers_by_name(words, chart, can_add)
                 and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
@@ -16433,10 +16448,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 written = js()
                 if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
                     return written                 # (2026-12-06 exam class A) no second lane after a timeout
-            return handed_on(script())
+            return core_retry(handed_on(script()))
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
         return result
+    if out_of_time(result):
+        return core_retry(result)
     if second_indicator_ask(result) is not None:
         # ⭐⭐ (review of #3851, 2) A SECOND INDICATOR HANDED ON FROM AN EMPTY BENCH: a 50 SMA asked with an RSI below it
         # is built as the SMA (the change) with the RSI written beside it, never dropped

@@ -669,10 +669,11 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False) -> List[dict]:
+              built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False,
+              core_only: bool = False) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
-    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff)   # (diag fc76b4b A, 262168a)
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
@@ -796,7 +797,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         trace["script"]["converted"] = convert
     market_date = dc._market_date()
     messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert,
-                         handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")))
+                         handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
+                         core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
