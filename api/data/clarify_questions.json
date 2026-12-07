@@ -285,7 +285,12 @@
           "last close"
         ]
       },
-      "title": "Your entry price"
+      "title": "Your entry price",
+      "remember": "offer",
+      "values": {
+        "Make it a setting I type in": "setting",
+        "Start it at the last close": "last_close"
+      }
     }
   ]
 }

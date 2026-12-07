@@ -8882,8 +8882,8 @@ _INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?
 #: journal serves counts (an entry SESSION, `own_data_ask`), never a trade's price, so the model invented a typed setting
 #: and said nothing. The door asks ONE question; "my entry days / sessions" are the journal's and are not asked.
 _MY_PRICE = re.compile(
-    r"\bmy\s+(?:own\s+)?(?:average\s+|avg\s+)?(?:entry(?:\s+price)?|buy(?:\s+(?:point|price))|cost(?:\s+basis)?|"
-    r"basis|purchase\s+price|fill(?:\s+price)?|average\s+price)\b(?!\s+(?:days?|sessions?|dates?|bars?|counts?|signals?))|"
+    # (an AVERAGE cost or price is the fill-in settings' own case, `tests/test_door_fill_in_settings.py`: not asked here)
+    r"\bmy\s+(?:own\s+)?(?:entry(?:\s+price)?|buy(?:\s+(?:point|price))|cost\s+basis|purchase\s+price|fill\s+price)\b(?!\s+(?:days?|sessions?|dates?|bars?|counts?|signals?))|"
     r"\bwhere\s+i\s+(?:bought|entered|got\s+in)\b|\bthe\s+price\s+i\s+(?:bought|paid|entered)\b", re.I)
 #: the price given in the words: a number that is not a percent, a count of bars or a multiple
 _PRICE_GIVEN = re.compile(r"(?<![\w.])\$?\d+(?:\.\d+)?(?![\d.]|\s*(?:%|percent|bars?\b|days?\b|weeks?\b|sessions?\b|"
