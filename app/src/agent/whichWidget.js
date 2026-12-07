@@ -59,11 +59,18 @@ const label = (t) => LABEL[t] || t
     for (let i = named.length - 1; i >= 0; i--) if (aside.has(String(named[i].id))) named.splice(i, 1)
     if (named.length === 1) return named[0].id === w.id ? null : { args: { ...args, widget: named[0].id } }
     if (aside.size) return amongRest(args, w, raw, aside, member, s)
+    if (!named.length && how.recent != null && String(how.recent) === String(w.id)) return null   // (added) P8 referent, below
     const lbl = (x) => `${label(x.type)}${positionWord(x, same) ? ` (${positionWord(x, same)})` : ''}`
     return { ask: { arg: 'widget', text: `Which ${label(w.type)} — ${same.map(lbl).join(' or ')}?`, choices: same.map(x => ({ ref: String(x.id), label: lbl(x) })) } }
   }
 
 // ── additions (AUDIT #1027 F1 / F2) ──
+// P8 SLICE 1 — THE WIDGET REFERENT (DESIGN-CONVERSATIONAL-CONTEXT-1207 §3.2 rule 4, scoped to this module's widget slot): `how.recent`
+// is the ONE widget the conversation's previous turn changed, given by the caller only while it is live (useAgent recentWidget:
+// memory.lastTurn on this board, pronounLive, the member's words point back by the chart path's own "it" reader and do not say
+// "the other one"). It is used only where this guard would ask: no words name a widget, none is set aside, and the PLAN's widget IS
+// that one (the plan is accepted, never re-aimed or broadened). Anything else asks exactly as before.
+// MIGRATION: when the S1 resolver lands (#4155), this becomes resolve({ slot: { kind: 'widget', role: 'arg' } }) status 'referent'.
 // "right" that only means "immediately" ("move volume right after symbol", "right before price", "right now") is not a place, so it
 // never names the widgets on the right (u18-cols-06: the static count's one over-ask). "the right one" / "right watchlist" still do.
 const notAPlace = (m) => (typeof m === 'string' ? m.replace(/\bright(?=\s+(?:after|before|next to|beside|below|above|under|over|now|away|then)\b)/gi, ' ') : m)
