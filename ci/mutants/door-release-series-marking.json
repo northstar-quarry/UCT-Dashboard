@@ -6,7 +6,7 @@
       "id": "RS-1",
       "mutant": "the door reads no cadence off a UCT read's own words",
       "file": "api/services/definition_conversation.py",
-      "from": "                                             or _SAYS_RELEASE_CADENCE.search(words))):",
+      "from": "                                             or r.get(\"release\") in _RELEASE_MARKS)):",
       "to": "                                             or False)):",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
       "expectRed": "test_a_release_stepped_read_is_marked_and_its_bar_average_gets_the_note"
@@ -15,8 +15,8 @@
       "id": "RS-2",
       "mutant": "the generator marks no weekly market indicator",
       "file": "api/services/formula_data_reads_uct.py",
-      "from": "                              + (f\"; {_WEEKLY_RELEASE})\" if s.frequency == \"weekly\" else \")\")), \"charts\": charts})",
-      "to": "                              + \")\"), \"charts\": charts})",
+      "from": "                    **({\"release\": _WEEKLY_RELEASE} if s.frequency == \"weekly\" else {})})",
+      "to": "                    **({})})",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
       "expectRed": "test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does"
     },
@@ -24,19 +24,28 @@
       "id": "RS-3",
       "mutant": "the generator marks every market indicator, daily ones too",
       "file": "api/services/formula_data_reads_uct.py",
-      "from": "if s.frequency == \"weekly\" else \")\")), \"charts\": charts})",
-      "to": "if True else \")\")), \"charts\": charts})",
+      "from": "                    **({\"release\": _WEEKLY_RELEASE} if s.frequency == \"weekly\" else {})})",
+      "to": "                    **({\"release\": _WEEKLY_RELEASE} if True else {})})",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
       "expectRed": "test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does"
     },
     {
       "id": "RS-4",
-      "mutant": "the committed catalogue drops the weekly mark",
-      "file": "app/src/components/chart/engine/ast/formulaDataReadsUct.json",
-      "from": "\"AAII Bullish (the survey as of its publication; each week's release held until the next)\"",
-      "to": "\"AAII Bullish (the survey as of its publication)\"",
+      "mutant": "UCT's AAII spread is not marked",
+      "file": "api/services/formula_data_reads_uct.py",
+      "from": "_RELEASE_METRICS = {\"aaii_spread\": _WEEKLY_RELEASE}",
+      "to": "_RELEASE_METRICS = {}",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
-      "expectRed": "AAII:BULLS"
+      "expectRed": "UCTAAII"
+    },
+    {
+      "id": "RS-5",
+      "mutant": "the door reads a week mark as no chart cadence (a weekly chart still gets the note)",
+      "file": "api/services/definition_conversation.py",
+      "from": "_RELEASE_MARKS = {\"week\": \"W\", \"month\": \"M\", \"quarter\": None}",
+      "to": "_RELEASE_MARKS = {\"week\": None, \"month\": \"M\", \"quarter\": None}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
+      "expectRed": "test_a_weekly_read_on_a_weekly_chart_averages_releases_already"
     }
   ]
 }

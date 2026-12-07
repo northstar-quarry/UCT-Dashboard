@@ -7,11 +7,12 @@
       "field": "AAII:BEARS",
       "period": null,
       "venue": "bars",
-      "words": "AAII Bearish (the survey as of its publication; each week's release held until the next)",
+      "words": "AAII Bearish (the survey as of its publication)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "AAII:BULLS",
@@ -19,11 +20,12 @@
       "field": "AAII:BULLS",
       "period": null,
       "venue": "bars",
-      "words": "AAII Bullish (the survey as of its publication; each week's release held until the next)",
+      "words": "AAII Bullish (the survey as of its publication)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "AAII:NEUTRAL",
@@ -31,11 +33,12 @@
       "field": "AAII:NEUTRAL",
       "period": null,
       "venue": "bars",
-      "words": "AAII Neutral (the survey as of its publication; each week's release held until the next)",
+      "words": "AAII Neutral (the survey as of its publication)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "CBOE:RVX",
@@ -133,11 +136,12 @@
       "field": "COT:A6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Australian Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Australian Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:A6:LARGE",
@@ -145,11 +149,12 @@
       "field": "COT:A6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Australian Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Australian Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:A6:SMALL",
@@ -157,11 +162,12 @@
       "field": "COT:A6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Australian Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Australian Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:AL:COMM",
@@ -169,11 +175,12 @@
       "field": "COT:AL:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Aluminum COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Aluminum COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:AL:LARGE",
@@ -181,11 +188,12 @@
       "field": "COT:AL:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Aluminum COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Aluminum COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:AL:SMALL",
@@ -193,11 +201,12 @@
       "field": "COT:AL:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Aluminum COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Aluminum COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:B6:COMM",
@@ -205,11 +214,12 @@
       "field": "COT:B6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "British Pound COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "British Pound COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:B6:LARGE",
@@ -217,11 +227,12 @@
       "field": "COT:B6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "British Pound COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "British Pound COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:B6:SMALL",
@@ -229,11 +240,12 @@
       "field": "COT:B6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "British Pound COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "British Pound COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BJ:COMM",
@@ -241,11 +253,12 @@
       "field": "COT:BJ:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Cheese COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cheese COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BJ:LARGE",
@@ -253,11 +266,12 @@
       "field": "COT:BJ:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Cheese COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cheese COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BJ:SMALL",
@@ -265,11 +279,12 @@
       "field": "COT:BJ:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Cheese COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cheese COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BTC:COMM",
@@ -277,11 +292,12 @@
       "field": "COT:BTC:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Bitcoin COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Bitcoin COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BTC:LARGE",
@@ -289,11 +305,12 @@
       "field": "COT:BTC:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Bitcoin COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Bitcoin COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BTC:SMALL",
@@ -301,11 +318,12 @@
       "field": "COT:BTC:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Bitcoin COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Bitcoin COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BZ:COMM",
@@ -313,11 +331,12 @@
       "field": "COT:BZ:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Brent Crude COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Brent Crude COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BZ:LARGE",
@@ -325,11 +344,12 @@
       "field": "COT:BZ:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Brent Crude COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Brent Crude COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BZ:SMALL",
@@ -337,11 +357,12 @@
       "field": "COT:BZ:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Brent Crude COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Brent Crude COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CC:COMM",
@@ -349,11 +370,12 @@
       "field": "COT:CC:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Cocoa COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cocoa COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CC:LARGE",
@@ -361,11 +383,12 @@
       "field": "COT:CC:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Cocoa COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cocoa COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CC:SMALL",
@@ -373,11 +396,12 @@
       "field": "COT:CC:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Cocoa COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cocoa COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CL:COMM",
@@ -385,11 +409,12 @@
       "field": "COT:CL:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Crude Oil (WTI) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Crude Oil (WTI) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CL:LARGE",
@@ -397,11 +422,12 @@
       "field": "COT:CL:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Crude Oil (WTI) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Crude Oil (WTI) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CL:SMALL",
@@ -409,11 +435,12 @@
       "field": "COT:CL:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Crude Oil (WTI) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Crude Oil (WTI) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CT:COMM",
@@ -421,11 +448,12 @@
       "field": "COT:CT:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Cotton No. 2 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cotton No. 2 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CT:LARGE",
@@ -433,11 +461,12 @@
       "field": "COT:CT:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Cotton No. 2 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cotton No. 2 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CT:SMALL",
@@ -445,11 +474,12 @@
       "field": "COT:CT:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Cotton No. 2 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Cotton No. 2 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:D6:COMM",
@@ -457,11 +487,12 @@
       "field": "COT:D6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Canadian Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Canadian Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:D6:LARGE",
@@ -469,11 +500,12 @@
       "field": "COT:D6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Canadian Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Canadian Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:D6:SMALL",
@@ -481,11 +513,12 @@
       "field": "COT:D6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Canadian Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Canadian Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DF:COMM",
@@ -493,11 +526,12 @@
       "field": "COT:DF:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Nonfat Dry Milk COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nonfat Dry Milk COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DF:LARGE",
@@ -505,11 +539,12 @@
       "field": "COT:DF:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Nonfat Dry Milk COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nonfat Dry Milk COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DF:SMALL",
@@ -517,11 +552,12 @@
       "field": "COT:DF:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Nonfat Dry Milk COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nonfat Dry Milk COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DX:COMM",
@@ -529,11 +565,12 @@
       "field": "COT:DX:COMM",
       "period": null,
       "venue": "bars",
-      "words": "US Dollar Index COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "US Dollar Index COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DX:LARGE",
@@ -541,11 +578,12 @@
       "field": "COT:DX:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "US Dollar Index COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "US Dollar Index COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DX:SMALL",
@@ -553,11 +591,12 @@
       "field": "COT:DX:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "US Dollar Index COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "US Dollar Index COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:E6:COMM",
@@ -565,11 +604,12 @@
       "field": "COT:E6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Euro FX COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Euro FX COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:E6:LARGE",
@@ -577,11 +617,12 @@
       "field": "COT:E6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Euro FX COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Euro FX COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:E6:SMALL",
@@ -589,11 +630,12 @@
       "field": "COT:E6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Euro FX COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Euro FX COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ES:COMM",
@@ -601,11 +643,12 @@
       "field": "COT:ES:COMM",
       "period": null,
       "venue": "bars",
-      "words": "S&P 500 E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "S&P 500 E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ES:LARGE",
@@ -613,11 +656,12 @@
       "field": "COT:ES:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "S&P 500 E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "S&P 500 E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ES:SMALL",
@@ -625,11 +669,12 @@
       "field": "COT:ES:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "S&P 500 E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "S&P 500 E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ETH:COMM",
@@ -637,11 +682,12 @@
       "field": "COT:ETH:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Ether COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Ether COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ETH:LARGE",
@@ -649,11 +695,12 @@
       "field": "COT:ETH:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Ether COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Ether COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ETH:SMALL",
@@ -661,11 +708,12 @@
       "field": "COT:ETH:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Ether COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Ether COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:EW:COMM",
@@ -673,11 +721,12 @@
       "field": "COT:EW:COMM",
       "period": null,
       "venue": "bars",
-      "words": "S&P MidCap 400 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "S&P MidCap 400 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:EW:LARGE",
@@ -685,11 +734,12 @@
       "field": "COT:EW:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "S&P MidCap 400 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "S&P MidCap 400 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:EW:SMALL",
@@ -697,11 +747,12 @@
       "field": "COT:EW:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "S&P MidCap 400 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "S&P MidCap 400 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:FL:COMM",
@@ -709,11 +760,12 @@
       "field": "COT:FL:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Fuel Ethanol COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Fuel Ethanol COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:FL:LARGE",
@@ -721,11 +773,12 @@
       "field": "COT:FL:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Fuel Ethanol COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Fuel Ethanol COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:FL:SMALL",
@@ -733,11 +786,12 @@
       "field": "COT:FL:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Fuel Ethanol COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Fuel Ethanol COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GC:COMM",
@@ -745,11 +799,12 @@
       "field": "COT:GC:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Gold COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Gold COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GC:LARGE",
@@ -757,11 +812,12 @@
       "field": "COT:GC:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Gold COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Gold COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GC:SMALL",
@@ -769,11 +825,12 @@
       "field": "COT:GC:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Gold COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Gold COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GF:COMM",
@@ -781,11 +838,12 @@
       "field": "COT:GF:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Feeder Cattle COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Feeder Cattle COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GF:LARGE",
@@ -793,11 +851,12 @@
       "field": "COT:GF:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Feeder Cattle COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Feeder Cattle COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GF:SMALL",
@@ -805,11 +864,12 @@
       "field": "COT:GF:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Feeder Cattle COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Feeder Cattle COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HE:COMM",
@@ -817,11 +877,12 @@
       "field": "COT:HE:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Lean Hogs COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Lean Hogs COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HE:LARGE",
@@ -829,11 +890,12 @@
       "field": "COT:HE:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Lean Hogs COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Lean Hogs COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HE:SMALL",
@@ -841,11 +903,12 @@
       "field": "COT:HE:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Lean Hogs COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Lean Hogs COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HG:COMM",
@@ -853,11 +916,12 @@
       "field": "COT:HG:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Copper COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Copper COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HG:LARGE",
@@ -865,11 +929,12 @@
       "field": "COT:HG:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Copper COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Copper COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HG:SMALL",
@@ -877,11 +942,12 @@
       "field": "COT:HG:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Copper COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Copper COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HO:COMM",
@@ -889,11 +955,12 @@
       "field": "COT:HO:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Heating Oil COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Heating Oil COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HO:LARGE",
@@ -901,11 +968,12 @@
       "field": "COT:HO:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Heating Oil COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Heating Oil COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HO:SMALL",
@@ -913,11 +981,12 @@
       "field": "COT:HO:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Heating Oil COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Heating Oil COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:J6:COMM",
@@ -925,11 +994,12 @@
       "field": "COT:J6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Japanese Yen COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Japanese Yen COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:J6:LARGE",
@@ -937,11 +1007,12 @@
       "field": "COT:J6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Japanese Yen COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Japanese Yen COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:J6:SMALL",
@@ -949,11 +1020,12 @@
       "field": "COT:J6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Japanese Yen COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Japanese Yen COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KC:COMM",
@@ -961,11 +1033,12 @@
       "field": "COT:KC:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Coffee C COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Coffee C COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KC:LARGE",
@@ -973,11 +1046,12 @@
       "field": "COT:KC:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Coffee C COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Coffee C COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KC:SMALL",
@@ -985,11 +1059,12 @@
       "field": "COT:KC:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Coffee C COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Coffee C COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KE:COMM",
@@ -997,11 +1072,12 @@
       "field": "COT:KE:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (HRW) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (HRW) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KE:LARGE",
@@ -1009,11 +1085,12 @@
       "field": "COT:KE:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (HRW) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (HRW) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KE:SMALL",
@@ -1021,11 +1098,12 @@
       "field": "COT:KE:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (HRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (HRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:L6:COMM",
@@ -1033,11 +1111,12 @@
       "field": "COT:L6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Brazilian Real COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Brazilian Real COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:L6:LARGE",
@@ -1045,11 +1124,12 @@
       "field": "COT:L6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Brazilian Real COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Brazilian Real COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:L6:SMALL",
@@ -1057,11 +1137,12 @@
       "field": "COT:L6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Brazilian Real COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Brazilian Real COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LB:COMM",
@@ -1069,11 +1150,12 @@
       "field": "COT:LB:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Lumber COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Lumber COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LB:LARGE",
@@ -1081,11 +1163,12 @@
       "field": "COT:LB:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Lumber COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Lumber COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LB:SMALL",
@@ -1093,11 +1176,12 @@
       "field": "COT:LB:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Lumber COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Lumber COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LE:COMM",
@@ -1105,11 +1189,12 @@
       "field": "COT:LE:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Live Cattle COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Live Cattle COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LE:LARGE",
@@ -1117,11 +1202,12 @@
       "field": "COT:LE:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Live Cattle COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Live Cattle COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LE:SMALL",
@@ -1129,11 +1215,12 @@
       "field": "COT:LE:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Live Cattle COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Live Cattle COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:M6:COMM",
@@ -1141,11 +1228,12 @@
       "field": "COT:M6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Mexican Peso COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Mexican Peso COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:M6:LARGE",
@@ -1153,11 +1241,12 @@
       "field": "COT:M6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Mexican Peso COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Mexican Peso COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:M6:SMALL",
@@ -1165,11 +1254,12 @@
       "field": "COT:M6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Mexican Peso COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Mexican Peso COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:MW:COMM",
@@ -1177,11 +1267,12 @@
       "field": "COT:MW:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (Spring) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (Spring) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:MW:LARGE",
@@ -1189,11 +1280,12 @@
       "field": "COT:MW:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (Spring) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (Spring) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:MW:SMALL",
@@ -1201,11 +1293,12 @@
       "field": "COT:MW:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (Spring) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (Spring) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:N6:COMM",
@@ -1213,11 +1306,12 @@
       "field": "COT:N6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "New Zealand Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "New Zealand Dollar COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:N6:LARGE",
@@ -1225,11 +1319,12 @@
       "field": "COT:N6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "New Zealand Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "New Zealand Dollar COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:N6:SMALL",
@@ -1237,11 +1332,12 @@
       "field": "COT:N6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "New Zealand Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "New Zealand Dollar COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NG:COMM",
@@ -1249,11 +1345,12 @@
       "field": "COT:NG:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Natural Gas COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Natural Gas COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NG:LARGE",
@@ -1261,11 +1358,12 @@
       "field": "COT:NG:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Natural Gas COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Natural Gas COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NG:SMALL",
@@ -1273,11 +1371,12 @@
       "field": "COT:NG:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Natural Gas COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Natural Gas COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NK:COMM",
@@ -1285,11 +1384,12 @@
       "field": "COT:NK:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Nikkei 225 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nikkei 225 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NK:LARGE",
@@ -1297,11 +1397,12 @@
       "field": "COT:NK:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Nikkei 225 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nikkei 225 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NK:SMALL",
@@ -1309,11 +1410,12 @@
       "field": "COT:NK:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Nikkei 225 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nikkei 225 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NQ:COMM",
@@ -1321,11 +1423,12 @@
       "field": "COT:NQ:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Nasdaq-100 E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nasdaq-100 E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NQ:LARGE",
@@ -1333,11 +1436,12 @@
       "field": "COT:NQ:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Nasdaq-100 E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nasdaq-100 E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NQ:SMALL",
@@ -1345,11 +1449,12 @@
       "field": "COT:NQ:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Nasdaq-100 E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Nasdaq-100 E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OA:COMM",
@@ -1357,11 +1462,12 @@
       "field": "COT:OA:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Oats COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Oats COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OA:LARGE",
@@ -1369,11 +1475,12 @@
       "field": "COT:OA:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Oats COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Oats COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OA:SMALL",
@@ -1381,11 +1488,12 @@
       "field": "COT:OA:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Oats COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Oats COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OJ:COMM",
@@ -1393,11 +1501,12 @@
       "field": "COT:OJ:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Orange Juice COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Orange Juice COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OJ:LARGE",
@@ -1405,11 +1514,12 @@
       "field": "COT:OJ:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Orange Juice COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Orange Juice COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OJ:SMALL",
@@ -1417,11 +1527,12 @@
       "field": "COT:OJ:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Orange Juice COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Orange Juice COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PA:COMM",
@@ -1429,11 +1540,12 @@
       "field": "COT:PA:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Palladium COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Palladium COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PA:LARGE",
@@ -1441,11 +1553,12 @@
       "field": "COT:PA:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Palladium COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Palladium COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PA:SMALL",
@@ -1453,11 +1566,12 @@
       "field": "COT:PA:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Palladium COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Palladium COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PL:COMM",
@@ -1465,11 +1579,12 @@
       "field": "COT:PL:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Platinum COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Platinum COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PL:LARGE",
@@ -1477,11 +1592,12 @@
       "field": "COT:PL:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Platinum COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Platinum COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PL:SMALL",
@@ -1489,11 +1605,12 @@
       "field": "COT:PL:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Platinum COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Platinum COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:QR:COMM",
@@ -1501,11 +1618,12 @@
       "field": "COT:QR:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Russell 2000 Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Russell 2000 Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:QR:LARGE",
@@ -1513,11 +1631,12 @@
       "field": "COT:QR:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Russell 2000 Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Russell 2000 Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:QR:SMALL",
@@ -1525,11 +1644,12 @@
       "field": "COT:QR:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Russell 2000 Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Russell 2000 Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:RB:COMM",
@@ -1537,11 +1657,12 @@
       "field": "COT:RB:COMM",
       "period": null,
       "venue": "bars",
-      "words": "RBOB Gasoline COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "RBOB Gasoline COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:RB:LARGE",
@@ -1549,11 +1670,12 @@
       "field": "COT:RB:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "RBOB Gasoline COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "RBOB Gasoline COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:RB:SMALL",
@@ -1561,11 +1683,12 @@
       "field": "COT:RB:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "RBOB Gasoline COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "RBOB Gasoline COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:S6:COMM",
@@ -1573,11 +1696,12 @@
       "field": "COT:S6:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Swiss Franc COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Swiss Franc COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:S6:LARGE",
@@ -1585,11 +1709,12 @@
       "field": "COT:S6:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Swiss Franc COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Swiss Franc COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:S6:SMALL",
@@ -1597,11 +1722,12 @@
       "field": "COT:S6:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Swiss Franc COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Swiss Franc COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SB:COMM",
@@ -1609,11 +1735,12 @@
       "field": "COT:SB:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Sugar No. 11 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Sugar No. 11 COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SB:LARGE",
@@ -1621,11 +1748,12 @@
       "field": "COT:SB:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Sugar No. 11 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Sugar No. 11 COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SB:SMALL",
@@ -1633,11 +1761,12 @@
       "field": "COT:SB:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Sugar No. 11 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Sugar No. 11 COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SI:COMM",
@@ -1645,11 +1774,12 @@
       "field": "COT:SI:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Silver COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Silver COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SI:LARGE",
@@ -1657,11 +1787,12 @@
       "field": "COT:SI:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Silver COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Silver COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SI:SMALL",
@@ -1669,11 +1800,12 @@
       "field": "COT:SI:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Silver COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Silver COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SR3:COMM",
@@ -1681,11 +1813,12 @@
       "field": "COT:SR3:COMM",
       "period": null,
       "venue": "bars",
-      "words": "SOFR 3-Month COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "SOFR 3-Month COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SR3:LARGE",
@@ -1693,11 +1826,12 @@
       "field": "COT:SR3:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "SOFR 3-Month COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "SOFR 3-Month COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SR3:SMALL",
@@ -1705,11 +1839,12 @@
       "field": "COT:SR3:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "SOFR 3-Month COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "SOFR 3-Month COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:UD:COMM",
@@ -1717,11 +1852,12 @@
       "field": "COT:UD:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Ultra T-Bond COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Ultra T-Bond COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:UD:LARGE",
@@ -1729,11 +1865,12 @@
       "field": "COT:UD:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Ultra T-Bond COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Ultra T-Bond COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:UD:SMALL",
@@ -1741,11 +1878,12 @@
       "field": "COT:UD:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Ultra T-Bond COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Ultra T-Bond COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:VI:COMM",
@@ -1753,11 +1891,12 @@
       "field": "COT:VI:COMM",
       "period": null,
       "venue": "bars",
-      "words": "VIX COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "VIX COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:VI:LARGE",
@@ -1765,11 +1904,12 @@
       "field": "COT:VI:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "VIX COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "VIX COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:VI:SMALL",
@@ -1777,11 +1917,12 @@
       "field": "COT:VI:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "VIX COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "VIX COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:YM:COMM",
@@ -1789,11 +1930,12 @@
       "field": "COT:YM:COMM",
       "period": null,
       "venue": "bars",
-      "words": "DJIA E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "DJIA E-Mini COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:YM:LARGE",
@@ -1801,11 +1943,12 @@
       "field": "COT:YM:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "DJIA E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "DJIA E-Mini COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:YM:SMALL",
@@ -1813,11 +1956,12 @@
       "field": "COT:YM:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "DJIA E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "DJIA E-Mini COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZB:COMM",
@@ -1825,11 +1969,12 @@
       "field": "COT:ZB:COMM",
       "period": null,
       "venue": "bars",
-      "words": "30-Year T-Bond COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "30-Year T-Bond COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZB:LARGE",
@@ -1837,11 +1982,12 @@
       "field": "COT:ZB:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "30-Year T-Bond COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "30-Year T-Bond COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZB:SMALL",
@@ -1849,11 +1995,12 @@
       "field": "COT:ZB:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "30-Year T-Bond COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "30-Year T-Bond COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZC:COMM",
@@ -1861,11 +2008,12 @@
       "field": "COT:ZC:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Corn COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Corn COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZC:LARGE",
@@ -1873,11 +2021,12 @@
       "field": "COT:ZC:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Corn COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Corn COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZC:SMALL",
@@ -1885,11 +2034,12 @@
       "field": "COT:ZC:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Corn COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Corn COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZF:COMM",
@@ -1897,11 +2047,12 @@
       "field": "COT:ZF:COMM",
       "period": null,
       "venue": "bars",
-      "words": "5-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "5-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZF:LARGE",
@@ -1909,11 +2060,12 @@
       "field": "COT:ZF:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "5-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "5-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZF:SMALL",
@@ -1921,11 +2073,12 @@
       "field": "COT:ZF:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "5-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "5-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZL:COMM",
@@ -1933,11 +2086,12 @@
       "field": "COT:ZL:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Soybean Oil COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybean Oil COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZL:LARGE",
@@ -1945,11 +2099,12 @@
       "field": "COT:ZL:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Soybean Oil COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybean Oil COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZL:SMALL",
@@ -1957,11 +2112,12 @@
       "field": "COT:ZL:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Soybean Oil COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybean Oil COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZM:COMM",
@@ -1969,11 +2125,12 @@
       "field": "COT:ZM:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Soybean Meal COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybean Meal COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZM:LARGE",
@@ -1981,11 +2138,12 @@
       "field": "COT:ZM:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Soybean Meal COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybean Meal COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZM:SMALL",
@@ -1993,11 +2151,12 @@
       "field": "COT:ZM:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Soybean Meal COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybean Meal COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZN:COMM",
@@ -2005,11 +2164,12 @@
       "field": "COT:ZN:COMM",
       "period": null,
       "venue": "bars",
-      "words": "10-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "10-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZN:LARGE",
@@ -2017,11 +2177,12 @@
       "field": "COT:ZN:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "10-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "10-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZN:SMALL",
@@ -2029,11 +2190,12 @@
       "field": "COT:ZN:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "10-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "10-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZQ:COMM",
@@ -2041,11 +2203,12 @@
       "field": "COT:ZQ:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Fed Funds 30-Day COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Fed Funds 30-Day COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZQ:LARGE",
@@ -2053,11 +2216,12 @@
       "field": "COT:ZQ:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Fed Funds 30-Day COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Fed Funds 30-Day COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZQ:SMALL",
@@ -2065,11 +2229,12 @@
       "field": "COT:ZQ:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Fed Funds 30-Day COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Fed Funds 30-Day COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZR:COMM",
@@ -2077,11 +2242,12 @@
       "field": "COT:ZR:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Rough Rice COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Rough Rice COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZR:LARGE",
@@ -2089,11 +2255,12 @@
       "field": "COT:ZR:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Rough Rice COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Rough Rice COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZR:SMALL",
@@ -2101,11 +2268,12 @@
       "field": "COT:ZR:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Rough Rice COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Rough Rice COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZS:COMM",
@@ -2113,11 +2281,12 @@
       "field": "COT:ZS:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Soybeans COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybeans COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZS:LARGE",
@@ -2125,11 +2294,12 @@
       "field": "COT:ZS:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Soybeans COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybeans COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZS:SMALL",
@@ -2137,11 +2307,12 @@
       "field": "COT:ZS:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Soybeans COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Soybeans COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZT:COMM",
@@ -2149,11 +2320,12 @@
       "field": "COT:ZT:COMM",
       "period": null,
       "venue": "bars",
-      "words": "2-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "2-Year T-Note COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZT:LARGE",
@@ -2161,11 +2333,12 @@
       "field": "COT:ZT:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "2-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "2-Year T-Note COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZT:SMALL",
@@ -2173,11 +2346,12 @@
       "field": "COT:ZT:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "2-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "2-Year T-Note COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZW:COMM",
@@ -2185,11 +2359,12 @@
       "field": "COT:ZW:COMM",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (SRW) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (SRW) COT · Commercials (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZW:LARGE",
@@ -2197,11 +2372,12 @@
       "field": "COT:ZW:LARGE",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (SRW) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (SRW) COT · Large Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZW:SMALL",
@@ -2209,11 +2385,12 @@
       "field": "COT:ZW:SMALL",
       "period": null,
       "venue": "bars",
-      "words": "Wheat (SRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release; each week's release held until the next)",
+      "words": "Wheat (SRW) COT · Small Speculators (the CFTC Commitments of Traders report, from its public Friday release)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "CRYPTO:BTCUSD",
@@ -5587,11 +5764,12 @@
       "field": "SENT:NAAIM",
       "period": null,
       "venue": "bars",
-      "words": "NAAIM Exposure Index (the survey as of its publication; each week's release held until the next)",
+      "words": "NAAIM Exposure Index (the survey as of its publication)",
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "THEME:A20",
@@ -5720,10 +5898,11 @@
       "field": "aaii_spread",
       "period": null,
       "venue": "bars",
-      "words": "AAII Bull-Bear Spread (the AAII survey as UCT records it, each week's release held until the next, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
+      "words": "AAII Bull-Bear Spread (the AAII survey as UCT records it, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "UCTADL",

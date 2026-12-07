@@ -2,8 +2,8 @@
 
 The release note ("This series changes once per release ...") fired for COT, payrolls and claims only through words the
 FRED / econ reads carried. COT, AAII, NAAIM and UCT's AAII spread are weekly, and nothing in the catalogue said so.
-`formula_data_reads_uct` now writes "each week's release held until the next" into every weekly series' words, and
-`definition_conversation._release_cadences` reads that phrase on ANY UCT read. A read that steps every session
+`formula_data_reads_uct` now marks every weekly series `"release": "week"` (a field: a turn is handed only `words`), and
+`definition_conversation._release_cadences` reads that mark on ANY UCT read. A read that steps every session
 (breadth, volatility, McClellan, the screener's insider counts) is NOT marked: its N-bar average repeats nothing.
 """
 from __future__ import annotations
@@ -71,7 +71,7 @@ def test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does():
         if r is None:
             continue
         seen += 1
-        assert (uct._WEEKLY_RELEASE in r["words"]) is (s.frequency == "weekly"), s.id
+        assert (r.get("release") == uct._WEEKLY_RELEASE) is (s.frequency == "weekly"), s.id
     assert seen > 150
 
 
