@@ -13920,6 +13920,7 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
         tools=[anthropic_tool()],
         tool_choice={"type": "tool", "name": TOOL_NAME},
         messages=messages,
+        **dc.door_effort_kwargs(),
     )
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), \
