@@ -259,7 +259,7 @@ def core_retry_fits() -> bool:
     a bounded turn (a test stub). Never raises (False)."""
     try:
         from api.services import definition_conversation as dconv
-        left = dconv.turn_seconds_left()
-        return left is None or float(left) - dconv.TURN_MARGIN_S >= CORE_RETRY_MIN_S
+        rest = dconv.turn_seconds_left()
+        return rest is None or float(rest) - dconv.TURN_MARGIN_S >= CORE_RETRY_MIN_S
     except Exception:                              # noqa: BLE001
         return False

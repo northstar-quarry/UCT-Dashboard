@@ -60,7 +60,7 @@
       "id": "SP-3e",
       "mutant": "the room check never refuses",
       "file": "api/services/output_budget.py",
-      "from": "        return left is None or float(left) - dconv.TURN_MARGIN_S >= CORE_RETRY_MIN_S",
+      "from": "        return rest is None or float(rest) - dconv.TURN_MARGIN_S >= CORE_RETRY_MIN_S",
       "to": "        return True",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
       "expectRed": "no_room_left"
