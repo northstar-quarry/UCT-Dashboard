@@ -986,6 +986,16 @@ def _timed_out(exc: BaseException) -> bool:
         return False
 
 
+#: ⭐⭐ (2026-12-06 exam class A) the gates of a lane whose model call ran out its time or never answered
+OUT_OF_TIME_GATES = frozenset({"model:transport", TIMEOUT_GATE})
+
+
+def out_of_time(result: Any) -> bool:
+    """Did this lane's answer fail because its model call ran out its time (or was not reached)? Then no other lane
+    is tried after it in the same turn (`OUT_OF_TIME_GATES`)."""
+    return isinstance(result, Mapping) and not result.get("ok") and result.get("gate") in OUT_OF_TIME_GATES
+
+
 def answer_size_problem(answer: Any) -> Optional[str]:
     """Why this answer is too large to examine, or None. ITERATIVE, and a value's children are
     counted BEFORE they are looked at, so its own cost is the caps whatever it is handed (a list of
@@ -15315,7 +15325,18 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
 
 
 #: ⭐ (re-review of #3762, R2-1) words that say the request changes what is on screen: "instead", "only"
-_EDIT_CUE = re.compile(r"\b(?:instead|only)\b", re.I)
+#: ⭐⭐ (2026-12-06 exam classes B/H) and words that ADD to it ("too", "as well", "also", "in the same script"): "also
+#: plot the 200 SMA" after a script was built as a separate indicator; it is a change of the script on screen.
+_EDIT_CUE = re.compile(r"\b(?:instead|only|too|as\s+well|also|in\s+addition|on\s+top|alongside|"
+                       r"in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: ⭐⭐ (2026-12-06 exam class B) a drawing part or a style word: what a script DRAWS, never an indicator of its own.
+#: "show arrows on crossovers", "dotted lines", "in blue" got the change-or-new question; each changes the script.
+_PART_WORD = re.compile(
+    r"\b(?:arrows?|labels?|markers?|dots?|triangles?|circles?|diamonds?|squares?|shapes?|backgrounds?|"
+    r"fills?|shad(?:e|ing)|highlights?|tables?|alerts?|colou?rs?|colou?red|dashed|dotted|solid|thick(?:er)?|"
+    r"thin(?:ner)?|bold(?:er)?|wider|transparen(?:t|cy)|opacity|red|green|blue|orange|yellow|purple|white|"
+    r"black|gr[ae]y|pink|teal|aqua|lime|maroon|navy|font|bigger|smaller|larger|signals?|crossovers?|"
+    r"crossunders?)\b", re.I)
 #: the words of a script that are its language or its plumbing, never what THIS script is about
 _VOCAB_STOP = frozenset({
     "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
@@ -15443,6 +15464,9 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
             if _names_another_indicator(words, chart, can_add):
                 return CARRIED_ASK
+            refers = True
+        if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
+            # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
@@ -15961,8 +15985,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if js_open and names_a_uct_series(words) and another_call_fits():
                 trace["uct_series_to_js"] = True
                 written = js()
-                if written.get("ok") and not says_formula_only(written):
-                    return written
+                if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
+                    return written                 # (2026-12-06 exam class A) no second lane after a timeout
             return handed_on(script())
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
@@ -16012,6 +16036,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if js_open:
         written = js(keep=keep)
         if written.get("ok"):
+            return written
+        if out_of_time(written):
+            # ⭐⭐ (2026-12-06 exam class A) A LANE THAT RAN OUT ITS TIME IS NOT FOLLOWED BY ANOTHER FULL LANE ATTEMPT: a
+            # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
+            # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
+            trace["no_second_lane_after_timeout"] = True
             return written
     scripted = script(keep=keep)
     if scripted.get("ok"):

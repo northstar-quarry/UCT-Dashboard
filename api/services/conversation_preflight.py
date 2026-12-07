@@ -241,7 +241,7 @@ def naming_split(message: Any) -> Tuple[List[str], str]:
     rest = cue.sub(cut, message)
     rest = re.sub(r"\s+", " ", rest).strip(" ,;")
     # a joining word left dangling at either end ("... 28 and" / "and colour it red")
-    rest = re.sub(r"^(?:and|then|also)\s+|\s+(?:and|then|also)$", "", rest, flags=re.I).strip(" ,;")
+    rest = re.sub(r"^(?:(?:and|then|also)\s+|&\s*)|(?:\s+(?:and|then|also)|\s*&)$", "", rest, flags=re.I).strip(" ,;")
     return names, rest
 
 
