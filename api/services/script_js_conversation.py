@@ -1279,7 +1279,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
             try:
                 call_started = time.monotonic()
-                msg, in_tokens, out_tokens = _call_model(messages)
+                try:
+                    msg, in_tokens, out_tokens = _call_model(messages)
+                finally:
+                    from api.services import definition_conversation as _dcn
+                    _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
                 last_call_s = time.monotonic() - call_started
                 dc.note_model_answered()
             except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -1302,6 +1306,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
                           "cache_creation_tokens": cache_write, "usd": round(spent, 6), "js": True})
             tool_use_id, answer = _tool_use(msg)
+            if answer is None:
+                from api.services import script_conversation as _scs
+                answer = _scs.salvaged_answer(msg, "source")   # (diag 262168a) the text's own answer, before a re-ask
+                if answer is not None:
+                    trace["js"]["salvaged"] = True
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply.strip()[:REPLY_MAX_CHARS] if isinstance(reply, str) else ""
             # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
@@ -1445,6 +1454,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
+            if not dconv.another_call_fits():
+                # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
+                trace["js"]["no_room_for_repair"] = True
+                break
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
         if fallback is not None:
             return ship(*fallback)

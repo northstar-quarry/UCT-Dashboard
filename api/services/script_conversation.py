@@ -663,6 +663,34 @@ def _tool_use(msg: Any):
     return None, None
 
 
+def salvaged_answer(msg: Any, code_key: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-07 diag 262168a) AN ANSWER WRITTEN AS TEXT IS READ BEFORE IT IS RE-ASKED. A script call wrote ~5k
+    tokens in ~60 s as text, not as the tool's object; the re-ask ran another ~57 s and the turn passed its ceiling.
+    The text's own JSON object (one holding `disposition`), or else its one fenced program, is the answer, with no
+    tool-use id (so no hint repair follows it). None when the text holds neither. Never raises."""
+    try:
+        import json as _json
+        text = "".join(str(getattr(b, "text", "") or "") for b in (getattr(msg, "content", None) or [])
+                       if getattr(b, "type", None) == "text")
+        if not text.strip():
+            return None
+        decoder = _json.JSONDecoder()
+        for at in [m.start() for m in re.finditer(r"\{", text)][:200]:
+            try:
+                value, _end = decoder.raw_decode(text, at)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and isinstance(value.get("disposition"), str):
+                return value
+        fences = re.findall(r"```[A-Za-z]*[ \t]*\n(.*?)```", text, re.S)
+        code = [f for f in fences if f.strip()]
+        if len(code) == 1:
+            return {"disposition": "script", code_key: code[0].strip() + "\n", "reply": ""}
+        return None
+    except Exception:                              # noqa: BLE001
+        return None
+
+
 #: ⭐⭐ (2026-12-06 exam class I) the member asks whether the script repaints
 _REPAINT_ASKED = re.compile(r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b", re.I)
 #: ... and a reply that answers it (says repaint/redraw, or what a closed bar / a confirmed mark does)
@@ -839,7 +867,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
         try:
             call_started = time.monotonic()
-            msg, in_tokens, out_tokens = _call_model(messages)
+            try:
+                msg, in_tokens, out_tokens = _call_model(messages)
+            finally:
+                from api.services import definition_conversation as _dcn
+                _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
             last_call_s = time.monotonic() - call_started
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -868,6 +900,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                       "cache_creation_tokens": cache_write, "usd": round(spent, 6), "script": True})
 
         tool_use_id, answer = _tool_use(msg)
+        if answer is None:
+            answer = salvaged_answer(msg, "pine")      # (diag 262168a) the text's own answer, before any re-ask
+            if answer is not None:
+                trace["script"]["salvaged"] = True
         reply = answer.get("reply") if isinstance(answer, dict) else None
         reply = reply.strip()[:pine_authoring.REPLY_MAX_CHARS] if isinstance(reply, str) else ""
         # ⭐⭐ (round 6) the model's decision on a named built-in: it covers everything asked, so no script (the door
@@ -992,6 +1028,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if problem is None:
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem
+        from api.services import definition_conversation as _dcf
+        if not _dcf.another_call_fits():
+            # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
+            trace["script"]["no_room_for_repair"] = True
+            break
         if tool_use_id:
             messages = messages + [
                 {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
