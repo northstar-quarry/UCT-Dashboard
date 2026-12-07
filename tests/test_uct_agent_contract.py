@@ -72,6 +72,7 @@ def test_server_limits_equal_the_shared_contract():
     assert turn.MAX_CONTEXT_BYTES == L["maxContextBytes"]
     assert turn.MAX_OPS == L["maxOps"]
     assert turn.MAX_SHAPE == L["maxShape"]          # W1.1 R-01: a capability's exact-shape example
+    assert turn.MAX_CHOOSE == L["maxChoose"]        # 2026-12-07: a capability's tool-choice lines (manifest `choose`)
     assert CONTRACT["manifestVersion"] in turn.MANIFEST_VERSIONS
     assert GOLDEN["manifestVersion"] == CONTRACT["manifestVersion"]
 

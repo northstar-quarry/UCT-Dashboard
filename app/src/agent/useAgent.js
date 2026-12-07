@@ -65,6 +65,7 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -919,6 +920,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const interruptedRef = useRef(null)       // { sig, lines, at } from a mark found at load
   const undoRef = useRef([])                // newest last
   const lastActionsRef = useRef([])         // actions of the last plan (routing keeps follow-ups' groups)
+  const carryRef = useRef(null)             // (2026-12-07) carry-over tools: what the LAST turn planned or ran (carryover.js)
+  if (!carryRef.current) carryRef.current = createCarryover()
   const saidRef = useRef('')                // the member's words this turn (how much an answer shows)
   const memoryRef = useRef(null)            // GATE C session memory (agent/memory.js) — this chat only
   const tapRef = useRef(null)               // ⭐ PHASE 2: outcome kinds recorded while one step of a multi-step request runs
@@ -1193,6 +1196,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
     if (v2TapRef.current) v2TapRef.current.push(body)
+    // carry-over tools (carryover.js): what this turn RAN, by action name only
+    if (Array.isArray(body?.outcomeData?.actions)) carryRef.current?.note(body.outcomeData.actions)
     // a local turn's time to its first useful output (content-free: one number) rides the telemetry row
     const ms = turnOutputMs()
     if (body?.telemetry && body.telemetry.latency_ms == null && ms != null) body = { ...body, telemetry: { ...body.telemetry, latency_ms: ms } }
@@ -2901,6 +2906,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // then starts its own; "do it for me" still finds it: guideStore keeps what was last shown)
     endForNewRequest()
     turnStart('send')
+    // carry-over tools: the turn that just ended (its planned + run actions) is what this one's request is guaranteed — never older
+    carryRef.current.begin(lastActionsRef.current)
     L().open('send', text)
     saidRef.current = text
     // ⛔ PENDING TASK: "yes" / "no" typed to "Is that your answer to my question about …?" — exactly as the two choices
@@ -3592,7 +3599,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
       // ⭐ option B (11-30): `full` = v1's budgeted pool (never an outside-budget domain); `outside` (study.*, an armed admin
       // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
-      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
+      // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
+      const chooseLines = chooseLinesOn()
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3605,7 +3614,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
       const router = pickRouter()
-      const route = (m, t, o, x) => withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities)
+      // (2026-12-07) carry-over tools, ⛔ only while UCT_AGENT_CARRYOVER is on (default OFF; off = master's request byte for
+      // byte): what the LAST turn planned or ran rides along, outside the budget (carryover.js: tools only — no context, refs
+      // or targets; marked `routing.carried`; first to drop on a new subject). A size drop's code is marked either way.
+      const carryOn = carryoverOn()
+      const carried = carryOn ? carryRef.current.carried() : []
+      const route = routeWith({ router, append: (r) => withOutsideBudget(r, outside, MANIFEST_CONTRACT.limits.maxCapabilities),
+        limit: MANIFEST_CONTRACT.limits.maxCapabilities, on: carryOn, carried,
+        newSubject: carryOn && isNewSubject(text, carried, { names: routeOpts.names, correct: routeOpts.correct }),
+        available: carryOn ? [...full, ...outside] : [], onCode: (c) => mark('usage', c) })
       let routed = route(full, text, routeOpts)
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')

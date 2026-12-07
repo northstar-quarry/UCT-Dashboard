@@ -115,10 +115,17 @@ def test_E_a_capital_M_is_months_never_a_minute_chart(ask):
     assert cp.check(ask, {"sym": "AAPL", "tf": "D"}) is None
 
 
-@pytest.mark.parametrize("ask", ["plot the 5m high", "use 15 min bars"])
+@pytest.mark.parametrize("ask", ["plot RSI on 5m bars", "use the 5m high", "use 15 min bars", "plot the 5 minute high"])
 def test_E_CONTROL_minutes_are_still_another_timeframe(ask):
     from api.services import conversation_preflight as cp
     assert cp.check(ask, {"sym": "AAPL", "tf": "D"})["gate"] == cp.GATE_TIMEFRAME
+
+
+# 2026-12-07 diag 262168a: a bare lowercase m is ambiguous (months or minutes); only words that say minutes refuse
+@pytest.mark.parametrize("ask", ["Plot the 6m high as a line", "mark the 3m low and the 12m high", "plot the 6m rsi"])
+def test_E_a_bare_lowercase_m_goes_to_the_model(ask):
+    from api.services import conversation_preflight as cp
+    assert cp.check(ask, {"sym": "AAPL", "tf": "D"}) is None
 
 
 # ── A ────────────────────────────────────────────────────────────────────────────────────────────────────────────
