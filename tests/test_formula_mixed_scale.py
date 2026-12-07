@@ -50,3 +50,28 @@ def test_THE_WIRE_it_is_sent_back_then_ships_with_the_note(conv, clean_env, mode
     assert len(client.calls) >= 2, (r.get("gate"), r.get("reason"))
     assert "flat line" in str(client.calls[1]["messages"])
     assert r["ok"] is True and dc.MIXED_SCALE_NOTE in str(r["envelope"])
+
+
+# ── (2026-12-07) only LINES are sized: a marker source or a yes/no condition is no line on the pane's scale ──────────
+#: a line near 1 (no yes/no at its root) and a condition true on every bar: both far from volume's scale
+NEAR_ONE = {"type": "op", "name": "/", "args": [S("close"), {"type": "offset", "value": 1, "args": [S("close")]}]}
+ALWAYS = {"type": "op", "name": ">", "args": [S("close"), num(0)]}
+
+
+def test_a_marker_source_is_not_a_line():
+    # house-distribution-day-count: an output its markers read is no line, even beside volume
+    marked = {"ops": [create(("vol", S("volume")), ("flag", NEAR_ONE)),
+                      {"op": "set_marker", "output": "flag", "shape": "circle"}]}
+    assert dc.mixed_scale(marked) is None
+
+
+def test_a_yes_no_condition_is_not_a_line():
+    assert dc.mixed_scale({"ops": [create(("vol", S("volume")), ("isUp", ALWAYS))]}) is None
+
+
+def test_CONTROL_the_same_numeric_pair_drawn_as_lines_is_mixed():
+    # the exclusions can say no: the same near-1 series drawn as a LINE (no marker) beside volume is still mixed, and
+    # marking it is what takes it out
+    assert dc.mixed_scale({"ops": [create(("vol", S("volume")), ("flag", NEAR_ONE))]}) is not None
+    assert dc.mixed_scale({"ops": [create(("vol", S("volume")), ("flag", NEAR_ONE)),
+                                   {"op": "set_marker", "output": "flag", "shape": "circle"}]}) is None
