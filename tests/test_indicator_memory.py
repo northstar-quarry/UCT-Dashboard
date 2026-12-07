@@ -66,7 +66,7 @@ CROSS = ask_then("When should a cross count?")
 
 def test_it_is_one_row_of_the_members_own_account():
     assert im.KEY == "create_indicator_memory" and im.empty() == {"v": 1, "choices": {}}
-    assert im.SOURCES == ("answer", "settings")
+    assert im.SOURCES == ("answer", "settings", "edits")
 
 
 def test_remember_read_and_forget(account):
