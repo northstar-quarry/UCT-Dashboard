@@ -10,6 +10,21 @@ import { it, expect, vi, afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { setupPanel, FOUR } from './testing/panelHarness'
+import { loadAgentConfig, _resetAgentConfig } from './agentClient'
+import { makeGridControl } from './qa/capabilityRegression/testing/gridStub'
+import { registerCatalog } from './qa/capabilityRegression/testing/registry'
+import { buildContext, getCapability, getTargetKind } from './capabilities'
+
+// the server's config for this test: plan_repair present (UCT_AGENT_PLAN_REPAIR=1) or absent (off). The panel harness answers
+// every other request; the config is read once, before the panel mounts.
+async function withConfig(cfg) {
+  const base = globalThis.fetch
+  globalThis.fetch = (u, o) => (String(u).endsWith('/api/agent/config')
+    ? Promise.resolve(new Response(JSON.stringify(cfg), { status: 200, headers: { 'content-type': 'application/json' } }))
+    : base(u, o))
+  _resetAgentConfig()
+  await loadAgentConfig()
+}
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
 afterEach(() => { vi.restoreAllMocks(); cleanup(); document.body.innerHTML = '' })
@@ -20,8 +35,34 @@ const refsIn = (v, out = new Set()) => {
   return out
 }
 
+const SAY = 'add rsi to the spy chart and make the qqq chart look like the nvda one, then tell me what changed'
+it.each([[{}], [{ plan_repair: 'true' }], [{ plan_repair: 1 }]])('⛔ B1: with the server NOT repairing plans (config %j), no refTargets is computed or sent', async (cfg) => {
+  const p = setupPanel()
+  await withConfig(cfg)
+  const about = getTargetKind('about')
+  const list = vi.spyOn(about, 'list')
+  const m = p.mount(...FOUR())
+  await m.say(SAY)
+  const b = p.lastTurnBody()
+  expect(b && 'refTargets' in b).toBe(false)
+  expect(list).not.toHaveBeenCalled()                 // no adapter is asked while off (the agent entry's adapter, offered here)
+  _resetAgentConfig()
+}, 60000)
+
+it('…and with it ON, the adapters ARE asked (the control for the spy above)', async () => {
+  const p = setupPanel()
+  await withConfig({ plan_repair: true })
+  const list = vi.spyOn(getTargetKind('about'), 'list')
+  const m = p.mount(...FOUR())
+  await m.say(SAY)
+  expect(list).toHaveBeenCalled()
+  expect('refTargets' in p.lastTurnBody()).toBe(true)
+  _resetAgentConfig()
+}, 60000)
+
 it('every ref the context publishes is in refTargets, with the offered target kinds that accept it; the context carries none of it', async () => {
   const p = setupPanel()
+  await withConfig({ plan_repair: true })
   const m = p.mount(...FOUR())
   await m.say('add rsi to the spy chart and make the qqq chart look like the nvda one, then tell me what changed')
   const b = p.lastTurnBody()
@@ -39,6 +80,7 @@ it('every ref the context publishes is in refTargets, with the offered target ki
   if (offered.has('about')) for (const r of refsIn(b.context.agent)) expect(b.refTargets[r]).toContain('about')
   expect(JSON.stringify(b.context)).not.toMatch(/refTargets|refKinds/)
   expect('refKinds' in b).toBe(false)
+  _resetAgentConfig()
 }, 60000)
 
 describe('refTargetsOf: the accepting adapters, from each adapter\'s own list', () => {
@@ -60,3 +102,28 @@ describe('refTargetsOf: the accepting adapters, from each adapter\'s own list', 
     expect(refTargetsOf(refMap, ['chart', 'gridCell'], {}, (k) => broken[k])).toBeNull()
   })
 })
+
+// F-a (joint review, #4152): the REAL gridCell adapter (capabilities/multiChart.js cellKind) on an OPEN grid — the host shaped as
+// the Charts page's while Multi Chart is on: host.gridControl in grid mode (the capreg grid stub, entered), host.charts.grid(), and
+// host.charts.list() answering the grid's CELLS (ref = cell id, as host.js gridEntries does). A chart's ref is then accepted by
+// BOTH the chart adapter and gridCell, so a multiChart.cell plan on it is never a3k (the server's predicate: the action's
+// target kind is among the ref's accepting adapters).
+it('an open grid: every chart ref is accepted by chart AND gridCell; the target of multiChart.cell is among them', async () => {
+  await registerCatalog()
+  const grid = makeGridControl(['ZQA', 'ZQB'])
+  grid.enterGrid('2x2')
+  const cells = () => grid.state().cells.map((c, i) => ({ ref: c.id, label: `Chart (${c.sym || 'empty'})`, symbol: c.sym, tf: c.tf, cs: {}, position: ['top-left', 'top-right', 'bottom-left', 'bottom-right'][i] }))
+  const host = { gridControl: grid, charts: { list: cells, read: (r) => cells().find(c => c.ref === r) || null, grid: () => ({ cols: 2, rows: 2 }) } }
+  const { context, refMap } = buildContext(host, { surface: 'charts', createIndicator: true })
+  const accepts = refTargetsOf(refMap, ['chart', 'gridCell'], host)
+  const charts = context.charts || []
+  expect(charts.length).toBe(4)
+  for (const c of charts) expect(accepts[c.ref], c.ref).toEqual(['chart', 'gridCell'])
+  const cell = getCapability('multiChart.cell')
+  expect(cell?.target).toBe('gridCell')
+  for (const c of charts) expect(accepts[c.ref]).toContain(cell.target)
+  // control: the same board with the grid CLOSED — gridCell takes nothing (the corpus refusal case, refuse.multiChart.cell-grid-closed)
+  grid.exitGrid()
+  const closed = refTargetsOf(buildContext(host, { surface: 'charts', createIndicator: true }).refMap, ['chart', 'gridCell'], host)
+  for (const v of Object.values(closed).filter(v => v.includes('chart'))) expect(v).toEqual(['chart'])
+}, 60000)
