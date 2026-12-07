@@ -75,6 +75,24 @@ CASES = {
         ["Mark 20 day breakouts", "mark new 52-week highs", "new all-time highs", "flag when it breaks out of its base",
          "breakout from a squeeze", "mark when price breaks out above the 50 day EMA", "opening range breakout",
          "Add a 50 day EMA"]),
+    # ⭐ 2026-12-07: four more forks. Two asked with their choices (no house default)...
+    "divergence_basis": (
+        ["show bullish divergence", "mark divergences between price and momentum"],
+        ["show bullish divergence on closing prices", "mark divergence using highs and lows", "Add RSI 14"]),
+    "anchor_point": (
+        ["plot an anchored average of the close", "draw an anchored average"],
+        ["Add an anchored moving average from the last earnings report", "anchored average since the yearly high",
+         "Add RSI 14"]),
+    # ...and two built with UCT's standard, said, and flippable
+    "session_hours": (
+        ["mark the session high", "plot today's high and low", "show the opening range"],
+        ["mark the regular session high", "plot the premarket high", "show the opening range in extended hours",
+         "Add RSI 14"]),
+    "lookback_current_bar": (
+        ["mark when the close is above the highest high of the last 20 bars",
+         "flag when price breaks below the lowest low over the past 10 days"],
+        ["mark when the close is above the highest high of the prior 20 bars",
+         "close above the highest high of the last 20 bars including the current bar", "Add RSI 14"]),
 }
 
 
@@ -88,7 +106,8 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
     registry = conv.clarify_registry()
     assert list(registry) == ["average_kind", "average_length", "cross_meaning",
                               "acronym_dmi", "acronym_adl", "acronym_ad",
-                              "benchmark", "breakout_window", "stochastic_kind"]     # the order asked
+                              "benchmark", "breakout_window", "stochastic_kind",
+                              "divergence_basis", "anchor_point", "session_hours", "lookback_current_bar"]  # the order asked
     assert set(registry) == set(CASES), "a question with no cases here, or cases with no question"
     limits = json.loads(conv._raw_schema_text())["x-uct-limits"]
     for qid, q in registry.items():
@@ -108,8 +127,8 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
 
 #: ⭐⭐ OWNER RULING 2026-11-29 ("the target is 100%", full approval): a question whose registry entry names a STANDARD
 #: choice is never asked; the door builds with it and says so. Only the two-meaning acronyms without one are still asked.
-STANDARD = [q for q in CASES if q not in ("acronym_adl", "acronym_ad")]
-STILL_ASKED = ["acronym_adl", "acronym_ad"]
+STILL_ASKED = ["acronym_adl", "acronym_ad", "divergence_basis", "anchor_point"]
+STANDARD = [q for q in CASES if q not in STILL_ASKED]
 
 
 def test_every_question_but_the_two_meaning_acronyms_names_a_standard_among_its_own_choices(conv):
@@ -255,3 +274,33 @@ def test_a_convention_the_product_holds_is_never_a_question(conv):
     for words in ("Add RSI", "Add MACD", "Add Bollinger Bands", "Add ATR", "Add the McGinley Dynamic", "Add the Ultimate Oscillator",
                   "Add the Stochastic RSI", "Highlight Mondays"):
         assert conv.open_questions(understood(conv, words)) == [], words
+
+
+# ── ⭐ 2026-12-07: each choice comes with a preview, shown as a card ─────────
+
+def test_every_choice_card_has_a_preview_where_the_registry_gives_previews(conv):
+    for qid, q in conv.clarify_registry().items():
+        previews = q.get("previews")
+        if previews is None:
+            assert conv.choice_cards(conv.clarify_question(qid)) == [], qid
+            continue
+        assert set(previews) == set(q["choices"]), qid                         # one per choice, no stray keys
+        assert all(0 < len(t) <= 90 for t in previews.values()), qid
+        cards = conv.choice_cards(conv.clarify_question(qid))
+        assert [c["label"] for c in cards] == q["choices"] and all(c["preview"] for c in cards), qid
+
+
+def test_a_remembered_choice_keeps_its_preview(conv):
+    shown = {"id": "average_kind", "text": "x", "choices": [f"Exponential (EMA) {conv.LAST_MARK}", "Simple (SMA)"]}
+    cards = conv.choice_cards(shown)
+    assert cards[0] == {"label": f"Exponential (EMA) {conv.LAST_MARK}",
+                        "preview": conv.clarify_registry()["average_kind"]["previews"]["Exponential (EMA)"]}
+
+
+@pytest.mark.parametrize("words", ["show bullish divergence"])
+def test_the_door_sends_its_cards_with_the_question(conv, clean_env, model, words):
+    model([])
+    r = conv.converse(words, user_id="u1", view=empty_view(0), chart=CHART)
+    assert r["asked"] == "divergence_basis"
+    assert [c["label"] for c in r["choice_cards"]] == ["On closing prices", "On highs and lows (wicks)"]
+    assert all(c["preview"] for c in r["choice_cards"])
