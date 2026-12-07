@@ -124,6 +124,14 @@ def test_s5_matched_targets_counts_distinct_targets_by_label_or_ref():
     assert ab.signal_codes(_kw(), _clarify(None))["matched_targets"] == 0
 
 
+def test_s5_choices_given_as_label_objects_only_are_matched_by_label():
+    # blind review S3: the object-with-label path (no ref) alone must count; a ref-less object with an unknown label does not
+    d = ab.signal_codes(_kw(), _clarify([{"label": "Chart (AMD)"}, {"label": "chart (qqq) "}, {"label": SECRET}, {"label": "Chart (AMD)", "ref": None}]))
+    _codes_only(d)
+    assert d["clarified"] is True and d["matched_targets"] == 2
+    assert ab.signal_codes(_kw(), _clarify([{"label": SECRET}]))["matched_targets"] == 0
+
+
 def test_s5_not_a_clarify_means_none():
     d = ab.signal_codes(_kw(), _out(ops=[], question={"text": SECRET, "choices": ["Chart (AMD)"]}))
     assert d["clarified"] is False and d["matched_targets"] is None
