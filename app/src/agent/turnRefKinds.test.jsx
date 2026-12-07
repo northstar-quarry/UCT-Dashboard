@@ -35,6 +35,8 @@ it('every ref the context publishes is in refTargets, with the offered target ki
   // a chart table's ref is accepted by the chart adapter; an indicator-edit table's by indicatorEdits — and never the other way
   for (const c of b.context.charts || []) { if (offered.has('chart')) expect(b.refTargets[c.ref]).toContain('chart'); expect(b.refTargets[c.ref]).not.toContain('indicatorEdits') }
   for (const e of b.context.indicatorEdits || []) { if (offered.has('indicatorEdits')) expect(b.refTargets[e.ref]).toContain('indicatorEdits'); expect(b.refTargets[e.ref]).not.toContain('chart') }
+  // every OFFERED adapter is asked, not a fixed few: the agent entry's ref is accepted by its own adapter ('about') when offered
+  if (offered.has('about')) for (const r of refsIn(b.context.agent)) expect(b.refTargets[r]).toContain('about')
   expect(JSON.stringify(b.context)).not.toMatch(/refTargets|refKinds/)
   expect('refKinds' in b).toBe(false)
 }, 60000)
