@@ -1247,7 +1247,7 @@
     "contract": "uct.authoring.patch/1",
     "baseRevision": 0,
     "disposition": "change",
-    "reply": "Marked bars where the close is more than 10% above your buy point, a setting you type in (starts at 100).",
+    "reply": "Marked bars where the close is more than 10% above your buy point, a setting you type in.",
     "ops": [
      {
       "op": "create",
@@ -1256,7 +1256,7 @@
       "primary": "above",
       "inputs": [
        {
-        "key": "entry",
+        "key": "buyPoint",
         "label": "My buy point",
         "default": 100
        }
@@ -1278,7 +1278,7 @@
            "args": [
             {
              "type": "series",
-             "name": "entry"
+             "name": "buyPoint"
             },
             {
              "type": "num",
