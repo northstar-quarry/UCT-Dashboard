@@ -46,6 +46,10 @@ export const CARRY_CODES = Object.freeze({
 export function carryoverOn() {
   try { return typeof agentClient.serverCarryover === 'function' && agentClient.serverCarryover() === true } catch { return false }
 }
+/** UCT_AGENT_V1_SUPPLEMENT_ENABLED (config `v1_supplement`): the same reading, for routing v1's supplement (nlm1/v1Supplement.js) */
+export function v1SupplementOn() {
+  try { return typeof agentClient.serverV1Supplement === 'function' && agentClient.serverV1Supplement() === true } catch { return false }
+}
 /** UCT_AGENT_CHOOSE_LINES (config `choose_lines`): the same reading, for capabilities.manifestFor's `chooseLines` */
 export function chooseLinesOn() {
   try { return typeof agentClient.serverChooseLines === 'function' && agentClient.serverChooseLines() === true } catch { return false }

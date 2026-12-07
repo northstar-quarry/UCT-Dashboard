@@ -249,6 +249,14 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+#: V1 SUPPLEMENT (2026-12-07, C:/w/pl-notes/V1MISS-1207.md): routing v1 also offers routing v2's top-scored band of groups
+#: (packed last, never displacing the message's own groups). Browser-side only; the server passes the flag in /api/agent/config.
+#: Exactly "1" = on; off, the config key is ABSENT and every planner request is master's.
+V1_SUPPLEMENT_ENV = "UCT_AGENT_V1_SUPPLEMENT_ENABLED"
+
+
+def v1_supplement_enabled() -> bool:
+    return os.environ.get(V1_SUPPLEMENT_ENV, "") == "1"
 
 
 def choose_lines_enabled() -> bool:
