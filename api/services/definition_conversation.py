@@ -17011,10 +17011,22 @@ LANE_LIMIT_NOOP_REPLY = ("That drawing is made by a script, and no script could 
                          "changed. Ask again to have it written as a script.")
 
 
+#: ⭐⭐ (2026-12-07 diag 262168a, wrong refusal) THE FORMULA ENGINE'S LOOKBACK BUDGET IS A FORMULA LIMIT, NOT THE CHART'S.
+#: The formula lane declined an opening-range ask because "an opening range spends the whole lookback budget, nothing
+#: may be wrapped around it" (`OPENING_RANGE_ONCE_RULE`, true for formulas only); the script lanes have no such budget,
+#: so such a sentence hands the turn to them like a drawing limit does.
+_LANE_BUDGET_SENTENCE = re.compile(
+    r"(?=.*\b(?:look-?\s?back|budget)\b)(?=.*\b(?:spends?|spent|exhausts?|exhausted|uses?\s+up|used\s+up|whole|"
+    r"entire|exceeds?|too\s+(?:far|long|deep))\b)(?=.*\b(?:can(?:'|’)?t|cannot|can\s+not|isn(?:'|’)?t|aren(?:'|’)?t|"
+    r"not\s+(?:something|possible|able|supported|available|allowed)|unable|no\s+way|nothing|no\s+room)\b)",
+    re.I | re.S)
+
+
 def _lane_limit_sentences(reply: Any) -> List[str]:
     if not isinstance(reply, str) or not reply.strip():
         return []
-    return [s for s in re.split(r"(?<=[.!?])\s+", reply.strip()) if _LANE_LIMIT_SENTENCE.match(s)]
+    return [s for s in re.split(r"(?<=[.!?])\s+", reply.strip())
+            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)]
 
 
 def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
