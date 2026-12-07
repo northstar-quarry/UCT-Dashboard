@@ -196,6 +196,58 @@ DATA_NOT_SERVED_LINE = ("UCT does not run {what} inside a script yet, so this sc
                         "The same data reads in a formula or a JavaScript indicator, point in time.")
 
 
+GENERIC_SCRIPT_REPLY = "Here is a script for that. The chart's own check decides whether it runs."
+_PINE_CALL_TITLE = re.compile(r"""(?m)^[ \t]*(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?(plot\w*|hline|fill|bgcolor|barcolor|"""
+                              r"""label\.new|line\.new|box\.new|table\.new|alertcondition|input(?:\.\w+)?)[ \t]*\(""")
+_FIRST_STRING = re.compile(r"""title[ \t]*=[ \t]*["']([^"'\n]{1,60})["']|["']([^"'\n]{1,60})["']""")
+_DRAW_KINDS = {"label.new": "labels", "line.new": "lines", "box.new": "boxes", "table.new": "a table",
+               "bgcolor": "a background shade", "barcolor": "bar colours", "fill": "a fill",
+               "alertcondition": "an alert", "hline": "a level"}
+
+
+def described_script(pine: Any, name: Any = "", edited: bool = False) -> str:
+    """A plain description of a built Pine script, read off its source: its title, what it draws, its settings and
+    whether it sits on price or in its own pane. Never raises (`GENERIC_SCRIPT_REPLY` when nothing can be read)."""
+    try:
+        src = str(pine or "")
+        m = re.search(r"""(?m)^[ \t]*(?:indicator|strategy|study)[ \t]*\([ \t]*(?:title[ \t]*=[ \t]*)?["']([^"'\n]{1,80})""",
+                      src)
+        title = (m.group(1) if m else "") or str(name or "").strip()
+        decl = re.search(r"(?m)^[ \t]*(?:indicator|strategy|study)[ \t]*\(([^\n]*)", src)
+        overlay = bool(decl and re.search(r"overlay[ \t]*=[ \t]*true", decl.group(1)))
+        draws: List[str] = []
+        inputs: List[str] = []
+        for line in src.splitlines():
+            c = _PINE_CALL_TITLE.match(line)
+            if not c:
+                continue
+            call = c.group(1)
+            s = _FIRST_STRING.search(line[c.end():])
+            text = (s.group(1) or s.group(2)) if s else ""
+            if call.startswith("input"):
+                if text and text not in inputs:
+                    inputs.append(text)
+                continue
+            if call.startswith("plot"):
+                what = f"“{text}”" if text else "a line"
+            else:
+                what = _DRAW_KINDS.get(call, "")
+            if what and what not in draws:
+                draws.append(what)
+        if not title and not draws:
+            return GENERIC_SCRIPT_REPLY
+        verb = "Changed" if edited else "Built"
+        out = f"{verb} “{title}”" if title else f"{verb} the script"
+        if draws:
+            out += ", drawing " + ", ".join(draws[:5]) + (" and more" if len(draws) > 5 else "")
+        out += (" on the price chart." if overlay else " in its own pane.")
+        if inputs:
+            out += " Settings: " + ", ".join(inputs[:6]) + (", and more." if len(inputs) > 6 else ".")
+        return out
+    except Exception:                              # noqa: BLE001 -- the fixed sentence, as before
+        return GENERIC_SCRIPT_REPLY
+
+
 def said_with_line(said: Any, line: str, cap: Optional[int] = None) -> str:
     """The assistant's words with UCT's own line after them: never cut, never said twice. ``cap`` is the lane's own
     reply limit (Pine's by default; the JavaScript lane passes its own, `script_js_conversation.REPLY_MAX_CHARS`)."""
@@ -692,7 +744,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         from api.services import reply_claims
         if prior:
             pine, name = reply_claims.synced_title(prior.get("source"), prior.get("name"), pine, name)
-        said = reply or "Here is a script for that. The chart's own check decides whether it runs."
+        # ⭐⭐ (2026-12-06 diag fc76b4b, generic replies) an EMPTY reply over a script that built is described from the
+        # script itself (title, what it draws, its settings, where), never the fixed sentence
+        said = reply or described_script(pine, name, edited=bool(prior))
         if convert:
             said = f"{strategy_authoring.converted_line(convert)} {said}"
         # ⭐ THE DISCLOSURE (ruling 2026-11-19): a script with no value-checked recipe behind it says

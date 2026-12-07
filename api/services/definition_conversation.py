@@ -15404,19 +15404,36 @@ _NEW_CUE = re.compile(
     r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
     r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
     r"|\bsomething\s+else\b", re.I)
+#: ⭐⭐ (2026-12-06 diag fc76b4b class B) the parts of price structure a script marks: "alert me on new swing highs"
+#: after a script build is a change of that script, never a new indicator
+_CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|breakouts?|breakdowns?|"
+               r"crosse?s?|crossings?|touch(?:es)?|supports?|resistances?|zones?|ranges?|trendlines?|channels?|"
+               r"gaps?|wicks?|candles?|bars?|closes?|retests?|bounces?|reversals?|divergences?|squeezes?|"
+               r"pullbacks?)")
 #: words that point at the script on screen (or a part of it)
+#: ⭐⭐ (2026-12-06 diag fc76b4b class B) after ANY determiner (not only "the"), with up to two adjectives between
+#: ("the original settings", "my old inputs"), singular or plural
 _EDIT_REF = re.compile(
-    r"\b(?:it|its|it's|itself|this|that|these|those|them|the\s+(?:script|indicator|study|code|line|lines|plot|plots|"
-    r"label|labels|colou?rs?|length|period|lookback|settings?|inputs?|threshold|deviation|percent(?:age)?|band|bands|"
-    r"marker|markers|arrows?|shapes?|fill|background|pane|levels?|signal|signals|title|name|width|style|text|table|"
-    r"boxes|box|alert|alerts|logic|rules?|calculation|formula|version|one))\b", re.I)
+    r"\b(?:it|its|it's|itself|this|that|these|those|them|"
+    r"(?:the|my|your|its|their|our|these|those|this|that|all(?:\s+(?:the|my|your))?)\s+(?:[a-z][a-z-]*\s+){0,2}?"
+    r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
+    r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
+    r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
+    r"formulas?|version|one|defaults?|parameters?|params?|options?|values?|numbers?|" + _CHART_PART + r"))\b", re.I)
 #: a sentence that opens by changing something
 _CHANGE_VERB = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
     r"raise|lower|bump|reduce|switch|swap|turn|rename|recolou?r|colou?r|move|shift|remove|delete|drop|hide|unhide|"
     r"thicken|thin|widen|narrow|smooth|only|instead|fix|tweak|adjust|update|replace|edit|modify|double|halve|extend|"
-    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back)\b",
+    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back|"
+    # ⭐⭐ (2026-12-06 diag fc76b4b class B) go-type revert verbs, and an alert opener (an alert is the script's edit)
+    r"go\s+back|roll\s*back|reset|switch\s+back|change\s+back|set\s+back|alert|notify|warn|ping|trigger|fire)\b",
     re.I)
+#: ⭐⭐ (2026-12-06 diag fc76b4b class B) a follow-up that OPENS with an alert verb ("alert me when...", "notify me on
+#: new pivot highs") asks the script on screen to fire: an alert is never an indicator of its own
+_ALERT_OPEN = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:alert|notify|warn|ping)\s+(?:me|us)\b|^\s*(?:send|give|fire|trigger|add|set\s+up|create)\s+"
+                         r"(?:me\s+)?(?:an?\s+)?alerts?\b", re.I)
 #: a sentence that opens by asking for something to be built
 _BUILD_VERB = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+|i\s+want\s+|i'?d\s+like\s+)*"
@@ -15445,7 +15462,7 @@ _PART_WORD = re.compile(
     r"fills?|shad(?:e|ing)|highlights?|tables?|alerts?|colou?rs?|colou?red|dashed|dotted|solid|thick(?:er)?|"
     r"thin(?:ner)?|bold(?:er)?|wider|transparen(?:t|cy)|opacity|red|green|blue|orange|yellow|purple|white|"
     r"black|gr[ae]y|pink|teal|aqua|lime|maroon|navy|font|bigger|smaller|larger|signals?|crossovers?|"
-    r"crossunders?)\b", re.I)
+    r"crossunders?|swings?|pivots?|breakouts?|breakdowns?|retests?|divergences?|squeezes?)\b", re.I)
 #: the words of a script that are its language or its plumbing, never what THIS script is about
 _VOCAB_STOP = frozenset({
     "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
@@ -15565,7 +15582,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
         names_it = bool(said & its_names)
-        refers = bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
+        refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
+                  or bool(_ALERT_OPEN.match(words)))
         if _BARE_SETTING.match(words) or undo_ask(words):
             return CARRIED_EDIT
         if not refers and said & its_words:
@@ -15993,6 +16011,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 return _bench_rewrite_answer(written)
+        elif ok_with_lane_limit(on_bench_result):
+            # ⭐⭐ (2026-12-06 diag fc76b4b class D) a drawing limit the formula lane claimed on a formula ON THE BENCH: the
+            # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
+            if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+                trace["patch_lane_limit_rerouted"] = True
+                written = js_rewrite_of_bench(js, words, bounded_view)
+                if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                    return _bench_rewrite_answer(written)
+            on_bench_result = without_lane_limit(on_bench_result)
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)
@@ -16131,7 +16158,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
         written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
-    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula:
+    # ⭐⭐ (2026-12-06 diag fc76b4b class D) THE FORMULA LANE NEVER ASSERTS A DRAWING LIMIT ANOTHER LANE DOES NOT HAVE.
+    # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
+    # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)
+    # hands the turn to the script lanes; when neither builds, the formula answer stands WITHOUT the false sentence.
+    lane_limit = ok_with_lane_limit(result) and another_call_fits()
+    if lane_limit:
+        trace["patch_lane_limit_rerouted"] = True
+        result = without_lane_limit(result)
+    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
     # what that patch measured (only after a browser refusal this turn: `trace["repair_gate"]`)
@@ -16151,7 +16186,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
             # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
             trace["no_second_lane_after_timeout"] = True
-            return written
+            return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
@@ -16160,7 +16195,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # JavaScript turn's too, and it also reads UCT's data, which the Pine turn cannot: "colour the background blue when
     # <a UCT series> is above its 20-bar average" was answered with Pine's "a formula does read it", after the formula
     # lane had declined.
-    if written is not None and js_said_why(written):
+    built_stand_in = lane_limit and result.get("disposition") == "change"   # (diag class D) the built stand-in stands
+    if written is not None and js_said_why(written) and not built_stand_in:
         trace["js_reason_heard"] = True
         return written
     # ⭐ 2026-11-26 -- BOTH DECLINED: THE SCRIPT TURN'S REASON IS THE ONE THE MEMBER HEARS (coordinator's ruling). The
@@ -16171,7 +16207,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # the script lane in the same run. The script turn knows the wider engine (fundamentals, drawings, tables), so its
     # own sentence is the most specific truthful one. ⛔ Only a decline the script model SAID: a script that failed
     # for another reason (no answer, a shape refused, the repair rounds spent) says nothing about the request.
-    if said_why(scripted):
+    if said_why(scripted) and not built_stand_in:
         return scripted
     return result
 
@@ -16712,6 +16748,45 @@ _CATALOGUE_NAME_STOP = frozenset({"over", "the", "of", "a", "an", "and", "in", "
 
 def _catalogue_name_words(name: Any) -> set:
     return {w for w in re.findall(r"[a-z0-9%]+", str(name).lower().replace("-", " ")) if w not in _CATALOGUE_NAME_STOP}
+
+
+#: ⭐⭐ (2026-12-06 diag fc76b4b class D) a sentence saying a drawing the SCRIPT lanes make cannot be made here: a
+#: per-bar text or date label, a vertical line, a hover tooltip, a box, a table, a free text label
+_LANE_DRAWING = (r"(?:vertical\s+lines?|true\s+vertical|tooltips?|hover|(?:text|dates?|words?|strings?|labels?)\s+"
+                 r"(?:on|at|above|below|beside|next\s+to)\s+(?:each|every|the)|(?:a|the)\s+dates?\b|"
+                 r"written\s+as\s+text|text\s+labels?|boxes|rectangles?|tables?)")
+_LANE_LIMIT_SENTENCE = re.compile(
+    r"(?=.*" + _LANE_DRAWING + r")(?=.*(?:\b(?:can(?:'|’)?t|cannot|can\s+not|isn(?:'|’)?t|aren(?:'|’)?t|"
+    r"not\s+(?:something|possible|able|supported|available)|unable|no\s+way|doesn(?:'|’)?t\s+support)\b))", re.I | re.S)
+LANE_LIMIT_NOOP_REPLY = ("That drawing is made by a script, and no script could be built for it this turn, so nothing "
+                         "changed. Ask again to have it written as a script.")
+
+
+def _lane_limit_sentences(reply: Any) -> List[str]:
+    if not isinstance(reply, str) or not reply.strip():
+        return []
+    return [s for s in re.split(r"(?<=[.!?])\s+", reply.strip()) if _LANE_LIMIT_SENTENCE.match(s)]
+
+
+def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
+    """Is this a FORMULA-lane answer whose reply claims a drawing limit the script lanes do not have? Never raises."""
+    try:
+        return (result.get("ok") is True and result.get("turn") in ("patch", "noop")
+                and result.get("answered_by") != "door" and bool(_lane_limit_sentences(result.get("reply"))))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def without_lane_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """The result with every such sentence dropped (`LANE_LIMIT_NOOP_REPLY` when nothing is left). A NEW result."""
+    out = dict(result)
+    bad = set(_lane_limit_sentences(out.get("reply")))
+    kept = " ".join(s for s in re.split(r"(?<=[.!?])\s+", str(out.get("reply") or "").strip()) if s and s not in bad)
+    out["reply"] = kept or (LANE_LIMIT_NOOP_REPLY if out.get("disposition") != "change"
+                            else "Built a stand-in on the chart for that drawing.")
+    if isinstance(out.get("envelope"), Mapping):
+        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
+    return out
 
 
 def _is_a_decline(out: Mapping[str, Any]) -> bool:
