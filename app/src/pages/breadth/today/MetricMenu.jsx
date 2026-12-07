@@ -119,12 +119,12 @@ export function PopList({ sections, value, onChange, ariaLabel, buttonLabel, but
 export const NEW_CUSTOM = '__custom_new__'
 
 // The member's own metrics first, with the way to make one; they read UCT's universe only.
-const customSection = universe => ({
+const customSection = () => ({
   label: CUSTOM_GROUP,
   options: [
     ...customCatalog().map(p => {
-      const allowed = metricInUniverse(p, universe)
-      return { value: p.id, label: p.label, disabled: !allowed, hint: allowed ? null : 'UCT only', title: p.about }
+      // (owner 2026-12-06) a custom metric counts its own universe: it fits any card, the hint names its universe
+      return { value: p.id, label: p.label, hint: universeShort(p.universe ?? 'uct'), title: p.about }
     }),
     { value: NEW_CUSTOM, label: '+ New metric…', title: 'Describe your own breadth metric in plain English' },
   ],
@@ -168,7 +168,16 @@ export default function MetricMenu({ value, universe = 'uct', onChange, ariaLabe
 /** The panel's universe, as a small chip beside the metric ("UCT ▾"). A metric recorded for UCT only
  *  disables the other three, saying why. */
 export function UniverseMenu({ value = 'uct', def, onChange }) {
+  // (owner 2026-12-06) a custom metric counts the universe it was built for: the chip shows it, the others say so
+  const own = def?.custom ? (def.universe ?? 'uct') : null
+  const ownLabel = def?.custom ? (def.universeLabel ?? universeShort(own)) : null
+  const shown = own ?? value
   const options = MONITOR_UNIVERSES.map(u => {
+    if (own) {
+      const mine = u.id === own
+      return { value: u.id, label: u.label, disabled: !mine, hint: mine ? null : 'Set in the metric',
+               title: mine ? u.hint : `${def.label} counts ${universeShort(own)}. Edit the metric to change it.` }
+    }
     const allowed = metricInUniverse(def, u.id)
     return {
       value: u.id, label: u.label, disabled: !allowed, hint: allowed ? null : 'UCT only',
@@ -176,8 +185,8 @@ export function UniverseMenu({ value = 'uct', def, onChange }) {
     }
   })
   return (
-    <PopList sections={[{ options }]} value={value} onChange={onChange} ariaLabel="Universe" width={200}
-             buttonClass={styles.uniChip} buttonLabel={`Universe: ${universeShort(value)}`}
-             button={<>{universeShort(value)}<Caret /></>} />
+    <PopList sections={[{ options }]} value={shown} onChange={own ? () => {} : onChange} ariaLabel="Universe" width={200}
+             buttonClass={styles.uniChip} buttonLabel={`Universe: ${ownLabel ?? universeShort(shown)}`}
+             button={<>{ownLabel ?? universeShort(shown)}<Caret /></>} />
   )
 }
