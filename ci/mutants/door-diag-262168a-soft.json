@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 262168a (local rig): a wording gate's repair is a hint and is not started when it would run the turn past SOFT_REPAIR_BUDGET_S; the first attempt ships softened. Broken once, the rail must turn red.",
+  "mutants": [
+    {
+      "id": "SF-1",
+      "mutant": "a wording gate is repaired whenever another call fits, however long the turn runs",
+      "file": "api/services/definition_conversation.py",
+      "from": "        soft_final = final or not soft_repair_fits(_TURN_LAST_CALL_S.get())\n",
+      "to": "        soft_final = final\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_soft.py",
+      "expectRed": "wording_repair_that_would_run_long_is_not_started"
+    }
+  ]
+}
