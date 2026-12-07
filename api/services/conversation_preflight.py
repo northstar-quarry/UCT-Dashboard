@@ -110,6 +110,7 @@ def _res() -> Dict[str, "re.Pattern[str]"]:
         "tf_num": re.compile(r["tfNumeric"], re.I),
         "tf_word": re.compile(r["tfWord"], re.I),
         "after": re.compile(r["tfContextAfter"], re.I),
+        "minute_letter_after": re.compile(r["tfMinuteLetterAfter"], re.I),
         "before": re.compile(r["tfContextBefore"], re.I),
         "habit": re.compile(r["tfContextHabit"], re.I),
         "possessive": re.compile(r["possessiveTicker"]),   # case-SENSITIVE
@@ -376,6 +377,12 @@ def _wanted_timeframe(message: str) -> Optional[str]:
             # ⭐⭐ (2026-12-06 exam class E) A CAPITAL M IS MONTHS, NEVER MINUTES: "the 6M high", "12M return" read as a
             # 6-minute chart wanted (`norm_tf` holds the same: uppercase M = month). The browser reads it the same way
             # (`preflight.js::wantedTimeframe`).
+            continue
+        if unit == "m" and not (res["minute_letter_after"].search(message[m.end():])
+                                or res["before"].search(message[:m.start()])):
+            # ⭐⭐ (2026-12-07 diag 262168a) A BARE LOWERCASE m IS AMBIGUOUS (months or minutes: "the 6m high"): it is a
+            # minute chart only when the words around it say so ("5m bars", "use the 5m"); otherwise the model reads it,
+            # never a refusal before the model call. The browser holds the same (`preflight.js::wantedTimeframe`).
             continue
         code = f"{n}m" if unit.startswith("m") else f"{n * 60}m"
         hits.append((m.start(), m.end(), code))

@@ -180,18 +180,41 @@ class Rows:
 def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None):
     """The (frame, levels) of sessions start … end of the arrays (stocks × all sessions, the WARMUP before `start`
     included). `members` = {universe: stocks × all sessions bool}; `meta` = {"<cat>_code": stocks, ...} (today's
-    categories: a stock's sector does not change with the date here). Returns lazy Rows the live code reads."""
+    categories: a stock's sector does not change with the date here). Returns lazy Rows the live code reads.
+    o / h / lo / v may be zero-argument callables: each is loaded the first time a rule needs it (closes always are)."""
+    lazy = {"o": o, "h": h, "lo": lo, "v": v}
+    got: dict = {}
+
+    def A(k):
+        if k not in got:
+            x = lazy[k]
+            got[k] = x() if callable(x) else x
+        return got[k]
     sl = slice(start, None)
     days = c.shape[1] - start
     shape = (c.shape[0], days)
     meta = meta or {}
 
     def frame_row(k):
-        return {"price": c, "day_open": o, "day_high": h, "day_low": lo, "volume": v,
-                "prev_high": _shift(h, 1), "prev_low": _shift(lo, 1), "pclose": _shift(c, 1)}.get(
-            k, np.full(c.shape, np.nan))[:, sl]
+        if k == "price":
+            return c[:, sl]
+        if k == "pclose":
+            return _shift(c, 1)[:, sl]
+        if k in ("day_open", "day_high", "day_low", "volume"):
+            return A({"day_open": "o", "day_high": "h", "day_low": "lo", "volume": "v"}[k])[:, sl]
+        if k in ("prev_high", "prev_low"):
+            return _shift(A("h" if k == "prev_high" else "lo"), 1)[:, sl]
+        return np.full(shape, np.nan)
 
     rsi: dict = {}
+    windows: dict = {}
+
+    def win(a_key, width, how):
+        """One rolling window per (field, width, reducer) per block: an SMA's sum and its "complete" flag share it."""
+        k = (a_key, width, how)
+        if k not in windows:
+            windows[k] = _prior_window(c if a_key == "c" else A(a_key), width, how)
+        return windows[k]
 
     def level_row(k):
         if k == "prev_close":
@@ -199,19 +222,19 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
         if k == "ema20_prev":
             return _ewm_prior(c, bc.EMA20_ALPHA)[:, sl]
         if k in ("max52", "min52"):
-            return _prior_window(c, 251, "max" if k == "max52" else "min")[:, sl]
+            return win("c", 251, "max" if k == "max52" else "min")[:, sl]
         if k in ("max20", "min20"):
-            return _prior_window(c, 19, "max" if k == "max20" else "min")[:, sl]
+            return win("c", 19, "max" if k == "max20" else "min")[:, sl]
         if k == "vol_avg20":
             import pandas as pd
-            mean = pd.DataFrame(v.T).rolling(20, min_periods=1).mean().to_numpy().T
+            mean = pd.DataFrame(A("v").T).rolling(20, min_periods=1).mean().to_numpy().T
             return _shift(mean, 1)[:, sl]
         if k.startswith("sma_sum_"):
             w = int(k[8:])
-            return _prior_window(c, w - 1, "sum")[:, sl] if w > 1 else np.zeros(shape)
+            return win("c", w - 1, "sum")[:, sl] if w > 1 else np.zeros(shape)
         if k.startswith("sma_ok_"):
             w = int(k[7:])
-            return (~np.isnan(_prior_window(c, w - 1, "sum")[:, sl])).astype(float) if w > 1 else np.ones(shape)
+            return (~np.isnan(win("c", w - 1, "sum")[:, sl])).astype(float) if w > 1 else np.ones(shape)
         if k.startswith("back_"):
             return _shift(c, int(k[5:]))[:, sl]
         if k in ("rsi_ag14", "rsi_al14"):
@@ -221,11 +244,11 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
         if k == "atr14":
             prev = _shift(c, 1)
             with np.errstate(invalid="ignore"):
-                tr = np.fmax(h, prev) - np.fmin(lo, prev)
+                tr = np.fmax(A("h"), prev) - np.fmin(A("lo"), prev)
             return _wilder_prior(tr, 14)[:, sl]
         if k == "adr_pct20":
             with np.errstate(invalid="ignore", divide="ignore"):
-                rng = (h / lo - 1.0) * 100.0
+                rng = (A("h") / A("lo") - 1.0) * 100.0
             import pandas as pd
             df = pd.DataFrame(rng.T).rolling(20, min_periods=10).mean().to_numpy().T
             return _shift(df, 1)[:, sl]

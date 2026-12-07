@@ -90,10 +90,10 @@ export async function settleJs(res, resend, { chart, cancelled = () => false } =
     return { definition: null, entry: { role: 'uct', kind: 'script-js', said,
       lines: [`The chart could not run this indicator: ${check.error}`,
         ...(rounds ? [`The assistant rewrote it ${rounds === 1 ? 'once' : `${rounds} times`}.`] : [])],
-      jsScript: { source: script.source, name: script.name || '', runs: false, ...(script.replacesBench ? { replacesBench: true } : {}) } } }
+      jsScript: { source: script.source, name: script.name || '', runs: false, ...(script.replacesBench ? { replacesBench: true } : {}), ...(script.companion ? { companion: true } : {}) } } }
   }
   const definition = definitionFromScript({ source: script.source, data: script.data, name: script.name, reply: said }, check.meta)
   return { definition, entry: { role: 'uct', kind: 'script-js', said,
     lines: ['Runs on this chart. UCT computed every bar of it here; nothing was added yet.'],
-    jsScript: { source: script.source, name: script.name || '', runs: true, definition, ...(script.replacesBench ? { replacesBench: true } : {}) } } }
+    jsScript: { source: script.source, name: script.name || '', runs: true, definition, ...(script.replacesBench ? { replacesBench: true } : {}), ...(script.companion ? { companion: true } : {}) } } }
 }

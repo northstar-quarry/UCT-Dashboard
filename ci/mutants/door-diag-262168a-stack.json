@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 262168a: no stacked second near-bound call in one turn. A further model call starts only when the turn so far plus a call as long as the longest so far ends inside the 90 s ceiling with a margin (server: another_call_fits; the formula-to-script hand-off asks it; the browser-refusal repair asks repairFitsTurn). A script answer written as text is salvaged before any re-ask. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "ST-1",
+      "mutant": "the expected second call is forgotten: only the old 8 s floor is checked",
+      "file": "api/services/definition_conversation.py",
+      "from": "    return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected",
+      "to": "    return left >= CALL_MIN_SECONDS",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
+      "expectRed": "does_not_start_past_the_ceiling"
+    },
+    {
+      "id": "ST-2",
+      "mutant": "the formula-to-script hand-off does not ask whether the call fits",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if not another_call_fits():\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
+      "to": "    if False:\n        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
+      "expectRed": "no_room_the_formula_answer_is_said"
+    },
+    {
+      "id": "ST-3",
+      "mutant": "a script written as text is never salvaged",
+      "file": "api/services/script_conversation.py",
+      "from": "        if not text.strip():\n            return None\n        decoder = _json.JSONDecoder()",
+      "to": "        if True:\n            return None\n        decoder = _json.JSONDecoder()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
+      "expectRed": "salvaged_not_re_asked"
+    },
+    {
+      "id": "ST-4",
+      "mutant": "the browser-refusal repair is asked whatever the first call took",
+      "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+      "from": "      && turn.envelope && (result.errors || []).length > 0 && repairFitsTurn(Date.now() - askedAt)",
+      "to": "      && turn.envelope && (result.errors || []).length > 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/authoringSession.repairFits.test.js",
+      "expectRed": "not followed by a repair"
+    },
+    {
+      "id": "ST-5",
+      "mutant": "a further call is expected to take only as long as the longest so far",
+      "file": "api/services/definition_conversation.py",
+      "from": "EXPECTED_SECOND_CALL_FACTOR = 1.5",
+      "to": "EXPECTED_SECOND_CALL_FACTOR = 1.0",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
+      "expectRed": "not_started_with_53_s_left"
+    }
+  ]
+}

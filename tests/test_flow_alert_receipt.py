@@ -767,6 +767,19 @@ def test_the_chart_bars_carry_NO_SIDE_COLOUR():
     for ink in far._SIDE_INK.values():
         assert ink not in out, f"a side colour {ink} reached the session chart"
 
+    # ⛔⛔ AND THE BAR COLOURS LIVE IN THE STYLESHEET, NOT IN THAT MARKUP.
+    # ⚰️ This rail checked the rendered markup ONLY, so repainting the peak bar
+    # green in _CSS sailed straight past it -- found by the CI mutant harness,
+    # not by this test, which is the wrong way round.
+    # a space joins them: the check is substring presence, so the
+    # separator is irrelevant and a literal newline is one more thing
+    # a heredoc can mangle.
+    chart_css = " ".join(l for l in far._CSS.splitlines() if ".chart" in l)
+    assert chart_css, "no .chart rules found: this check would pass by finding nothing"
+    assert "#3a3c42" in chart_css, "the neutral bar ink is gone; re-point this rail"
+    for ink in far._SIDE_INK.values():
+        assert ink not in chart_css, f"a side colour {ink} paints the session chart"
+
 
 def test_a_single_bucket_draws_NO_chart():
     """One bar is not a distribution, and the band already states the total."""

@@ -299,7 +299,8 @@ def test_a_request_that_names_a_recipe_carries_it_and_any_other_request_is_what_
     assert sneaky.count("</member_request>") == 1
     # and the first message of a turn is that text (a repair carries it too: same request, same recipes)
     first = sc._messages("Add a zigzag", {"sym": "NVDA", "tf": "D"}, None)
-    assert first[0]["content"] == sc._request_text("Add a zigzag", {"sym": "NVDA", "tf": "D"})
+    # (diag 262168a) a zigzag is a drawing set: its first message is that text, then the output budget
+    assert first[0]["content"].startswith(sc._request_text("Add a zigzag", {"sym": "NVDA", "tf": "D"}))
     assert len(pa.recipes_for("Add a zigzag")) == 1
 
 
