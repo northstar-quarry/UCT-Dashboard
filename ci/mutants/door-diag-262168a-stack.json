@@ -37,6 +37,15 @@
       "to": "      && turn.envelope && (result.errors || []).length > 0",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/authoringSession.repairFits.test.js",
       "expectRed": "not followed by a repair"
+    },
+    {
+      "id": "ST-5",
+      "mutant": "a further call is expected to take only as long as the longest so far",
+      "file": "api/services/definition_conversation.py",
+      "from": "EXPECTED_SECOND_CALL_FACTOR = 1.5",
+      "to": "EXPECTED_SECOND_CALL_FACTOR = 1.0",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_stack.py",
+      "expectRed": "not_started_with_53_s_left"
     }
   ]
 }
