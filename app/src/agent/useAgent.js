@@ -987,6 +987,57 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     return { previous: ts.previous, previousSet: (ts.previousAll || []).map(id => ({ id, position: chartPos(id), defId: info.get(id)?.defId, inputs: info.get(id)?.inputs, beforeInputs: info.get(id)?.beforeInputs || null })), made, views: ts.views || [] }
   }
   // (D19) the choices the state rail asks with — each an exact object and the ops that act on exactly it
+  // ⭐ needless-ask fix #4 (12-07): a target rail's "which chart?" about a plan that spans SEVERAL target kinds (a timeframe and an
+  // indicator on one chart) keeps its choices instead of "Click it … and ask again". Only for a plan whose every op is on ONE chart
+  // (the single-kind pick's own premise: it re-aims every op); each chart offered is one choice, and its pick re-aims EVERY op to
+  // that chart's own target of the op's kind (the railChoice path: exactly that chart, bound to what it showed — chartPickStale).
+  // An op that is not chart-backed, a plan on two charts, or a chart with no target of some op's kind → null (the old sentence).
+  const multiKindChoices = (ops, choices) => {
+    try {
+      const kindOf = (o) => getTargetKind(getCapability(o?.action)?.target)
+      const aliases = new Set((ops || []).map(o => o?.args?.as).filter(a => typeof a === 'string' && a))
+      const own = (ops || []).filter(o => !aliases.has(o?.target))
+      const on = new Set(own.map(o => { const k = kindOf(o); const s = k ? (k.list(host) || []).find(x => x.ref === o.target) : null; return s ? chartRefOf(k, s) : null }))
+      if (!own.length || on.size !== 1 || on.has(null)) return null
+      const live = host?.charts?.list?.() || []
+      const seen = new Set()
+      const out = []
+      for (const c of choices || []) {
+        let chart = live.some(x => x.ref === c?.ref) ? c.ref : null
+        for (const o of own) {
+          if (chart) break
+          const k = kindOf(o)
+          const s = k ? (k.list(host) || []).find(x => x.ref === c?.ref) : null
+          if (s) chart = chartRefOf(k, s)
+        }
+        if (!chart || seen.has(chart)) continue
+        seen.add(chart)
+        const re = []
+        for (const o of ops) {
+          if (aliases.has(o?.target)) { re.push(o); continue }
+          const k = kindOf(o)
+          const snap = k ? (k.list(host) || []).find(s => chartRefOf(k, s) === chart) : null
+          if (!snap) break
+          re.push({ ...o, target: snap.ref })
+        }
+        if (re.length !== ops.length) continue
+        const fp = String(live.find(x => x.ref === chart)?.symbol || '').toUpperCase()
+        out.push({ ref: `kinds:${out.length}`, id: `chart:${chart}`, chartRef: chart, fp, label: c.label, ops: re })
+      }
+      return out.length ? out : null
+    } catch { return null }
+  }
+  // the ask for a multi-kind plan: its choices (multiKindChoices) when it has them, else the old sentence. → true when asked with choices
+  const askMultiKind = (ops, ask, { mode, member, voice }) => {
+    const ch = multiKindChoices(ops, ask?.choices)
+    if (!ch) {
+      push({ role: 'agent', text: 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.' })
+      return false
+    }
+    pendingRef.current = { kind: 'target', ops: [], path: 'model', mode, member, voice, epoch: epochOf(host), railChoice: ch }
+    push({ role: 'question', text: ask.text, choices: ch.map(x => ({ ref: x.ref, label: x.label })), local: true })
+    return true
+  }
   const railChoicesOf = (ask, ops) => {
     try {
       if (ask.kind === 'previous') {
@@ -3936,9 +3987,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (kinds.length === 1) {
           pendingRef.current = { kind: 'target', ops: screened.ops, path: 'model', mode: env.disposition, member: text, voice, epoch: epochOf(host) }
           push({ role: 'question', text: deictic.ask.text, choices: deictic.ask.choices, local: true })
-        } else {
-          push({ role: 'agent', text: 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.' })
-        }
+        } else askMultiKind(screened.ops, deictic.ask, { mode: env.disposition, member: text, voice })
         record({ member: null, outcome: deictic.ask.text, outcomeData: { kind: 'clarify-deictic', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
         return
       }
@@ -3959,9 +4008,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (kinds.length === 1) {
           pendingRef.current = { kind: 'target', ops: screened.ops, path: 'model', mode: disposition, member: text, voice, epoch: epochOf(host) }
           push({ role: 'question', text: unnamed.ask.text, choices: unnamed.ask.choices, local: true })
-        } else {
-          push({ role: 'agent', text: 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.' })
-        }
+        } else askMultiKind(screened.ops, unnamed.ask, { mode: disposition, member: text, voice })
         record({ member: null, outcome: unnamed.ask.text, outcomeData: { kind: 'clarify-unnamed-chart', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
         return
       }
@@ -3984,9 +4031,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (kinds.length === 1 && spatial.ask.choices.length) {
           pendingRef.current = { kind: 'target', ops: screened.ops, path: 'model', mode: disposition, member: text, voice, epoch: epochOf(host) }
           push({ role: 'question', text: spatial.ask.text, choices: spatial.ask.choices, local: true })
-        } else {
-          push({ role: 'agent', text: 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.' })
-        }
+        } else if (kinds.length > 1 && spatial.ask.choices.length) askMultiKind(screened.ops, spatial.ask, { mode: disposition, member: text, voice })
+        else push({ role: 'agent', text: 'Which chart do you mean? Click it (or say left, right…) and ask again — nothing has changed yet.' })
         record({ member: null, outcome: spatial.ask.text, outcomeData: { kind: 'clarify-spatial', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
         return
       }
