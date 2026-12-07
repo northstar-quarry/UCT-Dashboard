@@ -33,7 +33,7 @@ function mount(top = 130) {
     priceScale: () => ({ options: () => ({ mode: 0 }), setVisibleRange, applyOptions() {} }),
   }
   const el = document.createElement('div')
-  Object.defineProperty(el, 'clientWidth', { value: 600 })
+  Object.defineProperty(el, 'clientWidth', { value: 800 })   // desktop: the overlay treats <= 640 px as a phone
   Object.defineProperty(el, 'clientHeight', { value: 400 })
   const r = render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }}
     plan={buildPlan(FIX, TIMES, defaultAreas())} candles={CANDLES} />)

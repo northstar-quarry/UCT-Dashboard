@@ -20,7 +20,7 @@ const X = (t) => { const k = TIMES.indexOf(t); return k < 0 ? null : 10 + k * SP
 const PANE_H = 300
 const SCALE_W = 60
 
-function mount({ areas = defaultAreas(), width = 600, log = false, price = (p) => (130 - p) * 6 } = {}) {
+function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) => (130 - p) * 6 } = {}) {
   const setVisibleRange = vi.fn()
   const chart = {
     timeScale: () => ({ timeToCoordinate: X, options: () => ({ barSpacing: SPACING }), subscribeVisibleTimeRangeChange() {},
