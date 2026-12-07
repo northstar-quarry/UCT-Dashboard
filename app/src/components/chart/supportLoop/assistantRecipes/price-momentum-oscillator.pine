@@ -1,0 +1,15 @@
+//@version=5
+indicator("Price Momentum Oscillator", shorttitle="PMO", overlay=false)
+first = input.int(35, "First smoothing", minval=2)
+second = input.int(20, "Second smoothing", minval=2)
+signalLength = input.int(10, "Signal", minval=1)
+src = close
+roc1 = src / nz(src[1], src) * 100 - 100
+var float sm1 = na
+sm1 := na(sm1[1]) ? roc1 : sm1[1] + (roc1 - sm1[1]) * (2.0 / first)
+var float pmo = na
+pmo := na(pmo[1]) ? 10 * sm1 : pmo[1] + (10 * sm1 - pmo[1]) * (2.0 / second)
+signal = ta.ema(pmo, signalLength)
+plot(pmo, "PMO", color=color.blue, linewidth=2)
+plot(signal, "Signal", color=color.orange)
+plot(0, "Zero", color=color.gray)
