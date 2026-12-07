@@ -212,10 +212,33 @@ def _log_refusal(request: Request, kind: str, scope: str) -> None:
         logger.info("[alert-receipt] refused=%s scope=%s", kind, scope or "-")
 
 
+#: How many order rows the table shows before the "show every" link.
+DEFAULT_ROWS = 10
+_ROW_CHOICES = (5, 10, 25, 50)
+
+
+def _row_limit(n: str):
+    """`None` means every row. Anything unrecognised means the default.
+
+    ⚠️ An unparsable `n` must not 400 and must not show everything. This value
+    arrives on a link a member may have edited or a client may have mangled,
+    and a receipt that answers with 3,644 rows on a phone because of a typo is
+    a worse failure than one that quietly shows ten.
+    """
+    v = (n or "").strip().lower()
+    if v == "all":
+        return None
+    try:
+        iv = int(v)
+    except (TypeError, ValueError):
+        return DEFAULT_ROWS
+    return iv if iv in _ROW_CHOICES else DEFAULT_ROWS
+
+
 def _order_prints(rows: list, order: str) -> list:
     """Biggest first by default; chronological on request.
 
-    ⛔ PREMIUM DESCENDING IS THE DEFAULT AND THAT IS A CORRECTNESS CHOICE, not a
+    ⛔ SIZE DESCENDING IS THE DEFAULT AND THAT IS A CORRECTNESS CHOICE, not a
     preference. The vendor returns the tape in time order, so the old default
     opened the receipt on the 07:30 pre-market one-lots: on the measured NVDA
     session 42.5% of the rows are size-1 prints carrying 2.9% of the premium,
@@ -223,12 +246,17 @@ def _order_prints(rows: list, order: str) -> list:
     down. A member who taps an alert about $30M is answering "what was that",
     and the first screen has to be able to answer it.
 
+    ⚠️ Ranked by CONTRACTS, not premium. They order almost identically on one
+    contract in one session, because premium is size x price x 100 and the
+    price moves in a narrow band, but they are not the same question and the
+    owner asked for size.
+
     ⚠️ Time order is kept, not thrown away: clustering and pacing are real reads
-    and premium order destroys both.
+    and size order destroys both.
     """
     if order == "time":
         return sorted(rows, key=lambda r: int(r.get("ts_ns") or 0))
-    return sorted(rows, key=lambda r: float(r.get("premium") or 0.0), reverse=True)
+    return sorted(rows, key=lambda r: int(r.get("size") or 0), reverse=True)
 
 
 def build_receipt(s: str, cp: str, k: str, x: str, d: str,
@@ -383,6 +411,8 @@ td{text-align:right;padding:8px 10px;border-bottom:1px solid #141927;font-size:1
 .s-B{background:#2a1d1f;color:#d7a19e}
 .s-BB{background:#36181b;color:#f0736a}
 .s-none{color:#4b5365}
+.n{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:4px;background:#1d1f24;color:#8f9098;font-size:10.5px;font-weight:600}
+.sx{display:block;margin-top:3px;color:#7a7b82;font-size:10.5px;font-variant-numeric:tabular-nums}
 .ty{display:inline-block;font-size:10px;letter-spacing:.06em;color:#8e9ab5}
 .lad{margin:18px 0 0;border:1px solid #1b2030;border-radius:10px;padding:14px 15px;background:#0f141f}
 .lad h2{font-size:12.5px;margin:0 0 11px;font-weight:620;color:#e6e9ef}
@@ -441,31 +471,51 @@ _SIDE_WORD = {"AA": "above the ask", "A": "at the ask", "MID": "between",
               "B": "at the bid", "BB": "below the bid"}
 
 
-def _render_prints(prints: list) -> str:
+def _render_prints(clusters: list) -> str:
+    """One row per ORDER, biggest first, not one row per tape print.
+
+    ⛔ THE COUNT BADGE IS LOAD-BEARING. A row reading 3,999 at 9.56 that was
+    actually three fills is a different fact from one print of 3,999, and a
+    reader pricing liquidity needs to tell them apart. `x3` is how the row
+    admits it is a rollup.
+
+    ⚠️ A mixed-side cluster names its dominant side AND shows the split. One
+    sweep crossing venues whose quotes differ is genuinely AA on one and A on
+    another; printing only the dominant would state a cleaner fact than the
+    tape supports.
+    """
     rows = []
-    for p in prints:
+    for c in clusters:
         tags = ""
-        if p.get("is_extended_hours"):
+        if c.get("is_extended_hours"):
             tags += "<span class='tag eh'>EXT</span>"
-        ts = p.get("ts_ns") or 0
+        ts = c.get("ts_ns") or 0
         try:
             clock = datetime.fromtimestamp(ts / 1e9, tz=ET).strftime("%H:%M:%S")
         except (ValueError, OSError, OverflowError, TypeError):
             clock = "-"
-        side = p.get("side")
-        # ⚠️ A dash, never a word. `side` is None both for a print we did not
+        n = int(c.get("count") or 1)
+        if n > 1:
+            tags += f"<span class='n'>x{n}</span>"
+        side = c.get("side")
+        # ⚠️ A dash, never a word. `side` is None both for a cluster we did not
         # spend a lookup on and for one whose quote could not be read, and a
         # word here would tell a reader those two silences apart when they are
         # not. How many rows were priced is said once, in the footnote.
         side_cell = (f"<span class='sd s-{_esc(side)}'>{_esc(side)}</span>"
                      if side else "<span class='s-none'>-</span>")
+        if c.get("mixed"):
+            by = c.get("sides") or {}
+            split = " ".join(f"{code} {by[code]:,}"
+                             for code in _cond.SIDE_CODES if by.get(code))
+            side_cell += f"<span class='sx'>{_esc(split)}</span>"
         rows.append(
             f"<tr><td>{_esc(clock)}{tags}</td>"
             f"<td>{side_cell}</td>"
-            f"<td><span class='ty'>{_esc(p.get('type') or '')}</span></td>"
-            f"<td>{p.get('size') or 0:,}</td>"
-            f"<td>{float(p.get('price') or 0):,.2f}</td>"
-            f"<td>{_esc(_fmt_money(p.get('premium')))}</td></tr>")
+            f"<td><span class='ty'>{_esc(c.get('type') or '')}</span></td>"
+            f"<td>{c.get('size') or 0:,}</td>"
+            f"<td>{float(c.get('price') or 0):,.2f}</td>"
+            f"<td>{_esc(_fmt_money(c.get('premium')))}</td></tr>")
     if not rows:
         return "<p class='note'>No prints on the tape for this contract on this session.</p>"
     return ("<table><thead><tr><th>Time (ET)</th><th>Side</th><th>Type</th>"
@@ -527,21 +577,45 @@ def _render_band(sm: dict) -> str:
 
 
 def _render_order_note(r: dict, order: str, s: str, cp: str, k: str, x: str,
-                       d: str, t: str) -> str:
-    """The sort toggle, plus how much of the tape actually carries a side.
+                       d: str, t: str, shown: int = 0, total: int = 0,
+                       limit=None) -> str:
+    """The sort toggle, the row cap, and how much of the tape carries a side.
 
     ⛔ THE COVERAGE SENTENCE IS NOT OPTIONAL. The Side column is filled for the
     biggest prints only, so without this line a reader seeing dashes down the
     page would reasonably conclude the tape had no quote for them. Saying how
     many rows were priced, and what share of the premium that is, is what keeps
     a bounded budget from reading as missing data.
+
+    ⛔ AND NEITHER IS SAYING WHAT WAS HIDDEN. The table shows ten orders out of
+    however many there were; a reader who is not told that reads the tenth row
+    as the smallest order of the session.
     """
     rows = r.get("prints") or []
     if not rows:
         return ""
+
+    def _q(**over):
+        base = {"s": s, "cp": cp, "k": k, "x": x, "d": d, "t": t, "o": order}
+        base.update(over)
+        return urlencode(base)
+
     nxt = "premium" if order == "time" else "time"
     word = "biggest first" if nxt == "premium" else "oldest first"
-    query = urlencode({"s": s, "cp": cp, "k": k, "x": x, "d": d, "t": t, "o": nxt})
+
+    bits = [f"Showing the {shown:,} biggest of {total:,} orders"
+            if (limit is not None and total > shown)
+            else f"Showing all {total:,} orders"]
+    bits.append(f"grouped from {len(rows):,} tape prints that landed within "
+                f"{_cond.CLUSTER_WINDOW_NS // 1_000_000_000}s of each other")
+
+    links = [f"<a href='/flow/alert?{_q(o=nxt, n=('all' if limit is None else limit))}'>"
+             f"Show {word}</a>"]
+    if limit is not None and total > shown:
+        links.append(f"<a href='/flow/alert?{_q(n='all')}'>Show every order</a>")
+    else:
+        links.append(f"<a href='/flow/alert?{_q(n=DEFAULT_ROWS)}'>"
+                     f"Show the top {DEFAULT_ROWS}</a>")
 
     sides = r.get("sides") or {}
     sided = int(sides.get("sided_prints") or 0)
@@ -552,8 +626,8 @@ def _render_order_note(r: dict, order: str, s: str, cp: str, k: str, x: str,
         cover = (f" Side is filled for the {sided:,} biggest prints, "
                  f"{sided_prem / total_prem * 100:.0f}% of the session's premium; "
                  "the rest show a dash.")
-    return (f"<p class='ord'>Sorted by {'time' if order == 'time' else 'premium'}. "
-            f"<a href='/flow/alert?{query}'>Show {word}</a>.{_esc(cover)}</p>")
+    return (f"<p class='ord'>{_esc(', '.join(bits))}. "
+            + " &middot; ".join(links) + f".{_esc(cover)}</p>")
 
 
 @router.get("/flow/alert", include_in_schema=False)
@@ -561,7 +635,8 @@ def alert_receipt_page(request: Request,
                        s: str = Query(default=""), cp: str = Query(default=""),
                        k: str = Query(default=""), x: str = Query(default=""),
                        d: str = Query(default=""), t: str = Query(default=""),
-                       o: str = Query(default="premium")):
+                       o: str = Query(default="premium"),
+                       n: str = Query(default="")):
     """The member-facing page the Discord card links to.
 
     ⚠️ `o` IS NOT PART OF THE SCOPE AND MUST NEVER BECOME PART OF IT. The token
@@ -593,6 +668,7 @@ def alert_receipt_page(request: Request,
     cp1 = cp.upper()[:1]
     paid = _viewer_is_paid(request)
     order = "time" if o == "time" else "premium"
+    limit = _row_limit(n)
     r = build_receipt(s, cp1, k, x, d, paid)
     label = _contract_label(s, cp1, k, x)
 
@@ -622,10 +698,17 @@ def alert_receipt_page(request: Request,
             "which is premium that was hedged or paired rather than an outright bet.</p>")
 
     if paid:
-        rows = _order_prints(r.get("prints") or [], order)
+        # ⛔ CLUSTER FIRST, THEN RANK. Ranking raw prints puts each shard of one
+        # routed order in the table separately and lets a third of an order
+        # outrank a whole one somewhere else.
+        clusters = _cond.cluster_prints(r.get("prints") or []) or []
+        ranked = _order_prints(clusters, order)
+        shown = ranked if limit is None else ranked[:limit]
         parts.append(_render_ladder(r.get("sides") or {}))
-        parts.append(_render_prints(rows))
-        parts.append(_render_order_note(r, order, s, cp1, k, x, d, t))
+        parts.append(_render_prints(shown))
+        parts.append(_render_order_note(r, order, s, cp1, k, x, d, t,
+                                        shown=len(shown), total=len(ranked),
+                                        limit=limit))
     else:
         parts.append(
             "<div class='lock'><h2>The individual prints</h2>"

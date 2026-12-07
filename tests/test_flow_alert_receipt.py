@@ -496,7 +496,12 @@ def test_the_sort_order_is_NOT_part_of_the_signed_scope(client, tape, monkeypatc
         assert r.status_code == 200, f"o={order!r} must not break the token"
     # An unknown value falls back to the default rather than erroring.
     odd = client.get("/flow/alert", params={**q, "o": "banana"})
-    assert "Sorted by premium" in odd.text
+    # ⚰️ This read "Sorted by premium" until 2026-12-06, when the table became
+    # one row per ORDER and the footnote was rewritten. The rail is unchanged
+    # and is now stated both ways: an unknown `o` lands on the default ranking,
+    # and specifically NOT on time order.
+    assert "Show oldest first" in odd.text, "unknown o did not fall back to the default"
+    assert "Show biggest first" not in odd.text, "unknown o was treated as time order"
 
 
 def test_the_unpaid_tier_spends_no_vendor_quote_calls(client, tape, monkeypatch):
@@ -514,3 +519,140 @@ def test_the_unpaid_tier_spends_no_vendor_quote_calls(client, tape, monkeypatch)
     r = client.get("/flow/alert", params=_qs())
     assert r.status_code == 200
     assert "Where the premium hit the quote" not in r.text
+
+
+# ── 8. Ten orders, not three thousand prints ───────────────────────────────
+
+
+def _many(n_orders=40, per_order=3):
+    """A tape of `n_orders` distinct orders, each split into `per_order` fills.
+
+    Order i is 10s apart from its neighbours (so it cannot cluster with them),
+    priced uniquely (so price cannot merge them) and sized so that bigger
+    orders come LATER in tape order -- which is what makes a time-ordered
+    table and a size-ordered one visibly different.
+    """
+    rows = []
+    for i in range(n_orders):
+        size = 10 * (i + 1)
+        price = 1.0 + i          # unique per order
+        for j in range(per_order):
+            rows.append({
+                "ts_ns": 1_764_700_000_000_000_000 + i * 10_000_000_000 + j * 1_000_000,
+                "price": price, "size": size, "premium": size * price * 100.0,
+                "exchange": 1, "conditions": [227],
+                "is_cancel": False, "is_multi_leg": False,
+                "is_single_leg": True, "is_iso": False,
+                "is_extended_hours": False})
+    return rows
+
+
+def test_the_table_shows_TEN_orders_not_every_print(client, tape, monkeypatch):
+    """⛔⛔ THE DEFECT THIS SECTION IS ABOUT.
+
+    The measured NVDA session is 3,644 prints. A member on a phone opening an
+    alert about $51M cannot be handed every one of them, and the ones at the
+    top were the 07:30 one-lots.
+    """
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert html.count("<tr>") == far.DEFAULT_ROWS + 1, "header row plus ten orders"
+
+
+def test_the_page_SAYS_how_many_orders_it_is_hiding(client, tape, monkeypatch):
+    """⛔ Otherwise the tenth row reads as the smallest order of the session."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "Showing the 10 biggest of 40 orders" in html
+    assert "grouped from 120 tape prints" in html
+    assert "Show every order" in html
+
+
+def test_show_every_order_actually_shows_every_order(client, tape, monkeypatch):
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs(n="all")).text
+    assert html.count("<tr>") == 40 + 1
+    assert "Showing all 40 orders" in html
+
+
+def test_the_default_ranking_is_by_SIZE_and_not_the_tape_order(client, tape,
+                                                               monkeypatch):
+    """The biggest order is LAST on the tape, so tape order cannot produce it."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs()).text
+    body = html[html.index("<tbody>"):]
+    cells = body.split("<td>")
+    first_size = cells[4]                        # row 1, Size column
+    # order 39 is 3 fills of 400 = 1,200 contracts, and it is LAST on the tape
+    assert "1,200" in first_size, f"top row was not the biggest order: {first_size!r}"
+    sizes = [int(cells[4 + 6 * i].split("<")[0].replace(",", ""))
+             for i in range(far.DEFAULT_ROWS)]
+    assert sizes == sorted(sizes, reverse=True), f"rows are not size-ordered: {sizes}"
+    assert sizes[-1] < sizes[0]
+
+
+def test_an_unparsable_row_count_shows_the_default_not_everything(client, tape,
+                                                                  monkeypatch):
+    """⚠️ A mangled link must not hand a phone every row of the session."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    for bad in ("banana", "", "-1", "999999", "all; drop", "1e9"):
+        html = client.get("/flow/alert", params=_qs(n=bad)).text
+        assert html.count("<tr>") == far.DEFAULT_ROWS + 1, f"n={bad!r} escaped the cap"
+
+
+def test_the_row_count_is_NOT_part_of_the_signed_scope(client, tape, monkeypatch):
+    """⛔ Same rail as `o`: a view preference cannot invalidate a live link."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(12, 2)
+    for n in ("all", "5", "banana", "<script>", "../../etc/passwd"):
+        r = client.get("/flow/alert", params=_qs(n=n))
+        assert r.status_code == 200, f"n={n!r} broke the token"
+
+
+def test_a_rolled_up_row_admits_it_is_a_rollup(client, tape, monkeypatch):
+    """⛔ 3,999 as one print and 3,999 as three fills are different facts."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(3, 4)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "x4" in html, "a four-fill order did not carry its count badge"
+
+
+def test_a_single_print_order_carries_NO_count_badge(client, tape, monkeypatch):
+    """The control for the badge: it must mean something."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(3, 1)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "x1" not in html
+
+
+def test_ranking_is_by_CONTRACTS_and_premium_order_would_differ(client, tape,
+                                                                monkeypatch):
+    """⛔ The owner asked for size, and on this tape the two disagree.
+
+    A 5,000-lot at $0.10 is 5,000 contracts and $50,000; a 100-lot at $40.00 is
+    100 contracts and $400,000. Ranking by premium puts the small one first, so
+    this fixture can tell the two implementations apart -- which the ordinary
+    fixture cannot, because there size and premium rise together.
+    """
+    _paid(monkeypatch, True)
+    base = 1_764_700_000_000_000_000
+    tape["prints"] = [
+        {"ts_ns": base, "price": 0.10, "size": 5000, "premium": 50_000.0,
+         "exchange": 1, "conditions": [227], "is_cancel": False,
+         "is_multi_leg": False, "is_single_leg": True, "is_iso": False,
+         "is_extended_hours": False},
+        {"ts_ns": base + 60_000_000_000, "price": 40.00, "size": 100,
+         "premium": 400_000.0, "exchange": 1, "conditions": [227],
+         "is_cancel": False, "is_multi_leg": False, "is_single_leg": True,
+         "is_iso": False, "is_extended_hours": False},
+    ]
+    html = client.get("/flow/alert", params=_qs()).text
+    body = html[html.index("<tbody>"):]
+    cells = body.split("<td>")
+    assert "5,000" in cells[4], "the 5,000-lot is not first: ranked by premium"
+    assert "100" in cells[10], "the 100-lot is not second"

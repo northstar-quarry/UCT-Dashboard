@@ -496,3 +496,104 @@ def side_summary(prints: Optional[list[dict]]) -> dict:
         "graded_premium": graded,
         "ambiguous_premium": sided_premium - graded,
     }
+
+
+# ── 8. One order, not the shards the tape broke it into ────────────────────
+#
+# ⛔ A FILL IS NOT A PRINT. A single order routed across venues lands as several
+# prints at the same instant: on the measured NVDA 150C session the three rows
+# at 11:22:01 (1,599 + 1,200 + 1,200, all at 9.56) are one $3.8M order, and a
+# table that lists them separately reports the same order three times and ranks
+# each third of it against whole orders elsewhere. The owner's read of the page
+# is "what was the biggest thing that happened", so the row has to be the order.
+
+CLUSTER_WINDOW_NS = 2_000_000_000   # 2s; an order's shards land together
+
+
+def cluster_prints(prints: Optional[list[dict]],
+                   window_ns: int = CLUSTER_WINDOW_NS) -> Optional[list[dict]]:
+    """Group prints that landed together, as one row each.
+
+    Two prints join the same cluster when they share a `type` and the later one
+    is within `window_ns` of the cluster's FIRST print.
+
+    ⛔ THE WINDOW IS MEASURED FROM THE CLUSTER'S FIRST PRINT, NEVER FROM THE
+    PREVIOUS ONE. Chaining off the previous print lets a steady drizzle of fills
+    two seconds apart merge into one cluster spanning the whole session: every
+    gap passes the test, so the cluster never closes. Anchoring on the first
+    bounds every cluster to `window_ns` of real time, which is the only version
+    of "came in together" that stays true on a busy contract.
+
+    ⛔ TYPE AND PRICE SPLIT A CLUSTER, SIDE DOES NOT. A spread leg and an
+    outright block at one instant are two different orders and must not be
+    summed. Price is what keeps `price` an honest number: merging fills at 9.56
+    and 9.65 reports an average nobody traded at. Side is the opposite case:
+    one sweep crosses several venues whose quotes differ, so its shards
+    legitimately classify AA on one and A on another. Splitting on side would
+    shatter exactly the order this function exists to reassemble, so the
+    cluster keeps the full breakdown BY SIZE and names a dominant.
+
+    ⚠️ MEASURED, 2026-12-06, NVDA 150C: an exact same-SECOND rule does NOT do
+    what it sounds like. The three 11:22:01 prints that are visibly one 3,999
+    order carry different nanosecond stamps, so equality leaves them split; a
+    2s window joins them. Price in the key is what then keeps the 1-lot that
+    printed at a different price in the same breath out of the row.
+
+    ⚠️ A sweep that walks the book across three price levels is three rows, by
+    design. That is the cost of an honest `price`, and the count badge plus the
+    adjacent timestamps make the pattern legible anyway.
+
+    ⚠️ `price` is derived from the summed premium rather than copied off the
+    first print, so it stays consistent with `premium` by construction. Because
+    price is in the key the cluster is single-priced anyway, which is what
+    makes the column safe to label Price rather than an average.
+    """
+    if prints is None:
+        return None
+    rows = sorted((p for p in prints if p is not None),
+                  key=lambda p: int(p.get("ts_ns") or 0))
+
+    groups: list[list[dict]] = []
+    open_by_type: dict[tuple, tuple[int, list[dict]]] = {}
+    for p in rows:
+        ts = int(p.get("ts_ns") or 0)
+        ty = p.get("type") or print_type(p)
+        # round: the vendor's float price is not safe as a raw dict key
+        key = (ty, round(float(p.get("price") or 0.0), 4))
+        start_and_group = open_by_type.get(key)
+        if start_and_group is not None and ts - start_and_group[0] <= window_ns:
+            start_and_group[1].append(p)
+            continue
+        group = [p]
+        groups.append(group)
+        open_by_type[key] = (ts, group)
+
+    out = []
+    for g in groups:
+        size = sum(int(p.get("size") or 0) for p in g)
+        premium = sum(float(p.get("premium") or 0.0) for p in g)
+        by_side: dict[str, int] = {}
+        for p in g:
+            sd = p.get("side")
+            if sd:
+                by_side[sd] = by_side.get(sd, 0) + int(p.get("size") or 0)
+        # Dominant by SIZE, and ties break by the ladder's own order so the
+        # answer is stable rather than dict-insertion order.
+        dominant = None
+        if by_side:
+            dominant = max(by_side, key=lambda s: (by_side[s], -SIDE_CODES.index(s)))
+        out.append({
+            "ts_ns": int(g[0].get("ts_ns") or 0),
+            "end_ns": int(g[-1].get("ts_ns") or 0),
+            "type": g[0].get("type") or print_type(g[0]),
+            "size": size,
+            "premium": premium,
+            # size*100 is the contract multiplier the premium was built with
+            "price": (premium / (size * 100.0)) if size > 0 else 0.0,
+            "count": len(g),
+            "side": dominant,
+            "sides": by_side,
+            "mixed": len(by_side) > 1,
+            "is_extended_hours": any(p.get("is_extended_hours") for p in g),
+        })
+    return out
