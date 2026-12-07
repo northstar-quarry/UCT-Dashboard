@@ -1675,8 +1675,105 @@ def turn_codes(out) -> dict:
     return d
 
 
+def _ctx_targets(context) -> tuple[set, dict]:
+    """(every `ref` the context publishes, {normalised label: ref}) -- read here, never recorded."""
+    refs, labels = set(), {}
+    for section in (context or {}).values() if isinstance(context, dict) else ():
+        if isinstance(section, list):
+            for item in section:
+                if isinstance(item, dict) and isinstance(item.get("ref"), str) and item["ref"]:
+                    refs.add(item["ref"])
+                    if isinstance(item.get("label"), str) and item["label"].strip():
+                        labels.setdefault(item["label"].strip().lower(), item["ref"])
+    return refs, labels
+
+
+def _refs_in(value, refs: set) -> set:
+    """Every string anywhere inside `value` (dicts, lists) that is one of the context's refs."""
+    found, stack = set(), [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, str):
+            if v in refs:
+                found.add(v)
+        elif isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, list):
+            stack.extend(v)
+    return found
+
+
+def _op_args(op) -> dict:
+    a = op.get("args")
+    if isinstance(a, dict):
+        return a
+    if isinstance(op.get("args_json"), str):
+        try:
+            a = json.loads(op["args_json"])
+        except ValueError:
+            return {}
+        return a if isinstance(a, dict) else {}
+    return {}
+
+
+def signal_codes(kw, out) -> dict:
+    """batch 8j (design DESIGN-MODEL-ARCH-EVAL-1207 rev 3, G2): the routing signals S1, S2, S4 and S5 for ONE server turn,
+    computed from the request the router sent (`kw`) and the turn's envelope. COUNTS AND BOOLEANS ONLY: no text, no
+    ref, no label, no action name is ever returned. None = not applicable / not readable (the simulation excludes it).
+      S1 write_ops          ops whose capability is not marked `query: true` in the request's manifest (unknown = write)
+         distinct_targets   distinct string targets across the plan's ops
+         declared_changes   the envelope's own `changes` count (#4095) when it is an int, else None
+      S2 context_turn       the request carries history, a non-empty conversation_memory, or a pending proposal
+         plan_reads_prior_ref  an op targets a ref the conversation_memory names, or reads `from` a result that is not
+                            one of this plan's own `as` names
+      S4 need_groups_asked  the envelope asks for more groups (non-empty `need_groups`)
+      S5 clarified          disposition is clarify
+         matched_targets    (clarify only) distinct context targets the question's choices name, by ref or by exact label
+    """
+    kw = kw if isinstance(kw, dict) else {}
+    out = out if isinstance(out, dict) else {}
+    env = out.get("envelope") if isinstance(out.get("envelope"), dict) else {}
+    ctx = kw.get("context") if isinstance(kw.get("context"), dict) else {}
+    refs, labels = _ctx_targets(ctx)
+    mem = ctx.get("conversation_memory") if isinstance(ctx.get("conversation_memory"), dict) else {}
+    caps = {str(c.get("name")): c for c in (kw.get("capabilities") or []) if isinstance(c, dict)}
+    ops = env.get("ops")
+    ops = [o for o in ops if isinstance(o, dict)] if isinstance(ops, list) else None
+    d = {"write_ops": None, "distinct_targets": None}
+    if ops is not None:
+        d["write_ops"] = sum(1 for o in ops if (caps.get(str(o.get("action"))) or {}).get("query") is not True)
+        d["distinct_targets"] = len({o["target"] for o in ops if isinstance(o.get("target"), str) and o["target"]})
+    ch = env.get("changes")
+    d["declared_changes"] = ch if isinstance(ch, int) and not isinstance(ch, bool) and ch >= 0 else None
+    d["context_turn"] = bool(kw.get("history")) or bool(mem) or bool(kw.get("pending"))
+    prior = _refs_in(mem, refs)
+    own = {o["as"] for o in ops or [] if isinstance(o.get("as"), str)}
+    d["plan_reads_prior_ref"] = any(
+        (isinstance(o.get("target"), str) and o["target"] in prior)
+        or (isinstance(_op_args(o).get("from"), str) and _op_args(o)["from"] not in own)
+        for o in ops or [])
+    ng = env.get("need_groups")
+    d["need_groups_asked"] = isinstance(ng, list) and len(ng) > 0
+    d["clarified"] = env.get("disposition") == "clarify"
+    d["matched_targets"] = None
+    if d["clarified"]:
+        q = env.get("question") if isinstance(env.get("question"), dict) else {}
+        named = set()
+        for c in q.get("choices") if isinstance(q.get("choices"), list) else []:
+            if isinstance(c, dict):
+                if isinstance(c.get("ref"), str) and c["ref"] in refs:
+                    named.add(c["ref"])
+                elif isinstance(c.get("label"), str) and c["label"].strip().lower() in labels:
+                    named.add(labels[c["label"].strip().lower()])
+            elif isinstance(c, str) and c.strip().lower() in labels:
+                named.add(labels[c.strip().lower()])
+        d["matched_targets"] = len(named)
+    return d
+
+
 def wrap_run_turn(turn, model) -> None:
-    """Records turn_codes(...) per turn under the current item (the router calls turn.run_turn through the module)."""
+    """Records turn_codes(...) per turn under the current item (the router calls turn.run_turn through the module), and
+    (batch 8j) signal_codes(...) beside it, in a list of its own so the 8e server_turns pins are untouched."""
     orig = turn.run_turn
     if getattr(orig, "__bench_codes__", False):
         return
@@ -1685,6 +1782,11 @@ def wrap_run_turn(turn, model) -> None:
         out = orig(*args, **kw)
         try:
             model.item_rec().setdefault("server_turns", []).append(turn_codes(out))
+        except Exception:  # noqa: BLE001 -- telemetry never breaks a turn
+            pass
+        try:
+            sig = signal_codes(kw, out)
+            model.item_rec().setdefault("server_signals", []).append(sig)
         except Exception:  # noqa: BLE001 -- telemetry never breaks a turn
             pass
         return out
@@ -1974,6 +2076,8 @@ def cmd_run(a) -> int:
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
         measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
+        # batch 8j: routing signals S1/S2/S4/S5 per server turn (counts and booleans only; design rev 3, G2)
+        measured["server_signals"] = (model.per_item.get(it["id"]) or {}).get("server_signals") or []
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
