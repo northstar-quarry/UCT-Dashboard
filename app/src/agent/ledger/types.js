@@ -28,7 +28,7 @@
  *   | 'question' | 'card' | 'pick'
  *   | 'rail' | 'policy' | 'protected' | 'stale' | 'excluded' | 'failed' | 'limit'
  *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back' | 'abandoned'
- *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on'} Cause
+ *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on' | 'not-planned'} Cause
  */
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
 /** @typedef {{ row: string, step: StepId }} OpTag  the value under STEP_TAG */
@@ -253,7 +253,7 @@ export const CAUSES = Object.freeze({
   asked: Object.freeze(['question', 'card', 'pick']),
   refused: Object.freeze(['rail', 'policy', 'protected', 'stale', 'excluded', 'failed', 'limit', 'dependency', 'stopped',
     'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back', 'abandoned']),
-  unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on']),
+  unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on', 'not-planned']),
 })
 export const ALL_CAUSES = Object.freeze(Object.values(CAUSES).flat())
 export const STEP_KINDS = Object.freeze(['write', 'read', 'query', 'compute', 'answer', 'undo', 'control', 'correction'])

@@ -98,7 +98,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols, FAILED } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -3537,7 +3537,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (!v2Ref.current) v2Ref.current = createStepRunner()
         turnPath('model')
         L().onPath('v2')
-        await v2Ref.current.send({ text, voice, manageIndicators, pending: p?.kind === 'proposal' ? p : null }, v2DepsRef.current())
+        const v2End = await v2Ref.current.send({ text, voice, manageIndicators, pending: p?.kind === 'proposal' ? p : null }, v2DepsRef.current())
+        // PR-A (AUDIT-2): a v2 turn that ended with only a bare acknowledgement and nothing landed (steps.js said UCT's sentence)
+        // is accounted as the request's ONE not-planned step, exactly as v1's `unplanned` envelope
+        L().onEnvelope(v2End?.unplanned ? { disposition: 'answer', unplanned: true } : null, 'v2')
         return
       }
       let res, refMap, live, nl1Body = null, nl1Sel = null, rerouted = false
@@ -3746,6 +3749,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const streamed = live.settle(talk ? { text: env.reply, sources } : null)
       if (talk) {
         if (!streamed) push({ role: 'agent', text: env.reply, sources })
+        // PR-A (prose-only omission, case (a)): the model made this an apply/propose and no op was left (the server served
+        // its reply, marked `unplanned`): nothing was changed, and UCT's fixed sentence says so, unless the reply already
+        // does (`unplanned_said`). Shown only, never recorded: no outcome row, so nothing new reaches the model's history.
+        // The ledger accounts the request's own step from the envelope (ENVELOPE_MAP.unplanned → not-planned), ONE step.
+        if (env.unplanned && !env.unplanned_said) push({ role: 'refusal', text: FAILED })
         return
       }
       // the member's words this question is about stay with it, for the answer (screenUnnamedTargets)

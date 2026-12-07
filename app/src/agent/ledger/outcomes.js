@@ -9,6 +9,12 @@ import { CAUSES } from './types'
 
 const o = (outcome, cause, extra = {}) => Object.freeze({ outcome, cause, ...extra })
 
+// PR-A (AUDIT-1 12-06, FINAL): a plan the model made apply/propose with no op left is a silent non-action made visible —
+// the sibling of not-acted-on, so `unsupported`. Its name and group live HERE only (types.js CAUSES / ledger_stats.py
+// CAUSES list it; a pin holds the three together).
+export const NOT_PLANNED_OUTCOME = 'unsupported'
+export const NOT_PLANNED_CAUSE = 'not-planned'
+
 export const OUTCOME_MAP = Object.freeze({
   // done
   applied: o('done', 'applied'),
@@ -87,6 +93,8 @@ export const ACCOUNTING_KINDS = Object.freeze(['dependency-stopped', 'step-refus
 /** What the server recorded for a model turn the browser does not record() (disposition → outcome). */
 export const ENVELOPE_MAP = Object.freeze({
   answer: o('done', 'answered'),
+  // PR-A: an answer the server marked `unplanned` (the model's own apply/propose, no op left) is not answered: nothing was done
+  unplanned: o(NOT_PLANNED_OUTCOME, NOT_PLANNED_CAUSE),
   clarify: o('asked', 'question'),
   unsupported: o('unsupported', 'no-capability'),
 })
