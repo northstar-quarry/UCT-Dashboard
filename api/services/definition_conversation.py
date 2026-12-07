@@ -14918,6 +14918,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
+        result = with_read_caveats_said(result)                        # ⭐⭐ (speed5) a read's catalogue caveat, always said
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
@@ -16694,6 +16695,32 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
                 out["envelope"] = {**out["envelope"], "reply": said}
     except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
         logger.exception("[converse] the actions line failed")
+        return dict(result)
+    return out
+
+
+def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5) A BUILT answer that reads data with a catalogue caveat (`data_catalogue.READ_CAVEATS`: the
+    put/call ratio's open interest and start, implied volatility's start, insider filings' 180 days, short interest's
+    lag) always says it: each missing sentence is added after the reply. Read off what was BUILT (the patch's ops, the
+    script's source), never the request. A DISCLOSURE: never a refusal and never a cut. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        envelope = out.get("envelope") if isinstance(out.get("envelope"), Mapping) else {}
+        script = out.get("script") if isinstance(out.get("script"), Mapping) else {}
+        built = json.dumps(envelope.get("ops") or []) + " " + str(script.get("source") or script.get("pine") or "")
+        missing = data_catalogue.read_caveats_missing(out.get("reply"), built)
+        if not missing:
+            return out
+        said = " ".join([str(out.get("reply") or "").strip()] + missing).strip()
+        out["reply"] = said
+        if "reply" in envelope:
+            out["envelope"] = {**envelope, "reply": said}
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the read caveats failed")
         return dict(result)
     return out
 

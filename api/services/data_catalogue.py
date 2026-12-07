@@ -1321,3 +1321,34 @@ def with_ttm_quarter_line(reply: Any) -> str:
     """The reply with the door's own sentence after it (the last attempt fails soft)."""
     text = str(reply or "").strip()
     return text if TTM_QUARTER_NOTE in text else (text + " " if text else "") + TTM_QUARTER_NOTE
+
+#: ⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILD THAT READS ONE OF THESE SAYS ITS CAVEAT, WHATEVER THE MODEL
+#: WROTE. Asked for a put/call ratio, insider buying or implied volatility, the reply left out that the ratio is by open
+#: interest from a log that begins 2026-09-30, or that UCT holds 180 days of Form 4 filings, in 3 of 8 builds at either
+#: effort. Each sentence restates the read's own catalogue words (`formulaDataReads.json`; the test reads them):
+#: (read ids, patterns ALL of which a reply that already says it holds, the sentence)
+READ_CAVEATS: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str], ...] = (
+    (("EV-FOR-D0",), (r"open[\s-]+interest", r"2026-09-30"),
+     "The put/call ratio here is by open interest, not volume, from UCT's options log, which begins 2026-09-30."),
+    (("EV-FIV-D0",), (r"2026-09-30",),
+     "Implied volatility is the at-the-money value UCT's options log records at each close, so its history begins "
+     "when that log did (2026-09-30)."),
+    (("EV-FIN-D0",), (r"180\s+days",),
+     "Insider activity is read from SEC Form 4 filings, each counted the session after it was filed, over the last "
+     "180 days of filings UCT holds."),
+    (("EV-FSI-D0",), (r"(?:7|seven)(?:th)?\s+business\s+day",),
+     "Short interest is FINRA's report as UCT receives it, about 7 business days after its settlement date, so each "
+     "value lags the date it describes."),
+)
+
+
+def read_caveats_missing(reply: Any, built: Any) -> List[str]:
+    """The `READ_CAVEATS` sentences for each read the BUILT text (`built`: the patch's ops or the script, as text) names
+    by id, whose patterns the reply does not already all hold. Never raises ([])."""
+    try:
+        said, text = str(reply or ""), str(built or "")
+        return [line for ids, held, line in READ_CAVEATS
+                if any(re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", text) for i in ids)
+                and not all(re.search(h, said, re.I) for h in held)]
+    except Exception:                              # noqa: BLE001
+        return []
