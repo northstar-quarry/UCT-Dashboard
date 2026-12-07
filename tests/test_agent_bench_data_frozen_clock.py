@@ -170,6 +170,7 @@ def test_the_run_refuses_a_mismatched_store_before_any_model_client(tmp_path, mo
     monkeypatch.setattr(anthropic, "Anthropic", boom)
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "arm_kinds", lambda cat, root: sorted(cat.get("production_kinds") or []))   # batch 8k: this synthetic catalog's kinds
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": "x", "turns": []}]}, "0" * 64))
     monkeypatch.setattr(ab, "arm_env", lambda *_a: {})
     monkeypatch.setattr(ab, "pop_vendor_keys", lambda keep: [])

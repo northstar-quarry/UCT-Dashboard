@@ -122,7 +122,118 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "ffd60670ec1bec07e0b2b6b661c5f606c36e4b4e63671b97a3708dfdd909dfae": "chart-targeting-v1-half-b",
                # the flag evals' sets: plan repair (#4074) and asked-for (#4095)
                "4d89a6525b542ad08e3f30b01c56047b11feae17669e774e673263a72beaa8e7": "prcheck-4074-sealed-v1",
-               "7af26cc5c539520006875645ee09ab51ac16691820541cd9ba949aa8a24baba3": "prcheck-4095-sealed-v1"}
+               "7af26cc5c539520006875645ee09ab51ac16691820541cd9ba949aa8a24baba3": "prcheck-4095-sealed-v1",
+               # batch 8k (registered by sha only; the files are never read here):
+               # AUDIT-2's held-out NL set, C:/w/aud2-sealed/heldout/aud2-nl-1207.json (root aud2-sealed)
+               "458e3d11ec491483a76453d65765972d916b3dec0a8f83ce97d1c82cddb9e6f7": "aud2-nl-1207",
+               # AUDIT-1's NL set in agent-bench/2, C:/w/aud-probes/sealed/sealed-nl-1207-ab2.json, 16 items (root aud-probes).
+               # Its superseded pre-conversion file (34a8cca5…, not agent-bench/2) is deliberately NOT registered.
+               "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "sealed-nl-1207-ab2",
+               # AUDIT-2's plan-(A) set, C:/w/aud2-sealed/heldout/aud2-r59-1207.json, 3 items (root aud2-sealed)
+               "f30ba32be512c207a642386c44a3675fa69ea651208abd7192ba2cadaf8ebadf": "aud2-r59-1207"}
+# ── SLOT (follow-on batch; NOT registered yet): the PUBLIC set C:/w/AGENT-BENCH-PUBLIC/routing59-v1.json. A public set
+#    is pinned by --set-sha256 on the command line, not here; its FINAL sha256 follows from a5c1e (the interim b4a35be6…
+#    is deliberately not recorded as final). It must never appear in SEALED_SETS. ──
+# batch 8k: TWO sealed roots, one per AUDIT. A sealed set's raw run output is written ONLY under its OWN root, and nothing
+# of one root (a set file or a run's raw output) is ever written into the other. Every set above is AUDIT-2's
+# (aud2-sealed) unless SEALED_SET_ROOT names another root.
+SEALED_ROOTS = {"aud2-sealed": SEALED_ROOT, "aud-probes": r"C:\w\aud-probes\sealed"}
+SEALED_SET_ROOT = {"4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "aud-probes"}
+# where each 8k set was registered (documentation and the cross-root check; the runner still reads only --set)
+SEALED_SET_PATHS = {"458e3d11ec491483a76453d65765972d916b3dec0a8f83ce97d1c82cddb9e6f7": "C:/w/aud2-sealed/heldout/aud2-nl-1207.json",
+                    "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "C:/w/aud-probes/sealed/sealed-nl-1207-ab2.json",
+                    "f30ba32be512c207a642386c44a3675fa69ea651208abd7192ba2cadaf8ebadf": "C:/w/aud2-sealed/heldout/aud2-r59-1207.json"}
+# batch 8k (AUDIT-1, safety): the Console bound. Before ANY live (paid) run starts: the ledger's committed total (settled +
+# OPEN reservations) + this run's cap (--max-usd, the most it may add) must be ≤ CONSOLE_BOUND_USD, else the run is
+# refused before anything is reserved or sent, the refusal naming both figures. A CODE CONSTANT ONLY: no environment
+# variable, flag or file can raise it; the owner's cap file can only LOWER it (min(this, the ledger's cap)). It is
+# independent of the ledger's own min(cap file, 50) check: both must pass.
+CONSOLE_BOUND_USD = 45.0
+
+
+def console_bound_check(led, run_cap_usd: float) -> dict:
+    """{"committed", "run_cap", "bound"} when committed + run_cap ≤ bound; else Refused with both figures. `led`: the
+    ledger (committed() → (open reservations, settled actuals); cap() → min(cap file, 50), which may lower the bound)."""
+    reserved, settled = led.committed()
+    committed = float(reserved) + float(settled)
+    bound = min(CONSOLE_BOUND_USD, float(led.cap()))
+    if committed + float(run_cap_usd) > bound:
+        raise Refused(f"Console bound: ledger committed ${committed:.2f} (settled ${float(settled):.2f} + open ${float(reserved):.2f}) "
+                      f"+ this run's cap ${float(run_cap_usd):.2f} = ${committed + float(run_cap_usd):.2f} > ${bound:.2f}: "
+                      "refused, nothing reserved or sent")
+    return {"committed": round(committed, 6), "run_cap": float(run_cap_usd), "bound": bound}
+
+
+# batch 8k (AUDIT-1): the catalog (--catalog) is a VALIDATION catalog only: item action names and board labels. The data
+# kinds a run turns on (UCT_AGENT_DATA_KINDS) are the ARM's OWN product PROD_KINDS, read from its registry.js; a run whose
+# kinds differ from the validation catalog's is refused, and compare refuses two runs whose kinds differ.
+PROD_KINDS_FILE = "app/src/agent/qa/capabilityRegression/testing/registry.js"
+_PROD_KINDS_RE = re.compile(r"export const PROD_KINDS = \[(.*?)\]", re.S)
+
+
+def product_kinds(root: str) -> list[str]:
+    """The arm's PROD_KINDS (sorted), parsed from its registry.js; Refused when the file or the list cannot be read."""
+    p = os.path.join(root, *PROD_KINDS_FILE.split("/"))
+    try:
+        with open(p, encoding="utf-8") as fh:
+            m = _PROD_KINDS_RE.search(fh.read())
+    except OSError as e:
+        raise Refused(f"the arm's {PROD_KINDS_FILE} is unreadable ({type(e).__name__})") from e
+    kinds = re.findall(r"'([^']+)'", m.group(1)) if m else []
+    if not kinds:
+        raise Refused(f"no PROD_KINDS list in the arm's {PROD_KINDS_FILE}")
+    return sorted(set(kinds))
+
+
+def arm_kinds(catalog: dict, root: str) -> list[str]:
+    """The arm's own data kinds, refused unless they equal the validation catalog's production_kinds."""
+    kinds = product_kinds(root)
+    if kinds != sorted(set(catalog.get("production_kinds") or [])):
+        raise Refused("the arm's production kinds differ from the validation catalog's: refused (the arms must offer the same data kinds)")
+    return kinds
+
+
+def start_fingerprint(start) -> str | None:
+    """sha256 of an item's full-state snapshot before turn 1 (the wrong-action diff's baseline); None without one."""
+    return None if start is None else _sha(json.dumps(start, sort_keys=True, ensure_ascii=False, default=str))
+
+
+def _under(path: str, root: str) -> bool:
+    """Is `path` the root itself or inside it (by path components, case-insensitive on Windows; never a string prefix:
+    C:\\w\\aud2-sealedX is not under C:\\w\\aud2-sealed)."""
+    p, r = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))
+    try:
+        return os.path.commonpath([p, r]) == r
+    except ValueError:                   # different drives
+        return False
+
+
+def sealed_root_of(set_sha: str) -> str:
+    """The root key a sealed set belongs to (an unregistered sealed-visibility set: AUDIT-2's root, as before 8k)."""
+    return SEALED_SET_ROOT.get(set_sha, "aud2-sealed")
+
+
+def sealed_out_dir(set_sha: str, set_path: str, sealed_dir, public_out: str, roots: dict | None = None) -> str:
+    """batch 8k: the raw-output dir of a sealed run, refused unless it lies under the set's OWN root. Also refused: the
+    set file sitting under ANOTHER sealed root (a copy across roots), and the public output under another root (where it
+    may go otherwise is unchanged)."""
+    roots = SEALED_ROOTS if roots is None else roots
+    own_key = sealed_root_of(set_sha)
+    own = roots[own_key]
+    if not sealed_dir or not _under(sealed_dir, own):
+        raise Refused(f"a sealed set of root {own_key} needs --sealed-dir under {own}")
+    for key, root in roots.items():
+        if key == own_key:
+            continue
+        if _under(set_path, root):
+            raise Refused(f"this set belongs to root {own_key} but its file is under {root}: a set is never copied across roots")
+        if _under(sealed_dir, root):
+            raise Refused(f"raw output of a {own_key} set is never written under {root}")
+        if _under(public_out, root):
+            raise Refused(f"output of a {own_key} set is never written under {root}")
+    return os.path.abspath(sealed_dir)
+
+
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
@@ -1278,6 +1389,191 @@ def request_key(kw: dict) -> str:
     return hashlib.sha256(json.dumps(kw, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
+# batch 8k: recorded per model call. The rule `compare` applies to them (AUDIT-1's refinement, both AUDITs' plants):
+#   WITHIN one arm (the same product head: a replay or a repeated sample): any of the three differs → INCONCLUSIVE;
+#   ACROSS arms (master vs head): the model id must match, and the output-schema hash must match unless the head run
+#     declared --schema-may-differ (the PR's own diff touches the schema; recorded in its manifest) → else INCONCLUSIVE;
+#     the system-text hash is recorded and reported per item but is NOT a verdict input (a PR may change it on purpose).
+CALL_FP_KEYS = ("system_sha256", "schema_sha256", "model")
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def system_text(system) -> str:
+    """The assembled system text: a string as is; a list of blocks → their `text` fields joined in order (cache_control
+    and other block metadata are not text)."""
+    if isinstance(system, str):
+        return system
+    if isinstance(system, list):
+        return "\n".join(str(b.get("text", "")) if isinstance(b, dict) else str(getattr(b, "text", b)) for b in system)
+    return "" if system is None else str(system)
+
+
+def output_schema(kw: dict):
+    """The output schema JSON the call was held to: output_config.format.schema (planner v1); with none, the tools the
+    call offered (planner v2's tool loop, where each tool's input_schema is the output contract); else None."""
+    schema = ((kw.get("output_config") or {}).get("format") or {}).get("schema")
+    if schema is not None:
+        return schema
+    return kw.get("tools")
+
+
+def call_fingerprint(kw: dict) -> dict:
+    """sha256(assembled system text), sha256(output schema JSON, sort_keys) and the model id of ONE model call."""
+    schema = output_schema(kw)
+    return {"system_sha256": _sha(system_text(kw.get("system"))),
+            "schema_sha256": None if schema is None else _sha(json.dumps(schema, sort_keys=True, ensure_ascii=False, default=str)),
+            "model": kw.get("model")}
+
+
+def verdict_keys(cross_arm: bool, schema_may_differ: bool) -> tuple:
+    """The per-call fields whose difference makes an item INCONCLUSIVE (see CALL_FP_KEYS' rule)."""
+    if not cross_arm:
+        return CALL_FP_KEYS
+    return ("model",) if schema_may_differ else ("schema_sha256", "model")
+
+
+def pair_calls(calls_a, calls_b, cross_arm: bool = False, schema_may_differ: bool = False) -> tuple[list[str], list[str]]:
+    """(why, notes) for an item's paired calls (run A vs run B, in call order). `why` = the reasons the pair does not ask
+    the same question (non-empty → INCONCLUSIVE): missing fingerprints, a different call count, or a differing verdict
+    field (verdict_keys). `notes` = recorded differences that are NOT a verdict input (across arms: the system text)."""
+    if not isinstance(calls_a, list) or not isinstance(calls_b, list):
+        return ["per-call hashes missing"], []
+    why, notes = [], []
+    if len(calls_a) != len(calls_b):
+        why.append(f"call count {len(calls_a)} vs {len(calls_b)}")
+    keys = verdict_keys(cross_arm, schema_may_differ)
+    for i, (x, y) in enumerate(zip(calls_a, calls_b)):
+        if not isinstance(x, dict) or not isinstance(y, dict) or any(k not in x or k not in y for k in CALL_FP_KEYS):
+            why.append(f"call {i + 1}: per-call hashes missing")
+            continue
+        for k in CALL_FP_KEYS:
+            if x[k] != y[k]:
+                (why if k in keys else notes).append(f"call {i + 1}: {k} differs")
+    return why, notes
+
+
+def compare_items(res_a: list, res_b: list, cross_arm: bool = False, schema_may_differ: bool = False,
+                  audit_judged: bool = False) -> dict:
+    """Pair the two runs' items by id. An item whose paired calls fail pair_calls is INCONCLUSIVE: it never counts as pass
+    or fail on either side. Returns {"items": {id: {"status": "PAIRED"|"INCONCLUSIVE", "why": [...], "notes": [...]}},
+    "dims": {dim: {"a": (pass, fail), "b": (pass, fail)}} over the PAIRED items only, "inconclusive": n}."""
+    by_b = {r["id"]: r for r in res_b}
+    items, paired = {}, []
+    for ra in res_a:
+        rb = by_b.get(ra["id"])
+        if rb is None:
+            items[ra["id"]] = {"status": "INCONCLUSIVE", "why": ["not in both runs"], "notes": []}
+            continue
+        why, notes = pair_calls((ra.get("measured") or {}).get("call_fps"), (rb.get("measured") or {}).get("call_fps"),
+                                cross_arm, schema_may_differ)
+        # an allowed cross-arm fixture difference (fixture_gate): every item goes to AUDIT judgment, never counted
+        items[ra["id"]] = {"status": "INCONCLUSIVE" if why else (AUDIT_JUDGED if audit_judged else "PAIRED"), "why": why, "notes": notes}
+        if not why and not audit_judged:
+            paired.append((ra, rb))
+    for rid in by_b:
+        items.setdefault(rid, {"status": "INCONCLUSIVE", "why": ["not in both runs"], "notes": []})
+    return _dims_of(items, paired)
+
+
+def _dims_of(items: dict, paired: list) -> dict:
+    dims = {}
+    for d in DIMENSIONS:
+        cnt = lambda rs: (sum(1 for r in rs if r["dims"].get(d) == "pass"), sum(1 for r in rs if r["dims"].get(d) == "fail"))  # noqa: E731
+        dims[d] = {"a": cnt([p[0] for p in paired]), "b": cnt([p[1] for p in paired])}
+    return {"items": items, "dims": dims, "inconclusive": sum(1 for v in items.values() if v["status"] == "INCONCLUSIVE"),
+            "audit_judged": sum(1 for v in items.values() if v["status"] == AUDIT_JUDGED)}
+
+
+# batch 8k (C-2): a head arm records its merge-base with the master arm's commit; compare refuses a pair where the master
+# arm's commit is not an ancestor of the head. No automatic re-run of any kind follows a refusal or an INCONCLUSIVE.
+COMPARE_KEEP = ("arm", "spent_usd", "stopped", "vitest_exit", "seconds", "ledger_after", "notes", "console_bound")
+CROSS_ARM_KEYS = ("product_head", "product_root", "product_merges", "master_arm", "schema_may_differ")
+# batch 8k (both AUDITs, strictest): across arms the fixture code may differ ONLY IF (i) every differing FIXTURE_CODE file
+# is in the head's own diff against its pinned master base (master_arm.diff_files) AND (ii) the start-state fingerprint
+# (sha256 of the full-state snapshot before turn 1, start_fingerprints) of every item the runs share is identical at both
+# arms. Otherwise the compare is REFUSED. When it is allowed, the report names every differing file ("fixture changed:
+# <file>") and EVERY item of the pair is AUDIT-JUDGED: never an automatic PASS or FAIL. Strict within an arm.
+FIXTURE_KEYS = ("fixture_code_sha256", "start_fingerprints")
+AUDIT_JUDGED = "AUDIT-JUDGED"
+
+
+def full_commit(s: str) -> str:
+    """argparse type for --master-arm-commit: a full 40-hex commit id (a short or symbolic ref is refused)."""
+    if not re.fullmatch(r"[0-9a-f]{40}", s or ""):
+        raise argparse.ArgumentTypeError("--master-arm-commit takes a full 40-hex commit")
+    return s
+
+
+def master_arm_record(root: str, head: str, master_commit: str | None):
+    """{"commit", "merge_base", "master_is_ancestor"} for a head run given --master-arm-commit; None without one. The
+    master commit is an ancestor of the head exactly when their merge-base IS the master commit."""
+    if not master_commit:
+        return None
+    try:
+        mb = subprocess.run(["git", "merge-base", head, master_commit], cwd=root or REPO, capture_output=True, text=True,
+                            check=True).stdout.strip()
+    except Exception:  # noqa: BLE001
+        mb = None
+    try:            # the head's OWN diff against its pinned master base: the only files a cross-arm fixture diff may touch
+        diff = sorted(x.strip().replace("\\", "/") for x in subprocess.run(
+            ["git", "diff", "--name-only", f"{master_commit}...{head}"], cwd=root or REPO, capture_output=True, text=True,
+            check=True).stdout.splitlines() if x.strip())
+    except Exception:  # noqa: BLE001
+        diff = None
+    return {"commit": master_commit, "merge_base": mb, "master_is_ancestor": bool(mb) and mb == master_commit, "diff_files": diff}
+
+
+def compare_mode(ma: dict, mb: dict) -> dict:
+    """{"cross_arm", "schema_may_differ"} for two run manifests, or Refused. The same product head → WITHIN one arm (every
+    field but the arm config must match, as before 8k). Different heads → ACROSS arms: one run must be the head arm, its
+    master_arm.commit naming the other run's product head, with master an ancestor of it (C-2); the head run's
+    --schema-may-differ declaration is read from its manifest; every other field must match."""
+    # batch 8k: the arms must offer the same data kinds (each arm's OWN product PROD_KINDS, recorded at run time)
+    if sorted(ma.get("production_kinds") or []) != sorted(mb.get("production_kinds") or []):
+        raise Refused("the two runs' production_kinds differ: compare refused")
+    if ma.get("product_head") == mb.get("product_head"):
+        da, db = ({k: v for k, v in m.items() if k not in COMPARE_KEEP} for m in (ma, mb))
+        if da != db:
+            raise Refused(f"the manifests differ outside the arm config: {sorted(k for k in set(da) | set(db) if da.get(k) != db.get(k))}")
+        return {"cross_arm": False, "schema_may_differ": False, "fixture_changed": []}
+    heads = [(h, m) for h, m in ((ma, mb), (mb, ma)) if (h.get("master_arm") or {}).get("commit") == m.get("product_head")]
+    if not heads:
+        raise Refused("across arms (different product heads) the head run must record --master-arm-commit = the master run's product head")
+    head, _master = heads[0]
+    if not head["master_arm"].get("master_is_ancestor"):
+        raise Refused(f"the master arm's commit {head['master_arm'].get('commit')} is not an ancestor of the head "
+                      f"(merge-base {head['master_arm'].get('merge_base')}): compare refused")
+    skip = COMPARE_KEEP + CROSS_ARM_KEYS + FIXTURE_KEYS
+    da, db = ({k: v for k, v in m.items() if k not in skip} for m in (ma, mb))
+    if da != db:
+        raise Refused(f"the manifests differ outside the arm config and the product head: {sorted(k for k in set(da) | set(db) if da.get(k) != db.get(k))}")
+    return {"cross_arm": True, "schema_may_differ": bool(head.get("schema_may_differ")), "fixture_changed": fixture_gate(ma, mb, head)}
+
+
+def fixture_gate(ma: dict, mb: dict, head: dict) -> list:
+    """Across arms: the FIXTURE_CODE files that differ (sorted), when the difference is ALLOWED (see FIXTURE_KEYS); else
+    Refused. [] = identical fixture code (and then the start fingerprints must still match: a board that differs at the
+    same fixture code is not the same question either)."""
+    fa, fb = ma.get("fixture_code_sha256") or {}, mb.get("fixture_code_sha256") or {}
+    changed = sorted(f for f in set(fa) | set(fb) if fa.get(f) != fb.get(f))
+    if changed:
+        in_diff = set(head["master_arm"].get("diff_files") or [])
+        outside = [f for f in changed if f not in in_diff]
+        if head["master_arm"].get("diff_files") is None or outside:
+            raise Refused(f"fixture code differs across arms outside the head's own diff against its master base: {outside or changed}: compare refused")
+    sa, sb = ma.get("start_fingerprints"), mb.get("start_fingerprints")
+    if not isinstance(sa, dict) or not isinstance(sb, dict):
+        raise Refused("a run records no start-state fingerprints: compare refused")
+    shared = set(sa) & set(sb)
+    moved = sorted(i for i in shared if not sa[i] or sa[i] != sb[i])
+    if moved:
+        raise Refused(f"the start state of {len(moved)} item(s) differs across arms ({', '.join(moved[:5])}): compare refused")
+    return changed
+
+
 class _O:
     def __init__(self, **kw):
         self.__dict__.update(kw)
@@ -1489,7 +1785,9 @@ class Model:
         rec["calls"].append({"key": key, "kind": "plan" if is_plan else "side", "ms": ms, "usd": round(usd, 6), "worst_usd": round(worst, 6),
                              "request_bytes": ledger.request_bytes(kw), **{k: u.get(k, 0) for k in ("input", "cache_read", "cache_write", "output")},
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
-                             "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model")})
+                             "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
+                             # batch 8k: what `compare` pairs on (CALL_FP_KEYS): system text, output schema, model id
+                             **call_fingerprint(kw)})
         return resp
 
 
@@ -1940,15 +2238,26 @@ def cmd_run(a) -> int:
         raise Refused("k > 1 is not built in this version")
     catalog = load_catalog(a.catalog, a.catalog_sha256)
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
+    # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
+    catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
+    console_bound = None
+    if a.mode == "live":
+        # batch 8k (AUDIT-1): the Console bound, before any directory, reservation or send
+        from tools import agent_eval_ledger as _ledger_mod
+        try:
+            console_bound = console_bound_check(_ledger_mod.Ledger(), a.max_usd)
+        except _ledger_mod.LedgerRefused as e:
+            raise Refused(f"Console bound: the ledger could not be read ({e}): refused, nothing reserved or sent") from e
+        print(f"Console bound: committed ${console_bound['committed']:.2f} + run cap ${console_bound['run_cap']:.2f} "
+              f"<= ${console_bound['bound']:.2f}: ok")
     sealed = doc["visibility"] == "sealed"
     if a.mode == "oracle" and (sealed or not any(t.get("oracle_plan") for it in doc["items"] for t in it["turns"])):
         raise Refused("--mode oracle runs PUBLIC items that carry oracle_plan")
     out = os.path.abspath(a.out)
     raw_dir = out
     if sealed:
-        if not a.sealed_dir or not os.path.abspath(a.sealed_dir).lower().startswith(os.path.abspath(SEALED_ROOT).lower()):
-            raise Refused(f"a sealed set needs --sealed-dir under {SEALED_ROOT}")
-        raw_dir = os.path.abspath(a.sealed_dir)
+        # batch 8k: under the set's OWN sealed root only (sealed_out_dir); never across roots
+        raw_dir = sealed_out_dir(set_sha, a.set, a.sealed_dir, out)
     for d in {out, raw_dir}:
         if os.path.isdir(d) and os.listdir(d):
             raise Refused(f"{d} is not empty")
@@ -2115,14 +2424,19 @@ def cmd_run(a) -> int:
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
                     "panel_ms": sum(t.get("panel_ms") or 0 for t in r.get("turns") or []),
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
-                    "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls]}
+                    "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls],
+                    # batch 8k: per call, in order: sha256(system text), sha256(output schema), model id (hashes + ids only)
+                    "call_fps": [{k: c.get(k) for k in CALL_FP_KEYS} for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
         measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
         # batch 8j: routing signals S1/S2/S4/S5 per server turn (counts and booleans only; design rev 3, G2)
         measured["server_signals"] = (model.per_item.get(it["id"]) or {}).get("server_signals") or []
         measured["rail_signals"] = rail_signals(r)          # batch 8j (2): S5 for the browser rails, per panel turn
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
-                        "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
+                        "measured": measured, "product_head": product_head, "product_merges": merges,
+                        # batch 8k: the start state's fingerprint (a hash only; the cross-arm fixture gate compares it)
+                        "start_sha256": start_fingerprint(r.get("start")),
+                        **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"id": it["id"], "wrong_if": it["wrong_if"], "why": s.get("why"), "record": r,
@@ -2134,6 +2448,14 @@ def cmd_run(a) -> int:
     manifest = {"schema": "agent-bench/2", "set_sha256": set_sha, "visibility": doc["visibility"], "items": [it["id"] for it in items],
                 "catalog_sha256": a.catalog_sha256, "fixture_code_sha256": {f: sha256_file(os.path.join(PRODUCT, f)) for f in FIXTURE_CODE},
                 "product_root": PRODUCT, "product_head": git_head(PRODUCT), "product_merges": merges,
+                # batch 8k: the head arm's merge-base with the master arm's commit (C-2), and the schema-diff declaration
+                "master_arm": master_arm_record(PRODUCT, git_head(PRODUCT), getattr(a, "master_arm_commit", None)),
+                "schema_may_differ": bool(getattr(a, "schema_may_differ", False)),
+                # batch 8k: the arm's own data kinds; the catalog's role; each item's start-state fingerprint (hash only)
+                "production_kinds": catalog["production_kinds"],
+                "catalog_role": "validation only (item action names, board labels); data kinds = the arm's own PROD_KINDS",
+                "start_fingerprints": {r["id"]: r.get("start_sha256") for r in results},
+                "console_bound": console_bound,
                 "runner_commit": git_head(), "runner_sha256": sha256_file(SELF), "test_sha256": sha256_file(test_file),
                 "arm": {"planner": a.arm, "model": a.model, "effort": a.effort, "mode": a.mode, "flags": arm_env(a, catalog),
                         "sampling_seen": sample or ["provider defaults (no sampling parameter sent)"], "k": a.k},
@@ -2603,14 +2925,26 @@ def cmd_compare(a) -> int:
     for m in ms:
         if m["arm"]["mode"] in ("stub", "oracle"):
             raise Refused(f"a {m['arm']['mode']} run is not an arm: compare refuses it")
-    keep = ("arm", "spent_usd", "stopped", "vitest_exit", "seconds", "ledger_after", "notes")
-    da, db = ({k: v for k, v in m.items() if k not in keep} for m in ms)
-    if da != db:
-        raise Refused(f"the manifests differ outside the arm config: {sorted(k for k in set(da) | set(db) if da.get(k) != db.get(k))}")
+    # batch 8k: within one arm or across arms (compare_mode, C-2 ancestor check); items paired by id, an item failing the
+    # per-call rule is INCONCLUSIVE and never counts as pass or fail (compare_items). Ids, statuses and reason codes only.
+    mode = compare_mode(ms[0], ms[1])
+    cmp = compare_items(rs[0], rs[1], mode["cross_arm"], mode["schema_may_differ"], audit_judged=bool(mode["fixture_changed"]))
     lines = ["| dimension | A pass/fail | B pass/fail |", "|---|---|---|"]
     for d in DIMENSIONS:
-        f = lambda res: f"{sum(1 for r in res if r['dims'].get(d) == 'pass')}/{sum(1 for r in res if r['dims'].get(d) == 'fail')}"  # noqa: E731
-        lines.append(f"| {d} | {f(rs[0])} | {f(rs[1])} |")
+        (pa, fa), (pb, fb) = cmp["dims"][d]["a"], cmp["dims"][d]["b"]
+        lines.append(f"| {d} | {pa}/{fa} | {pb}/{fb} |")
+    lines += ["", f"{'across arms (master vs head)' if mode['cross_arm'] else 'within one arm'}"
+                  + (", schema may differ (declared by the head run)" if mode["schema_may_differ"] else "")]
+    lines += [f"fixture changed: {f}" for f in mode["fixture_changed"]]
+    if mode["fixture_changed"]:
+        lines.append(f"every item of this pair is {AUDIT_JUDGED} (an allowed fixture-code difference): no automatic PASS or FAIL")
+    lines.append(f"items: {len(cmp['items'])}, paired {len(cmp['items']) - cmp['inconclusive'] - cmp['audit_judged']}, "
+                 f"{AUDIT_JUDGED} {cmp['audit_judged']}, INCONCLUSIVE {cmp['inconclusive']} (paired calls differ: never PASS or FAIL)")
+    for rid, v in sorted(cmp["items"].items()):
+        if v["status"] == "INCONCLUSIVE":
+            lines.append(f"- {rid}: INCONCLUSIVE ({'; '.join(v['why'])})")
+        if v.get("notes"):
+            lines.append(f"- {rid}: recorded, not a verdict input ({'; '.join(v['notes'])})")
     print("\n".join(lines))
     return 0
 
@@ -2775,6 +3109,88 @@ def selftest(quiet: bool = False) -> str | None:
     tf = _ws([{**base["charts"][0], "timeframe": "W"}])
     checks.append(("a field outside the allowed chart field is a wrong action",
                    bool(changed_areas(base, tf) - areas_of_subject("chart[1].symbol", tf, base))))
+    # batch 8k: the six PLANTS both AUDITs required for the per-call hash rule, C-2 and the two sealed roots.
+    fp_kw = {"model": "m1", "system": [{"type": "text", "text": "sys"}], "output_config": {"format": {"schema": {"properties": {"disposition": {}}}}}}
+    fp = call_fingerprint(fp_kw)
+    fp_sys = call_fingerprint({**fp_kw, "system": [{"type": "text", "text": "sys2"}]})
+    fp_schema = call_fingerprint({**fp_kw, "output_config": {"format": {"schema": {"properties": {"reply": {}}}}}})
+    fp_model = call_fingerprint({**fp_kw, "model": "m2"})
+    res = lambda fps, dim="pass": {"id": "t", "family": "f", "status": "PASS", "dims": {d: dim for d in DIMENSIONS}, "measured": {"call_fps": fps}}  # noqa: E731
+    inc = lambda c: c["items"]["t"]["status"] == "INCONCLUSIVE" and all(v == {"a": (0, 0), "b": (0, 0)} for v in c["dims"].values())  # noqa: E731
+    same = compare_items([res([fp])], [res([fp], "fail")])
+    checks.append(("identical paired calls pair and count", same["items"]["t"]["status"] == "PAIRED" and same["dims"]["intent"] == {"a": (1, 0), "b": (0, 1)}))
+    cross_sys = compare_items([res([fp])], [res([fp_sys], "fail")], cross_arm=True)
+    checks.append(("PLANT 1: a cross-arm system-text difference is NOT INCONCLUSIVE (recorded only)",
+                   cross_sys["items"]["t"]["status"] == "PAIRED" and cross_sys["items"]["t"]["notes"] == ["call 1: system_sha256 differs"]
+                   and cross_sys["dims"]["intent"] == {"a": (1, 0), "b": (0, 1)}))
+    checks.append(("PLANT 2: a within-arm system-text mismatch is INCONCLUSIVE", inc(compare_items([res([fp])], [res([fp_sys], "fail")]))))
+    checks.append(("PLANT 3: a cross-arm schema mismatch with no schema-diff declaration is INCONCLUSIVE",
+                   inc(compare_items([res([fp])], [res([fp_schema], "fail")], cross_arm=True))))
+    checks.append(("PLANT 3 twin: declared (--schema-may-differ), the cross-arm schema difference pairs",
+                   compare_items([res([fp])], [res([fp_schema])], cross_arm=True, schema_may_differ=True)["items"]["t"]["status"] == "PAIRED"))
+    checks.append(("PLANT 3 within one arm: a schema mismatch is INCONCLUSIVE, declared or not",
+                   inc(compare_items([res([fp])], [res([fp_schema])], cross_arm=False, schema_may_differ=True))))
+    checks.append(("PLANT 4: a model mismatch is INCONCLUSIVE within one arm and across arms (declared or not)",
+                   all(inc(compare_items([res([fp])], [res([fp_model])], cross_arm=c, schema_may_differ=s)) for c, s in ((False, False), (True, False), (True, True)))))
+    checks.append(("a call missing from one run is INCONCLUSIVE", inc(compare_items([res([fp, fp])], [res([fp])], cross_arm=True))))
+    checks.append(("a run with no per-call hashes is INCONCLUSIVE", inc(compare_items([res(None)], [res(None)]))))
+    fx = "app/src/agent/qa/capabilityRegression/testing/harness.jsx"
+    man = {"schema": "agent-bench/2", "set_sha256": "s", "arm": {"mode": "replay"}, "master_arm": None, "schema_may_differ": False,
+           "production_kinds": ["quote"], "fixture_code_sha256": {fx: "1", "app/src/agent/__fixtures__/board.js": "2"},
+           "start_fingerprints": {"t": "s1"}}
+    mst, hd = "a" * 40, "b" * 40
+    head_ok = {**man, "product_head": hd, "master_arm": {"commit": mst, "merge_base": mst, "master_is_ancestor": True, "diff_files": [fx]}}
+    head_bad = {**man, "product_head": hd, "master_arm": {"commit": mst, "merge_base": "c" * 40, "master_is_ancestor": False, "diff_files": [fx]}}
+
+    def refused(f):
+        try:
+            f()
+        except Refused:
+            return True
+        return False
+    checks.append(("PLANT 5: a compare where master is not an ancestor of the head is REFUSED",
+                   refused(lambda: compare_mode({**man, "product_head": mst}, head_bad)) and refused(lambda: compare_mode(head_bad, {**man, "product_head": mst}))))
+    checks.append(("PLANT 5 twin: master an ancestor -> across arms; the head's declaration is read",
+                   compare_mode({**man, "product_head": mst}, {**head_ok, "schema_may_differ": True}) == {"cross_arm": True, "schema_may_differ": True, "fixture_changed": []}))
+    checks.append(("across arms with no master-arm record is REFUSED", refused(lambda: compare_mode({**man, "product_head": mst}, {**man, "product_head": hd}))))
+    # the arms' data kinds (AUDIT-2's plant): two runs whose production_kinds differ are REFUSED, within or across arms
+    checks.append(("two runs whose production_kinds differ are REFUSED",
+                   refused(lambda: compare_mode({**man, "product_head": mst}, {**head_ok, "production_kinds": ["quote", "quotes"]}))
+                   and refused(lambda: compare_mode(man, {**man, "production_kinds": []}))))
+    # the cross-arm fixture-code rule (both AUDITs): (a)-(d)
+    mst_m = {**man, "product_head": mst}
+    fx_changed = {**man["fixture_code_sha256"], fx: "9"}
+    allowed = compare_mode(mst_m, {**head_ok, "fixture_code_sha256": fx_changed})
+    checks.append(("FIXTURE (a): a file in the PR's diff with identical start states is allowed and named", allowed["fixture_changed"] == [fx]))
+    outside = {**man["fixture_code_sha256"], "app/src/agent/__fixtures__/board.js": "9"}
+    checks.append(("FIXTURE (b): a fixture file outside the PR's diff is REFUSED",
+                   refused(lambda: compare_mode(mst_m, {**head_ok, "fixture_code_sha256": outside}))))
+    checks.append(("FIXTURE (c): a diff file that changes a used board's start state is REFUSED",
+                   refused(lambda: compare_mode(mst_m, {**head_ok, "fixture_code_sha256": fx_changed, "start_fingerprints": {"t": "s2"}}))))
+    checks.append(("FIXTURE (d): a diff file that changes only an unused board is allowed (no shared item's start moved)",
+                   compare_mode(mst_m, {**head_ok, "fixture_code_sha256": fx_changed, "start_fingerprints": {"t": "s1", "unused": "s9"}})["fixture_changed"] == [fx]))
+    aj = compare_items([res([fp])], [res([fp], "fail")], cross_arm=True, audit_judged=True)
+    checks.append(("an allowed fixture difference makes every item AUDIT-JUDGED, never counted as PASS or FAIL",
+                   aj["items"]["t"]["status"] == AUDIT_JUDGED and aj["audit_judged"] == 1 and all(v == {"a": (0, 0), "b": (0, 0)} for v in aj["dims"].values())))
+    # the Console bound (AUDIT-1): committed (settled + OPEN) + this run's cap must be <= $45.00
+    led = lambda reserved, settled, cap=50.0: types.SimpleNamespace(committed=lambda: (reserved, settled), cap=lambda: cap)  # noqa: E731
+    checks.append(("CONSOLE: committed + cap = $45.01 is REFUSED", refused(lambda: console_bound_check(led(10.0, 30.0), 5.01))))
+    checks.append(("CONSOLE: committed + cap = $45.00 is allowed", console_bound_check(led(10.0, 30.0), 5.0)["bound"] == 45.0))
+    checks.append(("CONSOLE: open reservations count", refused(lambda: console_bound_check(led(5.01, 0.0), 40.0))))
+    checks.append(("CONSOLE: the cap file can only lower the bound", refused(lambda: console_bound_check(led(0.0, 0.0, 20.0), 20.01))
+                   and refused(lambda: console_bound_check(led(0.0, 0.0, 50.0), 45.01))))
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        ra, rb = os.path.join(td, "aud2-sealed"), os.path.join(td, "aud-probes", "sealed")
+        two = {"aud2-sealed": ra, "aud-probes": rb}
+        a_sha, b_sha = "458e3d11ec491483a76453d65765972d916b3dec0a8f83ce97d1c82cddb9e6f7", "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b"
+        pub = os.path.join(td, "pub")
+        checks.append(("PLANT 6: a root-A set writes under A and never under B",
+                       sealed_out_dir(a_sha, os.path.join(ra, "s.json"), os.path.join(ra, "r"), pub, two) == os.path.abspath(os.path.join(ra, "r"))
+                       and refused(lambda: sealed_out_dir(a_sha, os.path.join(ra, "s.json"), os.path.join(rb, "r"), pub, two))))
+        checks.append(("PLANT 6: a root-B set writes under B and never under A",
+                       sealed_out_dir(b_sha, os.path.join(rb, "s.json"), os.path.join(rb, "r"), pub, two) == os.path.abspath(os.path.join(rb, "r"))
+                       and refused(lambda: sealed_out_dir(b_sha, os.path.join(rb, "s.json"), os.path.join(ra, "r"), pub, two))))
     for name, passed in checks:
         if not quiet:
             print(f"{'ok  ' if passed else 'FAIL'} {name}")
@@ -2830,6 +3246,10 @@ def main(argv=None) -> int:
     r.add_argument("--timeout-s", type=float, default=60.0)
     r.add_argument("--out", required=True)
     r.add_argument("--sealed-dir")
+    # batch 8k: a HEAD arm names the master arm's commit (its merge-base is recorded; compare refuses when master is not an
+    # ancestor), and declares when the PR's own diff touches the output schema (cross-arm schema hashes may then differ)
+    r.add_argument("--master-arm-commit", type=full_commit)
+    r.add_argument("--schema-may-differ", action="store_true")
     r.add_argument("--product-root", help="run the product code of this worktree (made by `provision`); the runner stays this one")
     r.add_argument("--product-head", help="with --product-root: the full sha of HEAD there (REQUIRED for live; the root must be clean apart from the overlay)")
     r.add_argument("--data-store", help="a directory for the fixture data store (tools/agent_bench_data.py): built, installed, data items scored")

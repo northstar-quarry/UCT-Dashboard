@@ -91,6 +91,7 @@ def test_cmd_run_pops_inherited_flags_before_the_arm_and_sets_only_the_given(tmp
         raise _Probe()
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "arm_kinds", lambda cat, root: sorted(cat.get("production_kinds") or []))   # batch 8k: this synthetic catalog's kinds
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": []}, "0" * 64))
     monkeypatch.setattr(ab, "arm_env", arm_env)
     monkeypatch.setattr(ab, "pop_vendor_keys", stop)
@@ -108,6 +109,7 @@ def test_the_arm_may_never_set_an_allowlisted_flag(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "environ", dict(os.environ))
     monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
     monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "arm_kinds", lambda cat, root: sorted(cat.get("production_kinds") or []))   # batch 8k: this synthetic catalog's kinds
     monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": []}, "0" * 64))
     monkeypatch.setattr(ab, "arm_env", lambda a, c: {"UCT_AGENT_PLAN_REPAIR": "1"})
     a = argparse.Namespace(mode="stub", max_usd=1.0, cap_usd=8.0, k=1, data_through=None, data_store=None, product_root=None,
