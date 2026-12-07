@@ -995,6 +995,7 @@ const CAPABILITIES = [
     apply(st, args) {
       const header = st.cs?.header || {}
       const { meta } = shownStatOf(header, args.stat)
+      if (!meta) return st                          // a stat the row does not show: check refuses; never a write
       const look = {}
       if (args.reset === true) for (const f of ['labelColor', 'box', 'boxColor', 'size', 'weight']) look[f] = null
       if (args.labelColor != null) look.labelColor = statColorOf(args.labelColor)

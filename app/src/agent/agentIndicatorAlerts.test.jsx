@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, screen } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
-import { buildContext, manifestFor, getCapability } from './capabilities'
+import { buildContext, manifestFor, getCapability, MANIFEST_CONTRACT } from './capabilities'
 import { planOps, collectTargets, prepareOps } from './executor'
 import { commitPlan, undoEntry } from './runtime'
 import { buildIndicatorAlertSource } from './host'
@@ -186,11 +186,11 @@ describe('registry, context and routing', () => {
     const { context } = buildContext(h, { ...CTX, message: 'show my alerts' })
     expect(context.indicatorAlertLibrary[0]).toMatchObject({ active: 1, paused: 0 })
     expect(context.indicatorAlerts[0]).toMatchObject({ symbol: 'NVDA', indicator: 'RSI', when: 'cross above 70', timeframe: 'D', status: 'active' })
-    const r = routeManifest(manifestFor(CTX), 'Alert me when RSI crosses above 70 on NVDA', { limit: 60, budget: 55 })
+    const r = routeManifest(manifestFor(CTX), 'Alert me when RSI crosses above 70 on NVDA', { limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold })
     expect(r.routing.selected).toContain('indicatorAlerts')
     expect(r.manifest.some(c => c.name === 'indicatorAlert.create')).toBe(true)
     // a message nothing named still carries the screener (F-SB-1): the new group is a fillLast group, never a filler
-    const none = routeManifest(manifestFor(CTX), "what's ripping this month", { limit: 60, budget: 55 })
+    const none = routeManifest(manifestFor(CTX), "what's ripping this month", { limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold })
     expect(none.routing.selected).toContain('screener')
   })
 })
