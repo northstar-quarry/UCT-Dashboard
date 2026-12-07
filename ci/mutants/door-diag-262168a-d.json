@@ -6,7 +6,7 @@
       "id": "D2-1",
       "mutant": "gradient and per-event date label claims are not read as lane limits",
       "file": "api/services/definition_conversation.py",
-      "from": "                 r\"gradients?|deepens?\\s+smoothly|date\\s+labels?|per[-\\s]+\\w+\\s+(?:date|text)\\s+labels?)\")",
+      "from": "                 r\"gradients?|deepens?\\s+smoothly|date\\s+labels?|per[-\\s]+\\w+\\s+(?:date|text)\\s+labels?|\"\n                 # (local rig, own asks) \"a fill here takes one fixed transparency, so the shade cannot deepen\"\n                 r\"(?:shade|shading|fill|colou?r)\\s+(?:cannot|can(?:'|’)?t|can\\s+not)\\s+deepen|\"\n                 r\"(?:one|a)\\s+fixed\\s+transparency)\")",
       "to": "                 r\"(?!x)x)\")",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_d.py",
       "expectRed": "gradient_limit_reroutes_to_the_script_lane"

@@ -17,7 +17,8 @@ from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 LIMITS = ["The shading cannot deepen smoothly with distance, so it is one green and one red at a fixed transparency "
           "rather than a true gradient.",
           "A marker here can carry fixed text or the value of another line, so a per-cross date label is not something "
-          "this chart can draw."]
+          "this chart can draw.",
+          "A fill here takes one fixed transparency, so the shade cannot deepen as the gap widens."]
 
 
 @pytest.mark.parametrize("sentence", LIMITS)
