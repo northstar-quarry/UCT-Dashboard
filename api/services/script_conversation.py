@@ -35,6 +35,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import pine_authoring, strategy_authoring
+from api.services import output_budget
 
 logger = logging.getLogger(__name__)
 
@@ -625,7 +626,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               built_in: Optional[str] = None, convert: Optional[str] = None) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
-                                                    + edit_text(prior, "pine") + kept_text(kept))}]
+                                                    + edit_text(prior, "pine") + kept_text(kept)
+                                                    + output_budget.budget_text(message, prior))}]
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
