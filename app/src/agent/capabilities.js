@@ -515,6 +515,33 @@ export async function refreshContext(budgetMs = 1500, { groups = null, host = nu
   await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, budgetMs))])
 }
 
+/** PLAN REPAIR a3k (12-07; blind review F1 #4152): for every short ref the context publishes, the OFFERED target kinds whose
+ *  adapter lists it — exactly what collectTargets resolves an op's target with. An action's manifest target is its ADAPTER's
+ *  kind, not the kind of the provider that minted the ref (multiChart.cell's gridCell lists a chart's ref), so this says
+ *  which adapters ACCEPT each ref. → {short: [kind…]} ([] = no offered adapter takes it), or null when an adapter's list
+ *  cannot be read (the server then judges no kind). `getKind` is the registry's (a test seam). */
+export function refTargetsOf(refMap, kindNames, host, getKind = getTargetKind) {
+  const by = new Map()
+  for (const k of kindNames || []) {
+    const kind = getKind(k)
+    if (!kind) continue
+    let list
+    try { list = kind.list(host) || [] } catch { return null }
+    for (const snap of list) { if (!by.has(snap?.ref)) by.set(snap?.ref, []); by.get(snap?.ref).push(k) }
+  }
+  return Object.fromEntries(Object.entries(refMap || {}).map(([short, v]) => [short, [...(by.get(v?.ref) || [])]]))
+}
+
+// KIND LABELS (UCT_AGENT_KIND_LABELS; DESIGN-KIND-LABELS-1207.md): each object a provider published with a minted `ref` gets
+// `targets` — the registered target kinds whose adapters ACCEPT that ref (refTargetsOf) — so the catalog's [target: K] has an exact
+// join key. A copy: the providers' own objects are never touched. Refs not minted here are left as they are.
+function withTargets(v, accepts) {
+  if (Array.isArray(v)) return v.map(x => withTargets(x, accepts))
+  if (!v || typeof v !== 'object') return v
+  const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withTargets(x, accepts)]))
+  return typeof v.ref === 'string' && Array.isArray(accepts[v.ref]) ? { ...out, targets: [...accepts[v.ref]] } : out
+}
+
 /** Build every registered provider's context section. Short refs ("c1") map to real refs. */
 export function buildContext(host, ctx = {}) {
   const refMap = {}
@@ -530,6 +557,9 @@ export function buildContext(host, ctx = {}) {
   for (const p of PROVIDERS.values()) {
     try { sections[p.key] = p.build(host, refFor, { message: ctx.message || '', nl1: ctx.nl1 === true }) } catch { /* a broken provider drops out, never breaks the turn */ }
   }
+  // KIND LABELS (on only when the caller says the server serves them): an unreadable adapter → no labels at all (today's context)
+  const accepts = ctx.kindLabels === true ? refTargetsOf(refMap, allTargetKindNames(), host) : null
+  if (accepts) for (const k of Object.keys(sections)) sections[k] = withTargets(sections[k], accepts)
   // ⛔ AN EXPLICIT BUDGET, NEVER A SILENT CUT. Over it, providers that can compact themselves do
   // so, one at a time in registration order, and the compacted section says what it left out
   // (the server would otherwise refuse the whole turn as too large).
@@ -538,6 +568,8 @@ export function buildContext(host, ctx = {}) {
     if (size() <= CONTEXT_BUDGET_BYTES) break
     if (typeof p.compact !== 'function' || sections[p.key] === undefined) continue
     try { sections[p.key] = p.compact(sections[p.key]) } catch { /* keep the full section */ }
+    // KIND LABELS (#4205 blind review F1): a compactor rebuilds its entries; every entry that still has its ref keeps its targets
+    if (accepts && sections[p.key] !== undefined) sections[p.key] = withTargets(sections[p.key], accepts)
   }
   return { context: sections, refMap }
 }

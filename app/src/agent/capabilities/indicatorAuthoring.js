@@ -919,7 +919,7 @@ export function registerIndicatorAuthoringCapabilities() {
             summary: (s.status.lines || []).slice(0, 6),
           }) }))
     },
-    compact: (sec) => (sec || []).map(e => ({ ref: e.ref, name: e.name || null, new: e.new || undefined, active: e.active || undefined })),
+    compact: (sec) => (sec || []).map(e => ({ ref: e.ref, name: e.name || null, new: e.new || undefined, active: e.active || undefined, ...(e.targets ? { targets: e.targets } : {}) })),
   })
 
   registerCapability({

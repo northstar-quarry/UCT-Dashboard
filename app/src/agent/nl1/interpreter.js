@@ -19,7 +19,7 @@
 import { buildContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, isRef, MANIFEST_VERSION, MANIFEST_CONTRACT } from '../capabilities'
 import { studyArmed } from '../capabilities/study'
 import { planOps, collectTargets } from '../executor'
-import { serverServesNl1 } from '../agentClient'
+import { serverServesNl1, serverKindLabels } from '../agentClient'
 import { routingNames } from '../routing'
 import { correctTypos, lexiconFor } from '../nl/lexicon'
 import { selectNl1, nl1WordsReader } from './selection'
@@ -88,7 +88,7 @@ export function buildNl1Request({ host, text, capCtx = {}, manageIndicators = fa
   const manifest = withOutsideBudget(selection, outside, MANIFEST_CONTRACT.limits.maxCapabilities).manifest
   // context: every provider, never gated on the member's words (`nl1: true`; a provider that would
   // send its detail only for certain words sends it — compacted by the budget — instead)
-  const { context, refMap } = buildContext(host, { ...capCtx, message: text, nl1: true })
+  const { context, refMap } = buildContext(host, { ...capCtx, message: text, nl1: true, kindLabels: serverKindLabels() })
   const back = Object.fromEntries(Object.entries(refMap).map(([k, v]) => [v.ref, k]))
   const ctx = { ...context }
   // PROTECTED layouts (no rename / delete / overwrite) are marked for the model, so it explains instead of

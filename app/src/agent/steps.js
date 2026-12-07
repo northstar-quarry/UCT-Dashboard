@@ -18,7 +18,7 @@
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
 import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
-import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
+import { agentTurnV2, agentResumeV2, agentStepResult, serverKindLabels } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps } from './useAgent'
@@ -62,7 +62,7 @@ export function outcomeOf(bodies, op, shown = null) {
  *  `refMap` and returned as [{ref, kind, label}] for the server and the model. Keyed by (kind, real ref). */
 export async function newRefs(host, capCtx, refMap) {
   let built
-  try { await refreshContext(1500, { host }); built = buildContext(host, { ...capCtx, message: '' }) } catch { return [] }
+  try { await refreshContext(1500, { host }); built = buildContext(host, { ...capCtx, message: '', kindLabels: serverKindLabels() }) } catch { return [] }
   const known = new Set(Object.values(refMap).map(v => `${v.kind}:${v.ref}`))
   const labels = {}
   for (const section of Object.values(built.context || {})) {
@@ -458,7 +458,7 @@ export function createStepRunner() {
       const full = manifestFor({ ...capCtx, manageIndicators, chooseLines: chooseLinesOn() })
       await refreshContext(1500, { host })
       mark?.('context:refreshed')
-      const { context, refMap } = buildContext(host, { ...capCtx, message: text })
+      const { context, refMap } = buildContext(host, { ...capCtx, message: text, kindLabels: serverKindLabels() })
       mark?.('context:built')
       const back = Object.fromEntries(Object.entries(refMap).map(([k, v]) => [v.ref, k]))
       const mem = memoryRef.current?.forModel?.()

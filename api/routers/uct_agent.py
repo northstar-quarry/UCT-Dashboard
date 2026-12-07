@@ -277,7 +277,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
-            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # KIND LABELS (UCT_AGENT_KIND_LABELS=1): the browser stamps `targets` on context refs; ABSENT while off (master's body)
+            **({"kind_labels": True} if turn.kind_labels_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
