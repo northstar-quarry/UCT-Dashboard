@@ -11,7 +11,7 @@ import { getCapability } from './capabilities'
 import { pickFund, FUND_SEATS } from './capabilities/chart'
 import { screenGridOps, GRID_GROUPS_REFUSAL } from './gridMode'
 import { LINK_FOLLOWING } from './chartLanding'
-import { GROUPS, groupOfAction } from './routing'
+import { groupOfAction } from './routing'
 import { routedNames } from './qa/capabilityRegression/testing/route'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -175,12 +175,12 @@ describe('chart.setFund is a symbol write to every rail that lists one', () => {
     const host = { charts: { grid: () => ({ groupsMode: () => true, maximized: () => null }), read: () => ({ symbol: 'NVDA' }) } }
     expect(screenGridOps([{ action: 'chart.setFund', target: 'c', args: { fund: 'long', of: 'NVDA', factor: null } }], host)).toEqual({ refuse: GRID_GROUPS_REFUSAL })
   })
-  it('routing: v2 sends it for a leveraged / inverse request; v1 carries it in chartGrid (by name), whose title names it for the reroute', () => {
+  it('routing: in the charts group by its domain; v1 and v2 both send it for a leveraged / inverse request (budget 57)', () => {
     for (const t of ['switch NVDA to its 2x leveraged ETF', 'show the inverse ETF of NVDA', 'switch this chart to the 3x long fund']) {
       expect(routedNames(t, { v2: true }).names, t).toContain('chart.setFund')
+      expect(routedNames(t, {}).names, t).toContain('chart.setFund')
     }
-    expect(groupOfAction('chart.setFund')).toBe('chartGrid')
-    expect(GROUPS.find(g => g.id === 'chartGrid').title).toMatch(/leveraged \/ inverse ETF/)
+    expect(groupOfAction('chart.setFund')).toBe('charts')
   })
   it('its description says when to use it and when chart.setSymbol is meant', () => {
     const c = getCapability('chart.setFund')

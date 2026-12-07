@@ -165,11 +165,7 @@ export const GROUPS = [
       /\b(?:financials|ownership|valuation)\s+tab\b|\b(?:overview|earnings|news|financials|ownership)\s+tab\s+(?:of|on|in)\s+(?:the\s+)?(?:company|side|profile|info)\b/] },
   // ⭐ live test 2026-10-28: N tickers as N equal charts (reuse, add, re-tile — one change, one Undo) — its OWN group
   // (one action), so neither the NL-1 core nor the workspace group grows: core + workspace is exactly the budget.
-  // C3 (12-07): chart.setFund (the symbol menu's leveraged / inverse switcher) rides here by action name, with no new words:
-  // in `charts` it would be that group's 22nd action and push it out of a request it fits today (capreg infoRowStat), in
-  // `chartSetup` out of indicatorTemplate.apply's, and a words-only group is never scored by v2. Here v2 (production) reaches
-  // it from its own summary (the index); v1 sends it with this group's words or the one reroute, from this title.
-  { id: 'chartGrid', title: 'Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock', domains: ['chartGrid'], actions: ['chart.setFund'], fillLast: true,
+  { id: 'chartGrid', title: 'Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells', domains: ['chartGrid'], fillLast: true,
     words: [/\b(two|three|four|five|six|seven|eight|nine|[2-9]) (new |separate |more )?(\w+ )?charts? (for|of|with|showing|on)\b/, /\bcharts? (for|of|with|showing)\b/, /\b(as|into) (\w+ )?(\w+ )?charts\b/,
       /\b(grid|2 ?x ?2|2 by 2|side[\s-]by[\s-]side|next to each other|stacked|split (the )?screen)\b/,
       // hotfix 2026-11-03 (live: "Put SPY, QQQ, NVDA, and TSLA on four charts, all the same size." routed [charts, agent]

@@ -10,7 +10,7 @@
   "chart.setType": "charts",
   "chart.setTimeframe": "charts",
   "chart.setSymbol": "charts",
-  "chart.setFund": "chartGrid",
+  "chart.setFund": "charts",
   "chart.setSession": "charts",
   "chart.setScale": "charts",
   "chart.applyTheme": "charts",
@@ -236,7 +236,7 @@
   },
   {
    "id": "chartGrid",
-   "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock"
+   "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells"
   },
   {
    "id": "boardEdit",
@@ -379,6 +379,7 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
+    "chart.setFund",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -443,7 +444,7 @@
      },
      {
       "id": "chartGrid",
-      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock"
+      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells"
      },
      {
       "id": "boardEdit",
@@ -580,7 +581,7 @@
      "screener",
      "agent"
     ],
-    "stable": 37
+    "stable": 38
    }
   },
   {
@@ -595,6 +596,7 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
+    "chart.setFund",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -668,7 +670,7 @@
      },
      {
       "id": "chartGrid",
-      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock"
+      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells"
      },
      {
       "id": "boardEdit",
@@ -806,7 +808,7 @@
      "screener",
      "agent"
     ],
-    "stable": 37
+    "stable": 38
    }
   },
   {
@@ -822,6 +824,7 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
+    "chart.setFund",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -907,7 +910,7 @@
      },
      {
       "id": "chartGrid",
-      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock"
+      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells"
      },
      {
       "id": "boardEdit",
@@ -1046,7 +1049,7 @@
      "alerts",
      "agent"
     ],
-    "stable": 37
+    "stable": 38
    }
   },
   {
@@ -1062,6 +1065,7 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
+    "chart.setFund",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -1157,7 +1161,7 @@
      },
      {
       "id": "chartGrid",
-      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock"
+      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells"
      },
      {
       "id": "boardEdit",
@@ -1296,7 +1300,7 @@
      "screener",
      "agent"
     ],
-    "stable": 37
+    "stable": 38
    }
   },
   {
@@ -1309,6 +1313,7 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
+    "chart.setFund",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -1378,7 +1383,7 @@
      },
      {
       "id": "chartGrid",
-      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells; switch a chart to a stock’s leveraged / inverse ETF or back to the stock"
+      "title": "Several charts for named tickers at once: reuse the charts there, add the rest, re-tile them into equal cells"
      },
      {
       "id": "boardEdit",
@@ -1516,7 +1521,7 @@
      "data",
      "agent"
     ],
-    "stable": 37
+    "stable": 38
    }
   },
   {
