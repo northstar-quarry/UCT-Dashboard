@@ -378,9 +378,17 @@ function requestOf(raw) {
 export function secondIndicatorOf(body) {
   const s = body && body.disposition === 'change' ? body.second_indicator : null
   if (!s || typeof s !== 'object') return {}
+  const reply = typeof s.reply === 'string' ? s.reply : ''
+  // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) A JAVASCRIPT COMPANION beside the change was DROPPED here (only a Pine answer
+  // was kept), so no entry carried it and the next turn's request had no `script`: the follow-up naming its setting
+  // never reached it. Kept as a JS answer, with its companion mark (`jsScriptOf`).
+  if (s.turn === 'js') {
+    const js = jsScriptOf(s).script
+    return js ? { secondIndicator: { ok: true, turn: 'js', disposition: 'answer', reply, script: js } } : {}
+  }
   const { script } = scriptOf(s)
   if (!script) return {}
-  return { secondIndicator: { ok: true, turn: 'script', disposition: 'answer', reply: typeof s.reply === 'string' ? s.reply : '', script } }
+  return { secondIndicator: { ok: true, turn: 'script', disposition: 'answer', reply, script } }
 }
 
 /**

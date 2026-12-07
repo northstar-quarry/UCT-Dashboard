@@ -965,6 +965,9 @@ def turn_seconds_left() -> Optional[float]:
 _TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
 #: the least a second call is expected to take when the calls so far were quick
 EXPECTED_SECOND_CALL_MIN_S = 20.0
+#: ⭐⭐ (2026-12-07 local rig, own asks) a second call runs LONGER than the first: a 36.5 s formula call's repair ran past
+#: its 53 s share and the turn took 91 s. A further call is expected to take this many times the longest so far.
+EXPECTED_SECOND_CALL_FACTOR = 1.5
 
 
 def note_call_seconds(seconds: Any) -> None:
@@ -981,12 +984,12 @@ def another_call_fits() -> bool:
     ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL. Three turns ran past the 90 s ceiling: a patch
     call handed to the JS writer, a script call re-asked after a long write, a browser-refused patch repaired, each a
     second call as long as the first started with the first's length or less left. A further call now starts only when
-    the turn so far plus the call EXPECTED (as long as the longest call so far, at least `EXPECTED_SECOND_CALL_MIN_S`)
+    the turn so far plus the call EXPECTED (1.5 x the longest call so far, at least `EXPECTED_SECOND_CALL_MIN_S`)
     ends inside the ceiling with `TURN_MARGIN_S` to spare. Otherwise the lane answers deterministically."""
     left = turn_seconds_left()
     if left is None:
         return True
-    expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, EXPECTED_SECOND_CALL_FACTOR * _TURN_LAST_CALL_S.get())
     return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
 
 
@@ -10257,7 +10260,34 @@ def reads_a_built_ins_value(message: Any, unchecked: Any) -> bool:
         return False
     if not all(named_indicators.formula_read(u["entry"]) for u in unchecked):
         return False
-    return bool(_VALUE_USE_WORDS.search(str(message or "")))
+    return bool(_VALUE_USE_WORDS.search(str(message or ""))) or plain_value_read(message, unchecked)
+
+
+#: ⭐⭐ (2026-12-07 diag Set H 4f75960, 1) THE PLAINEST VALUE READ: an add verb, recency/period qualifiers, the built-in's
+#: name and NOTHING after it ("add the latest daily <name>"). That is "show its value as a line"; the reader had no
+#: case for it and the name was refused as a bare built-in.
+_PLAIN_READ_VERB = (r"^\s*(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?"
+                    r"(?:add|plot|show|draw|put|chart|display|graph|overlay|give\s+me)\s+(?:me\s+)?(?:the\s+|a\s+|an\s+)?")
+_PLAIN_READ_QUALIFIER = (r"(?:today(?:'|’)?s|daily|weekly|monthly|quarterly|nightly|intraday|latest|current|recent|last|"
+                         r"this|session(?:'|’)?s|week(?:'|’)?s|day(?:'|’)?s|end[- ]of[- ]day|eod|most\s+recent|newest)")
+
+
+def plain_value_read(message: Any, unchecked: Any) -> bool:
+    """Is the request an add verb, two or three recency/period qualifiers, then a held name, with nothing after it?
+    Never raises (False)."""
+    try:
+        text = str(message or "").strip()
+        for u in unchecked or []:
+            wrote = str((u or {}).get("wrote") or "").strip()
+            if not wrote:
+                continue
+            rx = (_PLAIN_READ_VERB + r"(?:" + _PLAIN_READ_QUALIFIER + r"\s+){2,3}" + re.escape(wrote)
+                  + r"(?:\s+(?:value|reading|line|values|readings))?\s*[.!]?\s*$")
+            if not re.match(rx, text, re.I):
+                return False
+        return bool(unchecked)
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def built_in_read_notes(envelope: Mapping[str, Any], reads: Any) -> List[Dict[str, Any]]:
@@ -15635,7 +15665,9 @@ _EDIT_REF = re.compile(
     r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
     r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
     r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
-    r"formulas?|version|one|defaults?|parameters?|params?|options?|values?|numbers?|" + _CHART_PART + r"))\b", re.I)
+    r"formulas?|version|one|defaults?|parameters?|params?|options?|values?|numbers?|"
+    # ⭐⭐ (2026-12-07 diag Set H 4f75960, 4) "the average" of a carried script is its own line, not a new indicator
+    r"averages?|means?|mas?|moving\s+averages?|smoothing|" + _CHART_PART + r"))\b", re.I)
 #: a sentence that opens by changing something
 _CHANGE_VERB = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
@@ -16276,6 +16308,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # hands the same answer to the JavaScript lane. Here the JavaScript lane writes the indicator WITH the edit,
             # from the lines on the bench, as an indicator of its own (the window offers it; the bench is not touched).
             trace["bench_to_js"] = True
+            trace["handed_off"] = True                 # (diag 262168a) a hand-off carries the output budget
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 return _bench_rewrite_answer(written)
@@ -16284,6 +16317,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
             if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
                 trace["patch_lane_limit_rerouted"] = True
+                trace["handed_off"] = True             # (diag 262168a) a hand-off carries the output budget
                 written = js_rewrite_of_bench(js, words, bounded_view)
                 if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                     return _bench_rewrite_answer(written)
@@ -16322,7 +16356,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 trace["carried"]["another_pane"] = True
                 written = js(prior=None)
                 if written.get("ok") and isinstance(written.get("script"), Mapping):
-                    return {**written, "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)}
+                    # ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) BESIDE, never instead: the new pane's indicator is a
+                    # COMPANION, so the browser keeps the member's script as the one later edits change
+                    return as_companion({**written,
+                                         "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)})
             return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script
@@ -16455,6 +16492,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
         trace["no_room_for_script_lane"] = True
         return no_room_for_script(result)
+    # ⭐⭐ (2026-12-07 diag 262168a) A HAND-OFF IS A HEAVY ASK: the formula lane gave up on it, so every script call
+    # that follows in this turn carries the output budget whatever the words (`output_budget.is_heavy`)
+    trace["handed_off"] = True
     if js_open:
         written = js(keep=keep)
         if written.get("ok"):
@@ -17431,7 +17471,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # ⭐⭐ (2026-12-06 diag fc76b4b class A) a heavy ask is told its output budget (`output_budget`), in the turn
     from api.services import output_budget
     _outs = view.get("outputs") if isinstance(view, Mapping) else None
-    if output_budget.is_heavy(message, None, len(_outs) if isinstance(_outs, (list, dict)) else 0):
+    if output_budget.is_heavy(message, None, len(_outs) if isinstance(_outs, (list, dict)) else 0, turns):
         notes = {**notes, "output_budget": output_budget.budget_note()}
         trace["output_budget"] = True
     from api.services import worked_examples
@@ -17624,6 +17664,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # in the turn for a repair (`another_call_fits`): a wording gate then ships with its disclosure, any other gate
         # answers with its own reason, and no repair is started that would end in "took too long"
         final = attempts >= MAX_MODEL_CALLS or not another_call_fits()      # (a replay is always the last call's)
+        # ⭐⭐ (2026-12-07 diag 262168a, local rig) A WORDING GATE'S REPAIR IS A HINT: its first attempt ships softened
+        # anyway, so it is not repaired when the repair would end the turn past `SOFT_REPAIR_BUDGET_S` (a 32 s first
+        # call's first-claim repair ran out the turn at 93 s). Hard gates still repair while `another_call_fits`.
+        soft_final = final or not soft_repair_fits(_TURN_LAST_CALL_S.get())
         try:
             # (review of #3886) in a repair of the app's refusal, the very patch the model already sent on an earlier
             # attempt of this turn is a replay too, whatever gate refused it then (checked first: its own gate would
@@ -17647,7 +17691,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             check_yes_no_conditions(envelope, view)            # a number is never a yes/no (T057)
             softened: List[str] = []
             envelope = check_formula_shapes(envelope, message, chart,      # shapes that drew a wrong number
-                                            final=final, softened=softened)
+                                            final=soft_final, softened=softened)
             if softened:
                 # shape only: WHICH wording gates shipped degraded on the last attempt, never what they cut
                 logger.info("[converse] softened %s on attempt=%d", ",".join(softened), attempts)
@@ -17669,12 +17713,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 trace["mended"] = ",".join(x for x in (trace.get("mended"), MEND_RENAME_UNREQUESTED) if x)
             check_output_renames(envelope, message, view, turns)
             stub_softened: List[str] = []                       # a draft is sent back with what finishes it (T149)
-            envelope = fail_soft(envelope, _refuse_a_stub_answer, message, final=final, softened=stub_softened)
+            envelope = fail_soft(envelope, _refuse_a_stub_answer, message, final=soft_final, softened=stub_softened)
             if stub_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *stub_softened) if x)
             removal_softened: List[str] = []                    # a removal the reply claims is one the patch makes
             envelope = fail_soft(envelope, check_removal_claims, view,      # (a WORDING gate: the last attempt ships
-                                 final=final, softened=removal_softened)    # with the door's still-drawn line)
+                                 final=soft_final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
             envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
@@ -17686,17 +17730,17 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             door_shape_gates.check_all(envelope, chart)         # never-together, weekly bars, own counts, read names (T129/T071/T235/T273)
             ttm_softened: List[str] = []                        # never a quarter's value from TTM reads (T211); a
             envelope = fail_soft(envelope, check_ttm_quarter,   # a wording gate: the last attempt ships
-                                 final=final, softened=ttm_softened)   # with its note (#3751)
+                                 final=soft_final, softened=ttm_softened)   # with its note (#3751)
             if ttm_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *ttm_softened) if x)
             scale_softened: List[str] = []                      # (2026-12-06) lines of one pane on scales 10x apart
-            envelope = fail_soft(envelope, check_mixed_scale, final=final, softened=scale_softened)
+            envelope = fail_soft(envelope, check_mixed_scale, final=soft_final, softened=scale_softened)
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
-                                          final=final)   # (T143...T189); the last attempt fails soft
+                                          final=soft_final)   # (T143...T189); the last attempt fails soft
             check_built_in_reads(envelope, built_in_reads)     # a built-in's value is its recorded read (T052)
             check_withheld(envelope, withheld, understood_turn.get("member_names"))   # an unchecked name is never written
             check_proprietary(envelope, withheld)              # a proprietary name's build says it is an approximation
