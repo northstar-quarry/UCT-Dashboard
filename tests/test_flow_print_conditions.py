@@ -457,3 +457,120 @@ def test_only_AA_and_BB_are_graded_as_direction():
     assert sm["ambiguous_premium"] == 2500.0
     assert sm["sided_prints"] == 5, "a print with no side is not a sided print"
     assert sm["sided_premium"] == 2650.0, "an unsided print contributes no premium"
+
+
+# ── 8. A fill is not a print: clustering ───────────────────────────────────
+
+
+def _ns(sec: float) -> int:
+    return int(sec * 1_000_000_000)
+
+
+def test_one_order_split_across_venues_is_ONE_row():
+    """⛔⛔ THE DEFECT THIS SECTION IS ABOUT.
+
+    The three 11:22:01 prints on the measured NVDA 150C session are visibly one
+    3,999-lot order at 9.56. Listed separately they report the same order three
+    times and each third of it competes with whole orders elsewhere in the
+    ranking.
+    """
+    cl = fpc.cluster_prints([_p(_ns(100.000), 9.56, 1599),
+                             _p(_ns(100.004), 9.56, 1200),
+                             _p(_ns(100.009), 9.56, 1200)])
+    assert len(cl) == 1
+    assert cl[0]["size"] == 3999
+    assert cl[0]["count"] == 3
+
+
+def test_the_SAME_SECOND_is_not_the_rule_and_would_miss_that_order():
+    """⚠️ Measured: those three prints carry different nanosecond stamps.
+
+    A reader asking for "the same second" means this group; an implementation
+    that compares stamps for equality does not produce it. The control is the
+    point of the test: the stamps really are distinct.
+    """
+    rows = [_p(_ns(100.000), 9.56, 1599),
+            _p(_ns(100.004), 9.56, 1200)]
+    assert rows[0]["ts_ns"] != rows[1]["ts_ns"]      # control
+    assert len(fpc.cluster_prints(rows)) == 1
+
+
+def test_the_window_runs_from_the_FIRST_print_so_a_drizzle_cannot_chain():
+    """⛔ Chaining off the PREVIOUS print never closes the cluster.
+
+    Four prints 1.5s apart each sit inside a 2s window of their predecessor, so
+    a previous-anchored implementation merges all four into one cluster
+    spanning 4.5 seconds and would keep going all session.
+    """
+    rows = [_p(_ns(t), 9.50, 10) for t in (0, 1.5, 3.0, 4.5)]
+    cl = fpc.cluster_prints(rows)
+    assert len(cl) > 1, "a 4.5s span collapsed into one cluster: chaining"
+    assert all(c["end_ns"] - c["ts_ns"] <= fpc.CLUSTER_WINDOW_NS for c in cl)
+
+
+def test_a_different_PRICE_in_the_same_breath_is_a_different_row():
+    """⛔ Otherwise `price` is an average nobody traded at."""
+    cl = fpc.cluster_prints([_p(_ns(10.0), 9.56, 100),
+                             _p(_ns(10.001), 9.65, 100)])
+    assert len(cl) == 2
+
+
+def test_a_SPREAD_leg_never_merges_into_an_outright_BLOCK():
+    cl = fpc.cluster_prints([
+        _p(_ns(10.0), 9.56, 100),
+        _p(_ns(10.001), 9.56, 100, is_multi_leg=True, is_single_leg=False)])
+    assert len(cl) == 2
+    assert {c["type"] for c in cl} == {"BLOCK", "SPREAD"}
+
+
+def test_SIDE_does_not_split_a_cluster_and_the_split_is_reported():
+    """⛔ One sweep crosses venues whose quotes differ, so its own shards
+    classify AA on one and A on another. Splitting on side would shatter the
+    order this function exists to reassemble."""
+    cl = fpc.cluster_prints([_p(_ns(10.0), 9.50, 1296, side="AA"),
+                             _p(_ns(10.001), 9.50, 500, side="A")])
+    assert len(cl) == 1
+    assert cl[0]["mixed"] is True
+    assert cl[0]["sides"] == {"AA": 1296, "A": 500}
+    assert cl[0]["side"] == "AA", "dominant is by SIZE"
+
+
+def test_the_dominant_side_is_by_SIZE_not_by_how_many_prints():
+    """One 1,000-lot at the ask outweighs nine 1-lots at the bid."""
+    rows = [_p(_ns(10.0), 9.50, 1000, side="A")]
+    rows += [_p(_ns(10.0 + i / 1000), 9.50, 1, side="B") for i in range(1, 10)]
+    cl = fpc.cluster_prints(rows)
+    assert len(cl) == 1
+    assert cl[0]["side"] == "A"
+
+
+def test_clustering_invents_no_premium_and_loses_none():
+    """⛔ The rollup is a regrouping, not a recalculation."""
+    rows = [_p(_ns(i / 10), 9.50 + (i % 3) / 100, 10 + i) for i in range(60)]
+    cl = fpc.cluster_prints(rows)
+    assert sum(c["size"] for c in cl) == sum(r["size"] for r in rows)
+    assert round(sum(c["premium"] for c in cl), 6) == round(
+        sum(r["premium"] for r in rows), 6)
+
+
+def test_every_cluster_is_SINGLE_PRICED_so_its_price_is_not_an_average():
+    """⛔ The invariant that makes the Price column honest.
+
+    Price is part of the grouping key, so a cluster cannot span two prices and
+    the column never shows a number nobody traded at. This is the rail that
+    fails if price is ever dropped from the key for a tidier rollup.
+    """
+    rows = [_p(_ns(10.0), 9.50, 100), _p(_ns(10.0005), 9.65, 100),
+            _p(_ns(10.001), 9.50, 100)]
+    cl = fpc.cluster_prints(rows)
+    for c in cl:
+        prices = {round(float(r["price"]), 4) for r in rows
+                  if abs(float(r["price"]) - c["price"]) < 1e-6}
+        assert len(prices) == 1
+    assert {round(c["price"], 2) for c in cl} == {9.50, 9.65}
+    assert sum(c["size"] for c in cl) == 300
+
+
+def test_an_empty_tape_clusters_to_nothing_and_None_stays_None():
+    assert fpc.cluster_prints([]) == []
+    assert fpc.cluster_prints(None) is None
