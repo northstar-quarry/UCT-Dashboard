@@ -993,6 +993,38 @@ def another_call_fits() -> bool:
     return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
 
 
+#: ⭐⭐ (2026-12-07 diag a8476a4) A SCHEMA REPAIR IS SMALLER THAN THE FIRST CALL: it re-sends the same answer with the
+#: failed fields fixed, so it is expected to take at most the longest call so far (1.0x, not 1.5x), and it is started
+#: when it ends inside the ceiling with this many seconds to spare. Two schema-invalid turns with 53-54 s left after a
+#: 36 s call were answered unrepaired although the repair would have ended near 72 s.
+SCHEMA_REPAIR_MARGIN_S = 5.0
+SCHEMA_REPAIR_GATES = frozenset({"envelope:schema"})
+
+
+def schema_repair_fits() -> bool:
+    """Is there room for a SCHEMA repair: the longest call so far (at least `EXPECTED_SECOND_CALL_MIN_S`) ends inside
+    the ceiling with `SCHEMA_REPAIR_MARGIN_S` to spare? Never past the ceiling (no stacked call past 90 s)."""
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
+    return left >= CALL_MIN_SECONDS and left - SCHEMA_REPAIR_MARGIN_S >= expected
+
+
+def schema_fields(detail: Any) -> str:
+    """The failing field PATHS of an `envelope:schema` refusal (never the validator's text, which can echo the model's
+    output): "ops/0/node, ops/1/label". Never raises."""
+    try:
+        paths = []
+        for part in str(detail or "").split("; "):
+            head = part.split(": ", 1)[0].strip()
+            if head and re.fullmatch(r"[\w/()\-]{1,120}", head) and head not in paths:
+                paths.append(head)
+        return ", ".join(paths[:5])
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
 #: ⭐⭐ (2026-12-06 exam class A) A HINT REPAIR IS STARTED ONLY WHEN THE TURN STAYS INSIDE THIS. A hint repair (an
 #: unasked read, a look-ahead read, a rewrite kept too little) is one whose first answer is valid and ships as written
 #: when the repair is not made. A composite whose first script call took ~42 s started one and the member waited ~85 s
@@ -16490,10 +16522,17 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)
     # hands the turn to the script lanes; when neither builds, the formula answer stands WITHOUT the false sentence.
     lookback_limit = not ok_with_lane_limit(result) and ok_with_lookback_limit(result, trace, words)
-    lane_limit = (ok_with_lane_limit(result) or lookback_limit) and another_call_fits()
+    # ⭐⭐ (2026-12-07 diag a8476a4) a SILENT stand-in for per-event date labels hands off the same way; when no script
+    # lane builds them (or none fits), the formula build stands and says plainly what it substituted
+    stand_in = silent_label_stand_in(result, words)
+    if stand_in:
+        trace["label_stand_in"] = True
+        result = with_stand_in_said(result)
+    lane_limit = (ok_with_lane_limit(result) or lookback_limit or stand_in) and another_call_fits()
     if lane_limit:
         trace["patch_lane_limit_rerouted"] = True
-        result = without_lookback_limit(result) if lookback_limit else without_lane_limit(result)
+        result = (without_lookback_limit(result) if lookback_limit
+                  else result if stand_in else without_lane_limit(result))
     if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
@@ -17133,6 +17172,56 @@ def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
                 and result.get("answered_by") != "door" and bool(_lane_limit_sentences(result.get("reply"))))
     except Exception:                              # noqa: BLE001
         return False
+
+
+#: ⭐⭐ (2026-12-07 diag a8476a4) A SILENT STAND-IN FOR PER-EVENT TEXT LABELS. "dated labels at every cross" was built on
+#: the formula lane as arrows plus a latest-date table, with no limit sentence, so the hand-off above never fired. A
+#: formula marker carries fixed text or a compact number, never a per-bar date or time string, so an ask for one at
+#: each event is decided here from the ASK and the LANE, never from the reply's words.
+_PER_EVENT = r"(?:each|every|per|all(?:\s+the)?|the)\s+(?:\w+[-\s]+){0,2}?(?:cross(?:es|ing|ings|over|overs|under|unders)?|" \
+             r"events?|signals?|bars?|breaks?|breakouts?|pivots?|highs?|lows?|touch(?:es)?|triggers?|entr(?:y|ies)|" \
+             r"exits?|hits?|occurrences?|times?)"
+_DATED_LABEL_ASK = re.compile(
+    r"\b(?:dated|date[ds]?|time[ds]?|timestamp(?:ed|s)?|day)\s+(?:text\s+)?(?:labels?|tags?|text)\b"
+    r"|\blabels?\b[^.?!\n]{0,60}?\b(?:with|showing|show|stating|that\s+(?:says?|shows?)|of|reading)\s+(?:the\s+|its\s+)?"
+    r"(?:dates?|times?|days?|timestamps?)\b"
+    r"|\b(?:write|print|show|put|stamp|label)\s+(?:the\s+|its\s+)?(?:dates?|times?|timestamps?)\b[^.?!\n]{0,40}?\b"
+    r"(?:at|on|above|below|beside|next\s+to|over|under)\s+" + _PER_EVENT, re.I)
+_PER_EVENT_ASK = re.compile(r"\b(?:at|on|for|above|below|beside|over|under|next\s+to)\s+" + _PER_EVENT + r"\b"
+                            r"|\b(?:each|every|whenever|when)\b", re.I)
+STAND_IN_LABELS_SENTENCE = ("A formula can only put a fixed marker at each event, so the date is not written as text "
+                            "at each one; what you see stands in for those labels.")
+
+
+def asks_per_event_text_labels(words: Any) -> bool:
+    """Does the ask want a date/time written as TEXT at each event (a per-bar label only a script draws)?"""
+    try:
+        text = str(words or "")
+        return bool(_DATED_LABEL_ASK.search(text) and _PER_EVENT_ASK.search(text))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def silent_label_stand_in(result: Mapping[str, Any], words: Any) -> bool:
+    """A FORMULA-lane build (no per-bar text marks: a formula marker's text is fixed) for an ask that wants per-event
+    date text labels, whose reply did not already say so (`ok_with_lane_limit`). Never raises."""
+    try:
+        return (result.get("ok") is True and result.get("turn") == "patch"
+                and result.get("disposition") == "change" and result.get("answered_by") != "door"
+                and not ok_with_lane_limit(result) and asks_per_event_text_labels(words))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def with_stand_in_said(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """The result with `STAND_IN_LABELS_SENTENCE` added to its reply (once). A NEW result."""
+    out = dict(result)
+    reply = str(out.get("reply") or "").strip()
+    if STAND_IN_LABELS_SENTENCE not in reply:
+        out["reply"] = (reply + " " + STAND_IN_LABELS_SENTENCE).strip()
+    if isinstance(out.get("envelope"), Mapping):
+        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
+    return out
 
 
 def without_lane_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
@@ -17849,6 +17938,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             refused_msg = msg
             if refused.gate in _TERMINAL_GATES:
                 break
+            if refused.gate in SCHEMA_REPAIR_GATES:
+                # (diag a8476a4) WHICH field failed, by path only, at INFO
+                logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
+                if final and attempts < MAX_MODEL_CALLS and schema_repair_fits():
+                    final = False                  # (diag a8476a4) a schema repair is smaller: 1.0x, 5 s margin
             if final and attempts < MAX_MODEL_CALLS and not rechecked:
                 # (review of #3838, 6) a refusal left unrepaired for want of time, said only where it happened
                 trace["repair_unfit"] = True
