@@ -3670,6 +3670,9 @@ _RELEASE_WORDS = (
 #: (`ECON:`, the econ registry) and the FRED reads (`FRED:`), each saying its cadence in its own words
 #: (`formula_data_reads_uct`: "each month's release ...") and so read by the same words as the agencies' EV-F reads.
 _RELEASE_UCT_PREFIXES = ("ECON:", "FRED:")
+#: ⭐⭐ (2026-12-07) Any other UCT read is a release series when the catalogue marks its cadence (`"release": "week"`:
+#: COT, AAII, NAAIM, UCT's AAII spread; `formula_data_reads_uct._WEEKLY_RELEASE`). A daily read (breadth) has no mark.
+_RELEASE_MARKS = {"week": "W", "month": "M", "quarter": None}
 
 
 @functools.lru_cache(maxsize=1)
@@ -3687,11 +3690,16 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
     except Exception:                              # noqa: BLE001 -- the same
         uct = []
     reads = list(reads) + [r for r in uct if isinstance(r.get("ticker"), str)
-                           and r["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
+                           and (r["ticker"].startswith(_RELEASE_UCT_PREFIXES)
+                                or r.get("release") in _RELEASE_MARKS)]
     out: Dict[str, Tuple[Optional[str], str]] = {}
     for r in reads:
         ticker, words, period = r.get("ticker"), str(r.get("words") or ""), r.get("period")
-        if not (isinstance(ticker, str) and ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)):
+        if not (isinstance(ticker, str) and (ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)
+                                             or r.get("release") in _RELEASE_MARKS)):
+            continue
+        if r.get("release") in _RELEASE_MARKS:
+            out[ticker] = (_RELEASE_MARKS[r["release"]], r["release"])
             continue
         if period in ("FQ", "TTM"):
             out[ticker] = (None, "quarter")
@@ -5785,6 +5793,8 @@ def _one_named_indicators_lines(labels: Any) -> bool:
     try:
         from api.services import named_indicators
         want = {str(x or "").strip().lower() for x in labels}
+        if _opposite_labels(list(want)):           # (2026-12-07, N7) "Upper band" / "Lower band": never one line
+            return False
         for e in named_indicators.entries():
             own = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
             if len(want) > 1 and want <= own:
@@ -8822,6 +8832,53 @@ _INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?
                           r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
 
 
+#: ⭐⭐ (2026-12-07) FOUR MORE FORKS THAT CHANGE THE MATHS, read from the words alone. Two have a house default (the
+#: session is regular hours; a lookback a price is compared with does not count the current bar, or a breakout could
+#: never fire): built with it, said, and offered as a one-tap flip (`standard_defaults`, `house_terms.flips`). Two have
+#: none and are asked with their choices: what a divergence compares, and where an anchored line starts.
+_DIVERGENCE_WORD = re.compile(r"\bdivergen(?:ce|ces|t)\b", re.I)
+_DIVERGENCE_SETTLED = re.compile(r"\b(?:clos(?:e|es|ed|ing)|wicks?|highs?|lows?|pivots?|bod(?:y|ies))\b", re.I)
+_ANCHOR_WORD = re.compile(r"\banchor(?:ed|ing|s)?\b", re.I)
+_ANCHOR_SETTLED = re.compile(r"\b(?:earnings|ipo|listing|year|yearly|ytd|annual|high|low|gap|date|week|month|quarter|"
+                             r"session|open|breakout|base|pivot|bottom|top|start|since|from|jan\w*|feb\w*|mar\w*|apr\w*|"
+                             r"may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\b|\d", re.I)
+_SESSION_WORD = re.compile(r"\b(?:session|today'?s|day'?s|intraday)\s+(?:high|low|open|opening|range)s?\b|"
+                           r"\bopening\s+range\b|\b(?:high|low)\s+of\s+(?:the\s+)?day\b|\bhod\b|\blod\b", re.I)
+_SESSION_SETTLED = re.compile(r"\b(?:rth|eth|regular\s+(?:trading\s+)?(?:hours|session)|extended|pre-?market|"
+                              r"after-?\s?hours|post-?market|overnight|globex|24\s?h(?:ours?)?)\b", re.I)
+_LOOKBACK_COMPARE = re.compile(r"\b(?:close[sd]?|closing|price|it)\b[^.;!?]{0,30}?\b(?:above|below|over|under|exceeds?|"
+                               r"breaks?|crosses)\b[^.;!?]{0,30}?\b(?:highest|lowest|max(?:imum)?|min(?:imum)?)\b"
+                               r"[^.;!?]{0,25}?\b(?:of|over|in)\s+(?:the\s+)?(?:last|past)\s+\w+", re.I)
+_LOOKBACK_SETTLED = re.compile(r"\b(?:prior|previous|preceding|excluding|including|counting|current\s+bar|this\s+bar|"
+                               r"before\s+(?:today|this)|yesterday)\b", re.I)
+
+
+def forks_open(understood: Mapping[str, Any], words: str) -> List[str]:
+    """The 2026-12-07 forks this request leaves open (`_DIVERGENCE_*`, `_ANCHOR_*`, `_SESSION_*`, `_LOOKBACK_*`)."""
+    found = []
+    if _DIVERGENCE_WORD.search(words) and not _DIVERGENCE_SETTLED.search(words):
+        found.append("divergence_basis")
+    # (a library entry with an anchor of its own, Anchored VWAP, brings its own setting: never asked here)
+    if _ANCHOR_WORD.search(words) and not _ANCHOR_SETTLED.search(words) and not understood.get("named"):
+        found.append("anchor_point")
+    if _SESSION_WORD.search(words) and not _SESSION_SETTLED.search(words):
+        found.append("session_hours")
+    if _LOOKBACK_COMPARE.search(words) and not _LOOKBACK_SETTLED.search(words):
+        found.append("lookback_current_bar")
+    return found
+
+
+#: What each choice of a door question previews, for the cards the member taps (`choice_cards`). The marks a
+#: remembered or usual choice carries are read past.
+def choice_cards(question: Mapping[str, Any]) -> List[Dict[str, str]]:
+    previews = (clarify_registry().get(question.get("id")) or {}).get("previews") or {}
+    cards = []
+    for shown in question.get("choices") or []:
+        bare = str(shown).replace(f" {LAST_MARK}", "").replace(f" {USUAL_MARK}", "")
+        cards.append({"label": shown, "preview": previews.get(bare, "")})
+    return cards if any(c["preview"] for c in cards) else []
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -8851,6 +8908,11 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     # its own averages, as a library entry does: no question about an average's kind or length
     if any(h["term"].get("definition") and not h["term"].get("ask") for h in trader_terms.found(words)):
         library = library or [{"id": "trader_term"}]
+    # ⭐⭐ (2026-12-07, built-in parity) a TradingView built-in the door reads as a native function ("Hull Moving
+    # Average", "the ALMA indicator"), named with no number of the member's own, is built at TradingView's default
+    # inputs (`door_readings.json`, `builtin_defaults`): no question about its kind or length
+    if any(r.get("builtin_defaults") for r in door_readings.readings(words)):
+        library = library or [{"id": "tradingview_builtin"}]
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
         found.add("average_kind")
@@ -8868,6 +8930,7 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     if _stochastic_open(understood, words, numbers):
         found.add("stochastic_kind")
     found.update(open_acronyms(understood))
+    found.update(forks_open(understood, words))
     return [qid for qid in clarify_registry() if qid in found]
 
 
@@ -17880,7 +17943,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             logger.exception("[converse] the door's own question did not pass the door")
         else:
             logger.info("[converse] the door asked %s (no model call)", asking)
+            cards = choice_cards(question["questions"][0])
             return {"ok": True, "disposition": "clarify", "reply": "", "turn": "question", "envelope": question,
+                    **({"choice_cards": cards} if cards else {}),
                     "asked_by": "door", "asked": asking, "not_understood": understood_turn["not_understood"],
                     "unavailable": understood_turn["unavailable"],
                     "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}

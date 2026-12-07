@@ -1152,7 +1152,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem
         from api.services import definition_conversation as _dcf
-        if not _dcf.another_call_fits():
+        # ⭐⭐ (2026-12-07 diag a8476a4) A COMPILE/SHAPE REPAIR RE-SENDS THE SAME SCRIPT FIXED, like a schema repair (#4201): it
+        # is expected to take at most the longest call so far (1.0x) and must end inside the ceiling with 5 s to spare. The
+        # 1.5x rule skipped the repair of a checked Darvas Box script that would have ended inside 90 s.
+        if not _dcf.schema_repair_fits():
             # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
             trace["script"]["no_room_for_repair"] = True
             break
