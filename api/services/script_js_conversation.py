@@ -1359,7 +1359,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                                          or (prior is not None and _edit.unchanged(prior.get("source"), source))):
                 trace["js"]["rewrite_fallback"] = True
                 return ship(*fallback)
-            if answered and _edit.repaint_unanswered(message, reply):
+            # ⭐⭐ (2026-12-06, JS explain repaint) AN EXPLAIN THAT HANDS THE MEMBER'S PROGRAM BACK UNCHANGED IS AN EXPLAIN
+            # TOO: the JavaScript writer answers "explain it, does it repaint?" with the same program and its reply, which
+            # ships by the `unchanged` branch below, past the `answered`-only repaint check. Both are held to it.
+            same = (not declined and problem is None and prior is not None
+                    and _edit.unchanged(prior.get("source"), source))
+            if (answered or same) and _edit.repaint_unanswered(message, reply):
                 # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left
                 if extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
                     trace["js"]["repaint_repaired"] = True
