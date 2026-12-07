@@ -180,6 +180,12 @@ def test_ref_targets_malformed_or_over_bounds_is_dropped(raw):
     assert turn.bounded_ref_targets(raw, {"c1"}) is None
 
 
+def test_ref_targets_key_length_bound_holds_even_for_a_published_ref():
+    long_ref = "c" * 25
+    assert turn.bounded_ref_targets({long_ref: ["chart"]}, {long_ref}) is None
+    assert turn.bounded_ref_targets({long_ref[:24]: ["chart"]}, {long_ref[:24]}) == {long_ref[:24]: ["chart"]}
+
+
 def test_ref_targets_within_bounds_is_kept_and_copied():
     raw = {"c1": ["chart", "gridCell"], "i2": []}
     got = turn.bounded_ref_targets(raw, {"c1", "i2", "w1"})
