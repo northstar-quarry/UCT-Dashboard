@@ -1,0 +1,1782 @@
+{
+ "version": 1,
+ "about": "First-call COVERAGE set (2026-12-07, capability-selection investigation): member-style requests for the routing groups that no other labelled set covers. Written in our own words; the expected ACTION of each was seeded from the PUBLIC pp-* bench item ids (pp-<domain>-<action>); no bench text is copied. Expectation = the action must be in the FIRST call. Not part of the first-call ratchet until an AUDIT review. Groups with no capability registered on the charts surface (playbook, coach, catalysts, marketMacro) are not covered here.",
+ "cases": [
+  {
+   "id": "cov-compareGroups-01",
+   "group": "compareGroups",
+   "fx": "one_chart",
+   "text": "overlay the whole semiconductor group on this chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartSetup.compareGroup"
+     }
+    ],
+    "groups": [
+     "compareGroups"
+    ]
+   }
+  },
+  {
+   "id": "cov-compareGroups-02",
+   "group": "compareGroups",
+   "fx": "one_chart",
+   "text": "compare NVDA against every stock in its industry",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartSetup.compareGroup"
+     }
+    ],
+    "groups": [
+     "compareGroups"
+    ]
+   }
+  },
+  {
+   "id": "cov-compareGroups-03",
+   "group": "compareGroups",
+   "fx": "one_chart",
+   "text": "take the AI chips theme lines off my chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartSetup.compareGroup"
+     }
+    ],
+    "groups": [
+     "compareGroups"
+    ]
+   }
+  },
+  {
+   "id": "cov-newsLibrary-01",
+   "group": "newsLibrary",
+   "fx": "one_chart",
+   "text": "save that headline to my news library",
+   "expect": {
+    "ops": [
+     {
+      "a": "newsLibrary.save"
+     }
+    ],
+    "groups": [
+     "newsLibrary"
+    ]
+   }
+  },
+  {
+   "id": "cov-newsLibrary-02",
+   "group": "newsLibrary",
+   "fx": "one_chart",
+   "text": "add a note to the saved article saying watch the guidance",
+   "expect": {
+    "ops": [
+     {
+      "a": "newsLibrary.setNote"
+     }
+    ],
+    "groups": [
+     "newsLibrary"
+    ]
+   }
+  },
+  {
+   "id": "cov-newsLibrary-03",
+   "group": "newsLibrary",
+   "fx": "one_chart",
+   "text": "make a new news collection called earnings ideas",
+   "expect": {
+    "ops": [
+     {
+      "a": "newsLibrary.collection"
+     }
+    ],
+    "groups": [
+     "newsLibrary"
+    ]
+   }
+  },
+  {
+   "id": "cov-newsLibrary-04",
+   "group": "newsLibrary",
+   "fx": "one_chart",
+   "text": "send this news story to my notebook",
+   "expect": {
+    "ops": [
+     {
+      "a": "newsLibrary.toNotebook"
+     }
+    ],
+    "groups": [
+     "newsLibrary"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartMenu-01",
+   "group": "chartMenu",
+   "fx": "one_chart",
+   "text": "ask the agent about the stock on this chart in research",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartMenu.askAi"
+     }
+    ],
+    "groups": [
+     "chartMenu"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartMenu-02",
+   "group": "chartMenu",
+   "fx": "one_chart",
+   "text": "put the watermark back in the middle of the chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartMenu.resetWatermark"
+     }
+    ],
+    "groups": [
+     "chartMenu"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartMenu-03",
+   "group": "chartMenu",
+   "fx": "one_chart",
+   "text": "my ticker watermark got dragged, recenter it",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartMenu.resetWatermark"
+     }
+    ],
+    "groups": [
+     "chartMenu"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartFeatures-01",
+   "group": "chartFeatures",
+   "fx": "one_chart",
+   "text": "open the company info panel on the side of this chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartFeatures.companyPanel"
+     }
+    ],
+    "groups": [
+     "chartFeatures"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartFeatures-02",
+   "group": "chartFeatures",
+   "fx": "one_chart",
+   "text": "show the ownership tab in the company panel",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartFeatures.companyPanel"
+     }
+    ],
+    "groups": [
+     "chartFeatures"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartFeatures-03",
+   "group": "chartFeatures",
+   "fx": "one_chart",
+   "text": "add the earnings strip under the chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartFeatures.earningsStrip"
+     }
+    ],
+    "groups": [
+     "chartFeatures"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartFeatures-04",
+   "group": "chartFeatures",
+   "fx": "one_chart",
+   "text": "get rid of the eps strip at the bottom",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartFeatures.earningsStrip"
+     }
+    ],
+    "groups": [
+     "chartFeatures"
+    ]
+   }
+  },
+  {
+   "id": "cov-multiChart-01",
+   "group": "multiChart",
+   "fx": "one_chart",
+   "text": "open multi chart as a 2 by 3 grid",
+   "expect": {
+    "ops": [
+     {
+      "a": "multiChart.set"
+     }
+    ],
+    "groups": [
+     "multiChart"
+    ]
+   }
+  },
+  {
+   "id": "cov-multiChart-02",
+   "group": "multiChart",
+   "fx": "one_chart",
+   "text": "turn on crosshair sync across the multi chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "multiChart.set"
+     }
+    ],
+    "groups": [
+     "multiChart"
+    ]
+   }
+  },
+  {
+   "id": "cov-multiChart-03",
+   "group": "multiChart",
+   "fx": "one_chart",
+   "text": "maximize the top left cell of the multi chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "multiChart.cell"
+     }
+    ],
+    "groups": [
+     "multiChart"
+    ]
+   }
+  },
+  {
+   "id": "cov-multiChart-04",
+   "group": "multiChart",
+   "fx": "one_chart",
+   "text": "exit multi chart and go back to my board",
+   "expect": {
+    "ops": [
+     {
+      "a": "multiChart.set"
+     }
+    ],
+    "groups": [
+     "multiChart"
+    ]
+   }
+  },
+  {
+   "id": "cov-layoutBar-01",
+   "group": "layoutBar",
+   "fx": "one_chart",
+   "text": "pin my swing layout to the layout bar",
+   "expect": {
+    "ops": [
+     {
+      "a": "layout.pinToBar"
+     }
+    ],
+    "groups": [
+     "layoutBar"
+    ]
+   }
+  },
+  {
+   "id": "cov-layoutBar-02",
+   "group": "layoutBar",
+   "fx": "one_chart",
+   "text": "take the day trading layout off the bar but keep it saved",
+   "expect": {
+    "ops": [
+     {
+      "a": "layout.unpinFromBar"
+     }
+    ],
+    "groups": [
+     "layoutBar"
+    ]
+   }
+  },
+  {
+   "id": "cov-layoutBar-03",
+   "group": "layoutBar",
+   "fx": "one_chart",
+   "text": "move the earnings layout to the first spot on the bar",
+   "expect": {
+    "ops": [
+     {
+      "a": "layout.moveOnBar"
+     }
+    ],
+    "groups": [
+     "layoutBar"
+    ]
+   }
+  },
+  {
+   "id": "cov-layoutBar-04",
+   "group": "layoutBar",
+   "fx": "one_chart",
+   "text": "what have i deleted recently",
+   "expect": {
+    "ops": [
+     {
+      "a": "recentlyDeleted.list"
+     }
+    ],
+    "groups": [
+     "layoutBar"
+    ]
+   }
+  },
+  {
+   "id": "cov-layoutBar-05",
+   "group": "layoutBar",
+   "fx": "one_chart",
+   "text": "bring back the watchlist i deleted yesterday",
+   "expect": {
+    "ops": [
+     {
+      "a": "recentlyDeleted.restore"
+     }
+    ],
+    "groups": [
+     "layoutBar"
+    ]
+   }
+  },
+  {
+   "id": "cov-indicatorCalc-01",
+   "group": "indicatorCalc",
+   "fx": "one_chart",
+   "text": "calculate the rsi on weekly bars but keep the chart daily",
+   "expect": {
+    "ops": [
+     {
+      "a": "indicatorStyle.setCalcTimeframe"
+     }
+    ],
+    "groups": [
+     "indicatorCalc"
+    ]
+   }
+  },
+  {
+   "id": "cov-indicatorCalc-02",
+   "group": "indicatorCalc",
+   "fx": "one_chart",
+   "text": "make the 50 sma use the weekly timeframe",
+   "expect": {
+    "ops": [
+     {
+      "a": "indicatorStyle.setCalcTimeframe"
+     }
+    ],
+    "groups": [
+     "indicatorCalc"
+    ]
+   }
+  },
+  {
+   "id": "cov-indicatorCalc-03",
+   "group": "indicatorCalc",
+   "fx": "one_chart",
+   "text": "put the macd back on the chart own timeframe",
+   "expect": {
+    "ops": [
+     {
+      "a": "indicatorStyle.setCalcTimeframe"
+     }
+    ],
+    "groups": [
+     "indicatorCalc"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingOps-01",
+   "group": "drawingOps",
+   "fx": "one_chart",
+   "text": "duplicate that trendline",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.duplicate"
+     }
+    ],
+    "groups": [
+     "drawingOps"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingOps-02",
+   "group": "drawingOps",
+   "fx": "one_chart",
+   "text": "set alerts on the stop and target of my position drawing",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.setPositionAlerts"
+     }
+    ],
+    "groups": [
+     "drawingOps"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingOps-03",
+   "group": "drawingOps",
+   "fx": "one_chart",
+   "text": "alert me when the long position hits its entry",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.setPositionAlerts"
+     }
+    ],
+    "groups": [
+     "drawingOps"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingExtras-01",
+   "group": "drawingExtras",
+   "fx": "one_chart",
+   "text": "open the position calculator with entry 120 stop 114 target 135",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.positionCalculator"
+     }
+    ],
+    "groups": [
+     "drawingExtras"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingExtras-02",
+   "group": "drawingExtras",
+   "fx": "one_chart",
+   "text": "use this line style as the default for new drawings",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.saveDefaults"
+     }
+    ],
+    "groups": [
+     "drawingExtras"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingExtras-03",
+   "group": "drawingExtras",
+   "fx": "one_chart",
+   "text": "star the fib tool so it shows on my favorites bar",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.favoriteTool"
+     }
+    ],
+    "groups": [
+     "drawingExtras"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingBoards-01",
+   "group": "drawingBoards",
+   "fx": "one_chart",
+   "text": "start a new drawing board called earnings markup",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.createBoard"
+     }
+    ],
+    "groups": [
+     "drawingBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingBoards-02",
+   "group": "drawingBoards",
+   "fx": "one_chart",
+   "text": "switch to my swing levels drawing board",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.setActiveBoard"
+     }
+    ],
+    "groups": [
+     "drawingBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingBoards-03",
+   "group": "drawingBoards",
+   "fx": "one_chart",
+   "text": "rename the default drawing board to clean",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.renameBoard"
+     }
+    ],
+    "groups": [
+     "drawingBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-drawingBoards-04",
+   "group": "drawingBoards",
+   "fx": "one_chart",
+   "text": "delete the old scribbles drawing board",
+   "expect": {
+    "ops": [
+     {
+      "a": "drawing.deleteBoard"
+     }
+    ],
+    "groups": [
+     "drawingBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-uctIntelligence-01",
+   "group": "uctIntelligence",
+   "fx": "one_chart",
+   "text": "add uct intelligence to this chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "uctIntelligence.set"
+     }
+    ],
+    "groups": [
+     "uctIntelligence"
+    ]
+   }
+  },
+  {
+   "id": "cov-uctIntelligence-02",
+   "group": "uctIntelligence",
+   "fx": "one_chart",
+   "text": "turn off the pattern labels layer",
+   "expect": {
+    "ops": [
+     {
+      "a": "uctIntelligence.set"
+     }
+    ],
+    "groups": [
+     "uctIntelligence"
+    ]
+   }
+  },
+  {
+   "id": "cov-uctIntelligence-03",
+   "group": "uctIntelligence",
+   "fx": "one_chart",
+   "text": "show support and resistance from the intelligence indicator",
+   "expect": {
+    "ops": [
+     {
+      "a": "uctIntelligence.set"
+     }
+    ],
+    "groups": [
+     "uctIntelligence"
+    ]
+   }
+  },
+  {
+   "id": "cov-calendar-01",
+   "group": "calendar",
+   "fx": "one_chart",
+   "text": "who reports earnings tomorrow before the open",
+   "expect": {
+    "ops": [
+     {
+      "a": "calendar.day"
+     }
+    ],
+    "groups": [
+     "calendar"
+    ]
+   }
+  },
+  {
+   "id": "cov-calendar-02",
+   "group": "calendar",
+   "fx": "one_chart",
+   "text": "what is on the earnings calendar this week",
+   "expect": {
+    "ops": [
+     {
+      "a": "calendar.day"
+     }
+    ],
+    "groups": [
+     "calendar"
+    ]
+   }
+  },
+  {
+   "id": "cov-calendar-03",
+   "group": "calendar",
+   "fx": "one_chart",
+   "text": "list the after close reporters on thursday",
+   "expect": {
+    "ops": [
+     {
+      "a": "calendar.day"
+     }
+    ],
+    "groups": [
+     "calendar"
+    ]
+   }
+  },
+  {
+   "id": "cov-watchlistShow-01",
+   "group": "watchlistShow",
+   "fx": "one_chart",
+   "text": "make the watchlist widget show my flagged names",
+   "expect": {
+    "ops": [
+     {
+      "a": "watchlist.showList"
+     }
+    ],
+    "groups": [
+     "watchlistShow"
+    ]
+   }
+  },
+  {
+   "id": "cov-watchlistShow-02",
+   "group": "watchlistShow",
+   "fx": "one_chart",
+   "text": "export the list in that widget to excel",
+   "expect": {
+    "ops": [
+     {
+      "a": "watchlist.exportList"
+     }
+    ],
+    "groups": [
+     "watchlistShow"
+    ]
+   }
+  },
+  {
+   "id": "cov-watchlistShow-03",
+   "group": "watchlistShow",
+   "fx": "one_chart",
+   "text": "move the change column to the left in the watchlist widget",
+   "expect": {
+    "ops": [
+     {
+      "a": "watchlist.arrangeColumns"
+     }
+    ],
+    "groups": [
+     "watchlistShow"
+    ]
+   }
+  },
+  {
+   "id": "cov-watchlistShow-04",
+   "group": "watchlistShow",
+   "fx": "one_chart",
+   "text": "copy the tickers from the watchlist panel to my clipboard",
+   "expect": {
+    "ops": [
+     {
+      "a": "watchlist.exportList"
+     }
+    ],
+    "groups": [
+     "watchlistShow"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartView-01",
+   "group": "chartView",
+   "fx": "one_chart",
+   "text": "zoom out a few steps on this chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartSetup.zoom"
+     }
+    ],
+    "groups": [
+     "chartView"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartView-02",
+   "group": "chartView",
+   "fx": "one_chart",
+   "text": "show fewer bars, zoom in",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartSetup.zoom"
+     }
+    ],
+    "groups": [
+     "chartView"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartView-03",
+   "group": "chartView",
+   "fx": "one_chart",
+   "text": "zoom in twice",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartSetup.zoom"
+     }
+    ],
+    "groups": [
+     "chartView"
+    ]
+   }
+  },
+  {
+   "id": "cov-comparePanel-01",
+   "group": "comparePanel",
+   "fx": "one_chart",
+   "text": "open the rotation map",
+   "expect": {
+    "ops": [
+     {
+      "a": "compare.openView"
+     }
+    ],
+    "groups": [
+     "comparePanel"
+    ]
+   }
+  },
+  {
+   "id": "cov-comparePanel-02",
+   "group": "comparePanel",
+   "fx": "one_chart",
+   "text": "show the rrg for the semiconductor group",
+   "expect": {
+    "ops": [
+     {
+      "a": "compare.openView"
+     }
+    ],
+    "groups": [
+     "comparePanel"
+    ]
+   }
+  },
+  {
+   "id": "cov-comparePanel-03",
+   "group": "comparePanel",
+   "fx": "one_chart",
+   "text": "switch the compare panel to the overlay tab",
+   "expect": {
+    "ops": [
+     {
+      "a": "compare.openView"
+     }
+    ],
+    "groups": [
+     "comparePanel"
+    ]
+   }
+  },
+  {
+   "id": "cov-periodSort-01",
+   "group": "periodSort",
+   "fx": "one_chart",
+   "text": "rank stocks by their move from march 1 to april 15",
+   "expect": {
+    "ops": [
+     {
+      "a": "periodSort.run"
+     }
+    ],
+    "groups": [
+     "periodSort"
+    ]
+   }
+  },
+  {
+   "id": "cov-periodSort-02",
+   "group": "periodSort",
+   "fx": "one_chart",
+   "text": "which sectors did best between jan 2 and feb 28",
+   "expect": {
+    "ops": [
+     {
+      "a": "periodSort.run"
+     }
+    ],
+    "groups": [
+     "periodSort"
+    ]
+   }
+  },
+  {
+   "id": "cov-periodSort-03",
+   "group": "periodSort",
+   "fx": "one_chart",
+   "text": "dock that period sort ranking onto my board",
+   "expect": {
+    "ops": [
+     {
+      "a": "periodSort.dock"
+     }
+    ],
+    "groups": [
+     "periodSort"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartReplay-01",
+   "group": "chartReplay",
+   "fx": "one_chart",
+   "text": "start bar replay on this chart",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartReplay.playback"
+     }
+    ],
+    "groups": [
+     "chartReplay"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartReplay-02",
+   "group": "chartReplay",
+   "fx": "one_chart",
+   "text": "step forward five bars in the replay",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartReplay.playback"
+     }
+    ],
+    "groups": [
+     "chartReplay"
+    ]
+   }
+  },
+  {
+   "id": "cov-chartReplay-03",
+   "group": "chartReplay",
+   "fx": "one_chart",
+   "text": "pause the replay and jump to june 3",
+   "expect": {
+    "ops": [
+     {
+      "a": "chartReplay.playback"
+     }
+    ],
+    "groups": [
+     "chartReplay"
+    ]
+   }
+  },
+  {
+   "id": "cov-cot-01",
+   "group": "cot",
+   "fx": "one_chart",
+   "text": "how are large specs positioned in crude oil futures",
+   "expect": {
+    "ops": [
+     {
+      "a": "cot.positioning"
+     }
+    ],
+    "groups": [
+     "cot"
+    ]
+   }
+  },
+  {
+   "id": "cov-cot-02",
+   "group": "cot",
+   "fx": "one_chart",
+   "text": "show the cot report changes for gold and silver",
+   "expect": {
+    "ops": [
+     {
+      "a": "cot.positioning"
+     }
+    ],
+    "groups": [
+     "cot"
+    ]
+   }
+  },
+  {
+   "id": "cov-cot-03",
+   "group": "cot",
+   "fx": "one_chart",
+   "text": "are commercials at a 3 year extreme in the s&p futures",
+   "expect": {
+    "ops": [
+     {
+      "a": "cot.positioning"
+     }
+    ],
+    "groups": [
+     "cot"
+    ]
+   }
+  },
+  {
+   "id": "cov-rs-01",
+   "group": "rs",
+   "fx": "one_chart",
+   "text": "what is the rs rating of AMD versus its industry",
+   "expect": {
+    "ops": [
+     {
+      "a": "rs.compare"
+     }
+    ],
+    "groups": [
+     "rs"
+    ]
+   }
+  },
+  {
+   "id": "cov-rs-02",
+   "group": "rs",
+   "fx": "one_chart",
+   "text": "compare the relative strength of NVDA AVGO and MU",
+   "expect": {
+    "ops": [
+     {
+      "a": "rs.compare"
+     }
+    ],
+    "groups": [
+     "rs"
+    ]
+   }
+  },
+  {
+   "id": "cov-rs-03",
+   "group": "rs",
+   "fx": "one_chart",
+   "text": "is CRWD a leader in its group by relative strength",
+   "expect": {
+    "ops": [
+     {
+      "a": "rs.compare"
+     }
+    ],
+    "groups": [
+     "rs"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketBoards-01",
+   "group": "marketBoards",
+   "fx": "one_chart",
+   "text": "where is the call wall and put wall on TSLA",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.gammaLevels"
+     }
+    ],
+    "groups": [
+     "marketBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketBoards-02",
+   "group": "marketBoards",
+   "fx": "one_chart",
+   "text": "show uct top flow picks and how they did",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.topFlowPicks"
+     }
+    ],
+    "groups": [
+     "marketBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketBoards-03",
+   "group": "marketBoards",
+   "fx": "one_chart",
+   "text": "what is the win rate of the flow picks",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.flowRecord"
+     }
+    ],
+    "groups": [
+     "marketBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketBoards-04",
+   "group": "marketBoards",
+   "fx": "one_chart",
+   "text": "how did yesterday earnings reporters trade after their numbers",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.earningsReactions"
+     }
+    ],
+    "groups": [
+     "marketBoards"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketViews-01",
+   "group": "marketViews",
+   "fx": "one_chart",
+   "text": "who reports today and what move is priced in",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.earningsSeason"
+     }
+    ],
+    "groups": [
+     "marketViews"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketViews-02",
+   "group": "marketViews",
+   "fx": "one_chart",
+   "text": "show me the stocks in the cybersecurity theme",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.groupDrill"
+     }
+    ],
+    "groups": [
+     "marketViews"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketViews-03",
+   "group": "marketViews",
+   "fx": "one_chart",
+   "text": "what is inside the regional banks industry and how is it doing this month",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.groupDrill"
+     }
+    ],
+    "groups": [
+     "marketViews"
+    ]
+   }
+  },
+  {
+   "id": "cov-shortInterest-01",
+   "group": "shortInterest",
+   "fx": "one_chart",
+   "text": "what is the short interest on GME",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.shortInterest"
+     }
+    ],
+    "groups": [
+     "shortInterest"
+    ]
+   }
+  },
+  {
+   "id": "cov-shortInterest-02",
+   "group": "shortInterest",
+   "fx": "one_chart",
+   "text": "days to cover for UPST",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.shortInterest"
+     }
+    ],
+    "groups": [
+     "shortInterest"
+    ]
+   }
+  },
+  {
+   "id": "cov-shortInterest-03",
+   "group": "shortInterest",
+   "fx": "one_chart",
+   "text": "most shorted stocks by days to cover",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.shortList"
+     }
+    ],
+    "groups": [
+     "shortInterest"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRecords-01",
+   "group": "marketRecords",
+   "fx": "one_chart",
+   "text": "how does NVDA usually do in december",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.seasonality"
+     }
+    ],
+    "groups": [
+     "marketRecords"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRecords-02",
+   "group": "marketRecords",
+   "fx": "one_chart",
+   "text": "which sector funds are seasonally strong this month",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.seasonalityBoard"
+     }
+    ],
+    "groups": [
+     "marketRecords"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRecords-03",
+   "group": "marketRecords",
+   "fx": "one_chart",
+   "text": "market tide net premium for the last few sessions",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.tideHistory"
+     }
+    ],
+    "groups": [
+     "marketRecords"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRecords-04",
+   "group": "marketRecords",
+   "fx": "one_chart",
+   "text": "where are treasury yields across the curve",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.treasuryYields"
+     }
+    ],
+    "groups": [
+     "marketRecords"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRecords-05",
+   "group": "marketRecords",
+   "fx": "one_chart",
+   "text": "which AAPL contracts saw the biggest open interest change",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.oiChange"
+     }
+    ],
+    "groups": [
+     "marketRecords"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketReads-01",
+   "group": "marketReads",
+   "fx": "one_chart",
+   "text": "what is the market regime right now",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.marketRegime"
+     }
+    ],
+    "groups": [
+     "marketReads"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketReads-02",
+   "group": "marketReads",
+   "fx": "one_chart",
+   "text": "show me the uct 20 list",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.uct20List"
+     }
+    ],
+    "groups": [
+     "marketReads"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketReads-03",
+   "group": "marketReads",
+   "fx": "one_chart",
+   "text": "what is the iv rank on META",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.ivHistory"
+     }
+    ],
+    "groups": [
+     "marketReads"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketReads-04",
+   "group": "marketReads",
+   "fx": "one_chart",
+   "text": "has this company filed a shelf or any offerings",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.dilutionWatch"
+     }
+    ],
+    "groups": [
+     "marketReads"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketReads-05",
+   "group": "marketReads",
+   "fx": "one_chart",
+   "text": "what setups did the chart judge confirm on AMZN",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.setups"
+     }
+    ],
+    "groups": [
+     "marketReads"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketCalendars-01",
+   "group": "marketCalendars",
+   "fx": "one_chart",
+   "text": "past splits and dividends for AAPL",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.splitsDividends"
+     }
+    ],
+    "groups": [
+     "marketCalendars"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketCalendars-02",
+   "group": "marketCalendars",
+   "fx": "one_chart",
+   "text": "what ipos are coming next week",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.ipoCalendar"
+     }
+    ],
+    "groups": [
+     "marketCalendars"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketCalendars-03",
+   "group": "marketCalendars",
+   "fx": "one_chart",
+   "text": "when is the next ex dividend date for KO and PEP",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.dividendsCalendar"
+     }
+    ],
+    "groups": [
+     "marketCalendars"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRates-01",
+   "group": "marketRates",
+   "fx": "one_chart",
+   "text": "any treasury auctions this week and how did the last 10 year go",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.auctionCalendar"
+     }
+    ],
+    "groups": [
+     "marketRates"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRates-02",
+   "group": "marketRates",
+   "fx": "one_chart",
+   "text": "show real yields and breakevens",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.realCurve"
+     }
+    ],
+    "groups": [
+     "marketRates"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketRates-03",
+   "group": "marketRates",
+   "fx": "one_chart",
+   "text": "where is the 10 year tips yield",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.realCurve"
+     }
+    ],
+    "groups": [
+     "marketRates"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockStudies-01",
+   "group": "stockStudies",
+   "fx": "one_chart",
+   "text": "how volatile is SMCI and what is its beta",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.riskProfile"
+     }
+    ],
+    "groups": [
+     "stockStudies"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockStudies-02",
+   "group": "stockStudies",
+   "fx": "one_chart",
+   "text": "count the accumulation and distribution days on NVDA",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.volumeFootprint"
+     }
+    ],
+    "groups": [
+     "stockStudies"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockStudies-03",
+   "group": "stockStudies",
+   "fx": "one_chart",
+   "text": "what factors drive PLTR, momentum or growth",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.factorExposure"
+     }
+    ],
+    "groups": [
+     "stockStudies"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockStudies-04",
+   "group": "stockStudies",
+   "fx": "one_chart",
+   "text": "how have breakouts on this stock worked out historically",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.setupHistory"
+     }
+    ],
+    "groups": [
+     "stockStudies"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockStudies-05",
+   "group": "stockStudies",
+   "fx": "one_chart",
+   "text": "which funds hold CELH and did they add",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.ownershipReport"
+     }
+    ],
+    "groups": [
+     "stockStudies"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketTables-01",
+   "group": "marketTables",
+   "fx": "one_chart",
+   "text": "rank the industries by their 6 month move this week",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.groupRank"
+     }
+    ],
+    "groups": [
+     "marketTables"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketTables-02",
+   "group": "marketTables",
+   "fx": "one_chart",
+   "text": "earnings beat rates by sector this season",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.sectorEarnings"
+     }
+    ],
+    "groups": [
+     "marketTables"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketTables-03",
+   "group": "marketTables",
+   "fx": "one_chart",
+   "text": "which sectors are getting estimate upgrades",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.estimatesBreadth"
+     }
+    ],
+    "groups": [
+     "marketTables"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketTables-04",
+   "group": "marketTables",
+   "fx": "one_chart",
+   "text": "highest iv rank names right now",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.ivRankLeaders"
+     }
+    ],
+    "groups": [
+     "marketTables"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketTables-05",
+   "group": "marketTables",
+   "fx": "one_chart",
+   "text": "which recent ipos have lockups expiring soon",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.ipoUnlock"
+     }
+    ],
+    "groups": [
+     "marketTables"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockResearch-01",
+   "group": "stockResearch",
+   "fx": "one_chart",
+   "text": "what is the uct composite rating for ANET",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.uctRating"
+     }
+    ],
+    "groups": [
+     "stockResearch"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockResearch-02",
+   "group": "stockResearch",
+   "fx": "one_chart",
+   "text": "analyst ratings and price target for SHOP",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.consensusRating"
+     }
+    ],
+    "groups": [
+     "stockResearch"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockResearch-03",
+   "group": "stockResearch",
+   "fx": "one_chart",
+   "text": "break down MSFT revenue by segment",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.revenueSplit"
+     }
+    ],
+    "groups": [
+     "stockResearch"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockResearch-04",
+   "group": "stockResearch",
+   "fx": "one_chart",
+   "text": "how have eps estimates for NFLX moved this month",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.estimatesHistory"
+     }
+    ],
+    "groups": [
+     "stockResearch"
+    ]
+   }
+  },
+  {
+   "id": "cov-stockResearch-05",
+   "group": "stockResearch",
+   "fx": "one_chart",
+   "text": "has AVGO made any acquisitions or joined an index lately",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.companyDeals"
+     }
+    ],
+    "groups": [
+     "stockResearch"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketAnswers-01",
+   "group": "marketAnswers",
+   "fx": "one_chart",
+   "text": "any upgrades or downgrades this morning",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.analystActions"
+     }
+    ],
+    "groups": [
+     "marketAnswers"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketAnswers-02",
+   "group": "marketAnswers",
+   "fx": "one_chart",
+   "text": "what is making new highs of the day right now",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.sessionHighsLows"
+     }
+    ],
+    "groups": [
+     "marketAnswers"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketAnswers-03",
+   "group": "marketAnswers",
+   "fx": "one_chart",
+   "text": "dark pool levels on SPY",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.darkPoolLevels"
+     }
+    ],
+    "groups": [
+     "marketAnswers"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketAnswers-04",
+   "group": "marketAnswers",
+   "fx": "one_chart",
+   "text": "which themes are rotating in",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.themeRotation"
+     }
+    ],
+    "groups": [
+     "marketAnswers"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketAnswers-05",
+   "group": "marketAnswers",
+   "fx": "one_chart",
+   "text": "what is the expected move for ORCL earnings",
+   "expect": {
+    "ops": [
+     {
+      "a": "stock.expectedMove"
+     }
+    ],
+    "groups": [
+     "marketAnswers"
+    ]
+   }
+  },
+  {
+   "id": "cov-marketAnswers-06",
+   "group": "marketAnswers",
+   "fx": "one_chart",
+   "text": "what happened to NVDA after it gapped up 5 percent in the past",
+   "expect": {
+    "ops": [
+     {
+      "a": "history.afterEvent"
+     }
+    ],
+    "groups": [
+     "marketAnswers"
+    ]
+   }
+  }
+ ]
+}
