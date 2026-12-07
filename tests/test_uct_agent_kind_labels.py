@@ -230,3 +230,13 @@ def test_v2_a_resumed_turn_keeps_the_decision_its_start_recorded():
     assert turn_v2._labelled(LABELLED, None) is True and turn_v2._labelled(BARE, None) is False
     assert turn_v2._labelled({}, {"kind_labels": True}) is True          # a resume has no context: its start decided
     assert turn_v2._labelled({}, {"kind_labels": False}) is False and turn_v2._labelled(LABELLED, {}) is False
+
+
+# what is recorded is THIS request's fact (its context carries targets); the flag is still read when anything is built
+@pytest.mark.parametrize("mode,context,recorded", [("1", LABELLED, True), ("rule", LABELLED, True), ("1", BARE, False), ("rule", BARE, False), ("", LABELLED, True)])
+def test_v2_start_records_this_turns_own_decision_for_its_resumes(monkeypatch, mode, context, recorded):
+    from api.services.uct_agent import turn_v2
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+    monkeypatch.setattr(turn_v2, "_rounds", lambda state, *a, **k: {"state": state})
+    out = turn_v2.run_turn_v2(message="hi", context=context, history=[], capabilities=CAPS, caller=lambda **kw: None)
+    assert out["state"]["kind_labels"] is recorded
