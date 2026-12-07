@@ -191,6 +191,8 @@ def _force_layer4(monkeypatch, tf, last_ts):
     monkeypatch.setattr(bars_fetch, "_intraday_deblockable", lambda t, ts: False)
     monkeypatch.setattr(bars_fetch, "_daily_deblockable", lambda t, ts: False)
     monkeypatch.setattr(bars_fetch, "_inflight", {})
+    # read_newest drops off-session rows (1b9224368f); the stub row's wall-clock stamp is off-session some hours.
+    monkeypatch.setattr(bars_fetch, "_clamp_exempt", lambda t: True)
 
 
 def test_daily_is_NOT_routed_through_the_ceiling(monkeypatch):

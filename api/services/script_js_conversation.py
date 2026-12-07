@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import cookbook
 from api.services import output_budget
 from api.services import own_data_units
 
@@ -1058,7 +1059,7 @@ def _request_text(message: str, chart: Any) -> str:
     data += dconv.named_read_script_facts(message)            # (2026-12-05) a series named by its catalogue name
     data += js_simulation_facts(message)                      # (2026-12-05) a backtest follows the one simulation rule
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
-            f"Write the indicator with the {TOOL_NAME} tool.")
+            f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
@@ -1088,7 +1089,8 @@ def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
     msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages)
+                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
+                                 **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 

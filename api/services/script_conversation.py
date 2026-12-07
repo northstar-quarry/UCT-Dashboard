@@ -35,6 +35,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import pine_authoring, strategy_authoring
+from api.services import cookbook
 from api.services import output_budget
 
 logger = logging.getLogger(__name__)
@@ -224,15 +225,51 @@ def _definition_of(src: str, name: str) -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
+#: ⭐⭐ (2026-12-07 diag a8476a4) A STATE-INITIALISATION GUARD IS NEVER "THE RULE": `if na(ext)` (the first-bar seeding
+#: of a running extreme) was reported as the condition the script acts on. A condition that is only `na(x)`/`not na(x)`
+#: (or a first-bar test) is skipped, and an `if` whose block draws (a label, a shape, an alert, a fill) is preferred.
+_INIT_GUARD = re.compile(r"(?:not[ \t]+|!)?(?:na|nz)[ \t]*\([^()]*\)|barstate\.isfirst|bar_index[ \t]*==[ \t]*0",
+                         re.I)
+_DRAWS = re.compile(r"\b(?:label\.new|plotshape|plotchar|plotarrow|alert(?:condition)?|fill|bgcolor|barcolor|line\.new|"
+                    r"box\.new)\b")
+_IF_SITES = frozenset({2, 3})
+
+
+def _is_init_guard(cond: str) -> bool:
+    return bool(_INIT_GUARD.fullmatch(cond.strip()))
+
+
+def _if_block(text: str, m: "re.Match[str]") -> str:
+    """The lines an `if` site governs: those after it indented deeper than it (or up to its closing brace)."""
+    line_start = text.rfind("\n", 0, m.start(1)) + 1
+    line = text[line_start:text.find("\n", line_start) if "\n" in text[line_start:] else len(text)]
+    indent = len(line) - len(line.lstrip(" \t"))
+    out = []
+    for nxt in text[m.end():].split("\n")[1:40]:
+        if nxt.strip() and (len(nxt) - len(nxt.lstrip(" \t"))) <= indent:
+            break
+        out.append(nxt)
+    return "\n".join(out)
+
+
+def _rule_candidates(text: str):
+    """Each (site index, match) in `_RULE_SITES` order; an `if` site's matches whose block draws first."""
+    for i, rx in enumerate(_RULE_SITES):
+        found = list(rx.finditer(text))
+        if i in _IF_SITES:
+            found.sort(key=lambda m: 0 if _DRAWS.search(_if_block(text, m)) else 1)
+        for m in found:
+            yield m
+
+
 def key_rule(src: Any) -> str:
     """"The rule: ..." for the condition that drives the script's marks (`_RULE_SITES`), or "". Never raises."""
     try:
         text = str(src or "")
-        for rx in _RULE_SITES:
-            m = rx.search(text)
-            if not m:
-                continue
+        for m in _rule_candidates(text):
             cond = m.group(1).strip()
+            if _is_init_guard(cond):
+                continue                           # (diag a8476a4) a state-initialisation guard, never the rule
             if cond.count("(") != cond.count(")"):
                 continue                           # a call cut at its own comma: not a whole condition
             if re.fullmatch(r"[A-Za-z_]\w*", cond):
@@ -496,7 +533,8 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
     facts += sector_fact(message, chart)                             # (2026-12-05) the chart symbol's sector ETF
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
-            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
+            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief
+            + cookbook.facts(message, "pine"))                  # (2026-12-07) the cookbook blocks this request names
 
 
 # --------------------------------------------------------------------------- #
@@ -695,7 +733,7 @@ def _call_model(messages: List[dict]):
     client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
     msg = client.messages.create(
         model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages)
+        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 

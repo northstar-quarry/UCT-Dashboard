@@ -1,0 +1,14 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 the built-in parity inventory: covered names resolve, gaps carry their build.",
+  "mutants": [
+    {"id": "BI-1", "mutant": "a covered built-in names something UCT does not hold",
+     "file": "docs/indicators/builtin-parity-inventory.json",
+     "from": "\"as\": \"Bollinger %B\"", "to": "\"as\": \"Bollinger %C\"",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_builtin_parity_inventory.py", "expectRed": "resolves"},
+    {"id": "BI-2", "mutant": "a formula gap loses its capture flag",
+     "file": "docs/indicators/builtin-parity-inventory.json",
+     "from": "\"formula\": \"hma(close, 9)\",\n   \"capture\": \"needed\"", "to": "\"formula\": \"hma(close, 9)\",\n   \"capture\": \"done\"",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_builtin_parity_inventory.py", "expectRed": "needs_a_capture"}
+  ]
+}

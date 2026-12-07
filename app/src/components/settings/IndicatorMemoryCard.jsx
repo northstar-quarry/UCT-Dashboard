@@ -36,7 +36,9 @@ export function cameFrom(remembered) {
   if (!remembered) return 'Not asked yet. It will ask the first time this comes up.'
   const day = shortDay(remembered.last)
   const when = day ? ` on ${day}` : ''
-  return remembered.from === 'settings' ? `You set this here${when}.` : `You chose this${when}, when it asked.`
+  if (remembered.from === 'settings') return `You set this here${when}.`
+  if (remembered.from === 'edits') return `Learned${when}: you changed it to this more than once.`
+  return `You chose this${when}, when it asked.`
 }
 
 /** The dropdown's options for one question: ask each time, its choices, and the member's own

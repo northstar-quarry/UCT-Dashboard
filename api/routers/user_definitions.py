@@ -788,7 +788,10 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     indicator_demand.record_trouble_turn(user, body.message, result,
                                          latency_ms=int((_time.monotonic() - _started) * 1000),
                                          conversation_id=body.conversationId, browser_refusal=body.browser_refusal,
-                                         script_refusal=body.script_refusal)
+                                         script_refusal=body.script_refusal,
+                                         # ⭐ LEARNING LOOP P2 -- a build right after a build: its closed DIFF, and the
+                                         # member's preference once they repeat it (said on this reply)
+                                         view=body.view, memory=indicator_memory.Memory(user["id"]))
     return result
 
 
