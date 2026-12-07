@@ -2604,111 +2604,6 @@
     "shape": null
    },
    {
-    "name": "chart.setHeaderStatLook",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Style ONE stat in a chart's info row (the header stats beside the ticker), as its own click menu does: label color, value color (a signed stat: up / down colors), a shaded box and its color, text size S/M/L/XL, thickness light/regular/bold/heavy. Unset fields stay as they are; reset puts the stat's look back to default.",
-    "hints": "Use when the member styles a stat that is already in the info row (\"make market cap bold\", \"box the RVOL\", \"label color of ADR yellow\"); not to add, remove or rename a stat (that is chart.setSetting header.fields / header.statLabels). stat = the stat as the info row names it (or its key). Colors: hex or a plain name; \"default\" clears one. Every field you do not change is null.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "stat": {
-       "type": "string"
-      },
-      "labelColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueUpColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueDownColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "box": {
-       "type": [
-        "boolean",
-        "null"
-       ]
-      },
-      "boxColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "size": {
-       "type": [
-        "string",
-        "null"
-       ],
-       "enum": [
-        "s",
-        "m",
-        "l",
-        "xl",
-        null
-       ]
-      },
-      "weight": {
-       "type": [
-        "string",
-        "null"
-       ],
-       "enum": [
-        "light",
-        "regular",
-        "bold",
-        "heavy",
-        null
-       ]
-      },
-      "reset": {
-       "type": [
-        "boolean",
-        "null"
-       ]
-      }
-     },
-     "required": [
-      "stat",
-      "labelColor",
-      "valueColor",
-      "valueUpColor",
-      "valueDownColor",
-      "box",
-      "boxColor",
-      "size",
-      "weight",
-      "reset"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "local",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.setSetting",
     "domain": "chart",
     "target": "chart",
@@ -5158,6 +5053,37 @@
     "defaults": null,
     "defaultsWhen": null,
     "shape": null
+   },
+   {
+    "name": "calendar.day",
+    "domain": "calendar",
+    "target": "calendar",
+    "summary": "List the earnings reports on ONE day (tickers by session: before the open / after the close), or the whole week when no day is given — from the week the Calendar page has loaded. Use it for \"what reports on Thursday?\", \"who reports today?\", \"what's on this week?\".",
+    "hints": "target = the ref of the calendar entry; date = YYYY-MM-DD, or null for every day of the week on the page. Tickers only — no estimates.",
+    "args": {
+     "type": "object",
+     "properties": {
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "date"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "none",
+    "query": true,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
    }
   ],
   "m4": [
@@ -6055,111 +5981,6 @@
      },
      "required": [
       "state"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "local",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
-    "name": "chart.setHeaderStatLook",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Style ONE stat in a chart's info row (the header stats beside the ticker), as its own click menu does: label color, value color (a signed stat: up / down colors), a shaded box and its color, text size S/M/L/XL, thickness light/regular/bold/heavy. Unset fields stay as they are; reset puts the stat's look back to default.",
-    "hints": "Use when the member styles a stat that is already in the info row (\"make market cap bold\", \"box the RVOL\", \"label color of ADR yellow\"); not to add, remove or rename a stat (that is chart.setSetting header.fields / header.statLabels). stat = the stat as the info row names it (or its key). Colors: hex or a plain name; \"default\" clears one. Every field you do not change is null.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "stat": {
-       "type": "string"
-      },
-      "labelColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueUpColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueDownColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "box": {
-       "type": [
-        "boolean",
-        "null"
-       ]
-      },
-      "boxColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "size": {
-       "type": [
-        "string",
-        "null"
-       ],
-       "enum": [
-        "s",
-        "m",
-        "l",
-        "xl",
-        null
-       ]
-      },
-      "weight": {
-       "type": [
-        "string",
-        "null"
-       ],
-       "enum": [
-        "light",
-        "regular",
-        "bold",
-        "heavy",
-        null
-       ]
-      },
-      "reset": {
-       "type": [
-        "boolean",
-        "null"
-       ]
-      }
-     },
-     "required": [
-      "stat",
-      "labelColor",
-      "valueColor",
-      "valueUpColor",
-      "valueDownColor",
-      "box",
-      "boxColor",
-      "size",
-      "weight",
-      "reset"
      ],
      "additionalProperties": false
     },
@@ -7693,111 +7514,6 @@
      },
      "required": [
       "state"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "local",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
-    "name": "chart.setHeaderStatLook",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Style ONE stat in a chart's info row (the header stats beside the ticker), as its own click menu does: label color, value color (a signed stat: up / down colors), a shaded box and its color, text size S/M/L/XL, thickness light/regular/bold/heavy. Unset fields stay as they are; reset puts the stat's look back to default.",
-    "hints": "Use when the member styles a stat that is already in the info row (\"make market cap bold\", \"box the RVOL\", \"label color of ADR yellow\"); not to add, remove or rename a stat (that is chart.setSetting header.fields / header.statLabels). stat = the stat as the info row names it (or its key). Colors: hex or a plain name; \"default\" clears one. Every field you do not change is null.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "stat": {
-       "type": "string"
-      },
-      "labelColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueUpColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "valueDownColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "box": {
-       "type": [
-        "boolean",
-        "null"
-       ]
-      },
-      "boxColor": {
-       "type": [
-        "string",
-        "null"
-       ]
-      },
-      "size": {
-       "type": [
-        "string",
-        "null"
-       ],
-       "enum": [
-        "s",
-        "m",
-        "l",
-        "xl",
-        null
-       ]
-      },
-      "weight": {
-       "type": [
-        "string",
-        "null"
-       ],
-       "enum": [
-        "light",
-        "regular",
-        "bold",
-        "heavy",
-        null
-       ]
-      },
-      "reset": {
-       "type": [
-        "boolean",
-        "null"
-       ]
-      }
-     },
-     "required": [
-      "stat",
-      "labelColor",
-      "valueColor",
-      "valueUpColor",
-      "valueDownColor",
-      "box",
-      "boxColor",
-      "size",
-      "weight",
-      "reset"
      ],
      "additionalProperties": false
     },
@@ -12922,6 +12638,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -13094,6 +12815,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -14440,6 +14162,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -14612,6 +14339,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -16858,6 +16586,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -17030,6 +16763,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -19160,6 +18894,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -19332,6 +19071,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20184,6 +19924,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20356,6 +20101,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20569,6 +20315,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20741,6 +20492,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20954,6 +20706,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -21126,6 +20883,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -25783,6 +25541,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -25955,6 +25718,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]

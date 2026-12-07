@@ -2,9 +2,10 @@
 // ChartPane renameStat / colorStat / styleStat): label color, value color (a signed stat: up / down), a shaded box and its
 // color, size, thickness. Executed by chart.setHeaderStatLook through the REAL panel; each chart's stored header is read back
 // after the turn, and the OTHER chart's header is byte-identical (wrong-chart control). Fixture tickers; no market data.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
-import { registerBuiltins } from './builtins'
+import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
+import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { setupPanel, bareSettings } from './testing/panelHarness'
 import { getCapability } from './capabilities'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
@@ -13,9 +14,25 @@ import { groupOfAction } from './routing'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
+// ⛔ chart.setHeaderStatLook exists only behind UCT_AGENT_ROUTING_59_ENABLED (routing59.js, default OFF): every case here runs with
+// the server's config saying `routing_59: true` (agentRouting59.test.jsx pins the flag-off side)
+const ROUTING_59_CONFIG = { routing_59: true }
+const configResponse = () => new Response(JSON.stringify(ROUTING_59_CONFIG), { status: 200, headers: { 'content-type': 'application/json' } })
+beforeAll(async () => {
+  _resetAgentConfig()
+  const saved = globalThis.fetch
+  globalThis.fetch = vi.fn(async () => configResponse())
+  await loadAgentConfig()
+  registerServerGatedBuiltins()
+  globalThis.fetch = saved
+})
 
 let p
-beforeEach(() => { p = setupPanel() })
+beforeEach(() => {
+  p = setupPanel()
+  const harness = globalThis.fetch
+  globalThis.fetch = vi.fn(async (url, init) => (String(url) === '/api/agent/config' ? configResponse() : harness(url, init)))
+})
 afterEach(() => { vi.restoreAllMocks(); cleanup() })
 
 const withRow = (fields, extra = {}) => { const s = bareSettings(); return { ...s, header: { ...(s.header || {}), fields, ...extra } } }

@@ -1411,7 +1411,7 @@ export function registerChartCapabilities() {
     key: 'otherWidgets',
     build: (host) => host?.otherWidgets?.() || [],
   })
-  // ROUTING_59_ACTIONS (chart.setETF) are registered by registerChartRouting59Capabilities only, behind UCT_AGENT_ROUTING_59_ENABLED
+  // ROUTING_59_ACTIONS (chart.setETF, chart.setHeaderStatLook) are registered by registerChartRouting59Capabilities only, behind UCT_AGENT_ROUTING_59_ENABLED
   for (const c of CAPABILITIES) if (!ROUTING_59_ACTIONS.includes(c.name)) registerCapability({ ...c, target: 'chart', surfaces: ['charts'], available: onCharts })
 }
 

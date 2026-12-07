@@ -13,7 +13,7 @@ import MANIFEST_CONTRACT from './contract/manifest.contract.json'
 
 export const ROUTING_59_BUDGET = 59
 /** the actions registered only while the flag is on */
-export const ROUTING_59_ACTIONS = Object.freeze(['chart.setETF'])
+export const ROUTING_59_ACTIONS = Object.freeze(['chart.setETF', 'chart.setHeaderStatLook'])
 
 /** UCT_AGENT_ROUTING_59_ENABLED (config `routing_59`): true only when the server said so; false on any error or a client mock without it */
 export function routing59On() {
