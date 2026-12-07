@@ -1921,7 +1921,7 @@ def cmd_run(a) -> int:
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
                 "server_flags_set": server_flags_set,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
-                "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "format", "build_network_attempts")}
+                "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "clock_frozen_at", "format", "build_network_attempts")}
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
     if a.mode == "live":
