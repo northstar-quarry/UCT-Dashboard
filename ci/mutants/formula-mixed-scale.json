@@ -3,7 +3,7 @@
   "about": "2026-12-06 coordinator ruling: the formula lane's mixed-scale pane check.",
   "mutants": [
     {"id": "FMS-1", "mutant": "the check is never run", "file": "api/services/definition_conversation.py",
-     "from": "            envelope = fail_soft(envelope, check_mixed_scale, final=final, softened=scale_softened)", "to": "            pass",
+     "from": "            envelope = fail_soft(envelope, check_mixed_scale, final=soft_final, softened=scale_softened)", "to": "            pass",
      "rail": "python -m pytest -q -p no:cacheprovider tests/test_formula_mixed_scale.py", "expectRed": "THE_WIRE"},
     {"id": "FMS-2", "mutant": "the ratio test is inverted", "file": "api/services/definition_conversation.py",
      "from": "            if big / small >= MIXED_SCALE_RATIO:", "to": "            if big / small < MIXED_SCALE_RATIO:",
