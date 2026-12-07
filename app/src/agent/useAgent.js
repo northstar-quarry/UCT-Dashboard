@@ -52,7 +52,8 @@ import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
-import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
+import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId, turnContext, currentTurnContext } from './trace'
+import { contextDigest, askCode, outsideCounts } from './contextDigest'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
@@ -1190,6 +1191,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // (referent resolver, AUDIT R1) whether this turn's change LANDED: every outcome row of the turn, as recorded
     try { memoryRef.current?.noteOutcome?.({ kind: body?.outcomeData?.kind, path: body?.telemetry?.path ?? null }) } catch { /* memory is a convenience */ }
     if (v2TapRef.current) v2TapRef.current.push(body)
+    // P0: who asked (a rail / reader's clarify kind, or a demoting card) joins the turn's context codes, and the codes ride the
+    // record's telemetry (the server keeps only its known columns; a harness reads `ctx` from the request body)
+    try {
+      const ask = askCode(body?.outcomeData?.kind)
+      if (ask) turnContext({ ask })
+      const ctx = currentTurnContext()
+      if (ctx && body?.telemetry) body = { ...body, telemetry: { ...body.telemetry, ctx } }
+    } catch { /* observability never breaks a record */ }
     // a local turn's time to its first useful output (content-free: one number) rides the telemetry row
     const ms = turnOutputMs()
     if (body?.telemetry && body.telemetry.latency_ms == null && ms != null) body = { ...body, telemetry: { ...body.telemetry, latency_ms: ms } }
@@ -2972,6 +2981,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     try {
       // a layout opened since the last turn drops the board's refs — on BOTH paths: NL-1 sends memory to the model
       memoryRef.current.seeBoard(visitOf(host))
+      // P0 (contextDigest.js): what context this turn starts with — codes only, on the turn trace; changes nothing
+      try { turnContext(contextDigest({ memory: memoryRef.current, host, epoch: epochOf(host) })) } catch { /* observability never breaks a turn */ }
       // ⭐ NLM-1 D2/D3 (dark, two keys — nlm1/flag.js): an elliptical request ("same for QQQ", "now the right one too",
       // "add a chart for AMD with RSI") is READ as its explicit form, made from the last committing message (the referent
       // tracker); only when no reader reads it as typed, and only when a reader reads the explicit form. Everything after
@@ -3616,6 +3627,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const router = pickRouter()
       const route = (m, t, o, x) => withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities)
       let routed = route(full, text, routeOpts)
+      // P0: were the outside-budget actions (study.*) offered with this request, or dropped for size? (counts only)
+      try { turnContext({ outside: outsideCounts(routed.manifest, outside) }) } catch { /* observability only */ }
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')
       // Data that can change outside this panel is re-read first (bounded) — Phase 2: only for the
@@ -3735,7 +3748,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       // the member's words this question is about stay with it, for the answer (screenUnnamedTargets)
-      if (env.disposition === 'clarify') { askedForRef.current = [askedFor, text].filter(Boolean).join(' '); askedAtRef.current = Date.now() }
+      if (env.disposition === 'clarify') { askedForRef.current = [askedFor, text].filter(Boolean).join(' '); askedAtRef.current = Date.now(); turnContext({ ask: 'model' }) }
       if (env.disposition === 'clarify' && nl1) {
         // NL-1: choices carry the context ref they stand for; kept (as real refs) for the next message, so
         // a click on a choice — or "the right one", "2", "AMD" typed — is read against them

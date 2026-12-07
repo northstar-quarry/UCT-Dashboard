@@ -116,7 +116,14 @@ export function turnEnd() {
   turn.done = since(turn)
   turn = null
 }
-export const lastTurns = () => turns.map(t => ({ ...t, marks: t.marks.slice() }))
+/** P0 (contextDigest.js): merge CODES into the open turn's context record — what context it had and who asked. Codes only. */
+export function turnContext(patch) {
+  if (!turn || !patch || typeof patch !== 'object') return
+  turn.ctx = { ...(turn.ctx || {}), ...patch }
+}
+/** The open turn's context codes (a copy), or null. */
+export const currentTurnContext = () => (turn?.ctx ? { ...turn.ctx } : null)
+export const lastTurns = () => turns.map(t => ({ ...t, marks: t.marks.slice(), ...(t.ctx ? { ctx: { ...t.ctx } } : {}) }))
 export const _resetTurns = () => { turns.length = 0; turn = null }
 
 if (typeof window !== 'undefined') window.__uctAgentTurns = lastTurns
