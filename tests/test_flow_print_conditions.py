@@ -574,3 +574,136 @@ def test_every_cluster_is_SINGLE_PRICED_so_its_price_is_not_an_average():
 def test_an_empty_tape_clusters_to_nothing_and_None_stays_None():
     assert fpc.cluster_prints([]) == []
     assert fpc.cluster_prints(None) is None
+
+
+# ── 9. When the money traded ───────────────────────────────────────────────
+
+def _et(h, m, s=0, day=4):
+    """An ET wall-clock instant on the measured session, as epoch ns."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return int(datetime(2026, 12, day, h, m, s,
+                        tzinfo=ZoneInfo("America/New_York")).timestamp() * 1e9)
+
+
+def test_the_QUIET_buckets_are_emitted_or_the_spike_stops_looking_isolated():
+    """⛔⛔ THE DEFECT THIS SECTION IS ABOUT.
+
+    On the measured 4 Dec NVDA session 60% of the premium landed in ONE quarter
+    hour. If `bucket_premium` returned only the buckets that had prints, 11:15
+    would sit directly beside 14:45 and the chart would draw two comparable bars
+    an inch apart -- a busy session. The isolation IS the finding, so the quiet
+    buckets have to take up their real width.
+    """
+    rows = [_p(_et(11, 22), 9.56, 4000), _p(_et(14, 45), 1.00, 100)]
+    b = fpc.bucket_premium(rows)
+    assert [x["label"] for x in b][:2] == ["11:15", "11:30"]
+    assert b[-1]["label"] == "14:45"
+    # 11:15 through 14:45 inclusive at 15 minutes is 15 slots, 13 of them empty
+    assert len(b) == 15
+    assert sum(1 for x in b if x["prints"] == 0) == 13
+    # and the empty ones are really empty, not a repeat of the neighbour
+    assert all(x["premium"] == 0.0 and x["size"] == 0
+               for x in b if x["prints"] == 0)
+
+
+def test_a_bucket_boundary_is_the_WALL_CLOCK_not_the_first_print():
+    """⛔ The label under the chart has to be a real clock time.
+
+    Anchoring on the first print would slide every boundary by however many
+    seconds into the session the first trade happened to land, so a chart of a
+    session that opened at 09:31:07 would be labelled 09:31, 09:46, 10:01.
+    """
+    b = fpc.bucket_premium([_p(_et(9, 31, 7), 1.0, 10),
+                            _p(_et(10, 2, 55), 1.0, 10)])
+    assert [x["label"] for x in b] == ["09:30", "09:45", "10:00"]
+
+
+def test_every_dollar_on_the_tape_lands_in_exactly_one_bucket():
+    """⛔ This page exists to account for the premium, so none may evaporate.
+
+    Verified against the real session too: summarize() and bucket_premium()
+    agree to the cent on $51.35M, 53,463 contracts and 3,645 prints.
+    """
+    rows = [_p(_et(9, 44, 59), 2.0, 11), _p(_et(9, 45, 0), 3.0, 7),
+            _p(_et(9, 59, 59), 4.0, 5), _p(_et(13, 0, 1), 5.0, 3)]
+    b = fpc.bucket_premium(rows)
+    assert sum(x["premium"] for x in b) == sum(r["premium"] for r in rows)
+    assert sum(x["size"] for x in b) == sum(r["size"] for r in rows)
+    assert sum(x["prints"] for x in b) == len(rows)
+
+
+def test_a_print_one_SECOND_before_the_boundary_is_in_the_earlier_bucket():
+    """The off-by-one that would quietly move premium between two bars."""
+    b = fpc.bucket_premium([_p(_et(9, 44, 59), 2.0, 11), _p(_et(9, 45, 0), 3.0, 7)])
+    by = {x["label"]: x for x in b}
+    assert by["09:30"]["prints"] == 1 and by["09:30"]["premium"] == 2.0 * 11 * 100
+    assert by["09:45"]["prints"] == 1 and by["09:45"]["premium"] == 3.0 * 7 * 100
+
+
+def test_the_bucket_size_is_a_PARAMETER_and_the_boundaries_follow_it():
+    b = fpc.bucket_premium([_p(_et(10, 7), 1.0, 10), _p(_et(10, 52), 1.0, 10)],
+                           minutes=30)
+    assert [x["label"] for x in b] == ["10:00", "10:30"]
+    # ⚠️ A 5-minute grid over the same two prints must not reuse the 30-minute
+    # answer: the floor is recomputed, never cached off the default.
+    b5 = fpc.bucket_premium([_p(_et(10, 7), 1.0, 10), _p(_et(10, 52), 1.0, 10)],
+                            minutes=5)
+    assert b5[0]["label"] == "10:05" and b5[-1]["label"] == "10:50"
+
+
+def test_a_print_with_NO_timestamp_cannot_invent_a_bucket_at_the_epoch():
+    """⛔ A ts_ns of 0 is 1970, and one of those would stretch the series to
+
+    tens of thousands of buckets and flatten every real bar to a hairline.
+    """
+    b = fpc.bucket_premium([_p(0, 9.0, 100), _p(_et(11, 22), 9.0, 100)])
+    assert len(b) == 1 and b[0]["label"] == "11:15"
+    assert b[0]["prints"] == 1
+
+
+def test_a_span_past_the_WALK_CAP_still_loses_no_premium():
+    """⛔ The safety net under `bucket_premium`, exercised through the one path
+
+    that actually reaches it.
+
+    ⚰️ The net ("a bucket with prints can never be dropped") was unprovable when
+    it was written: the walk is correct, so deleting the net changed nothing any
+    rail could see, and a guard no test can fail is indistinguishable from dead
+    code. The walk is CAPPED at 4096 slots so a garbage timestamp cannot emit a
+    million of them -- and past that cap the net is the only thing that carries
+    the remaining buckets, so a one-minute grid over a four-day span is where it
+    earns its place.
+    """
+    rows = [_p(_et(10, 0, day=4), 2.0, 11), _p(_et(10, 0, day=8), 3.0, 7)]
+    b = fpc.bucket_premium(rows, minutes=1)
+    assert len(b) > 4096, "the cap did not engage, so this proves nothing"
+    assert sum(x["premium"] for x in b) == sum(r["premium"] for r in rows)
+    assert sum(x["prints"] for x in b) == 2
+    # both ends survive, and the series is still in time order
+    assert b[0]["prints"] == 1 and b[-1]["prints"] == 1
+    assert [x["start_ns"] for x in b] == sorted(x["start_ns"] for x in b)
+
+
+def test_an_empty_tape_buckets_to_nothing_and_None_stays_None():
+    assert fpc.bucket_premium([]) == []
+    assert fpc.bucket_premium(None) is None
+    assert fpc.bucket_premium([None]) == []
+
+
+def test_the_floor_is_taken_in_ET_and_an_ODD_bucket_size_proves_it():
+    """⛔ The cheap implementation is observationally identical at 15 minutes.
+
+    ET is -300 minutes from UTC, and 300 is a whole multiple of 5, 15, 20 and
+    30 -- so flooring the raw epoch lands on exactly the same instants as
+    flooring the ET wall clock for every bucket size anyone would normally
+    pass, and `bucket_premium`'s docstring claim about doing it in ET had no
+    rail that could fail. 300 is NOT a multiple of 7, so a 7-minute grid is
+    where the two part company: in ET the slots are :00, :07, :14 ... past the
+    hour, and a UTC floor puts them at :05, :12, :19 instead.
+    """
+    rows = [_p(_et(10, 3), 1.0, 10), _p(_et(10, 23), 1.0, 10)]
+    labels = [x["label"] for x in fpc.bucket_premium(rows, minutes=7)]
+    mins = [int(l.split(":")[1]) for l in labels]
+    assert all(m % 7 == 0 for m in mins), f"not on an ET 7-minute grid: {labels}"
+    assert labels[0] == "10:00" and labels[-1] == "10:21"
