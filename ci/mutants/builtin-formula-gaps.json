@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 built-in parity: 12 TradingView built-ins in the named library, reference-checked, capture pending.",
+  "mutants": [
+    {
+      "id": "NG-1",
+      "mutant": "the built-in gaps' references are not wired in",
+      "file": "tests/test_named_indicators_values.py",
+      "from": "REFERENCES.update(REFERENCES_BUILTIN_GAPS)\n",
+      "to": "\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "every_output_has_a_reference"
+    },
+    {
+      "id": "NG-2",
+      "mutant": "Klinger signs volume on a strict rise",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "tp[i] >= tp[i - 1]",
+      "to": "tp[i] > tp[i - 1]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "klinger"
+    },
+    {
+      "id": "NG-3",
+      "mutant": "ALMA's weights read newest-first",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "zip(w, win)",
+      "to": "zip(w, win[::-1])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "arnaud_legoux"
+    },
+    {
+      "id": "NG-4",
+      "mutant": "the median is the window's mean",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "out.append(w[math.ceil(0.5 * n) - 1])",
+      "to": "out.append(sum(w) / n)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "median_atr_bands"
+    },
+    {
+      "id": "NG-5",
+      "mutant": "SMMA's formula text becomes an EMA",
+      "file": "api/data/named_indicators.json",
+      "from": "\"formula\": \"rma(close, {length})\"",
+      "to": "\"formula\": \"ema(close, {length})\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
+      "expectRed": "smoothed_moving_average"
+    }
+  ]
+}
