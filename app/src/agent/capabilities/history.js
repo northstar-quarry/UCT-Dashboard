@@ -239,6 +239,7 @@ export function registerHistoryCapability() {
   if (registered || !historyServed()) return false
   registered = true
   unregister = registerCapability({
+    dateWindow: { lo: 'since', hi: null },   // #4163: the study's start date (server research-bounds check)
     name: 'history.afterEvent',       // a LITERAL: the server's local-only mirror rail reads it (tests/test_uct_agent_breadth.py)
     surfaces: ['charts'],
     target: 'market', query: true,

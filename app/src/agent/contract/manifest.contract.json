@@ -19,7 +19,8 @@
     "undo"
   ],
   "optionalEntryKeys": [
-    "choose"
+    "choose",
+    "dateWindow"
   ],
   "limits": {
     "maxCapabilities": 60,

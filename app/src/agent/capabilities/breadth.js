@@ -307,6 +307,7 @@ export function registerBreadthCapabilities() {
 
   registerCapability({
     name: 'breadth.show',
+    dateWindow: { lo: 'start', hi: 'end' },   // #4163: the series window's date edges (server research-bounds check)
     surfaces: ['*'],
     target: 'breadth', query: true,
     // ⛔ the boundary: this answer is shown to the member and never replayed to a model

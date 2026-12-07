@@ -491,6 +491,9 @@ export function manifestFor(ctx = {}) {
     // W1.1 R-01: the capability's args tolerance (null when it declares none) and its exact-shape example
     argAliases: c.argAliases || null, coerce: c.coerce || null, defaults: c.defaults || null, defaultsWhen: c.defaultsWhen || null,
     shape: c.shape || null,
+    // RESEARCH BOUNDS (#4163, B1): a research op's DECLARED date window ({lo, hi} arg names); only when the capability declares one,
+    // so every other entry is byte for byte as before. The server reads it for its date check only (never shown to the model).
+    ...(c.dateWindow ? { dateWindow: c.dateWindow } : {}),
     // (2026-12-07) ⛔ only while the request builder passes `chooseLines` (UCT_AGENT_CHOOSE_LINES, default OFF) and only for
     // a capability that declares `choose`: otherwise every entry is byte for byte master's
     ...(ctx.chooseLines === true && c.choose ? { choose: chooseText(c.choose) } : {}),

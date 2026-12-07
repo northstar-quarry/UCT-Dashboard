@@ -182,6 +182,7 @@ export function registerBreadthHistoryCapability() {
   registered = true
   registerCapability({
     name: 'breadth.history',
+    dateWindow: { lo: 'start', hi: 'end' },   // #4163: the search window's date edges (server research-bounds check)
     surfaces: ['*'],
     target: 'breadth', query: true,
     localOnly: true,                    // ⛔ shown to the member; never replayed to a model

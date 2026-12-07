@@ -15,10 +15,12 @@ from api.services.uct_agent import turn
 from tests.test_uct_agent import CAPS, CTX, _resp, caller_of, env
 
 EVENT = {"name": "history.afterEvent", "domain": "history", "target": "chart", "risk": "local", "reversible": True, "query": True,
+         "dateWindow": {"lo": "since", "hi": None},
          "summary": "An event study on one stock.", "hints": None,
          "args": {"type": "object", "properties": {"symbol": {"type": "string"}, "since": {"type": ["string", "null"]}},
                   "required": ["symbol", "since"], "additionalProperties": False}}
 SORT = {"name": "periodSort.run", "domain": "periodSort", "target": "chart", "risk": "local", "reversible": True, "query": True,
+        "dateWindow": {"lo": "start", "hi": "end"},
         "summary": "Rank stocks by their move between two dates.", "hints": None,
         "args": {"type": "object", "properties": {"start": {"type": "string"}, "end": {"type": ["string", "null"]}},
                  "required": ["start", "end"], "additionalProperties": False}}
@@ -159,8 +161,104 @@ def test_the_same_ceilings_no_call_left_or_over_the_turn_cap(monkeypatch, meter,
     assert out["envelope"]["dates_unbounded"] == "since 2015"            # no round: said, never silent
 
 
-def test_window_args_are_read_from_the_schema_only():
-    assert bounds.window_args({"since": {"type": ["string", "null"]}}) == ("since", None)
-    assert bounds.window_args({"start": {"type": "string"}, "end": {"type": "string"}}) == ("start", "end")
-    assert bounds.window_args({"since": {"type": "integer"}}) == (None, None)        # not a date string
-    assert bounds.window_args({"date": {"type": "string"}}) == (None, None)          # a single day is not a window
+def test_the_window_is_the_capabilitys_own_declaration_checked_against_its_schema():
+    assert bounds.window_of(EVENT) == ("since", None) and bounds.window_of(SORT) == ("start", "end")
+    undeclared = {**EVENT, "dateWindow": None}
+    assert bounds.window_of(undeclared) == (None, None)                                  # no declaration: never checked
+    assert bounds.window_of({**EVENT, "dateWindow": {"lo": "symbol2", "hi": None}}) == (None, None)   # not an arg
+    intlo = {**EVENT, "args": {**EVENT["args"], "properties": {"symbol": {"type": "string"}, "since": {"type": "integer"}}}}
+    assert bounds.window_of(intlo) == (None, None)                                       # not a string: not a date edge
+
+
+# ── B1 (blind review of #4163): only DECLARED date windows are checked; a non-date `from` (the source chart) never is ─────
+import json as _json  # noqa: E402
+import pathlib as _pathlib  # noqa: E402
+
+GOLDEN = _json.loads((_pathlib.Path(__file__).resolve().parents[1] / "app/src/agent/contract/manifest.golden.json").read_text("utf-8"))["capabilities"]
+EDGE_NAMES = ("since", "start", "from", "end", "until")
+
+
+def _string_edges(c):
+    props = (c.get("args") or {}).get("properties") or {}
+    return [k for k in EDGE_NAMES if isinstance(props.get(k), dict) and ("string" == props[k].get("type")
+                                                                          or "string" in (props[k].get("type") or []))]
+
+
+def test_b1_exactly_the_declared_golden_capabilities_are_checked_and_no_other_string_edge_is():
+    """EVERY golden capability with a since/start/from/end/until STRING arg goes through the check with a date phrase in the
+    message and a non-date value in each edge: the set that is checked is exactly the set that declares a date window."""
+    msg = "copy the drawings from chart 1 to chart 3 and set them all to show since 2020"
+    checked, candidates = set(), set()
+    for c in GOLDEN:
+        edges = _string_edges(c)
+        if not edges:
+            continue
+        candidates.add(c["name"])
+        plan = env("apply", ops=[{"action": c["name"], "target": "c1", "args": {k: "chart:1" for k in edges}}])
+        if turn.research_bounds_problem(plan, GOLDEN, msg):
+            checked.add(c["name"])
+    assert {"drawing.duplicateTo", "chartSetup.copyLook", "indicatorCopy.copyTo"} <= candidates
+    assert checked == {"breadth.show", "breadth.history", "periodSort.run"}
+    assert checked == {c["name"] for c in GOLDEN if c.get("dateWindow")}
+
+
+def test_b1_the_reported_false_positive_a_compact_duplicateTo_from_is_never_a_date():
+    msg = "copy the drawings from chart 1 to chart 3 and set them all to show since 2020"
+    dup = {"action": "drawing.duplicateTo", "target": "c1", "args_json": _json.dumps({"from": "chart:1"})}
+    assert turn.research_bounds_problem(env("apply", ops=[dup]), GOLDEN, msg) is None
+
+
+# ── B3: compact ops ({action, target, args_json}) ───────────────────────────────────────────────────────────────────
+def compact(o):
+    return {"action": o["action"], "target": o["target"], "args_json": _json.dumps(o["args"])}
+
+
+def test_b3_compact_bounded_unbounded_and_malformed():
+    bounded_ = env("apply", ops=[compact(op("history.afterEvent", symbol="AAA", since="2015-01-01"))])
+    unbounded = env("apply", ops=[compact(op("history.afterEvent", symbol="AAA", since=None))])
+    malformed = env("apply", ops=[{"action": "history.afterEvent", "target": "c1", "args_json": "{not json"}])
+    assert turn.research_bounds_problem(bounded_, ALL, SINCE) is None
+    assert "2015-01-01" in (turn.research_bounds_problem(unbounded, ALL, SINCE) or "")
+    assert turn.research_bounds_problem(malformed, ALL, SINCE) is None      # unreadable args: not this check's to repair
+
+
+def test_b3_a_compact_unbounded_reply_gets_the_repair_round_end_to_end():
+    c = bounded(_resp(env("apply", ops=[compact(op("history.afterEvent", symbol="AAA", since=None))])),
+                _resp(env("apply", ops=[compact(op("history.afterEvent", symbol="AAA", since="2015-01-01"))])))
+    out = run(c)
+    assert len(c.calls) == 2 and out["usage"].get("research_bounds") == "repaired" and "dates_unbounded" not in out["envelope"]
+
+
+# ── B2: the mixed research + change path says an unbounded plan too ───────────────────────────────────────────────────
+def test_b2_mixed_research_plus_change_an_unbounded_planned_op_carries_dates_unbounded(monkeypatch):
+    """The pre-research return path (the change planned before the research is the plan that runs). With today's
+    MAX_RESEARCH_CALLS = 1 an unbounded plan cannot reach it (round 0's repair comes before research, round 1 cannot
+    research); MAX_RESEARCH_CALLS = 2 reaches it structurally: round 0 repaired, round 1 still unbounded + research,
+    round 2 the researched answer. The served plan is round 1's, and it is SAID."""
+    monkeypatch.setattr(turn, "MAX_RESEARCH_CALLS", 2)
+    monkeypatch.setattr(turn, "_research", lambda q, r: {"answer": "AAA moved on a report.", "citations": ["https://x"]})
+    # periodSort.run (not local-only: a local lookup never runs beside web research), its start a year the member did not name
+    planned = op("periodSort.run", start="2020-01-01", end=None)
+    ask = {"query": "why is AAA moving today", "recency": "day"}
+    c = bounded(_resp(env("apply", ops=[planned], reply="Checking.", research=ask)),
+                _resp(env("apply", ops=[planned], reply="Checking.", research=ask)),
+                _resp(env("answer", reply="AAA moved on a report.")))
+    out = run(c, message="Why is AAA moving today? Also show what happened after AAA gapped up since 2015.")
+    assert out["usage"]["research_calls"] == 1
+    assert out["envelope"]["ops"] == [planned]
+    assert out["envelope"].get("dates_unbounded") == "since 2015"
+
+
+# ── N1: decided on the FINAL plan; an earlier round's mark never makes a bounded plan say it ─────────────────────────────
+def test_n1_a_bounded_final_plan_clears_an_earlier_unbounded_mark():
+    usage = {"research_bounds": "unbounded"}
+    final = {"disposition": "apply", "ops": [op("history.afterEvent", symbol="AAA", since="2015-01-01")]}
+    out = turn.research_dates_unbounded(final, usage, SINCE, ALL)
+    assert "dates_unbounded" not in out and "research_bounds" not in usage
+
+
+def test_n1_an_unbounded_final_plan_is_said_even_with_no_earlier_mark():
+    usage = {}
+    final = {"disposition": "apply", "ops": [op("history.afterEvent", symbol="AAA", since=None)]}
+    out = turn.research_dates_unbounded(final, usage, SINCE, ALL)
+    assert out.get("dates_unbounded") == "since 2015" and usage.get("research_bounds") == "unbounded"

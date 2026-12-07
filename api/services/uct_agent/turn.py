@@ -2811,14 +2811,22 @@ def research_bounds_enabled() -> bool:
     return os.environ.get(RESEARCH_BOUNDS_ENV, "").strip() == "1"
 
 
-def research_dates_unbounded(envelope: dict, usage: dict, msg: str | None) -> dict:
+def research_dates_unbounded(envelope: dict, usage: dict, msg: str | None, capabilities: list[dict] | None = None) -> dict:
     """The envelope a still-unbounded research plan is served with: `dates_unbounded` = the member's FIRST stated date phrase
     (date_bounds.stated_in: lower-cased date words only, capped), which the browser says in UCT's fixed sentence. Only for a
-    plan that will run (apply / propose with ops); anything else is unchanged."""
-    if usage.get("research_bounds") != "unbounded" or not isinstance(envelope, dict):
+    plan that will run (apply / propose with ops); anything else is unchanged.
+    N1 (joint review of #4163): decided on the FINAL served plan's ops, re-checked here, never on a mark an earlier round
+    left: a later bounded reply clears `research_bounds: unbounded`, and the plan that runs (B2: on the mixed research +
+    change path, the change planned before the research) is the one judged."""
+    if not research_bounds_enabled() or not isinstance(envelope, dict):
         return envelope
     if envelope.get("disposition") not in MUTATING or not envelope.get("ops"):
         return envelope
+    if not research_bounds_problem(envelope, capabilities or [], msg):
+        if usage.get("research_bounds") == "unbounded":
+            del usage["research_bounds"]
+        return envelope
+    usage["research_bounds"] = "unbounded"
     from api.services.uct_agent import date_bounds as bounds
     stated = bounds.stated_in(msg)
     phrase = _REPAIR_TEXT.sub(" ", stated[0])[:60].strip() if stated else ""
@@ -2826,8 +2834,9 @@ def research_dates_unbounded(envelope: dict, usage: dict, msg: str | None) -> di
 
 
 def research_bounds_problem(env: Any, capabilities: list[dict], msg: str | None) -> str | None:
-    """Why a planned research op whose args carry a date window (since / start / from, end / until: read from the
-    capability's own args schema) does not carry the time bound the member's words state, else None. study.run keeps its
+    """Why a planned research op whose capability DECLARES a date window (manifest `dateWindow`, checked against its own args
+    schema: date_bounds.window_of) does not carry the time bound the member's words state, else None. `capabilities` is
+    the browser's manifest as sent (validate_manifest drops `dateWindow`, so the model never sees it). study.run keeps its
     own plan-level check (study_dates_problem). A CHECK on the planned op, never a router; no value is read or named."""
     if not isinstance(env, dict):
         return None
@@ -2842,7 +2851,7 @@ def research_bounds_problem(env: Any, capabilities: list[dict], msg: str | None)
                 args = json.loads(o["args_json"])
             except (TypeError, ValueError):
                 args = None
-        why = bounds.op_window_problem(o["action"], (by_name[o["action"]].get("args") or {}).get("properties"), args, msg)
+        why = bounds.op_window_problem(o["action"], bounds.window_of(by_name[o["action"]]), args, msg)
         if why:
             return why
     return None
@@ -3183,6 +3192,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              "cache_read_tokens": 0, "cache_write_tokens": 0, "schema_mode": "constant" if constant_schema() else "routed",
              **({"interpreter": "nl1"} if nl1 else {})}
     cap_names = {c["name"] for c in caps}
+    # RESEARCH BOUNDS: the manifest entries as SENT (their `dateWindow` declarations), for the served actions only
+    rb_caps = [c for c in capabilities or [] if isinstance(c, dict) and c.get("name") in cap_names]
     if looks_like_nonsense(msg) and headline is None:
         # ⭐ W1.1 R-03 (LT-10): a keyboard run ("asdf qwer") is not a request. It is answered with a clarify and
         # choices here — no model call, no "couldn't complete that request" — and nothing else is caught: a real
@@ -3305,7 +3316,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # Every reply is checked (the repaired one too): a plan that still does not carry the bound runs, and the member is
         # TOLD in UCT's fixed words (envelope `dates_unbounded`, the browser's fixed sentence), never silently wider.
         if research_bounds_enabled() and not asks_groups and isinstance(env, dict):
-            rb_why = research_bounds_problem(env, caps, msg)
+            rb_why = research_bounds_problem(env, rb_caps, msg)
             if rb_why and round_ == 0 and not repaired:
                 if meter is not None and meter.calls_left() < 1:
                     usage["repair_skipped"] = "no_call"
@@ -3320,7 +3331,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                         continue
                     usage["repair_skipped"] = "turn_cap"
             if rb_why:
-                usage["research_bounds"] = "unbounded"
+                usage["research_bounds"] = "unbounded"          # provisional: research_dates_unbounded re-checks the FINAL plan
         if nl1 and round_ == 0 and not repaired and not asks_groups:
             problems = nl1_plan_problems(env, caps, valid_refs)
             extra = [{"role": "assistant", "content": text},
@@ -3512,6 +3523,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
             envelope = clamp_repair(envelope, usage, repair_from)
+            envelope = research_dates_unbounded(envelope, usage, msg, rb_caps)   # B2: the mixed research + change path says it too
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
             usage["latency_ms"] = int((time.monotonic() - started) * 1000)
@@ -3542,7 +3554,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
         envelope = clamp_repair(envelope, usage, repair_from)
-        envelope = research_dates_unbounded(envelope, usage, msg)
+        envelope = research_dates_unbounded(envelope, usage, msg, rb_caps)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
         usage["latency_ms"] = int((time.monotonic() - started) * 1000)
