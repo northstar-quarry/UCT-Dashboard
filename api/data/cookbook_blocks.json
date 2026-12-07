@@ -1,0 +1,393 @@
+{
+ "_": "THE COOKBOOK: pre-tested building blocks the Create Indicator door hands a request whose words name them (api/services/cookbook.py::blocks_for). Per block: the asks, a short contract the model sees, a parameter schema, the formula form (call expansions / natives, value-tested in tests/test_call_expansions_parity.py) or why there is none, the Pine form (an assistantRecipes id, value-checked there, or a snippet) and a JavaScript snippet for the script lane's compute(bar).",
+ "version": 1,
+ "blocks": [
+  {
+   "id": "divergence",
+   "title": "Divergence (regular / hidden, on closes or wicks)",
+   "asks": [
+    "divergence",
+    "bullish divergence",
+    "bearish divergence",
+    "hidden divergence",
+    "regular divergence"
+   ],
+   "structure": [
+    "pivot",
+    "compare two pivots",
+    "oscillator vs price"
+   ],
+   "params": {
+    "oscLength": {
+     "type": "int",
+     "default": 14,
+     "min": 2
+    },
+    "left": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    },
+    "right": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    },
+    "kind": {
+     "type": "enum",
+     "values": [
+      "regular",
+      "hidden"
+     ],
+     "default": "regular"
+    },
+    "on": {
+     "type": "enum",
+     "values": [
+      "wicks",
+      "closes"
+     ],
+     "default": "wicks"
+    }
+   },
+   "contract": "Confirmed pivots of price (low/high for wicks, close for closes) and of the oscillator, known `right` bars late and drawn on the pivot bar. Regular bullish: price lower low, oscillator higher low; hidden bullish: price higher low, oscillator lower low (bearish mirrors on highs). Compare each pivot with the previous one only.",
+   "formula": null,
+   "formula_why": "two pivots compared needs a pivot's previous value: valuewhen(pivot found, value, 2) works for one side; use the Pine or JS form",
+   "pine_recipe": "rsi-divergence",
+   "js": "// bar.set('osc', bar.ta.rsi('close', bar.input.oscLength)) first\nconst L = bar.input.left, R = bar.input.right\nconst pl = (src) => { const c = bar.past(src, R); if (c === null) return null\n  for (let k = 0; k <= L + R; k++) { if (k === R) continue; const v = bar.past(src, k); if (v === null || v < c || (k < R && v === c)) return null } return c }\nconst p = pl(bar.input.on === 'wicks' ? 'low' : 'close'), o = pl('osc')\nlet bull = false\nif (p !== null && o !== null) { const s = bar.state; if (s.pl !== undefined) {\n  bull = bar.input.kind === 'regular' ? (p < s.pl && o > s.ol) : (p > s.pl && o < s.ol) } s.pl = p; s.ol = o }"
+  },
+  {
+   "id": "session_range",
+   "title": "Session / opening range",
+   "asks": [
+    "opening range",
+    "orb",
+    "session high",
+    "session low",
+    "first 30 minutes",
+    "first hour",
+    "initial balance",
+    "prior day high"
+   ],
+   "structure": [
+    "reset on new session",
+    "running high/low"
+   ],
+   "params": {
+    "minutes": {
+     "type": "int",
+     "default": 30,
+     "min": 1
+    }
+   },
+   "contract": "High and low of the first `minutes` of the regular session, held flat for the rest of the session; session high/low so far. Intraday charts only.",
+   "formula": "openingRangeHigh(30) / openingRangeLow(30); sessionHigh() / sessionLow()",
+   "pine_recipe": "opening-range",
+   "js": "const s = bar.state, m = bar.session.minute\nif (bar.session.isNew) { s.hi = null; s.lo = null }\nif (bar.session.regular && m !== null && m < 570 + bar.input.minutes) {\n  s.hi = Math.max(s.hi ?? bar.high, bar.high); s.lo = Math.min(s.lo ?? bar.low, bar.low) }\nconst orHigh = s.hi ?? null, orLow = s.lo ?? null"
+  },
+  {
+   "id": "anchored_vwap",
+   "title": "Anchored VWAP",
+   "asks": [
+    "anchored vwap",
+    "avwap",
+    "vwap from",
+    "vwap since",
+    "vwap anchored"
+   ],
+   "structure": [
+    "sum from an anchor",
+    "volume weighted"
+   ],
+   "params": {
+    "anchor": {
+     "type": "date|condition"
+    }
+   },
+   "contract": "Volume-weighted average of hlc3 summed from the anchor BAR itself (a pivot anchor is summed from the pivot bar, not the confirmation bar).",
+   "formula": "avwap(<epoch ms>) for a date; vwapAnchor(hlc3, <condition>, volume) for an event",
+   "pine_recipe": "anchored-vwap-date",
+   "js": "const s = bar.state, src = (bar.high + bar.low + bar.close) / 3\nif (anchorHit) { s.pv = 0; s.v = 0 }\nif (s.v !== undefined) { s.pv += src * bar.volume; s.v += bar.volume }\nconst avwap = s.v ? s.pv / s.v : null"
+  },
+  {
+   "id": "pivots_swings",
+   "title": "Pivots / swing highs and lows",
+   "asks": [
+    "pivot high",
+    "pivot low",
+    "swing high",
+    "swing low",
+    "swings",
+    "fractal"
+   ],
+   "structure": [
+    "pivot",
+    "confirmed late"
+   ],
+   "params": {
+    "left": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    },
+    "right": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    }
+   },
+   "contract": "A pivot high is a high at least as high as the `left` bars before and higher than the `right` bars after; it is KNOWN `right` bars late and drawn on its own bar. Last pivot value: valuewhen.",
+   "formula": "pivothigh(high, 5, 5) / pivotlow(low, 5, 5); last one: valuewhen(!na(pivothigh(high,5,5)), pivothigh(high,5,5), 500)",
+   "pine_recipe": "market-structure",
+   "js": "const L = bar.input.left, R = bar.input.right, c = bar.past('high', R)\nlet ph = c\nfor (let k = 0; k <= L + R && ph !== null; k++) { if (k === R) continue\n  const v = bar.past('high', k); if (v === null || v > c || (k < R && v === c)) ph = null }\n// ph is the pivot high of the bar R bars ago (null if none)"
+  },
+  {
+   "id": "atr_bands_stops",
+   "title": "ATR bands and trailing stops",
+   "asks": [
+    "atr bands",
+    "atr band",
+    "chandelier",
+    "atr trailing stop",
+    "atr stop",
+    "trailing stop",
+    "volatility stop",
+    "keltner"
+   ],
+   "structure": [
+    "line ± k × ATR",
+    "trailing extreme"
+   ],
+   "params": {
+    "length": {
+     "type": "int",
+     "default": 22,
+     "min": 1
+    },
+    "multiplier": {
+     "type": "float",
+     "default": 3.0
+    }
+   },
+   "contract": "ATR is TradingView's (RMA of true range). Band: source ± mult × ATR. Chandelier long: highest high(n) − mult × ATR(n); short: lowest low(n) + mult × ATR(n). Reads this bar (no SAR clamp).",
+   "formula": "atrBandUpper(close, 14, 2) / atrBandLower(close, 14, 2); chandelierLong(22, 3) / chandelierShort(22, 3)",
+   "pine_recipe": null,
+   "pine": "atrv = ta.atr(length)\nlongStop = ta.highest(high, length) - mult * atrv\nshortStop = ta.lowest(low, length) + mult * atrv",
+   "js": "const a = bar.ta.atr(bar.input.length)\nconst hh = bar.ta.highest('high', bar.input.length), ll = bar.ta.lowest('low', bar.input.length)\nconst longStop = a === null || hh === null ? null : hh - bar.input.multiplier * a\nconst shortStop = a === null || ll === null ? null : ll + bar.input.multiplier * a"
+  },
+  {
+   "id": "relative_strength",
+   "title": "Relative strength vs an index",
+   "asks": [
+    "relative strength",
+    "rs line",
+    "vs spy",
+    "versus spy",
+    "against the s&p",
+    "outperforming",
+    "relative to the market",
+    "rs vs"
+   ],
+   "structure": [
+    "ratio to another symbol"
+   ],
+   "params": {
+    "benchmark": {
+     "type": "symbol",
+     "default": "SPY"
+    },
+    "length": {
+     "type": "int",
+     "default": 63,
+     "min": 1
+    }
+   },
+   "contract": "RS line = close / benchmark close (often × 100 or normalised); RS return = n-bar % return minus the benchmark's. The benchmark is an ETF ticker (SPY, QQQ), never an index's letters.",
+   "formula": "close / sym(\"SPY\", close); rsReturn(close, sym(\"SPY\", close), 63)",
+   "pine_recipe": null,
+   "pine": "bench = request.security(\"SPY\", timeframe.period, close)\nrsLine = close / bench\nrsRet = 100 * (close / close[length] - 1) - 100 * (bench / bench[length] - 1)",
+   "js": "// symbols: ['SPY']\nconst s = bar.symbol('SPY')\nbar.set('rs', s === null ? null : bar.close / s)\nconst rsLine = s === null ? null : bar.close / s"
+  },
+  {
+   "id": "volume_profile_slice",
+   "title": "Volume profile slice",
+   "asks": [
+    "volume profile",
+    "volume by price",
+    "volume at price",
+    "point of control",
+    "poc",
+    "value area"
+   ],
+   "structure": [
+    "histogram over price bins",
+    "last N bars"
+   ],
+   "params": {
+    "bars": {
+     "type": "int",
+     "default": 200,
+     "min": 10
+    },
+    "rows": {
+     "type": "int",
+     "default": 24,
+     "min": 4
+    }
+   },
+   "contract": "Over the last `bars` bars, split [lowest low, highest high] into `rows` bins and add each bar's volume to the bin of its hlc3; POC = fullest bin. Computed on the last bar and drawn as boxes.",
+   "formula": null,
+   "formula_why": "needs arrays of bins; a formula holds one series",
+   "pine_recipe": "volume-profile",
+   "js": "if (bar.isLast) { const n = bar.input.bars, rows = bar.input.rows\n  const hi = bar.ta.highest('high', n), lo = bar.ta.lowest('low', n), bins = new Array(rows).fill(0)\n  for (let k = 0; k < n; k++) { const h = bar.past('high', k), l = bar.past('low', k), c = bar.past('close', k), v = bar.past('volume', k)\n    if (h === null) break; const p = (h + l + c) / 3; bins[Math.min(rows - 1, Math.floor((p - lo) / (hi - lo) * rows))] += v }\n  const poc = lo + (bins.indexOf(Math.max(...bins)) + 0.5) * (hi - lo) / rows }"
+  },
+  {
+   "id": "mtf_read",
+   "title": "Multi-timeframe read",
+   "asks": [
+    "weekly",
+    "monthly",
+    "higher timeframe",
+    "daily on intraday",
+    "multi timeframe",
+    "mtf",
+    "from the weekly"
+   ],
+   "structure": [
+    "another timeframe's last closed value"
+   ],
+   "params": {
+    "tf": {
+     "type": "enum",
+     "values": [
+      "D",
+      "W",
+      "M"
+     ],
+     "default": "W"
+    }
+   },
+   "contract": "A higher timeframe's value is its LAST CLOSED period (never the forming one): on every daily bar of a week, the weekly close is the previous week's.",
+   "formula": "tf(\"W\", ema(close, 10))",
+   "pine_recipe": null,
+   "pine": "htf = request.security(syminfo.tickerid, \"W\", ta.ema(close, 10)[1], lookahead = barmerge.lookahead_on)",
+   "js": "// timeframes: ['W']\nconst wClose = bar.tf('W', 'close')   // last CLOSED week"
+  },
+  {
+   "id": "state_machine",
+   "title": "N-stage state machine",
+   "asks": [
+    "stage",
+    "stages",
+    "setup then trigger",
+    "step 1",
+    "then within",
+    "sequence",
+    "after a",
+    "armed",
+    "state machine"
+   ],
+   "structure": [
+    "ordered conditions",
+    "reset on failure or timeout"
+   ],
+   "params": {
+    "timeout": {
+     "type": "int",
+     "default": 10,
+     "min": 1
+    }
+   },
+   "contract": "Stages advance in order (stage k needs stage k−1 already true), reset to 0 on the failure condition or after `timeout` bars in a stage; the signal is the bar the last stage completes. Keep the stage in persistent state.",
+   "formula": "accum(0, <next stage>, warmup) for 2-3 stages; prefer the script form",
+   "formula_why": "more than three stages is clearer as a script",
+   "pine_recipe": "follow-through-day",
+   "js": "const s = bar.state; s.stage ??= 0; s.since ??= 0\nconst conds = [c1, c2, c3]           // booleans on this bar, in order\ns.since += 1\nif (s.stage > 0 && (failed || s.since > bar.input.timeout)) { s.stage = 0 }\nif (s.stage < conds.length && conds[s.stage]) { s.stage += 1; s.since = 0 }\nconst fired = s.stage === conds.length; if (fired) s.stage = 0"
+  },
+  {
+   "id": "last_n_events",
+   "title": "\"Last N events\" drawings",
+   "asks": [
+    "last 5",
+    "last n",
+    "most recent",
+    "only the last",
+    "keep the last",
+    "last three"
+   ],
+   "structure": [
+    "event list capped at N"
+   ],
+   "params": {
+    "count": {
+     "type": "int",
+     "default": 5,
+     "min": 1
+    }
+   },
+   "contract": "Keep events in a list; when it grows past `count`, delete the oldest drawing. Draw on the event's own bar.",
+   "formula": null,
+   "formula_why": "a formula cannot delete an earlier marker",
+   "pine_recipe": "supply-demand-zones",
+   "pine": "var lbls = array.new_label()\nif event\n    array.push(lbls, label.new(bar_index, high, \"E\"))\n    if array.size(lbls) > count\n        label.delete(array.shift(lbls))",
+   "js": "const s = bar.state; s.ev ??= []\nif (event) { s.ev.push(bar.index); if (s.ev.length > bar.input.count) s.ev.shift() }\nconst show = s.ev.includes(bar.index)   // with a marker output; recompute on the last bar"
+  },
+  {
+   "id": "gap_detection",
+   "title": "Gap detection",
+   "asks": [
+    "gap up",
+    "gap down",
+    "gaps",
+    "gapped",
+    "opening gap",
+    "gap fill",
+    "unfilled gap"
+   ],
+   "structure": [
+    "open vs prior close",
+    "low vs prior high"
+   ],
+   "params": {
+    "minPct": {
+     "type": "float",
+     "default": 0.0
+    }
+   },
+   "contract": "Opening gap % = 100 × (open − prior close) / prior close. A FULL gap up is low > prior high (down: high < prior low). A gap fills when price trades back to the prior close/extreme.",
+   "formula": "gapPct() > 2; gapUp(); gapDown()",
+   "pine_recipe": "gap-zones",
+   "js": "const pc = bar.past('close'), ph = bar.past('high'), plo = bar.past('low')\nconst gapPct = pc === null ? null : 100 * (bar.open - pc) / pc\nconst gapUp = ph !== null && bar.low > ph, gapDown = plo !== null && bar.high < plo"
+  },
+  {
+   "id": "cross_confirmed",
+   "title": "Crossovers with confirmation",
+   "asks": [
+    "confirmed cross",
+    "closes above for",
+    "holds above",
+    "stays above",
+    "cross and hold",
+    "confirmation",
+    "two closes above",
+    "three closes above"
+   ],
+   "structure": [
+    "cross",
+    "held N bars"
+   ],
+   "params": {
+    "bars": {
+     "type": "int",
+     "default": 2,
+     "min": 1
+    }
+   },
+   "contract": "True once, on the bar where `a` has closed on the new side of `b` for `bars` bars in a row counted from the cross bar (bars = 1 is the plain cross).",
+   "formula": "crossOverConfirmed(close, ema(close, 21), 2); crossUnderConfirmed(...)",
+   "pine_recipe": null,
+   "pine": "xo = ta.crossover(a, b)\nconfirmed = xo[bars - 1] and ta.lowest(a - b, bars) > 0",
+   "js": "bar.set('d', a === null || b === null ? null : a - b)\nconst k = bar.input.bars, low = bar.ta.lowest('d', k), d0 = bar.past('d', k - 1), d1 = bar.past('d', k)\nconst confirmed = low !== null && low > 0 && d0 !== null && d1 !== null && d1 <= 0"
+  }
+ ]
+}
