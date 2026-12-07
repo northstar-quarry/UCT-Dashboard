@@ -26,7 +26,10 @@ const PARTS = [
     id: 'trading',
     test: (t) => /\b(?:place|put in|submit|execute|enter|make) (?:a |an |the |my )?(?:(?:market|limit|stop|buy|sell) )?(?:trade|order)s?\b|\b(?:buy|sell|short) \d[\d,]* (?:shares?|contracts?)\b/i.test(t)
       || /\b(?:[Bb]uy|[Ss]ell|[Ss]hort) (?:me |some )?(?:shares? of )?\$?[A-Z]{1,5}\b(?! point| signal| zone| setup| rating)/.test(t),
-    coveredBy: [],
+    // #4153 (AUDIT real-panel run 12-07): "swap this chart to NVDA's short ETF" is the leveraged / inverse switcher, not a trade;
+    // the words read "short ETF" as shorting a ticker ETF. A turn whose plan switches the chart to a fund (chart.setETF) is
+    // covered, structurally: no new word, the trade words unchanged ("short NVDA" with no such op is still refused)
+    coveredBy: ['chart.setETF'],
     text: 'Not done: I can’t place trades or orders — UCT doesn’t connect to a broker.',
   },
   {

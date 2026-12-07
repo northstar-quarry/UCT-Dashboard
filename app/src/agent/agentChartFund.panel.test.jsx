@@ -187,3 +187,35 @@ describe('chart.setETF is a symbol write to every rail that lists one', () => {
     expect(c.hints).toMatch(/Use when .*leveraged .*OF a stock.*not when they name the ticker to show \(that is chart\.setSymbol\)/i)
   })
 })
+
+// AUDIT real-panel run (12-07): "swap this chart to NVDA's short ETF" switched correctly but the same turn ALSO said "Not done: I
+// can't place trades or orders" — notDone's trade words read "short ETF" as shorting a ticker ETF. A turn whose plan switches the
+// chart to a fund (chart.setETF) covers the trade part (notDone coveredBy, structural); a real trade ask is still refused.
+describe('"short ETF" is the switcher, not a trade (notDone)', () => {
+  it.each([["swap this chart to NVDA's short ETF"], ['the short ETF of NVDA']])('%s: switches to the short fund, and NO not-done line', async (said) => {
+    const { say, board: b } = p.mount(...ONE('NVDA'))
+    p.st.envelopes.push(fundOn('NVDA', { fund: 'short', of: 'NVDA' }))
+    const out = await say(said)
+    expect(symOf(b, 'c'), out).toBe('NVDN')
+    expect(out).not.toMatch(/Not done/)
+    expect(out).not.toMatch(/place trades/)
+  }, 40000)
+  it('NEGATIVE "short NVDA" in a turn that plans another change: the trade part is still said, and nothing is traded', async () => {
+    const { say, board: b } = p.mount(...ONE('NVDA'))
+    p.st.envelopes.push((body) => p.env('apply', [{ action: 'chart.setTimeframe', target: refOf(body, 'NVDA'), args: { timeframe: 'W' } }]))
+    const out = await say('make it weekly and short NVDA')
+    expect(out).toMatch(/Not done: I can’t place trades or orders/)
+    expect(symOf(b, 'c')).toBe('NVDA')
+  }, 40000)
+  it('the words: real trade asks stay refused with any plan but chart.setETF; the switch covers the trade part', async () => {
+    const { notDoneLines } = await import('./notDone')
+    const TRADE = /place trades or orders/
+    for (const t of ['short NVDA', 'short 100 shares of NVDA', 'buy 50 shares of AAPL', 'sell TSLA']) {
+      expect(notDoneLines(t, { actions: ['chart.setSymbol'] }).join(' '), t).toMatch(TRADE)
+      expect(notDoneLines(t, { actions: [] }).join(' '), t).toMatch(TRADE)
+    }
+    for (const t of ["swap this chart to NVDA's short ETF", 'the short ETF of NVDA', 'short ETFs of NVDA']) {
+      expect(notDoneLines(t, { actions: ['chart.setETF'] }), t).toEqual([])
+    }
+  })
+})
