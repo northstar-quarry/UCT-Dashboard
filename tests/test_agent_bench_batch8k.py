@@ -350,6 +350,20 @@ def test_identical_fixture_code_still_needs_identical_start_states_and_a_record(
         ab.compare_mode({**MASTER, "start_fingerprints": None}, HEAD)
 
 
+@pytest.mark.parametrize("fp_master,fp_head", [(None, None), (None, "s1"), ("s1", None), ("", "")])
+@pytest.mark.parametrize("fixture", ["same", "changed"])
+def test_a_missing_start_fingerprint_on_a_shared_item_is_never_the_same_start(fp_master, fp_head, fixture):
+    """review K7: an item whose start state was not recorded (None) on one or BOTH arms is no evidence that the start
+    states match: REFUSED, with the fixture code identical or changed (in the PR's diff)."""
+    fx = {FX: "1", BOARD_JS: "2"} if fixture == "same" else {FX: "9", BOARD_JS: "2"}
+    master = {**MASTER, "start_fingerprints": {"t": fp_master, "u": "s2"}}
+    head = {**HEAD, "fixture_code_sha256": fx, "start_fingerprints": {"t": fp_head, "u": "s2"}}
+    with pytest.raises(ab.Refused, match="start state of 1 item"):
+        ab.compare_mode(master, head)
+    with pytest.raises(ab.Refused, match="start state of 1 item"):
+        ab.compare_mode(head, master)
+
+
 def test_an_allowed_fixture_difference_makes_every_item_audit_judged_never_pass_or_fail():
     out = ab.compare_items([_res([FP]), _res([FP], rid="u")], [_res([FP], "fail"), _res([FP], rid="u")], cross_arm=True, audit_judged=True)
     assert {v["status"] for v in out["items"].values()} == {ab.AUDIT_JUDGED} and out["audit_judged"] == 2
