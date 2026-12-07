@@ -10260,7 +10260,34 @@ def reads_a_built_ins_value(message: Any, unchecked: Any) -> bool:
         return False
     if not all(named_indicators.formula_read(u["entry"]) for u in unchecked):
         return False
-    return bool(_VALUE_USE_WORDS.search(str(message or "")))
+    return bool(_VALUE_USE_WORDS.search(str(message or ""))) or plain_value_read(message, unchecked)
+
+
+#: ⭐⭐ (2026-12-07 diag Set H 4f75960, 1) THE PLAINEST VALUE READ: an add verb, recency/period qualifiers, the built-in's
+#: name and NOTHING after it ("add the latest daily <name>"). That is "show its value as a line"; the reader had no
+#: case for it and the name was refused as a bare built-in.
+_PLAIN_READ_VERB = (r"^\s*(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?"
+                    r"(?:add|plot|show|draw|put|chart|display|graph|overlay|give\s+me)\s+(?:me\s+)?(?:the\s+|a\s+|an\s+)?")
+_PLAIN_READ_QUALIFIER = (r"(?:today(?:'|’)?s|daily|weekly|monthly|quarterly|nightly|intraday|latest|current|recent|last|"
+                         r"this|session(?:'|’)?s|week(?:'|’)?s|day(?:'|’)?s|end[- ]of[- ]day|eod|most\s+recent|newest)")
+
+
+def plain_value_read(message: Any, unchecked: Any) -> bool:
+    """Is the request an add verb, two or three recency/period qualifiers, then a held name, with nothing after it?
+    Never raises (False)."""
+    try:
+        text = str(message or "").strip()
+        for u in unchecked or []:
+            wrote = str((u or {}).get("wrote") or "").strip()
+            if not wrote:
+                continue
+            rx = (_PLAIN_READ_VERB + r"(?:" + _PLAIN_READ_QUALIFIER + r"\s+){2,3}" + re.escape(wrote)
+                  + r"(?:\s+(?:value|reading|line|values|readings))?\s*[.!]?\s*$")
+            if not re.match(rx, text, re.I):
+                return False
+        return bool(unchecked)
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def built_in_read_notes(envelope: Mapping[str, Any], reads: Any) -> List[Dict[str, Any]]:
@@ -15638,7 +15665,9 @@ _EDIT_REF = re.compile(
     r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
     r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
     r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
-    r"formulas?|version|one|defaults?|parameters?|params?|options?|values?|numbers?|" + _CHART_PART + r"))\b", re.I)
+    r"formulas?|version|one|defaults?|parameters?|params?|options?|values?|numbers?|"
+    # ⭐⭐ (2026-12-07 diag Set H 4f75960, 4) "the average" of a carried script is its own line, not a new indicator
+    r"averages?|means?|mas?|moving\s+averages?|smoothing|" + _CHART_PART + r"))\b", re.I)
 #: a sentence that opens by changing something
 _CHANGE_VERB = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
@@ -16327,7 +16356,10 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                 trace["carried"]["another_pane"] = True
                 written = js(prior=None)
                 if written.get("ok") and isinstance(written.get("script"), Mapping):
-                    return {**written, "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)}
+                    # ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) BESIDE, never instead: the new pane's indicator is a
+                    # COMPANION, so the browser keeps the member's script as the one later edits change
+                    return as_companion({**written,
+                                         "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)})
             return js() if js_open else _script_lane_closed()
         return script()
     # ⛔ A DRAWING WORD DOES NOT TAKE A BUILT-IN'S NAME AWAY FROM THE DOOR (review 2026-11-19). "draw" is a script

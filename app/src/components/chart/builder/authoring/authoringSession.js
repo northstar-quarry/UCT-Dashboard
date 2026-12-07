@@ -761,9 +761,13 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const onChart = typeof chartOf === 'function'
       ? (pine, script, { cancelled } = {}) => (checkScript || defaultCheckScript)(pine, { chart: chartOf(), admission: script && script.admission, cancelled })
       : checkScript
-    const settled = await settleScript(second,
-      (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, scriptRefusal: refusal }),
-      { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
+    const resend = (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, scriptRefusal: refusal })
+    // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) a JavaScript companion is run and repaired in the sandbox, and its entry
+    // carries the companion mark, so the next turn sends it back (`workingScript.scriptOfEntry`)
+    const settled = second.turn === 'js'
+      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted) })
+      : await settleScript(second, resend,
+        { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (!(signal && signal.aborted)) secondEntry = settled.entry
   }
   // ⛔ P3S: a CHANGE shows the deterministic readback of the RESULT and nothing the model wrote.
@@ -814,6 +818,12 @@ export function unavailableLines(res) {
 export function undoTurn(cur, gateCtx = {}) {
   if (!cur.history.length) return null
   const next = undoState(cur)
+  // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) UNDO NEVER EMPTIES A NON-EMPTY BUILD. A formula with a JavaScript companion
+  // beside it: two Undo presses stepped back past the formula's own creation and the preview went EMPTY. The step
+  // that would leave nothing on the bench is not taken; the build stays and the member is told why.
+  if (cur.working && !next.working) {
+    return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
+  }
   const after = readback(next.working, next, gateCtx)
   return { state: next, entry: { role: 'uct', kind: 'undo', lines: next.working
     ? ['Undid the last change.', ...(after.outputs || []).map((o) => (o.phrase ? `${o.name || o.label} — ${o.phrase}` : o.sentence)).filter(Boolean)]
