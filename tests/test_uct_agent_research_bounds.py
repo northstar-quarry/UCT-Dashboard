@@ -26,6 +26,23 @@ ALL = CAPS + [EVENT, SORT]
 SINCE = "what happened after AAA gapped up since 2015"
 
 
+class TooManyCalls(BaseException):
+    """Raised (a BaseException, so no `except Exception` in the turn can swallow it) when the model is called more times than
+    the test scripted: a repair loop that would otherwise spin FAILS cleanly instead of hanging (the one-round guard's mutant)."""
+
+
+def bounded(*resps):
+    c = caller_of(*resps)
+    inner = c
+
+    def caller(**kw):
+        if len(inner.calls) >= len(resps):
+            raise TooManyCalls(f"model called more than {len(resps)} times")
+        return inner(**kw)
+    caller.calls = inner.calls
+    return caller
+
+
 def op(action, **args):
     return {"action": action, "target": "c1", "args": args}
 
@@ -100,11 +117,23 @@ def test_study_run_keeps_its_own_plan_check_never_this_one():
 
 
 def test_one_round_total_a_second_reply_still_unbounded_is_not_repaired_again():
-    c = caller_of(_resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since=None)])),
+    c = bounded(_resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since=None)])),
                   _resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since=None)])),
                   _resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since="2015-01-01")])))
     out = run(c)
     assert len(c.calls) == 2
+    # still unbounded after the round: served with the member's date phrase, which the browser says in UCT's fixed words
+    assert out["usage"]["research_bounds"] == "unbounded" and out["envelope"]["dates_unbounded"] == "since 2015"
+
+
+def test_repaired_and_bounded_carries_no_dates_unbounded_and_flag_off_never_does(monkeypatch):
+    c = bounded(_resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since=None)])),
+                _resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since="2015-01-01")])))
+    out = run(c)
+    assert out["usage"]["research_bounds"] == "repaired" and "dates_unbounded" not in out["envelope"]
+    monkeypatch.delenv(turn.RESEARCH_BOUNDS_ENV, raising=False)
+    c2 = bounded(_resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since=None)])))
+    assert "dates_unbounded" not in run(c2)["envelope"]
 
 
 class _Meter:
@@ -127,6 +156,7 @@ def test_the_same_ceilings_no_call_left_or_over_the_turn_cap(monkeypatch, meter,
     c = caller_of(_resp(env("apply", ops=[op("history.afterEvent", symbol="AAA", since=None)])), _resp(env("apply")))
     out = run(c, meter=meter)
     assert len(c.calls) == 1 and out["usage"]["repair_skipped"] == why and out["usage"]["research_bounds"] == "unbounded"
+    assert out["envelope"]["dates_unbounded"] == "since 2015"            # no round: said, never silent
 
 
 def test_window_args_are_read_from_the_schema_only():

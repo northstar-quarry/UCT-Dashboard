@@ -779,6 +779,9 @@ const atCommitOrder = (stack, entry) => {
 const PREFIX_SAID = /^I didn['’]t (?:change|add) (?:it|anything):\s*/
 const SUFFIX_SAID = /\s*Nothing (?:was|has) changed(?: yet)?\.?$/
 const bareReason = (r) => String(r ?? '').replace(PREFIX_SAID, '').replace(SUFFIX_SAID, '')
+// RESEARCH BOUNDS: UCT's fixed sentence when a research lookup could not be limited to the dates the member stated. The phrase
+// is the member's own date words, as the server read them (date_bounds.stated_in), shown back to them, capped.
+export const researchDatesNote = (phrase) => `Your question limits the dates (“${String(phrase).replace(/[“”"]/g, '').trim().slice(0, 60)}”), but this lookup couldn't be limited to them, so its result isn't limited to those dates.`
 export function refusalText(refusals) {
   const reasons = [...new Set(refusals.map(r => bareReason(r.reason)))]
   return reasons.length === 1
@@ -3818,6 +3821,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // card would do — when UCT then refuses the plan, the refusal REPLACES it (it is taken back below), never both
       const replyId = env.reply && !bareAck && (!localPlan || env.local_notice === true) ? nid() : null
       if (replyId) push({ id: replyId, role: 'agent', text: env.reply, sources })
+      // RESEARCH BOUNDS (server UCT_AGENT_RESEARCH_BOUNDS): the plan still does not carry the date bound the member stated, after
+      // the server's one repair round. It runs, and the member is TOLD in UCT's fixed words (never silently wider)
+      if (typeof env.dates_unbounded === 'string' && env.dates_unbounded.trim()) push({ role: 'outcome', text: researchDatesNote(env.dates_unbounded) })
       if (p?.kind === 'proposal') { pendingRef.current = null; patchItem(p.id, { status: 'replaced' }) }
       // A reference that names a context target (a saved list's ref) is bound to
       // that target's own read-only producer before the refs are translated.

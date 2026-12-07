@@ -2792,6 +2792,20 @@ def research_bounds_enabled() -> bool:
     return os.environ.get(RESEARCH_BOUNDS_ENV, "").strip() == "1"
 
 
+def research_dates_unbounded(envelope: dict, usage: dict, msg: str | None) -> dict:
+    """The envelope a still-unbounded research plan is served with: `dates_unbounded` = the member's FIRST stated date phrase
+    (date_bounds.stated_in: lower-cased date words only, capped), which the browser says in UCT's fixed sentence. Only for a
+    plan that will run (apply / propose with ops); anything else is unchanged."""
+    if usage.get("research_bounds") != "unbounded" or not isinstance(envelope, dict):
+        return envelope
+    if envelope.get("disposition") not in MUTATING or not envelope.get("ops"):
+        return envelope
+    from api.services.uct_agent import date_bounds as bounds
+    stated = bounds.stated_in(msg)
+    phrase = _REPAIR_TEXT.sub(" ", stated[0])[:60].strip() if stated else ""
+    return {**envelope, "dates_unbounded": phrase} if phrase else envelope
+
+
 def research_bounds_problem(env: Any, capabilities: list[dict], msg: str | None) -> str | None:
     """Why a planned research op whose args carry a date window (since / start / from, end / until: read from the
     capability's own args schema) does not carry the time bound the member's words state, else None. study.run keeps its
@@ -3269,11 +3283,14 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
         # RESEARCH BOUNDS (flag on): the same check for every other research op whose own args carry a date window, in the
         # SAME shared round (`repaired`), first reply only, inside the call ceiling and the turn cap
-        if research_bounds_enabled() and not asks_groups and isinstance(env, dict) and round_ == 0:
+        # Every reply is checked (the repaired one too): a plan that still does not carry the bound runs, and the member is
+        # TOLD in UCT's fixed words (envelope `dates_unbounded`, the browser's fixed sentence), never silently wider.
+        if research_bounds_enabled() and not asks_groups and isinstance(env, dict):
             rb_why = research_bounds_problem(env, caps, msg)
-            if rb_why:
-                usage["research_bounds"] = "unbounded"
-                if not repaired and (meter is None or meter.calls_left() >= 1):
+            if rb_why and round_ == 0 and not repaired:
+                if meter is not None and meter.calls_left() < 1:
+                    usage["repair_skipped"] = "no_call"
+                else:
                     extra = [{"role": "assistant", "content": text},
                              {"role": "user", "content": _block("validation_error", {"errors": [rb_why]})}]
                     if _affords_next(meter, call_kw, extra):
@@ -3283,8 +3300,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                         messages = messages + extra
                         continue
                     usage["repair_skipped"] = "turn_cap"
-                elif not repaired:
-                    usage["repair_skipped"] = "no_call"
+            if rb_why:
+                usage["research_bounds"] = "unbounded"
         if nl1 and round_ == 0 and not repaired and not asks_groups:
             problems = nl1_plan_problems(env, caps, valid_refs)
             extra = [{"role": "assistant", "content": text},
@@ -3506,6 +3523,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
         envelope = clamp_repair(envelope, usage, repair_from)
+        envelope = research_dates_unbounded(envelope, usage, msg)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
         usage["latency_ms"] = int((time.monotonic() - started) * 1000)
