@@ -19,6 +19,7 @@ from tests.test_ai_edit_script_indicators import CARRIED, CHART  # noqa: F401
 from tests.test_door_sweep_final2_classes_dec3 import provider, timed_out  # noqa: F401 -- fixture by name
 from tests.test_p2_truth_server import conv, emits, env, empty_view  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
 # ── B ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 REVERTS = ["go back to the original settings", "revert to the old inputs", "put back the default settings",
@@ -83,11 +84,13 @@ def test_B_each_regex_passes_its_table_and_its_mutant_fails_it(name, rows, how, 
     assert not _passes(re.compile(old, re.I), rows, how), f"mutant of {name} still passes: the rail proves nothing"
 
 
-@pytest.mark.parametrize("name,old", [("_EDIT_REF", OLD_EDIT_REF), ("_ALERT_OPEN", r"(?!x)x")])
-def test_B_MUTANT_the_old_regex_sends_a_row_back_to_the_question(conv, monkeypatch, name, old):
-    monkeypatch.setattr(conv, name, re.compile(old, re.I))
+def test_B_MUTANT_the_old_gate_sends_rows_back_to_the_question(conv, monkeypatch):
+    # the three regexes overlap on purpose (each row is caught twice), so the gate's mutant is the OLD gate as a whole
+    monkeypatch.setattr(conv, "_EDIT_REF", re.compile(OLD_EDIT_REF, re.I))
+    monkeypatch.setattr(conv, "_CHANGE_VERB", re.compile(OLD_CHANGE_VERB, re.I))
+    monkeypatch.setattr(conv, "_ALERT_OPEN", re.compile(r"(?!x)x"))
     got = {w: conv.carried_intent(w, CARRIED, CHART) for w in REVERTS + ALERTS}
-    assert any(v != conv.CARRIED_EDIT for v in got.values()), got
+    assert sum(v != conv.CARRIED_EDIT for v in got.values()) >= 3, got
 
 
 # ── D ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -117,14 +120,14 @@ def _limit_turn(conv, provider):
     return client, r
 
 
-def test_D_the_patch_lane_limit_reroutes_to_the_script_lane_and_never_says_the_limit(conv, clean_env, provider):
+def test_D_the_patch_lane_limit_reroutes_to_the_script_lane_and_never_says_the_limit(conv, clean_env, provider, lane):
     client, r = _limit_turn(conv, provider)
     names = [c["tools"][0]["name"] for c in client.calls]
     assert names == [dc.TOOL_NAME, sjs.TOOL_NAME], (names, r.get("gate"))
     assert "tooltip" not in str(r.get("reply") or r.get("reason") or "").lower()
 
 
-def test_D_MUTANT_without_the_detector_no_lane_switch(conv, clean_env, provider, monkeypatch):
+def test_D_MUTANT_without_the_detector_no_lane_switch(conv, clean_env, provider, lane, monkeypatch):
     monkeypatch.setattr(conv, "ok_with_lane_limit", lambda result: False)
     client, _r = _limit_turn(conv, provider)
     assert [c["tools"][0]["name"] for c in client.calls] == [dc.TOOL_NAME]
