@@ -188,34 +188,44 @@ describe('chart.setETF is a symbol write to every rail that lists one', () => {
   })
 })
 
-// AUDIT real-panel run (12-07): "swap this chart to NVDA's short ETF" switched correctly but the same turn ALSO said "Not done: I
-// can't place trades or orders" — notDone's trade words read "short ETF" as shorting a ticker ETF. A turn whose plan switches the
-// chart to a fund (chart.setETF) covers the trade part (notDone coveredBy, structural); a real trade ask is still refused.
-describe('"short ETF" is the switcher, not a trade (notDone)', () => {
-  it.each([["swap this chart to NVDA's short ETF"], ['the short ETF of NVDA']])('%s: switches to the short fund, and NO not-done line', async (said) => {
+// AUDIT real-panel run (12-07): "swap this chart to NVDA's short ETF" switched correctly but ALSO said "Not done: I can't place
+// trades or orders": notDone's trade words read "short ETF" as shorting a ticker called ETF. RULE: the CAPTURED token decides,
+// never the plan: the bare instrument noun ETF is exempt; any other capture is a trade, including a symbol written as one
+// ("$ETF", the $ is captured) and ETN / ETP (real tickers). A compound request that also asks a real short keeps the trade line.
+describe('"short ETF" is the switcher, not a trade (notDone): AUDIT-2 checklist', () => {
+  // (3) the instrument noun: the switch lands, no trade line
+  it.each([["swap this chart to NVDA's short ETF"], ['the short ETF of NVDA']])('(3) %s: switches to the short fund, and NO not-done line', async (said) => {
     const { say, board: b } = p.mount(...ONE('NVDA'))
     p.st.envelopes.push(fundOn('NVDA', { fund: 'short', of: 'NVDA' }))
     const out = await say(said)
     expect(symOf(b, 'c'), out).toBe('NVDN')
     expect(out).not.toMatch(/Not done/)
-    expect(out).not.toMatch(/place trades/)
   }, 40000)
-  it('NEGATIVE "short NVDA" in a turn that plans another change: the trade part is still said, and nothing is traded', async () => {
+  // (1) a real short in the same request is never dropped, even with the switch planned
+  it('(1) "short NVDA and switch this chart to its short ETF": switches AND says the trade line', async () => {
     const { say, board: b } = p.mount(...ONE('NVDA'))
-    p.st.envelopes.push((body) => p.env('apply', [{ action: 'chart.setTimeframe', target: refOf(body, 'NVDA'), args: { timeframe: 'W' } }]))
-    const out = await say('make it weekly and short NVDA')
+    p.st.envelopes.push(fundOn('NVDA', { fund: 'short', of: 'NVDA' }))
+    const out = await say('short NVDA and switch this chart to its short ETF')
+    expect(symOf(b, 'c'), out).toBe('NVDN')
     expect(out).toMatch(/Not done: I can’t place trades or orders/)
-    expect(symOf(b, 'c')).toBe('NVDA')
   }, 40000)
-  it('the words: real trade asks stay refused with any plan but chart.setETF; the switch covers the trade part', async () => {
+  it('(1) "short NVDA and switch to its ETF": the trade line is said', async () => {
+    const { say } = p.mount(...ONE('NVDA'))
+    p.st.envelopes.push(fundOn('NVDA', { fund: 'short', of: 'NVDA' }))
+    const out = await say('short NVDA and switch to its ETF')
+    expect(out).toMatch(/Not done: I can’t place trades or orders/)
+  }, 40000)
+  it('(2)(3)(4) the words, with ANY plan (the chart.setETF switch included): trades refused, the instrument noun not', async () => {
     const { notDoneLines } = await import('./notDone')
     const TRADE = /place trades or orders/
-    for (const t of ['short NVDA', 'short 100 shares of NVDA', 'buy 50 shares of AAPL', 'sell TSLA']) {
-      expect(notDoneLines(t, { actions: ['chart.setSymbol'] }).join(' '), t).toMatch(TRADE)
-      expect(notDoneLines(t, { actions: [] }).join(' '), t).toMatch(TRADE)
+    const PLANS = [[], ['chart.setSymbol'], ['chart.setETF']]
+    // (2) real trade asks, and (4) tokens spelled like the instrument that are real symbols / written as a symbol
+    for (const t of ['short NVDA', 'short 100 shares of NVDA', 'short $NVDA', 'short $ETF', 'buy $ETF', 'short ETN', 'short ETP', 'sell TSLA', 'buy 50 shares of AAPL']) {
+      for (const actions of PLANS) expect(notDoneLines(t, { actions }).join(' '), `${t} with [${actions}]`).toMatch(TRADE)
     }
-    for (const t of ["swap this chart to NVDA's short ETF", 'the short ETF of NVDA', 'short ETFs of NVDA']) {
-      expect(notDoneLines(t, { actions: ['chart.setETF'] }), t).toEqual([])
+    // (3) the instrument noun: no trade line
+    for (const t of ["NVDA's short ETF", 'the short ETF of NVDA', 'short ETFs', "swap this chart to NVDA's short ETF", 'the 2x short ETF']) {
+      for (const actions of PLANS) expect(notDoneLines(t, { actions }), `${t} with [${actions}]`).toEqual([])
     }
   })
 })
