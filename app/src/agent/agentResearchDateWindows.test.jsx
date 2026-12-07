@@ -95,3 +95,41 @@ describe('R1 at the request: the planner request body', () => {
     expect(body).toContain('"dateWindow"')
   }, 30000)
 })
+
+// R1 for planner v2 (blind review J4): the v2 request builder (steps.js) also sends dateWindow ONLY while research_bounds is on
+import { installStepServer } from './testing/stepServer'
+import { TWO } from './testing/panelHarness'
+
+describe('R1, planner v2: the v2 manifest / request', () => {
+  let srv
+  afterEach(() => { srv?.uninstall?.(); cleanup() })
+  async function v2BodyWith(cfg) {
+    _resetAgentConfig()
+    const p = setupPanel()
+    srv = installStepServer(p, [{ reply: 'Nothing to change.' }])
+    const inner = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (url === '/api/agent/config') {
+        const r = await inner(url, init)
+        return new Response(JSON.stringify({ ...(await r.json()), ...cfg }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return inner(url, init)
+    })
+    const { say } = p.mount(...TWO())
+    await say('show me US breadth since 2015 and rank stocks since 2015')
+    expect(srv.bodies.length).toBeGreaterThan(0)
+    expect(srv.bodies[0]).toMatchObject({ planner: 'v2' })
+    return srv.bodies[0]
+  }
+  it('off (config without research_bounds): no dateWindow in the v2 manifest or anywhere in the v2 request', async () => {
+    const body = await v2BodyWith({})
+    expect((body.capabilities || []).filter(c => 'dateWindow' in c)).toEqual([])
+    expect(JSON.stringify(body)).not.toContain('dateWindow')
+  }, 30000)
+  it('on (research_bounds: true): the v2 manifest carries the declared windows', async () => {
+    const body = await v2BodyWith({ research_bounds: true })
+    const sent = (body.capabilities || []).filter(c => c.dateWindow)
+    expect(sent.length).toBeGreaterThan(0)
+    for (const c of sent) expect(TABLE[c.name], c.name).toEqual(c.dateWindow)
+  }, 30000)
+})
