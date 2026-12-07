@@ -2473,10 +2473,22 @@ async def post_breadth_custom(request: Request, user: dict = Depends(require_pai
     try:
         uid = str(user["id"])
         rule = bc.bind_refs(bc.validate(body.get("rule")), uid, _custom_mine(uid))
-        return bc.save_metric(uid, str(body.get("name") or ""), rule,
-                              str(body.get("text") or ""))
+        m = bc.save_metric(uid, str(body.get("name") or ""), rule,
+                           str(body.get("text") or ""))
     except bc.RuleError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    _queue_history(m, rule)
+    return m
+
+
+def _queue_history(m, rule) -> None:
+    """Queue a saved metric's daily history at once (owner 2026-12-07: a column's history should arrive in seconds),
+    so the runner's held queue request answers now rather than when the Monitor next asks."""
+    from api.services import breadth_custom_daily as bcd
+    try:
+        bcd.request_history((m or {}).get("rule") or rule)
+    except Exception as e:      # noqa: BLE001 - GET /custom/daily queues it too
+        print(f"[breadth_custom] history not queued: {type(e).__name__}")
 
 
 @router.put("/api/breadth-monitor/custom/{mid}")
@@ -2495,6 +2507,7 @@ async def put_breadth_custom(mid: str, request: Request, user: dict = Depends(re
         raise HTTPException(status_code=400, detail=str(e))
     if not m:
         raise HTTPException(status_code=404, detail="Not Found")
+    _queue_history(m, rule)
     return m
 
 
@@ -2509,14 +2522,22 @@ def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
 
 
 @router.get("/api/breadth-monitor/custom/internal/queue")
-def get_breadth_custom_internal_queue(meta: int = 0, _auth: None = Depends(require_push_secret)):
-    """The breadth runner's history backfill: the metrics waiting for a history, and (meta=1) today's categories.
-    PUSH_SECRET-gated (a service credential, never a member)."""
+async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55),
+                                            _auth: None = Depends(require_push_secret)):
+    """The breadth runner's history backfill: the metrics waiting for a history, and (meta=1, when there are any)
+    today's categories. `wait` = hold the request up to that many seconds until something is queued (checked each
+    second), so a new column starts at once. PUSH_SECRET-gated (a service credential, never a member)."""
+    import asyncio
     from api.services import breadth_custom as bc
     from api.services import breadth_custom_daily as bcd
-    out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in bcd.queued()]}
-    if meta:
-        m = bc._static_meta()
+    rules = await asyncio.to_thread(bcd.queued)
+    deadline = time.monotonic() + wait
+    while not rules and time.monotonic() < deadline:
+        await asyncio.sleep(1.0)
+        rules = await asyncio.to_thread(bcd.queued)
+    out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
+    if meta and rules:
+        m = await asyncio.to_thread(bc._static_meta)
         out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
                                                      for t, r in (m["rows"] or {}).items()}}
     return out

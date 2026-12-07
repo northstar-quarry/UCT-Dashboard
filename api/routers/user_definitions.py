@@ -767,6 +767,8 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     # the global member budget -- is the same for everyone.
     chart = body.chart if isinstance(body.chart, dict) else {}
     chart = {k: chart[k][:24] for k in ("sym", "tf") if isinstance(chart.get(k), str)}
+    import time as _time
+    _started = _time.monotonic()
     result = definition_conversation.converse(
         body.message, user_id=user["id"], view=body.view,
         authoring=body.authoring, snippets=body.snippets, chart=chart,
@@ -781,6 +783,12 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     # ⭐ E2 -- the demand loop: a refusal, question, stand-in or failed build is one row (never raises)
     from api.services import indicator_demand
     indicator_demand.record_turn(user, body.message, result, chart)
+    # ⭐ LEARNING LOOP P1 -- the wider trouble net (refusal, transport, empty build, browser refusal, re-edit, "that's
+    # wrong", slow turn): one row per kind, scrubbed, keyed by hash (never raises)
+    indicator_demand.record_trouble_turn(user, body.message, result,
+                                         latency_ms=int((_time.monotonic() - _started) * 1000),
+                                         conversation_id=body.conversationId, browser_refusal=body.browser_refusal,
+                                         script_refusal=body.script_refusal)
     return result
 
 
