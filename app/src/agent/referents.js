@@ -28,14 +28,14 @@
 // FAMILY 3 (a COMPANY NAME: "put tesla on a weekly chart", "make the nvidia one hourly"): { kind: 'name', charts, ticker } when the
 // app's own ticker search (groundSymbols' cached verdict — the caller grounds first, bounded) grounds the words' one name to a
 // ticker exactly ONE chart shows, the words say nothing else about which chart, and the plan writes exactly that chart. ⛔ Never a
-// guess (AUDIT R3, each pinned in agentReferentName.test.js): more than NAME_WORDS_MAX words to ground, a word with no verdict (no
+// guess (AUDIT R3, each pinned in agentReferentName.test.js): more than NAME_LOOKUPS_MAX spans to look up, a word with no verdict (no
 // answer in time), an ambiguous name, two names, a ticker on no chart / on 2+ charts → none; a name that is a VALUE of the plan
 // ("change nvidia to tesla") is never a target. nameConflict: a plan that writes a chart NOT showing the named company is asked.
 
 import { getCapability, getTargetKind } from './capabilities'
 import { chartsNamedBy, chartRefOf, pointsAtChart, wordsNameASet, saysOtherChart, chartishWord, POS_WORDS, MANY_COUNT, OTHER_CHARTS, REST_OF_BOARD, COUNT_WORDS, isOrdinary, valuesOf, TARGET_CHECK_FAILED, changeWordsOf, targetTickers } from './deixis'
 import { plainSymbolWord } from './nl/lexicon'
-import { groundingOf, candidatesText } from './nl/tickers'
+import { groundingOf, groundingInText, candidatesText, normName } from './nl/tickers'
 import { excludedCharts, spatialConstraints, UNPLACED, XO_INDEF_BEFORE, bareQuantifier, exceptMatches, exceptForm, NEG_EXCEPT, NEG_GEN_RE, NEG_GEN_STAY_RE } from './spatialCheck'
 
 const upper = (s) => String(s || '').trim().toUpperCase()
@@ -157,8 +157,11 @@ export function hasExclusionCue(text) {
   return [...s.matchAll(NEG_GEN_RE)].length > 0 || [...s.matchAll(NEG_GEN_STAY_RE)].length > 0
 }
 
-/** Family 3 (AUDIT R3): at most this many words are grounded per turn, inside the one NAME_SEARCH_MS bound. */
-export const NAME_WORDS_MAX = 3
+/** Family 3 (AUDIT R3): at most this many ticker-search LOOKUPS per turn. They run at once, in ONE round, under the one
+ *  NAME_SEARCH_MS (1.5 s) bound, so the cap bounds the search fan-out; the latency bound is the single timer, whatever the count. */
+export const NAME_LOOKUPS_MAX = 3
+
+const nameWordOf = (host, on, w) => { const lw = w.toLowerCase(); return !on.has(upper(w)) && !isOrdinary(lw) && plainSymbolWord(lw, host, w) }
 
 /** The words that could be a company name: in the CHANGE words (deixis' own reader, as the target-ticker rail reads them: "…and email
  *  me a screenshot" is no chart's name), not a board symbol, not one of the app's own words (the lexicon) or an ordinary word. */
@@ -166,39 +169,89 @@ export function nameCandidates(text, host) {
   const on = new Set((host?.charts?.list?.() || []).map(c => upper(c.symbol)))
   const out = []
   for (const m of changeWordsOf(text).matchAll(/[A-Za-z]+/g)) {
-    const w = m[0], lw = w.toLowerCase()
-    if (on.has(upper(w)) || isOrdinary(lw) || out.includes(lw)) continue
-    if (plainSymbolWord(lw, host, w)) out.push(lw)
+    const lw = m[0].toLowerCase()
+    if (!out.includes(lw) && nameWordOf(host, on, m[0])) out.push(lw)
   }
   return out
 }
 
-/** The ticker search's verdicts on those words (a word that is the plan's VALUE left out) → null (no word) | { ceiling } |
- *  { names: [{ word, ticker }], ambiguous: [word], unanswered: [word] }. A word the search does not know ("kindly") is no name. */
+/** (multi-word names) The candidate SPANS: maximal runs of name words (nameCandidates' rule) in the change words, joined only by
+ *  spaces — one ticker-search lookup each. A company name with an app or ordinary word in it ("bank of america") is found from its
+ *  span ("america") by groundSpans, which reads the search's rows against the member's whole words. → [{ phrase, words }] */
+export function nameSpans(text, host) {
+  const on = new Set((host?.charts?.list?.() || []).map(c => upper(c.symbol)))
+  const s = changeWordsOf(text)
+  const spans = []
+  let run = []
+  const close = () => { if (run.length) spans.push({ phrase: s.slice(run[0].i, run[run.length - 1].end).toLowerCase(), words: run.map(t => t.w.toLowerCase()) }); run = [] }
+  for (const m of s.matchAll(/[A-Za-z]+/g)) {
+    const t = { w: m[0], i: m.index, end: m.index + m[0].length }
+    if (!nameWordOf(host, on, m[0])) { close(); continue }
+    if (run.length && !/^\s+$/.test(s.slice(run[run.length - 1].end, t.i))) close()
+    run.push(t)
+  }
+  close()
+  const seen = new Set()
+  return spans.filter(x => !seen.has(x.phrase) && seen.add(x.phrase))
+}
+
+/** What to look up this turn, NAME_LOOKUPS_MAX at most, all in one round: every span once (its phrase), then — while the budget
+ *  lasts — the single words of a MULTI-word span (they only ever raise a doubt: a word alone is never the multi-word company).
+ *  More spans than the cap → { ceiling } (none looked up: the turn asks as today). */
+export function nameLookups(text, host) {
+  const spans = nameSpans(text, host)
+  if (spans.length > NAME_LOOKUPS_MAX) return { ceiling: true, lookups: [], spans }
+  const lookups = spans.map(x => x.phrase)
+  for (const x of spans) if (x.words.length > 1) for (const w of x.words) if (lookups.length < NAME_LOOKUPS_MAX && !lookups.includes(w)) lookups.push(w)
+  return { ceiling: false, lookups, spans }
+}
+
+// ⛔ only a COMPANY NAME (AUDIT-2 #4015): a word the search knows only as a ticker ("couple" → COUPLE, "now" → NOW) is an everyday
+// word here — a ticker typed as a ticker is the target-ticker rail's own (targetTickerConflict), never this reader's
+const nameOf = (v) => (v && v.kind === 'name' && v.ticker ? upper(v.ticker) : null)
+
+/** The ticker search's verdicts on those spans, read in THIS text (groundSpans; an exact verdict cached by groundSymbols stands in
+ *  when there is none) → null (no span) | { ceiling } | { names: [{ word, ticker }], ambiguous, unanswered, partial }. A span the
+ *  search does not know ("kindly") is no name; a name that is the plan's VALUE is left out. ⛔ PARTIAL: a company name that covers
+ *  only PART of the span ("tesla motors" → Tesla) is a doubt, never the name. */
 function readNames(host, text, ops) {
-  const words = nameCandidates(text, host)
-  if (!words.length) return null
-  if (words.length > NAME_WORDS_MAX) return { ceiling: true }
+  const { ceiling, spans } = nameLookups(text, host)
+  if (!spans.length) return null
+  if (ceiling) return { ceiling: true }
   const values = valuesOf(ops)
-  const out = { names: [], ambiguous: [], unanswered: [] }
-  for (const w of words) {
-    if (values.has(upper(w))) continue
-    const v = groundingOf(w)
-    if (!v) out.unanswered.push(w)
-    else if (v.kind === 'ambiguous') out.ambiguous.push(w)
-    // ⛔ only a COMPANY NAME (AUDIT-2 #4015): a word the search knows only as a ticker ("couple" → COUPLE, "now" → NOW) is an everyday
-    // word here — a ticker typed as a ticker is the target-ticker rail's own (targetTickerConflict), never this reader's
-    else if (v.kind === 'name' && v.ticker && !values.has(upper(v.ticker))) out.names.push({ word: w, ticker: upper(v.ticker) })
+  const out = { names: [], ambiguous: [], unanswered: [], partial: [] }
+  for (const { phrase, words } of spans) {
+    if (words.every(w => values.has(upper(w)))) continue
+    const v = groundingInText(phrase, text) || groundingOf(phrase)
+    if (!v) { out.unanswered.push(phrase); continue }
+    if (v.kind === 'ambiguous') { out.ambiguous.push(phrase); continue }
+    const t = nameOf(v)
+    if (t && values.has(t)) continue
+    // a single word of a MULTI-word span that names a company on its own (looked up while the budget lasted): with no name for the
+    // span, or another company than the span's → a doubt ("tesla motors" → Tesla), never the name
+    const inner = words.length > 1 ? [...new Set(words.map(w => nameOf(groundingInText(w, text) || groundingOf(w))).filter(x => x && !values.has(x)))] : []
+    if (inner.some(x => x !== t)) { out.partial.push(phrase); continue }
+    if (!t) continue
+    const covered = ` ${v.phrase || normName(v.name || '') || phrase} `
+    if (words.some(w => !covered.includes(` ${w} `))) { out.partial.push(phrase); continue }
+    out.names.push({ word: phrase, ticker: t, name: covered.trim() })
   }
   return out
 }
 
+// a span or company-name phrase as a word-bounded pattern over the member's words (normName's separators between its words)
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const phraseRe = (p) => new RegExp(`\\b${String(p).trim().split(/\s+/).map(escRe).join("[\\s.,'’&()/-]+")}\\b`, 'gi')
 /** Beside a company name, do the words say anything else about which chart (a place, a set, the board, a count, an exclusion)? */
 function nameWordsElsewhere(text, live, words) {
   const s = String(text || '')
   // an indefinite / other chart: "a new tesla chart", "another tesla chart" (spatialCheck's indefinite reader, on the words before the name)
   if (saysOtherChart(s)) return 'indefinite'
-  for (const m of s.matchAll(/[A-Za-z]+/g)) if (words.includes(m[0].toLowerCase()) && XO_INDEF_BEFORE.test(s.slice(0, m.index))) return 'indefinite'
+  // ⛔ (#4034) before EVERY word-bounded occurrence of the span AND of the company name it matched ("a bank of america chart": the
+  // indefinite is before "bank", not before the span "america"); a name inside a longer word ("teslafans") is no occurrence
+  for (const w of new Set(words.filter(Boolean))) {
+    for (const m of s.matchAll(phraseRe(w))) if (XO_INDEF_BEFORE.test(s.slice(0, m.index))) return 'indefinite'
+  }
   if (new RegExp(POS_WORDS.source, 'i').test(s)) return 'place'
   if (wordsNameASet(s)) return 'set'
   if (new RegExp(MANY_COUNT.source, 'i').test(s) || new RegExp(REST_OF_BOARD.source, 'i').test(s) || new RegExp(OTHER_CHARTS.source, 'i').test(s) || bareQuantifier(s, { rest: true })) return 'board'
@@ -215,6 +268,7 @@ function nameReferent(host, text, ops, live, oc) {
   if (n.ceiling) return { kind: 'none', why: 'name-ceiling' }
   if (n.unanswered.length) return { kind: 'none', why: 'name-unanswered' }
   if (n.ambiguous.length) return { kind: 'none', why: 'name-ambiguous' }
+  if (n.partial.length) return { kind: 'none', why: 'name-partial' }
   if (!n.names.length) return null
   const tickers = new Set(n.names.map(x => x.ticker))
   if (tickers.size > 1) return { kind: 'none', why: 'names-several' }
@@ -222,7 +276,7 @@ function nameReferent(host, text, ops, live, oc) {
   const hits = live.filter(c => upper(c.symbol) === t)
   if (!hits.length) return { kind: 'none', why: 'name-not-on-board' }
   if (hits.length > 1) return { kind: 'none', why: 'name-on-several' }
-  const elsewhere = nameWordsElsewhere(text, live, n.names.map(x => x.word))
+  const elsewhere = nameWordsElsewhere(text, live, n.names.flatMap(x => [x.word, x.name]))
   if (elsewhere) return { kind: 'none', why: elsewhere }
   const planned = planCharts(host, ops, oc)
   if (!planned) return { kind: 'none', why: 'plan-unreadable' }
@@ -249,8 +303,10 @@ export function nameConflict({ host, text, ops, pickedRefs = [] }) {
     const c = unexplained[0]
     if (n.ambiguous.length) {
       const w = n.ambiguous[0]
-      return { ticker: null, ask: { text: `Which ${w} do you mean: ${candidatesText(w)}? Nothing has changed yet.` } }
+      return { ticker: null, ask: { text: `Which ${w} do you mean: ${candidatesText(w, text)}? Nothing has changed yet.` } }
     }
+    // a multi-word name only PART of which names a company: never a guess either way
+    if (n.partial.length) return { ticker: null, ask: { text: TARGET_CHECK_FAILED } }
     const first = n.names[0]
     if (!first) return null
     const where = live.some(x => upper(x.symbol) === first.ticker) ? '' : ` ${first.ticker} isn't on a chart here.`

@@ -36,9 +36,9 @@ import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
-import { resolveReferent, liveReferent, nameCandidates, nameConflict, NAME_WORDS_MAX, opCharts } from './referents'
+import { resolveReferent, liveReferent, nameLookups, nameConflict, NAME_LOOKUPS_MAX, opCharts } from './referents'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
-import { groundSymbols, groundingOf } from './nl/tickers'
+import { groundSymbols, groundingOf, groundSpans } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
 import { scopeHostToGrid } from './host'
 import { screenGridOps, watchGridSync } from './gridMode'
@@ -755,6 +755,11 @@ const withinSaveWait = (p) => new Promise((resolve) => {
 
 // one ticker search for a word in a chart's place: bounded, because it holds the turn. No answer in time is an unread word (the gates ask)
 export const NAME_SEARCH_MS = 1500
+// ONE bound for every name lookup of a turn (they run at once): no answer in time is an unread word (the gates ask)
+const withinNameSearch = (p) => new Promise((resolve) => {
+  const t = setTimeout(resolve, NAME_SEARCH_MS)
+  Promise.resolve(p).catch(() => {}).finally(() => { clearTimeout(t); resolve() })
+})
 // (nameSearch) …several words at once (the "<name> chart" word, family 3's name words, the target-ticker check's lowercase words),
 // one bound for all of them
 const nameSearchAll = (words) => new Promise((resolve) => {
@@ -3886,16 +3891,17 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // "the nvidia chart": the ticker search says which chart a company's name means, before the gates read the sentence
       {
         const nameWord = chartNameWord(text, host?.charts?.list?.() || [])
-        const words = new Set()
-        if (nameWord && !lexiconFor(host).words.has(nameWord.toLowerCase())) words.add(nameWord.toLowerCase())      // "price" is a word, not a name
-        // ⭐ family 3 (AUDIT R3): every word that could be a company name ("put tesla on…", "the nvidia one"), at most NAME_WORDS_MAX
-        // per turn in all, inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before.
+        const tasks = []
+        if (nameWord && !lexiconFor(host).words.has(nameWord.toLowerCase())) tasks.push(groundSymbols([nameWord]))      // "price" is a word, not a name
+        // ⭐ family 3 (AUDIT R3): ONE lookup per SPAN that could be a company name ("put tesla on…", "the nvidia one", "bank of america"
+        // from its span "america", read in these words), at most NAME_LOOKUPS_MAX lookups per turn in all (the "<name> chart" word
+        // counted), ALL in one round inside the same one NAME_SEARCH_MS bound; over the ceiling only the "<name> chart" word, as before.
         // Only for a plan that WRITES a chart (a name identifies a chart; a screen, a list or a breadth question never waits on it)
         if (screened.ops.some(o => opCharts(host, o)?.size > 0)) {
-          const names = nameCandidates(text, host).filter(w => !words.has(w))
-          if (names.length + words.size <= NAME_WORDS_MAX) for (const w of names) words.add(w)
+          const nl = nameLookups(text, host)
+          if (!nl.ceiling && nl.lookups.length && nl.lookups.length + tasks.length <= NAME_LOOKUPS_MAX) tasks.push(groundSpans(nl.lookups, text))
         }
-        if (words.size) await nameSearchAll([...words])
+        if (tasks.length) await withinNameSearch(Promise.all(tasks))
       }
       // Context & Awareness 1B: a deictic request ("this chart", "this stock", "make it weekly") runs
       // only on the chart the member selected — never on a chart the model picked by itself. Nothing

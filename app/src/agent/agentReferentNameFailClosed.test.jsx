@@ -14,7 +14,13 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 // letters, so the target-ticker rail's own lowercase-ticker loop never reads it) — every other path is the real one
 vi.mock('./nl/tickers', async (orig) => {
   const m = await orig()
-  return { ...m, groundingOf: (input) => { if (String(input || '').toLowerCase() === 'boomcorp') throw new Error('injected'); return m.groundingOf(input) } }
+  const boom = (input) => { if (String(input || '').toLowerCase() === 'boomcorp') throw new Error('injected') }
+  return {
+    ...m,
+    groundingOf: (input) => { boom(input); return m.groundingOf(input) },
+    // (multi-word names) the in-text verdict read too
+    groundingInText: (input, text) => { boom(input); return m.groundingInText(input, text) },
+  }
 })
 import AgentPanel from './AgentPanel'
 registerBuiltins()
