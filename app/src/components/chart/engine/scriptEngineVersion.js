@@ -292,13 +292,14 @@
  *  (defaults counted) are pairwise disjoint, the call's count picks it (`sameTyByArity`, `resolveMethod`), where every
  *  such script refused `runtime:udt-method` (jason5480/chrono_utils/7 `init`; trailing-take-profit). Overlapping or
  *  equal counts and a count none takes still refuse by name. runtime/__tests__/methodOverloadArity.test.js. */
+/** 104 = (engine 104; coverage C audit item 8; feat/coverage-c-ta-range) `ta.range(source, length)` IS SERVED, both lanes: `ta.highest(source, length) - ta.lowest(source, length)` (pine.js BUILTIN_CALL_TREE `range`, modern spelling only), where it refused `pine:function` naming `ta.range`. Rail ast/taRangeBuiltin.test.js (every bar against the window's max - min). */
 /** NUMBER PENDING = (engine train after e103; fix/coverage-b3-timestamp7, coverage-b3) A SEVEN-ARGUMENT `timestamp` READS
  *  ITS FIRST ARGUMENT AS THE ZONE (Pine has no other 7-argument form), so a zone held by a `simple string` parameter
  *  (jason5480/chrono_utils/7 `init`) is no longer refused `runtime:builtin-args`; a zone not fixed before bar 0 still
  *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
  *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
  *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
-export const SCRIPT_ENGINE_VERSION = 103
+export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
