@@ -5143,9 +5143,44 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     called partial and refetched on every poll. The hole behind a cut is filled by the
     chart's own scroll-back (`to=`, `_fill_to_window`) and the background deepfill."""
     t = str(ticker).upper()
-    raw = _sqlite.get_bars(t, tf, n)
-    rows = _contiguous_tail(t, tf, raw)
-    return (rows, len(raw or ())) if with_raw else rows
+    # ⭐ (2026-12-07) THE NEWEST `n` ROWS THE SERVE PATH KEEPS. `_fmt_sqlite_bars` drops an equity's rows outside its
+    # extended session (20:00-04:00 ET, weekends, holidays), and the store holds such rows (overnight prints). Read
+    # first and clamped after, a small ask was emptied all night (production 2026-12-07 08:08Z: AAPL tf=5 bars=60 -> 0
+    # rows, MSFT -> 1; the chart's ~1,152-row ask lost ~90) while the depth test called the series whole. So the rows
+    # the clamp would drop are dropped HERE and the read goes deeper while the store has more (bounded:
+    # `_READ_NEWEST_CAP`). `stored_n` counts the kept rows: the depth a chart can draw. No off-session rows: one read.
+    clamp = False
+    if tf in _INTRADAY_TFS_SET and n > 0:
+        try:
+            clamp = bool(session_clamp_applies(t))
+        except Exception:                  # noqa: BLE001 - a clamp that cannot be read: the read as it was
+            clamp = False
+    k, cap = n, _READ_NEWEST_CAP(n)
+    while True:
+        raw = _sqlite.get_bars(t, tf, k)
+        if not clamp or not raw:
+            kept = raw
+            break
+        try:
+            kept = [r for r in raw if in_extended_session(r[0])]
+        except Exception:                  # noqa: BLE001 - an unreadable stamp: the rows as read
+            kept = raw
+            break
+        if len(kept) == len(raw):
+            kept = raw                     # (the common case: the very list the store returned)
+            break
+        if len(kept) >= n or len(raw) < k or k >= cap:
+            break
+        k = min(cap, max(k * 2, k + (n - len(kept)) * 2))
+    if kept and len(kept) > n:
+        kept = kept[-n:]
+    rows = _contiguous_tail(t, tf, kept)
+    return (rows, len(kept or ())) if with_raw else rows
+
+
+def _READ_NEWEST_CAP(n: int) -> int:
+    """How deep `read_newest` may read for an ask of `n` while off-session rows stand in the way."""
+    return max(int(n) * 4, int(n) + 2000)
 
 
 def _et_day_bounds(ymd: str) -> tuple[int, int]:
