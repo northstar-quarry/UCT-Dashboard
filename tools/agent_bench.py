@@ -1587,7 +1587,9 @@ def git_head(root: str | None = None) -> str:
 # ALWAYS popped from this process's environment before the arm is set, and set ("1") only when `--server-flag NAME=1`
 # names it, so a flag-off arm is explicitly off and never inherited from the owner's terminal. The in-process server
 # and the vitest child both read this process's environment.
-SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR")
+# batch 8g (#4149): + UCT_AGENT_CARRYOVER (carry-over tools) and UCT_AGENT_CHOOSE_LINES (tool-choice catalog lines), both
+# default OFF in the product; the same rules: popped always, "1" only when given, recorded in server_flags_set.
+SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 

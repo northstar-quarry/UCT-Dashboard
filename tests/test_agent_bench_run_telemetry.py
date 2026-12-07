@@ -86,7 +86,7 @@ def test_e6_e9_a_server_repair_lands_in_its_items_measured_server_turns(harness)
     assert len(row) == 1
     assert row[0]["measured"]["server_turns"] == [CODES]
     assert "Free text" not in json.dumps(results) and "words never kept" not in json.dumps(results)   # codes only
-    assert manifest["server_flags_set"] == {"UCT_AGENT_PLAN_REPAIR": "off", "UCT_AGENT_ASKED_FOR": "off"}
+    assert manifest["server_flags_set"] == {k: "off" for k in ab.SERVER_FLAG_ALLOW}   # batch 8g: every allowlisted flag
 
 
 def test_the_run_manifest_data_store_carries_clock_frozen_at(harness, tmp_path, monkeypatch):
