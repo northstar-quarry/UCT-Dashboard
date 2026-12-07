@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.services.uct_agent import turn
-from tests.test_uct_agent import CAPS
+from tests.test_uct_agent import CAPS, _resp, caller_of, env
 
 rx = importlib.import_module("api.routers.uct_agent")
 NOKIND = {"name": "app.ping", "domain": "app", "target": "", "risk": "local", "reversible": True, "summary": "x", "hints": None,
@@ -23,8 +23,13 @@ NOKIND = {"name": "app.ping", "domain": "app", "target": "", "risk": "local", "r
 ALL = turn.validate_manifest(CAPS + [NOKIND])
 
 
-def prompts():
-    return (turn.system_prompt(ALL), "".join(turn.system_parts(ALL)), "".join(turn.nl1_system_texts(ALL, [], None)))
+LABELLED = {"surface": "charts", "charts": [{"ref": "c1", "label": "Chart (ZQA)", "targets": ["chart"]}]}
+BARE = {"surface": "charts", "charts": [{"ref": "c1", "label": "Chart (ZQA)"}]}
+
+
+def prompts(context=LABELLED):
+    with turn.kind_labels_request(context):
+        return (turn.system_prompt(ALL), "".join(turn.system_parts(ALL)), "".join(turn.nl1_system_texts(ALL, [], None)))
 
 
 def test_the_flag_reads_only_exactly_1(monkeypatch):
@@ -54,6 +59,27 @@ def test_on_each_line_names_its_own_target_kind_and_one_rule_line(monkeypatch):
                 assert f"- {c['name']}(" in p and f"[target: {c['target']}, a ref whose targets list {c['target']}" in p, c["name"]
         assert "[target: , a ref" not in p                          # an action with no target kind gets no label
         assert p.count(turn._KIND_LABELS_RULE) == 1
+
+
+def test_on_but_the_request_carries_no_targets_no_label_and_no_rule(monkeypatch):
+    # F2 (#4205 blind review): the flag alone never labels — the request must carry targets
+    monkeypatch.delenv(turn.KIND_LABELS_ENV, raising=False)
+    off = prompts(BARE)
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, "1")
+    assert prompts(BARE) == off
+    assert all("TARGETS:" not in p for p in prompts(BARE))
+
+
+@pytest.mark.parametrize("context,want", [(LABELLED, True), (BARE, False), ({"surface": "charts", "board": {"ref": "b1", "targets": ["board"]}}, True)],
+                         ids=["list-entry-with-targets", "no-targets", "section-object-with-targets"])
+def test_run_turn_labels_the_prompt_it_sends_only_for_a_context_with_targets(monkeypatch, context, want):
+    monkeypatch.setattr(turn, "_record_cost", lambda resp: 0.001)
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, "1")
+    c = caller_of(_resp(env("answer", reply="ok")))
+    turn.run_turn(message="hi", context=context, history=[], capabilities=CAPS, caller=c)
+    sent = c.calls[0]["system"]
+    text = sent if isinstance(sent, str) else "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in sent)
+    assert ("TARGETS:" in text) is want
 
 
 def _config(monkeypatch):
