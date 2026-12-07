@@ -236,7 +236,7 @@ export function unrefusedLines(targets, ops, refusals, env = {}, ctx = null) {
 }
 // ── (12-06) WHICH change a VALIDATION refusal is about. A refused op cannot be planned, so it has no plan-time line of its own
 // (its describe() would read the very value that was refused); it is named STRUCTURALLY instead: the planner's own label of its
-// target and the ticker identifiers it carries — never its refused value, never a word of the member's. null: no known target.
+// target and the ticker identifiers it carries — never its refused value; the label is the target's own (a kind's name, or the name the member gave it). null: no known target.
 const TICKER_ID = /^\$?[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,3})?$/
 export function refusedOpName(targets, op) {
   const label = op && typeof op === 'object' ? targets?.get?.(op.target)?.snap?.label : null
