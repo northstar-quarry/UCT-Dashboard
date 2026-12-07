@@ -970,6 +970,8 @@ SOFT_REPAIR_BUDGET_S = 45.0
 def soft_repair_fits(last_call_s: Any) -> bool:
     """Is there room for a HINT repair (`SOFT_REPAIR_BUDGET_S`): the turn so far plus one more call as long as the last
     one ends inside the budget, and another call fits the turn at all? True outside a bounded turn (a test stub)."""
+    if not another_call_fits():
+        return False
     left = turn_seconds_left()
     if left is None:
         return True
@@ -977,7 +979,7 @@ def soft_repair_fits(last_call_s: Any) -> bool:
         last = max(0.0, float(last_call_s))
     except (TypeError, ValueError):
         last = 0.0
-    return another_call_fits() and (TURN_CEILING_S - left) + last <= SOFT_REPAIR_BUDGET_S
+    return (TURN_CEILING_S - left) + last <= SOFT_REPAIR_BUDGET_S
 
 
 def _call_timeout(client: Any) -> Any:
