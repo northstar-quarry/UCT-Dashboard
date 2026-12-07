@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import door_self_verify
 from api.services import output_budget
 from api.services import own_data_units
 
@@ -1223,6 +1224,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
         if prior:
             trace["js"]["edit"] = True
+        verdicts: Dict[str, Any] = {}
+        verify_repaired = False
+
+        def verified(source: str) -> Any:
+            """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
+            if source not in verdicts:
+                verdicts[source] = door_self_verify.verify_js(source, message, chart)
+                trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
+            return verdicts[source]
 
         def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
             """The program the member is answered with (a new one, or the changed working program)."""
@@ -1266,8 +1276,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
                 said = f"{said} {steps}".strip()
+            # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
+            verdict = verified(source)
+            checked = door_self_verify.line_for(verdict)
+            if checked and checked not in said:
+                said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
+            facts = door_self_verify.public_facts(verdict)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                    **({"verified": facts} if facts else {}),
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
@@ -1456,6 +1473,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if unfaithful and extra_state["attempts"] < MAX_CALLS:
                     trace["js"]["reply_fidelity"] = True
                     messages = _with_repair(messages, tool_use_id, answer, reply_fidelity_repair(unfaithful))
+                    continue
+                # ⭐⭐ (2026-12-07, self-verification) run on the chart's own bars: a finding gets ONE targeted repair
+                # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
+                # otherwise it ships with the honest line (`ship`)
+                verdict = verified(source)
+                if (verdict.findings and not verify_repaired and fallback is None
+                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["verify_repaired"] = [f.code for f in verdict.findings]
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            door_self_verify.repair_note(verdict.facts, verdict.findings))
                     continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem

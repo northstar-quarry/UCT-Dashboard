@@ -1,0 +1,395 @@
+"""⭐⭐ SELF-VERIFICATION OF A BUILD (2026-12-07, owner: "the door runs the indicator on real bars before the member sees it").
+
+After the Create Indicator door builds an indicator, and BEFORE the member is answered, the build is run on the chart's
+own symbol and timeframe from the local bar store (``local_bars.read_bars``, no network), with the engine the browser
+uses (the JavaScript lane: ``script_server_lane.run``, QuickJS with the chart's own ``prelude.js``), and checked against
+what was asked. Plan: ``deepvue-indicator-teardown/PLAN-self-verify.md``.
+
+THE CHECKS (each its own function, each with a rail and a mutant in ``tests/test_door_self_verify.py``):
+
+* ``check_plots``     every visible line plots a value, and not one constant value unless the ask names a flat line.
+* ``check_events``    a signal the ask or the build implies fires at least once, and not on (nearly) every bar.
+* ``check_levels``    every horizontal level sits within its pane's series range.
+* ``check_scale``     a price-pane line sits at price; own-pane lines share one scale (the lane's ``mixed_scale_hint``).
+* ``check_lookahead`` the run on the bars minus the newest ``LOOKAHEAD_CUT`` gives the same values on every shared bar.
+
+⛔ THE "VERIFIED" LINE IS FACTS FROM THE RUN, never model-written (``verified_line``). ⛔ A run that cannot happen (no bars,
+no QuickJS, a script with reads the door does not supply here, a refusal by the sandbox) says NOTHING: no line, no
+finding. ⛔ NEVER RAISES. Kill switch ``DOOR_SELF_VERIFY=0`` (read per call); on by default.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import logging
+import math
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+logger = logging.getLogger(__name__)
+
+#: the most bars a check runs on, by timeframe (daily: about one year). Small on purpose: the budget is 1.5 s p95.
+BAR_CAP = {"D": 260, "W": 156, "M": 120}
+INTRADAY_CAP = 400
+#: the look-ahead check re-runs on the bars minus this many of the newest
+LOOKAHEAD_CUT = 20
+#: the look-ahead re-run is skipped when the first run alone took longer than this (the speed budget wins)
+RERUN_SKIP_S = 0.5
+#: a signal that fires on at least this share of its defined bars (with at least ``EVERY_BAR_MIN`` of them) fires "on
+#: every bar": a condition, not an event
+EVERY_BAR_SHARE = 0.98
+EVERY_BAR_MIN = 20
+#: a price-pane line sits at price when it stays within these multiples of the bars' low and high
+PRICE_SCALE_LOW, PRICE_SCALE_HIGH = 0.2, 5.0
+#: a level may sit this share of its pane's span beyond the series' own range
+LEVEL_SLACK = 0.5
+
+LINE_TYPES = ("line", "histogram", "value", "area")
+EVENT_TYPES = ("marker", "background")
+
+#: words that make an ask an EVENT ask: something should fire on some bars
+_EVENT_RX = re.compile(r"\b(signals?|cross(?:es|ing|over|under)?|alerts?|arrows?|markers?|buy|sell|entr(?:y|ies)|exits?|"
+                       r"triggers?|fires?|breakouts?|breakdowns?|flags?|dots?|highlight\w*|when)\b", re.I)
+#: words that allow a constant line
+_FLAT_RX = re.compile(r"\b(flat|constant|level|horizontal|hline|fixed)\b", re.I)
+
+
+def enabled() -> bool:
+    return os.environ.get("DOOR_SELF_VERIFY", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+@dataclass
+class Intent:
+    events: bool = False
+    constant_ok: bool = False
+
+
+def intent_of(message: Any) -> Intent:
+    """What the ask implies, by word rules only (deterministic)."""
+    text = message if isinstance(message, str) else ""
+    return Intent(events=bool(_EVENT_RX.search(text)), constant_ok=bool(_FLAT_RX.search(text)))
+
+
+@dataclass
+class Finding:
+    code: str
+    key: str
+    sentence: str
+
+
+@dataclass
+class Verdict:
+    ran: bool = False
+    findings: List[Finding] = field(default_factory=list)
+    facts: Dict[str, Any] = field(default_factory=dict)
+    seconds: float = 0.0
+
+    @property
+    def ok(self) -> bool:
+        return self.ran and not self.findings
+
+
+# ---------------------------------------------------------------------------------------------------------- helpers
+
+def _finite(col: Any) -> List[float]:
+    return [float(v) for v in (col or []) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+
+
+def _fired(col: Any) -> List[int]:
+    """Bar indexes where an event output fired (a value that is present and not 0)."""
+    return [i for i, v in enumerate(col or []) if isinstance(v, (int, float)) and math.isfinite(v) and v != 0]
+
+
+def _outputs(meta: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
+    outs = meta.get("outputs") if isinstance(meta, Mapping) else None
+    return {str(k): v for k, v in (outs or {}).items() if isinstance(v, Mapping)}
+
+
+def _label(key: str, spec: Mapping[str, Any]) -> str:
+    lab = spec.get("label")
+    return str(lab) if isinstance(lab, str) and lab.strip() else key
+
+
+def bar_date(t: Any) -> Optional[_dt.date]:
+    """A bar key as a date: ``YYYYMMDD`` (daily store), unix seconds, or unix milliseconds."""
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
+        return None
+    if 19000101 <= t <= 99991231:
+        n = int(t)
+        try:
+            return _dt.date(n // 10000, n // 100 % 100, n % 100)
+        except ValueError:
+            return None
+    secs = t / 1000.0 if t > 1e11 else float(t)
+    try:
+        return _dt.datetime.fromtimestamp(secs, tz=_dt.timezone.utc).date()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _day(d: Optional[_dt.date]) -> str:
+    return f"{d.day} {d.strftime('%b')}" if d else "an unknown day"
+
+
+_TF_WORDS = {"D": "daily", "W": "weekly", "M": "monthly"}
+
+
+def tf_word(tf: str) -> str:
+    return _TF_WORDS.get(tf, f"{tf}")
+
+
+# ------------------------------------------------------------------------------------------------------------ checks
+
+def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    out: List[Finding] = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+            continue
+        vals = _finite(columns.get(key))
+        name = _label(key, spec)
+        if not vals:
+            out.append(Finding("plots-empty", key, f"`{name}` has no value on any bar"))
+        elif not intent.constant_ok and len(vals) >= 2 and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))):
+            out.append(Finding("plots-flat", key, f"`{name}` is the same value ({vals[0]:.4g}) on every bar"))
+    return out
+
+
+def check_events(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Intent) -> List[Finding]:
+    events = {k: s for k, s in _outputs(meta).items() if s.get("type") in EVENT_TYPES and not s.get("hidden")}
+    if not events:
+        return []
+    out: List[Finding] = []
+    total = 0
+    for key, spec in events.items():
+        col = columns.get(key) or []
+        fired = _fired(col)
+        total += len(fired)
+        defined = sum(1 for v in col if isinstance(v, (int, float)) and math.isfinite(v))
+        if defined >= EVERY_BAR_MIN and len(fired) >= EVERY_BAR_SHARE * defined:
+            out.append(Finding("fires-every-bar", key,
+                               f"`{_label(key, spec)}` fires on {len(fired)} of {defined} bars, nearly every bar"))
+    if total == 0:
+        names = ", ".join(f"`{_label(k, s)}`" for k, s in events.items())
+        out.append(Finding("never-fires", next(iter(events)), f"{names} never fired"))
+    return out
+
+
+def check_levels(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
+    outs = _outputs(meta)
+    levels = {k: s for k, s in outs.items() if s.get("type") == "hline" and isinstance(s.get("price"), (int, float))}
+    if not levels:
+        return []
+    if meta.get("pane") == "price":
+        lo = min((b["l"] for b in bars), default=None)
+        hi = max((b["h"] for b in bars), default=None)
+    else:
+        vals = [v for k, s in outs.items() if s.get("type", "line") in LINE_TYPES and not s.get("hidden")
+                for v in _finite(columns.get(k))]
+        lo, hi = (min(vals), max(vals)) if vals else (None, None)
+    if lo is None or hi is None:
+        return []
+    slack = LEVEL_SLACK * max(hi - lo, abs(hi) * 1e-9)
+    out = []
+    for key, spec in levels.items():
+        p = float(spec["price"])
+        if p < lo - slack or p > hi + slack:
+            out.append(Finding("level-off-range", key,
+                               f"the level `{_label(key, spec)}` at {p:.4g} is outside the series' range "
+                               f"{lo:.4g} to {hi:.4g}"))
+    return out
+
+
+def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]]) -> List[Finding]:
+    outs = _outputs(meta)
+    if meta.get("pane") == "price":
+        if not bars:
+            return []
+        low = min(b["l"] for b in bars)
+        high = max(b["h"] for b in bars)
+        out = []
+        for key, spec in outs.items():
+            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden"):
+                continue
+            vals = _finite(columns.get(key))
+            if len(vals) >= 10 and (max(vals) < low * PRICE_SCALE_LOW or min(vals) > high * PRICE_SCALE_HIGH):
+                out.append(Finding("off-price-scale", key,
+                                   f"`{_label(key, spec)}` runs {min(vals):.4g} to {max(vals):.4g} on the price pane "
+                                   f"while price runs {low:.4g} to {high:.4g}"))
+        return out
+    from api.services import script_js_conversation as sjs
+    hint = sjs.mixed_scale_hint(meta, columns)
+    return [Finding("mixed-scale", "", hint)] if hint else []
+
+
+def _same(a: Any, b: Any) -> bool:
+    fa = isinstance(a, (int, float)) and math.isfinite(a)
+    fb = isinstance(b, (int, float)) and math.isfinite(b)
+    if not fa or not fb:
+        return fa == fb
+    return abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b))
+
+
+def check_lookahead(meta: Mapping[str, Any], full: Mapping[str, Any], prefix: Mapping[str, Any]) -> List[Finding]:
+    """Every value the run on the shorter history gave must be the value the full run gave on that bar."""
+    out = []
+    for key, spec in _outputs(meta).items():
+        if spec.get("type", "line") not in LINE_TYPES + EVENT_TYPES:
+            continue
+        short = list(prefix.get(key) or [])
+        long_ = list(full.get(key) or [])[:len(short)]
+        for i, (a, b) in enumerate(zip(short, long_)):
+            if not _same(a, b):
+                out.append(Finding("lookahead", key,
+                                   f"`{_label(key, spec)}` changes its past values when newer bars arrive "
+                                   f"(look-ahead: bar {i} reads {b!r} with the newer bars and {a!r} without them)"))
+                break
+    return out
+
+
+def run_checks(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], intent: Intent,
+               prefix: Optional[Mapping[str, Any]] = None) -> List[Finding]:
+    found = (check_plots(meta, columns, intent) + check_events(meta, columns, intent)
+             + check_levels(meta, columns, bars) + check_scale(meta, columns, bars))
+    if prefix is not None:
+        found += check_lookahead(meta, columns, prefix)
+    return found
+
+
+# ------------------------------------------------------------------------------------------------------- the words
+
+def _where(facts: Mapping[str, Any]) -> str:
+    return f"{facts['bars']} {facts['sym']} {tf_word(facts['tf'])} bars"
+
+
+def verified_line(facts: Mapping[str, Any]) -> str:
+    """The factual line of a clean run: counts and dates from the run only."""
+    events = facts.get("events") or []
+    if events:
+        parts = []
+        for e in events[:2]:
+            if e["count"]:
+                parts.append(f"`{e['label']}` fired {e['count']} time{'s' if e['count'] != 1 else ''}, most recently "
+                             f"{e['last']}")
+        if parts:
+            return f"Checked on {_where(facts)}: " + "; ".join(parts) + "."
+    lines = facts.get("lines") or 0
+    plotted = f"{lines} line plots" if lines == 1 else f"{lines} lines plot"
+    tail = " and no look-ahead" if facts.get("lookahead_checked") else ""
+    return f"Checked on {_where(facts)}: {plotted} with values{tail}."
+
+
+def off_line(facts: Mapping[str, Any], findings: Sequence[Finding]) -> str:
+    """The one honest line when a finding stands: what looked off, on which bars."""
+    return f"UCT's check on {_where(facts)}: {findings[0].sentence}."
+
+
+def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str = "js") -> str:
+    said = "; ".join(f.sentence for f in findings[:3])
+    return (f"[{lane}:verify] UCT ran this on {_where(facts)} and it does not do what was asked: {said}. Fix exactly "
+            f"that and keep everything else.")
+
+
+def line_for(verdict: Optional[Verdict]) -> Optional[str]:
+    if verdict is None or not verdict.ran:
+        return None
+    return off_line(verdict.facts, verdict.findings) if verdict.findings else verified_line(verdict.facts)
+
+
+# ------------------------------------------------------------------------------------------------------------- bars
+
+def bar_cap(tf: str) -> int:
+    return BAR_CAP.get(tf, INTRADAY_CAP)
+
+
+def chart_of(chart: Any) -> Optional[tuple]:
+    if not isinstance(chart, Mapping):
+        return None
+    sym, tf = chart.get("sym"), chart.get("tf")
+    if not isinstance(sym, str) or not sym.strip():
+        return None
+    tf = tf.strip() if isinstance(tf, str) and tf.strip() else "D"
+    if tf in ("1D", "d", "1d", "day"):
+        tf = "D"
+    return sym.strip().upper(), tf
+
+
+def read_bars(sym: str, tf: str) -> List[Dict[str, Any]]:
+    from api.services import local_bars
+    try:
+        rows = local_bars.read_bars(sym, tf, bar_cap(tf)) or []
+    except Exception:                                  # noqa: BLE001 -- no bars: nothing checked, nothing said
+        return []
+    return [r for r in rows if all(isinstance(r.get(k), (int, float)) for k in ("o", "h", "l", "c"))][-bar_cap(tf):]
+
+
+# ----------------------------------------------------------------------------------------------------- the JS lane
+
+_LIVE_RX = re.compile(r"\bbar\s*\.\s*(isLast|count)\b")
+
+
+def _facts(sym: str, tf: str, bars: Sequence[Mapping[str, Any]], meta: Mapping[str, Any],
+           columns: Mapping[str, Any], lookahead_checked: bool) -> Dict[str, Any]:
+    outs = _outputs(meta)
+    events = []
+    for key, spec in outs.items():
+        if spec.get("type") in EVENT_TYPES and not spec.get("hidden"):
+            fired = _fired(columns.get(key))
+            last = _day(bar_date(bars[fired[-1]].get("t"))) if fired and fired[-1] < len(bars) else None
+            events.append({"key": key, "label": _label(key, spec), "count": len(fired), "last": last})
+    lines = sum(1 for s in outs.values() if s.get("type", "line") in LINE_TYPES and not s.get("hidden"))
+    return {"sym": sym, "tf": tf, "bars": len(bars), "from": str(bar_date(bars[0].get("t")) or ""),
+            "to": str(bar_date(bars[-1].get("t")) or ""), "events": events, "lines": lines,
+            "lookahead_checked": lookahead_checked}
+
+
+def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+    """Run a JavaScript build on the chart's own bars and check it. ``Verdict(ran=False)`` when it cannot run here.
+    NEVER raises."""
+    started = time.monotonic()
+    v = Verdict()
+    try:
+        if not enabled() or not isinstance(source, str) or not source.strip():
+            return v
+        where = chart_of(chart)
+        if where is None:
+            return v
+        from api.services import script_server_lane as ssl
+        from api.services import script_js_conversation as sjs
+        if not ssl.available():
+            return v
+        if sjs.declared_data(source) or sjs.declared_symbols(source) or sjs.declared_timeframes(source):
+            return v                                   # reads this check does not supply: not run, nothing said
+        sym, tf = where
+        rows = list(bars) if bars is not None else read_bars(sym, tf)
+        if len(rows) < 30:
+            return v
+        try:
+            full = ssl.run(source, rows)
+        except ssl.ScriptRefused:
+            return v                                   # the sandbox's own refusal is said by its own door
+        first_s = time.monotonic() - started
+        meta, cols = full.get("meta") or {}, full.get("columns") or {}
+        prefix = None
+        if first_s <= RERUN_SKIP_S and not _LIVE_RX.search(source) and len(rows) > 2 * LOOKAHEAD_CUT:
+            try:
+                prefix = (ssl.run(source, rows[:-LOOKAHEAD_CUT]) or {}).get("columns") or {}
+            except ssl.ScriptRefused:
+                prefix = None
+        v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.ran = True
+    except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
+        logger.exception("[self-verify] the check failed")
+        v = Verdict()
+    v.seconds = round(time.monotonic() - started, 4)
+    return v
+
+
+def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:
+    """What rides on the answer as ``verified``: the run's facts, the findings' codes and the line."""
+    if verdict is None or not verdict.ran:
+        return None
+    return {**verdict.facts, "ok": verdict.ok, "findings": [f.code for f in verdict.findings],
+            "line": line_for(verdict), "ms": int(verdict.seconds * 1000)}
