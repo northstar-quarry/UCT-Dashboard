@@ -8,6 +8,7 @@
 import { screen } from '@testing-library/react'
 import * as drawingsStore from '../../../components/chart/drawingsStore'
 import { chartsOf } from '../capabilityRegression/testing/harness'
+import { getTargetKind } from '../../capabilities'
 
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v)
@@ -58,4 +59,25 @@ export function panelOf() {
   const undo = screen.queryAllByRole('button', { name: /^Undo\b/i }).filter(b => !b.disabled)
   const pending = screen.queryAllByTestId('agent-proposal').filter(e => e.getAttribute('data-status') === 'pending')
   return { undo_available: undo.length > 0, pending_cards: pending.length }
+}
+
+// batch 8j (2): the target refs a clarify's choice buttons stand for, REFS ONLY (never a label or text). A rail's choices
+// are the target kinds' own {ref, label} entries read from the PANEL's host (deixis.js), so each button's label maps back to its ref through the same
+// lists. null when the question offers no choice, or when any choice (not cancel / door) does not map to exactly one ref.
+const CHOICE_KINDS = ['chart', 'widget', 'list', 'indicator', 'drawing', 'layout']
+export function choiceRefs(m, questions) {
+  const byLabel = new Map()
+  for (const k of CHOICE_KINDS) {
+    let list = []
+    try { list = getTargetKind(k)?.list?.(m.h || m.board.host) || [] } catch { list = [] }
+    for (const e of list) {
+      if (!e || typeof e.label !== 'string' || typeof e.ref !== 'string') continue
+      const key = e.label.trim()
+      byLabel.set(key, byLabel.has(key) && byLabel.get(key) !== e.ref ? null : e.ref)
+    }
+  }
+  const buttons = questions.flatMap(q => [...q.querySelectorAll('button')]).filter(b => !b.dataset.cancel && !b.dataset.door)
+  if (!buttons.length) return null
+  const refs = buttons.map(b => byLabel.get((b.textContent || '').trim()) || null)
+  return refs.every(Boolean) ? refs : null
 }

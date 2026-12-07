@@ -18,7 +18,7 @@ import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
 import { _resetAgentConfig, loadAgentConfig, serverPlanner } from '../../agentClient'
-import { workspaceOf, panelOf } from './workspace'
+import { workspaceOf, panelOf, choiceRefs } from './workspace'
 import './boards'
 
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -219,6 +219,10 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
           mo.disconnect()
           const panelMs = Date.now() - t0
           const c1 = counts()
+          // batch 8j (2): a rail clarify's offered choice refs on its outcome (refs only), read before any `then` click
+          const asked = screen.queryAllByTestId('agent-question').slice(c0.questions)
+          const offered = asked.length ? choiceRefs(m, asked) : null
+          if (offered) for (const o of log.outcomes) if (typeof o.kind === 'string' && o.kind.startsWith('clarify-')) o.choices = offered
           const all = transcript()
           const at = all.lastIndexOf(t.say)
           const shown = (at >= 0 ? all.slice(at + t.say.length) : all.slice(textAt)).slice(0, 2000)
