@@ -16,8 +16,9 @@ const PLANS = [[], ['chart.setSymbol'], ['chart.setType']]
 
 describe('the words, with any plan', () => {
   it('real trade asks are refused, including tokens spelled like the instrument that are real symbols or written as one', () => {
+    // ETFB / ETFC / ETFZZ: tickers that merely START with ETF are tickers, so the exemption is the whole token only
     for (const t of ['short NVDA', 'short 100 shares of NVDA', 'short $NVDA', 'short $ETF', 'buy $ETF', 'short ETN', 'short ETP', 'sell TSLA',
-      'buy 50 shares of AAPL', 'Short NVDA']) {
+      'buy 50 shares of AAPL', 'Short NVDA', 'short ETFB', 'buy ETFC', 'sell ETFZZ', 'short me ETFB']) {
       for (const actions of PLANS) expect(notDoneLines(t, { actions }).join(' '), `${t} with [${actions}]`).toMatch(TRADE)
     }
   })
