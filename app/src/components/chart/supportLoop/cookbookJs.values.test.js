@@ -268,16 +268,21 @@ var failed = pc !== null && bar.close < pc * 0.98`,
   last_n_events: {
     inputs: { count: 3 },
     before: "var __ph = bar.past('high'), event = __ph !== null && bar.close > __ph",
-    returns: ['show'],
+    // `show` alone cannot see the trim (this bar's event was just pushed): the kept list is read too
+    returns: ['show', 'kept', 'oldest'],
+    expr: { kept: 'bar.state.ev.length', oldest: 'bar.state.ev.length ? bar.state.ev[0] : null' },
     check() {
-      const got = run('last_n_events', this, DAILY).show
-      const ref = []; const ev = []
+      const got = run('last_n_events', this, DAILY)
+      const ref = [], kept = [], oldest = []; const ev = []
       DAILY.forEach((b, i) => {
         const e = i > 0 && b.c > DAILY[i - 1].h
         if (e) { ev.push(i); if (ev.length > 3) ev.shift() }
-        ref.push(num(ev.includes(i)))
+        ref.push(num(ev.includes(i))); kept.push(ev.length); oldest.push(ev.length ? ev[0] : null)
       })
-      same(got, ref, 'last n events', { minHits: 20 })
+      same(got.show, ref, 'last n events', { minHits: 20 })
+      same(got.kept, kept, 'events kept', { minHits: 1900 })
+      expect(Math.max(...got.kept), 'never more than count kept').toBe(3)
+      same(got.oldest, oldest, 'oldest kept event', { minHits: 1900 })
     },
   },
   gap_detection: {
@@ -292,6 +297,15 @@ var failed = pc !== null && bar.close < pc * 0.98`,
       same(got.gapPct, pct, 'gap %', { minHits: 1900 })
       same(got.gapUp, up, 'gap up', { minHits: 5 })
       same(got.gapDown, dn, 'gap down', { minHits: 5 })
+      // ⛔ a touch is not a gap: random bars never touch exactly, so the edge is held on bars made for it
+      const edge = [{ t: '2024-01-02', o: 10, h: 11, l: 9, c: 10, v: 1 }, { t: '2024-01-03', o: 11.5, h: 12, l: 11, c: 11.5, v: 1 },
+        { t: '2024-01-04', o: 11, h: 12, l: 11, c: 11.5, v: 1 }, { t: '2024-01-05', o: 10.5, h: 11, l: 10, c: 10.5, v: 1 }]
+      const e = run('gap_detection', this, edge)
+      expect(e.gapUp, 'low == prior high is no gap up').toEqual([0, 0, 0, 0])
+      expect(e.gapDown, 'high == prior low is no gap down').toEqual([0, 0, 0, 0])
+      const strict = run('gap_detection', this, [edge[0], { ...edge[1], l: 11.01 }, { ...edge[2], h: 10.99 }])
+      expect(strict.gapUp).toEqual([0, 1, 0])
+      expect(strict.gapDown).toEqual([0, 0, 1])
     },
   },
   cross_confirmed: {
