@@ -259,6 +259,9 @@ describe('objects v2 — what the capture does not hold is named, never passed',
       const R = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, f), 'utf8')).objects.records
       for (const family of OBJECTS_V2_FAMILIES) for (const rec of R[family] || []) for (const k of Object.keys(rec)) seen[family].add(k)
     }
+    // ⭐ ENGINE 102 — polylines: the first captures that hold any (coverage item 5's witnesses)
+    const P = JSON.parse(fs.readFileSync(path.resolve(HARNESS_DIR, '../polyline/spy-1d-2026-12-06.json'), 'utf8'))
+    for (const s of Object.values(P.scripts)) for (const rec of Array.isArray(s.polylines) ? s.polylines : []) for (const k of Object.keys(rec)) seen.polylines.add(k)
     // ⛔ NON-VACUITY: the sample must hold every family
     for (const family of OBJECTS_V2_FAMILIES) expect(seen[family].size, family).toBeGreaterThan(1)
     for (const family of OBJECTS_V2_FAMILIES) {
