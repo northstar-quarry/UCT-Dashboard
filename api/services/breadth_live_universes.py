@@ -356,7 +356,7 @@ def _iso(ts: int) -> str:
 
 
 #: (owner 2026-12-06, Breadth Lab ATR / ADR) the daily high / low is kept for the last RANGE_KEEP sessions only.
-RANGE_KEEP = 61
+RANGE_KEEP = 261   # ATR seeds 260 sessions back: within ~1e-6 of a full-history ATR (the Monitor columns)
 
 
 def _load_frame_by_key(conn, tickers: list, dates: list, ranges: Optional[dict] = None):

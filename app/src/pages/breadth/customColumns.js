@@ -1,0 +1,86 @@
+import { useMemo } from 'react'
+import useSWR from 'swr'
+import jsonFetcher from '../../utils/jsonFetcher'
+import useCustomMetrics, { CUSTOM_URL } from './today/useCustomMetrics'
+
+/**
+ * Custom breadth metrics as Monitor columns (owner 2026-12-06): "if the user really wants to customize their market
+ * monitor, they can add a custom breadth column … it updates live intraday every day going forward and fills in a
+ * full daily history as far back as we can possibly go."
+ *
+ *   one column per member metric (key `custom:<id>`, family "Your columns")
+ *   each session's value from GET /api/breadth-monitor/custom/daily (history rebuilt from the daily bars, else the
+ *   recorded close), today's row from the 2-second tip
+ *   shading by rarity in the column's OWN history, the same 25 / 10 / 3% tails as the built-in columns, the member's
+ *   "good when" deciding which side is green
+ */
+export const CUSTOM_COL_GROUP = 'Your columns'
+const PCTS = [25, 10, 3]
+const EMPTY = Object.freeze([])
+
+const signed = (v, d) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`
+export function fmtFor(measure) {
+  if (measure === 'pct') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(1))
+  if (measure === 'ratio') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(2))
+  if (measure === 'median' || measure === 'mean') return v => (v == null || !Number.isFinite(v) ? '' : signed(v, 2))
+  if (measure === 'net') return v => (v == null || !Number.isFinite(v) ? '' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v)).toLocaleString()}`)
+  return v => (v == null || !Number.isFinite(v) ? '' : Math.round(v).toLocaleString())
+}
+
+/** { tone: 'bull' | 'bear', level: 1-3 } for a value against its column's sorted history, or null. */
+export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {}) {
+  if (v == null || !Number.isFinite(v) || !sorted || sorted.length < 40) return null
+  let lo = 0, hi = sorted.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < v) lo = mid + 1; else hi = mid }
+  const pct = (lo / sorted.length) * 100                         // share of days below this value
+  let level = 0, high = null
+  PCTS.forEach((p, i) => {
+    if (pct >= 100 - p) { level = i + 1; high = true }
+    if (pct <= p) { level = i + 1; high = false }
+  })
+  if (!level) return null
+  // a signed measure: zero sets the color (a positive net is never red), rarity sets the strength
+  const up = signedZero ? v > 0 : high
+  if (signedZero && v === 0) return null
+  const good = better === 'lower' ? !up : up
+  return { tone: good ? 'bull' : 'bear', level }
+}
+
+export default function useMonitorCustomColumns(tip) {
+  const { metrics } = useCustomMetrics()
+  const pending = useMemo(() => metrics.length > 0, [metrics])
+  const { data, mutate } = useSWR(pending ? `${CUSTOM_URL}/daily` : null, jsonFetcher, {
+    revalidateOnFocus: false, shouldRetryOnError: false,
+    // a history on its way is re-read every 20 s; a settled one each 5 minutes (a close is added once a day)
+    refreshInterval: d => (Object.values(d?.columns ?? {}).some(c => ['queued', 'running'].includes(c?.history?.state))
+      ? 20_000 : 300_000),
+  })
+  return useMemo(() => {
+    const columns = data?.columns ?? {}
+    const cols = metrics.map(m => ({
+      key: m.key, label: m.name, group: CUSTOM_COL_GROUP, custom: true, measure: m.measure, readback: m.readback,
+      better: m.better, fmt: fmtFor(m.measure), history: columns[m.key]?.history ?? { state: null },
+    }))
+    const byDate = {}
+    const sorted = {}
+    for (const c of cols) {
+      const pts = columns[c.key]?.points ?? EMPTY
+      byDate[c.key] = new Map(pts.map(([d, v]) => [d, v]))
+      sorted[c.key] = pts.map(p => p[1]).filter(Number.isFinite).sort((a, b) => a - b)
+    }
+    const mergeRow = r => {
+      if (!r || !cols.length) return r
+      const add = {}
+      for (const c of cols) {
+        const live = r._live ? tip?.custom?.[c.key] : undefined
+        add[c.key] = Number.isFinite(live) ? live : byDate[c.key].get(r.date) ?? null
+      }
+      return { ...r, ...add }
+    }
+    const merge = rows => (cols.length ? rows.map(mergeRow) : rows)
+    const shade = (col, v) => shadeOf(v, sorted[col.key], {
+      better: col.better, signedZero: col.measure === 'net' || col.measure === 'median' || col.measure === 'mean',
+    })
+    return { cols, byKey: Object.fromEntries(cols.map(c => [c.key, c])), merge, mergeRow, shade, refresh: mutate }
+  }, [metrics, data, tip, mutate])
+}

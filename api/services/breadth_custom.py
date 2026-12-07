@@ -32,6 +32,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import warnings
 import zlib
 from pathlib import Path
 from typing import Optional
@@ -693,7 +694,7 @@ def _field(name: str, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> np.
     if name == "rvol":
         share = _volume_share(ctx)
         if share is None:
-            return np.full(fr.shape[1], np.nan)
+            return np.full(fr.shape[1:], np.nan)
         with np.errstate(invalid="ignore", divide="ignore"):
             avg = lv[_LI["vol_avg20"]].astype(np.float64)
             return np.where(avg > 0, fr[_FI["volume"]].astype(np.float64) / (avg * share), np.nan)
@@ -705,7 +706,7 @@ def _field(name: str, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> np.
     if tf:
         k = ctx.frame_ago(tf[2]) if tf[1] == "ago" else ctx.frame_at(tf[2])
         if k is None:
-            return np.full(fr.shape[1], np.nan)
+            return np.full(fr.shape[1:], np.nan)
         return ctx.row_from(k, {"price": "price", "high": "day_high", "low": "day_low"}[tf[0]])
     if name == "market_cap":
         cap = lv[_LI["market_cap"]].astype(np.float64)
@@ -1079,6 +1080,14 @@ def rule_key(rule: dict) -> str:
     return hashlib.sha1(json.dumps(rule, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _rank_1d(vals: np.ndarray, pop: np.ndarray) -> np.ndarray:
+    sample = np.sort(vals[pop & ~np.isnan(vals)])
+    if sample.size < 2:
+        return np.full(vals.shape, np.nan)
+    r = np.searchsorted(sample, vals, side="right") / sample.size * 100.0
+    return np.where(np.isnan(vals), np.nan, r)
+
+
 def _term(t: dict, fr, lv, ctx: Ctx = _NO_CTX) -> np.ndarray:
     if "num" in t:
         return np.float64(t["num"])
@@ -1092,23 +1101,32 @@ def _term(t: dict, fr, lv, ctx: Ctx = _NO_CTX) -> np.ndarray:
         return np.float64((px / pc - 1.0) * 100.0 if pc > 0 and px == px else np.nan)
     if "group" in t:
         cat, stat, inner = t["group"]
-        vals = np.broadcast_to(_term(inner, fr, lv, ctx), (fr.shape[1],)).astype(np.float64)
-        codes = lv[_LI[f"{cat}_code"]]
+        shp = fr.shape[1:]
+        vals = np.broadcast_to(_term(inner, fr, lv, ctx), shp).astype(np.float64)
+        codes = np.broadcast_to(lv[_LI[f"{cat}_code"]], shp)
         pop = ctx.pop if ctx.pop is not None else ~np.isnan(fr[_FI["price"]])
-        out = np.full(fr.shape[1], np.nan)
+        out = np.full(shp, np.nan)
         ok = pop & ~np.isnan(vals) & ~np.isnan(codes)
         for code in np.unique(codes[ok]):
             sel = ok & (codes == code)
-            out[codes == code] = np.median(vals[sel]) if stat == "median" else vals[sel].mean()
+            if vals.ndim == 1:
+                out[codes == code] = np.median(vals[sel]) if stat == "median" else vals[sel].mean()
+                continue
+            masked = np.where(sel, vals, np.nan)                 # a block of days: each day's own stat
+            with np.errstate(invalid="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                v = np.nanmedian(masked, axis=0) if stat == "median" else np.nanmean(masked, axis=0)
+            out = np.where(codes == code, v, out)
         return out
     if "rank" in t:
-        vals = np.broadcast_to(_term(t["rank"], fr, lv, ctx), (fr.shape[1],)).astype(np.float64)
-        pop = ctx.pop if ctx.pop is not None else ~np.isnan(fr[_FI["price"]])
-        sample = np.sort(vals[pop & ~np.isnan(vals)])
-        if sample.size < 2:
-            return np.full(fr.shape[1], np.nan)
-        r = np.searchsorted(sample, vals, side="right") / sample.size * 100.0
-        return np.where(np.isnan(vals), np.nan, r)
+        vals = np.broadcast_to(_term(t["rank"], fr, lv, ctx), fr.shape[1:]).astype(np.float64)
+        pop = np.broadcast_to(ctx.pop if ctx.pop is not None else ~np.isnan(fr[_FI["price"]]), vals.shape)
+        if vals.ndim == 2:                                          # a block of days: rank within each day
+            out = np.full(vals.shape, np.nan)
+            for j in range(vals.shape[1]):
+                out[:, j] = _rank_1d(vals[:, j], pop[:, j])
+            return out
+        return _rank_1d(vals, pop)
     if "change_pct" in t:
         a, b = _field(t["change_pct"][0], fr, lv, ctx), _field(t["change_pct"][1], fr, lv, ctx)
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -1138,7 +1156,7 @@ def _mask(c: dict, fr, lv, ctx: Ctx = _NO_CTX) -> np.ndarray:
         vocab = ctx.vocab.get(cat) or []
         want = [i for i, n in enumerate(vocab) if n in names]
         codes = lv[_LI[f"{cat}_code"]]
-        return np.isin(codes, np.array(want, dtype=np.float32)) if want else np.zeros(fr.shape[1], dtype=bool)
+        return np.isin(codes, np.array(want, dtype=np.float32)) if want else np.zeros(fr.shape[1:], dtype=bool)
     if k == "for":
         return _for_mask(v[0], v[1], fr, lv, ctx)
     left, op, right = v

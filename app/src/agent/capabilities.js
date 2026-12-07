@@ -31,6 +31,7 @@ const PROVIDERS = new Map()
 
 // The manifest wire contract shared with the server (api/services/uct_agent/turn.py reads the
 // same numbers; tests/test_uct_agent_contract.py and agentContracts.test.js hold both to it).
+import { USAGE_CODES, noteUsage } from './usageCodes'
 import { isTimeframeEnum, parseTimeframe } from './capabilities/timeframeWords'
 import MANIFEST_CONTRACT from './contract/manifest.contract.json'
 export { MANIFEST_CONTRACT }
@@ -81,6 +82,19 @@ export function registerCapability(cap) {
     if (typeof y.to !== 'string' || !y.to) throw new Error(`${cap.name}: yields.to must name a domain`)
     if (y.summary != null && !(typeof y.summary === 'string' && String(cap.summary).includes(y.summary))) throw new Error(`${cap.name}: yields.summary must be part of its summary`)
     if (y.hints != null && !(typeof y.hints === 'string' && String(cap.hints).includes(y.hints))) throw new Error(`${cap.name}: yields.hints must be part of its hints`)
+  }
+  // ⭐ (2026-12-07) TOOL-CHOICE LINES: `choose: { words, when, notWhen: { <capability name | routing group>: line } }`. Two
+  // capabilities that claim the same trigger `words` must each say, by the other's name or group, when NOT to pick it
+  // (qa/toolChoiceLint.test.js). The lines travel as the manifest's own `choose` entry (chooseText), which the server prints
+  // on the action's catalog line (turn._catalog_lines, planner v1 and v2) — never in summary / hints, which routing v2 and
+  // the typo lexicon read; the `words` are for the rail only and never leave the browser.
+  if (cap.choose != null) {
+    const ch = cap.choose
+    const ok = ch && Array.isArray(ch.words) && ch.words.length && ch.words.every(w => typeof w === 'string' && w.trim())
+      && typeof ch.when === 'string' && ch.when.trim() && ch.notWhen && typeof ch.notWhen === 'object'
+      && Object.values(ch.notWhen).every(v => typeof v === 'string' && v.trim())
+    if (!ok) throw new Error(`${cap.name}: choose must be { words: [..], when: '..', notWhen: { <name|group>: '..' } }`)
+    if (chooseText(ch).length > MANIFEST_CONTRACT.limits.maxChoose) throw new Error(`${cap.name}: choose lines over ${MANIFEST_CONTRACT.limits.maxChoose} characters`)
   }
   // a yielding capability's fixed `__say` words are not used while its domain is armed (YIELDING LIMITATIONS below)
   const fast = cap.yields && typeof cap.fast === 'function'
@@ -381,6 +395,7 @@ export function runWarmups(host) { for (const fn of WARMUPS) { try { Promise.res
 export const getCapability = (name) => CAPS.get(name) || null
 export const getTargetKind = (name) => KINDS.get(name) || null
 export const allCapabilityNames = () => [...CAPS.keys()]
+export const allTargetKindNames = () => [...KINDS.keys()]
 
 // ⭐ W2-C1 (multi-page host): a capability's `surfaces` names the pages it is offered on. `['*']`
 // (ALL_SURFACES) = every page the Agent is mounted on — QUERIES that read UCT's own data (stock.*,
@@ -424,7 +439,12 @@ export function plannerV1Manifest(manifest, { armed = false } = {}) {
  */
 export function withOutsideBudget(routed, extras, limit = MANIFEST_CONTRACT.limits.maxCapabilities) {
   if (!extras?.length || !Array.isArray(routed?.manifest)) return routed
-  if (routed.manifest.length + extras.length > limit) return routed
+  // (2026-12-07) never a SILENT drop: the request says so by a content-free code (usageCodes.js), and names what it left out
+  // on the routed object (browser-side only; carryover.withCarryover may still bring back what the last turn used)
+  if (routed.manifest.length + extras.length > limit) {
+    noteUsage(USAGE_CODES.OUTSIDE_DROPPED)
+    return { ...routed, outsideDropped: extras.map(c => c.name), codes: [...(routed.codes || []), USAGE_CODES.OUTSIDE_DROPPED] }
+  }
   return { ...routed, manifest: liftYielded([...routed.manifest, ...extras]) }
 }
 
@@ -458,6 +478,12 @@ export function liftYielded(manifest) {
 }
 
 /** The model-facing manifest: metadata only, no code. */
+/** The model's tool-choice lines for a capability's `choose` (what the server prints on its catalog line). */
+export function chooseText(ch) {
+  const not = Object.values(ch?.notWhen || {})
+  return `Use it for: ${ch.when}${not.length ? ` Not for: ${not.join(' ')}` : ''}`
+}
+
 export function manifestFor(ctx = {}) {
   return availableCapabilities(ctx).map(c => ({
     name: c.name, domain: c.domain, target: c.target, summary: c.summary,
@@ -465,6 +491,9 @@ export function manifestFor(ctx = {}) {
     // W1.1 R-01: the capability's args tolerance (null when it declares none) and its exact-shape example
     argAliases: c.argAliases || null, coerce: c.coerce || null, defaults: c.defaults || null, defaultsWhen: c.defaultsWhen || null,
     shape: c.shape || null,
+    // (2026-12-07) ⛔ only while the request builder passes `chooseLines` (UCT_AGENT_CHOOSE_LINES, default OFF) and only for
+    // a capability that declares `choose`: otherwise every entry is byte for byte master's
+    ...(ctx.chooseLines === true && c.choose ? { choose: chooseText(c.choose) } : {}),
   }))
 }
 
