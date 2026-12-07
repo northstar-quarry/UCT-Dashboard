@@ -66,7 +66,7 @@ describe('CIQ answer and failures', () => {
     expect(v.card).toEqual([{ k: 'Trend', v: 'Up' }])
     expect(ciqRead({ thesis: 'x' }).state).toBe('bad_shape')
     expect(closeWords('2031-02-20')).toBe('Feb 20, 2031 close')
-    expect(ciqUrl(' qqza ')).toBe('/api/chart-iq/QQZA')
+    expect(ciqUrl(' qqza ')).toBe('/api/chart-iq/QQZA?engine=v4')
   })
 
   it('402 is the plan, 404 no read, 503 busy and retried', () => {
