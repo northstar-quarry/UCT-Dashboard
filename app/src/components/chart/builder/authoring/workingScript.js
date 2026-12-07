@@ -62,12 +62,19 @@ export function scriptOfEntry(entry) {
 
 /** The index of the entry holding the working script, or -1. */
 function carrierIndex(list) {
+  let companion = -1
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const e = list[i]
-    if (scriptOfEntry(e)) return i
-    if (endsTheScript(e)) return -1
+    const s = scriptOfEntry(e)
+    // ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) A COMPANION NEVER DISPLACES THE MEMBER'S SCRIPT: an "add X in its own pane"
+    // follow-up on a JavaScript script was answered with an indicator of its own, and it became the working script, so
+    // a later recolour went to it instead of the original. The original stays primary; a companion is the working
+    // script only when no script was carried before it (a formula on the bench: diag fc76b4b class V).
+    if (s && s.companion) { if (companion < 0) companion = i; continue }
+    if (s) return i
+    if (endsTheScript(e)) return companion
   }
-  return -1
+  return companion
 }
 
 /** ⭐ THE WORKING SCRIPT of a conversation: `{lane, source, name}` or null (see the note above). */

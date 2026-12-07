@@ -1061,12 +1061,13 @@ def _request_text(message: str, chart: Any) -> str:
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
-              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> List[dict]:
+              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
+              handoff: bool = False) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
-    out[0]["content"] += output_budget.budget_text(message, prior)   # (diag fc76b4b class A) a heavy ask's budget
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff)   # (diag fc76b4b A, 262168a)
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1212,7 +1213,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused, turns, prior, kept)
+        messages = _messages(message, chart, refused, turns, prior, kept,
+                             handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")))
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
