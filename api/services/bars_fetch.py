@@ -3797,23 +3797,43 @@ _OVERLAP_MIN_SHARED = 5
 _OVERLAP_RECENT_SESSIONS = 2
 
 
+# The newest bars of a payload that must agree with the stored anchor (see `_desc_chain_valid`).
+_ANCHOR_AGREE_BARS = 10
+
+
 def _desc_chain_valid(bars, anchor) -> bool:
-    """The chained per-bar check run NEWEST → OLDEST, seeded with `anchor` (the stored
-    tail's close). Each bar's CLOSE is compared to the next-newer bar's OPEN (the bar is
-    handed to `validate_bar` with o/c swapped, so the same rules apply mirrored), and the
-    reference walks back only across valid bars. ≥ `_PARTIAL_VALIDATION_THRESHOLD` valid
-    passes — the threshold `_payload_passes_validation` uses."""
+    """The chained per-bar check run NEWEST → OLDEST. Each bar's CLOSE is compared to the next-newer bar's OPEN
+    (the bar is handed to `validate_bar` with o/c swapped, so the same rules apply mirrored). ≥
+    `_PARTIAL_VALIDATION_THRESHOLD` valid passes — the threshold `_payload_passes_validation` uses.
+
+    ⭐ (2026-12-07) THE REFERENCE WALKS BACK ACROSS EVERY BAR, valid or not: each step is judged against its
+    NEIGHBOUR. It used to move only across valid bars, so one refused bar (a thin ticker's 300-share bar 6% from its
+    neighbour) froze the reference; the price then drifted away from it and every older bar failed against a price
+    weeks newer. Production 2026-12-07: the whole intraday history of thin tickers was refused on every fetch with
+    the newest bar EQUAL to the stored close (CDLR, GMM, QH, HCAI, EYPT, DOX 15m); on real bars the frozen walk
+    passed 38-43% of CDLR/DOX and the neighbour walk 100%.
+    "Agrees with today" is asked separately and first: at least half of the newest `_ANCHOR_AGREE_BARS` bars pass
+    the same per-bar rules against `anchor` (the stored close) itself, so a payload on another price basis, or a
+    thin one 5% off the stored close, is still refused whole, and one phantom newest bar is not."""
+    rows = [b for b in bars if isinstance(b, dict)]
+    if not rows:
+        return False
+    if anchor is not None and anchor > 0:
+        head = rows[-_ANCHOR_AGREE_BARS:]
+        agree = sum(1 for b in head
+                    if _bar_validation.validate_bar(dict(b, o=b.get("c"), c=b.get("o")), prior_close=anchor)[0])
+        if agree * 2 < len(head):
+            return False
     pc = anchor
-    valid = total = 0
-    for bar in reversed(bars):
-        if not isinstance(bar, dict):
-            continue
-        total += 1
+    valid = 0
+    for bar in reversed(rows):
         ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc)
         if ok:
             valid += 1
-            pc = bar.get("o", pc)
-    return total > 0 and (valid / total) >= _PARTIAL_VALIDATION_THRESHOLD
+        nxt = bar.get("o")
+        if isinstance(nxt, (int, float)) and nxt > 0:
+            pc = nxt
+    return (valid / len(rows)) >= _PARTIAL_VALIDATION_THRESHOLD
 
 
 def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
