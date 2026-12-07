@@ -810,12 +810,15 @@ export function makeBroker(cfg, data) {
     endRow(e.row, 'cancelled', why)
   }
   /** ⭐ W9-T7 — a new open trade from order `o`, bound to the exits waiting for it. */
+  /** ⭐ [B-EXIT-QTY-BASE] each open trade's size at its entry fill (a partial exit shrinks `t.qty`, never this) */
+  const entrySize = new WeakMap()
   const openTrade = (o, price, bar, exact, reversed) => {
     riskFill(bar)
     // W9-T5: `fee` is the entry fill's fee, paid now (0 with no commission)
     const t = { entryId: o.id, dir: o.dir, qty: o.qty, price, bar, exact, seq: (seq += 1), entryRule: fillRule, fee: feeOf(o.qty, price),
       oid: o.row ? o.row.n : null }
     open.push(t)
+    entrySize.set(t, t.qty)
     for (const x of exits) {
       if (x.orders.has(o)) { x.orders.delete(o); bindExit(x, t) } else if (x.all) {
         // [B-EXIT-LIFE] "until the position closes": whether a reversal (close + open
@@ -1003,6 +1006,17 @@ export function makeBroker(cfg, data) {
         throw new BrokerRefusal(`\`strategy.exit\` \`${x.id}\`'s trailing stop activates at ${act}, not beyond the entry `
           + `price ${t.price}, and where such a stop starts is not stated`, 'W9-X1')
       }
+      // ⭐⭐ [B-TRAIL-PLACED] (2026-12-06, coverage C) an exit placed by the script on a bar whose CLOSE is already at or
+      // past its activation level starts its trailing stop there, at that close: R6 `trail_offset` "when the market
+      // price reaches the activation level", and the market price at the placement is the close. WITNESSED by
+      // w9-x1-trail (entry 209.15 on 2025-11-28, activation 213.15, that bar closes 216.47: TradingView's stop is
+      // live from the next open, which gaps under it to 211.72 and fills there; waiting for the path to reach the
+      // level again filled at 224.25 a bar later).
+      const c = nowBar >= 0 ? C[nowBar] : NaN
+      if (!x.trailState.has(t) && finite(c) && (t.dir > 0 ? c >= act : c <= act)) {
+        rule('B-TRAIL-PLACED')
+        x.trailState.set(t, { best: c })
+      }
     }
     reserve(x, t)
     logBracket(x, t)
@@ -1045,7 +1059,13 @@ export function makeBroker(cfg, data) {
     let want = t.qty
     if (x.qtySpec && x.qtySpec.qty !== undefined) want = x.qtySpec.qty
     else if (x.qtySpec) {
-      want = t.qty * x.qtySpec.pct / 100
+      // ⭐⭐ [B-EXIT-QTY-BASE] (2026-12-06, coverage C) the percentage is of the trade's size at its ENTRY, not of what
+      // is left after another command's partial fill: WITNESSED by w9-x2-partial (qty 4; P1 50%, P2 100% with a stop:
+      // where P2's stop fills its 2 first, P1 later closes 2, on 2024-06-07, 2024-08-28 and 2025-01-23; 50% of the 2
+      // left closed 1 and left a third trade TradingView never shows).
+      const base = entrySize.has(t) ? entrySize.get(t) : t.qty
+      if (base !== t.qty) rule('B-EXIT-QTY-BASE')
+      want = base * x.qtySpec.pct / 100
       if (Math.abs(want - Math.round(want)) > 1e-9) {
         throw new BrokerRefusal(`\`strategy.exit\` \`${x.id}\` closes ${x.qtySpec.pct}% of ${t.qty}, which is not a whole `
           + 'number of units, and how TradingView rounds it is not stated', 'W9-X2')
@@ -1161,7 +1181,8 @@ export function makeBroker(cfg, data) {
   const levelFill = (lo, level, segEnd) => {
     if (onTick(level)) return { px: level, exact: true }
     const shortExit = lo.kind === 'exit' && lo.t.dir < 0 && (lo.leg === 'sl' || lo.leg === 'tp')
-    if (!shortExit) return { px: level, exact: false }
+    const longTrail = lo.kind === 'exit' && lo.t.dir > 0 && lo.leg === 'trail'
+    if (!shortExit && !longTrail) return { px: level, exact: false }
     const dec = tickDecimals(mintick)
     const k = level / mintick
     const px = Number(((lo.up ? Math.ceil(k - 1e-6) : Math.floor(k + 1e-6)) * mintick).toFixed(dec))
@@ -1170,7 +1191,7 @@ export function makeBroker(cfg, data) {
         + `${level} off the tick grid of ${mintick}, and the tick it would fill at, ${px}, is past the bar's `
         + `${lo.up ? 'high' : 'low'} ${segEnd}: what TradingView fills then is not witnessed`, 'Q-S1l')
     }
-    rule('B-ROUND-LEVEL')
+    rule(longTrail ? 'B-ROUND-TRAIL' : 'B-ROUND-LEVEL')
     return { px, exact: true }
   }
   const fire = (lo, price, bar, exact) => {
@@ -1268,7 +1289,20 @@ export function makeBroker(cfg, data) {
     // both rejected; bar 641, `L1` and `L2` both rejected. Had `S` gone first, `L2` would have reversed it back.
     const entryQueue = mode === 'open' && cls.length === 0 && gaps.length === 0 && markets.length > 1
       && markets.every((m) => m.kind === 'entry' && m.type === 'market' && !m.immediate)
-    if (n > 1 && !oneCommand && !entryQueue) {
+    // ⭐⭐ [B-EXIT-GAP-ORDER] (2026-12-06, coverage C) the take-profits of SEVERAL exit commands on ONE trade, each
+    // holding its own reserved part ([B-EXIT-QTY]), that one opening tick gaps through, and nothing else on that tick:
+    // TradingView fills them the LAST-PLACED command first, which on every such tick served is also the level NEAREST
+    // the open first. WITNESSED by w9-x2-partial (2025-06-05, entry 110.87: P1 at 112.87 and P2 at 115.87, placed in
+    // that order, the open 118.76 fills P2's 2 units, then P1's 2). The two readings are served only where they agree.
+    let gapOrder = null
+    if (n > 1 && !oneCommand && !entryQueue && mode === 'open' && markets.length + cls.length === 0
+      && gaps.every((g) => g.kind === 'exit' && g.leg === 'tp' && !g.maybe && g.t === gaps[0].t && g.x.res.has(g.t))
+      && new Set(gaps.map((g) => g.x)).size === gaps.length) {
+      const byCall = gaps.slice().sort((a, b) => exits.indexOf(b.x) - exits.indexOf(a.x))
+      const byNear = gaps.slice().sort((a, b) => Math.abs(px - a.level) - Math.abs(px - b.level))
+      if (byCall.every((g, i) => g === byNear[i])) gapOrder = byCall
+    }
+    if (n > 1 && !oneCommand && !entryQueue && !gapOrder) {
       const where = atClose ? 'closing tick' : mode === 'vertex' ? 'tick' : 'opening tick'
       throw new BrokerRefusal(`${n} orders fill on the same ${where}, and the order TradingView fills them in is not stated`, 'Q-S1d')
     }
@@ -1325,7 +1359,8 @@ export function makeBroker(cfg, data) {
     } else {
       fillRule = atClose ? 'B-POC-PRICE' : 'B-GAP'
       rule(fillRule)
-      for (const g of gaps) fresh = fire(g, fpx, bar, true) || fresh
+      if (gapOrder) rule('B-EXIT-GAP-ORDER')
+      for (const g of gapOrder || gaps) fresh = fire(g, fpx, bar, true) || fresh
     }
     return { filled: true, fresh }
   }

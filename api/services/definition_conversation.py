@@ -666,6 +666,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:house-rule-dropped": (
         "the assistant changed a number of the published rule you named, which UCT builds as written, so nothing was "
         "offered to apply"),
+    # ⭐⭐ (2026-12-06 exam class F) `check_date_setting_asked`
+    "envelope:date-setting-asked": (
+        "the assistant asked you for the date instead of giving you a date setting, so nothing was offered to apply"),
     # ⭐⭐ (2026-12-02, hidden set H40) `check_house_extras`: a house rule added to the member's own list
     "envelope:house-rule-added": (
         "the assistant added a rule of UCT's own to the list of rules you gave, so nothing was offered to apply"),
@@ -957,6 +960,28 @@ def another_call_fits() -> bool:
     return left is None or left >= CALL_MIN_SECONDS
 
 
+#: ⭐⭐ (2026-12-06 exam class A) A HINT REPAIR IS STARTED ONLY WHEN THE TURN STAYS INSIDE THIS. A hint repair (an
+#: unasked read, a look-ahead read, a rewrite kept too little) is one whose first answer is valid and ships as written
+#: when the repair is not made. A composite whose first script call took ~42 s started one and the member waited ~85 s
+#: for a hint. The target is a turn of at most 45 s: a hint whose repair would end past it is not started.
+SOFT_REPAIR_BUDGET_S = 45.0
+
+
+def soft_repair_fits(last_call_s: Any) -> bool:
+    """Is there room for a HINT repair (`SOFT_REPAIR_BUDGET_S`): the turn so far plus one more call as long as the last
+    one ends inside the budget, and another call fits the turn at all? True outside a bounded turn (a test stub)."""
+    if not another_call_fits():
+        return False
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    try:
+        last = max(0.0, float(last_call_s))
+    except (TypeError, ValueError):
+        last = 0.0
+    return (TURN_CEILING_S - left) + last <= SOFT_REPAIR_BUDGET_S
+
+
 def _call_timeout(client: Any) -> Any:
     """The timeout of one model call: the client's own read bound, cut to what is left of the bounded turn (less
     `TURN_MARGIN_S`), with its connect phase bounded by `CONNECT_TIMEOUT_S`. None when the client states no bound (a
@@ -981,6 +1006,16 @@ def _timed_out(exc: BaseException) -> bool:
         return isinstance(exc, anthropic.APITimeoutError) and not dc.transport_retryable(exc)
     except Exception:                               # noqa: BLE001
         return False
+
+
+#: ⭐⭐ (2026-12-06 exam class A) the gates of a lane whose model call ran out its time or never answered
+OUT_OF_TIME_GATES = frozenset({"model:transport", TIMEOUT_GATE})
+
+
+def out_of_time(result: Any) -> bool:
+    """Did this lane's answer fail because its model call ran out its time (or was not reached)? Then no other lane
+    is tried after it in the same turn (`OUT_OF_TIME_GATES`)."""
+    return isinstance(result, Mapping) and not result.get("ok") and result.get("gate") in OUT_OF_TIME_GATES
 
 
 def answer_size_problem(answer: Any) -> Optional[str]:
@@ -1849,6 +1884,9 @@ CONVERSE_SYSTEM_PROMPT = (
     "year and the note took the most recent such day: say the year in `assumptions`. When a date in the "
     "member's words is NOT in `dates` (\"6/2/2026\" can be read two ways, \"March 2026\" names no day), ask "
     "for it in plain words: the day, the month and the year.\n"
+    "  A DATE THE MEMBER SETS (\"a start date I can pick\", \"a date I choose in the settings\"): never ask which "
+    "date. Build it with three number settings, \"Start year\", \"Start month\" (1-12) and \"Start day\" (1-31), "
+    "compared with `year`, `month` and `dayofmonth`, defaulted to a recent date, and say so in `reply`.\n"
     "  When this bar is COMPARED with \"the last N\", \"the previous N\" or \"the prior N\" bars "
     "or days, the window is the N bars BEFORE this one: wrap it in an offset of 1 (volume above "
     "the highest volume of the last 10 days is volume > offset 1 of highest(volume, 10)). A "
@@ -2287,6 +2325,39 @@ def _is_date_number(node: Any) -> bool:
 
 
 _DATE_COMPARISONS = frozenset({"<", "<=", ">", ">=", "==", "!="})
+
+
+#: ⭐⭐ (2026-12-06 exam class F) the member asks for a date THEY set ("a start date I can pick", "a date I choose in the
+#: settings", "let me change the anchor date"): a date the indicator holds as a setting, never one the member must type
+#: to the assistant
+_DATE_SETTING_ASK = re.compile(
+    r"\b(?:date|day)\b[^.?!]{0,40}?\b(?:i|we|you)\s+(?:can\s+|could\s+|will\s+|would\s+)?(?:pick|choose|select|set|"
+    r"change|enter|type|adjust|edit)\b"
+    r"|\b(?:date|day)\s+(?:setting|input|option|picker|field)s?\b"
+    r"|\b(?:pick|choose|select|set|change|adjust|edit)(?:able)?\s+(?:the\s+|a\s+|my\s+|its\s+)?(?:start(?:ing)?\s+|"
+    r"anchor\s+|end\s+|begin(?:ning)?\s+)?date\b"
+    r"|\bdate\b[^.?!]{0,30}?\bin\s+(?:the\s+)?settings\b",
+    re.I)
+#: what the model is told when it asked for that date instead of building the setting
+DATE_SETTING_RULE = (
+    "the member asked for a date THEY set in the indicator's settings, so do not ask which date: build it now. "
+    "A setting holds a number, so the date is three number settings, \"Start year\", \"Start month\" (1-12) and "
+    "\"Start day\" (1-31), compared with the bar's `year`, `month` and `dayofmonth` (the first bar on or after that "
+    "date starts it). Default them to a recent date and say in `reply` that the date is set in the indicator's "
+    "settings as year, month and day.")
+DATE_SETTING_GATE = "envelope:date-setting-asked"
+
+
+def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
+    """⭐⭐ (2026-12-06 exam class F) A DATE THE MEMBER SETS IS A SETTING, NEVER A QUESTION. "Anchored VWAP from a start
+    date I can pick" was answered with "tell me the start date in words": the member asked for an input and got a
+    question. A clarify whose only questions ask for a date, on a request for a date the member sets
+    (`_DATE_SETTING_ASK`), is refused; the repair builds it with year / month / day settings (`DATE_SETTING_RULE`)."""
+    if envelope.get("disposition") != "clarify" or not isinstance(message, str) or not _DATE_SETTING_ASK.search(message):
+        return
+    qs = [q.get("text") for q in (envelope.get("questions") or []) if isinstance(q, Mapping)]
+    if qs and all(isinstance(t, str) and re.search(r"\b(?:date|day|when)\b", t, re.I) for t in qs):
+        raise _Refused(DATE_SETTING_GATE, DATE_SETTING_RULE)
 
 
 def check_date_numbers(envelope: Mapping[str, Any], supplied: Mapping[int, str]) -> None:
@@ -10263,6 +10334,50 @@ def _is_condition_tree(tree: Any) -> bool:
         return False
 
 
+#: ⭐⭐ (2026-12-06, coordinator ruling on stability C0101) A NAMED INDICATOR DRAWS EXACTLY ITS CATALOGUE OUTPUTS -- what
+#: TradingView draws by default (the Positive Volume Index WITH its 255-bar signal line), never the model's pick of them:
+#: in the 40 x 3 stability slice "add Positive Volume Index" drew the index alone in two runs and index + signal in the
+#: third. The door completes the create from the catalogue's own output list; only lines the member's words ask for
+#: ALONE (`lines_asked`) build fewer.
+NAMED_COMPLETED_NOTE = "{name} is drawn with all its usual lines, as TradingView shows it: {added}."
+
+
+def complete_named_outputs(envelope: Mapping[str, Any], named: Any, message: Any = "") -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """(envelope with the named entry's missing default outputs appended to its create, the door's notes). Unchanged unless
+    the turn named exactly ONE checked entry, the member asked for no lines alone, and the create holds only that entry's
+    outputs, each its catalogue tree at the default numbers (a member's own number is left to the model). A member whose
+    words name one of its lines by its label ("the Elder Ray bull power") asked for that line: left as built."""
+    out = dict(envelope)
+    ready = [e for e in named or [] if isinstance(e, Mapping) and e.get("outputs")]
+    if len(ready) != 1 or ready[0].get("lines_asked") or envelope.get("disposition") != "change":
+        return out, []
+    e = ready[0]
+    words = str(message or "").lower()
+    if any(str(o.get("label") or "").lower() not in ("", str(e.get("name") or "").lower())
+           and str(o.get("label")).lower() in words for o in e["outputs"]):
+        return out, []
+    creates = [i for i, op in enumerate(envelope.get("ops") or []) if isinstance(op, Mapping) and op.get("op") == "create"]
+    if len(creates) != 1:
+        return out, []
+    op = dict(envelope["ops"][creates[0]])
+    have = [o for o in op.get("outputs") or [] if isinstance(o, Mapping)]
+    at = named_indicators.defaults(e)
+    by_key = {o["key"]: o for o in e["outputs"]}
+    canon = lambda t: json.dumps(t, sort_keys=True)          # noqa: E731
+    if not have or any(o.get("key") not in by_key or canon(o.get("tree")) != canon(named_indicators.tree_at(by_key[o["key"]], at))
+                       for o in have):
+        return out, []
+    missing = [o for o in e["outputs"] if o["key"] not in {h.get("key") for h in have}]
+    if not missing:
+        return out, []
+    op["outputs"] = have + [{"key": o["key"], "label": o["label"], "tree": named_indicators.tree_at(o, at)} for o in missing]
+    ops = list(envelope["ops"])
+    ops[creates[0]] = op
+    out["ops"] = ops
+    text = NAMED_COMPLETED_NOTE.format(name=e["name"], added=", ".join(o["label"] for o in missing))
+    return out, [{"output": missing[0]["key"], "text": text}]
+
+
 def check_named_lines_exact(envelope: Mapping[str, Any], view: Any, named: Any, inputs: Any = ()) -> None:
     """⛔ A LINE NAMED FOR A CHECKED INDICATOR IS THAT CHECKED FORMULA, at its root (see the note above). (re-review 2 of
     #3817) Read through the ONE alternative the build is (`chosen_alternative`), as `check_named` reads it."""
@@ -15232,7 +15347,18 @@ PICTURE_WITH_SCRIPT_REPLY = ("A picture can't be used to change this script yet,
 
 
 #: ⭐ (re-review of #3762, R2-1) words that say the request changes what is on screen: "instead", "only"
-_EDIT_CUE = re.compile(r"\b(?:instead|only)\b", re.I)
+#: ⭐⭐ (2026-12-06 exam classes B/H) and words that ADD to it ("too", "as well", "also", "in the same script"): "also
+#: plot the 200 SMA" after a script was built as a separate indicator; it is a change of the script on screen.
+_EDIT_CUE = re.compile(r"\b(?:instead|only|too|as\s+well|also|in\s+addition|on\s+top|alongside|"
+                       r"in\s+the\s+same\s+(?:script|indicator|study|one|pane))\b", re.I)
+#: ⭐⭐ (2026-12-06 exam class B) a drawing part or a style word: what a script DRAWS, never an indicator of its own.
+#: "show arrows on crossovers", "dotted lines", "in blue" got the change-or-new question; each changes the script.
+_PART_WORD = re.compile(
+    r"\b(?:arrows?|labels?|markers?|dots?|triangles?|circles?|diamonds?|squares?|shapes?|backgrounds?|"
+    r"fills?|shad(?:e|ing)|highlights?|tables?|alerts?|colou?rs?|colou?red|dashed|dotted|solid|thick(?:er)?|"
+    r"thin(?:ner)?|bold(?:er)?|wider|transparen(?:t|cy)|opacity|red|green|blue|orange|yellow|purple|white|"
+    r"black|gr[ae]y|pink|teal|aqua|lime|maroon|navy|font|bigger|smaller|larger|signals?|crossovers?|"
+    r"crossunders?)\b", re.I)
 #: the words of a script that are its language or its plumbing, never what THIS script is about
 _VOCAB_STOP = frozenset({
     "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
@@ -15360,6 +15486,9 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             # another indicator ("show bollinger bands" beside an "Upper band"), the member is asked, with no call
             if _names_another_indicator(words, chart, can_add):
                 return CARRIED_ASK
+            refers = True
+        if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
+            # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
             refers = True
         if _BUILD_VERB.match(words) and not refers:
             # (re-review R2-1) NEW only for an object the ordinary routes recognise; words nobody recognises are asked
@@ -15878,8 +16007,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if js_open and names_a_uct_series(words) and another_call_fits():
                 trace["uct_series_to_js"] = True
                 written = js()
-                if written.get("ok") and not says_formula_only(written):
-                    return written
+                if (written.get("ok") and not says_formula_only(written)) or out_of_time(written):
+                    return written                 # (2026-12-06 exam class A) no second lane after a timeout
             return handed_on(script())
     result = formula_turn()
     if cancelled is not None and cancelled.is_set():
@@ -15929,6 +16058,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if js_open:
         written = js(keep=keep)
         if written.get("ok"):
+            return written
+        if out_of_time(written):
+            # ⭐⭐ (2026-12-06 exam class A) A LANE THAT RAN OUT ITS TIME IS NOT FOLLOWED BY ANOTHER FULL LANE ATTEMPT: a
+            # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
+            # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
+            trace["no_second_lane_after_timeout"] = True
             return written
     scripted = script(keep=keep)
     if scripted.get("ok"):
@@ -17005,6 +17140,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = check_envelope(candidate, revision, view)
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
+            if not final:
+                check_date_setting_asked(envelope, message)   # a date the member sets is a setting (exam F)
             check_day_lengths(envelope, message, chart)        # below a day, a length in days is never that many bars
             check_daily_reads(envelope, message, chart)        # a daily read is for a chart below a day (U-DAILY)
             check_intraday_reads(envelope, chart)              # a read of minutes is for a chart below them (E101)
@@ -17044,6 +17181,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                  final=final, softened=removal_softened)    # with the door's still-drawn line)
             if removal_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *removal_softened) if x)
+            envelope, completed = complete_named_outputs(envelope, named, message)   # a named indicator draws ALL its usual lines
+            envelope = _with_door_notes(envelope, completed)               # (coordinator ruling, stability C0101)
             check_named(envelope, view, named)                 # a named indicator is its checked formula, or nothing
             check_named_not_said(envelope, asked_words, view)   # never "because you named X" of an X never named (T072)
             check_timeframe_claims(envelope, chart, view)       # an assumption's timeframe is one the tree reads (T198)

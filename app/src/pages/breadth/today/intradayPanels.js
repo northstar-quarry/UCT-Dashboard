@@ -101,10 +101,15 @@ export const CUSTOM_GROUP = 'Custom'
 export const CUSTOM_ID_RE = /^custom:[0-9a-f]{12}$/
 export const isCustomId = id => typeof id === 'string' && CUSTOM_ID_RE.test(id)
 const CUSTOM_KIND = { count: 'count', pct: 'pct', net: 'net' }
+// (owner 2026-12-05) `better: 'lower'` (fewer stocks at their low is good news) turns the line's colors and its ▲▼ the
+// other way; `lateStart`: a line measured against the day's own high / low starts at 9:35 (the server drops the first
+// minutes, when every stock's range is a few cents wide), so its change reads "since 9:35".
 export const customDefOf = m => ({
   id: m.key, label: m.name, kind: CUSTOM_KIND[m.measure] ?? 'count', group: CUSTOM_GROUP,
-  series: [{ key: m.key, label: m.name }], uctOnly: true, custom: true, about: m.readback,
+  series: [{ key: m.key, label: m.name, ...(m.better === 'lower' ? { better: 'lower' } : {}) }],
+  uctOnly: true, custom: true, about: m.readback,
   ...(m.measure === 'net' ? { zero: true } : {}),
+  ...(m.late_start ? { lateStart: true } : {}),
 })
 let customIds = []
 /** The member's custom metrics, as panel defs (replaces the previous set). */
@@ -223,7 +228,7 @@ export const feedUniverse = p => (panelDef(p?.id)?.market ? DEFAULT_UNIVERSE : (
 export function defaultColor(s, i = 0, change = null) {
   if (s.tone === 'up') return 'var(--br-up)'
   if (s.tone === 'down') return 'var(--br-down)'
-  if (Number.isFinite(change)) return change < 0 ? 'var(--br-down)' : 'var(--br-up)'
+  if (Number.isFinite(change)) return (change < 0) !== (s.better === 'lower') ? 'var(--br-down)' : 'var(--br-up)'
   return THEME_LINES[i] ?? THEME_LINES[0]
 }
 
@@ -553,6 +558,9 @@ export function fmtAxis(kind, v) {
   const s = a >= 10_000 ? `${formatNumber(a / 1000, { decimals: 0, grouping: false })}k` : formatNumber(Math.round(a))
   return `${v < 0 ? '−' : ''}${s}`
 }
+
+/** The tone a series' change is read with: a lower-is-better custom metric reads like a bearish series. */
+export const changeToneOf = s => (s?.better === 'lower' ? 'down' : s?.tone)
 
 /** Change tone: a rise in a bearish series (4% down, new lows) is deterioration. */
 export function changeTone(d, tone) {

@@ -1611,7 +1611,12 @@ def test_the_depth_request_defaults():
     for tf in ("5", "15"):
         os.environ.pop(f"FFSEED_INTRADAY_DEPTH_DAYS_{tf}", None)
     try:
-        assert intraday.depth_days("5") == 120 and intraday.depth_days("15") == 230
+        assert intraday.depth_days("5") == 365 and intraday.depth_days("15") == 400
+        # 5m reaches exactly what the serve path reaches for a 5m chart; never further (nothing older is ever served)
+        import inspect
+        from api.services import bars_fetch
+        assert "5: 365" in inspect.getsource(bars_fetch)
+        assert intraday.depth_days("15") == intraday.reach_days()
         assert intraday.depth_days("30") == 0 and intraday.depth_days("60") == 0
         assert intraday.depth_rows("60") == ffseed.depth_for("60") * 5 // 2
     finally:

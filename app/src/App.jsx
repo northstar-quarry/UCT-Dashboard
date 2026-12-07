@@ -3,6 +3,7 @@ import { Suspense, lazy as plainLazy } from 'react'
 // after ~20s of continuous mounting — a lazy chunk that never settles (503
 // storm, dropped connection) otherwise strands "Loading page" forever, and
 // React.lazy's cached promise means only a document reload can retry it.
+import ShortcutRemapGate from './components/ShortcutRemapGate'
 import StalledLoadFallback from './components/StalledLoadFallback'
 import { SWRConfig, mutate as swrMutateAll } from 'swr'
 // Auto-reload on stale-chunk 404 after Railway redeploys (new asset hashes
@@ -458,6 +459,8 @@ export default function App() {
             at app load, so opening a list paints real logos with no monogram flash.
             Null render; no-op when logged out. */}
         <LogoPrewarm />
+        {/* Custom chart shortcuts (Settings > Charts): replays the default key for a member's own chord. Null render. */}
+        <ShortcutRemapGate />
         {/* Desktop-plan G2 measurement: one coarse usage report per member per day. Null render. */}
         <Suspense fallback={null}><DeskUsageReporter /></Suspense>
         {isDesktopApp() && <Suspense fallback={null}><DesktopBridgeSync /></Suspense>}

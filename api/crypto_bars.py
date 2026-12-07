@@ -1059,6 +1059,7 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
     if live:
         _live_fields(body, pair, prov_from, False,
                      entry["series"][-1].get("c") if entry.get("series") else None)
+        _refreshing_cadence(body, key)
     return 200, body
 
 
@@ -1381,7 +1382,26 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     if live:
         _live_fields(body, pair, prov_from, True,
                      entry["series"][-1].get("c") if entry.get("series") else None)
+        _refreshing_cadence(body, pair)
     return 200, body
+
+
+#: (2026-12-06, production) While a viewed pair's stale copy is being re-read, the chart asks again this soon.
+#: Seen on BTCUSD: the first answer after hours unviewed served a 7-hour-old day bar (close 43,746, high 44,387) while
+#: the live price was 45,824 and the day's high 47,126; the refresh it started landed within a second, but the chart
+#: kept the old bar until its next 5 s poll. The bars it re-reads cost no vendor call (the copy is in memory once read).
+REFRESHING_POLL_MS = 1000
+
+
+def _refreshing_cadence(body: dict, key: str) -> None:
+    """A viewed pair's answer served from a stale copy whose refresh is running: ask again in `REFRESHING_POLL_MS`."""
+    if body.get("refresh_state") != "stale":
+        return
+    with _lock:
+        running = key in _inflight
+    if running:
+        cur = body.get("live_poll_ms")
+        body["live_poll_ms"] = min(int(cur), REFRESHING_POLL_MS) if isinstance(cur, (int, float)) else REFRESHING_POLL_MS
 
 
 # ── the live feed (CoinGecko, `api/services/crypto_live.py`) ─────────────────────────────
@@ -1640,8 +1660,18 @@ def _with_live_price(pair: str, q: dict) -> dict:
     return out
 
 
-def _fmp_quote(pair: str) -> dict:
-    """The FMP quote with its `state` (the quote before the live feed existed)."""
+def list_quote(symbol) -> dict:
+    """`quote()` for a ROW of a list (a watchlist, a board: `/api/live-prices`). It never makes the pair's coin streamed
+    (a list naming twenty pairs would spend the live feed's day allowance, which the charts need), and it never waits on
+    a vendor read: a stale FMP quote starts its re-read and this answer carries the held one. A coin a chart is
+    streaming right now still gives its live price."""
+    pair = normalize(symbol)
+    return _with_live_price(pair, _fmp_quote(pair, wait=False))
+
+
+def _fmp_quote(pair: str, wait: bool = True) -> dict:
+    """The FMP quote with its `state` (the quote before the live feed existed). `wait` False: start the read, never
+    wait for it."""
     now = _now()
     with _lock:
         held = _quotes.get(pair)
@@ -1650,7 +1680,8 @@ def _fmp_quote(pair: str) -> dict:
     retry_ok = failed is None or now - failed >= RETRY_S
     if (held is None or age > QUOTE_TTL_S) and retry_ok:
         ev = _kick_quote(pair)
-        ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
+        if wait:
+            ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
         with _lock:
             held = _quotes.get(pair)
         failed = _quote_failed_at.get(pair)

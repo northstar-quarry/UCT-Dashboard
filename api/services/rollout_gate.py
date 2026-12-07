@@ -746,7 +746,12 @@ PINE_CAPABILITY_FORMING_UNGRADED = frozenset({"realtime-state", "varip", "reques
 #: engine prints on every such plot (`pineFinancial.js::FINANCIAL_DATA_WORDS`, railed equal). Any other capability on
 #: this path, a row without the ruling, or a label that is not the engine's, is withheld with the reason.
 PINE_ADMISSION_UCT_DATA = "uct-data"
-PINE_CAPABILITY_UCT_DATA = {"request-financial": "UCT data (company filings)"}
+PINE_CAPABILITY_UCT_DATA = {
+    "request-financial": "UCT data (company filings)",
+    # coordinator ruling 2026-12-06 (extension): the chart's own earnings / dividends / splits, labelled per family
+    # (`symbolSubstitution.js::EVENT_DATA_WORDS`, railed equal); splits and dividends still grade MATCH where they do
+    "request-events": ["UCT earnings data", "UCT dividend data", "UCT split data"],
+}
 PINE_CAPABILITY_LIBRARY_PREFIX = "library:"
 _PINE_SHA256_RX = re.compile(r"^[0-9a-f]{64}$")
 PINE_CAPABILITY_SCOPE_CLOSED_BARS = "closed-bar-history"
