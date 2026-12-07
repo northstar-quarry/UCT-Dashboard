@@ -1771,6 +1771,33 @@ def signal_codes(kw, out) -> dict:
     return d
 
 
+def rail_signals(rec) -> list:
+    """batch 8j (2): S5 for the BROWSER RAILS, per panel turn of one raw record. COUNTS AND BOOLEANS ONLY.
+      rail_clarified        a recorded outcome of a `clarify-*` kind (a browser rail asked)
+      rail_matched_targets  (rail clarifies only) distinct choice refs the clarify outcome(s) offered, read from an
+                            outcome's `choices` list (a ref string, or an object's `ref`) where the raw turn carries
+                            one; null otherwise (the simulation then excludes the item, design G2). At panel test
+                            b641a3ee an outcome records only kind / actions / path, so this is null until the panel
+                            records the offered choice refs."""
+    out = []
+    turns = rec.get("turns") if isinstance(rec, dict) and isinstance(rec.get("turns"), list) else []
+    for t in turns:
+        outs = [o for o in (t.get("outcomes") or []) if isinstance(o, dict)] if isinstance(t, dict) and isinstance(t.get("outcomes"), list) else []
+        cl = [o for o in outs if isinstance(o.get("kind"), str) and o["kind"].startswith("clarify-")]
+        matched = None
+        listed = [o["choices"] for o in cl if isinstance(o.get("choices"), list)]
+        if listed:
+            refs = set()
+            for ch in listed:
+                for c in ch:
+                    r = c.get("ref") if isinstance(c, dict) else c
+                    if isinstance(r, str) and r:
+                        refs.add(r)
+            matched = len(refs)
+        out.append({"rail_clarified": bool(cl), "rail_matched_targets": matched})
+    return out
+
+
 def wrap_run_turn(turn, model) -> None:
     """Records turn_codes(...) per turn under the current item (the router calls turn.run_turn through the module), and
     (batch 8j) signal_codes(...) beside it, in a list of its own so the 8e server_turns pins are untouched."""
@@ -2078,6 +2105,7 @@ def cmd_run(a) -> int:
         measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
         # batch 8j: routing signals S1/S2/S4/S5 per server turn (counts and booleans only; design rev 3, G2)
         measured["server_signals"] = (model.per_item.get(it["id"]) or {}).get("server_signals") or []
+        measured["rail_signals"] = rail_signals(r)          # batch 8j (2): S5 for the browser rails, per panel turn
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
