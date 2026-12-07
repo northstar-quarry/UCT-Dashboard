@@ -1,0 +1,121 @@
+/* Density Lab (dev only) — variants for the /charts board's widget chrome.
+   Every rule is scoped to an html[data-dl-*] attribute the lab panel sets, so with the panel's
+   defaults nothing here applies and the board looks exactly like production.
+   CSS-module classes are matched by their dev-mode names (`_local_hash`), hence [class*="_x_"]. */
+
+/* ── 1. Widget header (the row with the widget's tabs / title / window buttons) ───────────── */
+html[data-dl-header='32'] .uct-frame [class*='_uctHeader_'] { height: 32px; min-height: 32px; flex-basis: 32px; }
+html[data-dl-header='28'] .uct-frame [class*='_uctHeader_'] { height: 28px; min-height: 28px; flex-basis: 28px; font-size: 11.5px; }
+html[data-dl-header='24'] .uct-frame [class*='_uctHeader_'] { height: 24px; min-height: 24px; flex-basis: 24px; font-size: 11px; }
+html[data-dl-header='24'] .uct-frame [class*='_uctHeader_'] [class*='_uctIdent_'] { transform: scale(0.82); }
+/* Hover: the header floats over the top of the widget and only appears while the pointer is on it. */
+html[data-dl-header='hover'] .uct-frame { position: relative; }
+html[data-dl-header='hover'] .uct-frame [class*='_uctHeader_'] {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 30;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease 0.05s;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+html[data-dl-header='hover'] .uct-frame:hover [class*='_uctHeader_'] { opacity: 1; pointer-events: auto; }
+
+/* ── 2. The second row (period tabs, a tabbed widget's sub-row) ─────────────────────────── */
+html[data-dl-subrow='28'] .uct-frame [class*='_uctSubRow_'],
+html[data-dl-subrow='28'] .uct-frame [class*='_periodBar_'] { min-height: 28px !important; height: 28px; }
+html[data-dl-subrow='24'] .uct-frame [class*='_uctSubRow_'],
+html[data-dl-subrow='24'] .uct-frame [class*='_periodBar_'] { min-height: 24px !important; height: 24px; }
+html[data-dl-subrow='24'] .uct-frame [class*='_uctSubRow_'] [class*='_periodTab_'] { padding-top: 0; padding-bottom: 0; min-height: 0; }
+html[data-dl-subrow='hover'] .uct-frame [class*='_uctSubRow_'] { max-height: 0; min-height: 0 !important; overflow: hidden; transition: max-height 0.14s ease 0.06s; }
+html[data-dl-subrow='hover'] .uct-frame:hover [class*='_uctSubRow_'] { max-height: 40px; }
+
+/* ── 3. Search rows (themes search + set picker, watchlist picker search, notebook search…) ── */
+:is(html[data-dl-search='slim']) .uct-frame :is([class*='_searchRow_'], [class*='_uSearchRow_'], [class*='_insSearchRow_']) { height: 26px !important; min-height: 26px !important; }
+:is(html[data-dl-search='slim']) .uct-frame :is([class*='_searchRow_'], [class*='_uSearchRow_']) input { padding-top: 2px !important; padding-bottom: 2px !important; font-size: 11px; }
+:is(html[data-dl-search='slim']) .uct-frame [class*='_searchRow_'] [class*='_setPicker'] { height: 22px !important; padding-top: 0; padding-bottom: 0; }
+html[data-dl-search='hover'] .uct-frame :is([class*='_searchRow_'], [class*='_uSearchRow_'], [class*='_insSearchRow_']) {
+  max-height: 0; min-height: 0 !important; height: auto !important; overflow: hidden; border-bottom-width: 0 !important;
+  transition: max-height 0.14s ease 0.06s;
+}
+html[data-dl-search='hover'] .uct-frame:is(:hover, :focus-within) :is([class*='_searchRow_'], [class*='_uSearchRow_'], [class*='_insSearchRow_']) { max-height: 40px; border-bottom-width: 1px !important; }
+html[data-dl-search='hide'] .uct-frame :is([class*='_searchRow_'], [class*='_uSearchRow_'], [class*='_insSearchRow_']):not(:focus-within) { display: none !important; }
+/* Themes without the sets row: the bare search bar */
+html[data-dl-search='hide'] .uct-frame [class*='_leftPanel_'] > [class*='_searchBar_'] { display: none !important; }
+
+/* ── 4. Column header rows ("Theme … 1D", watchlist column headers, scanner columns) ───── */
+html[data-dl-colhead='slim'] .uct-frame :is([class*='_tableHeader_'], [class*='_colHeaderRow_'], [class*='_colHead_']) { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; height: auto !important; }
+html[data-dl-colhead='slim'] .uct-frame :is([class*='_tableHeader_'], [class*='_colHeaderRow_'], [class*='_colHead_']) * { font-size: 10px; }
+html[data-dl-colhead='hide'] .uct-frame :is([class*='_tableHeader_'], [class*='_colHeaderRow_'], [class*='_colHead_']) { display: none !important; }
+
+/* ── 5. Footers ("2205 stocks · Updated …", scanner / watchlist counts) ─────────────────── */
+html[data-dl-footer='slim'] .uct-frame :is([class*='_ttFooter_'], [class*='_footer_'], [class*='_scanFooter_'], [class*='_wlCountFooter_']) {
+  padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; font-size: 9.5px;
+}
+/* Overlay: the footer floats at the bottom edge, only while the pointer is on the widget. */
+html[data-dl-footer='hover'] .uct-frame { position: relative; }
+html[data-dl-footer='hover'] .uct-frame :is([class*='_ttFooter_'], [class*='_footer_'], [class*='_scanFooter_'], [class*='_wlCountFooter_']) {
+  position: absolute !important; left: 0; right: 0; bottom: 0; z-index: 25;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease 0.05s;
+  backdrop-filter: blur(6px); box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.35);
+}
+html[data-dl-footer='hover'] .uct-frame:hover :is([class*='_ttFooter_'], [class*='_footer_'], [class*='_scanFooter_'], [class*='_wlCountFooter_']) { opacity: 1; pointer-events: auto; }
+html[data-dl-footer='hide'] .uct-frame :is([class*='_ttFooter_'], [class*='_footer_'], [class*='_scanFooter_'], [class*='_wlCountFooter_']) { display: none !important; }
+
+/* ── 6. Row density (list rows in Themes, Watchlists, Scanner, News…) ───────────────────── */
+html[data-dl-rows='compact'] .uct-frame :is([class*='_stockRow_'], [class*='_groupRow_'], [class*='_indexRow_'], [class*='_listRow_'], [class*='_wlRow_'], [class*='_row_']) {
+  padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important;
+}
+html[data-dl-rows='dense'] .uct-frame :is([class*='_stockRow_'], [class*='_groupRow_'], [class*='_indexRow_'], [class*='_listRow_'], [class*='_wlRow_'], [class*='_row_']) {
+  padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; font-size: 0.94em;
+}
+html[data-dl-rows='dense'] .uct-frame :is([class*='_stockRow_'], [class*='_listRow_'], [class*='_wlRow_']) img { width: 14px !important; height: 14px !important; }
+
+/* ── 7. Themes: the "Shipping Index · Equal weight" row inside an opened theme ──────────── */
+html[data-dl-index='slim'] .uct-frame [class*='_groupBody_'] [class*='_indexRow_'] { min-height: 0 !important; padding-top: 1px !important; padding-bottom: 1px !important; }
+html[data-dl-index='slim'] .uct-frame [class*='_indexSub_'] { display: none; }
+html[data-dl-index='hide'] .uct-frame [class*='_groupBody_'] [class*='_indexRow_'] { display: none !important; }
+
+/* ── 8. Space between widgets (the board's gutter) — the frame insets inside its grid cell ── */
+html[data-dl-gutter='tight'] .react-grid-item > .uct-frame { margin: -2px; width: calc(100% + 4px); height: calc(100% + 4px); }
+html[data-dl-gutter='flush'] .react-grid-item > .uct-frame { margin: -3px; width: calc(100% + 6px); height: calc(100% + 6px); border-radius: 4px; box-shadow: none; }
+
+/* ── Measure overlay ───────────────────────────────────────────────────────────────────── */
+.dl-badge {
+  position: absolute; right: 6px; bottom: 6px; z-index: 40; pointer-events: none;
+  font: 600 10.5px/1.25 var(--font-sans, system-ui); color: #ededed;
+  background: rgba(17, 18, 20, 0.88); border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px; padding: 3px 7px; white-space: nowrap;
+}
+.dl-badge b { color: var(--ut-gold, #dcbb5e); font-weight: 700; }
+.dl-badge.dl-bad b { color: #f0857d; }
+.dl-chrome-mark { outline: 1px dashed rgba(240, 133, 125, 0.75) !important; outline-offset: -1px; }
+
+/* ── The lab panel itself (UCT Signature: graphite panel, quiet greys, gold only on the pick) ── */
+#density-lab {
+  position: fixed; left: 14px; bottom: 14px; z-index: 2147483000; width: 300px;
+  max-height: calc(100vh - 28px); overflow: auto;
+  background: #111214; color: #ededed; border: 1px solid #26272c; border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  font: 12px/1.35 var(--font-sans, system-ui);
+}
+#density-lab.dl-min { width: auto; }
+#density-lab.dl-min .dl-body { display: none; }
+#density-lab .dl-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: move; border-bottom: 1px solid #1f2024; }
+#density-lab.dl-min .dl-head { border-bottom: 0; }
+#density-lab .dl-title { font-weight: 700; flex: 1; }
+#density-lab .dl-sub { color: #a9a59b; font-size: 11px; }
+#density-lab button { font: inherit; color: inherit; cursor: pointer; }
+#density-lab .dl-icon { background: none; border: 0; color: #a9a59b; padding: 2px 4px; border-radius: 5px; }
+#density-lab .dl-icon:hover { color: #ededed; background: #1a1b1f; }
+#density-lab .dl-body { padding: 8px 10px 10px; display: grid; gap: 8px; }
+#density-lab .dl-card { background: #1a1b1f; border-radius: 9px; padding: 8px 10px; }
+#density-lab .dl-label { display: flex; justify-content: space-between; color: #ededed; font-weight: 600; margin-bottom: 5px; }
+#density-lab .dl-hint { color: #a9a59b; font-weight: 400; font-size: 10.5px; }
+#density-lab .dl-opts { display: flex; flex-wrap: wrap; gap: 4px; }
+#density-lab .dl-opt {
+  background: transparent; border: 1px solid #2a2b30; border-radius: 6px; padding: 3px 8px; color: #a9a59b;
+}
+#density-lab .dl-opt:hover { color: #ededed; border-color: #3a3b41; }
+#density-lab .dl-opt.on { color: #ededed; border-color: #4a4b52; box-shadow: inset 0 -2px 0 var(--ut-gold, #dcbb5e); }
+#density-lab .dl-row { display: flex; gap: 6px; align-items: center; }
+#density-lab .dl-btn { background: #ededed; color: #111214 !important; border: 0; border-radius: 7px; padding: 5px 10px; font-weight: 700; }
+#density-lab .dl-btn.ghost { background: transparent; color: #ededed !important; border: 1px solid #2a2b30; font-weight: 600; }
+#density-lab .dl-stat { color: #a9a59b; font-size: 11px; }
+#density-lab .dl-stat b { color: #ededed; }

@@ -172,6 +172,35 @@ const reactProfHook = () => ({
   transformIndexHtml: () => [{ tag: 'script', children: REACT_PROF_HOOK_SCRIPT, injectTo: 'head-prepend' }],
 })
 
+// Density Lab: production API behind a write guard (see server.proxy below).
+function labProdProxy() {
+  const target = 'https://uctintelligence.com'
+  const WRITE_OK = /^\/api\/auth\/(login|logout)(\?|\/|$)/
+  return {
+    target,
+    changeOrigin: true,
+    secure: true,
+    ws: true,
+    cookieDomainRewrite: '',
+    bypass(req, res) {
+      if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return undefined
+      if (WRITE_OK.test(req.url || '')) return undefined
+      res.statusCode = 403
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ detail: 'density-lab: writes are blocked (read-only proxy)' }))
+      console.log(`[density-lab] blocked ${req.method} ${req.url}`)
+      // A string return with the response already ended stops vite here (no proxy, no 404 overwrite).
+      return '/__density_lab_blocked'
+    },
+    configure(proxy) {
+      proxy.on('proxyReq', (proxyReq) => {
+        proxyReq.setHeader('origin', target)
+        proxyReq.setHeader('referer', target + '/charts')
+      })
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [react(), comingSoonMeta(), stripManifestProse(), patchChartLibrary(), ...(REACT_PROFILING ? [reactProfHook()] : [])],
   ...(REACT_PROFILING ? {
@@ -296,7 +325,9 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:8000'
+      // DENSITY LAB (dev only): `LAB_PROD_PROXY=1` points /api at production READ-ONLY — every
+      // non-GET is refused here except signing in, so a lab session cannot change a saved board.
+      '/api': process.env.LAB_PROD_PROXY === '1' ? labProdProxy() : 'http://localhost:8000'
     }
   },
   test: {

@@ -34,6 +34,9 @@ const breadthDemo = import.meta.env.DEV && import.meta.env.VITE_BREADTH_DEMO ===
   : null
 if (breadthDemo) breadthDemo.finally(renderApp)
 else renderApp()
+// Density Lab (dev only, `VITE_DENSITY_LAB=1`): a floating panel of header/row/footer density
+// toggles for the /charts board. Build-time constant ⇒ never in a production bundle.
+if (import.meta.env.DEV && import.meta.env.VITE_DENSITY_LAB === '1') import('./dev/densityLab/install.js')
 
 // Real-user speed measurement (desktop speed plan 10.1): loaded only after the page's own load event, so
 // it is never part of first-open bytes. One anonymous report per page load (lib/perfBeacon.js).
