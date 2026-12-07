@@ -2356,17 +2356,18 @@ def finish_live(drained: dict | None = None) -> dict | None:
     return _LIVE["swept"]
 
 
-def cmd_run(a) -> int:
-    """batch 8l: the run, then (in a finally, so a failed run too) the sweep of THIS run's open reservations."""
+def run_and_sweep(a) -> int:
+    """batch 8l: `run` as main dispatches it: cmd_run, then (in a finally, so a failed or interrupted run too) the sweep
+    of THIS run's open reservations. (cmd_run keeps its name: the key-safety rail pins where the engine client is replaced.)"""
     _LIVE.clear()
     try:
-        return _cmd_run(a)
+        return cmd_run(a)
     finally:
         finish_live()
         _LIVE.clear()
 
 
-def _cmd_run(a) -> int:
+def cmd_run(a) -> int:
     global PRODUCT
     if getattr(a, "data_through", None) and not a.data_store:
         raise Refused("--data-through needs --data-store (it sets the fixture store's last session)")
@@ -3487,7 +3488,7 @@ def main(argv=None) -> int:
             return 0
         if a.cmd == "provision":
             return cmd_provision(a)
-        return cmd_run(a)
+        return run_and_sweep(a)                # batch 8l: cmd_run + the sweep of this run's open reservations
     except Refused as e:
         print(f"REFUSED: {e}")
         return 2

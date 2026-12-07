@@ -173,9 +173,9 @@ def test_the_finally_sweeps_after_a_keyboard_interrupt_or_system_exit_too(led, m
     def interrupted(a):
         ab._LIVE.update(led=led, run_id=RUN, swept=None)
         raise exc()
-    monkeypatch.setattr(ab, "_cmd_run", interrupted)
+    monkeypatch.setattr(ab, "cmd_run", interrupted)
     with pytest.raises(exc):
-        ab.cmd_run(types.SimpleNamespace())
+        ab.run_and_sweep(types.SimpleNamespace())
     assert _open(led, RUN) == [] and [r["id"] for r in _open(led, OTHER)] == [other]
 
 
@@ -190,6 +190,15 @@ def test_the_sweep_is_a_logged_no_op_when_nothing_is_open(led, capsys):
     assert led.rows(10) == []
 
 
+def test_main_runs_through_the_sweeping_wrapper(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ab, "cmd_run", lambda a: seen.append("cmd_run") or 0)
+    real = ab.run_and_sweep
+    monkeypatch.setattr(ab, "run_and_sweep", lambda a: seen.append("run_and_sweep") or real(a))
+    assert ab.main(["run", "--set", "s.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", "o"]) == 0
+    assert seen == ["run_and_sweep", "cmd_run"]
+
+
 def test_the_sweep_with_no_ledger_or_run_does_nothing():
     assert ab.sweep_open(None, RUN) == [] and ab.sweep_open(types.SimpleNamespace(rows=lambda n: 1 / 0), "") == []
 
@@ -201,9 +210,9 @@ def test_cmd_runs_finally_sweeps_a_failed_live_run_and_names_the_ids(led, monkey
     def failing(a):
         ab._LIVE.update(led=led, run_id=RUN, swept=None)
         raise RuntimeError("the run failed after its last reservation")
-    monkeypatch.setattr(ab, "_cmd_run", failing)
+    monkeypatch.setattr(ab, "cmd_run", failing)
     with pytest.raises(RuntimeError):
-        ab.cmd_run(types.SimpleNamespace())
+        ab.run_and_sweep(types.SimpleNamespace())
     assert _open(led, RUN) == [] and [r["id"] for r in _open(led, OTHER)] == [other]
     assert f"abandoned at exit: 1 reservation(s) of {RUN} settled at worst case: ids [{rid}]" in capsys.readouterr().out
     assert ab._LIVE == {}
@@ -304,14 +313,14 @@ def _no_paid_path(monkeypatch, committed=(0.0, 0.0)):
 def test_k3_is_refused_up_front_when_k_samples_exceed_the_total_cap(tmp_path, monkeypatch):
     _no_paid_path(monkeypatch)
     with pytest.raises(ab.Refused, match=r"live needs 0 < --max-usd <= --cap-usd <= 50 \(--max-usd x k = \$6.00\)"):
-        ab._cmd_run(_live(tmp_path, 3, 2.0, 5.0))                 # 3 x $2 = $6 > the $5 total cap: nothing sent
+        ab.cmd_run(_live(tmp_path, 3, 2.0, 5.0))                  # 3 x $2 = $6 > the $5 total cap: nothing sent
     assert not (tmp_path / "out").exists()
 
 
 def test_the_console_bound_checks_all_k_samples(tmp_path, monkeypatch):
     _no_paid_path(monkeypatch, committed=(0.0, 30.01))
     with pytest.raises(ab.Refused, match=r"Console bound: .* \+ this run's cap \$15.00"):
-        ab._cmd_run(_live(tmp_path, 3, 5.0, 20.0))                # 30.01 + 3 x 5 = 45.01 > 45
+        ab.cmd_run(_live(tmp_path, 3, 5.0, 20.0))                 # 30.01 + 3 x 5 = 45.01 > 45
     assert not (tmp_path / "out").exists()
 
 
@@ -319,7 +328,7 @@ def test_the_console_bound_checks_all_k_samples(tmp_path, monkeypatch):
 def test_k_outside_1_to_3_is_refused(tmp_path, monkeypatch, k):
     _no_paid_path(monkeypatch)
     with pytest.raises(ab.Refused, match="--k takes 1, 2 or 3"):
-        ab._cmd_run(_live(tmp_path, k, 1.0, 5.0))
+        ab.cmd_run(_live(tmp_path, k, 1.0, 5.0))
 
 
 # ── k samples → x/k (no best-of-k), hash-checked within the arm ──────────────────────────────────────────────
