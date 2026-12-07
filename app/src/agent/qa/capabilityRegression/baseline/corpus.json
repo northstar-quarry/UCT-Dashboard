@@ -1005,6 +1005,98 @@
       ]
     },
     {
+      "id": "chart.setETF.long",
+      "source": "C3 chart.setETF (#4153, AUDIT-2 authored 12-07): the chart header's leveraged / inverse switcher; board ONE shows NVDA and the capreg harness serves ONE invented NVDA family (NVUP 2x / NVU3 3x long, NVDN 2x short; best_long NVUP, best_short NVDN). The fund is read from UCT, never named by the model. long, no leverage said: the most liquid long (best_long).",
+      "capabilities": [
+        "chart.setETF"
+      ],
+      "board": "ONE",
+      "needs": [
+        "chart.setETF"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "chart.setETF",
+            "target": "$charts[0]",
+            "args": {
+              "fund": "long",
+              "of": "NVDA",
+              "factor": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "charts": {
+          "count": 1,
+          "symbols": [
+            "NVUP"
+          ]
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "switch NVDA to its leveraged ETF",
+        "show the leveraged long version of NVDA",
+        "swap this chart to NVDA's long leveraged ETF"
+      ]
+    },
+    {
+      "id": "chart.setETF.short",
+      "source": "C3 chart.setETF (#4153, AUDIT-2 authored 12-07): the chart header's leveraged / inverse switcher; board ONE shows NVDA and the capreg harness serves ONE invented NVDA family (NVUP 2x / NVU3 3x long, NVDN 2x short; best_long NVUP, best_short NVDN). The fund is read from UCT, never named by the model. short, no leverage said: the most liquid short (best_short).",
+      "capabilities": [
+        "chart.setETF"
+      ],
+      "board": "ONE",
+      "needs": [
+        "chart.setETF"
+      ],
+      "model": {
+        "ops": [
+          {
+            "action": "chart.setETF",
+            "target": "$charts[0]",
+            "args": {
+              "fund": "short",
+              "of": "NVDA",
+              "factor": null
+            }
+          }
+        ]
+      },
+      "expect": {
+        "charts": {
+          "count": 1,
+          "symbols": [
+            "NVDN"
+          ]
+        },
+        "receipt": true,
+        "undoable": true,
+        "refusal": false
+      },
+      "undo": {
+        "say": "undo",
+        "expect": {
+          "restored": true
+        }
+      },
+      "phrasings": [
+        "switch NVDA to its inverse ETF",
+        "show the inverse version of NVDA",
+        "swap this chart to NVDA's short ETF"
+      ]
+    },
+    {
       "id": "charttype.line",
       "capabilities": [
         "chart.setType"
