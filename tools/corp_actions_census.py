@@ -182,6 +182,12 @@ REGISTER: dict[tuple, tuple] = {
         "Massive /v3/reference/splits per ticker, by URL (fc2d8f8848): the "
         "share-count events behind Market Cap PIT. A third Massive split read, "
         "not D5's source."),
+    ("api/services/breadth_custom_backfill.py", PROVIDER_READ): (
+        OUTSTANDING,
+        "Massive /v3/reference/splits by execution date (2026-12-06, Monitor custom columns): the breadth "
+        "runner's hourly top-up appends new splits to its own custom_splits_extra file beside the UCT PIT "
+        "splits.json.gz, so a custom column's history is split-adjusted like the UCT rebuild. A fourth Massive "
+        "split read, not D5's source."),
 
     # ⚰️ TERM-036 (2026-09-27) RETIRED TWO OUTSTANDING ROWS HERE:
     # `api/services/dividends_calendar.py` (the Calendar's forward
