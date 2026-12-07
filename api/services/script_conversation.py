@@ -906,6 +906,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             if not admission.get("admitted") and unserved:
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
+        from api.services import definition_conversation as _dconv   # (2026-12-07 ruling) N bars, as asked
+        said = _dconv.with_release_bar_note(said, message, pine)
         # ⭐⭐ (2026-12-06, rulings 1 and 2) a claim the code does not back is corrected in UCT's words, and loops likely to
         # meet the chart's step limit are said in one plain sentence (`reply_claims`)
         from api.services import reply_claims

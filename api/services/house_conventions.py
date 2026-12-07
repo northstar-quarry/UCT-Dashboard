@@ -7,6 +7,7 @@ found the same request built two ways in different runs where the words leave a 
   * a "prediction" stand-in: an expected range from ATR, with the length and the horizon scaling chosen per run
     (E0034, E0037);
   * a weekly/monthly RELEASE read with an "N-bar average": N releases in two runs, N chart bars in the third (A0832);
+    (2026-12-07 ruling) pinned to N CHART BARS, as said; only "last N releases / reports / prints" averages releases;
   * "label each change": a line plus labels in two runs, labels only in the third (A0032).
   * extras nobody asked for: the shading's inputs drawn as lines (A2262), change markers on an "add" (A1364), at a24f8b1.
 
@@ -29,9 +30,12 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "EXPECTED RANGE of close plus and minus ATR(14) times the square root of the horizon in bars (horizon 1 when none "
      "is named; a daily horizon on an intraday chart reads the daily ATR of the last finished day), two dashed lines."),
     ("release_average", re.compile(r"\b(?:cot|commitments? of traders|release|cpi|payrolls?|gdp|fred:|econ:)\b", re.I),
-     "AN AVERAGE OF A RELEASE SERIES (one value per week, month or quarter, held flat between releases): \"its N-bar "
-     "average\" is the average of its last N RELEASES, never of N chart bars, and the reply says so. In a chart "
-     "formula write it releaseAverage(source, N), never by hand."),
+     "AN AVERAGE OF A RELEASE SERIES (one value per week, month or quarter, held flat between releases) is built as "
+     "the member said it: \"its N-bar (N-day, N-period) average\" is the average of N CHART BARS (sma(source, N)), "
+     "and the reply ends with ONE sentence: \"This series changes once per release, so its N-bar average mostly "
+     "repeats values; say 'last N releases' to average releases instead.\" Only \"the last N releases / reports / "
+     "prints\" (or an average over N weeks or months) is the average of RELEASES: in a chart formula write that "
+     "releaseAverage(source, N), never by hand."),
     ("label_changes", re.compile(r"\blabel\w*\s+(?:each|every)\s+change\b|\bmark\w*\s+(?:each|every)\s+change\b", re.I),
      "LABEL EACH CHANGE of a series: draw the series as a line in its own pane AND a label on each bar where its value "
      "differs from the bar before, showing the new value. The labels ARE the marks: no separate marker or mark series."),

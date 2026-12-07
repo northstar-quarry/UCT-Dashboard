@@ -1245,6 +1245,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
             said = _sc.with_not_built(said, answer)
+            said = dconv.with_release_bar_note(said, message, source)   # (2026-12-07 ruling) N bars, as asked
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
                 trace["js"]["ttm_quarter_soft"] = True
                 from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name

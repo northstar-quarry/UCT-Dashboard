@@ -25,7 +25,7 @@ from tests.test_ai_edit_script_indicators import RANGE_JS, lane  # noqa: F401 --
 
 MONTHLY = "FRED:PCEC96"
 DAILY = {"sym": "AAPL", "tf": "D"}
-ASK = "colour the background blue when Real Personal Consumption Expenditures is above its 20-bar average"
+ASK = "colour the background blue when Real Personal Consumption Expenditures is above the average of its last 20 releases"
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
 
 
