@@ -1028,6 +1028,14 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (u === '/api/agent/turn' || u === '/api/agent/record' || u.startsWith('/api/ticker-search')) return base(url, init)
     p.st.calls.push([method, u, body])
+    // chart.setFund (C3): the leveraged / inverse family as GET /api/single-stock-etfs/{sym} answers it — one invented family
+    // for NVDA (answered for the stock and each fund, as the endpoint does); every other ticker has none. Made-up tickers.
+    const fund = /^\/api\/single-stock-etfs\/([^/?]+)$/.exec(u)
+    if (fund) {
+      const sym = decodeURIComponent(fund[1])
+      const fam = { underlying: 'NVDA', long: [{ ticker: 'NVUP', name: 'Fixture 2x Long', factor: 2 }, { ticker: 'NVU3', name: 'Fixture 3x Long', factor: 3 }], short: [{ ticker: 'NVDN', name: 'Fixture 2x Short', factor: 2 }], best_long: 'NVUP', best_short: 'NVDN' }
+      return json(['NVDA', 'NVUP', 'NVU3', 'NVDN'].includes(sym) ? fam : { underlying: sym, long: [], short: [], best_long: null, best_short: null })
+    }
     if (u === '/api/agent/config') { const cfg = srv ? { ...configFor(kinds), planner: 'v2' } : configFor(kinds); return json(nlm1 ? { ...cfg, routing_v2: true } : cfg) }
     // PACKAGE 3: one definition (GET read-back, DELETE = the server's soft delete, PUT = a re-save under the same id —
     // definition.delete's Undo), as api/routers/user_definitions.py answers them

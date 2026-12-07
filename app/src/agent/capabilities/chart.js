@@ -48,6 +48,7 @@ import { keepIndicatorState } from '../../components/chart/indicatorPreservation
 import { makeTfCode, isValidTf, tfLabel as tfShort } from '../../components/chart/timeframes'
 import { pickComparisonColor } from '../../components/chart/comparisonUtils'
 import { withoutGroupOnly } from '../groupOnly'
+import { singleStockEtfsKey, singleStockEtfsFetcher } from '../../hooks/singleStockEtfsKey'
 import { MAX_COMPARISONS } from '../../components/chart/chartCeilings'
 import { isPronounToken, isReservedWord, groundSymbols, groundingOf, resolvedTicker, candidatesText, suggestionText } from '../nl/tickers'
 import { plainSymbolWord } from '../nl/lexicon'
@@ -635,6 +636,56 @@ export function describeChart(snap, shortRef) {
 
 const onCharts = (ctx) => ctx.surface === 'charts'
 
+// ── chart.setFund: a stock's leveraged / inverse single-stock ETF family ──
+// Read with the switcher's OWN key and fetcher (hooks/singleStockEtfsKey.js: GET /api/single-stock-etfs/{sym}), so the
+// Agent and the control can never disagree on the family. Rows arrive liquidity-descending, as the control lists them.
+export const FUND_SEATS = ['long', 'short', 'stock']
+const FUND_READ_MS = 6000
+const fundKeyOf = (s) => { const k = String(s || '').trim().replace(/^\$(?!IDX:)/, '').toUpperCase(); return singleStockEtfsKey(k) ? k : '' }
+const fundRows = (rows) => (Array.isArray(rows) ? rows.filter(r => r && typeof r.ticker === 'string' && r.ticker) : [])
+/** → { underlying, long, short, bestLong, bestShort } | { failed: true }. Never throws; a slow read is a failed one. */
+export async function readFundFamily(sym) {
+  const key = singleStockEtfsKey(sym)
+  if (!key) return { failed: true }
+  try {
+    let timer = null
+    const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), FUND_READ_MS) })
+    const data = await Promise.race([singleStockEtfsFetcher(key), timeout]).finally(() => clearTimeout(timer))
+    const long = fundRows(data?.long)
+    const short = fundRows(data?.short)
+    const underlying = typeof data?.underlying === 'string' ? data.underlying.toUpperCase() : null
+    return { underlying, long, short, bestLong: data?.best_long || long[0]?.ticker || null, bestShort: data?.best_short || short[0]?.ticker || null }
+  } catch {
+    return { failed: true }
+  }
+}
+const fundMembers = (fam) => new Set([fam.underlying, ...fam.long.map(r => r.ticker), ...fam.short.map(r => r.ticker)].filter(Boolean).map(s => s.toUpperCase()))
+export const fundFactorText = (f) => { const n = Number(f); return Number.isFinite(n) && n > 0 ? String(n) : '?' }
+/**
+ * The fund a seat names, exactly as LeverageInverseControl picks it: STOCK → the underlying; 2X ↑ / 2X ↓ → best_long /
+ * best_short (else the first row). A said leverage picks the first row of that side with that factor (the panel's row).
+ * → { ticker, row } | { why }.
+ */
+export function pickFund(fam, seat, factor) {
+  if (seat === 'stock') return fam.underlying ? { ticker: fam.underlying, row: null } : { why: 'I can\'t tell which stock that fund tracks.' }
+  if (seat !== 'long' && seat !== 'short') return { why: `“${seat}” is not long, short or stock.` }
+  const rows = seat === 'long' ? fam.long : fam.short
+  const side = seat === 'long' ? 'leveraged (long)' : 'inverse (short)'
+  if (!rows.length) return { why: `${fam.underlying} has no ${side} single-stock ETF listed.` }
+  if (factor != null) {
+    const want = Number(factor)
+    const row = rows.find(r => Number(r.factor) === want)
+    if (!row) {
+      const have = [...new Set(rows.map(r => `${fundFactorText(r.factor)}x`))].join(', ')
+      return { why: `${fam.underlying} has no ${fundFactorText(want)}x ${side} ETF listed; its ${seat} funds are ${have}.` }
+    }
+    return { ticker: row.ticker.toUpperCase(), row }
+  }
+  const best = seat === 'long' ? fam.bestLong : fam.bestShort
+  const row = rows.find(r => r.ticker === best) || rows[0]
+  return { ticker: row.ticker.toUpperCase(), row }
+}
+
 // ── fast-path phrases (agent/fastPath.js asks each capability) ──
 // ── C1-011 (pl-exec round 5): the timeframe keys' repeat-press cycle, said — one rung up or down the SAME order the keys walk
 // (keyboardShortcuts TF_ORDER), from the chart's own timeframe; the ends are said, never wrapped (a spoken step has no cycle) ──
@@ -777,6 +828,46 @@ const CAPABILITIES = [
       const g = groundingOf(args?.symbol)
       const sym = g?.kind === 'name' ? `${a.symbol} (${g.name})` : a.symbol
       return n > 0 ? `Changed symbol to ${sym} (and ${n} linked widget${n === 1 ? '' : 's'})` : `Changed symbol to ${sym}`
+    },
+    noop: (b, a) => `Already showing ${a.symbol}`,
+  },
+  {
+    // C3 (charts gap list 11-30): the chart header's leveraged / inverse switcher (LeverageInverseControl: STOCK | 2X ↑ |
+    // 2X ↓ and its family panel). The fund is the one the control's own buttons pick, from the SAME read (readFundFamily
+    // below: the UI's key and fetcher) — never a ticker the model remembers. The chart must already show the stock or one of
+    // its funds (the family guard): "NVDA's 2x long" never lands on a chart showing anything else.
+    name: 'chart.setFund',
+    summary: 'Switch one chart between a stock and its leveraged / inverse single-stock ETFs (the chart header\'s STOCK | 2X ↑ | 2X ↓ switcher): the most liquid long fund, the most liquid short fund, or back to the common stock. Linked widgets follow, as a manual symbol change does.',
+    hints: 'Use when the member asks for the leveraged / inverse / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such a fund; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its underlying stock); fund = long | short | stock; factor only when a leverage was said (2, 3, 1.5…), else null. The fund is read from UCT, never guessed.',
+    args: { type: 'object', properties: { fund: { type: 'string', enum: FUND_SEATS }, of: { type: 'string' }, factor: { type: ['number', 'null'] } }, required: ['fund', 'of', 'factor'], additionalProperties: false },
+    async prepare(ops) {
+      const syms = [...new Set(ops.map(o => fundKeyOf(o.args?.of)).filter(Boolean))]
+      const fundFamilies = new Map(await Promise.all(syms.map(async s => [s, await readFundFamily(s)])))
+      return { fundFamilies }
+    },
+    check(st, args, env) {
+      const of = fundKeyOf(args?.of)
+      if (!of) return 'Which stock\'s fund?'
+      const fam = env?.fundFamilies?.get(of)
+      if (!fam || fam.failed) return `I couldn't read ${of}'s leveraged and inverse ETFs just now.`
+      if (!fam.underlying || !(fam.long.length || fam.short.length)) return `${of} has no leveraged or inverse single-stock ETF listed.`
+      if (!fundMembers(fam).has(fundKeyOf(st.symbol))) return `That chart shows ${st.symbol || 'no ticker'}, not ${fam.underlying} or one of its ETFs, so I didn't switch it.`
+      return pickFund(fam, args.fund, args.factor).why || null
+    },
+    apply(st, args, env) {
+      const { ticker } = pickFund(env.fundFamilies.get(fundKeyOf(args.of)), args.fund, args.factor)
+      if (!ticker || st.symbol === ticker) return st
+      // the same rule a manual symbol change (and chart.setSymbol) applies: a new ticker leaves "Group only"
+      return { ...st, cs: withoutGroupOnly(st.cs), symbol: ticker }
+    },
+    describe(b, a, args, env) {
+      if (b.symbol === a.symbol) return null
+      const fam = env?.fundFamilies?.get(fundKeyOf(args?.of))
+      const { row } = fam ? pickFund(fam, args.fund, args.factor) : {}
+      const best = fam && row && row.ticker === (args.fund === 'long' ? fam.bestLong : fam.bestShort)
+      const what = !fam || args.fund === 'stock' ? 'the common stock' : `${fam.underlying} ${fundFactorText(row?.factor)}x ${args.fund}${best ? ', most liquid' : ''}`
+      const n = env?.target?.linkedCount || 0
+      return `Switched to ${a.symbol} (${what})${n > 0 ? ` and ${n} linked widget${n === 1 ? '' : 's'}` : ''}`
     },
     noop: (b, a) => `Already showing ${a.symbol}`,
   },

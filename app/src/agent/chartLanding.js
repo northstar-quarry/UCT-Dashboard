@@ -12,7 +12,7 @@ import { chartRefOf } from './deixis'
 
 /** Actions whose change FOLLOWS the target chart's color link group onto every chart in it. (A rail —
  *  agentExcludedSharedLanding.test.js — fails when a chart capability says linked widgets follow and is not listed here.) */
-export const LINK_FOLLOWING = new Set(['chart.setSymbol', 'watchlist.step'])
+export const LINK_FOLLOWING = new Set(['chart.setSymbol', 'chart.setFund', 'watchlist.step'])
 
 /** A chart's link group key, or null when it is unlinked ('N' / 'N:<id>', as host.buildChartSource and the fixture board use). */
 export const linkGroupOf = (c) => (typeof c?.group === 'string' && c.group && !c.group.startsWith('N') ? c.group : null)

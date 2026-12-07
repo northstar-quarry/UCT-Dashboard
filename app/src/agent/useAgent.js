@@ -725,7 +725,7 @@ const selfSaved = (items) => {
 const BOARD_ONLY = new Set(['board', 'workspace'])
 // A ticker or timeframe change lives in the layout and the link-group tickers, which persist writes itself: the reload a chart
 // does for it (and any chart_settings write from that) is not this change's save. Its conflicts are still checked.
-const LAYOUT_ONLY = new Set(['chart.setTimeframe', 'chart.setSymbol'])
+const LAYOUT_ONLY = new Set(['chart.setTimeframe', 'chart.setSymbol', 'chart.setFund'])
 async function persistBoard(host, ops) {
   if (!host?.persist || boardEpoch(host, ops) == null) return { ok: true }
   try {
