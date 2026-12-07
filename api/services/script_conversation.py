@@ -196,12 +196,14 @@ DATA_NOT_SERVED_LINE = ("UCT does not run {what} inside a script yet, so this sc
                         "The same data reads in a formula or a JavaScript indicator, point in time.")
 
 
-def said_with_line(said: Any, line: str) -> str:
-    """The assistant's words with UCT's own line after them: never cut, never said twice."""
+def said_with_line(said: Any, line: str, cap: Optional[int] = None) -> str:
+    """The assistant's words with UCT's own line after them: never cut, never said twice. ``cap`` is the lane's own
+    reply limit (Pine's by default; the JavaScript lane passes its own, `script_js_conversation.REPLY_MAX_CHARS`)."""
+    cap = cap or pine_authoring.REPLY_MAX_CHARS
     text = str(said or "").strip()
     if line in text:
-        return text[:pine_authoring.REPLY_MAX_CHARS]
-    return (pine_authoring._fit(text, pine_authoring.REPLY_MAX_CHARS - len(line) - 1) + " " + line).strip()
+        return text[:cap]
+    return (pine_authoring._fit(text, cap - len(line) - 1) + " " + line).strip()
 
 
 #: ⭐⭐ (2026-11-29, hidden set H17) A PARTIAL SCRIPT SAYS WHAT IT LEFT OUT, in UCT's words: a rule in prose was not
@@ -497,11 +499,12 @@ def kept_text(kept: Optional[str]) -> str:
     return "\n\n" + _dconv.KEEP_REFUSED_RULE.replace("{rule}", dc.escape_json(kept.strip()))
 
 
-def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any]) -> Dict[str, Any]:
+def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
+                     cap: Optional[int] = None) -> Dict[str, Any]:
     """⭐ AN EDIT THAT CHANGED NOTHING IS AN ANSWER, never a new script: the member reads the assistant's words (its
     question, when the request was vague) and UCT's line that nothing changed; the working script stays the same."""
     said = str(reply or "").strip()
-    said = said_with_line(said, UNCHANGED_LINE) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
+    said = said_with_line(said, UNCHANGED_LINE, cap) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
     return {"ok": True, "disposition": "answer", "turn": "noop", "reply": said, "unchanged": True,
             "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                          "reply": said},

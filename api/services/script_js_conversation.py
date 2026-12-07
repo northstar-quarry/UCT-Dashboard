@@ -1371,17 +1371,22 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     messages = _with_repair(messages, tool_use_id, answer,
                                             _edit.REPAINT_REPAIR.replace("[script:explain]", "[js:explain]"))
                     continue
-                reply = _edit.said_with_line(reply, _edit.REPAINT_UNANSWERED_LINE)
+                reply = _edit.said_with_line(reply, _edit.REPAINT_UNANSWERED_LINE, REPLY_MAX_CHARS)
+            # ⭐⭐ (2026-12-06, JS explain repaint) ...and the reply ships at THIS lane's limit (1,200), never Pine's 600:
+            # an explain of about 700 characters was cut back to its last whole sentence, which was the repaint answer
+            # the check above had just passed
             if answered:
                 trace["js"]["answered"] = True
-                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
+                                              cap=REPLY_MAX_CHARS)
             if declined:
                 trace["js"]["declined"] = True
                 return _refused(DECLINED_GATE, reply or None, disposition="unsupported", **extra())
             # ⭐⭐ (2026-12-02) AN EDIT: the same program back is an answer; one that rewrote most of it is sent back ONCE
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
-                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
+                return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
+                                              cap=REPLY_MAX_CHARS)
             hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")

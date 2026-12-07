@@ -49,3 +49,24 @@ def test_CONTROL_no_repaint_question_no_repair(conv, clean_env, model, lane):
     client = model([hands_back(SKIPS)])
     r = ask(conv, "Explain what this does.")
     assert len(client.calls) == 1 and sc.REPAINT_UNANSWERED_LINE not in r["reply"]
+
+
+def answers(reply):
+    answer = {"disposition": "answer", "reply": reply, "not_built": []}
+    return _B(content=[_B(type="tool_use", id="tu_a", name=sjs.TOOL_NAME, input=answer)], stop_reason="tool_use",
+              usage=_B(input_tokens=900, output_tokens=400))
+
+
+#: the shape the local door measured: a ~700-character explain whose LAST sentence answers the repaint question
+LONG = ("It plots one number per bar: the bar's high minus its low, divided by its close, times 100, so a wide day reads "
+        "high and a quiet day reads low. " * 4 + "It does not repaint: a closed bar's value is never revised.")
+
+
+def test_THE_CASE_a_long_explain_keeps_its_repaint_sentence(conv, clean_env, model, lane):
+    """The JS reply was fitted to Pine's 600 characters, which cut the last sentence: the repaint answer itself."""
+    assert 600 < len(LONG) < sjs.REPLY_MAX_CHARS - len(sc.UNCHANGED_LINE)
+    client = model([answers(LONG)])
+    r = ask(conv, "Explain what this does and whether it repaints.")
+    assert len(client.calls) == 1
+    assert "does not repaint" in r["reply"] and sc.REPAINT_UNANSWERED_LINE not in r["reply"]
+    assert r["envelope"]["reply"] == r["reply"]
