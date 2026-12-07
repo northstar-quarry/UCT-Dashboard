@@ -118,7 +118,8 @@ def _stand_in_turn(conv, provider):
 def test_L_the_stand_in_hands_off_to_the_script_lane(conv, clean_env, provider, lane, monkeypatch):
     monkeypatch.setattr(conv, "silent_label_stand_in", lambda result, words: result.get("ok") is True)
     client = _stand_in_turn(conv, provider)
-    conv.converse(ASK, user_id="u1", view=empty_view(0), chart={"sym": "MSFT", "tf": "D"}, admin=True,
+    # an ask the router sends to the formula lane first (the label words alone route straight to a script)
+    conv.converse("show the RSI value in a hover tooltip on each bar", user_id="u1", view=empty_view(0), chart={"sym": "MSFT", "tf": "D"}, admin=True,
                   accepts=["note.by", "offer", "script", "js"])
     names = [c["tools"][0]["name"] for c in client.calls]
     assert names == [dc.TOOL_NAME, sjs.TOOL_NAME], names
