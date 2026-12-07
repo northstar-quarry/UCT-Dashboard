@@ -213,8 +213,8 @@
       "id": "G3g",
       "mutant": "the hint is sent more than once",
       "file": "api/services/script_conversation.py",
-      "from": "        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            held",
-      "to": "        if problem is None and attempts < MAX_SCRIPT_CALLS and tool_use_id:\n            held",
+      "from": "        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:\n            held",
+      "to": "        if problem is None and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:\n            held",
       "rail": "python -m pytest tests/test_door_frontier_script_lanes.py -q -x -p no:cacheprovider -k hint_is_ONE",
       "expectRed": "assert"
     },

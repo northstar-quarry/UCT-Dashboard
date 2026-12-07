@@ -3,7 +3,7 @@
   "naming": {
     "description": "BATCH 1 - ONE naming-cue rule, shared by the browser (derivedName.memberCueNames: the member's own name wins over the model's) and the server (/converse strips a naming clause before the planner, so 'call it Swing Line' on ANY turn is a rename, never an unknown concept). The name ends at the first joining word that starts another instruction.",
     "cue": "\\b(?:called|named|call it|name it|titled|title it|label it|labelled|labeled|rename (?:it|this|the indicator)(?: to| as)?|rename to)\\s+[\"'“‘]?([^\"'”’.,;!?\\n]{1,80})[\"'”’]?",
-    "stop": "\\s+(?:and|then|with|that|which|so|but|in|on|at|for|to|using|plus|also)\\s+"
+    "stop": "\\s+(?:and|then|with|that|which|so|but|in|on|at|for|to|using|plus|also)\\s+|\\s*&\\s*(?=(?:[Mm]ake|[Cc]olou?r|[Ss]et|[Cc]hange|[Tt]urn|[Aa]dd|[Uu]se|[Ss]how|[Rr]emove|[Mm]ove|[Hh]ide|[Pp]lot|[Dd]raw|[Ii]ncrease|[Dd]ecrease|[Ss]witch|[Pp]ut|[Ll]abel|[Mm]ark|[Hh]ighlight)\\b)|\\s+(?:And|Then|Also|Plus|AND|THEN)\\s+(?=(?:[Mm]ake|MAKE|[Cc]olou?r|[Ss]et|[Cc]hange|[Tt]urn|[Aa]dd|[Uu]se|[Ss]how|[Rr]emove|[Mm]ove|[Hh]ide|[Pp]lot|[Dd]raw|[Ii]ncrease|[Dd]ecrease|[Ss]witch|[Pp]ut|[Ll]abel|[Mm]ark|[Hh]ighlight)\\b)"
   },
   "notTickers": [
     "I",

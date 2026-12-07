@@ -802,6 +802,10 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
     else:
         lv["vol_avg20"] = np.full(len(tickers), np.nan)
 
+    # (owner 2026-12-06, Breadth Lab RSI) Wilder's 14-day average gain / loss as of the last close: today's RSI is
+    # one more Wilder step with (price now − prev close), so the live value needs only these two numbers.
+    lv["rsi_ag14"], lv["rsi_al14"] = wilder_state(closes, RSI_N)
+
     net_adv = _net_advance_series(closes)
     e19 = e39 = None
     for v in net_adv:
@@ -810,6 +814,64 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
     lv["mcc_ema19"], lv["mcc_ema39"] = e19, e39
 
     return lv
+
+
+RSI_N = 14
+
+
+def wilder_state(closes: np.ndarray, n: int = RSI_N) -> tuple:
+    """(average gain, average loss) after the last column, Wilder-smoothed, per row. A row starts at its first close:
+    the seed is the mean of its first `n` changes, then avg = (avg·(n−1) + x) / n. A gap (no close) skips that day.
+    NaN for a row with fewer than `n` changes."""
+    rows = closes.shape[0]
+    ag = np.full(rows, np.nan)
+    al = np.full(rows, np.nan)
+    seen = np.zeros(rows, dtype=np.int32)
+    sum_g = np.zeros(rows)
+    sum_l = np.zeros(rows)
+    last = np.full(rows, np.nan)
+    with np.errstate(invalid="ignore"):
+        for j in range(closes.shape[1]):
+            c = closes[:, j]
+            ok = ~np.isnan(c) & ~np.isnan(last)
+            d = np.where(ok, c - last, 0.0)
+            g, l_ = np.maximum(d, 0.0), np.maximum(-d, 0.0)
+            seeding = ok & (seen < n)
+            sum_g[seeding] += g[seeding]
+            sum_l[seeding] += l_[seeding]
+            seen[ok] += 1
+            just = seeding & (seen == n)
+            ag[just], al[just] = sum_g[just] / n, sum_l[just] / n
+            run = ok & ~seeding
+            ag[run] = (ag[run] * (n - 1) + g[run]) / n
+            al[run] = (al[run] * (n - 1) + l_[run]) / n
+            last = np.where(np.isnan(c), last, c)
+    return ag, al
+
+
+def range_state(highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, n: int = 14, adr_n: int = 20) -> tuple:
+    """(ATR(n) Wilder, average daily range % over `adr_n`) as of the last column, per row. True range =
+    max(high, prev close) − min(low, prev close). NaN where there is too little data."""
+    prev = np.concatenate([np.full((closes.shape[0], 1), np.nan), closes[:, :-1]], axis=1)
+    with np.errstate(invalid="ignore"):
+        tr = np.fmax(highs, prev) - np.fmin(lows, prev)
+        atr = np.full(closes.shape[0], np.nan)
+        seen = np.zeros(closes.shape[0], dtype=np.int32)
+        acc = np.zeros(closes.shape[0])
+        for j in range(tr.shape[1]):
+            x = tr[:, j]
+            ok = ~np.isnan(x)
+            seeding = ok & (seen < n)
+            acc[seeding] += x[seeding]
+            seen[ok] += 1
+            just = seeding & (seen == n)
+            atr[just] = acc[just] / n
+            run = ok & ~seeding
+            atr[run] = (atr[run] * (n - 1) + x[run]) / n
+        rng = (highs[:, -adr_n:] / lows[:, -adr_n:] - 1.0) * 100.0
+        cnt = np.count_nonzero(~np.isnan(rng), axis=1)
+        adr = np.where(cnt >= adr_n // 2, np.nansum(rng, axis=1) / np.maximum(cnt, 1), np.nan)
+    return atr, adr
 
 
 def build_index_levels(series: dict[str, list[float]]) -> dict:
@@ -1948,6 +2010,33 @@ def refresh_from_shared_snapshot(now: Optional[float] = None) -> dict:
         return _compute_fresh(now if now is not None else _time.time(), snap=snap, data_at=fetched)
 
 
+#: (owner 2026-12-05) THE PRINT FILTER. Off with BREADTH_PRINT_FILTER_ENABLED=0.
+PRINT_FILTER_ENV = "BREADTH_PRINT_FILTER_ENABLED"
+
+
+def print_filter_enabled() -> bool:
+    return (os.environ.get(PRINT_FILTER_ENV) or "").strip().lower() not in ("0", "off", "false", "no")
+
+
+def engine_price(d: dict) -> Optional[float]:
+    """The price breadth counts a stock at, from one snapshot row.
+
+    ⛔ `last_price` is the vendor's raw `lastTrade.p`: ANY print, an odd lot or a stray off-exchange trade included
+    (on 2026-12-04 one such print counted a stock "at its low" while its 1-minute bars sat 0.6-2% above it). The
+    vendor's `day.c` is the session bar's close, built only from trades eligible to set the last price, the same
+    filter the chart bars use. So: the session bar's close when there is one (a regular-session print exists), else
+    the raw last; then never outside the day's own high/low (a price the filtered bar never traded is a ghost).
+    Before the open `day.c` is 0 -> the raw last, exactly as before."""
+    last = d.get("last_price") or None
+    if not print_filter_enabled():
+        return last
+    p = d.get("day_c") or d.get("day_close") or last
+    hi, lo = d.get("day_high") or None, d.get("day_low") or None
+    if p and hi and lo and hi >= lo:
+        p = min(max(p, lo), hi)
+    return p or None
+
+
 #: the latest fresh snapshot's per-stock dicts + its levels (custom breadth metrics read it)
 LAST_FRAME: Optional[dict] = None
 
@@ -1971,15 +2060,20 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
     if not snap:
         return {"ok": False, "reason": "empty market snapshot"}
 
-    prices = {t: d["last_price"] for t, d in snap.items() if d.get("last_price")}
+    prices = {t: px for t, d in snap.items() if (px := engine_price(d))}
     vols = {t: d["today_vol"] for t, d in snap.items() if d.get("today_vol")}
     opens = {t: d["day_open"] for t, d in snap.items() if d.get("day_open")}
     highs = {t: d["day_high"] for t, d in snap.items() if d.get("day_high")}
     lows = {t: d["day_low"] for t, d in snap.items() if d.get("day_low")}
     # (2026-12-04) custom breadth metrics: the sampler keeps this snapshot's per-stock arrays (breadth_custom)
+    # (owner 2026-12-06) + each stock's VWAP for the Breadth Lab (the vendor's day.vw; absent on an older row)
     global LAST_FRAME
     LAST_FRAME = {"at": now, "levels": levels, "prices": prices, "opens": opens, "highs": highs, "lows": lows,
-                  "vols": vols}
+                  "vols": vols, "vwaps": {t: d["day_vw"] for t, d in snap.items() if d.get("day_vw")},
+                  # (owner 2026-12-06) yesterday's high / low / close per stock, from the vendor's prevDay
+                  "prev_highs": {t: d["prev_high"] for t, d in snap.items() if d.get("prev_high")},
+                  "prev_lows": {t: d["prev_low"] for t, d in snap.items() if d.get("prev_low")},
+                  "prev_closes": {t: d["prev_close"] for t, d in snap.items() if d.get("prev_close")}}
 
     # Share of the BREADTH universe that has actually traded today — the
     # holiday tell, and a cheap read on how far into the session we are.

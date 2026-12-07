@@ -41,7 +41,7 @@ import {
   bodyMayWriteList as bodyMayWriteListRule, forInMutationRefusal,
 } from './forInRule.js'
 import { MAX_COLLECTION_CAP } from './objectProgram.js'
-import { setterPineParams } from '../objectSetterParams.js'
+import { setterPineParams, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 import {
   MAX_INLINE_DEPTH, INLINE_SUFFIX, readFunctionDefs, objectCollections, drawingFunctions,
   historyReason, pureFunctions, chartSeriesFor, bodyNames, bindArgs, rewriteBody, splitArgs, definitionHeader, callsAny,
@@ -179,6 +179,8 @@ export function placeObjectArgs(ns, method, handle, args) {
   const pineNames = isSetter ? setterPineParams(ns, method) : null
   for (const a of args || []) {
     if (!a) continue
+    const coll = drawingCollectionOf(a.value)
+    if (coll) return { refused: drawingCollectionRefusal(coll, a.name || null) }
     let key
     if (a.name) {
       named = true

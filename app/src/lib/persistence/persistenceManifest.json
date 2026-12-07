@@ -670,6 +670,18 @@
       "files": []
     },
     {
+      "key": "shortcut_overrides",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Custom chart keyboard shortcuts",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/pages/Settings.jsx"
+      ]
+    },
+    {
       "key": "tag_labels",
       "store": "server-preference",
       "scope": "cross-device",

@@ -33,7 +33,7 @@
    "id": "RV-RC3-19",
    "mutant": "T042: the hint is never sent",
    "file": "api/services/script_js_conversation.py",
-   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits():\n",
+   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and hint_fits:\n",
    "to": "            if False:\n",
    "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"test_RECHECK3_T042_AT_THE_LANE\"",
    "expectRed": "AT_THE_LANE"
@@ -168,7 +168,7 @@
    "id": "RV-15",
    "mutant": "review 3: the hint is sent with no room left in the turn",
    "file": "api/services/script_js_conversation.py",
-   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and dconv.another_call_fits():\n",
+   "from": "            if flag and extra_state[\"attempts\"] < MAX_CALLS and hint_fits:\n",
    "to": "            if flag and extra_state[\"attempts\"] < MAX_CALLS:\n",
    "rail": "python -m pytest tests/test_door_variety_rule_classes_dec2.py -q -p no:cacheprovider -k \"REVIEW_the_hint_waits\"",
    "expectRed": "REVIEW_the_hint_waits"

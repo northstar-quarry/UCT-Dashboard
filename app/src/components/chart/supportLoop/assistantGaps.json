@@ -225,13 +225,10 @@
    "kind": "language",
    "cannot": "A free shape drawn through many points (polyline)",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nif barstate.islast\n    pts = array.new<chart.point>()\n    pts.push(chart.point.from_index(bar_index - 10, low))\n    pts.push(chart.point.from_index(bar_index, high))\n    polyline.new(pts)\n",
-   "runs": false,
-   "lane": "host",
-   "state": "not-yet",
-   "headline": "Not yet: Nothing a chart can draw",
-   "guard": "pine:no-output",
-   "family": "shape",
-   "why": "the pasted script offers no plot and no alert condition to filter on: it draws polylines (`polyline.new`), which this chart does not draw yet"
+   "runs": true,
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 3 notes"
   },
   {
    "id": "matrix",
