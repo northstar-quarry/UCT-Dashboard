@@ -39130,6 +39130,56 @@
     "REPX",
     "SCNX"
    ]
+  },
+  {
+   "id": "cloud/47752150581-1/COV-def-dd-arrows",
+   "at": "2026-12-07T04:51:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "PPCB",
+    "ANGH",
+    "QNST",
+    "LDI",
+    "LGN",
+    "VRSA",
+    "HBNB",
+    "WORX",
+    "GYGY",
+    "UMH",
+    "GCL",
+    "LFAC",
+    "SGA"
+   ],
+   "reused": [
+    "PPCB",
+    "ANGH",
+    "QNST",
+    "LDI",
+    "LGN",
+    "VRSA",
+    "HBNB",
+    "WORX",
+    "GYGY",
+    "UMH",
+    "GCL",
+    "LFAC",
+    "SGA"
+   ]
+  },
+  {
+   "id": "cloud/47752150581-1/COV-def-tabs",
+   "at": "2026-12-07T04:51:42+00:00",
+   "source": "cloud",
+   "tickers": [
+    "LIFE",
+    "CSTL",
+    "APTV"
+   ],
+   "reused": [
+    "LIFE",
+    "CSTL",
+    "APTV"
+   ]
   }
  ]
 }
