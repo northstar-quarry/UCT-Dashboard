@@ -74,6 +74,11 @@ CASES = {
         ["Mark 20 day breakouts", "mark new 52-week highs", "new all-time highs", "flag when it breaks out of its base",
          "breakout from a squeeze", "mark when price breaks out above the 50 day EMA", "opening range breakout",
          "Add a 50 day EMA"]),
+    # ⭐⭐ (2026-12-07 diag a8476a4) a price only the member knows: asked, never a silently invented setting
+    "entry_price": (
+        ["draw a line at my entry", "mark when price is 10% above my buy point", "show my cost basis on the chart"],
+        ["draw a line at my entry of 182.50", "mark my entry days", "draw my entry as a setting I type in",
+         "draw a line at the 50 day high", "Add RSI 14"]),
 }
 
 
@@ -87,7 +92,7 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
     registry = conv.clarify_registry()
     assert list(registry) == ["average_kind", "average_length", "cross_meaning",
                               "acronym_dmi", "acronym_adl", "acronym_ad",
-                              "benchmark", "breakout_window", "stochastic_kind"]     # the order asked
+                              "benchmark", "breakout_window", "stochastic_kind", "entry_price"]     # the order asked
     assert set(registry) == set(CASES), "a question with no cases here, or cases with no question"
     limits = json.loads(conv._raw_schema_text())["x-uct-limits"]
     for qid, q in registry.items():
@@ -107,8 +112,8 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
 
 #: ⭐⭐ OWNER RULING 2026-11-29 ("the target is 100%", full approval): a question whose registry entry names a STANDARD
 #: choice is never asked; the door builds with it and says so. Only the two-meaning acronyms without one are still asked.
-STANDARD = [q for q in CASES if q not in ("acronym_adl", "acronym_ad")]
-STILL_ASKED = ["acronym_adl", "acronym_ad"]
+STANDARD = [q for q in CASES if q not in ("acronym_adl", "acronym_ad", "entry_price")]
+STILL_ASKED = ["acronym_adl", "acronym_ad", "entry_price"]   # (2026-12-07) a member's own price has no standard
 
 
 def test_every_question_but_the_two_meaning_acronyms_names_a_standard_among_its_own_choices(conv):

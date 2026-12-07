@@ -267,6 +267,25 @@
       "title": "Slow or fast Stochastic",
       "standard": "Slow Stochastic (14, 3, 3)",
       "standard_said": "Using the {choice}, UCT's standard. Say fast to change it."
+    },
+    {
+      "id": "entry_price",
+      "open_when": "the request draws or tests against the member's own entry, buy point or cost basis (a price only the member knows: the journal serves counts, never a trade's price) and gives no price",
+      "text": "What price is your entry?",
+      "choices": [
+        "Make it a setting I type in",
+        "Start it at the last close"
+      ],
+      "also": {
+        "Make it a setting I type in": [
+          "setting",
+          "input"
+        ],
+        "Start it at the last close": [
+          "last close"
+        ]
+      },
+      "title": "Your entry price"
     }
   ]
 }

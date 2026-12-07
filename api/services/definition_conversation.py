@@ -659,6 +659,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:stop-flips-side": (
         "the assistant built a stop that flips to the other side of price, and you asked for a stop for one side "
         "only, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-07 diag a8476a4) `check_one_sided_distance`: a one-sided threshold built on both sides
+    "envelope:one-sided-distance": (
+        "the assistant tested the distance on both sides of the line, and you asked for one side only, so nothing was "
+        "offered to apply"),
     # ⭐⭐ (2026-12-02 final sweep, T218) `check_unit_scales`: economic reads in different units
     "envelope:unit-scale": (
         "the assistant added or subtracted economic figures kept in different units (millions and single dollars), "
@@ -3458,6 +3462,58 @@ def check_stop_side(envelope: Mapping[str, Any], message: Any = None) -> None:
         why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)
         if why:
             raise _Refused("envelope:stop-flips-side", door_member_spec.one_sided_stop_repair(where, side, message, why))
+
+
+#: ⭐⭐ (2026-12-07 diag a8476a4) A ONE-SIDED ASK: a threshold the price must be ABOVE / OVER / RISE past, or BELOW / UNDER /
+#: FALL past. "more than 8% above its 21 EMA" was built on the ABSOLUTE distance (both sides) and said "in either direction".
+_ONE_SIDED = re.compile(r"\b(?:above|over|rises?|rising|rose|below|under|falls?|falling|fell)\b", re.I)
+#: words that ask for BOTH sides: then abs() is what was asked
+_TWO_SIDED = re.compile(r"\b(?:either|both|any)\s+(?:directions?|sides?|ways?)\b|\babsolute\b|\bin\s+either\b|"
+                        r"\b(?:above|over)\s+or\s+(?:below|under)\b|\b(?:below|under)\s+or\s+(?:above|over)\b|"
+                        r"\bup\s+or\s+down\b|\bdown\s+or\s+up\b|\baway\s+from\b", re.I)
+ONE_SIDED_RULE = (
+    "the member's threshold is ONE-SIDED (above / over / rises, or below / under / falls): test the SIGNED distance in "
+    "that direction (for example (close - ema(close, 21)) / ema(close, 21) * 100 > 8), never abs() of it, and never say "
+    "\"in either direction\".")
+
+
+def one_sided_ask(message: Any) -> bool:
+    """Does the request set a ONE-SIDED threshold (`_ONE_SIDED`, and no word that asks for both sides)?"""
+    words = str(message or "")
+    return bool(_ONE_SIDED.search(words)) and not _TWO_SIDED.search(words)
+
+
+def _abs_of_a_distance(node: Any) -> bool:
+    """Is there an abs() in this tree of a distance between a price series and a computed line (an average, a band)?
+    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one."""
+    def walk(n: Any):
+        if isinstance(n, Mapping):
+            yield n
+            for v in n.values():
+                yield from walk(v)
+        elif isinstance(n, list):
+            for v in n:
+                yield from walk(v)
+    for n in walk(node):
+        if n.get("type") == "call" and n.get("name") == "abs":
+            inner = list(walk(n.get("args") or []))
+            has_price = any(x.get("type") == "series" for x in inner)
+            has_line = any(x.get("type") == "call" and x.get("name") not in ("abs", "nz") for x in inner)
+            if has_price and has_line:
+                return True
+    return False
+
+
+def check_one_sided_distance(envelope: Mapping[str, Any], message: Any = None) -> None:
+    """⭐⭐ (2026-12-07 diag a8476a4) A ONE-SIDED ASK IS NEVER BUILT ON abs() OF THE DISTANCE. A HARD gate, for its repair:
+    the signed distance is always buildable, and abs() fires on the side the member did not ask for."""
+    if envelope.get("disposition") not in (None, "change") or not one_sided_ask(message):
+        return
+    for where, tree in _trees_of(envelope):
+        if _abs_of_a_distance(tree):
+            raise _Refused("envelope:one-sided-distance",
+                           f"{where}: the member's threshold is one-sided, and abs() of the distance is true on BOTH "
+                           "sides. " + ONE_SIDED_RULE)
 
 
 def _standard_stop_repair(where: str, message: Any = None) -> str:
@@ -6856,7 +6912,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
               (check_release_averages, chart, message), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
-              (check_stop_side, message), (check_house_extras, message, chart),
+              (check_stop_side, message), (check_one_sided_distance, message), (check_house_extras, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),
               (check_reply_timeframe, chart),
@@ -8822,6 +8878,25 @@ _INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?
                           r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
 
 
+#: ⭐⭐ (2026-12-07 diag a8476a4) A PRICE ONLY THE MEMBER KNOWS: their entry, buy point, cost basis or average cost. The
+#: journal serves counts (an entry SESSION, `own_data_ask`), never a trade's price, so the model invented a typed setting
+#: and said nothing. The door asks ONE question; "my entry days / sessions" are the journal's and are not asked.
+_MY_PRICE = re.compile(
+    r"\bmy\s+(?:own\s+)?(?:average\s+|avg\s+)?(?:entry(?:\s+price)?|buy(?:\s+(?:point|price))|cost(?:\s+basis)?|"
+    r"basis|purchase\s+price|fill(?:\s+price)?|average\s+price)\b(?!\s+(?:days?|sessions?|dates?|bars?|counts?|signals?))|"
+    r"\bwhere\s+i\s+(?:bought|entered|got\s+in)\b|\bthe\s+price\s+i\s+(?:bought|paid|entered)\b", re.I)
+#: the price given in the words: a number that is not a percent, a count of bars or a multiple
+_PRICE_GIVEN = re.compile(r"(?<![\w.])\$?\d+(?:\.\d+)?(?![\d.]|\s*(?:%|percent|bars?\b|days?\b|weeks?\b|sessions?\b|"
+                          r"x\b|times\b|atr\b|r\b|-?(?:day|bar|week)))", re.I)
+_ENTRY_SETTLED = re.compile(r"\bsettings?\b|\binputs?\b|\btype\s+(?:it\s+)?in\b|\blast\s+close\b", re.I)
+
+
+def entry_price_open(words: Any) -> bool:
+    """Does the request need the member's own entry price (`_MY_PRICE`) and give none (`_PRICE_GIVEN`, `_ENTRY_SETTLED`)?"""
+    text = str(words or "")
+    return bool(_MY_PRICE.search(text)) and not _PRICE_GIVEN.search(text) and not _ENTRY_SETTLED.search(text)
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -8867,6 +8942,8 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
         found.add("breakout_window")
     if _stochastic_open(understood, words, numbers):
         found.add("stochastic_kind")
+    if entry_price_open(words):
+        found.add("entry_price")
     found.update(open_acronyms(understood))
     return [qid for qid in clarify_registry() if qid in found]
 
@@ -15532,6 +15609,9 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # "show me the current value of X", "X right now") asks what the number IS, never for the indicator to be built: it
     # is advisory like a question, so the built-in-name gate no longer refuses it (`value_read_ask`)
     advisory = conversation_preflight.is_advisory(message) or value_read_ask(message)
+    # ⭐⭐ (2026-12-07 diag a8476a4) a question that asks to SEE something built is a build ask (`build_question`)
+    if advisory and build_question(message) and not value_read_ask(message):
+        advisory = False
     other_sym = conversation_preflight.other_symbol(message, chart)
     # ⭐⭐ (2026-12-02, owner ruling) a bare spelling the vocabulary serves as Cboe's own read ("VIX" is CBOE:VIX spot, the
     # VIX chart's own bars) is that READ, never another symbol to substitute-check
@@ -16925,9 +17005,10 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
         families = data_catalogue.actions_asked(message)
-        if not families:
-            return out
-        said = data_catalogue.with_actions_line(out.get("reply"), families)
+        said = data_catalogue.with_actions_line(out.get("reply"), families) if families else (out.get("reply") or "").strip()
+        # ⭐⭐ (2026-12-07 diag a8476a4) and a delivery channel named beside a BUILT alert says where delivery is set
+        if not question and data_catalogue.delivery_asked(message):
+            said = data_catalogue.with_delivery_line(said)
         if said != (out.get("reply") or "").strip():
             out["reply"] = said
             if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
@@ -16989,6 +17070,26 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
         logger.exception("[converse] the served-where line failed")
         return dict(result)
     return out
+
+
+#: ⭐⭐ (2026-12-07 diag a8476a4) A QUESTION-SHAPED ASK TO BUILD ("what would the 50-day high look like as a line?", "can
+#: you show me ...?"): a build verb or object (show, plot, draw, line, indicator ...) in a question is a request to build,
+#: answered with the build, never words only. A question about what a thing MEANS or how it works stays a question.
+_BUILD_WORDS = re.compile(r"\b(?:show|plot|draw|chart|mark|highlight|overlay|lines?|indicators?|histogram|look\s+like)\b",
+                          re.I)
+_EXPLAIN_ONLY = re.compile(r"\b(?:mean|means|meaning|work|works|calculated|calculate|explain|why|difference|better|best|"
+                           r"should\s+i|recommend|good\s+for|used\s+for|stand\s+for)\b", re.I)
+BUILD_QUESTION_RULE = (
+    "the member's question asks to SEE something built (a build verb or object: show, plot, draw, a line, an indicator). "
+    "Build it (disposition change) with the usual defaults, and answer the question in the reply; never answer in "
+    "words only.")
+
+
+def build_question(message: Any) -> bool:
+    """Is this a QUESTION (by shape) that asks for something to be built (`_BUILD_WORDS`, not `_EXPLAIN_ONLY`)?"""
+    words = str(message or "")
+    return (conversation_preflight.shape(words) == "question" and bool(_BUILD_WORDS.search(words))
+            and not _EXPLAIN_ONLY.search(words))
 
 
 #: What the formula turn is told when the member asks about their own trades: the journal series ARE readable here.
@@ -17794,7 +17895,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # ⭐⭐ (2026-12-01, capability sweep S124) a term whose question has UCT's own house answer is built with it, said
     # in the read-back and offered as flips, never asked (a question from the member is still the assistant's)
     term_defaults: List[Dict[str, Any]] = []
-    if not conversation_preflight.is_advisory(message):
+    if not conversation_preflight.is_advisory(message) or build_question(message):
         message, term_defaults = trader_terms.apply_defaults(message, trader_terms.found(message), MAX_MESSAGE_CHARS)
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
@@ -17923,6 +18024,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if own_data_ask(message):
         notes = {**notes, "own_data_request": OWN_DATA_REQUEST_RULE}  # ⭐⭐ (2026-12-01, S259-S264) build it from them
         trace["own_data"] = True
+    if one_sided_ask(message):                                      # ⭐⭐ (2026-12-07 diag a8476a4) one side, signed
+        notes = {**notes, "one_sided": ONE_SIDED_RULE}
+    if build_question(message):                                     # ⭐⭐ (2026-12-07 diag a8476a4) a question to BUILD
+        notes = {**notes, "build_question": BUILD_QUESTION_RULE}
     from api.services import data_catalogue as _catalogue
     impossible = _catalogue.impossible_notes(message)              # ⭐⭐ (2026-12-01) data nobody holds: ONE rule each
     if impossible:
