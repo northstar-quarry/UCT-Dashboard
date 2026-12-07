@@ -40,14 +40,19 @@ describe('2. a JavaScript companion beside a change rides back with the next tur
 describe('3. Undo never empties a non-empty build', () => {
   const LINE = { op: 'create', name: 'Average', placement: 'price', outputs: [{ key: 'ema', tree: { type: 'call', name: 'ema', args: [{ type: 'series', name: 'close' }, { type: 'num', value: 10 }] } }] }
   const built = () => applyTurn(newAuthoringState(), { contract: 'uct.authoring.patch/1', baseRevision: 0, disposition: 'change', reply: '', ops: [LINE] }, { gateCtx: {} }).state
-  it('the step that would leave nothing on the bench is not taken', () => {
+  it('with a companion beside the bench, the step that would leave nothing is not taken', () => {
     const st = built()
     expect(st.working).toBeTruthy()
-    const out = undoTurn(st)
+    const out = undoTurn(st, {}, { keepFirstBuild: true })
     expect(out.state.working).toBeTruthy()
     expect(out.entry.lines[0]).toBe(NO_EARLIER_BUILD)
   })
-  it('CONTROL: an empty bench has nothing to undo', () => {
+  it('the dock asks for it while a companion rides beside the bench', async () => {
+    const src = (await import('../studio/useIndicatorConversation.js?raw')).default
+    expect(src).toMatch(/undoTurn\(cur, gateCtx, \{ keepFirstBuild: !!\(working && working\.companion\) \}\)/)
+  })
+  it('CONTROL: with no companion, the second Undo still goes back to before the build', () => {
+    expect(undoTurn(built()).state.working).toBeNull()
     expect(undoTurn(newAuthoringState())).toBeNull()
   })
 })

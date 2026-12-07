@@ -815,13 +815,15 @@ export function unavailableLines(res) {
 }
 
 /** Undo the last applied change. @returns null (nothing to undo) | `{state, entry}`. */
-export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = true } = {}) {
+export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (!cur.history.length) return null
   const next = undoState(cur)
-  // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) UNDO NEVER EMPTIES A NON-EMPTY BUILD. A formula with a JavaScript companion
-  // beside it: two Undo presses stepped back past the formula's own creation and the preview went EMPTY. The step
-  // that would leave nothing on the bench is not taken; the build stays and the member is told why.
-  // (The Agent's own draft Undo walks back to an empty draft on purpose: `agentAuthoring.draftUndo` opts out.)
+  // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) UNDO NEVER EMPTIES A BUILD WITH A COMPANION. A formula with a JavaScript
+  // companion beside it: two Undo presses stepped back past the formula's own creation and the preview went EMPTY.
+  // With `keepFirstBuild` the step that would leave nothing on the bench is not taken; the member is told why.
+  // Asked for by the dock while a COMPANION rides beside the bench (`useIndicatorConversation.undo`): the build is the
+  // formula AND its companion, and Undo must never leave the preview empty under it. Without one, the second Undo
+  // after a first build still goes back to before the build, as the dock always did.
   if (keepFirstBuild && cur.working && !next.working) {
     return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
   }

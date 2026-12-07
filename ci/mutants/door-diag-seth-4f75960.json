@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Diag Set H 4f75960: (1) the plainest value read of a built-in, (2) a JavaScript companion beside a change rides back with the next turn on every request path, (3) Undo never empties a non-empty build, (4) 'the average' of a carried script is its edit, (5) an own-pane add is a companion that never displaces the member's script. Every rule, broken once, must turn its rail red.",
+  "about": "Diag Set H 4f75960: (1) the plainest value read of a built-in, (2) a JavaScript companion beside a change rides back with the next turn on every request path, (3) the dock's Undo never empties a build with a companion beside it, (4) 'the average' of a carried script is its edit, (5) an own-pane add is a companion that never displaces the member's script. Every rule, broken once, must turn its rail red.",
   "mutants": [
     {
       "id": "SH-1",
@@ -64,6 +64,15 @@
       "to": "  return {}\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/setH4f75960.test.js",
       "expectRed": "dock and the draft paths"
+    },
+    {
+      "id": "SH-3d",
+      "mutant": "the dock's Undo does not ask to keep a build with a companion",
+      "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+      "from": "    const out = undoTurn(cur, gateCtx, { keepFirstBuild: !!(working && working.companion) })",
+      "to": "    const out = undoTurn(cur, gateCtx)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/setH4f75960.test.js",
+      "expectRed": "the dock asks for it"
     }
   ]
 }
