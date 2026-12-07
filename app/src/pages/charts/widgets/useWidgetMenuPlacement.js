@@ -5,7 +5,9 @@
 //     widget's outer frame (the [data-widget-id] cell on /charts — not the inner body below
 //     the header). Off /charts there is no frame, so the host element itself is the anchor.
 //  2. As tall as the widget (never shorter than MIN_H), capped by the screen — it scrolls only
-//     when it truly runs out of room.
+//     when it truly runs out of room. A widget low on the screen no longer squeezes it (owner
+//     12-07: the Theme Tracker menu opened ~160px tall beside a short widget at the bottom): the
+//     panel keeps its height and slides UP until it fits, its top flush with the widget when it can.
 //  3. While open, the ⚙ stays lit (data-menu-open on the gear; the widget outline was dropped).
 //  4. An 8px gap and a quick slide-in from the widget's side (`side` → CSS).
 //  5. No room on either side (a full-width widget): drop down from the ⚙, right-aligned inside
@@ -30,9 +32,9 @@ export function placeWidgetMenu({ frame, gear, panelW, dropdown = false, vw, vh 
   if (!dropdown) side = preferRight ? (fitsRight ? 'right' : fitsLeft ? 'left' : null) : (fitsLeft ? 'left' : fitsRight ? 'right' : null)
   if (side) {
     const left = side === 'right' ? r.right + GAP : r.left - GAP - panelW
-    const top = Math.max(EDGE, r.top)
-    const want = Math.max(MIN_H, r.bottom - top)
-    const maxHeight = Math.max(160, Math.min(want, vh - EDGE - top))
+    const want = Math.max(MIN_H, r.bottom - Math.max(EDGE, r.top))
+    const maxHeight = Math.max(160, Math.min(want, vh - EDGE * 2))
+    const top = Math.max(EDGE, Math.min(r.top, vh - EDGE - maxHeight))
     return { left: Math.round(left), top: Math.round(top), maxHeight: Math.round(maxHeight), side }
   }
   // Drop-down from the gear, right-aligned inside the widget.
@@ -40,8 +42,9 @@ export function placeWidgetMenu({ frame, gear, panelW, dropdown = false, vw, vh 
   const anchorRight = g && g.width ? g.right : r.right - 6
   const anchorBottom = g && g.height ? g.bottom : r.top + 36
   const left = Math.max(EDGE, Math.min(Math.min(anchorRight, r.right - 6) - panelW, vw - panelW - EDGE))
-  const top = Math.max(EDGE, anchorBottom + 6)
-  const maxHeight = Math.max(160, Math.min(Math.max(MIN_H, r.bottom - top - 6), vh - EDGE - top))
+  const below = Math.max(EDGE, anchorBottom + 6)
+  const maxHeight = Math.max(160, Math.min(Math.max(MIN_H, r.bottom - below - 6), vh - EDGE * 2))
+  const top = Math.max(EDGE, Math.min(below, vh - EDGE - maxHeight))
   return { left: Math.round(left), top: Math.round(top), maxHeight: Math.round(maxHeight), side: 'down' }
 }
 
