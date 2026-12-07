@@ -200,7 +200,9 @@ def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outpu
         text = str(message or "")
         if not text.strip():
             return False
-        if handoff or follows_an_empty_build(turns, prior, view_outputs) or structures(text):
+        # ⭐⭐ (2026-12-07 speed5, diag a8476a4 A#2) an ask routed for RUNNING STATE is a state machine by construction:
+        # a 2-part "needs_state" ask on the script lane got no budget and ran out its 63 s with nothing
+        if handoff or follows_an_empty_build(turns, prior, view_outputs) or structures(text) or needs_state(text):
             return True
         if _HEAVY_WORDS.search(text) or len(text) >= LONG_ASK_CHARS or parts_asked(text) >= MANY_PARTS:
             return True
