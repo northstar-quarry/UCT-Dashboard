@@ -72,5 +72,8 @@ def test_a_yes_no_condition_is_not_a_line():
 
 
 def test_CONTROL_the_same_numeric_pair_drawn_as_lines_is_mixed():
-    # the exclusions can say no: the 0/1 series drawn as a LINE (no marker) beside the count is still mixed
-    assert dc.mixed_scale({"ops": [create(("count", COUNT), ("flag", ONE_OR_ZERO))]}) is not None
+    # the exclusions can say no: the same 0/1 series drawn as a LINE (no marker) beside volume is still mixed, and
+    # marking it is what takes it out
+    assert dc.mixed_scale({"ops": [create(("vol", S("volume")), ("flag", ONE_OR_ZERO))]}) is not None
+    assert dc.mixed_scale({"ops": [create(("vol", S("volume")), ("flag", ONE_OR_ZERO)),
+                                   {"op": "set_marker", "output": "flag", "shape": "circle"}]}) is None
