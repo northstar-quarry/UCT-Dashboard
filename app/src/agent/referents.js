@@ -234,18 +234,24 @@ function readNames(host, text, ops) {
     if (!t) continue
     const covered = ` ${v.phrase || normName(v.name || '') || phrase} `
     if (words.some(w => !covered.includes(` ${w} `))) { out.partial.push(phrase); continue }
-    out.names.push({ word: phrase, ticker: t })
+    out.names.push({ word: phrase, ticker: t, name: covered.trim() })
   }
   return out
 }
 
+// a span or company-name phrase as a word-bounded pattern over the member's words (normName's separators between its words)
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const phraseRe = (p) => new RegExp(`\\b${String(p).trim().split(/\s+/).map(escRe).join("[\\s.,'’&()/-]+")}\\b`, 'gi')
 /** Beside a company name, do the words say anything else about which chart (a place, a set, the board, a count, an exclusion)? */
 function nameWordsElsewhere(text, live, words) {
   const s = String(text || '')
   // an indefinite / other chart: "a new tesla chart", "another tesla chart" (spatialCheck's indefinite reader, on the words before the name)
   if (saysOtherChart(s)) return 'indefinite'
-  const low = s.toLowerCase()
-  for (const w of words) { const i = low.indexOf(w); if (i >= 0 && XO_INDEF_BEFORE.test(s.slice(0, i))) return 'indefinite' }
+  // ⛔ (#4034) before EVERY word-bounded occurrence of the span AND of the company name it matched ("a bank of america chart": the
+  // indefinite is before "bank", not before the span "america"); a name inside a longer word ("teslafans") is no occurrence
+  for (const w of new Set(words.filter(Boolean))) {
+    for (const m of s.matchAll(phraseRe(w))) if (XO_INDEF_BEFORE.test(s.slice(0, m.index))) return 'indefinite'
+  }
   if (new RegExp(POS_WORDS.source, 'i').test(s)) return 'place'
   if (wordsNameASet(s)) return 'set'
   if (new RegExp(MANY_COUNT.source, 'i').test(s) || new RegExp(REST_OF_BOARD.source, 'i').test(s) || new RegExp(OTHER_CHARTS.source, 'i').test(s) || bareQuantifier(s, { rest: true })) return 'board'
@@ -270,7 +276,7 @@ function nameReferent(host, text, ops, live, oc) {
   const hits = live.filter(c => upper(c.symbol) === t)
   if (!hits.length) return { kind: 'none', why: 'name-not-on-board' }
   if (hits.length > 1) return { kind: 'none', why: 'name-on-several' }
-  const elsewhere = nameWordsElsewhere(text, live, n.names.map(x => x.word))
+  const elsewhere = nameWordsElsewhere(text, live, n.names.flatMap(x => [x.word, x.name]))
   if (elsewhere) return { kind: 'none', why: elsewhere }
   const planned = planCharts(host, ops, oc)
   if (!planned) return { kind: 'none', why: 'plan-unreadable' }

@@ -130,3 +130,52 @@ describe('multi-word names: pins from the mutant pass', () => {
     expect(nameConflict({ host: b.host, text: 'make Microsoft weekly', ops: [TF('TL')] })?.ask?.text).toMatch(/MSFT/)
   })
 })
+
+// AUDIT #4034 NO-GO: the indefinite is read before the matched NAME (not only its span), at EVERY word-bounded occurrence; and
+// groundSpans' own row rules (a ticker word, a delisted / breadth row) each pinned.
+describe('#4034: an indefinite before the matched NAME, at every occurrence → never the shown chart', () => {
+  const BAC1 = () => board({ TL: 'SPY', BL: 'BAC' })
+  it.each([
+    'make a bank of america chart weekly',
+    'put a bank of america chart on weekly',
+  ])('multi-word indefinite: "%s" (BAC shown once) → never name, the BAC chart is not the target', async (t) => {
+    expect((await name(t, [TF('BL')], BAC1())).kind).not.toBe('name')
+  })
+  it('control: "make bank of america weekly" (no indefinite) still names BAC', async () => {
+    expect(await name('make bank of america weekly', [TF('BL')], BAC1())).toMatchObject({ kind: 'name', ticker: 'BAC' })
+  })
+  it('the same name again with a LATER indefinite: "make tesla weekly and then a tesla one hourly" → never name', async () => {
+    expect((await name('make tesla weekly and then a tesla one hourly', [TF('TL')], board({ TL: 'TSLA', TR: 'QQQ' }))).kind).not.toBe('name')
+  })
+  it('word-bounded: the name inside a LONGER word earlier ("teslafans") does not hide the later "a tesla chart" → never name', async () => {
+    expect((await name('for teslafans make a tesla chart weekly', [TF('TL')], board({ TL: 'TSLA', TR: 'QQQ' }))).kind).not.toBe('name')
+  })
+})
+
+describe('#4034: groundSpans row rules (pins)', () => {
+  const rowsFetch = (rows) => async (u) => {
+    const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(u)[1]).toLowerCase()
+    return { ok: true, json: async () => ({ results: rows.filter(r => r.ticker.toLowerCase() === q || r.name.toLowerCase().includes(q)) }) }
+  }
+  const ground = async (t, rows, b) => {
+    await groundSpans(nameLookups(t, b.host).lookups, t, { fetchFn: rowsFetch(rows) })
+    return resolveReferent({ host: b.host, text: t, ops: [TF('TL')], memory: createMemory(), epoch: null, selected: null })
+  }
+  it('G1: a word that IS a ticker beside another row whose NAME equals it → a ticker verdict, never a name', async () => {
+    const t = 'make zorb weekly'
+    const b = board({ TL: 'ZRB', TR: 'QQQ' })
+    const r = await ground(t, [{ ticker: 'ZORB', name: 'Quellcorp Inc' }, { ticker: 'ZRB', name: 'Zorb Inc' }], b)
+    expect(groundingInText('zorb', t)?.kind).toBe('ticker')
+    expect(r?.kind).not.toBe('name')
+  })
+  it.each([
+    ['delisted', { delisted: true }],
+    ['breadth', { breadth: true }],
+  ])('G12: a %s row as the ONLY match → no name', async (_k, flag) => {
+    const t = 'make zentrodel weekly'
+    const b = board({ TL: 'ZDL', TR: 'QQQ' })
+    const r = await ground(t, [{ ticker: 'ZDL', name: 'Zentrodel Inc', ...flag }], b)
+    expect(groundingInText('zentrodel', t)?.kind).toBe('unknown')
+    expect(r?.kind).not.toBe('name')
+  })
+})
