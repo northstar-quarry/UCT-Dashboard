@@ -17,11 +17,32 @@ function refusedLocally(kind, params, reason) {
   }
 }
 
+// RESEARCH QUALITY (server UCT_AGENT_PROXY_NOTES): a read the server marks with `proxy` (its catalog's fixed sentence,
+// "Using SPY (S&P 500 ETF) as the S&P 500 stand-in.") is remembered for its turn, and the panel says it once beside the
+// answers (takeProxyNotes): every research answer that reads a declared stand-in discloses it, with no per-tool code.
+const proxyNotes = new Map()            // turnId → Set of sentences
+const MAX_PROXY_NOTE = 160
+// the catalog's ONE wording (study/catalog.py proxy_sentence); anything else is not shown — never a value, never free text
+const PROXY_SHAPE = /^Using [A-Z][A-Z0-9.-]{0,9} \([A-Za-z0-9&' -]{1,60} ETF\) as the [A-Za-z0-9&' -]{1,60} stand-in\.$/
+function noteProxy(turnId, envl) {
+  const s = typeof envl?.proxy === 'string' ? envl.proxy.trim() : ''
+  if (!s || s.length > MAX_PROXY_NOTE || !PROXY_SHAPE.test(s) || (envl.status !== 'ok' && envl.status !== 'partial')) return
+  if (!proxyNotes.has(turnId)) proxyNotes.set(turnId, new Set())
+  proxyNotes.get(turnId).add(s)
+}
+/** The proxy sentences this turn's reads carried, in read order, once each; the turn's set is cleared. */
+export function takeProxyNotes(turnId) {
+  const s = proxyNotes.get(turnId)
+  proxyNotes.delete(turnId)
+  return s ? [...s] : []
+}
+
 /** One gateway read. `turnId` groups the reads of one Agent turn (the server's per-turn budget). */
 export async function readData(kind, params = {}, { purpose = 'answer', turnId } = {}) {
   if (!serverServesData()) return refusedLocally(kind, params, 'the Agent data gateway is off')
   if (!turnId) return refusedLocally(kind, params, 'a turn id is required')
   const r = await agentDataRead({ kind, params, purpose, turn_id: turnId })
   if (!r.ok || !r.data || typeof r.data !== 'object') return refusedLocally(kind, params, r.error || 'the data gateway did not answer')
+  noteProxy(turnId, r.data)
   return r.data
 }

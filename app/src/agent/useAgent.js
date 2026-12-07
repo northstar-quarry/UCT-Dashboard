@@ -51,6 +51,7 @@ import { commitPlan, undoEntry, undoEntryFor } from './runtime'
 import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId } from './trace'
+import { takeProxyNotes } from './marketdata/client'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
@@ -1472,6 +1473,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // strings; a tap sends one as the member's own message). Never saved, never read into a model request.
       const nextOf = (a) => (Array.isArray(a?.next) && a.next.length ? { next: a.next.slice(0, 3).map(s => String(s).slice(0, 120)) } : {})
       answers.forEach((a, i) => push(views[i] ? { role: 'agent', present: views[i], text: a.text || '', ...nextOf(a) } : { role: 'agent', text: a.text, table: a.table || null, link: a.link || null, ...nextOf(a) }))
+      // RESEARCH QUALITY: a stand-in the answers read (the server's proxy sentence on their reads) is said once, as its
+      // own visible line, never only inside a collapsed Details (marketdata/client.js takeProxyNotes)
+      for (const s of takeProxyNotes(currentTurnId())) push({ role: 'outcome', text: s })
       // ⛔ W3 review B3: an answer whose capability says `storedAs` (journal.reviewTrades) is SHOWN now but never
       // stored as text or as a view — the transcript keeps only that capability's value-free marker
       // (also an ANSWER's own `storedAs`: a coach answer led by UCT's approved knowledge stores a citation-only marker)

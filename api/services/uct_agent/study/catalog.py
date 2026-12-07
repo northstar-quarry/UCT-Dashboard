@@ -198,6 +198,19 @@ PROXIES: dict = {
 }
 
 
+#: RESEARCH QUALITY (owner bar 2026-12-03, C:/w/pl-notes/RESEARCH-QUALITY-1207.md): the research reads OUTSIDE study.run
+#: whose answer is about ONE symbol's own prices. When the gateway's UCT_AGENT_PROXY_NOTES=1, an ok read of one of these
+#: kinds for a DECLARED proxy symbol carries `proxy` = proxy_sentence(..), and the panel shows it as its own line. study.run
+#: is not here: its answer already says it (present.proxy_lines). bars.daily is not here: it also answers plain quotes and
+#: ranges of a symbol the member named, where "stand-in" would claim a substitution nobody made.
+PROXY_DISCLOSED_KINDS = ("history.eventStudy", "seasonality.stock")
+
+
+def proxy_sentence(p: dict) -> str:
+    """The ONE member sentence for a declared proxy (study answers and gateway reads say it in the same words)."""
+    return f"Using {p['symbol']} ({p['what']}) as the {p['stands_for']} stand-in."
+
+
 def proxy_of(ds: Any, key: Any) -> Optional[dict]:
     """The proxy declaration of one series reference ({stands_for, what, symbol}), or None."""
     if not isinstance(key, dict):
