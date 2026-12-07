@@ -90,6 +90,10 @@ function indicator(def) {
   __checkOutputs(def.outputs);
   __def = def;
 }
+// ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
+// averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
+// time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (`__src`).
+var __dataSeries = null;
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
 var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
 var __i = 0;
@@ -97,7 +101,7 @@ var __n = 0;
 function __num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
 function __src(src) {
   if (typeof src === "number") return null;
-  var a = __S[src];
+  var a = __S[src] || (__dataSeries && __dataSeries[src]);
   if (!a) throw new Error("unknown series '" + src + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set before this line");
   return a;
 }
@@ -422,6 +426,16 @@ function __run(IN) {
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
   var userSet = Object.create(null);
+  __dataSeries = Object.create(null);
+  var __tails = Object.create(null);
+  for (var dq = 0; dq < declaredData.length; dq++) {
+    var did = String(declaredData[dq]), dcol = data[did];
+    if (!Array.isArray(dcol)) continue;
+    __dataSeries[did] = dcol.map(function (x) { return __num(x); });
+    var tail = did.split(":").pop().toLowerCase();
+    __tails[tail] = __tails[tail] === undefined ? did : null;
+  }
+  for (var tl in __tails) if (__tails[tl] && !__dataSeries[tl]) __dataSeries[tl] = __dataSeries[__tails[tl]];
   var __gap = Infinity; for (var g = 1; g < Math.min(n, 6); g++) if (t[g] - t[g - 1] > 0) __gap = Math.min(__gap, t[g] - t[g - 1]);
   var __daily = n > 1 ? __gap >= 72000000 : (typeof t[0] === "number" && t[0] % 86400000 === 0);
   var __sess = [];

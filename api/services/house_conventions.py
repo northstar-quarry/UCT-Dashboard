@@ -38,7 +38,10 @@ CONVENTIONS: Tuple[Tuple[str, "re.Pattern[str]", str], ...] = (
      "releaseAverage(source, N), never by hand."),
     ("label_changes", re.compile(r"\blabel\w*\s+(?:each|every)\s+change\b|\bmark\w*\s+(?:each|every)\s+change\b", re.I),
      "LABEL EACH CHANGE of a series: draw the series as a line in its own pane AND a label on each bar where its value "
-     "differs from the bar before, showing the new value. The labels ARE the marks: no separate marker or mark series."),
+     "differs from the bar before, showing the new value. The labels ARE the marks: no separate marker or mark series. "
+     "A CHANGE IS STRICT: both values exist and differ (x != x[1] with neither blank; in a script, prev !== null && "
+     "cur !== null && cur !== prev); the first value of the series and a blank before or after are never a change, and "
+     "a value equal to the one before is never labelled."),
     ("question", re.compile(r"^\s*(?:how|what|which|is|are|does|do|where|when)\b(?!.*\b(?:show|plot|draw|add|build|mark|chart|colou?r|highlight|label|shade|make|create|give me)\b)", re.I),
      "A QUESTION about the chart with no build word (show, plot, draw, add, build, mark, colour, label) is ANSWERED, not "
      "built: say in a few sentences how UCT reads it (the indicator and its usual levels) and offer to build it in one "
