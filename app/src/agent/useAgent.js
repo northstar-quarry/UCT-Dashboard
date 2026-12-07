@@ -3624,6 +3624,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const b = {
           conversationId: conversationRef.current, message: text, voice, pending,
           context: mem ? { ...context, conversation_memory: mem } : context, capabilities: r.manifest, manifestVersion: MANIFEST_VERSION, routing: r.routing, ...extra,
+          // PLAN REPAIR a3k (12-07): each short ref's KIND, beside the context (never in it: the model reads nothing new) — the
+          // server's plan validator tells an op aimed at a ref of the wrong kind from one aimed at an unknown ref
+          refKinds: Object.fromEntries(Object.entries(refMap || {}).map(([k, v]) => [k, v.kind])),
         }
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }
