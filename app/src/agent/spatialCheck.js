@@ -30,6 +30,30 @@ const NOT_TARGET_PREP = /\b(?:except(?:\s+for)?|but(?:\s+not)?|other than|apart 
 const ROW_WORD = { top: 'first', upper: 'first', first: 'first', bottom: 'last', lower: 'last', last: 'last', middle: 'middle', center: 'middle', centre: 'middle', second: 1, third: 2 }
 const COL_WORD = { left: 'first', first: 'first', right: 'last', last: 'last', middle: 'middle', center: 'middle', centre: 'middle', second: 1, third: 2 }
 const WHOLE_LINE = /\b(?:the|my)\s+(top|bottom|upper|lower|middle|cent(?:er|re)|first|second|third|last|left|right)\s+(row|column)\b(?!['’]s)/gi
+// ⭐ (2026-12-07, C:/w/pl-notes/CHART-EXEC-FAILURES-1207.md; Baseline 1 own-bottom-two-hourly) a WHOLE line said by its side and
+// its COUNT ("the bottom two", "the left two charts") or by its side and a plural noun ("the bottom charts") is that line —
+// only when the board's line on that side holds exactly that many charts (a count that is not the line's size stays unread,
+// and is asked about as before). Rewritten to the line's own words ("the bottom row") before the readers run, so every rule
+// that reads a line (targets, exclusions, counts) reads this one the same way. Structural: side + count + the live board.
+const SIDE_COUNT = /\b(the|my)\s+(top|bottom|upper|lower|left|right)\s+(?:(two|three|four)(?:\s+(?:charts|ones))?|(charts|ones))\b(?!['’]s)(?=\s+(?:to|on|in|at|as|alone|and|but|hourly|daily|weekly|monthly)\b|\s*[,.;!?]|\s*$)/gi
+const COUNT_WORD = { two: 2, three: 3, four: 4 }
+// …and a DEGREE word before a keep-tail ("leave the top two EXACTLY as they are", "just as it is", "precisely the same") is
+// that tail: every exclusion reader below reads "as they are", none of them reads "exactly as they are" (the unplaced net then
+// asked about a phrase every other reader had placed). Dropped here, once, for all of them — the tails are STRONG_TAIL's own
+// (built on first use: STRONG_TAIL is declared further down this module).
+let DEGREE_TAIL = null
+const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b(?:exactly|just|precisely)\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
+export function lineCountForm(text, charts = []) {
+  const t = String(text ?? '').replace(degreeTail(), '')
+  if (!Array.isArray(charts) || charts.length < 2) return t
+  return t.replace(SIDE_COUNT, (all, det, side, count, _noun, pluralNoun) => {
+    const axis = /^(?:left|right)$/i.test(side) ? 'column' : 'row'
+    const line = pickLine(linesOf(charts, axis), side.toLowerCase(), axis)
+    if (!line || line.length < 2) return all
+    if (count ? COUNT_WORD[count.toLowerCase()] !== line.length : !pluralNoun) return all
+    return `${det} ${side} ${axis}`
+  })
+}
 const PLACE_BEFORE = /\b(?:first|second|third|last|middle|cent(?:er|re)|left(?:most)?|right(?:most)?|top(?:most)?|bottom(?:most)?|upper(?:most)?|lower(?:most)?)\s+(?:chart|one|cell|pane|panel|graph)\s+(?:in|of|on|along|from)\s*$/i
 // a relation whose anchor is NAMED (not "this / it / the selected one"): "beside the top-left chart", "above the NVDA chart"
 const REL_NAMED = /\b(beside|next to|alongside|above|over|on top of|below|under(?:neath)?|beneath|(?:to the |on the )?left of|(?:to the |on the )?right of|(?:one\s+step\s+)?(?:in\s+)?diagonally(?:\s+in(?:wards?)?)?\s+from)\s+(the\s+(?!(?:one|chart)\b)[a-z0-9 -]{1,30}?\s*(?:chart|one|cell|pane|graph|corner))\b/gi
@@ -1047,7 +1071,8 @@ function withoutNonChartSetCues(text) {
  *  a set that is not charts excludes no chart (withoutNonChartSetCues). */
 export const gateExcludedCharts = (text, charts = [], sel = null, opts = {}) => excludedCharts(charts.length === 1 ? withoutNonChartSetCues(text) : text, charts, sel, opts)
 /** The charts an exclusion in the words names (by symbol, position, order, or "this one" = the click). */
-export function excludedCharts(text0, charts = [], sel = null, opts = {}) {
+export function excludedCharts(text00, charts = [], sel = null, opts = {}) {
+  const text0 = lineCountForm(text00, charts)          // "leave the top two alone": the top row, when it holds two
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the one left of AAPL") is read whole, first, and blanked for every
   // reader below — none of them may read its anchor as the exclusion or its relation as one from the click
   const anchorRel = anchorRelExclusions(text0, charts, sel, opts?.subject || null)
@@ -2029,7 +2054,8 @@ export function relationAnchor(text, charts = [], sel = null) {
  * The constraints the words state over a board → { allowed: Set|null, excluded: Set, count: N|null, plural: bool, notes }.
  * `allowed` null = the words state no target set (the plan is left to the screens before this one).
  */
-export function spatialConstraints(text0, charts = [], sel = null, opts = {}) {
+export function spatialConstraints(text00, charts = [], sel = null, opts = {}) {
+  const text0 = lineCountForm(text00, charts)          // "the bottom two charts": the bottom row, when it holds two
   const out = { allowed: null, excluded: new Set(), count: null, plural: false, why: [] }
   // (H-RDR-1 follow-up) an ANCHOR-RELATIVE exclusion ("except the chart under the top-right one") states no target and no
   // relation from the click: blanked for every reader here (its chart is excludedCharts' — read on the words as said, below)

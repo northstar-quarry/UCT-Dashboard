@@ -1,0 +1,61 @@
+// A whole LINE said by its side and count ("the bottom two", "the left two charts") or side and plural noun ("the bottom
+// charts"), and a DEGREE word before a keep-tail ("exactly as they are"): spatialCheck.lineCountForm, read at the entry of
+// spatialConstraints and excludedCharts (Baseline 1 own-bottom-two-hourly; C:/w/pl-notes/CHART-EXEC-FAILURES-1207.md).
+// Only when the line on that side holds EXACTLY that many charts; anything else stays unread and is asked about, as before.
+import { describe, it, expect, beforeAll } from 'vitest'
+import { registerBuiltins } from './builtins'
+import { getCapability, getTargetKind } from './capabilities'
+import { spatialConstraints, excludedCharts, checkSpatialConstraints, lineCountForm, UNPLACED } from './spatialCheck'
+import { makeBoard } from './__fixtures__/board'
+
+beforeAll(() => { registerBuiltins() })
+const cell = (id, x, y, w = 12, h = 10) => ({ id, type: 'chart', x, y, w, h, color: 'N' })
+// 2×2: SPY QQQ / NVDA TSLA
+const FOUR = () => makeBoard(['c1', 'c2', 'c3', 'c4'].map((id, i) => cell(id, (i % 2) * 12, Math.floor(i / 2) * 10)), { 'N:c1': 'SPY', 'N:c2': 'QQQ', 'N:c3': 'NVDA', 'N:c4': 'TSLA' })
+// two on top, THREE on the bottom
+const TWO_THREE = () => makeBoard([cell('t1', 0, 0), cell('t2', 12, 0), cell('b1', 0, 10, 8), cell('b2', 8, 10, 8), cell('b3', 16, 10, 8)],
+  { 'N:t1': 'SPY', 'N:t2': 'QQQ', 'N:b1': 'NVDA', 'N:b2': 'TSLA', 'N:b3': 'AMD' })
+const live = (b) => b.host.charts.list()
+const k = (t, b) => { const r = spatialConstraints(t, live(b), null, {}); return { allowed: r.allowed ? [...r.allowed].sort() : null, excluded: [...r.excluded].sort() } }
+const tf = (refs) => refs.map(r => ({ action: 'chart.setTimeframe', target: r, args: { timeframe: '60' } }))
+const check = (b, t, refs) => checkSpatialConstraints({ host: b.host, ops: tf(refs), text: t, getTargetKind, getCapability })
+
+describe('a line by side + count / plural noun is that line', () => {
+  it.each([
+    ['change the bottom two charts to hourly', ['c3', 'c4']],
+    ['make the bottom two hourly', ['c3', 'c4']],
+    ['make the top two weekly', ['c1', 'c2']],
+    ['make the bottom charts hourly', ['c3', 'c4']],
+    ['make the left two charts weekly', ['c1', 'c3']],
+    ['make the right two weekly', ['c2', 'c4']],
+  ])('"%s" → %j', (t, want) => expect(k(t, FOUR()).allowed).toEqual(want))
+  it('the owner\'s sentence: the bottom row allowed, the top row excluded, nothing unplaced; the right plan passes', () => {
+    const t = 'Change the bottom two charts to hourly timeframes and leave the top two exactly as they are.'
+    expect(k(t, FOUR())).toEqual({ allowed: ['c3', 'c4'], excluded: ['c1', 'c2'] })
+    expect(check(FOUR(), t, ['c3', 'c4'])).toBeNull()
+  })
+})
+
+describe('never over-reads: anything else stays unread (and is asked), as before', () => {
+  it('a count that is NOT the line\'s size ("the bottom two" with three on the bottom) is not the line', () => {
+    expect(lineCountForm('make the bottom two hourly', live(TWO_THREE()))).toBe('make the bottom two hourly')
+    expect(k('make the bottom two hourly', TWO_THREE()).allowed).toBeNull()
+    expect(k('make the top two hourly', TWO_THREE()).allowed).toEqual(['t1', 't2'])       // two on top: it is
+  })
+  it('a plan on the WRONG line is still asked (the rail protects the words)', () => {
+    expect(check(FOUR(), 'make the bottom two charts hourly', ['c1', 'c2'])?.ask).toBeTruthy()
+    expect(check(FOUR(), 'make the bottom two hourly and leave the top two exactly as they are', ['c1', 'c3'])?.ask).toBeTruthy()
+  })
+  it('a count without a line ("two charts"), a line word on something else ("the bottom two bars"), a single chart: unchanged', () => {
+    for (const t of ['make two charts hourly', 'hide the bottom two bars', 'make the top one weekly', 'make the bottom two rows hourly'])
+      expect(lineCountForm(t, live(FOUR()))).toBe(t)
+  })
+  it('the degree word goes only before a keep-tail ("exactly 50", "just the RSI" are untouched)', () => {
+    for (const t of ['set it to exactly 50', 'add just the RSI', 'leave it exactly where I put the line'])
+      expect(lineCountForm(t, live(FOUR()))).toBe(t)
+    expect(lineCountForm('leave the top row exactly as they are', live(FOUR()))).toBe('leave the top row as they are')
+  })
+  it('an exclusion the board cannot place is still UNPLACED ("leave the middle two alone" on a 2×2)', () => {
+    expect([...excludedCharts('make them weekly and leave the middle two alone', live(FOUR()), null)]).toContain(UNPLACED)
+  })
+})
