@@ -5211,7 +5211,7 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     clamp = False
     if tf in _INTRADAY_TFS_SET and n > 0:
         try:
-            clamp = bool(session_clamp_applies(t))
+            clamp = not _clamp_exempt(t)       # the serve path's own switch (`_fmt_sqlite_bars`): one answer for both
         except Exception:                  # noqa: BLE001 - a clamp that cannot be read: the read as it was
             clamp = False
     k, cap = n, _READ_NEWEST_CAP(n)

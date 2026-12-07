@@ -433,7 +433,7 @@ def test_end_to_end_a_covered_1m_read_is_served_from_sqlite(monkeypatch, tmp_pat
         assert out["m1"] == 1
         bars_fetch.cache.delete_prefix("bars_AAA_1_")
         bars_fetch.set_request_interactive(True)
-        resp = bars_fetch._get_bars_inner("AAA", "1", 600)
+        resp = bars_fetch._get_bars_inner("AAA", "1", 300)   # (2026-12-07) 300: the 600 stored minutes reach back past 04:00 ET, and depth now counts only the rows the session clamp keeps (read_newest)
         assert bars_fetch.get_serve_layer() == "sqlite"
         body = json.loads(resp.body)
         assert body["bars"][-1]["v"] == 777 and body["bars"][-1]["h"] == 12
