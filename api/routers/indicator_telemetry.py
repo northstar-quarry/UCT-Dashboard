@@ -68,6 +68,14 @@ def track_event(body: EventBody, user: dict = Depends(get_current_user)) -> dict
         import_id=body.import_id, dialect=body.dialect,
         **(body.props or {}),
     )
+    # ⭐ LEARNING LOOP P1 -- an Undo or a reading-chip flip is also a trouble event, joined server-side to the
+    # conversation's last ask (`indicator_demand.record_trouble_signal`; never raises, never changes this answer)
+    props = body.props or {}
+    signal = "reading_flip" if body.event == "reading_flip" else (
+        "undone" if body.event == "studio_action" and props.get("action") == "undone" else None)
+    if signal:
+        from api.services import indicator_demand
+        indicator_demand.record_trouble_signal(user, props.get("conversation_id"), signal)
     return {"ok": True, "logged": logged}
 
 

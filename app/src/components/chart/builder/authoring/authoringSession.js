@@ -255,7 +255,11 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
     if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
   const typedUndo = typedUndoTurn(before, words, gateCtx)
-  if (typedUndo) return typedUndo
+  if (typedUndo) {
+    // ⭐ learning loop P1: a TYPED undo is the same trouble signal as the Undo press (`useIndicatorConversation.undo`)
+    if (typedUndo.ok) logStudioAction(before.lineage, 'undone', { surface: 'studio' })
+    return typedUndo
+  }
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
   return renameTurn(before, soleName, { gateCtx, memberWords: words })
