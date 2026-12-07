@@ -253,9 +253,17 @@ _KIND_LABELS_RULE = ("TARGETS: every ref in <workspace_context> lists `targets` 
                      "target must be a ref whose `targets` include its action's target kind.")
 
 
+def kind_labels_mode() -> str | None:
+    """UCT_AGENT_KIND_LABELS: "1" = FULL (each catalog line names the join key + the TARGETS rule line); "rule" = RULE-ONLY
+    (master's catalog lines byte for byte + the TARGETS rule line); unset / anything else = off. Both modes stamp context labels
+    (the browser) and label only a request whose context carries them (F2)."""
+    v = os.environ.get(KIND_LABELS_ENV, "").strip()
+    return "full" if v == "1" else ("rule" if v == "rule" else None)
+
+
 def kind_labels_enabled() -> bool:
-    """Kind labels: served only when the server's own flag is exactly "1"."""
-    return os.environ.get(KIND_LABELS_ENV, "").strip() == "1"
+    """Kind labels in either mode (the config key and the browser's context labels)."""
+    return kind_labels_mode() is not None
 
 
 #: whether THIS request's context carries `targets` (set by run_turn; the prompt builders read it). Default False: a prompt built
@@ -278,9 +286,10 @@ def kind_labels_active() -> bool:
 
 
 @contextlib.contextmanager
-def kind_labels_request(context: Any):
-    """Build prompts as for a request with this context (tests and any builder outside run_turn)."""
-    token = _KIND_LABELS_REQUEST.set(context_has_targets(context))
+def kind_labels_request(context: Any, labelled: bool | None = None):
+    """Build prompts as for a request with this context (or an explicit `labelled`: a resumed v2 turn's own decision), reset in
+    a finally."""
+    token = _KIND_LABELS_REQUEST.set(context_has_targets(context) if labelled is None else bool(labelled))
     try:
         yield
     finally:
@@ -1287,11 +1296,14 @@ def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, l
     return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
 
 
-def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
+def _catalog_lines(capabilities: list[dict], lean: bool = False, labels: bool | None = None) -> list[str]:
     """One line per action (its args, risk, Undo truth, summary and — unless lean — hints), long id lists,
     and the breadth rule when breadth.show is among them."""
     lines = []
-    labels = kind_labels_active()
+    # KIND LABELS: `labels` None = this request's state (flag AND a labelled context); False = never (planner v2's per-tool
+    # descriptions). Per-line labels only in FULL mode; the TARGETS rule line in either mode.
+    labels = kind_labels_active() if labels is None else labels
+    per_line = labels and kind_labels_mode() == "full"
     for a in capabilities:
         props = ", ".join(f"{k}: {_arg_text(v)}" for k, v in a["args"]["properties"].items())
         risk = ", needs confirmation" if a["risk"] == "confirm" else ""
@@ -1299,7 +1311,7 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
             risk += ", permanent -- no Undo"
         elif a.get("undo") == "none":
             risk += ", no Undo"
-        tgt = f"{a['target']}, a ref whose targets list {a['target']}" if labels and a['target'] else a['target']
+        tgt = f"{a['target']}, a ref whose targets list {a['target']}" if per_line and a['target'] else a['target']
         line = f"- {a['name']}({props}) [target: {tgt}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
@@ -3104,9 +3116,47 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     request is classified there FIRST and reaches the planner only through it, with playbook.* removed. "gate" (a
     chart / none turn): #768's knowledge-first backstop stays on although no playbook.* capability is offered;
     "gate_kn": and E-1's own word check (evidence.playbook_worded) found the message playbook-worded."""
-    # KIND LABELS (#4205 blind review F2): this request's prompts label targets only when it carries them (any context ref
-    # with `targets`) — the server flag alone never adds a TARGETS line the context cannot answer
-    _KIND_LABELS_REQUEST.set(context_has_targets(context))
+    # KIND LABELS (#4205 blind review F2, N1): this request's prompts label targets only when the flag is on AND its context
+    # carries them; the request state is set for THIS call and reset in a finally (never leaks to the next request on a thread)
+    with kind_labels_request(context):
+        return _run_turn(message=message, context=context, history=history, capabilities=capabilities, pending=pending, recent_outcome=recent_outcome, caller=caller, manifest_version=manifest_version, routing=routing, conversation_title=conversation_title, on_event=on_event, stream_caller=stream_caller, reroute=reroute, interpreter=interpreter, repair=repair, reference=reference, headline=headline, answer_only=answer_only, v2=v2, _e1=_e1, items=items, ref_targets=ref_targets)
+
+
+def _run_turn(*, message: str, context: dict, history: list[dict], capabilities: list | None = None,
+             pending: dict | None = None, recent_outcome: str | None = None,
+             caller: Callable[..., Any] | None = None, manifest_version: int | None = None,
+             routing: dict | None = None, conversation_title: str | None = None,
+             on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
+             meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
+             reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
+             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
+    """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
+    `v2` (Wave 1 A-04; the router passes it ONLY when UCT_AGENT_PLANNER=v2 and the turn streams): the planner v2
+    arguments {wait_step, turn_token[, resume, resume_result]} — the turn is served by turn_v2.run_turn_v2, the
+    tool-use step loop. Absent (the default, and always when the flag is unset) this function runs exactly as before.
+    `on_event` (streaming, optional): receives {"t": "delta", "text"} for an answer's reply as it is
+    written (ReplyStream's gate), {"t": "retract"} when streamed text will not be the answer after all
+    (research follows), and {"t": "status", "stage": "research"} when a web search starts. Nothing else —
+    never a plan's words, never research results, never values from a local-only lookup.
+    `conversation_title`: the chat's current name, passed ONLY while the Agent may still name it
+    (never after the member renamed it); `title` is the model's cleaned suggestion or None.
+    `meter` (budget.Meter, the /turn route): every paid call is admitted and settled through it;
+    `reroute` names this request's first call as its reroute in the spend ledger.
+    `interpreter` "nl1" (NL-1, model-first): honoured ONLY when the server's UCT_AGENT_NL1 flag is on —
+    then the whole catalog is read compact (never routed), NL-1's rules and glossary join the cached system
+    prompt, and the envelope carries choice refs and `correction`. Otherwise the request is served as today.
+    `repair` (NL-1 only; the browser's ONE repair, sent as a reroute of the same request so it shares that
+    request's 2-call ceiling): UCT's planner refused the previous plan for these reasons — the model plans
+    again with them in view. A repair request is never repaired again. With NL-1 and no `repair`, a plan the
+    SERVER would reject (unknown action, arguments off-schema, a target the browser never offered) is sent
+    back to the model once, in this request, if a call is left; the result passes every check as usual.
+    `headline` (News -> Agent, news.py): ONE stored UCT News headline the SERVER read by its id, shown to the
+    model as data with news.RULES. `answer_only` (the News Ask box): no web research runs and any op the model
+    writes is dropped -- the turn can only answer.
+    `_e1` (internal): this call is E-1's own planner call (knowledge/evidence.py). While Brain is on, every other
+    request is classified there FIRST and reaches the planner only through it, with playbook.* removed. "gate" (a
+    chart / none turn): #768's knowledge-first backstop stays on although no playbook.* capability is offered;
+    "gate_kn": and E-1's own word check (evidence.playbook_worded) found the message playbook-worded."""
     if not _e1:
         _args = dict(locals())
         from api.services.uct_agent.knowledge import evidence as _evidence

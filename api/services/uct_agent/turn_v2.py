@@ -475,9 +475,31 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
     browser's outcome for the step it paused on). Returns {envelope, usage, title, paused, turn_token[, state]}.
     `on_event` receives {"t":"step", …} per step; `wait_step(step_id)` blocks for the browser's step_result
     (None = timed out). Raises TurnError with a member sentence; BudgetRefused passes through untouched."""
+    # KIND LABELS (#4205 blind review, option a): v2's prompts are labelled from v2's OWN request context — the flag on AND the
+    # context carries `targets` — set for this call and reset in a finally. A paused turn's tools and system are built once at its
+    # start and kept in its state, so a resume (context {}) never relabels them mid-turn.
+    with t1.kind_labels_request(context, _labelled(context, resume)):
+        return _run_turn_v2(message=message, context=context, history=history, capabilities=capabilities, pending=pending, caller=caller, on_event=on_event, wait_step=wait_step, turn_token=turn_token, resume=resume, resume_result=resume_result, reference=reference, repair=repair, step_groups=step_groups)
+
+
+def _labelled(context: Any, resume: dict | None) -> bool:
+    """A new turn: its own context carries `targets`. A resumed one: the decision its start recorded (the resume has no context)."""
+    return bool(resume.get("kind_labels")) if isinstance(resume, dict) else t1.context_has_targets(context)
+
+
+def _run_turn_v2(*, message: str, context: dict, history: list[dict], capabilities: list | None = None,
+                pending: dict | None = None, caller: Callable[..., Any] | None = None, meter=None,
+                on_event: Callable[[dict], None] | None = None, wait_step: Callable[[str], dict | None] | None = None,
+                turn_token: str | None = None, resume: dict | None = None, resume_result: dict | None = None,
+                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False, **_ignored) -> dict:
+    """One v2 turn, or the continuation of a paused one (`resume` = the parked state, `resume_result` = the
+    browser's outcome for the step it paused on). Returns {envelope, usage, title, paused, turn_token[, state]}.
+    `on_event` receives {"t":"step", …} per step; `wait_step(step_id)` blocks for the browser's step_result
+    (None = timed out). Raises TurnError with a member sentence; BudgetRefused passes through untouched."""
     caller = caller or t1._default_caller
     if resume is None:
         state = _start(message, context, history, capabilities, pending, reference, repair, meter, turn_token)
+        state["kind_labels"] = t1._KIND_LABELS_REQUEST.get()          # KIND LABELS: kept for this turn's resumes
         # V2-G2 (review #782): plan groups only for a browser that DECLARED it runs them as one plan (TurnIn.stepGroups);
         # an older browser gets the old one-step-at-a-time stream, where a card holds back the steps after it
         state["step_groups"] = step_groups is True
@@ -537,6 +559,8 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
         parts.append(t1.BREADTH_RULE)
     if UNDO_ACTION in {a["name"] for a in caps}:
         parts.append(V2_UNDO_RULE)                    # v2-readiness-2: only when the browser offers its Undo
+    if t1.kind_labels_active():                       # KIND LABELS: the request carries `targets` (both modes; v1's same line)
+        parts.append(t1._KIND_LABELS_RULE)
     system = [{"type": "text", "text": "\n\n".join(parts), "cache_control": {"type": "ephemeral"}}]
     blocks = [t1._block("workspace_context", context)]
     if pending:

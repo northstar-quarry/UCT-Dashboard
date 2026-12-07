@@ -4195,6 +4195,21 @@
       "status": "dark",
       "note": "TERM-085: one sentence under the wire's regime banner naming the surface it came from; this repo carries only the styling (app/src/pages/MorningWire.module.css .rd-surface). Default OFF in the engine. Ledgered HERE because morning-wire has no flag ledger and the dashboard renders its output; arming is a morning-wire config change on the local engine box (CONFIG or env), the owner's call. Reversal: unset it; the dashboard renders nothing when the engine emits no line."
     },
+    "UCT_AGENT_KIND_LABELS": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn.py::kind_labels_mode (read per call; '1' = full, 'rule' = rule-only, anything else = off)",
+      "kind": "config",
+      "status": "dark",
+      "where": [],
+      "since": "2026-12-07",
+      "default": "unset (off)",
+      "values": [
+        "1",
+        "rule"
+      ],
+      "owner": "owner",
+      "note": "DARK until a model benchmark decides (rule-only arm first). '1' = FULL: every context ref carries `targets` (the target kinds whose adapters accept it), each catalog line names that join key, plus one TARGETS rule line. 'rule' = RULE-ONLY: the same context labels and master's catalog lines byte for byte, plus the one TARGETS rule line. Either mode labels only a request whose context carries targets, in planner v1 and v2 alike; /api/agent/config says kind_labels: true in both. Unset / any other value = off, byte-identical to master."
+    },
     "UCT_AGENT_ISOLATED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/marketdata/gateway.py::isolated_kinds (read per call; == '1' is on)",
