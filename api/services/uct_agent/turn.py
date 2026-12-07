@@ -139,6 +139,8 @@ MAX_HINTS = 1000
 #: (app/src/agent/capabilityTextLimits.test.js) reads the limit from HERE, never a retyped copy.
 MAX_SUMMARY = 400
 MAX_SHAPE = 600          # W1.1: a capability's exact-shape example (manifest `shape`), printed under its catalog line
+#: 2026-12-07 a capability's tool-choice lines (manifest `choose`: "Use it for: … Not for: …"), printed on its catalog line
+MAX_CHOOSE = 500
 _CAP_NAME = re.compile(r"^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$")
 _SCHEMA_KEYS = {"type", "properties", "required", "additionalProperties", "enum", "const",
                 "items", "anyOf", "description"}
@@ -308,6 +310,9 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
             "args": args,
             # W1.1 R-01 (LT-3): the capability's exact-shape example for the catalog (see _catalog_lines)
             "shape": str(c.get("shape"))[:MAX_SHAPE] if c.get("shape") else None,
+            # 2026-12-07 (app/src/agent/qa/toolChoiceLint.test.js): when to pick this action and when another one that claims
+            # the same words — kept only when the browser sent it (every other entry is as before)
+            **({"choose": str(c.get("choose"))[:MAX_CHOOSE]} if isinstance(c.get("choose"), str) and c.get("choose").strip() else {}),
             # W1.1 R-01 (LT-3): the capability's OWN tolerance declarations, honoured by normalize_args — never
             # invented here. A malformed declaration is dropped (logged), never the capability.
             **_tolerance_of(name, args, c),
@@ -1242,6 +1247,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         line = f"- {a['name']}({props}) [target: {a['target']}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
+        if a.get("choose"):                      # 2026-12-07: tool-choice lines (when this action, when another), lean too
+            line += f" {a['choose']}"
         lines.append(line)
         if a.get("shape") and not lean:
             # W1.1 R-01 (LT-3): the capability's OWN exact-shape example (manifest `shape`), under its line — the
