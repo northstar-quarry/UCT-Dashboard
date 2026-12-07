@@ -41,6 +41,7 @@ from api.services.uct_agent.marketdata import ftd_read as ftr
 from api.services.uct_agent.marketdata import gateway as gw
 from api.services.uct_agent.marketdata import ratings as rtg
 from api.services.uct_agent.marketdata import revenue_segments_read as rsr
+from tests._thread_starts import record_thread_starts
 
 REPO = Path(__file__).resolve().parents[1]
 MODULES = (ehr, arr, rsr, ftr, cdr)
@@ -197,12 +198,7 @@ def world(monkeypatch, tmp_path):
 def work(monkeypatch):
     """Counts the work a turn must never cause: every thread started (by name)."""
     seen = {"threads": []}
-    real_start = threading.Thread.start
-
-    def start(self):
-        seen["threads"].append(self.name)
-        return real_start(self)
-    monkeypatch.setattr(threading.Thread, "start", start)
+    record_thread_starts(monkeypatch, seen["threads"])     # only this test's own starts (tests/_thread_starts.py)
     return seen
 
 
@@ -580,8 +576,7 @@ def test_the_member_paths_own_readers_do_that_work_in_the_same_state_so_the_rail
     EH.history(SYM)                                                      # the route's reader registers the stock
     assert SYM in EH.tracked()
     started = []
-    real_start = threading.Thread.start
-    monkeypatch.setattr(threading.Thread, "start", lambda self: started.append(self.name) or real_start(self))
+    record_thread_starts(monkeypatch, started)                                    # only this test's own starts (tests/_thread_starts.py)
     monkeypatch.setattr(RS, "fmp_leg", _fmp_seg)
     assert _read(rsr.KIND)["status"] == "unavailable" and started == []
     RS.get_segments(SYM, "annual", wait_s=10)

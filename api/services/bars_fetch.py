@@ -1613,21 +1613,36 @@ def _wm_period_start(tf: str, key: int) -> int:
     return int(s[:6] + "01")
 
 
-def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int):
-    """The W/M periods the stored daily derives from the period holding `wm_last` onward (iso bars), or None."""
+def _wm_note(note, reason: str) -> None:
+    """Tell `note` (the seed builder's counter, ffseed.py `OVERLAY_REASONS`) why nothing was derived. Never raises."""
+    if note is not None:
+        try:
+            note(reason)
+        except Exception:                  # noqa: BLE001 - a counter never changes an answer
+            pass
+
+
+def _wm_derived_periods(ticker_up: str, tf: str, wm_last: int, note=None):
+    """The W/M periods the stored daily derives from the period holding `wm_last` onward (iso bars), or None
+    (`note`, when given, is told why: `_wm_note`)."""
     start = _wm_period_start(tf, wm_last)
     rows = _sqlite.get_bars_since(ticker_up, "D", start - 1)
     if not rows:
+        _wm_note(note, "daily-empty")
         return None
     # ⛔⛔ (delta review of #3001) a daily with a hole in the span derives NOTHING: deriving rewrote an EARLIER, completed
     # week/month from the holed daily over a correct stored row (`_wm_ahead_of_daily` checks only the last period)
     if not _wm_daily_contiguous(rows, start):
         _ls = _wm_listing_start(ticker_up, tf)
         if not (_ls and _ls > start and _wm_daily_contiguous(rows, _ls)):
+            _wm_note(note, "daily-hole")
             return None
     daily = _fmt_sqlite_bars(rows, "D", ticker_up)
     periods = _resample_weekly_iso(daily, ticker_up) if tf == "W" else _resample_monthly_iso(daily, ticker_up)
-    return [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
+    out = [p for p in periods if int(p["t"].replace("-", "")) >= int(wm_last)] or None
+    if out is None:
+        _wm_note(note, "no-period")
+    return out
 
 
 def _wm_differs(held, p) -> bool:
@@ -1653,7 +1668,7 @@ def _wm_ahead_of_daily(held, p) -> bool:
 
 
 def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D_UNREAD, *,
-                daily_current: bool = False, write: bool = True):
+                daily_current: bool = False, write: bool = True, note=None):
     """READ PATH (review of #2742): (rows, last_ts) with the periods the stored LIVE daily derives laid over the stored
     W/M rows, from the period holding the stored tail onward, when that reaches the daily tail's period; None otherwise.
     The answer carries them whatever happens to their write: the differing periods are written on a deduped background
@@ -1664,25 +1679,35 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
     written over: None, and the old path serves and revalidates it. `d_last`: the stored daily tail, if already read.
     `daily_current` / `write` (the seed builder, api/services/ffseed.py `wm_full_window`): the caller itself vouches
     that the stored daily runs through the session it builds for (so this process's live-daily state is not asked:
-    the worker runs no daily poll), and asks for the answer ONLY: no background write is started."""
+    the worker runs no daily poll), and asks for the answer ONLY: no background write is started. `note` (the seed
+    builder's counter): told the ONE reason this answers None (`_wm_note`); it changes no answer."""
     try:
         if d_last is _D_UNREAD:
             d_last = _sqlite.get_last_ts(ticker_up, "D")
         source = "stored" if daily_current else _wm_daily_source(ticker_up, d_last)
         if source is None or not d_last:
+            _wm_note(note, "no-source")
             return None
         wm_last = int(stored_rows[-1][0])
-        periods = _wm_derived_periods(ticker_up, tf, wm_last)
-        if not periods or int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
+        periods = _wm_derived_periods(ticker_up, tf, wm_last, note)
+        if not periods:
+            return None
+        if int(periods[-1]["t"].replace("-", "")) != _wm_key_of(tf, int(d_last)):
+            _wm_note(note, "tail-period")
             return None
         by = {int(r[0]): tuple(r) for r in stored_rows}
         # (review of #3023) on BOTH sources: a stored row holding trading the daily lacks is never served over or
         # written over with the daily's partial bar
-        if _wm_ahead_of_daily(by.get(int(periods[-1]["t"].replace("-", ""))), periods[-1]):
+        _held1 = by.get(int(periods[-1]["t"].replace("-", "")))
+        if _wm_ahead_of_daily(_held1, periods[-1]):
+            # which half of the rule: a range the daily does not reach, or only more volume inside the daily's range
+            _wm_note(note, "ahead-range" if (float(_held1[2]) > float(periods[-1]["h"])
+                                             or float(_held1[3]) < float(periods[-1]["l"])) else "ahead-volume")
             return None
         _held0 = by.get(int(periods[0]["t"].replace("-", "")))
         if _held0 is not None and not _wm_same_basis(
                 periods[0]["o"], _held0[1], ticker_up, _wm_period_start(tf, int(periods[0]["t"].replace("-", "")))):
+            _wm_note(note, "basis")
             return None                    # (follow-up to #3001) the daily is on another price basis than the W/M table
         todo = [p for p in periods if _wm_differs(by.get(int(p["t"].replace("-", ""))), p)]
         for p in periods:
@@ -1700,6 +1725,7 @@ def _wm_overlay(ticker_up: str, tf: str, stored_rows: list, bars: int, d_last=_D
                 todo.append(p)
             by[k] = row
     except Exception:                      # noqa: BLE001 — the read serves the store as it is
+        _wm_note(note, "error")
         return None
     if write and todo and not _roles.defer_to_leader("wm-write", f"{ticker_up}_{tf}"):
         _bounded_job(f"wmderive_{ticker_up}_{tf}",

@@ -2,6 +2,7 @@
 // Optimized: chart instance reuse, O(n) HVC, memoized data transforms
 // ⭐⭐ the script lane's sandbox, installed for the chart (never in a worker's graph)
 import './chart/engine/jsLane/install.js'
+import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone } from './chart/anchorHistory'
 import { resolveHighlightTimes } from './chart/highlightBars'
@@ -3316,25 +3317,18 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
 
   const startIdx = Math.max(0, Math.floor(visRange.from))
   const endIdx = Math.min(filteredBars.length - 1, Math.ceil(visRange.to))
-  const visBars = filteredBars.slice(startIdx, endIdx + 1)
-  if (!visBars.length) return
-
-  let minP = Infinity, maxP = -Infinity
-  for (const b of visBars) { if (b.l < minP) minP = b.l; if (b.h > maxP) maxP = b.h }
-  if (maxP <= minP) return
-
-  const N = Math.max(8, Math.min(50, vpCfg.bins || 24))
-  const bucketSize = (maxP - minP) / N
-  const bins = new Float64Array(N)
-  for (const b of visBars) {
-    const tp = (b.h + b.l + b.c) / 3
-    const idx = Math.min(N - 1, Math.floor((tp - minP) / bucketSize))
-    bins[idx] += b.v
-  }
-
+  // (coverage item 9) visible, fixed (anchored at `anchorTime`) or the newest session; computed by
+  // `volumeProfileCompute.js` (POC, 70% value area, HVN / LVN as local extrema)
+  const rangeBars = profileRange(filteredBars, vpCfg, filteredBars.slice(startIdx, endIdx + 1))
+  // the price scale's own tick sizes the rows in whole ticks, as TradingView does (`volumeProfileCompute.js`)
+  let tick = null
+  try { tick = series.options()?.priceFormat?.minMove ?? null } catch { /* no options: exact rows */ }
+  const prof = volumeProfile(rangeBars, { bins: Math.max(8, Math.min(50, vpCfg.bins || 24)), valueAreaPct: vpCfg.valueAreaPct || 70, tick })
+  if (!prof) return
+  const { rows: bins, minP, step: bucketSize, poc } = prof
+  const N = bins.length
   let maxVol = 0
-  let poc = 0
-  for (let i = 0; i < N; i++) { if (bins[i] > maxVol) { maxVol = bins[i]; poc = i } }
+  for (let i = 0; i < N; i++) if (bins[i] > maxVol) maxVol = bins[i]
   if (!maxVol) return
 
   const maxBarW = width * 0.15
@@ -3347,8 +3341,29 @@ function drawVolumeProfile(canvas, chart, series, filteredBars, vpCfg) {
     if (yTop == null || yBot == null) continue
     const barH = Math.max(1, Math.abs(yBot - yTop))
     const barW = (bins[i] / maxVol) * maxBarW
+    ctx.globalAlpha = i >= prof.vaLow && i <= prof.vaHigh ? 1 : 0.55
     ctx.fillStyle = i === poc ? (vpCfg.pocColor || 'rgba(200,160,40,0.65)') : (vpCfg.color || 'rgba(120,160,100,0.25)')
     ctx.fillRect(width - barW, Math.min(yTop, yBot), barW, barH)
+  }
+  ctx.globalAlpha = 1
+  // value area high / low: dashed edges of the profile
+  ctx.strokeStyle = vpCfg.pocColor || 'rgba(200,160,40,0.65)'
+  ctx.setLineDash?.([4, 3])
+  for (const p of [prof.vah, prof.val]) {
+    const y = series.priceToCoordinate(p)
+    if (y == null) continue
+    ctx.beginPath(); ctx.moveTo(width - maxBarW, y); ctx.lineTo(width, y); ctx.stroke()
+  }
+  ctx.setLineDash?.([])
+  // HVN / LVN: a short tick at the profile's inner edge
+  if (vpCfg.showNodes !== false) {
+    for (const [prices, colour] of [[prof.hvnPrices, 'rgba(240,240,240,0.7)'], [prof.lvnPrices, 'rgba(120,120,120,0.7)']]) {
+      ctx.fillStyle = colour
+      for (const p of prices) {
+        const y = series.priceToCoordinate(p)
+        if (y != null) ctx.fillRect(width - maxBarW - 6, y - 1, 5, 2)
+      }
+    }
   }
 }
 
@@ -4525,6 +4540,11 @@ function StockChartBody({
   const showDrawingTools = _study ? false : showDrawingToolsProp
   const barsOverridePending = _econId ? (!econPrimary.bars && econPrimary.pending) : barsOverridePendingProp
   const liveUpdates = liveUpdatesProp && !_econId
+  // ⭐ (2026-12-06, production BTCUSD) A CURRENCY PAIR'S CANDLE MOVES WITH ITS STORE. A pair has no stock tick feed
+  // (`liveUpdates` false: ChartPane / CurrencyPairPanel), but its server folds the live price into the forming bar and
+  // the store's developing channel carries it. Gated on `liveUpdates` alone, that channel was never painted: the pair's
+  // 1m candle moved only when a new minute's row landed, and its day candle stood at the price the chart opened with.
+  const _storeLive = liveUpdates || !!roundTheClock
   const backgroundWarm = backgroundWarmProp && !_econId
   const deepWarm = deepWarmProp && !_econId
   const disablePatterns = disablePatternsProp || _econId
@@ -10232,7 +10252,9 @@ function StockChartBody({
   const _extSess = getExtSessionCached()
   const marketSession = _extSess.session   // 'pre' | 'post' | 'rth'
   const _isDWM = ['D', 'W', 'M'].includes(resolvedTf)
-  const _sessionActive = sessionView != null && _isDWM
+  // (2026-12-06) never for a currency pair (`roundTheClock`): it has no session. Its day candle was FROZEN at the stock
+  // market's 4 PM close (`sessionFreezeActive`) every evening and all weekend, in the Regular view.
+  const _sessionActive = sessionView != null && _isDWM && !roundTheClock
   const _inExtWindow = marketSession === 'pre' || marketSession === 'post'
   inExtWindowRef.current = _inExtWindow
   const _sessionLive = sym ? livePrices?.[sym] : null
@@ -14616,7 +14638,7 @@ function StockChartBody({
     // today's candle exactly like the candle itself. Live charts only; replay/cutoff
     // freeze the developing bar. sameBucket → recomputes the same last point (no-op)
     // when the fetch already carried today; new bucket → appends today's MA point.
-    if (liveUpdates && !replayMode && !replayCutoffRef.current) {
+    if (_storeLive && !replayMode && !replayCutoffRef.current) {
       const _dev = devOnScreen.tail()
       if (_dev && _dev.time != null && Number.isFinite(_dev.close)) {
         _extendOverlaysLive(_dev.time, _dev.close, {
@@ -15914,7 +15936,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, replayMode, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, replayMode, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -15976,8 +15998,8 @@ function StockChartBody({
       _storeDevSeriesRef.current = __heavy.committed.displayBars?.length ? sid : null
       if (_storeDevPaintedRef.current?.sid !== sid) _storeDevPaintedRef.current = null
       if (!__heavy.committed.displayBars?.length) { _storeDevBarRef.current = null; return }
-    } else if (!liveUpdates) {
-      return   // a static chart (liveUpdates off) moves only with its base, like the legacy writers
+    } else if (!_storeLive) {
+      return   // a static chart (liveUpdates off, not a pair) moves only with its base, like the legacy writers
     }
     if (_storeDevSeriesRef.current !== sid) return   // a switch repaints by setData first
     const d = _storeDevRef.current
@@ -16029,7 +16051,7 @@ function StockChartBody({
     _storeDevPaintedRef.current = { sid, devRev: d.devRev, time }
     _storeDevBarRef.current = { time, open: d.o, high: d.h, low: d.l, close: d.c, volume: Number.isFinite(Number(d.v)) ? Number(d.v) : 0, sym }
     // Drag the MA overlays out to the developing bar (updateChart does it after a setData).
-    if (!afterSetData && !cs.heikinAshi && liveUpdates) {
+    if (!afterSetData && !cs.heikinAshi && _storeLive) {
       try { _extendOverlaysLive(time, d.c) } catch { /* overlays not ready */ }
     }
   }

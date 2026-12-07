@@ -1948,6 +1948,33 @@ def refresh_from_shared_snapshot(now: Optional[float] = None) -> dict:
         return _compute_fresh(now if now is not None else _time.time(), snap=snap, data_at=fetched)
 
 
+#: (owner 2026-12-05) THE PRINT FILTER. Off with BREADTH_PRINT_FILTER_ENABLED=0.
+PRINT_FILTER_ENV = "BREADTH_PRINT_FILTER_ENABLED"
+
+
+def print_filter_enabled() -> bool:
+    return (os.environ.get(PRINT_FILTER_ENV) or "").strip().lower() not in ("0", "off", "false", "no")
+
+
+def engine_price(d: dict) -> Optional[float]:
+    """The price breadth counts a stock at, from one snapshot row.
+
+    ⛔ `last_price` is the vendor's raw `lastTrade.p`: ANY print, an odd lot or a stray off-exchange trade included
+    (on 2026-12-04 one such print counted a stock "at its low" while its 1-minute bars sat 0.6-2% above it). The
+    vendor's `day.c` is the session bar's close, built only from trades eligible to set the last price, the same
+    filter the chart bars use. So: the session bar's close when there is one (a regular-session print exists), else
+    the raw last; then never outside the day's own high/low (a price the filtered bar never traded is a ghost).
+    Before the open `day.c` is 0 -> the raw last, exactly as before."""
+    last = d.get("last_price") or None
+    if not print_filter_enabled():
+        return last
+    p = d.get("day_c") or d.get("day_close") or last
+    hi, lo = d.get("day_high") or None, d.get("day_low") or None
+    if p and hi and lo and hi >= lo:
+        p = min(max(p, lo), hi)
+    return p or None
+
+
 #: the latest fresh snapshot's per-stock dicts + its levels (custom breadth metrics read it)
 LAST_FRAME: Optional[dict] = None
 
@@ -1971,7 +1998,7 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
     if not snap:
         return {"ok": False, "reason": "empty market snapshot"}
 
-    prices = {t: d["last_price"] for t, d in snap.items() if d.get("last_price")}
+    prices = {t: px for t, d in snap.items() if (px := engine_price(d))}
     vols = {t: d["today_vol"] for t, d in snap.items() if d.get("today_vol")}
     opens = {t: d["day_open"] for t, d in snap.items() if d.get("day_open")}
     highs = {t: d["day_high"] for t, d in snap.items() if d.get("day_high")}

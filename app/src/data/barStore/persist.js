@@ -570,6 +570,10 @@ export function createPersist({
     devThrough.set(key, Number.isFinite(through) ? through : null)
     if (devThrough.size > 1000) devThrough.delete(devThrough.keys().next().value)
   }
+  // key -> the entry (frozen state) and the device copy the reducer last answered with that same entry. Both held WEAKLY
+  // (a memo never keeps the store's rows or the device's columns alive, persist.reuse R5); bounded like `devThrough`.
+  const _sameAnswer = new Map()
+  const _WR = typeof WeakRef === 'function' ? WeakRef : null
   /** Dispatch a device copy; true when it changed the entry. Its saved time is the moment it is complete
    *  up to (`savedAt`, from `through`): what every local-copy age rule reads, the daily gate included.
    *  ⛔ THE STAMPS ARE WRITTEN BEFORE THE DISPATCH (2026-11-21). The registry wakes the key's subscribers INSIDE
@@ -604,6 +608,15 @@ export function createPersist({
       return false
     }
     if (_joinRefused(before, p, got, ownDev)) return false
+    // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
+    // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
+    // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
+    // function of the entry, the copy and the clock, and the clock only at a bucket's end (a minute's edge). So: the same
+    // entry OBJECT (states are frozen and replaced on any change), the same frozen columns (`got.of`), the same symbol and
+    // forming bar, the same minute. ⛔ FAIL CLOSED: a copy that does not name its columns, or any difference, dispatches.
+    const minute = Math.floor(now() / 60_000)
+    const same = before && got.of ? _sameAnswer.get(key) : null
+    if (same && same.entry.deref() === before && same.of.deref() === got.of && same.minute === minute && same.sym === p.sym && same.ownDev === ownDev) return false
     const was = { dev: devThrough.has(key), through: held, saved: savedAt.has(key), savedAt: savedAt.get(key) }
     _noteDev(key, got.through ?? null)
     _noteSaved(key, got.savedAt ?? null)
@@ -614,6 +627,11 @@ export function createPersist({
     // keep of the device's rows is what it vouches for (review of #2558, P4-L3)
     registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT } })
     const after = registry.peek(key)
+    if (after === before && before && got.of && _WR) {
+      _sameAnswer.delete(key)
+      _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev })
+      if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
+    } else if (after !== before) _sameAnswer.delete(key)
     if (after === before || after?.source !== 'device') {
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt); else savedAt.delete(key)
@@ -847,7 +865,19 @@ export function createPersist({
   /** `_hydrate`'s IndexedDB reads (skipped when `joined`), then the bounded wait for the on-device read. */
   async function _hydrateDevice(key, p, gen, m, dev, urgent, joined, ticket) {
     let e = null
+    // ONE PAINT (2026-12-06): the deep-history read leaves WITH the tail read and both are applied in one task. Read
+    // one after the other, a chart drew the short tail, then the deep rows ~70 ms later (measured on production: a
+    // hidden next chart 1,275 bars, then 10,986), and that second draw landed after the member's click.
+    const histRead = !joined && isIntradayTf(p.tf)
+      ? (async () => {
+          try {
+            return IO.idbGetHistoryEntry ? await IO.idbGetHistoryEntry(p.sym, p.cacheTf)
+              : { bars: await IO.idbGetHistory?.(p.sym, p.cacheTf), meta: null }
+          } catch { return null }
+        })()
+      : null
     if (!joined) { try { e = await IO.idbGet(p.sym, p.cacheTf) } catch { e = null } }
+    const h = histRead ? await histRead : null
     if (e?.bars?.length) {
       const held0 = registry.peek(key)
       const deviceHeld = !!held0 && held0.source === 'device' && !held0.restSeen
@@ -866,12 +896,7 @@ export function createPersist({
     // The deep-history segment, after the tail (prepend-only; the reducer judges reach,
     // identity — cache_key / history_rev / adj_basis from its stamp — and basis). An interior
     // hole is cut here: only the run after the NEWEST hole (the one reaching the tail) goes in.
-    if (!joined && isIntradayTf(p.tf)) {
-      let h = null
-      try {
-        h = IO.idbGetHistoryEntry ? await IO.idbGetHistoryEntry(p.sym, p.cacheTf)
-          : { bars: await IO.idbGetHistory?.(p.sym, p.cacheTf), meta: null }
-      } catch { h = null }
+    if (histRead) {
       const all = h?.bars
       if (all?.length) {
         const cut = _newestInteriorHoleEnd(all, p.cacheTf)

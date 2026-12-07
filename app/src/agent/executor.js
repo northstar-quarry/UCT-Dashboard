@@ -19,6 +19,7 @@
 // alias never leaves the transaction.
 
 import { getCapability, getTargetKind, shapeError, normalizeArgs } from './capabilities'
+import { pendingLines } from './proposalWording'
 
 // The CLIENT planner's ceiling, for every plan (fast path, references, expansions included): 24 units,
 // an expansion counting once, 96 raw ops at most. A MODEL plan is held to 12 ops before it gets here
@@ -219,6 +220,31 @@ export function planOps(targets, opsIn, env = {}, ctx = null) {
   // (protectionRefusal); non-enumerable, so a plan's shape and equality are unchanged
   Object.defineProperty(out, 'normalizedOps', { value: ops, enumerable: false })
   return out
+}
+
+// ── ⛔ A WHOLE PLAN REFUSED (12-06, scorecard pl-b / pl-c): the refusal names its reason, and — so the member is never left
+// thinking the rest landed — the changes of that plan that would have run are named as NOT DONE, each by its own receipt line
+// (the planner's own `lines`; no word of the member's is read). Refusal stays atomic: nothing here plans anything to run.
+/** The receipt lines of the ops a validation refusal did NOT itself refuse (planned on their own, never run); [] when the
+ *  refusal is about the whole plan (no op index) or the rest does not plan. */
+export function unrefusedLines(targets, ops, refusals, env = {}, ctx = null) {
+  if (!Array.isArray(ops) || !Array.isArray(refusals) || refusals.some(r => !(Number.isInteger(r?.index) && r.index >= 0))) return []
+  const bad = new Set(refusals.map(r => r.index))
+  const keep = ops.filter((_, i) => !bad.has(i))
+  if (!keep.length) return []
+  try { const p = planOps(targets, keep, env, ctx); return p.ok ? p.lines : [] } catch { return [] }
+}
+const plainOf = (s) => String(s || '').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+/** The one sentence appended to a whole-plan refusal of a request of 2+ ops: each line the refusal does not already name (its
+ *  object, the line minus its verb), in the APPROVAL CARD's own plan-time words (proposalWording.pendingLines: "Add NVDA to
+ *  “Swing”", never the receipt's "Added"). '' for a single-op request (its refusal already says it all) and whenever anything
+ *  of this request already RAN (`ran`: a compound step after one that landed, a follow-up) — "not done either" is said only
+ *  when nothing at all was done. */
+export function notRunLine(text, lines, opCount, { ran = false } = {}) {
+  if (ran || !(opCount > 1)) return ''
+  const said = plainOf(text)
+  const left = [...new Set((lines || []).filter(Boolean))].filter(l => !said.includes(plainOf(l).replace(/^\S+\s+/, '')))
+  return left.length ? ` Not done either: ${pendingLines(left).join(' · ')}.` : ''
 }
 
 /**

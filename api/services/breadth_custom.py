@@ -360,7 +360,74 @@ def validate(rule) -> dict:
     out = {"measure": measure, "when": _check_cond(rule.get("when"), budget)}
     if measure == "net":
         out["minus"] = _check_cond(rule.get("minus"), budget)
+    # (owner 2026-12-05) the member's own "good when": kept only when they chose it; else it is read off the rule
+    if rule.get("better") in BETTER:
+        out["better"] = rule["better"]
     return out
+
+
+# ── which way is good, and when the line starts (owner 2026-12-05) ────────────────────────────────
+#
+# ⛔ "At low of day" drew a FALLING line red: the card colored every custom metric "up = good", but fewer stocks at
+# their low is good news. And every "at / near the day's high or low" line opened with a cliff: in the first minutes
+# each stock's range is a few cents wide, so nearly every stock sits "within 0.25%" of its high AND its low.
+
+BETTER = ("higher", "lower")
+#: How "now" a term is: the stock's price (or its move) outranks the day's high / low, which outrank fixed levels.
+_NOW_RANK = {"price": 2, "day_high": 1, "day_low": 1}
+#: A rule that measures price against the day's own high / low starts this many minutes after the open.
+LATE_START_MIN = 5
+_DAY_RANGE = ("day_high", "day_low")
+
+
+def _rank(t: dict) -> int:
+    if "change_pct" in t:
+        return 2
+    return _NOW_RANK.get(t.get("field"), 0)
+
+
+def _lean(c: dict) -> int:
+    """+ when the condition is met by strength (a price above a level, up X%, a new high), − by weakness."""
+    (k, v), = c.items()
+    if k in ("all", "any"):
+        return sum(_lean(x) for x in v)
+    if k == "not":
+        return -_lean(v)
+    left, op, right = v
+    hi, lo = (left, right) if op in (">", ">=") else (right, left)
+    return _rank(hi) - _rank(lo)
+
+
+def better_of(rule: dict) -> str:
+    """"higher" or "lower": the member's choice, else read off the rule. A net (strong minus weak) reads higher."""
+    if rule.get("better") in BETTER:
+        return rule["better"]
+    if rule.get("measure") == "net":
+        return "higher"
+    return "lower" if _lean(rule["when"]) < 0 else "higher"
+
+
+def _range_cmp(c: dict) -> bool:
+    (k, v), = c.items()
+    if k in ("all", "any"):
+        return any(_range_cmp(x) for x in v)
+    if k == "not":
+        return _range_cmp(v)
+    fields = [t.get("field") for t in (v[0], v[2])]
+    return all(f in ("price",) + _DAY_RANGE for f in fields) and any(f in _DAY_RANGE for f in fields)
+
+
+def late_start(rule: dict) -> bool:
+    """Does the rule measure price against the day's own high / low (a line that only means something at 9:35)?
+    "New 52-week lows today" compares the day's low with a fixed level: not mechanical, starts at the open."""
+    return _range_cmp(rule["when"]) or (rule.get("measure") == "net" and _range_cmp(rule["minus"]))
+
+
+def _start_epoch(session_date: str) -> float:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    y, m, d = (int(x) for x in session_date.split("-"))
+    return datetime(y, m, d, 9, 30 + LATE_START_MIN, tzinfo=ZoneInfo("America/New_York")).timestamp()
 
 
 def rule_key(rule: dict) -> str:
@@ -440,6 +507,9 @@ def path(rule: dict, session_date: Optional[str] = None) -> dict:
     if len(_path_cache) > 256:
         _path_cache.clear()
     _path_cache[key] = {"n": n, "points": pts, "last": last}
+    if late_start(rule):
+        start_t = _start_epoch(session_date)
+        pts = [p for p in pts if p["t"] >= start_t]
     return {"session": session_date, "points": pts, "last": last}
 
 
@@ -497,8 +567,16 @@ def live_values(rules: dict, frame: dict, levels: dict) -> dict:
         _tip_levels["lv"] = np.stack([np.asarray(a, dtype=np.float32) for a in _level_arrays(levels)])
     lv = _tip_levels["lv"]
     out = {}
+    early = None
     for k, r in rules.items():
         try:
+            if late_start(r):
+                if early is None:
+                    from api.services import breadth_live as live
+                    n = live._now_et()
+                    early = (n.hour, n.minute) < (9, 30 + LATE_START_MIN)
+                if early:
+                    continue                     # its line starts at 9:35: no forming end before it
             out[k] = evaluate(r, fr, lv)["value"]
         except Exception:                        # noqa: BLE001 - a rule that cannot run reads as no value
             out[k] = None
@@ -745,7 +823,8 @@ def list_metrics(owner: str) -> list:
     for mid, name, rule, text, at in rows:
         r = json.loads(rule)
         out.append({"id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
-                    "measure": r["measure"], "readback": readback(r), "created_at": at})
+                    "measure": r["measure"], "readback": readback(r), "created_at": at,
+                    "better": better_of(r), "late_start": late_start(r)})
     return out
 
 
