@@ -1,0 +1,160 @@
+"""Runner batch 8e (AUDIT-2 spec, 12-07): server flags from a CLOSED allowlist.
+
+- `--server-flag NAME=1` accepts only UCT_AGENT_PLAN_REPAIR / UCT_AGENT_ASKED_FOR with the value 1; anything else is refused.
+- Every allowlisted flag is ALWAYS popped before the arm is set, and set only when given: a flag inherited from the
+  parent's environment is never seen by the child when it was not given; a given flag is.
+- The flags are recorded (manifest `server_flags_set`, the report header); per-turn telemetry is codes only.
+Nothing here reaches a model, a key or the ledger."""
+import argparse
+import os
+import subprocess
+import sys
+
+import pytest
+
+from tools import agent_bench as ab
+
+PROBE = "import os; print(os.environ.get('UCT_AGENT_PLAN_REPAIR'), os.environ.get('UCT_AGENT_ASKED_FOR'))"
+
+
+# ── the allowlist ────────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("v", ["UCT_AGENT_PLAN_REPAIR=1", "UCT_AGENT_ASKED_FOR=1"])
+def test_an_allowlisted_flag_set_to_1_is_accepted(v):
+    assert ab.server_flag(v) == v.split("=")[0]
+
+
+@pytest.mark.parametrize("v", ["UCT_AGENT_NL1=1", "UCT_AGENT_PLANNER=1", "ANTHROPIC_API_KEY=1", "UCT_AGENT_PLAN_REPAIR=0",
+                               "UCT_AGENT_PLAN_REPAIR=true", "UCT_AGENT_PLAN_REPAIR", "uct_agent_plan_repair=1",
+                               "UCT_AGENT_PLAN_REPAIR=1 ", "=1", ""])
+def test_anything_else_is_refused(v):
+    with pytest.raises(argparse.ArgumentTypeError):
+        ab.server_flag(v)
+
+
+def test_the_real_parser_refuses_a_non_allowlisted_flag():
+    with pytest.raises(SystemExit) as e:
+        ab.main(["run", "--set", "x.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", "unused",
+                 "--server-flag", "UCT_AGENT_NL1=1"])
+    assert e.value.code == 2
+
+
+def test_apply_refuses_a_name_outside_the_allowlist_even_if_called_directly():
+    with pytest.raises(ab.Refused):
+        ab.apply_server_flags({}, ["UCT_AGENT_NL1"])
+
+
+# ── popped always, set only if given; what a CHILD process sees ──────────────────────────────────────────────────
+def _child_sees(env):
+    out = subprocess.run([sys.executable, "-I", "-c", PROBE], env=env, capture_output=True, text=True, check=True).stdout.split()
+    return out
+
+
+def _parent_env_with_both_inherited():
+    env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "PATH", "TEMP", "TMP")}
+    env["UCT_AGENT_PLAN_REPAIR"] = "1"
+    env["UCT_AGENT_ASKED_FOR"] = "1"
+    return env
+
+
+def test_an_inherited_flag_is_not_seen_by_the_child_when_not_given():
+    env = _parent_env_with_both_inherited()
+    got = ab.apply_server_flags(env, [])
+    assert got == {"UCT_AGENT_PLAN_REPAIR": "off", "UCT_AGENT_ASKED_FOR": "off"}
+    assert _child_sees(env) == ["None", "None"]
+
+
+def test_a_given_flag_is_seen_by_the_child_and_the_other_stays_off():
+    env = _parent_env_with_both_inherited()
+    got = ab.apply_server_flags(env, ["UCT_AGENT_PLAN_REPAIR"])
+    assert got == {"UCT_AGENT_PLAN_REPAIR": "1", "UCT_AGENT_ASKED_FOR": "off"}
+    assert _child_sees(env) == ["1", "None"]
+
+
+class _Probe(Exception):
+    pass
+
+
+@pytest.mark.parametrize("given, want", [([], (None, None)), (["UCT_AGENT_ASKED_FOR"], (None, "1"))])
+def test_cmd_run_pops_inherited_flags_before_the_arm_and_sets_only_the_given(tmp_path, monkeypatch, given, want):
+    fake = dict(os.environ)
+    fake["UCT_AGENT_PLAN_REPAIR"] = "1"          # inherited from the owner's terminal
+    fake["UCT_AGENT_ASKED_FOR"] = "1"
+    monkeypatch.setattr(os, "environ", fake)
+    seen = {}
+
+    def arm_env(a, catalog):
+        seen["at_arm"] = (os.environ.get("UCT_AGENT_PLAN_REPAIR"), os.environ.get("UCT_AGENT_ASKED_FOR"))
+        return {"UCT_AGENT_MODEL": "m"}
+
+    def stop(keep):                              # runs after the arm is set and before any api.* import
+        seen["after"] = (os.environ.get("UCT_AGENT_PLAN_REPAIR"), os.environ.get("UCT_AGENT_ASKED_FOR"))
+        raise _Probe()
+    monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": []}, "0" * 64))
+    monkeypatch.setattr(ab, "arm_env", arm_env)
+    monkeypatch.setattr(ab, "pop_vendor_keys", stop)
+    a = argparse.Namespace(mode="stub", max_usd=1.0, cap_usd=8.0, k=1, data_through=None, data_store=None, product_root=None,
+                           replay_file=None, replay_sha256=None, catalog="c", catalog_sha256="0" * 64, set="s", set_sha256="0" * 64,
+                           out=str(tmp_path / "out"), sealed_dir=None, arm="v1", model="m", effort=None, server_flag=given)
+    with pytest.raises(_Probe):
+        ab.cmd_run(a)
+    assert seen["at_arm"][0] is None and seen["at_arm"][1] in (None, "1")   # both popped before the arm ...
+    assert seen["at_arm"] == (None, "1" if given else None)                # ... and only the given one set
+    assert seen["after"] == want
+
+
+def test_the_arm_may_never_set_an_allowlisted_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": []}, "0" * 64))
+    monkeypatch.setattr(ab, "arm_env", lambda a, c: {"UCT_AGENT_PLAN_REPAIR": "1"})
+    a = argparse.Namespace(mode="stub", max_usd=1.0, cap_usd=8.0, k=1, data_through=None, data_store=None, product_root=None,
+                           replay_file=None, replay_sha256=None, catalog="c", catalog_sha256="0" * 64, set="s", set_sha256="0" * 64,
+                           out=str(tmp_path / "out"), sealed_dir=None, arm="v1", model="m", effort=None, server_flag=[])
+    with pytest.raises(ab.Refused, match="arm_env may not set"):
+        ab.cmd_run(a)
+
+
+def test_the_real_arm_env_sets_no_allowlisted_flag():
+    a = argparse.Namespace(model="m", arm="v2", effort="high")
+    assert not set(ab.arm_env(a, {"production_kinds": ["x"]})) & set(ab.SERVER_FLAG_ALLOW)
+
+
+# ── telemetry: codes only ────────────────────────────────────────────────────────────────────────────────────────
+def test_turn_codes_keeps_codes_only():
+    out = {"usage": {"repaired": "server", "repair_cause": ["bad_ref", "Some free text!", 7], "repair_skipped": "no_call",
+                     "input_tokens": 99, "reply": "text"},
+           "envelope": {"undeclared": True, "unplanned": False, "partial_planned": True, "reply": "a reply with words"}}
+    assert ab.turn_codes(out) == {"repaired": "server", "plan_faults": ["bad_ref"], "repair_skipped": "no_call",
+                                  "asked_for": ["undeclared", "partial_planned"]}
+    assert ab.turn_codes({"usage": {"repaired": "browser"}}) == {"repaired": "client"}
+    assert ab.turn_codes({"usage": {}}) == {"repaired": "none"}
+    assert ab.turn_codes(None) == {"repaired": "none"}
+
+
+def test_wrap_run_turn_records_codes_per_item_and_returns_the_turn_unchanged():
+    class T:
+        @staticmethod
+        def run_turn(**kw):
+            return {"usage": {"repaired": "server", "plan_fault": ["unknown_ref"]}, "envelope": {"unplanned": True, "reply": "x"}}
+
+    class M:
+        def __init__(self):
+            self.rec = {}
+
+        def item_rec(self):
+            return self.rec
+    m = M()
+    ab.wrap_run_turn(T, m)
+    ab.wrap_run_turn(T, m)                       # idempotent: never double-wrapped
+    out = T.run_turn(message="hi")
+    assert out["envelope"]["reply"] == "x"
+    assert m.rec["server_turns"] == [{"repaired": "server", "plan_faults": ["unknown_ref"], "asked_for": ["unplanned"]}]
+
+
+def test_the_report_header_names_the_flags():
+    text = ab.render({"arm": {"planner": "v1", "model": "m", "mode": "stub"}, "spent_usd": 0, "stopped": None, "notes": [],
+                      "server_flags_set": {"UCT_AGENT_PLAN_REPAIR": "1", "UCT_AGENT_ASKED_FOR": "off"}}, [], "0" * 64, False)
+    assert "server flags (batch 8e" in text and "UCT_AGENT_ASKED_FOR=off, UCT_AGENT_PLAN_REPAIR=1" in text

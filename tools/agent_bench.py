@@ -1576,6 +1576,73 @@ def git_head(root: str | None = None) -> str:
         return "unknown"
 
 
+# batch 8e (AUDIT-2 spec, 12-07): server feature flags the bench may turn on, from a CLOSED allowlist. Every one of them is
+# ALWAYS popped from this process's environment before the arm is set, and set ("1") only when `--server-flag NAME=1`
+# names it, so a flag-off arm is explicitly off and never inherited from the owner's terminal. The in-process server
+# and the vitest child both read this process's environment.
+SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR")
+_CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
+
+
+def server_flag(v: str) -> str:
+    """argparse type for --server-flag: exactly NAME=1 with NAME in SERVER_FLAG_ALLOW; anything else is refused."""
+    m = re.fullmatch(r"([A-Z][A-Z0-9_]*)=(.*)", v or "")
+    if not m or m.group(1) not in SERVER_FLAG_ALLOW:
+        raise argparse.ArgumentTypeError(f"--server-flag takes NAME=1 with NAME one of {', '.join(SERVER_FLAG_ALLOW)}")
+    if m.group(2) != "1":
+        raise argparse.ArgumentTypeError("--server-flag only turns a flag ON (value 1); a flag that is not given is off")
+    return m.group(1)
+
+
+def apply_server_flags(environ, given) -> dict:
+    """Pops EVERY allowlisted flag from `environ`, then sets the given ones to "1". Returns {name: "1" | "off"}."""
+    given = sorted(set(given or []))
+    bad = [g for g in given if g not in SERVER_FLAG_ALLOW]
+    if bad:
+        raise Refused(f"--server-flag {bad[0]} is not allowlisted")
+    for k in SERVER_FLAG_ALLOW:
+        environ.pop(k, None)
+    for k in given:
+        environ[k] = "1"
+    return {k: ("1" if k in given else "off") for k in SERVER_FLAG_ALLOW}
+
+
+def turn_codes(out) -> dict:
+    """Per-turn server telemetry, CODES ONLY (no text): usage.repaired as none / server / client, the plan_faults codes
+    when a server repair fired, a skipped repair's reason, and the asked-for marks the envelope carries."""
+    out = out if isinstance(out, dict) else {}
+    usage = out.get("usage") if isinstance(out.get("usage"), dict) else {}
+    env = out.get("envelope") if isinstance(out.get("envelope"), dict) else {}
+    rep_ = usage.get("repaired")
+    d = {"repaired": {None: "none", "server": "server", "browser": "client"}.get(rep_, "other")}
+    if d["repaired"] == "server":
+        causes = usage.get("repair_cause") or usage.get("plan_fault") or []
+        d["plan_faults"] = [c for c in causes if isinstance(c, str) and _CODE_RE.fullmatch(c)] if isinstance(causes, list) else []
+    if usage.get("repair_skipped") in ("no_call", "turn_cap"):
+        d["repair_skipped"] = usage["repair_skipped"]
+    marks = [m for m in ("undeclared", "unplanned", "partial_planned") if env.get(m) is True]
+    if marks:
+        d["asked_for"] = marks
+    return d
+
+
+def wrap_run_turn(turn, model) -> None:
+    """Records turn_codes(...) per turn under the current item (the router calls turn.run_turn through the module)."""
+    orig = turn.run_turn
+    if getattr(orig, "__bench_codes__", False):
+        return
+
+    def run_turn(*args, **kw):
+        out = orig(*args, **kw)
+        try:
+            model.item_rec().setdefault("server_turns", []).append(turn_codes(out))
+        except Exception:  # noqa: BLE001 -- telemetry never breaks a turn
+            pass
+        return out
+    run_turn.__bench_codes__ = True
+    turn.run_turn = run_turn
+
+
 def arm_env(a, catalog: dict) -> dict:
     env = {"UCT_AGENT_MODEL": a.model, "UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1",
            "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"]), "UCT_AGENT_STREAM": "0", "UCT_AGENT_ROUTING_V2": "1",
@@ -1674,10 +1741,15 @@ def cmd_run(a) -> int:
     a.run_id = str(int(time.time()))
 
     # ── environment BEFORE any api.* import ──
+    # batch 8e: every allowlisted server flag is popped first; only the given ones are set (a flag-off arm is never inherited)
+    server_flags_set = apply_server_flags(os.environ, getattr(a, "server_flag", None) or [])
     for k in ("UCT_AGENT_PLANNER", "UCT_AGENT_NL1", "UCT_AGENT_LEDGER", "UCT_AGENT_STUDY", "UCT_AGENT_MEMBERS_ENABLED",
               "UCT_AGENT_PLANNER_ROUNDS", "UCT_AGENT_TURN_USD", "UCT_AGENT_V2_TOOLS"):
         os.environ.pop(k, None)
-    os.environ.update(arm_env(a, catalog))
+    _arm = arm_env(a, catalog)
+    if set(_arm) & set(SERVER_FLAG_ALLOW):
+        raise Refused("arm_env may not set an allowlisted server flag (only --server-flag does)")
+    os.environ.update(_arm)
     # the bench's own tools (ledger, stub) come from THIS checkout, imported before the product root goes first on the path
     from tools import agent_eval_ledger as ledger
     from tools import agent_scan_eval  # noqa: F401
@@ -1732,6 +1804,7 @@ def cmd_run(a) -> int:
     except ledger.LedgerRefused as e:
         raise Refused(str(e)) from e
     turn._default_caller = model
+    wrap_run_turn(turn, model)               # batch 8e: per-turn server telemetry, codes only
     # AUDIT-1 12-05: every OTHER path to the model is closed (the streamed caller, the engine's client, the SDK transport),
     # in every mode, and proven closed before the first item: any probe that does not raise refuses the run
     import api.services.engine as engine
@@ -1825,6 +1898,7 @@ def cmd_run(a) -> int:
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
+        measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges, **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
@@ -1845,6 +1919,7 @@ def cmd_run(a) -> int:
                           ("data reads served by the fixture data store (invented, seeded): data items are scored" if data_store is not None else "data reads served by capreg stand-ins: data-reading items are INCONCLUSIVE_DATA_OFF"),
                           "single sample, no variance estimate" if a.k == 1 else f"k={a.k}"],
                 "model_guard": guard, "server_flags_read": server_flags, "node_modules": node_modules,
+                "server_flags_set": server_flags_set,
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "format", "build_network_attempts")}
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},
@@ -1875,6 +1950,9 @@ def totals(results: list) -> dict:
 def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     t = totals(results)
     lines = [f"# Agent bench run: {manifest['arm']['planner']} / {manifest['arm']['model']} / mode {manifest['arm']['mode']}", ""]
+    sf = manifest.get("server_flags_set") or {}
+    lines += ["server flags (batch 8e; every allowlisted flag popped first, only these set): "
+              + (", ".join(f"{k}={v}" for k, v in sorted(sf.items())) or "none recorded"), ""]
     if manifest.get("data_store") or (manifest.get("server_flags_read") or {}).get("study"):
         # AUDIT-1 (12-05): FIRST, before any number
         lines += ["**ARMING: study armed (admin-equivalent), NOT as members have it: production members don't have study. The "
@@ -2491,6 +2569,8 @@ def main(argv=None) -> int:
     r.add_argument("--catalog", default=DEFAULT_CATALOG)
     r.add_argument("--catalog-sha256", default=DEFAULT_CATALOG_SHA)
     r.add_argument("--arm", choices=["v1", "v2"], default="v1")
+    r.add_argument("--server-flag", action="append", type=server_flag, default=[], metavar="NAME=1",
+                   help="turn ON an allowlisted server flag (" + ", ".join(SERVER_FLAG_ALLOW) + "); every other one is popped")
     r.add_argument("--model", default=DEFAULT_MODEL)
     r.add_argument("--effort", default=None)
     r.add_argument("--mode", choices=["stub", "oracle", "replay", "live"], required=True)
