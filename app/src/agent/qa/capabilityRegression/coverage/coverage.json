@@ -2,8 +2,8 @@
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
   "all": 305,
-  "withProductionKinds": 268,
-  "darkGated": 37
+  "withProductionKinds": 267,
+  "darkGated": 38
  },
  "totals": {
   "capabilities": 305,

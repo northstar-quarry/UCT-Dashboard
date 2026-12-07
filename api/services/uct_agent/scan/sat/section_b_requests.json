@@ -2355,50 +2355,6 @@
     "shape": null
    },
    {
-    "name": "chart.setETF",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-    "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "fund": {
-       "type": "string",
-       "enum": [
-        "long",
-        "short",
-        "stock"
-       ]
-      },
-      "of": {
-       "type": "string"
-      },
-      "factor": {
-       "type": [
-        "number",
-        "null"
-       ]
-      }
-     },
-     "required": [
-      "fund",
-      "of",
-      "factor"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "local",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
     "name": "chart.setSession",
     "domain": "chart",
     "target": "chart",
@@ -5097,6 +5053,37 @@
     "defaults": null,
     "defaultsWhen": null,
     "shape": null
+   },
+   {
+    "name": "calendar.day",
+    "domain": "calendar",
+    "target": "calendar",
+    "summary": "List the earnings reports on ONE day (tickers by session: before the open / after the close), or the whole week when no day is given — from the week the Calendar page has loaded. Use it for \"what reports on Thursday?\", \"who reports today?\", \"what's on this week?\".",
+    "hints": "target = the ref of the calendar entry; date = YYYY-MM-DD, or null for every day of the week on the page. Tickers only — no estimates.",
+    "args": {
+     "type": "object",
+     "properties": {
+      "date": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "date"
+     ],
+     "additionalProperties": false
+    },
+    "risk": "local",
+    "reversible": true,
+    "undo": "none",
+    "query": true,
+    "argAliases": null,
+    "coerce": null,
+    "defaults": null,
+    "defaultsWhen": null,
+    "shape": null
    }
   ],
   "m4": [
@@ -5745,50 +5732,6 @@
      },
      "required": [
       "symbol"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "local",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
-    "name": "chart.setETF",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-    "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "fund": {
-       "type": "string",
-       "enum": [
-        "long",
-        "short",
-        "stock"
-       ]
-      },
-      "of": {
-       "type": "string"
-      },
-      "factor": {
-       "type": [
-        "number",
-        "null"
-       ]
-      }
-     },
-     "required": [
-      "fund",
-      "of",
-      "factor"
      ],
      "additionalProperties": false
     },
@@ -7322,50 +7265,6 @@
      },
      "required": [
       "symbol"
-     ],
-     "additionalProperties": false
-    },
-    "risk": "local",
-    "reversible": true,
-    "undo": "exact",
-    "query": false,
-    "argAliases": null,
-    "coerce": null,
-    "defaults": null,
-    "defaultsWhen": null,
-    "shape": null
-   },
-   {
-    "name": "chart.setETF",
-    "domain": "chart",
-    "target": "chart",
-    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-    "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
-    "args": {
-     "type": "object",
-     "properties": {
-      "fund": {
-       "type": "string",
-       "enum": [
-        "long",
-        "short",
-        "stock"
-       ]
-      },
-      "of": {
-       "type": "string"
-      },
-      "factor": {
-       "type": [
-        "number",
-        "null"
-       ]
-      }
-     },
-     "required": [
-      "fund",
-      "of",
-      "factor"
      ],
      "additionalProperties": false
     },
@@ -12739,6 +12638,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -12911,6 +12815,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -14257,6 +14162,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -14429,6 +14339,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -16675,6 +16586,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -16847,6 +16763,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -18977,6 +18894,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -19149,6 +19071,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20001,6 +19924,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20173,6 +20101,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20386,6 +20315,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20558,6 +20492,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -20771,6 +20706,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -20943,6 +20883,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]
@@ -25600,6 +25541,11 @@
       "ref": "a2",
       "label": "UCT Agent (ask what I can and cannot do)"
      }
+    ],
+    "calendar": [
+     {
+      "ref": "c2"
+     }
     ]
    },
    "manifestVersion": 1,
@@ -25772,6 +25718,7 @@
      "data",
      "breadth",
      "settings",
+     "calendar",
      "agent",
      "guide"
     ]

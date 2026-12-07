@@ -3,9 +3,10 @@
 // buttons pick, read from the control's own endpoint (/api/single-stock-etfs/{sym}); the board is read after every turn.
 // The family guard: the target chart must already show the stock or one of its funds, so "NVDA's 2x" never lands on another
 // chart. Fixture tickers only (the fund tickers are invented); no market data.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
-import { registerBuiltins } from './builtins'
+import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
+import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { setupPanel, TWO, ONE } from './testing/panelHarness'
 import { getCapability } from './capabilities'
 import { pickFund, FUND_SEATS } from './capabilities/chart'
@@ -16,6 +17,17 @@ import { routedNames } from './qa/capabilityRegression/testing/route'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
+// ⛔ chart.setETF exists only behind UCT_AGENT_ROUTING_59_ENABLED (routing59.js, default OFF): every case here runs with the
+// server's config saying `routing_59: true` (agentRouting59.test.jsx pins the flag-off side)
+const ROUTING_59_CONFIG = { routing_59: true }
+beforeAll(async () => {
+  _resetAgentConfig()
+  const saved = globalThis.fetch
+  globalThis.fetch = vi.fn(async () => new Response(JSON.stringify(ROUTING_59_CONFIG), { status: 200, headers: { 'content-type': 'application/json' } }))
+  await loadAgentConfig()
+  registerServerGatedBuiltins()
+  globalThis.fetch = saved
+})
 
 // one family, answered for the stock AND for each of its funds (as the endpoint does: the control reads it on a fund too)
 const FAMILY = {
@@ -36,6 +48,7 @@ beforeEach(() => {
   fail = false
   const base = globalThis.fetch
   globalThis.fetch = vi.fn(async (url, init) => {
+    if (String(url) === '/api/agent/config') return new Response(JSON.stringify(ROUTING_59_CONFIG), { status: 200, headers: { 'content-type': 'application/json' } })
     const m = /^\/api\/single-stock-etfs\/([^/?]+)$/.exec(String(url))
     if (m) {
       const sym = decodeURIComponent(m[1])

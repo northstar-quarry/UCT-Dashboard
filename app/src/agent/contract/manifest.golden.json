@@ -106,50 +106,6 @@
    "shape": null
   },
   {
-   "name": "chart.setETF",
-   "domain": "chart",
-   "target": "chart",
-   "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-   "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
-   "args": {
-    "type": "object",
-    "properties": {
-     "fund": {
-      "type": "string",
-      "enum": [
-       "long",
-       "short",
-       "stock"
-      ]
-     },
-     "of": {
-      "type": "string"
-     },
-     "factor": {
-      "type": [
-       "number",
-       "null"
-      ]
-     }
-    },
-    "required": [
-     "fund",
-     "of",
-     "factor"
-    ],
-    "additionalProperties": false
-   },
-   "risk": "local",
-   "reversible": true,
-   "undo": "exact",
-   "query": false,
-   "argAliases": null,
-   "coerce": null,
-   "defaults": null,
-   "defaultsWhen": null,
-   "shape": null
-  },
-  {
    "name": "chart.setSession",
    "domain": "chart",
    "target": "chart",

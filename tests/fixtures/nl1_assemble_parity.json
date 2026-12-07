@@ -10,7 +10,6 @@
   "chart.setType": "charts",
   "chart.setTimeframe": "charts",
   "chart.setSymbol": "charts",
-  "chart.setETF": "charts",
   "chart.setSession": "charts",
   "chart.setScale": "charts",
   "chart.applyTheme": "charts",
@@ -379,7 +378,6 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
-    "chart.setETF",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -581,7 +579,7 @@
      "screener",
      "agent"
     ],
-    "stable": 38
+    "stable": 37
    }
   },
   {
@@ -596,7 +594,6 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
-    "chart.setETF",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -808,7 +805,7 @@
      "screener",
      "agent"
     ],
-    "stable": 38
+    "stable": 37
    }
   },
   {
@@ -824,7 +821,6 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
-    "chart.setETF",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -1049,7 +1045,7 @@
      "alerts",
      "agent"
     ],
-    "stable": 38
+    "stable": 37
    }
   },
   {
@@ -1065,7 +1061,6 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
-    "chart.setETF",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -1300,7 +1295,7 @@
      "screener",
      "agent"
     ],
-    "stable": 38
+    "stable": 37
    }
   },
   {
@@ -1313,7 +1308,6 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
-    "chart.setETF",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",
@@ -1521,7 +1515,7 @@
      "data",
      "agent"
     ],
-    "stable": 38
+    "stable": 37
    }
   },
   {
@@ -1570,7 +1564,6 @@
     "chart.setType",
     "chart.setTimeframe",
     "chart.setSymbol",
-    "chart.setETF",
     "chart.setSession",
     "chart.setScale",
     "chart.applyTheme",

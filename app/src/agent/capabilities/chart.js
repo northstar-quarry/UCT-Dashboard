@@ -21,6 +21,7 @@
 // No new settings key, so the chartDefaults allow-list is untouched.
 
 import { registerCapability, registerTargetKind, registerContextProvider } from '../capabilities'
+import { routing59On, ROUTING_59_ACTIONS } from '../routing59'
 import { resolveDateWord, dayWord, isoDayMs } from '../dateWords'
 import { CHART_THEMES, CHART_THEME_BY_ID, applyThemeToOneChart } from '../../components/chart/chartThemes'
 import { primaryChartTypeFor } from '../../components/chart/engine/sourceCapability'
@@ -1306,5 +1307,19 @@ export function registerChartCapabilities() {
     key: 'otherWidgets',
     build: (host) => host?.otherWidgets?.() || [],
   })
-  for (const c of CAPABILITIES) registerCapability({ ...c, target: 'chart', surfaces: ['charts'], available: onCharts })
+  // ROUTING_59_ACTIONS (chart.setETF) are registered by registerChartRouting59Capabilities only, behind UCT_AGENT_ROUTING_59_ENABLED
+  for (const c of CAPABILITIES) if (!ROUTING_59_ACTIONS.includes(c.name)) registerCapability({ ...c, target: 'chart', surfaces: ['charts'], available: onCharts })
 }
+
+// ROUTING BUDGET 59 (routing59.js, UCT_AGENT_ROUTING_59_ENABLED, default OFF): the chart actions that need the 59 budget are registered
+// only once /api/agent/config has said `routing_59: true` (builtins.registerServerGatedBuiltins), so while it is off they are
+// in no catalog, manifest, route or typo lexicon. Idempotent; registers nothing while the flag is off.
+let registered59 = false
+let disposers59 = []
+export function registerChartRouting59Capabilities() {
+  if (registered59 || !registered || !routing59On()) return
+  registered59 = true
+  for (const c of CAPABILITIES) if (ROUTING_59_ACTIONS.includes(c.name)) disposers59.push(registerCapability({ ...c, target: 'chart', surfaces: ['charts'], available: onCharts }))
+}
+/** test seam: unregister the flag's actions so one file can run flag-on and flag-off cases */
+export const _resetChartRouting59ForTest = () => { for (const d of disposers59) { try { d() } catch { /* */ } } disposers59 = []; registered59 = false }

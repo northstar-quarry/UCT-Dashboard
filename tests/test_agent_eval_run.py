@@ -15,8 +15,7 @@ def _whole_catalog_limit(monkeypatch):
     # such a request exactly as the server would. These tests check the runner's OTHER behaviour, so the
     # limit is lifted here only. The real eval needs the owner's limit decision first.
     from api.services.uct_agent import turn
-    # (12-07, chart.setETF: the golden is 201 actions) lifted to the catalog ceiling, manifest.contract.json catalog.maxRegistered
-    monkeypatch.setattr(turn, "MAX_CAPABILITIES_NL1", 300)
+    monkeypatch.setattr(turn, "MAX_CAPABILITIES_NL1", 200)
 
 PRICES = r.load_prices()
 GOLDEN = os.path.join(os.path.dirname(__file__), "..", "app", "src", "agent", "contract", "manifest.golden.json")
