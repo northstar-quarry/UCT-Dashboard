@@ -558,10 +558,8 @@ export function buildContext(host, ctx = {}) {
     try { sections[p.key] = p.build(host, refFor, { message: ctx.message || '', nl1: ctx.nl1 === true }) } catch { /* a broken provider drops out, never breaks the turn */ }
   }
   // KIND LABELS (on only when the caller says the server serves them): an unreadable adapter → no labels at all (today's context)
-  if (ctx.kindLabels === true) {
-    const accepts = refTargetsOf(refMap, allTargetKindNames(), host)
-    if (accepts) for (const k of Object.keys(sections)) sections[k] = withTargets(sections[k], accepts)
-  }
+  const accepts = ctx.kindLabels === true ? refTargetsOf(refMap, allTargetKindNames(), host) : null
+  if (accepts) for (const k of Object.keys(sections)) sections[k] = withTargets(sections[k], accepts)
   // ⛔ AN EXPLICIT BUDGET, NEVER A SILENT CUT. Over it, providers that can compact themselves do
   // so, one at a time in registration order, and the compacted section says what it left out
   // (the server would otherwise refuse the whole turn as too large).
@@ -570,6 +568,8 @@ export function buildContext(host, ctx = {}) {
     if (size() <= CONTEXT_BUDGET_BYTES) break
     if (typeof p.compact !== 'function' || sections[p.key] === undefined) continue
     try { sections[p.key] = p.compact(sections[p.key]) } catch { /* keep the full section */ }
+    // KIND LABELS (#4205 blind review F1): a compactor rebuilds its entries; every entry that still has its ref keeps its targets
+    if (accepts && sections[p.key] !== undefined) sections[p.key] = withTargets(sections[p.key], accepts)
   }
   return { context: sections, refMap }
 }

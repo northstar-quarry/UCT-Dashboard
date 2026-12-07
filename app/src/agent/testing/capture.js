@@ -9,6 +9,7 @@
 // minutes instead" are asked with the memory the member would have.
 
 import { buildContext, manifestFor, getCapability, getTargetKind, MANIFEST_VERSION, MANIFEST_CONTRACT } from '../capabilities'
+import { serverKindLabels } from '../agentClient'
 import { GROUPS, routeManifest, routingNames } from '../routing'
 import { NL1_MAX_NEED, nl1GroupOf } from '../nl1/selection'
 import { correctTypos, lexiconFor } from '../nl/lexicon'
@@ -38,7 +39,7 @@ function legacyRequest({ host, text, memory }) {
     limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
     names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text),
   })
-  const { context, refMap } = buildContext(host, { ...CAP_CTX, message: text })
+  const { context, refMap } = buildContext(host, { ...CAP_CTX, message: text, kindLabels: serverKindLabels() })
   const back = Object.fromEntries(Object.entries(refMap).map(([k, v]) => [v.ref, k]))
   const m = memory.forModel()
   const mem = m ? (m.subject_chart ? { ...m, subject_chart: back[m.subject_chart] || null } : m) : null

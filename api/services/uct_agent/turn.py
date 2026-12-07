@@ -258,6 +258,35 @@ def kind_labels_enabled() -> bool:
     return os.environ.get(KIND_LABELS_ENV, "").strip() == "1"
 
 
+#: whether THIS request's context carries `targets` (set by run_turn; the prompt builders read it). Default False: a prompt built
+#: outside a request never labels.
+_KIND_LABELS_REQUEST: contextvars.ContextVar[bool] = contextvars.ContextVar("uct_kind_labels_request", default=False)
+
+
+def context_has_targets(context: Any) -> bool:
+    """Does any context ref (a list entry or a section object) carry a `targets` list?"""
+    for section in (context or {}).values() if isinstance(context, dict) else ():
+        for item in (section if isinstance(section, list) else [section]):
+            if isinstance(item, dict) and item.get("ref") and isinstance(item.get("targets"), list):
+                return True
+    return False
+
+
+def kind_labels_active() -> bool:
+    """Labels in the prompt: the server flag AND a request whose context carries them."""
+    return kind_labels_enabled() and _KIND_LABELS_REQUEST.get()
+
+
+@contextlib.contextmanager
+def kind_labels_request(context: Any):
+    """Build prompts as for a request with this context (tests and any builder outside run_turn)."""
+    token = _KIND_LABELS_REQUEST.set(context_has_targets(context))
+    try:
+        yield
+    finally:
+        _KIND_LABELS_REQUEST.reset(token)
+
+
 #: TOOL-CHOICE LINES (2026-12-07, app/src/agent/qa/toolChoiceLint.test.js): OFF unless set to 1/true/on/yes. On, a manifest
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
@@ -1262,7 +1291,7 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
     """One line per action (its args, risk, Undo truth, summary and — unless lean — hints), long id lists,
     and the breadth rule when breadth.show is among them."""
     lines = []
-    labels = kind_labels_enabled()
+    labels = kind_labels_active()
     for a in capabilities:
         props = ", ".join(f"{k}: {_arg_text(v)}" for k, v in a["args"]["properties"].items())
         risk = ", needs confirmation" if a["risk"] == "confirm" else ""
@@ -3075,6 +3104,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     request is classified there FIRST and reaches the planner only through it, with playbook.* removed. "gate" (a
     chart / none turn): #768's knowledge-first backstop stays on although no playbook.* capability is offered;
     "gate_kn": and E-1's own word check (evidence.playbook_worded) found the message playbook-worded."""
+    # KIND LABELS (#4205 blind review F2): this request's prompts label targets only when it carries them (any context ref
+    # with `targets`) — the server flag alone never adds a TARGETS line the context cannot answer
+    _KIND_LABELS_REQUEST.set(context_has_targets(context))
     if not _e1:
         _args = dict(locals())
         from api.services.uct_agent.knowledge import evidence as _evidence
