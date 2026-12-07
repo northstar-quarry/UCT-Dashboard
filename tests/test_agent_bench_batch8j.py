@@ -272,3 +272,19 @@ def test_n1_a_label_two_targets_share_names_neither():
     assert ab.signal_codes(_kw(context=dup), _clarify(["Chart (QQQ)", {"ref": "c1"}]))["matched_targets"] == 2   # twin
     same = {"surface": "charts", "charts": [{"ref": "c1", "label": "Chart (AMD)"}, {"ref": "c1", "label": "Chart (AMD)"}]}
     assert ab.signal_codes(_kw(context=same), _clarify(["Chart (AMD)"]))["matched_targets"] == 1   # same ref twice is still it
+
+
+# ── 8j review 2: P1 (this plan's own `as` is never "earlier") and P2 (a label collision stays a collision) ───────────
+def test_p1_a_from_naming_this_plans_own_as_is_not_prior_even_if_the_pending_plan_declared_it():
+    pend = {"ops": [{"action": "stock.quote", "target": "s1", "as": "x"}]}
+    again = _out(ops=[_op("stock.quote", "s1", **{"as": "x"}), _op("watchlist.add", "w9", args={"from": "x"})])   # re-propose / confirm
+    assert ab.signal_codes(_kw(pending=pend), again)["plan_reads_prior_ref"] is False
+    only_pending = _out(ops=[_op("watchlist.add", "w9", args={"from": "x"})])                                      # twin
+    assert ab.signal_codes(_kw(pending=pend), only_pending)["plan_reads_prior_ref"] is True
+
+
+def test_p2_a_collision_sticks_across_a_repeat_of_the_first_ref():
+    aba = {"surface": "charts", "charts": [{"ref": "c1", "label": "Chart (AMD)"}, {"ref": "c2", "label": "Chart (AMD)"}],
+           "screener": [{"ref": "c1", "label": "Chart (AMD)"}]}                     # A, B, A under one label
+    assert ab.signal_codes(_kw(context=aba), _clarify(["Chart (AMD)"]))["matched_targets"] == 0
+    assert ab.signal_codes(_kw(context=aba), _clarify([{"label": "Chart (AMD)"}]))["matched_targets"] == 0
