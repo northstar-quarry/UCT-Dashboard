@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
+import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, partialPlan, partialBatchOn } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -1483,7 +1483,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const localData = local.length ? { local: true, requests: local.map(o => o.args || {}), ...(studyRefs.length ? { study_refs: studyRefs } : {}) } : {}
       record({ member, outcome: text || 'Answered.', outcomeData: { kind: 'answered', actions: queries.map(o => o.action), ...localData, ...(knowledgeLed ? { knowledge: true } : {}), ...(saved.length ? { views: saved } : {}) }, telemetry: { path, disposition: 'answer', actions: queries.map(o => o.action), voice } })
     }
-    const ops = allOps.filter(o => !getCapability(o?.action)?.query)
+    let ops = allOps.filter(o => !getCapability(o?.action)?.query)
     if (!ops.length) return
     // ── F5: one change, several charts — each target planned (and refused) ON ITS OWN, all of them
     // before anything is proposed or written; the Apply re-checks all again, then runs them one by one
@@ -1548,9 +1548,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // A read in THIS request (a screen just run) is visible to the writes after it ("find … and save it"):
     // targets are re-read once the request's own queries have answered.
     const planTargets = queries.length ? collectTargets(host, kindsOf(ops)) : targets
-    const plan = planOps(planTargets, ops, env, capCtx)
+    let plan = planOps(planTargets, ops, env, capCtx)
     mark('planned')
-    const actions = ops.map(o => o.action)
+    let actions = ops.map(o => o.action)
     if (!plan.ok) {
       // ⭐ MISSION 3: refused ONLY as add + change-existing → two executions of this same runtime, in the member's order,
       // ONE grouped Undo (execute runs them). Every part is planned, protection-checked and policy-checked HERE, before
@@ -1585,12 +1585,33 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
         return
       }
+      // ⭐ PARTIAL EXECUTION (default OFF; executor.partialPlan): every refusal names its op → the ops that do not depend on a
+      // refused one are planned again and run through EVERY check below (protection, the chart rail, policy, approval); the
+      // refused part, and what depended on it, are said first. Never for an approval, a composed plan, deferred ops or reads.
+      const part = partialBatchOn() && (suggested === 'apply' || suggested === 'propose') && !composing && !binding && !deferred.length && !queries.length
+        ? partialPlan(planTargets, ops, plan.refusals, env, capCtx) : null
+      if (part) {
+        const dependentOps = part.dependents.map(i => ops[i])
+        const depLines = dependentOps.length ? (() => { try { const p = planOps(planTargets, dependentOps, env, capCtx); return p.ok ? p.lines : [] } catch { return [] } })() : []
+        const why = [...new Set(plan.refusals.map(r => bareReason(r.reason)))].map(r => r.replace(/[.!?]?$/, '.')).join(' ').replace(/\.$/, '')
+        const depText = dependentOps.length ? ` Also not done, because ${dependentOps.length === 1 ? 'it' : 'they'} relied on that: ${depLines.length ? pendingWording(depLines).join(' · ') : `${dependentOps.length} change${dependentOps.length === 1 ? '' : 's'}`}.` : ''
+        const note = `Not done: ${why}${/[.!?]$/.test(why) ? '' : '.'}${depText}`
+        push({ role: 'outcome', text: note })
+        mark('partial', `${part.keptOps.length}/${ops.length}`)
+        const kept = new Set(part.keptOps)
+        allOps = allOps.filter(o => kept.has(o))
+        ops = part.keptOps
+        plan = part.plan
+        actions = ops.map(o => o.action)
+      }
+      if (!plan.ok) {
       // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
       const why0 = refusalText(plan.refusals)
       const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
       return
+      }
     }
     // PROTECTED LAYOUTS (Main Trading…): checked after planning — so it covers a new request, a
     // proposal's Apply (which re-plans here) and a composed plan alike — and before anything writes.
