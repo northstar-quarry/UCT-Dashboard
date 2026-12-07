@@ -3884,7 +3884,8 @@ def _payload_anchor(ticker: str, src_tf: str, anchor_tfs, bars):
         if not rows:
             continue
         try:
-            if newest is None or abs(newest - int(rows[0][0])) <= _ANCHOR_NEAR_S:
+            # (a payload that ends AT or BEFORE the stored tail, a deep scroll-back answer, keeps the tail as its anchor)
+            if newest is None or newest - int(rows[0][0]) <= _ANCHOR_NEAR_S:
                 return float(rows[0][4])
         except Exception:                  # noqa: BLE001
             return None
