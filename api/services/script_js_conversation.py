@@ -666,7 +666,8 @@ def drawn_line(source: Any) -> str:
 
 def door_reply(source: Any) -> str:
     """(F040) The reply the door writes when the model wrote none: what the program draws, from its declarations."""
-    return " ".join(x for x in ("Here is the indicator.", drawn_line(source)) if x)
+    from api.services import script_conversation as _rules     # (diag 614fe0d) the key rule, read off the program
+    return " ".join(x for x in ("Here is the indicator.", drawn_line(source), _rules.key_rule(source)) if x)
 
 
 def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
