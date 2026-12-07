@@ -64,7 +64,7 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { createCarryover, withCarryover, isNewSubject } from './carryover'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -3586,7 +3586,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
       // ⭐ option B (11-30): `full` = v1's budgeted pool (never an outside-budget domain); `outside` (study.*, an armed admin
       // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
-      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
+      // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
+      const chooseLines = chooseLinesOn()
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3599,16 +3601,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
       const router = pickRouter()
-      // (2026-12-07) carry-over tools: what the LAST turn planned or ran rides along, outside the budget, never silently dropped
-      // (carryover.js: tools only — no context, refs or targets; marked `routing.carried`; first to drop on a new subject)
-      const carried = carryRef.current.carried()
-      const newSubject = isNewSubject(text, carried, { names: routeOpts.names, correct: routeOpts.correct })
-      const route = (m, t, o, x) => {
-        const r = withCarryover(withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities),
-          { available: [...full, ...outside], carried, newSubject, limit: MANIFEST_CONTRACT.limits.maxCapabilities, message: t })
-        for (const c of r.codes || []) mark('usage', c)
-        return r
-      }
+      // (2026-12-07) carry-over tools, ⛔ only while UCT_AGENT_CARRYOVER is on (default OFF; off = master's request byte for
+      // byte): what the LAST turn planned or ran rides along, outside the budget (carryover.js: tools only — no context, refs
+      // or targets; marked `routing.carried`; first to drop on a new subject). A size drop's code is marked either way.
+      const carryOn = carryoverOn()
+      const carried = carryOn ? carryRef.current.carried() : []
+      const route = routeWith({ router, append: (r) => withOutsideBudget(r, outside, MANIFEST_CONTRACT.limits.maxCapabilities),
+        limit: MANIFEST_CONTRACT.limits.maxCapabilities, on: carryOn, carried,
+        newSubject: carryOn && isNewSubject(text, carried, { names: routeOpts.names, correct: routeOpts.correct }),
+        available: carryOn ? [...full, ...outside] : [], onCode: (c) => mark('usage', c) })
       let routed = route(full, text, routeOpts)
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')

@@ -490,8 +490,9 @@ export function manifestFor(ctx = {}) {
     // W1.1 R-01: the capability's args tolerance (null when it declares none) and its exact-shape example
     argAliases: c.argAliases || null, coerce: c.coerce || null, defaults: c.defaults || null, defaultsWhen: c.defaultsWhen || null,
     shape: c.shape || null,
-    // (2026-12-07) only a capability that declares `choose` carries the key: every other entry is byte for byte as before
-    ...(c.choose ? { choose: chooseText(c.choose) } : {}),
+    // (2026-12-07) ⛔ only while the request builder passes `chooseLines` (UCT_AGENT_CHOOSE_LINES, default OFF) and only for
+    // a capability that declares `choose`: otherwise every entry is byte for byte master's
+    ...(ctx.chooseLines === true && c.choose ? { choose: chooseText(c.choose) } : {}),
   }))
 }
 

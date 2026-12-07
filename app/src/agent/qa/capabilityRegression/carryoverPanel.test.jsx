@@ -4,6 +4,8 @@
 //   (ii)  a SUBJECT CHANGE routes exactly as the same message would on a fresh panel (no extra tool crowds the needed ones);
 //   (iii) carry-over adds TOOLS only: the request's context (refs, targets, memory) is byte-identical with it on or off;
 //   bounded: the turn after an unrelated turn carries nothing from two turns back.
+// ⛔ Carry-over is behind UCT_AGENT_CARRYOVER (default OFF): these run with the config's `carryover: true`; the first case
+// runs the server default (no key) and pins that nothing is carried.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
 import { registerBuiltins } from '../../builtins'
@@ -22,7 +24,10 @@ registerBuiltins()
 pinClock()
 
 const ARMED = { stream: false, nl1: false, news: true, data: true, scan: true, planner: 'v1', coach: false, routing_v2: true, members: false,
-  data_kinds: [...PROD_KINDS, 'catalog.describe', 'study.run', 'study.explain'], study: true }
+  data_kinds: [...PROD_KINDS, 'catalog.describe', 'study.run', 'study.explain'], study: true, carryover: true }
+// the server's default: UCT_AGENT_CARRYOVER unset, so the config has NO `carryover` key
+const { carryover: _c, ...DEFAULT_OFF } = ARMED
+let config = ARMED
 const PLAN = JSON.stringify({ v: 1, dates: { from: '2015-01-01', to: null }, nodes: [{ id: 'n1', op: 'find', in: {}, args: {} }], show: { tables: ['$n1'] } })
 const STUDY_Q = 'How has breadth behaved in the 20 sessions after the S&P 500 fell 3% in a day, since 2015?'
 const FOLLOW_UP = 'redo that but since 2010'
@@ -33,13 +38,13 @@ const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'c
 const answer = (o = {}) => ({ conversationId: 'c1', envelope: { disposition: 'answer', reply: 'ok', question: null, ops: [], unsupported_category: null, ...o }, usage: { model_calls: 1 } })
 const ref = (body, key) => (body.context?.[key] || [])[0]?.ref
 beforeEach(() => {
-  turns = []; script = () => answer()
+  turns = []; script = () => answer(); config = ARMED
   _unregisterStudyForTest(); _resetAgentConfig(); _setCarryoverForTest(true)
   try { localStorage.clear() } catch { /* */ }
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null
     if (url === '/api/agent/turn' || url === '/api/agent/turn/stream') { turns.push(body); return json(script(body)) }
-    if (url === '/api/agent/config') return json(ARMED)
+    if (url === '/api/agent/config') return json(config)
     if (url === '/api/agent/data' && body?.kind === 'catalog.describe') return json({ contract: 'MD-1.0', kind: body.kind, status: 'ok', notes: [], data: { datasets: [] } })
     if (url === '/api/agent/data' && body?.kind === 'study.run') {
       const iso = (o) => ({ ...o, isolated: true })
@@ -79,7 +84,20 @@ async function afterStudy(next) {
   return { say, first: turns[0], next: turns[1] }
 }
 
-describe('carry-over through the real panel', () => {
+describe('UCT_AGENT_CARRYOVER off (the server default: no `carryover` key)', () => {
+  it('the follow-up request carries nothing and is the request a panel with carry-over disabled outright sends', async () => {
+    config = DEFAULT_OFF
+    const off = (await afterStudy(FOLLOW_UP)).next
+    expect(off.routing?.carried).toBeUndefined()
+    cleanup(); turns = []; _unregisterStudyForTest(); _resetAgentConfig(); _setCarryoverForTest(false)
+    const disabled = (await afterStudy(FOLLOW_UP)).next
+    const { conversationId: _a, ...x } = off
+    const { conversationId: _b, ...y } = disabled
+    expect(JSON.stringify(x)).toBe(JSON.stringify(y))
+  }, 60000)
+})
+
+describe('carry-over through the real panel (UCT_AGENT_CARRYOVER on)', () => {
   it('(i) a follow-up after a study turn keeps study.run in its request', async () => {
     const { next } = await afterStudy(FOLLOW_UP)
     expect(names(next)).toContain('study.run')

@@ -12,7 +12,7 @@ import { manifestFor, plannerV1Manifest, withOutsideBudget, registerCapability, 
 import { routeManifest, routingNames, groupOfAction, selectGroups, GROUPS } from './routing'
 import { routeManifestV2 } from './nlm1/routingV2'
 import { correctTypos, lexiconFor } from './nl/lexicon'
-import { createCarryover, withCarryover, isNewSubject, CARRY_CODES } from './carryover'
+import { createCarryover, withCarryover, isNewSubject, routeWith, CARRY_CODES } from './carryover'
 import { usageCounts, _resetUsage } from './usageCodes'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 
@@ -155,5 +155,32 @@ describe('planner v2: the whole manifest, so a carried tool is always there', ()
     const full = manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true })
     expect(full.map(c => c.name)).toContain(STUDY)
     expect(full.length).toBeLessThanOrEqual(MANIFEST_CONTRACT.catalog.maxRegistered)
+  })
+})
+
+// useAgent: `available: carryOn ? [...full, ...outside] : []`, where `full` / `outside` = plannerV1Manifest(manifestFor(ctx),
+// { armed: studyArmed() }). So the carry can only bring a tool this member's request could carry anyway: study.* is in
+// `outside` only for an ARMED admin, and never in the routed pool.
+describe('the carry never offers a tool the member could not otherwise be offered', () => {
+  it('an unarmed member: the carried study tool is not available, so it is never appended (v1 and v2 routers)', () => {
+    const { pool, extras } = plannerV1Manifest(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true }), { armed: false })
+    expect(extras).toEqual([])
+    expect(pool.some(c => c.domain === 'study')).toBe(false)
+    for (const [, router] of ROUTERS) {
+      for (const text of [FOLLOW_UP, NEW_SUBJECT]) {
+        const r = routeWith({ router, append: (x) => withOutsideBudget(x, extras, LIMIT), limit: LIMIT, on: true, carried: [STUDY, 'study.run'],
+          available: [...pool, ...extras], newSubject: isNewSubject(text, [STUDY], { names, correct }) })(pool, text, OPTS)
+        expect(r.manifest.some(c => c.domain === 'study')).toBe(false)
+        expect(r.carried).toEqual([])
+      }
+    }
+  })
+  it('a tool of another surface (not in this request’s manifest) is never appended', () => {
+    const { pool, extras } = plannerV1Manifest(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true }), { armed: true })
+    const all = manifestFor({ surface: 'terminal', createIndicator: true, manageIndicators: true }).map(c => c.name)
+    const elsewhere = all.filter(n => ![...pool, ...extras].some(c => c.name === n))
+    expect(elsewhere.length).toBeGreaterThan(0)
+    const r = withCarryover(withOutsideBudget(routeManifest(pool, FOLLOW_UP, OPTS), extras, LIMIT), { available: [...pool, ...extras], carried: elsewhere.slice(0, 5), limit: LIMIT, message: FOLLOW_UP })
+    expect(r.carried).toEqual([])
   })
 })

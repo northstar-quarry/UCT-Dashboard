@@ -245,6 +245,16 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
     return out
 
 
+#: TOOL-CHOICE LINES (2026-12-07, app/src/agent/qa/toolChoiceLint.test.js): OFF unless set to 1/true/on/yes. On, a manifest
+#: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
+#: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
+CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+
+
+def choose_lines_enabled() -> bool:
+    return str(os.environ.get(CHOOSE_LINES_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
@@ -312,7 +322,9 @@ def validate_manifest(caps: Any, limit: int = MAX_CAPABILITIES) -> list[dict]:
             "shape": str(c.get("shape"))[:MAX_SHAPE] if c.get("shape") else None,
             # 2026-12-07 (app/src/agent/qa/toolChoiceLint.test.js): when to pick this action and when another one that claims
             # the same words — kept only when the browser sent it (every other entry is as before)
-            **({"choose": str(c.get("choose"))[:MAX_CHOOSE]} if isinstance(c.get("choose"), str) and c.get("choose").strip() else {}),
+            # ⛔ only while UCT_AGENT_CHOOSE_LINES is on (default OFF): off, the entry is master's
+            **({"choose": str(c.get("choose"))[:MAX_CHOOSE]}
+               if choose_lines_enabled() and isinstance(c.get("choose"), str) and c.get("choose").strip() else {}),
             # W1.1 R-01 (LT-3): the capability's OWN tolerance declarations, honoured by normalize_args — never
             # invented here. A malformed declaration is dropped (logged), never the capability.
             **_tolerance_of(name, args, c),
@@ -1247,7 +1259,7 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
         line = f"- {a['name']}({props}) [target: {a['target']}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
-        if a.get("choose"):                      # 2026-12-07: tool-choice lines (when this action, when another), lean too
+        if a.get("choose") and choose_lines_enabled():   # 2026-12-07 (UCT_AGENT_CHOOSE_LINES, default OFF): tool-choice lines, lean too
             line += f" {a['choose']}"
         lines.append(line)
         if a.get("shape") and not lean:

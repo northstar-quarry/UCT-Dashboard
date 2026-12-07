@@ -7,11 +7,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { manifestFor, MANIFEST_CONTRACT } from '../capabilities'
+import { manifestFor, plannerV1Manifest, withOutsideBudget, MANIFEST_CONTRACT } from '../capabilities'
 import { routeManifest, routingNames } from '../routing'
 import { routeManifestV2 } from '../nlm1/routingV2'
 import { correctTypos, lexiconFor } from '../nl/lexicon'
-import { withCarryover, isNewSubject } from '../carryover'
+import { withCarryover, isNewSubject, routeWith } from '../carryover'
 import { registerCatalog } from './capabilityRegression/testing/registry'
 
 await registerCatalog()
@@ -73,5 +73,29 @@ describe('carry-over request-size delta on the first-call corpora (measured, pri
       + `drop-codes=${acc.dropped} tools(+mean=${(acc.tools / acc.n).toFixed(3)}, +max=${acc.maxTools}) bytes(+mean=${Math.round(acc.bytes / acc.n)}, +max=${acc.maxBytes})`)
     expect(acc.lost, 'expected first calls lost to carry-over').toEqual([])
     expect(acc.over).toEqual([])
+  })
+})
+
+// ⛔ UCT_AGENT_CARRYOVER OFF (the default): useAgent's builder (carryover.routeWith) is master's composition
+// `withOutsideBudget(router(...), outside, limit)` BYTE FOR BYTE on every corpus request, carried actions or not; on, it is
+// not (the pin has teeth). The size-drop codes are recorded either way (always on).
+describe('flag off (UCT_AGENT_CARRYOVER default): every request is master’s, byte for byte', () => {
+  it.each([['v1', routeManifest], ['v2', routeManifestV2]])('router %s', (_r, router) => {
+    const { pool, extras } = plannerV1Manifest(manifestFor({ surface: 'charts', createIndicator: true, manageIndicators: true }), { armed: false })
+    const names = routingNames(null)
+    const lex = lexiconFor(null)
+    const correct = (t) => (correctTypos(t, lex) || []).map(v => v.text)
+    const opts = { enabled: true, recentActions: [], pendingActions: [], limit: LIMIT, budget: MANIFEST_CONTRACT.routingThreshold, names, correct }
+    const body = (r) => JSON.stringify({ capabilities: r.manifest, routing: r.routing })
+    let differsOn = 0
+    for (const r of rows()) {
+      const master = withOutsideBudget(router(pool, r.text, opts), extras, LIMIT)
+      const off = routeWith({ router, append: (x) => withOutsideBudget(x, extras, LIMIT), limit: LIMIT, on: false, carried: r.carried, available: pool })(pool, r.text, opts)
+      expect(body(off), r.id).toBe(body(master))
+      const on = routeWith({ router, append: (x) => withOutsideBudget(x, extras, LIMIT), limit: LIMIT, on: true, carried: r.carried, available: pool,
+        newSubject: isNewSubject(r.text, r.carried, { names, correct }) })(pool, r.text, opts)
+      if (body(on) !== body(master)) differsOn++
+    }
+    expect(differsOn, 'on, the carry does change some requests (else this pin proves nothing)').toBeGreaterThan(0)
   })
 })

@@ -77,8 +77,18 @@ describe('tool-choice lint: overlapping trigger words need a disambiguating line
     expect(problems.some(p => p.startsWith('zz.lintIntruder does not say'))).toBe(true)
     expect(problems.some(p => p.startsWith('study.run does not say'))).toBe(true)
   })
+  it('UCT_AGENT_CHOOSE_LINES off (the default: no `chooseLines`): the manifest is master\'s, byte for byte — no `choose` key anywhere', () => {
+    const ctx = { surface: 'terminal', createIndicator: true, manageIndicators: true }
+    const off = manifestFor(ctx)
+    expect(off.filter(e => 'choose' in e).map(e => e.name)).toEqual([])
+    expect(JSON.stringify(manifestFor({ ...ctx, chooseLines: false }))).toBe(JSON.stringify(off))
+    // on, only the declaring capabilities gain the key, and nothing else in any entry moves
+    const on = manifestFor({ ...ctx, chooseLines: true })
+    expect(JSON.stringify(on.map(({ choose: _c, ...e }) => e))).toBe(JSON.stringify(off))
+    expect(on.filter(e => 'choose' in e).length).toBe(declared().filter(c => off.some(e => e.name === c.name)).length)
+  })
   it('the lines reach the model as the entry\'s own `choose` (under maxChoose); summary and hints are untouched', () => {
-    const m = manifestFor({ surface: 'terminal', createIndicator: true, manageIndicators: true })
+    const m = manifestFor({ surface: 'terminal', createIndicator: true, manageIndicators: true, chooseLines: true })
     let seen = 0
     for (const c of declared()) {
       const e = m.find(x => x.name === c.name)
