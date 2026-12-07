@@ -231,6 +231,17 @@ def routing_v2_enabled() -> bool:
     return str(os.environ.get(ROUTING_V2_ENV) or "").strip().lower() not in ("0", "false", "off", "no")
 
 
+#: WALKTHROUGH CATALOG (2026-12-07, app/src/agent/guide/registry.js walkthroughCatalog): OFF unless set to 1/true/on/yes. On,
+#: a teaching question's guide context entry also lists what each walkthrough teaches (registry data), so the model can pick
+#: one the instant words missed. It changes model-facing context, so it is off by default; off, the config body is master's
+#: (the key is absent) and so is every request.
+GUIDE_CATALOG_ENV = "UCT_AGENT_GUIDE_CATALOG"
+
+
+def guide_catalog_enabled() -> bool:
+    return str(os.environ.get(GUIDE_CATALOG_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
 @router.get("/api/agent/config")
 def agent_config(user: dict = Depends(require_admin_dark)):
     """What the browser needs to know about this server's Agent: whether turns stream, and whether it serves
@@ -254,7 +265,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **_ledger_config(user),
             # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
             # ABSENT otherwise, so this body is byte for byte master's for every other caller
-            **_study_config(user)}
+            **_study_config(user),
+            # walkthrough catalog (UCT_AGENT_GUIDE_CATALOG, default OFF): the key is ABSENT while off, so this body is master's
+            **({"guide_catalog": True} if guide_catalog_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
