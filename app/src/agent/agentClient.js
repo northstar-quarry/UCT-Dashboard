@@ -146,7 +146,7 @@ export const serverDataKinds = () => (serverStream.data === true && Array.isArra
 // News -> Agent (UCT_AGENT_NEWS): true / false once the config has answered (false on any error, or an Agent this
 // server does not serve), null while it has not.
 export const serverNewsState = () => (serverStream.at ? serverStream.news === true : (serverStream.failed ? false : null))
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, carryover: false, chooseLines: false, failed: false, inflight: null, at: 0 } }
+export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, planRepair: false, kindLabels: false, carryover: false, chooseLines: false, failed: false, inflight: null, at: 0 } }
 // carry-over tools (UCT_AGENT_CARRYOVER -> config `carryover`, default OFF): false until the config has answered true, and on
 // any error. Off, every request is master's (carryover.js routeWith).
 export const serverCarryover = () => serverStream.carryover === true
@@ -159,10 +159,6 @@ export const serverServesStudy = () => serverStream.study === true
 // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR -> config `plan_repair`): false until the config has answered true, and on any error. Only
 // then does the browser compute and send refTargets (a3k) — while off, every turn request is master's (blind review B1, #4152).
 export const serverPlanRepair = () => serverStream.planRepair === true
-export const _resetAgentConfig = () => { serverStream = { on: false, nl1: false, data: false, scan: false, kinds: null, news: false, planner: 'v1', coach: false, routingV2: false, ledger: 'off', study: false, kindLabels: false, failed: false, inflight: null, at: 0 } }
-// Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
-// answered true, and on any error.
-export const serverServesStudy = () => serverStream.study === true
 // KIND LABELS (UCT_AGENT_KIND_LABELS -> config `kind_labels`): false until the config has answered true, and on any error.
 export const serverKindLabels = () => serverStream.kindLabels === true
 // Wave 3 COACH (UCT_AGENT_COACH -> config `coach`): false until the config has answered true, and on any error.
