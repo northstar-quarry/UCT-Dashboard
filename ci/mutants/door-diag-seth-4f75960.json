@@ -42,7 +42,7 @@
       "id": "SH-3",
       "mutant": "undo empties a non-empty build again",
       "file": "app/src/components/chart/builder/authoring/authoringSession.js",
-      "from": "  if (cur.working && !next.working) {\n",
+      "from": "  if (keepFirstBuild && cur.working && !next.working) {\n",
       "to": "  if (false) {\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/setH4f75960.test.js",
       "expectRed": "not taken"

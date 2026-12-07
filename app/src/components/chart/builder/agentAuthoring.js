@@ -369,7 +369,7 @@ export function draftUndo(draftRef, opts = {}, ctx = {}) {
   const top = undoStepIdOf(snap.state)
   if (!top) return refuse(R.NOTHING_TO_UNDO)
   if (opts.expectedStepId !== top) return refuse(R.STALE_STEP, { undoStepId: top })
-  const out = undoTurn(snap.state, gateCtxOf(ctx))
+  const out = undoTurn(snap.state, gateCtxOf(ctx), { keepFirstBuild: false })   // the Agent may empty its draft
   const next = { ...snap, state: out.state, transcript: append(snap.transcript, [out.entry]), acked: false }
   delete next.recovered
   keep(key, next)

@@ -815,13 +815,14 @@ export function unavailableLines(res) {
 }
 
 /** Undo the last applied change. @returns null (nothing to undo) | `{state, entry}`. */
-export function undoTurn(cur, gateCtx = {}) {
+export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = true } = {}) {
   if (!cur.history.length) return null
   const next = undoState(cur)
   // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) UNDO NEVER EMPTIES A NON-EMPTY BUILD. A formula with a JavaScript companion
   // beside it: two Undo presses stepped back past the formula's own creation and the preview went EMPTY. The step
   // that would leave nothing on the bench is not taken; the build stays and the member is told why.
-  if (cur.working && !next.working) {
+  // (The Agent's own draft Undo walks back to an empty draft on purpose: `agentAuthoring.draftUndo` opts out.)
+  if (keepFirstBuild && cur.working && !next.working) {
     return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
   }
   const after = readback(next.working, next, gateCtx)
