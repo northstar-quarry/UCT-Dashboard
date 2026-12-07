@@ -59,6 +59,9 @@ ISOLATED_KINDS_ENV = "UCT_AGENT_ISOLATED_KINDS"
 #: It narrows, never widens: isolated kinds still need UCT_AGENT_ISOLATED + their own UCT_AGENT_ISOLATED_KINDS entry,
 #: and scan kinds UCT_AGENT_SCAN.
 KINDS_ENV = "UCT_AGENT_DATA_KINDS"
+#: RESEARCH QUALITY: an ok read of a study.catalog.PROXY_DISCLOSED_KINDS kind for a declared proxy symbol carries
+#: `proxy` (the catalog's fixed sentence). Exactly "1" = on; off = the envelope is byte-identical to before.
+PROXY_NOTES_ENV = "UCT_AGENT_PROXY_NOTES"
 
 MAX_READS_PER_TURN = 8
 MAX_SCANS_PER_TURN = 1
@@ -91,6 +94,25 @@ def enabled_kinds() -> frozenset:
     if str(os.environ.get("UCT_AGENT_KNOWLEDGE") or "").strip().lower() not in ("1", "true", "on", "yes"):
         kinds = kinds - {"knowledge.search", "setup.playbook", "setup.record"}
     return kinds
+
+
+def proxy_notes_enabled() -> bool:
+    return os.environ.get(PROXY_NOTES_ENV, "") == "1"
+
+
+def proxy_note(kind: str, params: Any, out: dict) -> Optional[str]:
+    """The catalog's proxy sentence for this read, or None. Only for an ok / partial read of a declared kind whose ONE
+    `symbol` is a declared proxy (catalog.PROXIES, the same declarations study.run discloses from)."""
+    if not proxy_notes_enabled() or out.get("status") not in ("ok", "partial"):
+        return None
+    from api.services.uct_agent.study import catalog
+    if kind not in catalog.PROXY_DISCLOSED_KINDS or not isinstance(params, dict):
+        return None
+    sym = params.get("symbol")
+    if not isinstance(sym, str) or not sym.strip():
+        return None
+    p = catalog.proxy_of("price.daily", {"symbol": sym.strip()})
+    return catalog.proxy_sentence(p) if p else None
 
 
 def kind_enabled(name: str) -> bool:
@@ -291,6 +313,9 @@ def read(kind: str, params: Any = None, *, user_id: Any, turn_id: str, purpose: 
         out = env.unavailable(kind, params, k.owner, "the data claimed a fresher class than its kind declares")
     with _lock:
         _turn(user_id, turn_id).provider_calls += int(out.get("provider_calls") or 0)
+    note = proxy_note(kind, params, out)
+    if note:
+        out = {**out, "proxy": note}
     if k.model_isolated:
         # ADR-005 L2: the marker every model path refuses (L5 in the browser, L6 in run_turn). Set by the
         # gateway from the kind's own declaration, never left to the adapter. QA F-21: also on the data and
