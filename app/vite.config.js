@@ -189,6 +189,11 @@ function labProdProxy() {
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ detail: 'density-lab: writes are blocked (read-only proxy)' }))
       console.log(`[density-lab] blocked ${req.method} ${req.url}`)
+      if ((req.url || '').startsWith('/api/client-errors')) {
+        let body = ''
+        req.on('data', (c) => { body += c })
+        req.on('end', () => console.log('[density-lab] client error:', body.slice(0, 1500)))
+      }
       // A string return with the response already ended stops vite here (no proxy, no 404 overwrite).
       return '/__density_lab_blocked'
     },

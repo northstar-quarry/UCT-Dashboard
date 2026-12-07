@@ -5700,6 +5700,26 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </div>
           )}
 
+          {/* Density: how much room widget chrome takes (presets + every setting on its own). */}
+          {!gridMode && (
+            <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
+              <button
+                ref={densityBtnRef}
+                type="button"
+                className={`${styles.tbSoft}${densityMenuOpen ? ' ' + styles.tbModeOn : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={densityMenuOpen}
+                aria-label="Density"
+                data-guide="workspace.density"
+                data-testid="density-button"
+                title="Density: headers, rows, spacing"
+                onClick={() => { const n = !densityMenuOpen; closeToolbarMenus(); setDensityMenuOpen(n) }}
+              >Density<UIcon name="chevronDown" size={12} gold={false} /></button>
+              {densityMenuOpen && (
+                <DensityMenu density={density} onChange={setDensity} anchorRef={densityBtnRef} onClose={() => setDensityMenuOpen(false)} />
+              )}
+            </div>
+          )}
           {/* CREATE INDICATOR: the page's one visible door to the builder (`createIndicatorEntry.js`).
               A direct child of the header and never inside a `toolbarBtnGroup`: it opens no menu. */}
           {!gridMode && <CreateIndicatorTopBarButton className={styles.tbSoft} onOpen={openCreateIndicatorFromTopBar} />}
@@ -5756,26 +5776,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           {/* Screenshot workspace (owner 11-16): captures ONLY <main> (bodyRef) — never the site rail,
               or this top row (with its layout tabs). Capture code is loaded on the click (workspaceShot.js). */}
           <WorkspaceShotButton getBoard={() => bodyRef.current} layoutName={layoutTitle} excludeClasses={SHOT_EXCLUDE_CLASSES} onBeforeCapture={closeToolbarMenus} />
-          {/* Density: how much room widget chrome takes (presets + every setting on its own). */}
-          {!gridMode && (
-            <>
-              <button
-                ref={densityBtnRef}
-                type="button"
-                className={styles.tbIcon}
-                aria-haspopup="dialog"
-                aria-expanded={densityMenuOpen}
-                aria-label="Density"
-                data-guide="workspace.density"
-                data-testid="density-button"
-                title="Density: headers, rows, spacing"
-                onClick={() => { const n = !densityMenuOpen; closeToolbarMenus(); setDensityMenuOpen(n) }}
-              ><UIcon name="sliders" size={16} gold={false} /></button>
-              {densityMenuOpen && (
-                <DensityMenu density={density} onChange={setDensity} anchorRef={densityBtnRef} onClose={() => setDensityMenuOpen(false)} />
-              )}
-            </>
-          )}
           {/* Merge Widgets is a mode you switch, so it is a toggle here, not a buried menu row
               (owner 11-15). On = the gold 1D underline. */}
           {!gridMode && (
