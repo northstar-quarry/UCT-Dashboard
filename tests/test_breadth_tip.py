@@ -116,7 +116,7 @@ def test_a_tick_publishes_and_records_the_first_point_once(monkeypatch):
     monkeypatch.setattr(live, "refresh_from_shared_snapshot", lambda now=None: _payload())
     monkeypatch.setattr(svc, "get_history", lambda n: [{"date": "2026-12-03"}])
     monkeypatch.setattr(svc, "derive_live_row", lambda m, recent: dict(m))
-    monkeypatch.setattr(tip, "_custom_values", lambda: {"abc": 4})
+    monkeypatch.setattr(tip, "_custom_values", lambda *a: {"abc": 4})
     sampled = []
     monkeypatch.setattr(rm, "sample_live_for_scheduler", lambda: sampled.append(1))
     from api.services import breadth_intraday as bi

@@ -138,7 +138,21 @@ def read(now: Optional[float] = None) -> Optional[dict]:
     return tip
 
 
-def _custom_values() -> dict:
+def _custom_splits(session_date: Optional[str] = None) -> dict:
+    """(owner 2026-12-06) each split metric's per-sector values on this tick's snapshot: {rule_key: {sector: v}}."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_live as live
+    lf = live.LAST_FRAME
+    if not lf or not lf.get("levels"):
+        return {}
+    rules = {k: r for k, r in bc.all_rules().items() if r.get("by")}
+    if not rules:
+        return {}
+    frame, levels = bc.live_frame(lf)
+    return bc.live_splits(rules, frame, levels, session_date=session_date)
+
+
+def _custom_values(session_date: Optional[str] = None) -> dict:
     from api.services import breadth_custom as bc
     from api.services import breadth_live as live
     lf = live.LAST_FRAME
@@ -147,8 +161,8 @@ def _custom_values() -> dict:
     rules = bc.all_rules()
     if not rules:
         return {}
-    frame = bc.build_frame(lf["levels"], lf["prices"], lf["opens"], lf["highs"], lf["lows"], lf["vols"])
-    return {k: v for k, v in bc.live_values(rules, frame, lf["levels"]).items() if v is not None}
+    frame, levels = bc.live_frame(lf)              # (owner 2026-12-06) every universe, with VWAP and categories
+    return {k: v for k, v in bc.live_values(rules, frame, levels, session_date=session_date).items() if v is not None}
 
 
 def _first_point(session_date: str) -> None:
@@ -225,9 +239,13 @@ def tick(now: Optional[float] = None) -> Optional[dict]:
             return tip
         tip["universes"] = universes
         try:
-            tip["custom"] = _custom_values()
+            tip["custom"] = _custom_values(tip["session_date"])
         except Exception as e:                       # noqa: BLE001 - the built-in tip still publishes
             _log.warning("[breadth-tip] custom values skipped: %s", e)
+        try:
+            tip["split"] = _custom_splits(tip["session_date"])
+        except Exception as e:                       # noqa: BLE001 - the bars wait for their next tick
+            _log.warning("[breadth-tip] custom splits skipped: %s", e)
         write(tip)
         _first_point(tip["session_date"])
         return tip

@@ -81,3 +81,12 @@
 .mmain:focus-visible, .icon:focus-visible, .mdanger:focus-visible, .close:focus-visible {
   outline: 2px solid var(--br-ring); outline-offset: 1px;
 }
+
+/* (owner 2026-12-06) the universe a question counts: a small Signature dropdown chip in the ask row */
+.uni {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px;
+  white-space: nowrap; cursor: pointer; background: var(--br-soft); color: var(--text);
+  font: 500 12px/26px var(--font-sans); flex: none;
+}
+.uni:hover { background: var(--br-soft-hi); color: var(--text-bright); }
+.uniText { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
