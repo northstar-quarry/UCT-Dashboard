@@ -129,6 +129,10 @@ MAX_CAPABILITIES = 60
 # never trimmed — NL-1 cannot be turned on until the owner decides its limit.
 MAX_CAPABILITIES_NL1 = MAX_CAPABILITIES
 NL1_ENV = "UCT_AGENT_NL1"
+# ASKED-FOR (12-06, DESIGN-PROSE-ONLY-OMISSION-1206.md PR-B; OFF unless UCT_AGENT_ASKED_FOR=1): the model's own declaration of
+# what the member asked for (`asked_for`: change | information; `changes`: how many changes) decides, structurally, whether a
+# reply with no change, or a plan with fewer changes than declared, is SAID. Off: nothing reads the fields.
+ASKED_FOR_ENV = "UCT_AGENT_ASKED_FOR"
 # PLAN REPAIR (12-06, DESIGN-PLAN-REPAIR-1206.md; OFF unless UCT_AGENT_PLAN_REPAIR=1): the default (non-NL-1) path gets NL-1's ONE
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
@@ -243,6 +247,11 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
         for i, v in enumerate(node["anyOf"] if isinstance(node["anyOf"], list) else [None]):
             out += schema_problems(v, f"{path}.anyOf[{i}]", depth + 1)
     return out
+
+
+def asked_for_enabled() -> bool:
+    """PR-B: the declared-intent marks, served only when the server's own flag is exactly "1"."""
+    return os.environ.get(ASKED_FOR_ENV, "").strip() == "1"
 
 
 #: TOOL-CHOICE LINES (2026-12-07, app/src/agent/qa/toolChoiceLint.test.js): OFF unless set to 1/true/on/yes. On, a manifest
@@ -1748,6 +1757,8 @@ ACTIONLESS_OUTCOME_KINDS = frozenset({
     "undo-unsaved", "unsupported",
     # W2: UCT's own fixed sentences — what part of a request was not done; where a split request stopped
     "split-stopped",
+    # PR-B (12-06): UCT's own fixed "Not done: not every part of that request was planned …" line (server partial_planned)
+    "partial-planned",
     # INV2: UCT's own fixed sentence where a request's sequential follow-up steps stopped after a step that failed or was
     # not saved ("I stopped there, so I didn't start the next N steps …") — the failed step has its own row, with its actions
     "followups-stopped",
@@ -2639,6 +2650,57 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
     }
 
 
+ASKED_FOR_VALUES = ("change", "information")
+MAX_DECLARED_CHANGES = MAX_OPS
+
+
+def declared_intent(env: Any) -> tuple[str | None, int | None]:
+    """The model's declaration in its RAW envelope: (asked_for, changes). Anything missing or off its type = None (UNKNOWN),
+    never guessed: asked_for only "change" | "information"; changes only an int 1..MAX_DECLARED_CHANGES (a bool is no int)."""
+    if not isinstance(env, dict):
+        return None, None
+    a = env.get("asked_for")
+    a = a if isinstance(a, str) and a in ASKED_FOR_VALUES else None
+    n = env.get("changes")
+    n = n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= MAX_DECLARED_CHANGES else None
+    return a, n
+
+
+def mark_intent(envelope: dict, raw: Any) -> dict:
+    """PR-B (flag on): the browser-facing marks from the model's own declaration — booleans only, the fields themselves never
+    reach the browser (sanitize_envelope builds the envelope afresh). No reader of the member's words.
+      asked_for unknown                              → `undeclared` (the ledger: an answer whose intent was not declared)
+      change + an answer with no op                  → `unplanned` (PR-A's path: UCT's fixed sentence, ledger not-planned)
+      change + fewer write ops than declared, none batched → `partial_planned` (a fixed "not every part" line after what runs)
+    clarify / unsupported / a request for more groups are never marked: they already speak, or nothing was planned yet."""
+    if not asked_for_enabled() or not isinstance(envelope, dict) or envelope.get("need_groups"):
+        return envelope
+    asked, changes = declared_intent(raw)
+    disp = envelope.get("disposition")
+    out = dict(envelope)
+    if asked is None:
+        out["undeclared"] = True
+        return out
+    if asked != "change":
+        return out
+    ops = [o for o in envelope.get("ops") or [] if isinstance(o, dict)]
+    if disp == "answer" and not ops and not out.get("unplanned"):
+        out["unplanned"] = True
+        if str(out.get("reply") or "") in (NOTHING_DONE, NOTHING_LOOKED_UP):
+            out["unplanned_said"] = True
+    elif disp in MUTATING and ops and changes is not None:
+        writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+        # ⛔ AUDIT-2 (#4095): only when it is CERTAIN parts are missing. The comparison is per write OP; an op that may carry
+        # several units of change in one (any list- or object-valued arg: "add AAPL, MSFT and NVDA" as ONE watchlist.add of
+        # three symbols, a {from, top} reference, a list of filters) makes the count uncertain, so NO line (a missed line,
+        # never a false one). Structural, from the ops' own args, never the member's words.
+        batched = any(isinstance(v, (list, dict)) for o in writes for v in (o.get("args") or {}).values()
+                      ) if all(isinstance(o.get("args"), dict) for o in writes) else True
+        if len(writes) < changes and not batched:
+            out["partial_planned"] = True
+    return out
+
+
 def enforce_approval(envelope: dict, caps: list[dict] | None) -> dict:
     """⛔ APPROVAL BOUNDARY (server half). An `apply` carrying an action this member's manifest marks
     `risk: confirm` or `reversible: false` is a `propose`, whatever the model said -- except the
@@ -3410,6 +3472,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             if env.get("disposition") in MUTATING and env.get("ops"):
                 planned = expand_compact_ops(env, caps, message=msg, context=context) if compact else normalize_embedded_ops(env, caps)
                 pre_research = {"disposition": env["disposition"], "ops": list(planned.get("ops") or [])}
+                if asked_for_enabled():
+                    # PR-B: the declaration that goes with THESE ops is this (planning) reply's, never the post-research answer's
+                    pre_research["declared"] = {k: env[k] for k in ("asked_for", "changes") if k in env}
             usage["research_calls"] += 1
             if researched is not None:
                 r = researched                    # metered above
@@ -3453,6 +3518,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                                  claim_repaired=bool(usage.get("false_claim")),
                                                                  grounded=True), env), caps)
             envelope = clamp_repair(envelope, usage, repair_from)
+            envelope = mark_intent(envelope, pre_research.get("declared") or {})
             if coach_turn:
                 envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
             usage["latency_ms"] = int((time.monotonic() - started) * 1000)
@@ -3483,6 +3549,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                                                              knowledge_no_web=kn_no_web,
                                                              answer_only=answer_only), env), caps)
         envelope = clamp_repair(envelope, usage, repair_from)
+        envelope = mark_intent(envelope, env)
         if coach_turn:
             envelope = agent_coach.guard_envelope(envelope, context, msg, usage, history)
         usage["latency_ms"] = int((time.monotonic() - started) * 1000)

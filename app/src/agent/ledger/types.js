@@ -24,11 +24,11 @@
  */
 /** @typedef {'done' | 'asked' | 'refused' | 'unsupported'} Outcome */
 /**
- * @typedef {'applied' | 'noop' | 'answered' | 'undone'
+ * @typedef {'applied' | 'noop' | 'answered' | 'undone' | 'undeclared'
  *   | 'question' | 'card' | 'pick'
  *   | 'rail' | 'policy' | 'protected' | 'stale' | 'excluded' | 'failed' | 'limit'
  *   | 'dependency' | 'stopped' | 'member-cancelled' | 'step-target' | 'verify-mismatch' | 'busy' | 'taken-back' | 'abandoned'
- *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on' | 'not-planned'} Cause
+ *   | 'no-capability' | 'repair-dropped' | 'data-unavailable' | 'not-acted-on' | 'not-planned' | 'partial-planned'} Cause
  */
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
 /** @typedef {{ row: string, step: StepId }} OpTag  the value under STEP_TAG */
@@ -249,11 +249,15 @@ export const LEDGER_MODES = Object.freeze(['off', 'shadow', 'on'])
 export const MODE_RANK = Object.freeze({ off: 0, shadow: 1, on: 2 })
 export const OUTCOMES = Object.freeze(['done', 'asked', 'refused', 'unsupported'])
 export const CAUSES = Object.freeze({
-  done: Object.freeze(['applied', 'noop', 'answered', 'undone']),
+  // 'undeclared' (PR-B, AUDIT-1): an answer whose intent the model did not declare (asked_for missing or invalid) — still an
+  // answer, counted done exactly as `answered`, but never mistaken for a DECLARED information answer
+  done: Object.freeze(['applied', 'noop', 'answered', 'undone', 'undeclared']),
   asked: Object.freeze(['question', 'card', 'pick']),
   refused: Object.freeze(['rail', 'policy', 'protected', 'stale', 'excluded', 'failed', 'limit', 'dependency', 'stopped',
     'member-cancelled', 'step-target', 'verify-mismatch', 'busy', 'taken-back', 'abandoned']),
-  unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on', 'not-planned']),
+  // 'partial-planned' (PR-B, AUDIT-1): the part of a request its own planner declared but never planned — its OWN cause, never
+  // folded into the generic no-capability bucket (which it would inflate)
+  unsupported: Object.freeze(['no-capability', 'repair-dropped', 'data-unavailable', 'not-acted-on', 'not-planned', 'partial-planned']),
 })
 export const ALL_CAUSES = Object.freeze(Object.values(CAUSES).flat())
 export const STEP_KINDS = Object.freeze(['write', 'read', 'query', 'compute', 'answer', 'undo', 'control', 'correction'])

@@ -39,6 +39,7 @@ delete R.us
 R.unattributed = R.orphans + R.unattributedInRows
 R.accountedRate = R.steps ? +(1 - R.unaccounted / R.steps).toFixed(4) : null
 R.notPlanned = R.causes['unsupported/not-planned'] || 0
+R.partialPlanned = R.causes['unsupported/partial-planned'] || 0
 // (PR2a) the per-step target check, measured in shadow (S9: before any part enforces). Hit rate = checks with a T1 (or T3)
 // verdict / checks judged. The FALSE-hit rate on ideal rows is measured where the ideal plan is known — the generated rows
 // (ledger/__gen__/acceptanceC.test.jsx prints M1-ACCC lines); a corpus run cannot know which plan was ideal.
@@ -58,6 +59,8 @@ else {
   console.log(`  outcomes ${JSON.stringify(R.outcomes)} · final ${JSON.stringify(R.final)}`)
   // PR-A (AUDIT-2): counted NOT done in the rate above; the server cannot tell an already-satisfied request from an omission
   console.log(`  not-planned (a plan with no op left; counted not done) ${R.notPlanned} · accounted ${R.accountedRate}`)
+  // PR-B (AUDIT-1): its own count, never inside the generic unsupported bucket
+  console.log(`  partial-planned (fewer changes planned than the planner declared; counted not done) ${R.partialPlanned}`)
   console.log(`  entries ${JSON.stringify(R.entries)} · paths ${JSON.stringify(R.paths)} · paths never seen ${JSON.stringify(R.pathsMissing)}`)
   console.log(`  span sources ${JSON.stringify(R.spanSources)}`)
   console.log(`  target checks (PR2a, shadow): ${R.tc.calls} calls · ${R.tc.judged} judged · ok ${R.tc.ok} · instant declines ${R.tc.decline} · failed ${R.tc.failed} · uncovered write clauses ${R.tc.uncoveredWrite} · by path ${JSON.stringify(R.tc.byPath)}`)

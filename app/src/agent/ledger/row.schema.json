@@ -80,6 +80,7 @@
         "noop",
         "answered",
         "undone",
+        "undeclared",
         "question",
         "card",
         "pick",
@@ -101,6 +102,7 @@
         "data-unavailable",
         "not-acted-on",
         "not-planned",
+        "partial-planned",
         "taken-back",
         "abandoned"
       ]

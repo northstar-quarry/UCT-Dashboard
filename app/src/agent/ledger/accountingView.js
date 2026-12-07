@@ -64,6 +64,7 @@ export function lineText(line, text, row, labels = null, reasons = null) {
     case 'unsupported-data': return `Not done: ${it} — that data isn’t available.`
     case 'not-acted-on': return `Not done: ${it} — I didn’t act on it.`
     case 'not-planned': return `Not done: ${it} — no change was planned for it.`      // PR-A: a plan the model left empty
+    case 'partial-planned': return `Not done: ${it} — not every part of it was planned.`      // PR-B: fewer changes planned than declared
     default: return `Not done: ${it} — UCT Agent can’t do that.`
   }
 }
