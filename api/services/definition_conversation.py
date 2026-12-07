@@ -15548,7 +15548,13 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     member_names, unnamed = conversation_preflight.naming_split(message)
     plain = _product_nouns_plain(unnamed if member_names else message)
     # ⭐⭐ (2026-12-02 final sweep, T019, lane L1) A MISSPELT LIBRARY NAME ("demarkr") is read as the name, and said
-    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
+    read, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
+    # ⭐⭐ (2026-12-07 diag a8476a4) a request OPENER is never a misspelling: "I want Stochastic Slow Strategy" was read as
+    # "I fast stochastic Slow Strategy", and "Slow Strategy" was then refused as an unknown name
+    if any(w.lower() in dc._SENTENCE_OPENERS for t in typos for w in str(t.get("wrote") or "").split()):
+        typos = []
+    else:
+        plain = read
     # ⭐ 2026-11-18 -- THE WHOLE-PHRASE RULE, on this door: a short Title-Case name with an unknown word
     # in it is an unknown name even when another of its words is known (`dc._foreign_words`).
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,

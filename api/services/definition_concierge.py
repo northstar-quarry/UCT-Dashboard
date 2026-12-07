@@ -3153,6 +3153,7 @@ def _named_phrases(prompt: str, already_found: List[dict],
                                                    # ⭐⭐ (2026-12-07 diag a8476a4) a TradingView built-in's name, and a
                                                    # person's possessive before a known concept, are no unknown name
                                                    or _tradingview_builtin(phrase)
+                                                   or _tradingview_builtin(text[words[i].start():end])
                                                    or _possessive_before_a_concept(text, words, k, strict_lexicon))
             if (not overlaps or (strict_lexicon is not None and k - first <= NAME_MAX_WORDS
                                  and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
