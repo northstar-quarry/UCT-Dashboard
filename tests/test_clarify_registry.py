@@ -79,7 +79,7 @@ CASES = {
         ["show bullish divergence", "mark divergences between price and momentum"],
         ["show bullish divergence on closing prices", "mark divergence using highs and lows", "Add RSI 14"]),
     "anchor_point": (
-        ["Add an anchored moving average", "draw an anchored average"],
+        ["plot an anchored average of the close", "draw an anchored average"],
         ["Add an anchored moving average from the last earnings report", "anchored average since the yearly high",
          "Add RSI 14"]),
     # ...and two built with UCT's standard, said, and flippable

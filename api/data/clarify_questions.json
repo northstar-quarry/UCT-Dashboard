@@ -382,7 +382,7 @@
         "Not counting the current bar": "not counting the current bar",
         "Including the current bar": "including the current bar"
       },
-      "title": "Whether a lookback counts the current bar",
+      "title": "Current bar in a lookback",
       "standard": "Not counting the current bar",
       "standard_said": "The lookback is {choice}, UCT's standard. Say otherwise to change it.",
       "previews": {
