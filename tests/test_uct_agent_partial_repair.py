@@ -317,3 +317,12 @@ def test_a_repair_whose_only_extra_op_is_a_data_read_stays_apply():
     usage = {"repair_cause": ["a6_partial_plan"]}
     out = turn.clamp_repair({"disposition": "apply", "ops": [BARS1, read]}, usage, {"c1"}, [("chart.setType", "c1")])
     assert out["disposition"] == "apply"
+
+
+def test_a_repair_whose_only_extra_op_is_a_knowledge_op_stays_apply():
+    """A knowledge op (playbook.*) is not a write: it can stay in a mutating plan (turn.py sanitize: only its reply is
+    replaced), so it reaches clamp_repair; adding only one adds no write. Kills WP-nokn (_write_pairs without the
+    knowledge filter)."""
+    usage = {"repair_cause": ["a6_partial_plan"]}
+    out = turn.clamp_repair({"disposition": "apply", "ops": [BARS1, KNOW]}, usage, {"c1"}, [("chart.setType", "c1")])
+    assert out["disposition"] == "apply"
