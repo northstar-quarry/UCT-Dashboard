@@ -14952,10 +14952,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
-        result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
-    result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
+    if door_value is None:
+        result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+    result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     latency_ms = int((time.monotonic() - started) * 1000)
     outcome = result.get("turn") if result.get("ok") else result.get("gate")
     try:
