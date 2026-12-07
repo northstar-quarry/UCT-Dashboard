@@ -88,7 +88,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -3637,8 +3637,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // PLAN REPAIR a3k (12-07; blind review F1): for each short ref, the offered actions' target ADAPTERS that accept it, beside
         // the context (never in it: the model reads nothing new) — the server's plan validator tells an op aimed at a ref no
         // adapter of its action takes from one aimed at an unknown ref. An adapter that cannot be read: nothing is sent.
-        const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
-        if (accepts) b.refTargets = accepts
+        // ⛔ blind review B1 (#4152): ONLY while the server says it repairs plans — off, no adapter is asked and the request is master's
+        if (serverPlanRepair()) {
+          const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
+          if (accepts) b.refTargets = accepts
+        }
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }
       mark('turn:sent')

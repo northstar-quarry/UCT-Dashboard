@@ -258,7 +258,10 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **_ledger_config(user),
             # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
             # ABSENT otherwise, so this body is byte for byte master's for every other caller
-            **_study_config(user)}
+            **_study_config(user),
+            # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
+            # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
