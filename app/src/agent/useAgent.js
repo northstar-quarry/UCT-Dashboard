@@ -54,6 +54,7 @@ import { pendingLines as pendingWording } from './proposalWording'
 import { refsOf, checkRefs, consumedProducers, pendingLines, resolveRefs, expandOps, bindSourceRefs } from './compose'
 import { traceStart, mark, traceEnd, turnStart, turnPath, turnVisible, turnOutput, turnOutputMs, turnMarkMs, turnEnd, currentTurnId, turnContext, currentTurnContext } from './trace'
 import { contextDigest, askCode, outsideCounts } from './contextDigest'
+import { createIdRegistry, createTurnLog, buildConversationState, referentDiff, planDiff, shadowOn } from './convState'
 // ⭐ M1 REQUEST LEDGER (PR1, shadow; ledger/ledger.js): every hook below is ONE bare call on the ledger of the open request —
 // `L()`. Off (the default) it is the frozen NOOP: nothing is read, written, tagged or sent (ledger/on2Switch.test.js).
 // The hook list is frozen by PR1 (C:/w/M1-HOOKS.md; the hook census reads it from this file's AST).
@@ -1058,6 +1059,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     return r
   }
   if (!memoryRef.current) memoryRef.current = createMemory()
+  // P1 (convState.js, SHADOW): the per-turn conversation state's stable ids, its own turn log, the latest state and the last target
+  // question asked. Read by nothing that decides; only a codes-only diff against the live referent leaves (turn trace / telemetry.ctx)
+  const convIdsRef = useRef(null)
+  if (!convIdsRef.current) convIdsRef.current = createIdRegistry()
+  const convLogRef = useRef(null)
+  if (!convLogRef.current) convLogRef.current = createTurnLog()
+  const convStateRef = useRef(null)
+  const convQuestionRef = useRef(null)
   const [, force] = useState(0)
   const rerender = () => force(n => n + 1)
 
@@ -1082,6 +1091,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (item?.role && item.role !== 'member') turnOutput(item.role)
     // ⛔ probe 50d2: what every chart showed when a question was asked — EVERY chart pick is checked against it (stale → refused)
     if (item?.role === 'question') {
+      // P1 shadow: the chart refs a target question offers (choices whose ref is a board chart), for the state's open question
+      try { const live = new Set((host?.charts?.list?.() || []).map(c => String(c.ref))); const ch = (item.choices || []).map(c => String(c?.ref || '').replace(/^[a-z]+:/i, '')).filter(r => live.has(r)); convQuestionRef.current = ch.length ? { turn: memoryRef.current?.currentTurn?.() ?? null, choices: ch } : null } catch { convQuestionRef.current = null }
       try { askSnapRef.current = new Map((host?.charts?.list?.() || []).map(c => [String(c.ref), String(c.symbol || '').toUpperCase()])) } catch { askSnapRef.current = null }
     }
     const id = item?.id || nid()
@@ -1190,6 +1201,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
     // (referent resolver, AUDIT R1) whether this turn's change LANDED: every outcome row of the turn, as recorded
     try { memoryRef.current?.noteOutcome?.({ kind: body?.outcomeData?.kind, path: body?.telemetry?.path ?? null }) } catch { /* memory is a convenience */ }
+    // P1 shadow: the conversation state's OWN turn log (an independent account of R1)
+    try { if (shadowOn()) convLogRef.current.note(memoryRef.current?.currentTurn?.(), { kind: body?.outcomeData?.kind, path: body?.telemetry?.path ?? null }) } catch { /* shadow only */ }
     if (v2TapRef.current) v2TapRef.current.push(body)
     // P0: who asked (a rail / reader's clarify kind, or a demoting card) joins the turn's context codes, and the codes ride the
     // record's telemetry (the server keeps only its known columns; a harness reads `ctx` from the request body)
@@ -2582,7 +2595,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           // a card, a failed step, a board changed by hand) never skips the rails because the words happened to say "it". The words are
           // the panel's own subject reading (asSubjectWords: "that one" / "that chart" read as "it", exactly as the old path read them).
           if (!sw.subject && !atStart) {
-            return onReferent({ host, words: sw.text, ops, state: stateFromMemory({ memory: memoryRef.current, host, epoch: epochOf(host) }) })
+            const on = onReferent({ host, words: sw.text, ops, state: stateFromMemory({ memory: memoryRef.current, host, epoch: epochOf(host) }) })
+            // P1 SHADOW: the same plan judged on the conversation state (codes only; the live answer above is what counts)
+            if (shadowOn() && convStateRef.current) {
+              try { turnContext({ csPlan: planDiff({ cs: convStateRef.current, memory: memoryRef.current, host, epoch: epochOf(host), words: sw.text, ops }) }) } catch { /* shadow only */ }
+            }
+            return on
           }
           if (sw.text === text && !/\bit\b/i.test(text)) {
             // (atStart) a step of a whole NLM-1 reading: only family 3's company name, which reads no memory (unchanged)
@@ -2983,6 +3001,16 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       memoryRef.current.seeBoard(visitOf(host))
       // P0 (contextDigest.js): what context this turn starts with — codes only, on the turn trace; changes nothing
       try { turnContext(contextDigest({ memory: memoryRef.current, host, epoch: epochOf(host) })) } catch { /* observability never breaks a turn */ }
+      // P1 SHADOW: build the conversation state once for this turn and record, as codes, whether its referent answer agrees with
+      // the live path's. Nothing reads the state to decide anything; the model never sees it.
+      if (shadowOn()) {
+        try {
+          const q = convQuestionRef.current
+          convStateRef.current = buildConversationState({ memory: memoryRef.current, host, epoch: epochOf(host), log: convLogRef.current, registry: convIdsRef.current,
+            question: q && q.turn === memoryRef.current.currentTurn() - 1 ? q : null })
+          turnContext({ cs: referentDiff({ cs: convStateRef.current, memory: memoryRef.current, host, epoch: epochOf(host) }) })
+        } catch { convStateRef.current = null }
+      }
       // ⭐ NLM-1 D2/D3 (dark, two keys — nlm1/flag.js): an elliptical request ("same for QQQ", "now the right one too",
       // "add a chart for AMD with RSI") is READ as its explicit form, made from the last committing message (the referent
       // tracker); only when no reader reads it as typed, and only when a reader reads the explicit form. Everything after
@@ -4229,6 +4257,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     setConversationId(null)
     pendingRef.current = null
     memoryRef.current.clear()             // GATE C: memory belongs to one chat
+    convIdsRef.current.clear(); convLogRef.current.clear(); convStateRef.current = null; convQuestionRef.current = null   // P1 shadow
     memberSaidRef.current = []
     setItems([])
   }, [setConversationId])
@@ -4239,6 +4268,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     L().clear()
     pendingRef.current = null
     memoryRef.current.clear()             // a reopened chat's old rows are history, not live references
+    convIdsRef.current.clear(); convLogRef.current.clear(); convStateRef.current = null; convQuestionRef.current = null   // P1 shadow
     memberSaidRef.current = []
     setConversationId(id)
     setItems(itemsFromTurns(conv.turns))
