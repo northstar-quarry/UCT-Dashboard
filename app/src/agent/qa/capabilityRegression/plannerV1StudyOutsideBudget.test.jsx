@@ -134,7 +134,12 @@ describe('planner v1: study.* only for an armed admin, only OUTSIDE the routing 
     const mk = (n) => Array.from({ length: n }, (_, i) => ({ name: `x.a${i}`, domain: 'x' }))
     const limit = MANIFEST_CONTRACT.limits.maxCapabilities
     const routed = { manifest: mk(limit - 1), routing: null }
-    expect(withOutsideBudget(routed, STUDY)).toBe(routed)
+    // (2026-12-07) left out whole, and never silently: the routed request is unchanged, and the drop is a recorded code
+    const over = withOutsideBudget(routed, STUDY)
+    expect(over.manifest).toBe(routed.manifest)
+    expect(over.routing).toBe(routed.routing)
+    expect(over.codes).toEqual(['outside.dropped'])
+    expect(over.outsideDropped).toEqual(STUDY.map(c => c.name))
     const fits = withOutsideBudget({ manifest: mk(limit - 2), routing: { selected: [] } }, STUDY)
     expect(fits.manifest.length).toBe(limit)
     expect(fits.manifest.slice(0, limit - 2).map(c => c.name)).toEqual(mk(limit - 2).map(c => c.name))
