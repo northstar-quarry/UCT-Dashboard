@@ -27408,7 +27408,7 @@
     },
     {
      "key": "upper",
-     "label": "Upper band",
+     "label": "Upper ATR band",
      "type": "value",
      "formula": "percentileNearestRank((high + low) / 2, {length}, 50) + {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
      "says": "the median plus a multiple of the average true range",
@@ -27578,7 +27578,7 @@
     },
     {
      "key": "lower",
-     "label": "Lower band",
+     "label": "Lower ATR band",
      "type": "value",
      "formula": "percentileNearestRank((high + low) / 2, {length}, 50) - {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
      "says": "the median minus a multiple of the average true range",
