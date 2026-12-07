@@ -51,8 +51,8 @@
       "id": "N7-1",
       "mutant": "a named indicator's opposite lines (Upper / Lower band) on one tree pass again",
       "file": "api/services/definition_conversation.py",
-      "from": "                    and (opposite or not _one_named_indicators_lines(names)):",
-      "to": "                    and not _one_named_indicators_lines(names):",
+      "from": "        if _opposite_labels(list(want)):           # (2026-12-07, N7) \"Upper band\" / \"Lower band\": never one line\n            return False\n",
+      "to": "",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_final_sweep_rereview_dec2.py",
       "expectRed": "test_N7_opposite_labels_on_one_line_are_refused"
     }

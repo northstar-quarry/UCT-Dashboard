@@ -5787,6 +5787,8 @@ def _one_named_indicators_lines(labels: Any) -> bool:
     try:
         from api.services import named_indicators
         want = {str(x or "").strip().lower() for x in labels}
+        if _opposite_labels(list(want)):           # (2026-12-07, N7) "Upper band" / "Lower band": never one line
+            return False
         for e in named_indicators.entries():
             own = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
             if len(want) > 1 and want <= own:
@@ -5817,12 +5819,8 @@ def check_same_line_twice(envelope: Mapping[str, Any]) -> None:
             before.append((j, label))
             names = {str(x or "").strip().lower() for _k, x in before}
             ordinals = {frozenset(w.lower() for w in _LABEL_ORDINAL.findall(str(x or ""))) for _k, x in before}
-            # ⭐⭐ (2026-12-07) labels of OPPOSITE meaning are never one named indicator's lines set equal: "Upper band"
-            # and "Lower band" ARE two lines of Bollinger / Keltner, and one tree under both is one band drawn twice
-            # (N7 red on master since C0226 exempted every named indicator's labels)
-            opposite = _opposite_labels([x for _k, x in before])
-            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals)) or opposite) \
-                    and (opposite or not _one_named_indicators_lines(names)):
+            if len(names) > 1 and (len(before) >= 3 or (len(ordinals) > 1 and any(ordinals))
+                                   or _opposite_labels([x for _k, x in before])) and not _one_named_indicators_lines(names):
                 k, first = before[0]
                 raise _Refused(
                     "envelope:same-line-twice",
