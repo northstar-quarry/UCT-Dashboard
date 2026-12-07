@@ -13,7 +13,8 @@
 
 import { registerCapability, registerTargetKind, registerContextProvider, getTargetKind } from '../capabilities'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
-import { GUIDE_IDS, GUIDE_FEATURES, guideFeature, guideFeatures, matchFeature, surfaceOf, featuresOn } from '../guide/registry'
+import { GUIDE_IDS, GUIDE_FEATURES, guideFeature, guideFeatures, matchFeature, surfaceOf, featuresOn, walkthroughCatalog } from '../guide/registry'
+import * as agentClient from '../agentClient'
 import { explainTopic, explainWords } from '../guide/explain'
 import { startGuide, lastShownGuide, forgetLastShown, endGuide, guideState } from '../guide/guideStore'
 import { findTarget, exists, startIndex, unclip } from '../guide/targets'
@@ -44,6 +45,19 @@ const SHOW = /^(?:(?:can|could) you |please |ok |okay |so |hey )*(?:show me (?:w
 
 /** A message about learning UCT (the guide entry rides in the context; the guide routing group is sent). */
 export const GUIDE_WORDS = /\b(where (do|can|would|should) i|where(?:'s| is| are) the|show me (where|how)|how (do|can|would|should) i|walk me through|guide me|teach me|tutorial)\b/i
+
+/** The guide entry over the context budget: each walkthrough keeps its id and `what`, its rows are left out, and the entry
+ *  says so. An entry without a catalog (the flag off) is returned as it is. */
+export function compactGuide(section) {
+  return Array.isArray(section) ? section.map(e => (Array.isArray(e?.walkthroughs)
+    ? { ...e, walkthroughs: e.walkthroughs.map(({ rows: _r, ...w }) => w), walkthrough_rows_left_out: true } : e)) : section
+}
+
+/** UCT_AGENT_GUIDE_CATALOG (config `guide_catalog`): true only for the boolean true; false on any error or a client mock
+ *  without the export */
+export function guideCatalogOn() {
+  try { return typeof agentClient.serverGuideCatalog === 'function' && agentClient.serverGuideCatalog() === true } catch { return false }
+}
 
 function chartsOf(host) { try { return host?.charts?.list?.() || [] } catch { return [] } }
 /** The chart a walkthrough is about: the one chart, else the clicked one, else the first in reading order. */
@@ -205,7 +219,14 @@ export function registerGuideCapabilities() {
   registerContextProvider({
     key: 'guide',
     build: (host, refFor, { message, nl1 = false } = {}) => (nl1 || GUIDE_WORDS.test(String(message || ''))
-      ? [{ ref: refFor('guide', 'guide'), label: self.label, features: featuresOn(host?.surface || 'charts').map(f => f.id).join(', ') }] : undefined),
+      ? [{ ref: refFor('guide', 'guide'), label: self.label, features: featuresOn(host?.surface || 'charts').map(f => f.id).join(', '),
+        // (2026-12-07) ⛔ only while UCT_AGENT_GUIDE_CATALOG is on (default OFF; off, this entry is master's): what each
+        // walkthrough teaches, from the registry (guide/registry.walkthroughCatalog), so a "how do I…" the instant words missed
+        // can still be matched to its walkthrough by the model
+        ...(guideCatalogOn() ? { walkthroughs: walkthroughCatalog(host?.surface || 'charts') } : {}) }] : undefined),
+    // over the context budget (capabilities.buildContext): the catalog keeps each walkthrough's id and `what`, and says its
+    // rows were left out — never a silent cut. Off (no catalog), there is nothing to compact.
+    compact: compactGuide,
   })
 
   // fastWhole: a question is read WHOLE ("the difference between an indicator AND a condition" is one question)

@@ -692,6 +692,34 @@ export const surfaceOf = (f) => f?.surface || 'charts'
 /** The features of ONE page (no surface = every page — the rails' view). */
 export const featuresOn = (surface) => (surface ? GUIDE_FEATURES.filter(f => surfaceOf(f) === surface) : GUIDE_FEATURES)
 
+// ⭐ (2026-12-07, C:/w/WALKTHROUGH-COVERAGE-1207.md) THE WALKTHROUGH CATALOG for the MODEL: what each walkthrough on this page
+// teaches, read from this registry only (never a word list). A "how do I…" that no walkthrough's own words reach goes to the
+// model, which until now saw only the bare ids ("gridAction, legendChip, …"). Each entry: { id, what, rows } —
+//   what  the feature's own title (a family's titleAny, else its title without the row placeholder), else the first sentence
+//         of its `explain`, else its control's name;
+//   rows  the labels of the rows its own slots read (a family's actions, a drawing tool, a grid preset), ≤ ROWS_MAX, each
+//         ≤ LABEL_MAX characters; a catch-all whose rows exceed ROWS_MAX (the named-control catalog, every chart setting)
+//         lists none, and is chosen by its `what`.
+// Sent only while UCT_AGENT_GUIDE_CATALOG is on (capabilities/guide.js), only with a teaching question.
+export const CATALOG_ROWS_MAX = 30
+export const CATALOG_LABEL_MAX = 48
+export const CATALOG_WHAT_MAX = 80
+const firstSentence = (t) => { const m = /^(.+?[.!?])(\s|$)/.exec(String(t || '').trim()); return (m ? m[1] : String(t || '').trim()).slice(0, CATALOG_WHAT_MAX) }
+export function walkthroughCatalog(surface = 'charts') {
+  return featuresOn(surface).map((f) => {
+    const raw = String(f.titleAny || f.title || '').replace(/\{\w+\.\w+\}/g, '').replace(/[\s:]+$/, '').trim()
+    const what = ((raw && !/^(?:the|a|an)?\s*$/i.test(raw) ? raw : '') || (f.explain ? firstSentence(f.explain) : '') || f.control || f.id).slice(0, CATALOG_WHAT_MAX)
+    let rows = []
+    for (const name of f.slots || []) {
+      let list = []
+      try { list = SLOTS[name]?.rows || [] } catch { list = [] }
+      for (const r of list) { const l = r?.label || r?.name; if (typeof l === 'string' && l.trim()) rows.push(l.trim().slice(0, CATALOG_LABEL_MAX)) }
+    }
+    rows = [...new Set(rows)]
+    return { id: f.id, what, ...(rows.length && rows.length <= CATALOG_ROWS_MAX ? { rows } : {}) }
+  })
+}
+
 /** The features THIS member may be shown: on the page they are on, every capability a feature names is in their
  *  manifest right now. */
 export function guideFeatures(ctx) {
