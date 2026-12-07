@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "2026-12-07 follow-up to #4224: every release-stepped read (COT, AAII, NAAIM, UCT's AAII spread) is marked by its true cadence in the data catalogue, and the door reads the mark. Every rule, broken once, must turn its rail red.",
+  "about": "2026-12-07 follow-up to #4224: every release-stepped read (COT, AAII, NAAIM, UCT's AAII spread) is marked by its true cadence in the data catalogue, and the door reads the mark. Every rule, broken once, must turn its rail red. N7-1: opposite labels on one tree are refused even when they are a named indicator's lines.",
   "mutants": [
     {
       "id": "RS-1",
@@ -46,6 +46,15 @@
       "to": "_RELEASE_MARKS = {\"week\": None, \"month\": \"M\", \"quarter\": None}",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
       "expectRed": "test_a_weekly_read_on_a_weekly_chart_averages_releases_already"
+    },
+    {
+      "id": "N7-1",
+      "mutant": "a named indicator's opposite lines (Upper / Lower band) on one tree pass again",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    and (opposite or not _one_named_indicators_lines(names)):",
+      "to": "                    and not _one_named_indicators_lines(names):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_final_sweep_rereview_dec2.py",
+      "expectRed": "test_N7_opposite_labels_on_one_line_are_refused"
     }
   ]
 }
