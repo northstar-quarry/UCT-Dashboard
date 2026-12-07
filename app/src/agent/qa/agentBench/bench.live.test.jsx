@@ -79,8 +79,10 @@ function chartRef(m, ref) {
   return hit.length === 1 ? hit[0].id : null
 }
 
+// batch 8l (--ids): when the runner selects items, the panel runs only those (the runner refused unknown or repeated ids)
+const IDS = env.BENCH_IDS ? new Set(env.BENCH_IDS.split(',')) : null
 describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
-  for (const item of DOC.items) {
+  for (const item of DOC.items.filter(it => !IDS || IDS.has(it.id))) {
     it(`item ${item.id}`, async () => {
       const write = (row) => fs.appendFileSync(env.BENCH_RAW, `${JSON.stringify(row)}\n`)
       if (stopped) { write({ id: item.id, status: 'NOT_RUN', stopped, why: ['budget'] }); return }

@@ -1534,6 +1534,11 @@ def compare_mode(ma: dict, mb: dict) -> dict:
     # batch 8k: the arms must offer the same data kinds (each arm's OWN product PROD_KINDS, recorded at run time)
     if sorted(ma.get("production_kinds") or []) != sorted(mb.get("production_kinds") or []):
         raise Refused("the two runs' production_kinds differ: compare refused")
+    # batch 8l: the same k and the same selected items, or the two runs did not measure the same thing
+    if int((ma.get("arm") or {}).get("k") or 1) != int((mb.get("arm") or {}).get("k") or 1):
+        raise Refused(f"the two runs' k differ ({(ma.get('arm') or {}).get('k')} vs {(mb.get('arm') or {}).get('k')}): compare refused")
+    if sorted(ma.get("items") or []) != sorted(mb.get("items") or []) or ma.get("ids_selected") != mb.get("ids_selected"):
+        raise Refused("the two runs' item ids differ (--ids or the set): compare refused")
     if ma.get("product_head") == mb.get("product_head"):
         da, db = ({k: v for k, v in m.items() if k not in COMPARE_KEEP} for m in (ma, mb))
         if da != db:
@@ -1799,7 +1804,7 @@ class Model:
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
                              "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
                              # batch 8k: what `compare` pairs on (CALL_FP_KEYS): system text, output schema, model id
-                             **call_fingerprint(kw)})
+                             **call_fingerprint(kw), "sample": getattr(self, "sample", 1)})   # batch 8l: which of the k samples
         return resp
 
 
@@ -1913,6 +1918,10 @@ def drain(srv, model, timeout_s: float) -> dict:
 
 
 ABANDONED = "abandoned_at_exit"
+#: batch 8l (AUDIT-1 1): how long the teardown waits for the server thread and the in-flight calls, in seconds. A NAMED
+#: constant, reported in the log; it covers one model call's own timeout (--timeout-s, default 60) with room to settle.
+#: When it runs out the run does NOT hang: the sweep settles what is still open.
+DRAIN_TIMEOUT_S = 90.0
 
 
 def sweep_open(led, run_id: str) -> list[int]:
@@ -2267,6 +2276,71 @@ def check_store_date(data_store: dict, data_through: str | None) -> str:
 _LIVE: dict = {}          # batch 8l: the live run in progress: {"led", "run_id", "swept"} (empty when none)
 
 
+def run_cap_usd(per_sample: float, k: int) -> float:
+    """batch 8l: the run's cap = k samples x the per-sample --max-usd (what every up-front and per-call check uses)."""
+    return round(float(per_sample) * int(k), 6)
+
+
+def select_ids(spec, doc: dict) -> list[str] | None:
+    """batch 8l --ids: the selected item ids (in the order given), or None (every item). Refused when an id is not in the
+    set, an id repeats, or the list is empty."""
+    if spec is None:
+        return None
+    ids = [x.strip() for x in str(spec).split(",")]
+    if not ids or any(not x for x in ids):
+        raise Refused("--ids takes a comma list of item ids (no empty entry)")
+    dup = sorted({x for x in ids if ids.count(x) > 1})
+    if dup:
+        raise Refused(f"--ids repeats {dup}")
+    have = {it["id"] for it in doc["items"]}
+    unknown = [x for x in ids if x not in have]
+    if unknown:
+        raise Refused(f"--ids names {len(unknown)} id(s) not in the set: {unknown}")
+    return ids
+
+
+def aggregate_samples(rows: list, k: int) -> list:
+    """batch 8l: k samples of each item → one row. k = 1: the rows as they were (no sample field). k > 1: within the arm
+    every sample's calls must ask the same question as sample 1 (pair_calls, all three hashes) or the item is
+    INCONCLUSIVE; else the per-item score is x/k = how many samples PASS (NO best-of-k): status PASS only when all k pass,
+    an unscored sample's status when one is unscored, else FAIL; a dimension passes only when it passes in every sample."""
+    if k == 1:
+        return [{key: v for key, v in r.items() if key != "sample"} for r in rows]
+    order, by = [], {}
+    for r in rows:
+        if r["id"] not in by:
+            order.append(r["id"])
+        by.setdefault(r["id"], []).append(r)
+    out = []
+    for rid in order:
+        ss = sorted(by[rid], key=lambda r: r.get("sample", 1))
+        first = {key: v for key, v in ss[0].items() if key != "sample"}
+        statuses = [r["status"] for r in ss]
+        x = statuses.count("PASS")
+        why = [w for r in ss[1:] for w in pair_calls((ss[0].get("measured") or {}).get("call_fps"),
+                                                    (r.get("measured") or {}).get("call_fps"))[0]]
+        unscored = [s for s in statuses if s in UNSCORED or s == "INCONCLUSIVE_DATA_OFF"]
+        if why:
+            status = "INCONCLUSIVE"
+        elif x == len(ss) == k:
+            status = "PASS"
+        elif unscored:
+            status = unscored[0]
+        else:
+            status = "FAIL"
+        dims = {}
+        for d in DIMENSIONS:
+            vals = [r["dims"].get(d) for r in ss]
+            dims[d] = "fail" if "fail" in vals else ("pass" if all(v == "pass" for v in vals) else vals[0])
+        if status == "INCONCLUSIVE":
+            dims = {d: "not-scored" for d in DIMENSIONS}
+        first.update(status=status, dims=dims, score=f"{x}/{k}", samples=statuses,
+                     samples_measured=[{"model_calls": (r.get("measured") or {}).get("model_calls"), "usd": (r.get("measured") or {}).get("usd")} for r in ss],
+                     **({"sample_hash_why": why} if why else {}))
+        out.append(first)
+    return out
+
+
 def finish_live(drained: dict | None = None) -> dict | None:
     """batch 8l (b): sweep THIS live run's still-reserved rows (once) and say so on stdout. → {"count", "ids"} or None
     (not a live run)."""
@@ -2277,6 +2351,8 @@ def finish_live(drained: dict | None = None) -> dict | None:
     if ids:
         print(f"abandoned at exit: {len(ids)} reservation(s) of {_LIVE['run_id']} settled at worst case: ids {ids}"
               + (f" (drain: {drained})" if drained else ""))
+    else:
+        print(f"abandoned at exit: none open for {_LIVE['run_id']} (sweep: nothing to settle)")
     return _LIVE["swept"]
 
 
@@ -2302,16 +2378,22 @@ def _cmd_run(a) -> int:
         raise Refused("--mode replay needs --replay-file and --replay-sha256")
     if a.mode == "replay" and sha256_file(a.replay_file) != a.replay_sha256:
         raise Refused("the replay file's sha256 is not the pinned one")
+    # batch 8l: k samples (1..3). --max-usd is the cap of ONE sample; the run's cap is k x --max-usd, checked UP FRONT
+    # (below: --cap-usd and the Console bound) and used by every per-call stop, so k=3 can never overrun.
+    if a.k not in (1, 2, 3):
+        raise Refused("--k takes 1, 2 or 3")
+    a.max_usd_per_sample = a.max_usd
+    a.max_usd = run_cap_usd(a.max_usd, a.k)
     if a.mode == "live":
         for got, want, what in ((sha256_file(SELF), a.runner_sha256, "the runner"), (sha256_file(test_file), a.test_sha256, "the panel test")):
             if not want or got != want.strip().lower():
                 raise Refused(f"{what} has sha256 {got}, not the pinned {want}")
         if not (0 < a.max_usd <= a.cap_usd <= 50.0):
-            raise Refused("live needs 0 < --max-usd <= --cap-usd <= 50")
-    if a.k != 1:
-        raise Refused("k > 1 is not built in this version")
+            raise Refused("live needs 0 < --max-usd <= --cap-usd <= 50" + (f" (--max-usd x k = ${a.max_usd:.2f})" if a.k > 1 else ""))
     catalog = load_catalog(a.catalog, a.catalog_sha256)
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
+    # batch 8l: --ids selects items of the set (each must exist, no duplicates); the run, the report and compare see only them
+    ids = select_ids(getattr(a, "ids", None), doc)
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
     catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
     console_bound = None
@@ -2414,7 +2496,7 @@ def _cmd_run(a) -> int:
     if st:
         raise Refused(f"self-test failed: {st}")
 
-    items = doc["items"]
+    items = doc["items"] if ids is None else [it for it in doc["items"] if it["id"] in set(ids)]
     product_head, merges = git_head(PRODUCT), product_merges(PRODUCT)
     by_id = {it["id"]: it for it in items}
     import secrets
@@ -2452,28 +2534,41 @@ def _cmd_run(a) -> int:
     env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
                BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0",
                BENCH_DATA="1" if data_store is not None else "0")
+    if ids is not None:
+        env["BENCH_IDS"] = ",".join(ids)          # batch 8l: the panel runs only the selected items
     npx = "npx.cmd" if os.name == "nt" else "npx"
     t0 = time.time()
-    with open(os.path.join(raw_dir, "vitest.log"), "w", encoding="utf-8") as log:
-        rc = subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
-                            stdout=log, stderr=subprocess.STDOUT).returncode
+    # batch 8l: k samples, one panel run each, every one under the same server and model (its calls tagged with the sample)
+    raw_of = lambda s: raw if a.k == 1 else os.path.join(raw_dir, f"raw.s{s}.jsonl")  # noqa: E731
+    rcs = []
+    for s in range(1, a.k + 1):
+        model.sample = s
+        env["BENCH_RAW"] = raw_of(s)
+        with open(os.path.join(raw_dir, "vitest.log" if a.k == 1 else f"vitest.s{s}.log"), "w", encoding="utf-8") as log:
+            rcs.append(subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
+                                      stdout=log, stderr=subprocess.STDOUT).returncode)
+    rc = next((x for x in rcs if x), 0)
     # batch 8l (a)+(b): wait (bounded) for the server and every model call still in flight, then settle at worst case any
     # reservation of THIS run still open, so no row is left `reserved` behind a finished run
-    drained = drain(srv, model, float(getattr(a, "timeout_s", 60.0) or 60.0) + 30.0)
+    drained = drain(srv, model, DRAIN_TIMEOUT_S)
+    print(f"drain (timeout DRAIN_TIMEOUT_S = {DRAIN_TIMEOUT_S:g} s): joined {drained['joined']}, in flight left "
+          f"{drained['inflight_left']}, {drained['seconds']} s" + ("; TIMED OUT, the sweep settles what is open" if not drained["joined"] or drained["inflight_left"] else ""))
     swept = finish_live(drained)
     if data_undo:
         data_undo()
-    recs = {}
-    if os.path.exists(raw):
-        with open(raw, encoding="utf-8") as fh:
-            for line in fh:
-                if line.strip():
-                    r = json.loads(line)
-                    recs[r["id"]] = r
+    recs_by_s = {}
+    for s in range(1, a.k + 1):
+        recs = recs_by_s[s] = {}
+        if os.path.exists(raw_of(s)):
+            with open(raw_of(s), encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        r = json.loads(line)
+                        recs[r["id"]] = r
     results = []
-    for it in items:
-        r = recs.get(it["id"]) or {"id": it["id"], "status": "HARNESS_ERROR", "why": ["no record from the panel run"]}
-        calls = (model.per_item.get(it["id"]) or {}).get("calls") or []
+    for smp, it in [(n, it) for n in range(1, a.k + 1) for it in items]:      # batch 8l: every sample of every item
+        r = recs_by_s[smp].get(it["id"]) or {"id": it["id"], "status": "HARNESS_ERROR", "why": ["no record from the panel run"]}
+        calls = [c for c in (model.per_item.get(it["id"]) or {}).get("calls") or [] if c.get("sample", 1) == smp]
         miss = (model.per_item.get(it["id"]) or {}).get("replay_miss")
         if r.get("stopped") or (model.stopped and not r.get("turns")):
             r["status"], r["why"] = "NOT_RUN", ["budget"]
@@ -2514,12 +2609,13 @@ def _cmd_run(a) -> int:
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges,
                         # batch 8k: the start state's fingerprint (a hash only; the cross-arm fixture gate compares it)
-                        "start_sha256": start_fingerprint(r.get("start")),
+                        "start_sha256": start_fingerprint(r.get("start")), "sample": smp,
                         **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"id": it["id"], "wrong_if": it["wrong_if"], "why": s.get("why"), "record": r,
+                fh.write(json.dumps({"id": it["id"], "sample": smp, "wrong_if": it["wrong_if"], "why": s.get("why"), "record": r,
                                      "wrong_if_grader": None, "wrong_if_verdict": None}, ensure_ascii=False) + "\n")
+    results = aggregate_samples(results, a.k)        # batch 8l: one row per item (x/k when k > 1)
     if a.mode == "live":
         with open(os.path.join(raw_dir, "recording.json"), "w", encoding="utf-8") as fh:
             json.dump(model.recording, fh)
@@ -2548,7 +2644,11 @@ def _cmd_run(a) -> int:
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0),
                 # batch 8l: the bounded teardown, and the reservations settled at worst case as abandoned at exit
-                "drain": drained, "abandoned_at_exit": swept}
+                "drain": drained, "abandoned_at_exit": swept,
+                # batch 8l: the item selection (None = every item) and the k-sample budget (run cap = k x per-sample cap)
+                "ids_selected": ids, "max_usd_per_sample": getattr(a, "max_usd_per_sample", a.max_usd), "run_cap_usd": a.max_usd,
+                # the ids the panel actually ran (a record in every sample), in set order
+                "ids_run": [it["id"] for it in items if all(it["id"] in recs_by_s[n] for n in range(1, a.k + 1))]}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
         manifest["ledger_after"] = {"committed_usd": s2["committed_usd"], "remaining_usd": s2["remaining_usd"]}
@@ -2582,6 +2682,14 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         # AUDIT-1 (12-05): FIRST, before any number
         lines += ["**ARMING: study armed (admin-equivalent), NOT as members have it: production members don't have study. The "
                   "fixture data store's kinds were served as well. Results on study and data items describe the admin path.**", ""]
+    # batch 8l: the selection and the samples, stated before any number (a sealed report shows ids and counts only)
+    if manifest.get("ids_selected"):
+        lines += [f"ids selected ({len(manifest['ids_selected'])}): {', '.join(manifest['ids_selected'])}", ""]
+    k = int(manifest["arm"].get("k") or 1)
+    if k > 1:
+        lines += [f"k = {k} samples per item, run cap ${manifest.get('run_cap_usd')} = {k} x ${manifest.get('max_usd_per_sample')} per sample. "
+                  f"Per-item score = x/{k}: how many of the {k} samples PASS (no best-of-k); an item is PASS only when all {k} pass. "
+                  "Every sample's calls are hash-checked against sample 1 (a mismatch is INCONCLUSIVE).", ""]
     if manifest["arm"]["mode"] == "stub":
         lines += ["**STUB RUN: validates the harness only. These are NOT intelligence scores.**", ""]
     if manifest["arm"]["mode"] == "oracle":
@@ -2604,11 +2712,13 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         rs = [r for r in results if r["family"] == f]
         tt = totals(rs)
         lines.append(f"| {f} | {len(rs)} | " + " | ".join(str(tt[s]) for s in STATUSES) + " |")
-    lines += ["", "| item | family | status | " + " | ".join(DIMENSIONS) + " | calls | tokens | $ |", "|" + "---|" * (len(DIMENSIONS) + 6)]
+    lines += ["", "| item | family | status | " + ("score | " if k > 1 else "") + " | ".join(DIMENSIONS) + " | calls | tokens | $ |",
+              "|" + "---|" * (len(DIMENSIONS) + 6 + (1 if k > 1 else 0))]
     for r in results:
         m = r["measured"]
         tok = sum(m["tokens"].values())
-        lines.append(f"| {r['id']} | {r['family']} | {r['status']} | " + " | ".join(r["dims"][d] for d in DIMENSIONS) + f" | {m['model_calls']} | {tok} | {m['usd']} |")
+        lines.append(f"| {r['id']} | {r['family']} | {r['status']} | " + (f"{r.get('score')} | " if k > 1 else "")
+                     + " | ".join(r["dims"][d] for d in DIMENSIONS) + f" | {m['model_calls']} | {tok} | {m['usd']} |")
     # A7: the clause-split error rate over the scored turns that declare `clauses`
     scored = [r for r in results if r["dims"].get("clause_split") in ("pass", "fail")]
     errs = [e for r in scored for e in r.get("clause_errors") or []]
@@ -3326,7 +3436,8 @@ def main(argv=None) -> int:
     r.add_argument("--assume-committed", type=float, default=None, help="stub only: the ledger total to simulate (default: the real ledger, read-only)")
     r.add_argument("--runner-sha256")
     r.add_argument("--test-sha256")
-    r.add_argument("--k", type=int, default=1)
+    r.add_argument("--k", type=int, default=1, help="samples per item, 1..3 (batch 8l): the run cap is k x --max-usd")
+    r.add_argument("--ids", help="batch 8l: a comma list of item ids to run (each must be in the set; no duplicates)")
     r.add_argument("--timeout-s", type=float, default=60.0)
     r.add_argument("--out", required=True)
     r.add_argument("--sealed-dir")

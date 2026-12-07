@@ -133,6 +133,51 @@ def test_the_sweep_settles_only_this_runs_open_rows(led):
     assert by_id[done]["outcome"] != ab.ABANDONED
 
 
+def test_root_cause_reproduced_a_late_background_call_at_exit_leaves_a_row_open_before_the_fix_and_none_after(led):
+    """The 12-07 failure, reproduced: the last item's post-reply naming call is still running when the panel finishes.
+    BEFORE (the old teardown: should_exit only, then the process ends under the daemon thread): the row is open.
+    AFTER (drain, then the sweep): no open row for the run."""
+    before = _Srv(led, RUN, call_s=1.5)
+    before.should_exit = True                                    # the old teardown: nothing waits
+    assert len(_open(led, RUN)) == 1                             # ← what was left behind at exit
+    after = _Srv(led, OTHER, call_s=1.5)
+    ab.drain(after, after.model, timeout_s=ab.DRAIN_TIMEOUT_S)
+    ab.sweep_open(led, OTHER)
+    assert _open(led, OTHER) == []
+    before.bench_thread.join(5)
+
+
+def test_the_drain_timeout_is_a_named_constant():
+    assert ab.DRAIN_TIMEOUT_S == 90.0
+    src = open(ab.SELF, encoding="utf-8").read()
+    assert "drained = drain(srv, model, DRAIN_TIMEOUT_S)" in src and "timeout DRAIN_TIMEOUT_S" in src
+
+
+@pytest.mark.parametrize("exc", [KeyboardInterrupt, SystemExit])
+def test_the_finally_sweeps_after_a_keyboard_interrupt_or_system_exit_too(led, monkeypatch, exc):
+    led.reserve(RUN, 0.01, tool="agent_bench")
+    other = led.reserve(OTHER, 0.01, tool="agent_bench")
+
+    def interrupted(a):
+        ab._LIVE.update(led=led, run_id=RUN, swept=None)
+        raise exc()
+    monkeypatch.setattr(ab, "_cmd_run", interrupted)
+    with pytest.raises(exc):
+        ab.cmd_run(types.SimpleNamespace())
+    assert _open(led, RUN) == [] and [r["id"] for r in _open(led, OTHER)] == [other]
+
+
+def test_the_sweep_is_a_logged_no_op_when_nothing_is_open(led, capsys):
+    ab._LIVE.clear()
+    ab._LIVE.update(led=led, run_id=RUN, swept=None)
+    try:
+        assert ab.finish_live() == {"count": 0, "ids": []}
+    finally:
+        ab._LIVE.clear()
+    assert f"abandoned at exit: none open for {RUN} (sweep: nothing to settle)" in capsys.readouterr().out
+    assert led.rows(10) == []
+
+
 def test_the_sweep_with_no_ledger_or_run_does_nothing():
     assert ab.sweep_open(None, RUN) == [] and ab.sweep_open(types.SimpleNamespace(rows=lambda n: 1 / 0), "") == []
 
@@ -202,3 +247,175 @@ def test_an_ordinary_error_still_settles_at_worst_case_and_a_provider_error_stil
     with pytest.raises(RuntimeError):
         led.guarded_call(OTHER, boom, KW, tool="agent_bench")
     assert _rows(led, OTHER)[0]["status"] == "released"
+
+
+# ── --ids ────────────────────────────────────────────────────────────────────────────────────────────────────
+DOC = {"items": [{"id": "a1"}, {"id": "b2"}, {"id": "c3"}]}
+
+
+def test_ids_select_existing_ids_in_the_given_order():
+    assert ab.select_ids(None, DOC) is None
+    assert ab.select_ids("c3, a1", DOC) == ["c3", "a1"]
+
+
+@pytest.mark.parametrize("spec,why", [("a1,zz", "not in the set"), ("a1,a1", "repeats"), ("a1,,b2", "no empty entry"), ("", "no empty entry")])
+def test_ids_refuse_a_bad_id_a_duplicate_or_an_empty_entry(spec, why):
+    with pytest.raises(ab.Refused, match=why):
+        ab.select_ids(spec, DOC)
+
+
+# ── --k: the budget covers every sample up front ─────────────────────────────────────────────────────────────
+def test_the_run_cap_is_k_times_the_per_sample_cap():
+    assert ab.run_cap_usd(2.0, 3) == 6.0 and ab.run_cap_usd(2.0, 1) == 2.0
+
+
+def _live(tmp_path, k, max_usd, cap_usd):
+    return types.SimpleNamespace(
+        mode="live", max_usd=max_usd, cap_usd=cap_usd, k=k, data_through=None, data_store=None, product_root=None,
+        replay_file=None, replay_sha256=None, runner_sha256=ab.sha256_file(ab.SELF), test_sha256=ab.sha256_file(__file__),
+        catalog="c.json", catalog_sha256="0" * 64, set="s.json", set_sha256="0" * 64, out=str(tmp_path / "out"))
+
+
+def _no_paid_path(monkeypatch, committed=(0.0, 0.0)):
+    monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "public", "items": [{"id": "x", "turns": []}]}, "0" * 64))
+    monkeypatch.setattr(ab, "arm_kinds", lambda *_a: [])
+    monkeypatch.setattr(L, "Ledger", lambda *a, **k: types.SimpleNamespace(committed=lambda: committed, cap=lambda: 50.0))
+
+    def boom(*_a, **_k):
+        raise AssertionError("a paid path was reached")
+    monkeypatch.setattr(L, "preflight", boom)
+    monkeypatch.setattr(L, "eval_key", boom)
+
+
+def test_k3_is_refused_up_front_when_k_samples_exceed_the_total_cap(tmp_path, monkeypatch):
+    _no_paid_path(monkeypatch)
+    with pytest.raises(ab.Refused, match=r"live needs 0 < --max-usd <= --cap-usd <= 50 \(--max-usd x k = \$6.00\)"):
+        ab._cmd_run(_live(tmp_path, 3, 2.0, 5.0))                 # 3 x $2 = $6 > the $5 total cap: nothing sent
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_console_bound_checks_all_k_samples(tmp_path, monkeypatch):
+    _no_paid_path(monkeypatch, committed=(0.0, 30.01))
+    with pytest.raises(ab.Refused, match=r"Console bound: .* \+ this run's cap \$15.00"):
+        ab._cmd_run(_live(tmp_path, 3, 5.0, 20.0))                # 30.01 + 3 x 5 = 45.01 > 45
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("k", [0, 4])
+def test_k_outside_1_to_3_is_refused(tmp_path, monkeypatch, k):
+    _no_paid_path(monkeypatch)
+    with pytest.raises(ab.Refused, match="--k takes 1, 2 or 3"):
+        ab._cmd_run(_live(tmp_path, k, 1.0, 5.0))
+
+
+# ── k samples → x/k (no best-of-k), hash-checked within the arm ──────────────────────────────────────────────
+FPX = {"system_sha256": "s", "schema_sha256": "c", "model": "m"}
+
+
+def _row(status, sample, fps=None, dim=None):
+    return {"id": "t", "family": "f", "status": status, "sample": sample,
+            "dims": {d: (dim or ("pass" if status == "PASS" else "fail")) for d in ab.DIMENSIONS},
+            "measured": {"call_fps": [FPX] if fps is None else fps, "model_calls": 1, "usd": 0.01}}
+
+
+def test_k1_keeps_the_row_as_it_was():
+    assert ab.aggregate_samples([_row("PASS", 1)], 1) == [{k: v for k, v in _row("PASS", 1).items() if k != "sample"}]
+
+
+def test_k3_scores_x_of_k_and_is_pass_only_when_every_sample_passes():
+    two = ab.aggregate_samples([_row("PASS", 1), _row("FAIL", 2), _row("PASS", 3)], 3)[0]
+    assert two["score"] == "2/3" and two["status"] == "FAIL" and two["samples"] == ["PASS", "FAIL", "PASS"]
+    assert two["dims"]["intent"] == "fail"                                       # never best-of-k
+    allp = ab.aggregate_samples([_row("PASS", 1), _row("PASS", 2), _row("PASS", 3)], 3)[0]
+    assert allp["score"] == "3/3" and allp["status"] == "PASS" and allp["dims"]["intent"] == "pass"
+
+
+def test_a_sample_whose_calls_differ_makes_the_item_inconclusive():
+    out = ab.aggregate_samples([_row("PASS", 1), _row("PASS", 2, fps=[{**FPX, "system_sha256": "other"}]), _row("PASS", 3)], 3)[0]
+    assert out["status"] == "INCONCLUSIVE" and out["sample_hash_why"] == ["call 1: system_sha256 differs"]
+    assert set(out["dims"].values()) == {"not-scored"}
+
+
+def test_an_unscored_sample_is_never_a_pass():
+    out = ab.aggregate_samples([_row("PASS", 1), _row("NOT_RUN", 2, dim="not-scored"), _row("PASS", 3)], 3)[0]
+    assert out["status"] == "NOT_RUN" and out["score"] == "2/3"
+
+
+# ── compare: the same k and the same ids ──────────────────────────────────────────────────────────────────────
+MAN = {"schema": "agent-bench/2", "set_sha256": "s", "arm": {"mode": "replay", "k": 1}, "product_head": "h", "items": ["a1", "b2"],
+       "ids_selected": None, "production_kinds": [], "start_fingerprints": {}, "fixture_code_sha256": {}}
+
+
+def test_compare_refuses_mismatched_k():
+    with pytest.raises(ab.Refused, match="k differ"):
+        ab.compare_mode(MAN, {**MAN, "arm": {"mode": "replay", "k": 3}})
+
+
+def test_compare_refuses_different_id_sets():
+    with pytest.raises(ab.Refused, match="item ids differ"):
+        ab.compare_mode(MAN, {**MAN, "items": ["a1"], "ids_selected": ["a1"]})
+    with pytest.raises(ab.Refused, match="item ids differ"):
+        ab.compare_mode({**MAN, "ids_selected": ["a1", "b2"]}, MAN)
+    assert ab.compare_mode(MAN, {**MAN, "arm": {"mode": "replay", "k": 1, "model": "x"}})["cross_arm"] is False
+
+
+# ── end to end (stub; vitest faked): ids reach the panel and the manifest; k runs k panels; a sealed row has no text ──
+def test_e2e_ids_and_k_through_cmd_run_and_a_sealed_report_is_aggregate_only(tmp_path, monkeypatch, capsys):
+    root_a = tmp_path / "aud2-sealed"
+    root_a.mkdir()
+    monkeypatch.setattr(ab, "SEALED_ROOTS", {"aud2-sealed": str(root_a), "aud-probes": str(tmp_path / "aud-probes" / "sealed")})
+    monkeypatch.setattr(os_environ_holder(), "environ", dict(__import__("os").environ))
+    from api.services.uct_agent import turn
+    import api.services.engine as engine
+    for mod, name in ((turn, "run_turn"), (turn, "_default_caller"), (turn, "_research"), (turn, "_record_cost"), (engine, "_get_anthropic_client")):
+        if hasattr(mod, name):
+            monkeypatch.setattr(mod, name, getattr(mod, name))
+    items = [{"id": i, "family": "fam.x", "turns": [{"say": "SECRET-SAY", "expect": "act"}], "wrong_if": "SECRET-WRONG"} for i in ("a1", "b2", "c3")]
+    monkeypatch.setattr(ab, "product_paths", lambda a: (ab.REPO, __file__))
+    monkeypatch.setattr(ab, "load_catalog", lambda *_a: {"production_kinds": []})
+    monkeypatch.setattr(ab, "load_set", lambda *_a: ({"visibility": "sealed", "items": items}, "f" * 64))
+    monkeypatch.setattr(ab, "arm_kinds", lambda *_a: [])
+    monkeypatch.setattr(ab, "arm_model_guard", lambda t, e: ["(test) not armed"])
+    monkeypatch.setattr(ab, "model_guard_control", lambda t, e, m: {"(test)": "not run"})
+    monkeypatch.setattr(ab, "serve", lambda app: (types.SimpleNamespace(should_exit=False), 0))
+    runs = []
+    real_run = ab.subprocess.run
+
+    def fake_run(args, *a, **k):
+        if isinstance(args, (list, tuple)) and "vitest" in args:
+            env = k["env"]
+            runs.append((env.get("BENCH_RAW"), env.get("BENCH_IDS")))
+            with open(env["BENCH_RAW"], "a", encoding="utf-8") as fh:
+                for i in env["BENCH_IDS"].split(","):
+                    fh.write(json.dumps({"id": i, "status": "HARNESS_ERROR", "why": ["SECRET-WHY"]}) + "\n")
+            return types.SimpleNamespace(returncode=0)
+        return real_run(args, *a, **k)
+    monkeypatch.setattr(ab.subprocess, "run", fake_run)
+    got = {}
+    monkeypatch.setattr(ab, "cmd_run", lambda a: got.setdefault("a", a) and 0)
+    out = tmp_path / "pub"
+    ab.main(["run", "--set", str(root_a / "s.json"), "--set-sha256", "f" * 64, "--mode", "stub", "--out", str(out),
+             "--sealed-dir", str(root_a / "run1"), "--ids", "c3,a1", "--k", "3", "--assume-committed", "0"])
+    monkeypatch.setattr(ab, "cmd_run", REAL_CMD_RUN)
+    assert ab.cmd_run(got["a"]) == 0
+    assert [r[1] for r in runs] == ["c3,a1"] * 3 and len({r[0] for r in runs}) == 3          # 3 panels, the ids passed
+    man = json.load(open(out / "manifest.json", encoding="utf-8"))
+    assert man["ids_selected"] == ["c3", "a1"] and man["items"] == ["a1", "c3"] and man["arm"]["k"] == 3
+    assert man["ids_run"] == ["a1", "c3"]                                                       # the ids actually run
+    assert "drain (timeout DRAIN_TIMEOUT_S = 90 s): joined True, in flight left 0" in capsys.readouterr().out
+    res = json.load(open(out / "results.json", encoding="utf-8"))
+    assert [r["id"] for r in res] == ["a1", "c3"] and all(r["score"] == "0/3" and r["status"] == "HARNESS_ERROR" for r in res)
+    public = json.dumps(res) + (out / "report.md").read_text(encoding="utf-8")
+    for secret in ("SECRET-SAY", "SECRET-WRONG", "SECRET-WHY"):
+        assert secret not in public                                                             # sealed: no per-item text
+    assert all("why" not in r and "record" not in r for r in res)
+    assert "ids selected (2): c3, a1" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def os_environ_holder():
+    return __import__("os")
+
+
+REAL_CMD_RUN = ab.cmd_run
