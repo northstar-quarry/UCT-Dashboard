@@ -217,8 +217,8 @@ def _pine_turn(message="buy signal when the bar closes up"):
 
 
 def test_THE_PINE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(pine_model):
-    pine_model["answers"] += [{"name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."},
-                              {"name": "B", "pine": FIRES_PINE, "reply": "Marks up bars."}]
+    pine_model["answers"] += [{"disposition": "script", "name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."},
+                              {"disposition": "script", "name": "B", "pine": FIRES_PINE, "reply": "Marks up bars."}]
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 2, r
     assert "[script:verify]" in pine_model["messages"][1][-1]["content"][0]["content"]
@@ -228,7 +228,7 @@ def test_THE_PINE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_veri
 def test_THE_PINE_TURN_without_room_it_ships_with_the_honest_line(pine_model, monkeypatch):
     from api.services import definition_conversation as dconv
     monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
-    pine_model["answers"].append({"name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
+    pine_model["answers"].append({"disposition": "script", "name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
     r = _pine_turn()
     assert r["ok"] and len(pine_model["messages"]) == 1
     assert "UCT's check on 120 AAPL daily bars: `Buy` never fired." in r["reply"]
@@ -236,7 +236,7 @@ def test_THE_PINE_TURN_without_room_it_ships_with_the_honest_line(pine_model, mo
 
 
 def test_THE_PINE_TURN_a_runtime_lane_script_says_nothing(pine_model):
-    pine_model["answers"].append({"name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
+    pine_model["answers"].append({"disposition": "script", "name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
     from api.services import door_verify_engine as engine_mod
     engine_mod.run = lambda request, **k: {"ok": False, "skip": "runtime-lane"}   # (restored by monkeypatch teardown)
     r = _pine_turn()
@@ -245,7 +245,7 @@ def test_THE_PINE_TURN_a_runtime_lane_script_says_nothing(pine_model):
 
 def test_THE_PINE_TURN_mutant_without_the_check_never_repairs(pine_model, monkeypatch):
     monkeypatch.setattr(dsv, "run_checks", lambda *a, **k: [])
-    pine_model["answers"].append({"name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
+    pine_model["answers"].append({"disposition": "script", "name": "B", "pine": NEVER_PINE, "reply": "Marks up bars."})
     r = _pine_turn()
     assert len(pine_model["messages"]) == 1 and "never fired" not in r["reply"]
 

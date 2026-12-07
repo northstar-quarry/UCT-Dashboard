@@ -737,8 +737,8 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-07, self-verification) `check_self_verify`: a new build run on the chart's own bars that does not do what
     # was asked (a WORDING-class gate: soft, its last attempt ships with UCT's line)
     "envelope:self-verify": (
-        "UCT ran the indicator on this chart's own bars and it did not do what was asked, so nothing was offered to "
-        "apply"),
+        "the assistant built an indicator that did not do what was asked when UCT ran it on this chart's own bars, so "
+        "nothing was offered to apply"),
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
         "nothing was offered to apply"),

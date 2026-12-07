@@ -69,6 +69,8 @@ function options(outfile, define) {
   }
 }
 
+/** A real source file of the graph (not a package, not esbuild's virtual `<define:...>` module). */
+const isSource = (p) => !p.includes('node_modules') && !p.startsWith('<')
 const absInput = (p) => (isAbsolute(p) ? p : resolve(APP_DIR, p))
 
 export async function buildDoorVerify({ outfile = DEFAULT_OUTFILE, env = process.env } = {}) {
@@ -76,13 +78,13 @@ export async function buildDoorVerify({ outfile = DEFAULT_OUTFILE, env = process
   const base = { MODE: 'production', DEV: false, PROD: true, SSR: true }
   // pass 1: the module graph, to learn which VITE_* names it reads; pass 2: those names baked with this build's values
   const first = await esbuild.build(options(outfile, base))
-  const sources = Object.keys(first.metafile.inputs).filter((p) => !p.includes('node_modules')).map(absInput)
+  const sources = Object.keys(first.metafile.inputs).filter(isSource).map(absInput)
   const names = viteNamesRead(sources)
   const vite = Object.fromEntries(names.filter((n) => env[n] !== undefined).map((n) => [n, String(env[n])]))
   const result = await esbuild.build(options(outfile, { ...vite, ...base }))
   const inputs = {}
   for (const p of Object.keys(result.metafile.inputs).sort()) {
-    if (p.includes('node_modules')) continue
+    if (!isSource(p)) continue
     const abs = absInput(p)
     inputs[relative(resolve(APP_DIR, '..'), abs).split('\\').join('/')] = sha(readFileSync(abs))
   }
