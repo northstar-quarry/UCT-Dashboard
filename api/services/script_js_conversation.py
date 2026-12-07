@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import output_budget
 from api.services import own_data_units
 
 logger = logging.getLogger(__name__)
@@ -665,7 +666,8 @@ def drawn_line(source: Any) -> str:
 
 def door_reply(source: Any) -> str:
     """(F040) The reply the door writes when the model wrote none: what the program draws, from its declarations."""
-    return " ".join(x for x in ("Here is the indicator.", drawn_line(source)) if x)
+    from api.services import script_conversation as _rules     # (diag 614fe0d) the key rule, read off the program
+    return " ".join(x for x in ("Here is the indicator.", drawn_line(source), _rules.key_rule(source)) if x)
 
 
 def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
@@ -1060,11 +1062,13 @@ def _request_text(message: str, chart: Any) -> str:
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
-              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None) -> List[dict]:
+              prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
+              handoff: bool = False, core_only: bool = False) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
@@ -1084,7 +1088,8 @@ def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
     client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
     msg = client.messages.create(model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages)
+                                 tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages,
+                                 **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 
@@ -1210,7 +1215,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         if dc.forced_tool_choice_unsupported():
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
-        messages = _messages(message, chart, refused, turns, prior, kept)
+        messages = _messages(message, chart, refused, turns, prior, kept,
+                             handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
+                             core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -1277,7 +1284,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
             try:
                 call_started = time.monotonic()
-                msg, in_tokens, out_tokens = _call_model(messages)
+                try:
+                    msg, in_tokens, out_tokens = _call_model(messages)
+                finally:
+                    from api.services import definition_conversation as _dcn
+                    _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
                 last_call_s = time.monotonic() - call_started
                 dc.note_model_answered()
             except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -1300,6 +1311,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             calls.append({"input_tokens": in_tokens, "output_tokens": out_tokens, "cache_read_tokens": cache_read,
                           "cache_creation_tokens": cache_write, "usd": round(spent, 6), "js": True})
             tool_use_id, answer = _tool_use(msg)
+            if answer is None:
+                from api.services import script_conversation as _scs
+                answer = _scs.salvaged_answer(msg, "source")   # (diag 262168a) the text's own answer, before a re-ask
+                if answer is not None:
+                    trace["js"]["salvaged"] = True
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply.strip()[:REPLY_MAX_CHARS] if isinstance(reply, str) else ""
             # ⭐⭐ (2026-12-01, capability sweep S189 / S201 / S184 / S020) an answer that says UCT lacks a series it holds
@@ -1323,7 +1339,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     continue
                 return _refused(NAMED_READ_GATE, dconv.REFUSALS.get(NAMED_READ_GATE), **extra())
             # ⭐⭐ (2026-12-02 capability sweep, T011 / T050) a proprietary name's program says it is an approximation
-            owned = proprietary_problem(message, reply) if answer.get("disposition") == "script" else None
+            # ⭐⭐ (2026-12-06 exam class Q) an answer with NO usable tool call (prose, or a program cut at the output
+            # limit that never parsed) is None here: read as a dict it raised, and a long rewrite ("now make it
+            # weekly", "use the 4h") ended in an internal error instead of its repair (`shape_problem`, `cut_problem`)
+            owned = (proprietary_problem(message, reply)
+                     if isinstance(answer, dict) and answer.get("disposition") == "script" else None)
             if owned and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["proprietary"] = True
                 messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
@@ -1439,6 +1459,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
+            if not dconv.another_call_fits():
+                # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
+                trace["js"]["no_room_for_repair"] = True
+                break
             messages = _with_repair(messages, tool_use_id, answer, f"[js:shape] {problem}.")
         if fallback is not None:
             return ship(*fallback)

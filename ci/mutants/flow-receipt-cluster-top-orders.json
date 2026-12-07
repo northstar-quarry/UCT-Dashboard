@@ -69,9 +69,10 @@
       "id": "M9",
       "mutant": "a rolled-up row never admits it is a rollup, so three fills read as one print",
       "file": "api/routers/flow_alert_receipt.py",
-      "from": "        if n > 1:\n            tags += f\"<span class='n'>x{n}</span>\"",
-      "to": "        if False:\n            tags += f\"<span class='n'>x{n}</span>\"",
-      "rail": "python -m pytest tests/test_flow_alert_receipt.py::test_a_rolled_up_row_admits_it_is_a_rollup -q -p no:cacheprovider"
+      "from": "        fills = f\"<span class='fills'>{n:,} fills</span>\" if n > 1 else \"\"",
+      "to": "        fills = \"\"",
+      "rail": "python -m pytest tests/test_flow_alert_receipt.py::test_a_rolled_up_row_admits_it_is_a_rollup -q -p no:cacheprovider",
+      "note": "re-anchored 2026-12-06: the C2 restyle replaced the `x4` count badge with a spelled-out fills line under the timestamp. Same mutant, same intent, same killing rail: a rolled-up row must admit it is a rollup."
     }
   ]
 }

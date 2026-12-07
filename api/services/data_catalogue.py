@@ -1130,6 +1130,29 @@ def _without_discord_promises(text: str) -> str:
     return " ".join(kept).strip()
 
 
+#: ⭐⭐ (2026-12-07 speed5, blind honesty review) A TEXT-MESSAGE CHANNEL IS NEVER PLACED IN ALERTS. "send me an SMS and an
+#: email when the 50 SMA crosses the 200 SMA" was answered "pick SMS as a delivery channel in Alerts" and then "alerts do
+#: not send text messages", 4 of 4 times at either effort. UCT has no text sender (`IMPOSSIBLE_ACTIONS` text_or_call),
+#: so a sentence naming a text / SMS / phone call is taken out when it holds no negation OR tells the member to pick,
+#: choose, set or turn one on; the door's own line states the channels that exist (`_ALERTS_ARRIVE`, the one source).
+_TEXT_CHANNEL = re.compile(r"\b(?:sms|text\s+messag\w*|texts?\s+(?:to\s+)?(?:me|you|alerts?)|text\s+alerts?|"
+                           r"phone\s+calls?|whatsapp|telegram)\b", re.I)
+_TEXT_ELSEWHERE = re.compile(r"\b(?:pick|choose|chosen|chose|select|tick|check|set\s+up|set|turn\s+on|enable|add|"
+                             r"switch\s+on|opt\s+in)\b", re.I)
+
+
+def _without_text_promises(text: str) -> str:
+    """``text`` without its sentences that promise or place a text-message / call channel (`_TEXT_CHANNEL` with no
+    negation, or with a pick / choose / set it up instruction), the "This does not: ..." line itself always kept."""
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    kept = [s for s in parts if not (_TEXT_CHANNEL.search(s)
+                                     and (not _NEGATION.search(s) or _TEXT_ELSEWHERE.search(s))
+                                     and not s.lower().startswith("this does not:"))]
+    if len(kept) == len(parts) or not kept:
+        return text
+    return " ".join(kept).strip()
+
+
 def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     """The reply of a BUILT answer to a request that also asked for an action UCT cannot take, with UCT's "This does
     not: ..." line for each such action whose declined phrase the reply does not already hold VERBATIM (case ignored).
@@ -1143,6 +1166,8 @@ def with_actions_line(reply: Any, families: List[Mapping[str, Any]]) -> str:
     # negation in it, and only when the Discord action is one this line declines.
     if any("discord" in str(f.get("real") or "").lower() for f in families):
         text = _without_discord_promises(text)
+    if any(f.get("id") == "text_or_call" for f in families):
+        text = _without_text_promises(text)
     missing = [f["real"] for f in families if f["real"].lower() not in text.lower()]
     if not missing:
         return text

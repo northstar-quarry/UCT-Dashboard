@@ -48,7 +48,7 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, settingTurn } from './authoring/authoringSession'
+import { nameFromAssistant, settingTurn, typedUndoTurn } from './authoring/authoringSession'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -381,13 +381,23 @@ export default function ConverseBox({
       setPartial(null)
       return
     }
+    // ⭐ (2026-12-06, diag fc76b4b class U) a typed "undo" restores the previous build here, never asks the writer
+    const typedUndo = typedUndoTurn(before, words, gateCtx)
+    if (typedUndo) {
+      if (typedUndo.state) commit(typedUndo.state)
+      setPartial(null)
+      for (const e of typedUndo.entries) say(e)
+      return
+    }
     setBusy(true)
     setMarkHold(null)
     try {
       // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
       if (marksOf(before.working).length) await loadMarkCompute().catch(() => LOAD_FAILED)
       // ⭐⭐ (2026-12-02) the editor's script rides with the turn and its repairs while no formula is on the bench
-      const carried = !before.working && opensScripts && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
+      // ⭐ (2026-12-06, diag fc76b4b class V) ...and a companion split off beside the bench rides with it too
+      const carried = (!before.working || (workingScript && workingScript.companion)) && opensScripts
+        && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
       let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
@@ -464,7 +474,7 @@ export default function ConverseBox({
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk, commit])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return

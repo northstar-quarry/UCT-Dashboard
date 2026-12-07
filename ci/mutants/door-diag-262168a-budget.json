@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 262168a class A: the heavy reader is structural (drawing sets, per-session / group-by accumulation, a remembered prior event, last-N sets, a follow-up on a build a failed turn left empty), a formula-to-script hand-off is budgeted whatever its words, the stateful structures start on the script lane, and the budget is a hard ~2.5k. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "BU-1",
+      "mutant": "the structural reader reads nothing",
+      "file": "api/services/output_budget.py",
+      "from": "        return [name for name, rx in _STRUCTURES if rx.search(text)]",
+      "to": "        return []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_budget.py",
+      "expectRed": "structural_ask_is_heavy_and_needs_state"
+    },
+    {
+      "id": "BU-2",
+      "mutant": "a follow-up on an empty build is read as a light ask",
+      "file": "api/services/output_budget.py",
+      "from": "        return any(f and f in said for f in _failure_texts())",
+      "to": "        return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_budget.py",
+      "expectRed": "failed_turn_left_empty_is_heavy"
+    },
+    {
+      "id": "BU-3",
+      "mutant": "a hand-off is not budgeted",
+      "file": "api/services/output_budget.py",
+      "from": "        if handoff or follows_an_empty_build(",
+      "to": "        if follows_an_empty_build(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_budget.py",
+      "expectRed": "hand_off_carries_the_budget"
+    },
+    {
+      "id": "BU-4",
+      "mutant": "the structures are heavy but not stateful: they start on the formula lane",
+      "file": "api/services/output_budget.py",
+      "from": "        return bool(_STATE_WORDS.search(str(message or \"\"))) or bool(structures(message))",
+      "to": "        return bool(_STATE_WORDS.search(str(message or \"\")))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_budget.py",
+      "expectRed": "structural_ask_is_heavy_and_needs_state"
+    },
+    {
+      "id": "BU-5",
+      "mutant": "the budget is the old 3k",
+      "file": "api/services/output_budget.py",
+      "from": "TARGET_OUTPUT_TOKENS = 2500",
+      "to": "TARGET_OUTPUT_TOKENS = 3000",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_budget.py",
+      "expectRed": "budget_is_hard_and_compact"
+    }
+  ]
+}

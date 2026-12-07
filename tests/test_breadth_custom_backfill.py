@@ -10,6 +10,7 @@ import pytest
 
 from api.services import breadth_custom as bc
 from api.services import breadth_custom_backfill as cbf
+from api.services import breadth_custom_cube as cube_mod
 from api.services import breadth_custom_daily as bcd
 
 TICKERS = ["AAA", "BBB", "CCC", "DDD", "GONE"]
@@ -28,6 +29,7 @@ def _sessions(n, start=date(2007, 1, 2)):
 def root(tmp_path, monkeypatch):
     monkeypatch.setenv("BREADTH_CUSTOM_DB", str(tmp_path / "c.db"))
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "none.db"))
+    monkeypatch.setattr(cube_mod, "_market_hours", lambda: False)        # no build pacing in a test
     bc.reset()
     rng = np.random.default_rng(3)
     days = _sessions(900)
@@ -149,3 +151,127 @@ def test_the_top_up_fetches_missing_days_and_new_splits(tmp_path, monkeypatch):
     assert not (g / "2026-11-20.json.gz").exists()                                  # not published: retried later
     assert cbf.Source(str(tmp_path)).splits()["AAA"] == [("2026-11-19", 4.0)]
     assert cbf.top_up(str(tmp_path), today=date(2026, 11, 21)) == {"days": 0, "splits": 0}   # hourly at most
+
+
+# ── the price cube (owner 2026-12-07: "making that backfill significantly faster") ──────────────────
+
+
+PARITY_RULES = [
+    {"measure": "pct", "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_50"}]}},
+    {"measure": "count", "universe": "us", "when": {"cmp": [{"field": "price"}, ">=", {"field": "high_52w"}]}},
+    {"measure": "net", "universe": "nasdaq", "when": {"cmp": [{"field": "rsi_14"}, ">", {"num": 60}]},
+     "minus": {"cmp": [{"field": "rsi_14"}, "<", {"num": 40}]}},
+    {"measure": "median", "universe": "nyse", "of": {"field": "atr_pct"}},
+    {"measure": "pct", "universe": "us", "when": {"all": [
+        {"cmp": [{"field": "volume"}, ">", {"field": "avg_volume_20d"}]},
+        {"cmp": [{"field": "price"}, ">", {"field": "prev_high"}]}]}},
+    {"measure": "count", "when": {"cmp": [{"rank": {"change_pct": ["close_5d_ago", "price"]}}, ">", {"num": 50}]}},
+]
+
+
+@pytest.mark.parametrize("raw", PARITY_RULES)
+def test_the_cube_gives_the_file_paths_numbers_exactly(root, raw):
+    path, days, *_ = root
+    rule = bc.validate(raw)
+    src = cbf.Source(str(path), ref_map=REF)
+    want = cbf.history(rule, src)
+    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    cube.refresh()
+    seen = []
+    got = cbf.history_cube(rule, cube, chunk=cbf.CHUNK, on_chunk=lambda rows: seen.append(rows[0][0] if rows else None))
+    assert got == want and len(got) > 200
+    assert seen == sorted(seen, reverse=True)                          # newest window first
+
+
+def test_the_cube_reads_collector_days_the_ledger_lacks(root):
+    path, days, *_ = root
+    late = days[-30:]
+    ledger = {"dates": {d: (["AAA", "BBB"] if d < days[650] else ["AAA", "BBB"]) for d in days[:-30]}}
+    (path / "uct_ledger_v1.json").write_text(json.dumps(ledger))
+    collector = {d: {"AAA", "CCC"} for d in late}
+    rule = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 0}]}})
+    want = cbf.history(rule, cbf.Source(str(path), ref_map=REF, collector_lists=collector))
+    src = cbf.Source(str(path), ref_map=REF, collector_lists=collector)
+    cube = cube_mod.Cube(src)
+    cube.refresh()
+    got = cbf.history_cube(rule, cube, chunk=cbf.CHUNK)
+    assert got == want and dict(got)[late[-1]] == 2
+
+
+def test_the_cube_rebuilds_only_what_changed(root):
+    path, days, px, _ = root
+    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    first = cube.refresh()
+    assert first["built"] == sorted({d[:4] for d in days})
+    assert cube.refresh() == {"built": [], "uct": []}
+    nxt = date.fromisoformat(days[-1]) + timedelta(days=3)               # a new session (Monday after a Friday)
+    with gzip.open(path / "grouped" / f"{nxt}.json.gz", "wt") as fh:
+        json.dump({"AAA": [1, 2, 0.5, 1.5, 10]}, fh)
+    assert cube.refresh()["built"] == [str(nxt.year)]
+    led = json.loads((path / "uct_ledger_v1.json").read_text())
+    led["dates"][days[0]] = ["AAA"]
+    (path / "uct_ledger_v1.json").write_text(json.dumps(led))
+    import os as _os
+    _os.utime(path / "uct_ledger_v1.json", (1, 1))                      # a different signature
+    cube2 = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    out = cube2.refresh()
+    assert out["built"] == [] and sorted(out["uct"]) == sorted({d[:4] for d in days} | {str(nxt.year)})
+    assert cube2.sessions()[-1] == nxt.isoformat()
+
+
+def test_a_runner_pass_reads_the_cube_and_posts_newest_years_first(root, monkeypatch):
+    path, days, *_ = root
+    rule = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_20"}]}})
+    key = bc.rule_key(rule)
+    bcd.request_history(rule)
+    want = cbf.history(rule, cbf.Source(str(path), ref_map=REF))
+    sent = []
+
+    def fake(p, body=None, timeout=120):
+        if p.startswith("/api/breadth-monitor/custom/internal/queue"):
+            assert "wait=7" in p
+            return {"rules": [{"key": k, "rule": r} for k, r in bcd.queued()], "meta": {}}
+        sent.append(body)
+        from api.routers import breadth_monitor as rm
+
+        class Req:
+            async def json(self):
+                return body
+        return asyncio.run(rm.post_breadth_custom_internal_history(Req(), None))
+    monkeypatch.setattr(cbf, "_call", fake)
+    monkeypatch.setattr(cbf, "_source", lambda: cbf.Source(str(path), ref_map=REF))
+    monkeypatch.setitem(cbf._CUBE, "cube", None)
+    monkeypatch.setitem(cbf._TOPUP, "at", 9e18)                         # no network top-up in a test
+    monkeypatch.setattr(cbf, "CHUNK_FAST", cbf.CHUNK)
+    assert cbf.run_once(wait=7) == 1
+    assert cbf._CUBE["cube"] is not None
+    firsts = [b["rows"][0][0] for b in sent if b.get("rows")]
+    assert firsts == sorted(firsts, reverse=True) and len(firsts) >= 2
+    assert bcd.series(key) == [[d, float(v)] for d, v in want]
+    assert bcd.status(key)["state"] == "done"
+
+
+def test_the_queue_request_waits_for_a_column_and_answers_at_once(root, monkeypatch):
+    import threading
+    import time as _t
+    from api.routers import breadth_monitor as rm
+    rule = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 1}]}})
+    t0 = _t.monotonic()
+    out = asyncio.run(rm.get_breadth_custom_internal_queue(meta=0, wait=1, _auth=None))
+    assert out["rules"] == [] and _t.monotonic() - t0 >= 0.9                # nothing queued: held, then empty
+    threading.Timer(0.5, lambda: bcd.request_history(rule)).start()
+    t0 = _t.monotonic()
+    out = asyncio.run(rm.get_breadth_custom_internal_queue(meta=0, wait=20, _auth=None))
+    assert [r["key"] for r in out["rules"]] == [bc.rule_key(rule)] and _t.monotonic() - t0 < 5
+
+
+def test_saving_a_metric_queues_its_history(root, monkeypatch):
+    from api.routers import breadth_monitor as rm
+    rule = {"measure": "pct", "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_50"}]}}
+
+    class Req:
+        async def json(self):
+            return {"name": "Above 50", "rule": rule}
+    monkeypatch.setattr(rm, "_custom_mine", lambda uid: {})
+    m = asyncio.run(rm.post_breadth_custom(Req(), {"id": 7}))
+    assert bcd.status(bc.rule_key(m["rule"]))["state"] == "queued"

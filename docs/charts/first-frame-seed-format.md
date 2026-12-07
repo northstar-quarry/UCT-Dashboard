@@ -418,7 +418,12 @@ build (`ffseed.nightly`) therefore runs, in order:
    part, so summed minutes fall 1 to 5 shares short of the provider's own 5m / 15m bar (measured).
    Two requests a symbol (~7,300 a night), 2 threads (`FFSEED_INTRADAY_WORKERS`), at most 90 min
    (`FFSEED_INTRADAY_DEADLINE_S`); `FFSEED_INTRADAY_BACKFILL=0` turns it off (the build then refuses
-   those timeframes). What it proved is the ledger `<DATA_DIR>/ffseed_intraday_complete.json`: per
+   those timeframes). **A thin day (2026-12-07):** a symbol whose answer holds no bar of the session
+   is also proven complete when its stored daily shows under `FFSEED_THIN_DAY_SHARES` shares that
+   day (default 1,000; 0 = off) and no intraday record of the day carries a share of volume: a day
+   of odd-lot prints, which the provider's intraday need not hold and `/api/bars` answers the same
+   way. Counted `thin`; the builder packs it like a quiet symbol (measured before the rule: 1,357
+   symbols' 5m in no pack). What it proved is the ledger `<DATA_DIR>/ffseed_intraday_complete.json`: per
    timeframe and symbol `[the store's revision of the series right after the pass's write, the first
    day written, the check instant of the rows written]` (the instant since 2026-11-22), so any later
    write voids the entry. A 30m / 60m re-derived from a 15m an earlier pass proved is written with that
