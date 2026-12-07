@@ -26,6 +26,12 @@ const NON_US_SUFFIXES = new Set([
   'AX', 'NZ', 'SA', 'MX', 'BA', 'SN', 'JO', 'TA', 'SR', 'QA',
 ])
 const CRYPTO_NAMES = new Set(['BTC', 'ETH'])
+// ⭐ (2026-12-06, production, a Sunday) A CURRENCY PAIR IS NEVER CLAMPED. `BTCUSD`, `ETHUSD` ... (lib/cryptoPairs `PAIR_SHAPE`,
+// repeated here so the store does not import SWR) trade around the clock; judged as a stock, every weekend and overnight
+// one-minute bar the server sent was dropped at ingest, and the chart showed only the candles formed since it opened.
+// By shape: the store ingests before the page learns what the server admits. A stock ticker of that shape loses
+// nothing, because the server never serves one a bar outside its session (`extended_session.applies`: `is_pair`).
+const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
 
 /** Is `sym` a US-listed name the NYSE extended session governs? (mirror of `extended_session.applies`) */
 export function sessionClampApplies(sym) {
@@ -34,7 +40,7 @@ export function sessionClampApplies(sym) {
   if (NON_SESSION_MARKS.some((m) => tk.includes(m))) return false
   const dot = tk.lastIndexOf('.')
   if (dot >= 0 && NON_US_SUFFIXES.has(tk.slice(dot + 1))) return false
-  if (CRYPTO_NAMES.has(tk) || tk.includes('-USD')) return false
+  if (CRYPTO_NAMES.has(tk) || tk.includes('-USD') || PAIR_SHAPE.test(tk)) return false
   try { if (breadthRecord(tk)) return false } catch { /* unknown: judged by name */ }
   return true
 }

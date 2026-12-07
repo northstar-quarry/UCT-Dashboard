@@ -1350,7 +1350,7 @@ export default function Landing() {
             <Link to="/pricing">Pricing</Link>
             <Link to="/terms">Terms</Link>
             <Link to="/privacy">Privacy</Link>
-            <Link to="/settings?section=legal">Disclaimers</Link>
+            <Link to="/settings?section=privacy&card=disclaimers">Disclaimers</Link>
             <a href="mailto:contact@uctintelligence.com">Contact</a>
           </div>
         </div>

@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Mapping, Optional
 
 from api.services.catalyst import cost_guard
@@ -195,12 +196,14 @@ DATA_NOT_SERVED_LINE = ("UCT does not run {what} inside a script yet, so this sc
                         "The same data reads in a formula or a JavaScript indicator, point in time.")
 
 
-def said_with_line(said: Any, line: str) -> str:
-    """The assistant's words with UCT's own line after them: never cut, never said twice."""
+def said_with_line(said: Any, line: str, cap: Optional[int] = None) -> str:
+    """The assistant's words with UCT's own line after them: never cut, never said twice. ``cap`` is the lane's own
+    reply limit (Pine's by default; the JavaScript lane passes its own, `script_js_conversation.REPLY_MAX_CHARS`)."""
+    cap = cap or pine_authoring.REPLY_MAX_CHARS
     text = str(said or "").strip()
     if line in text:
-        return text[:pine_authoring.REPLY_MAX_CHARS]
-    return (pine_authoring._fit(text, pine_authoring.REPLY_MAX_CHARS - len(line) - 1) + " " + line).strip()
+        return text[:cap]
+    return (pine_authoring._fit(text, cap - len(line) - 1) + " " + line).strip()
 
 
 #: ⭐⭐ (2026-11-29, hidden set H17) A PARTIAL SCRIPT SAYS WHAT IT LEFT OUT, in UCT's words: a rule in prose was not
@@ -496,11 +499,12 @@ def kept_text(kept: Optional[str]) -> str:
     return "\n\n" + _dconv.KEEP_REFUSED_RULE.replace("{rule}", dc.escape_json(kept.strip()))
 
 
-def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any]) -> Dict[str, Any]:
+def unchanged_answer(reply: Any, *, contract: str, revision: int, extra: Mapping[str, Any],
+                     cap: Optional[int] = None) -> Dict[str, Any]:
     """⭐ AN EDIT THAT CHANGED NOTHING IS AN ANSWER, never a new script: the member reads the assistant's words (its
     question, when the request was vague) and UCT's line that nothing changed; the working script stays the same."""
     said = str(reply or "").strip()
-    said = said_with_line(said, UNCHANGED_LINE) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
+    said = said_with_line(said, UNCHANGED_LINE, cap) if said else f"{UNCHANGED_LINE} {UNCHANGED_ASK}"
     return {"ok": True, "disposition": "answer", "turn": "noop", "reply": said, "unchanged": True,
             "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                          "reply": said},
@@ -603,6 +607,30 @@ def _tool_use(msg: Any):
             if isinstance(value, dict):
                 return getattr(block, "id", None), value
     return None, None
+
+
+#: ⭐⭐ (2026-12-06 exam class I) the member asks whether the script repaints
+_REPAINT_ASKED = re.compile(r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b", re.I)
+#: ... and a reply that answers it (says repaint/redraw, or what a closed bar / a confirmed mark does)
+_REPAINT_SAID = re.compile(
+    r"\b(?:repaint\w*|re-paint\w*|redraw\w*|re-draw\w*)\b|\b(?:once|after)\s+(?:the|a|each|that)\s+(?:bar|candle|week|day)"
+    r"\s+(?:has\s+)?(?:closed|closes|finished|finishes|is\s+confirmed)\b", re.I)
+#: the repair the explain turn gets when it skipped the question
+REPAINT_REPAIR = ("[script:explain] The member asked whether it repaints, and `reply` does not answer that. Keep the "
+                  "explanation and answer it in plain words, from THIS script: yes or no, and why (a value read on a bar "
+                  "still forming, a mark placed back on an earlier bar once it is confirmed, another timeframe read "
+                  "before its bar closes). Change nothing in the script.")
+#: said by the door when the last attempt still skipped it
+REPAINT_UNANSWERED_LINE = ("This did not answer whether it repaints; ask \"does it repaint?\" on its own and it is "
+                           "answered from the script.")
+
+
+def repaint_unanswered(message: Any, reply: Any) -> bool:
+    """⭐⭐ (2026-12-06 exam class I) AN EXPLAIN TURN ANSWERS THE REPAINT QUESTION IT WAS ASKED. "Explain what this does
+    and whether it repaints" was answered with what it does only. True when the member's words ask about repainting
+    and the reply says nothing about it."""
+    return (isinstance(message, str) and bool(_REPAINT_ASKED.search(message))
+            and not (isinstance(reply, str) and _REPAINT_SAID.search(reply)))
 
 
 def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
@@ -754,7 +782,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         attempts += 1
         request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
         try:
+            call_started = time.monotonic()
             msg, in_tokens, out_tokens = _call_model(messages)
+            last_call_s = time.monotonic() - call_started
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
             gate = dc.model_failure_gate(exc)
@@ -811,6 +841,19 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                      or (prior and unchanged(prior.get("source"), pine))):
             trace["script"]["rewrite_fallback"] = True
             return ship(*fallback)
+        if answered and repaint_unanswered(message, reply):
+            # ⭐⭐ (2026-12-06 exam class I) the repaint question is answered: one repair while a call is left, else said
+            from api.services import definition_conversation as _dcv
+            if attempts < MAX_SCRIPT_CALLS and tool_use_id and _dcv.another_call_fits():
+                trace["script"]["repaint_repaired"] = True
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": REPAINT_REPAIR}]},
+                ]
+                continue
+            reply = said_with_line(reply, REPAINT_UNANSWERED_LINE)
         if answered:
             trace["script"]["answered"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
@@ -822,7 +865,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if problem is None and prior and unchanged(prior.get("source"), pine):
             trace["script"]["unchanged"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
-        if problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        from api.services import definition_conversation as _dct
+        hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
+        if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
+                and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")
             if note:
                 rewrite_repaired = True
@@ -839,8 +885,17 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # reasons at `pine_authoring.other_read_asked`). Decided by reading THIS script's own requests against the
         # member's words and the chart. ONE repair, inside this turn's own call limit; a second answer that still
         # reads it is KEPT (the window says what the limit is), and "unsure" is never repaired.
-        if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:
             asked, unasked = pine_authoring.other_read_asked(message, pine, chart)
+            if asked == pine_authoring.OTHER_READ_NOT_ASKED and prior:
+                # ⭐⭐ (2026-12-06 exam class K) A READ THE MEMBER'S SCRIPT ALREADY HELD IS NOT "UNASKED" ON ITS EDIT. "Add
+                # a 70 and 30 line" to a script reading SPY's daily RSI was sent back because these words do not name
+                # SPY, and the repair dropped the read that passed one turn earlier. Only a read THIS edit introduced
+                # is repaired (as the look-ahead repair below reads only new requests).
+                _, held = pine_authoring.other_read_asked(message, prior.get("source"), chart)
+                unasked = [u for u in unasked if u not in set(held)]
+                if not unasked:
+                    asked = pine_authoring.OTHER_READ_ASKED
             # ⛔ NEVER AWAY FROM A CHECKED RECIPE'S OWN READ. A script backed by one of UCT's recipes for these
             # words whose requests are EXACTLY the recipe's (`recipe_whose_requests_these_are`: identity, not
             # resemblance) was checked with those requests in it, on every timeframe it is for: its daily read
@@ -864,7 +919,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # 17): ONE soft repair inside this turn's call limit, never a refusal; a second answer that keeps it is shipped.
         # (review of #3852) Only a read THIS answer introduced: an edit never hints a request the member's script already
         # held. And the valid first script is the FALLBACK: a repair that declines, breaks, hits a cap or fails ships it
-        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:
             held = {p["call"] for p in pine_authoring.lookahead_problems((prior or {}).get("source"), chart)}
             stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p["call"] not in held]
             if stale:

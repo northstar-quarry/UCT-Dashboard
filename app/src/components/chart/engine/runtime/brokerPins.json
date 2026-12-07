@@ -70,6 +70,9 @@
    "w9-q-s1k-exit-levels-v6-rddt-1d-2026-11-15",
    "w9-x5-cancel-rddt-1d-2026-11-15"
   ],
+  "B-EXIT-GAP-ORDER": [
+   "w9-x2-partial-rddt-1d-2026-11-15"
+  ],
   "B-EXIT-LIFE": [
    "w9-q-s1e-live-past-rddt-1d-2026-11-15",
    "w9-q-s1k-exit-levels-rddt-1d-2026-11-15",
@@ -78,6 +81,12 @@
   ],
   "B-EXIT-NA": [
    "macd-shortlong-strategy-is-rddt-1d-2026-11-18"
+  ],
+  "B-EXIT-QTY": [
+   "w9-x2-partial-rddt-1d-2026-11-15"
+  ],
+  "B-EXIT-QTY-BASE": [
+   "w9-x2-partial-rddt-1d-2026-11-15"
   ],
   "B-FIFO": [
    "w9-k1-commission-pct-rddt-1d-2026-11-15",
@@ -234,6 +243,9 @@
   "B-ROUND-LEVEL": [
    "macd-shortlong-strategy-is-rddt-1d-2026-11-18"
   ],
+  "B-ROUND-TRAIL": [
+   "w9-x1-trail-rddt-1d-2026-11-15"
+  ],
   "B-SIG": [
    "w9-k1-commission-pct-rddt-1d-2026-11-15",
    "w9-k2-commission-contract-rddt-1d-2026-11-15",
@@ -259,6 +271,12 @@
   ],
   "B-TICK-HIST": [
    "w9-p3-every-tick-history-rddt-1d-2026-11-15"
+  ],
+  "B-TRAIL": [
+   "w9-x1-trail-rddt-1d-2026-11-15"
+  ],
+  "B-TRAIL-PLACED": [
+   "w9-x1-trail-rddt-1d-2026-11-15"
   ],
   "B-TXT-CLOSE-ALL-ID": [
    "w9-x3-oca-rddt-1d-2026-11-15",

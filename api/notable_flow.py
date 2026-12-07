@@ -34,6 +34,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from api import flow_alert_link as _alert_link
+
 logger = logging.getLogger(__name__)
 
 # ── Config ────────────────────────────────────────────────────────────────
@@ -394,11 +396,22 @@ def build_hot_ticker_embed(item: dict) -> dict:
     if sector:
         lines.append(f"\n_{sector}_")
 
-    return {
+    # ── Drill-down link (dark by default) ───────────────────────
+    # ⛔ WITH `FLOW_ALERT_LINK_ENABLED` UNSET THIS ADDS NOTHING AT ALL, so the
+    # card stays byte-identical to the one this service has always posted. The
+    # description line is appended BEFORE the join; the title `url` and footer
+    # are splatted after, and this embed has no footer of its own to lose.
+    _link_line = _alert_link.description_link_line(item)
+    if _link_line:
+        lines.append(_link_line)
+
+    embed = {
         "color": color,
         "title": title,
         "description": "\n".join(lines),
     }
+    embed.update(_alert_link.embed_link_fields(item))
+    return embed
 
 
 # ── Discord transport ─────────────────────────────────────────────────────

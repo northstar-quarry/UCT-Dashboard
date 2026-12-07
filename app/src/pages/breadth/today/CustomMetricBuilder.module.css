@@ -64,7 +64,8 @@
 .starter:disabled, .btn:disabled { opacity: 0.5; cursor: default; }
 .error { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--br-down); }
 .readback { margin: 0; font: 400 13.5px/1.55 var(--font-sans); color: var(--text-bright); text-wrap: pretty; }
-.fields { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; align-items: end; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; align-items: end; }
+.footChoice { width: 170px; margin-right: auto; }
 .field { display: flex; flex-direction: column; gap: 6px; position: relative; }
 /* "Show as": a Signature dropdown (never a segmented control) */
 .choice {
@@ -99,3 +100,7 @@
 /* Signature: a row's action shows on hover (or keyboard focus) */
 .mineRow .link { opacity: 0; }
 .mineRow:hover .link, .mineRow .link:focus-visible { opacity: 1; }
+
+/* (owner 2026-12-06) the "Count across" list: the universes, then the member's lists and scans under a quiet heading */
+.choiceHead { padding: 8px 10px 4px; font: 600 10.5px/1.2 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
+.choiceText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

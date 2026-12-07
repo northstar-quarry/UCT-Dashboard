@@ -32,7 +32,7 @@
  */
 /** @typedef {string} StepId  's1', 's2' … unique within a row */
 /** @typedef {{ row: string, step: StepId }} OpTag  the value under STEP_TAG */
-/** @typedef {'fast' | 'model' | 'card' | 'followup' | 'approved' | 'local' | 'v2' | 'undo' | 'error'} PathTag */
+/** @typedef {'fast' | 'model' | 'card' | 'followup' | 'approved' | 'local' | 'v2' | 'undo' | 'error' | 'repair'} PathTag */
 /** @typedef {'send' | 'undo' | 'approve' | 'dismiss' | 'choice' | 'openChart' | 'door' | 'busy' | 'notice'} Entry
  *   notice  a system line the panel shows by itself at mount (the interrupted-change notice): no member action, one closed row */
 /** @typedef {'planned' | 'gated' | 'running' | 'waiting' | 'terminal'} StepStatus
@@ -262,7 +262,8 @@ export const SPAN_SOURCES = Object.freeze(['model', 'stepPlan', 'compound', 'who
 export const NOTE_KINDS = Object.freeze(['too-many-parts'])
 export const STEP_STATUSES = Object.freeze(['planned', 'gated', 'running', 'waiting', 'terminal'])
 export const ENTRIES = Object.freeze(['send', 'undo', 'approve', 'dismiss', 'choice', 'openChart', 'door', 'busy', 'notice'])
-export const PATH_TAGS = Object.freeze(['fast', 'model', 'card', 'followup', 'approved', 'local', 'v2', 'undo', 'error'])
+// 'repair' (12-06, DESIGN-PLAN-REPAIR-1206.md): the model's plan for this request went through UCT's ONE repair round (server or browser)
+export const PATH_TAGS = Object.freeze(['fast', 'model', 'card', 'followup', 'approved', 'local', 'v2', 'undo', 'error', 'repair'])
 export const TARGET_KINDS = Object.freeze(['chart', 'widget', 'list', 'indicator', 'drawing', 'layout', 'workspace', 'dataset'])
 export const TARGET_METHODS = Object.freeze(['named', 'click', 'pronoun', 'set', 'created', 'answer', 'only', 'unresolved'])
 export const HANDLE_TYPES = Object.freeze(['tickerList', 'table', 'series', 'scalar', 'chart', 'indicator'])

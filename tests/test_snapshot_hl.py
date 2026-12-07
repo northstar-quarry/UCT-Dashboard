@@ -21,7 +21,7 @@ from api.services import massive, snapshot_hl
 KEY = "s3cr3t-key-value"
 
 PAYLOAD = {"tickers": [
-    {"ticker": "AAA", "day": {"h": 10.123456, "l": 9.5, "o": 9.75, "c": 10.0, "v": 1234567.0},
+    {"ticker": "AAA", "day": {"h": 10.123456, "l": 9.5, "o": 9.75, "c": 10.0, "v": 1234567.0, "vw": 9.876543},
      "prevDay": {"c": 9.4, "v": 2000000}, "lastTrade": {"p": 10.05555}, "min": {"c": 10.04, "av": 1300000, "v": 4200}},
     {"ticker": "NOLAST", "day": {"c": 5.25, "h": 0, "l": 0}, "prevDay": {"c": 5.0, "v": 10}, "lastTrade": {}, "min": {}},
     {"ticker": "PREVONLY", "prevDay": {"c": 3.3333333}},
@@ -35,7 +35,7 @@ PAYLOAD = {"tickers": [
 
 EXPECTED_AAA = {"last_price": 10.0556, "prev_close": 9.4, "prev_vol": 2000000, "today_vol": 1234567,
                 "day_high": 10.1235, "day_low": 9.5, "day_open": 9.75, "day_c": 10.0, "min_c": 10.04,
-                "last_trade_p": 10.0556, "min_av": 1300000, "min_v": 4200}
+                "last_trade_p": 10.0556, "min_av": 1300000, "min_v": 4200, "day_vw": 9.8765, "prev_high": 0.0, "prev_low": 0.0}
 
 
 def _typed(rows):

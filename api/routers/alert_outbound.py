@@ -66,6 +66,20 @@ def put_routing(body: RoutingIn, user: dict = Depends(require_paid)):
                                 webhook=body.webhook).as_dict()
 
 
+class QuietIn(BaseModel):
+    start: int | None = None   # minutes after midnight, US/Eastern; both null = off
+    end: int | None = None
+
+
+@router.put("/api/alerts/routing/quiet", dependencies=[Depends(_routing_armed)])
+def put_quiet_hours(body: QuietIn, user: dict = Depends(require_paid)):
+    """Quiet hours: push and email held back inside the window; fires still recorded."""
+    try:
+        return routing.set_quiet_hours(user["id"], body.start, body.end).as_dict()
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/api/alerts/routing/suspend", dependencies=[Depends(_routing_armed)])
 def suspend_alerts(user: dict = Depends(require_paid)):
     """Withhold every notification; keep every definition and every fire."""
