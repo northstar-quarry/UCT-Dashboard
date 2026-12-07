@@ -1,53 +1,53 @@
 {
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
-  "all": 304,
-  "withProductionKinds": 267,
+  "all": 305,
+  "withProductionKinds": 268,
   "darkGated": 37
  },
  "totals": {
-  "capabilities": 304,
-  "withAnyRegressionCase": 258,
+  "capabilities": 305,
+  "withAnyRegressionCase": 259,
   "perProtection": {
    "nl": {
-    "covered": 255,
-    "applicable": 304
+    "covered": 256,
+    "applicable": 305
    },
    "routing": {
-    "covered": 250,
-    "applicable": 304
+    "covered": 251,
+    "applicable": 305
    },
    "args": {
-    "covered": 258,
-    "applicable": 304
+    "covered": 259,
+    "applicable": 305
    },
    "execution": {
-    "covered": 255,
-    "applicable": 304
+    "covered": 256,
+    "applicable": 305
    },
    "receipt": {
-    "covered": 225,
-    "applicable": 304
+    "covered": 226,
+    "applicable": 305
    },
    "refusal": {
     "covered": 35,
-    "applicable": 304
+    "applicable": 305
    },
    "permission": {
-    "covered": 296,
-    "applicable": 304
+    "covered": 297,
+    "applicable": 305
    },
    "undo": {
-    "covered": 91,
-    "applicable": 147
+    "covered": 92,
+    "applicable": 148
    },
    "multiStep": {
     "covered": 47,
-    "applicable": 304
+    "applicable": 305
    },
    "phrasings": {
-    "covered": 245,
-    "applicable": 304
+    "covered": 246,
+    "applicable": 305
    }
   }
  },
@@ -91,6 +91,26 @@
    "level": "a",
    "intent": "widget.readOptions",
    "phrasing": "how is that one set right now"
+  },
+  {
+   "id": "GAP-HEADERSTAT-V1-ROUTE",
+   "router": "v1",
+   "reason": "v1 ONLY (the kill-switch fallback): measured 2026-12-07 by AUDIT-1, v1 routing does not send the charts group for this wording; the model can still ask for the group (need_groups). Routing v2 (production) reaches chart.setHeaderStatLook",
+   "owner": "agent-lead",
+   "mode": "\"bold the market cap stat and bump it to size L\" → chart.setHeaderStatLook",
+   "level": "a",
+   "intent": "chart.setHeaderStatLook.marketCapBoldLarge",
+   "phrasing": "bold the market cap stat and bump it to size L"
+  },
+  {
+   "id": "GAP-HEADERSTAT-V1-ROUTE",
+   "router": "v1",
+   "reason": "v1 ONLY (the kill-switch fallback): measured 2026-12-07 by AUDIT-1, v1 routing does not send the charts group for this wording; the model can still ask for the group (need_groups). Routing v2 (production) reaches chart.setHeaderStatLook",
+   "owner": "agent-lead",
+   "mode": "\"make Market Cap stand out up top: bold, large\" → chart.setHeaderStatLook",
+   "level": "a",
+   "intent": "chart.setHeaderStatLook.marketCapBoldLarge",
+   "phrasing": "make Market Cap stand out up top: bold, large"
   },
   {
    "id": "GAP-C5-RESIZE-WIDTH-ROUTE",
@@ -1714,6 +1734,60 @@
     "permission": [],
     "undo": [
      "chart.setCandleColors: undo restores"
+    ],
+    "multiStep": [],
+    "phrasings": []
+   }
+  },
+  "chart.setHeaderStatLook": {
+   "domain": "chart",
+   "group": "charts",
+   "target": "chart",
+   "risk": "local",
+   "reversible": true,
+   "undo": "exact",
+   "query": false,
+   "surfaces": [
+    "charts"
+   ],
+   "fast": false,
+   "protections": {
+    "nl": true,
+    "routing": true,
+    "args": true,
+    "execution": true,
+    "receipt": true,
+    "refusal": false,
+    "permission": true,
+    "undo": true,
+    "multiStep": false,
+    "phrasings": true
+   },
+   "phrasings": 4,
+   "evidence": {
+    "nl": [
+     "chart.setHeaderStatLook.marketCapBoldLarge: \"make the market cap in the header bold and larger\"",
+     "chart.setHeaderStatLook.marketCapBoldLarge: \"bold the market cap stat and bump it to size L\"",
+     "chart.setHeaderStatLook.marketCapBoldLarge: \"in the info row, set market cap to large bold text\"",
+     "chart.setHeaderStatLook.marketCapBoldLarge: \"make Market Cap stand out up top: bold, large\""
+    ],
+    "routing": [
+     "chart.setHeaderStatLook.marketCapBoldLarge: \"make the market cap in the header bold and larger\"",
+     "chart.setHeaderStatLook.marketCapBoldLarge: \"in the info row, set market cap to large bold text\""
+    ],
+    "args": [
+     "corpus chart.setHeaderStatLook.marketCapBoldLarge"
+    ],
+    "execution": [
+     "chart.setHeaderStatLook.marketCapBoldLarge (c)"
+    ],
+    "receipt": [
+     "chart.setHeaderStatLook.marketCapBoldLarge (c)"
+    ],
+    "refusal": [],
+    "permission": [],
+    "undo": [
+     "chart.setHeaderStatLook.marketCapBoldLarge: undo restores"
     ],
     "multiStep": [],
     "phrasings": []
