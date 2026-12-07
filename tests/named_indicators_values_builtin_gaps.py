@@ -66,7 +66,7 @@ def bbtrend(bars, short=20, long=50, multiplier=2):
 
 
 def _klinger_sv(bars):
-    tp = [(b["h"] + b["l"] + b["c"]) / 3 for b in bars]
+    tp = [b["h"] + b["l"] + b["c"] for b in bars]          # the typical price x 3: only its rise is read
     return [-b["v"] if i == 0 else (b["v"] if tp[i] >= tp[i - 1] else -b["v"]) for i, b in enumerate(bars)]  # bar 0: no rise
 
 

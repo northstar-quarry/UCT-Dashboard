@@ -28094,7 +28094,7 @@
      "key": "kvo",
      "label": "Klinger",
      "type": "value",
-     "formula": "ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {fast}) - ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {slow})",
+     "formula": "ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {fast}) - ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {slow})",
      "says": "the fast minus the slow average of volume signed by whether the typical price rose",
      "tree": {
       "type": "op",
@@ -28114,69 +28114,43 @@
             "args": [
              {
               "type": "op",
-              "name": "/",
+              "name": "+",
               "args": [
                {
                 "type": "op",
                 "name": "+",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "+",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "high"
-                   },
-                   {
-                    "type": "series",
-                    "name": "low"
-                   }
-                  ]
+                  "type": "series",
+                  "name": "high"
                  },
                  {
                   "type": "series",
-                  "name": "close"
+                  "name": "low"
                  }
                 ]
                },
                {
-                "type": "num",
-                "value": 3
+                "type": "series",
+                "name": "close"
                }
               ]
              },
              {
               "type": "op",
-              "name": "/",
+              "name": "+",
               "args": [
                {
                 "type": "op",
                 "name": "+",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "+",
+                  "type": "offset",
+                  "value": 1,
                   "args": [
                    {
-                    "type": "offset",
-                    "value": 1,
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "high"
-                     }
-                    ]
-                   },
-                   {
-                    "type": "offset",
-                    "value": 1,
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "low"
-                     }
-                    ]
+                    "type": "series",
+                    "name": "high"
                    }
                   ]
                  },
@@ -28186,15 +28160,21 @@
                   "args": [
                    {
                     "type": "series",
-                    "name": "close"
+                    "name": "low"
                    }
                   ]
                  }
                 ]
                },
                {
-                "type": "num",
-                "value": 3
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
                }
               ]
              }
@@ -28240,69 +28220,43 @@
             "args": [
              {
               "type": "op",
-              "name": "/",
+              "name": "+",
               "args": [
                {
                 "type": "op",
                 "name": "+",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "+",
-                  "args": [
-                   {
-                    "type": "series",
-                    "name": "high"
-                   },
-                   {
-                    "type": "series",
-                    "name": "low"
-                   }
-                  ]
+                  "type": "series",
+                  "name": "high"
                  },
                  {
                   "type": "series",
-                  "name": "close"
+                  "name": "low"
                  }
                 ]
                },
                {
-                "type": "num",
-                "value": 3
+                "type": "series",
+                "name": "close"
                }
               ]
              },
              {
               "type": "op",
-              "name": "/",
+              "name": "+",
               "args": [
                {
                 "type": "op",
                 "name": "+",
                 "args": [
                  {
-                  "type": "op",
-                  "name": "+",
+                  "type": "offset",
+                  "value": 1,
                   "args": [
                    {
-                    "type": "offset",
-                    "value": 1,
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "high"
-                     }
-                    ]
-                   },
-                   {
-                    "type": "offset",
-                    "value": 1,
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "low"
-                     }
-                    ]
+                    "type": "series",
+                    "name": "high"
                    }
                   ]
                  },
@@ -28312,15 +28266,21 @@
                   "args": [
                    {
                     "type": "series",
-                    "name": "close"
+                    "name": "low"
                    }
                   ]
                  }
                 ]
                },
                {
-                "type": "num",
-                "value": 3
+                "type": "offset",
+                "value": 1,
+                "args": [
+                 {
+                  "type": "series",
+                  "name": "close"
+                 }
+                ]
                }
               ]
              }
@@ -28373,7 +28333,7 @@
      "key": "signal",
      "label": "Signal",
      "type": "value",
-     "formula": "ema(ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {fast}) - ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {slow}), {signal})",
+     "formula": "ema(ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {fast}) - ema(high + low + close >= high[1] + low[1] + close[1] ? volume : 0 - volume, {slow}), {signal})",
      "says": "an exponential average of the Klinger line",
      "tree": {
       "type": "call",
@@ -28397,69 +28357,43 @@
               "args": [
                {
                 "type": "op",
-                "name": "/",
+                "name": "+",
                 "args": [
                  {
                   "type": "op",
                   "name": "+",
                   "args": [
                    {
-                    "type": "op",
-                    "name": "+",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "high"
-                     },
-                     {
-                      "type": "series",
-                      "name": "low"
-                     }
-                    ]
+                    "type": "series",
+                    "name": "high"
                    },
                    {
                     "type": "series",
-                    "name": "close"
+                    "name": "low"
                    }
                   ]
                  },
                  {
-                  "type": "num",
-                  "value": 3
+                  "type": "series",
+                  "name": "close"
                  }
                 ]
                },
                {
                 "type": "op",
-                "name": "/",
+                "name": "+",
                 "args": [
                  {
                   "type": "op",
                   "name": "+",
                   "args": [
                    {
-                    "type": "op",
-                    "name": "+",
+                    "type": "offset",
+                    "value": 1,
                     "args": [
                      {
-                      "type": "offset",
-                      "value": 1,
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "high"
-                       }
-                      ]
-                     },
-                     {
-                      "type": "offset",
-                      "value": 1,
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "low"
-                       }
-                      ]
+                      "type": "series",
+                      "name": "high"
                      }
                     ]
                    },
@@ -28469,15 +28403,21 @@
                     "args": [
                      {
                       "type": "series",
-                      "name": "close"
+                      "name": "low"
                      }
                     ]
                    }
                   ]
                  },
                  {
-                  "type": "num",
-                  "value": 3
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
                  }
                 ]
                }
@@ -28523,69 +28463,43 @@
               "args": [
                {
                 "type": "op",
-                "name": "/",
+                "name": "+",
                 "args": [
                  {
                   "type": "op",
                   "name": "+",
                   "args": [
                    {
-                    "type": "op",
-                    "name": "+",
-                    "args": [
-                     {
-                      "type": "series",
-                      "name": "high"
-                     },
-                     {
-                      "type": "series",
-                      "name": "low"
-                     }
-                    ]
+                    "type": "series",
+                    "name": "high"
                    },
                    {
                     "type": "series",
-                    "name": "close"
+                    "name": "low"
                    }
                   ]
                  },
                  {
-                  "type": "num",
-                  "value": 3
+                  "type": "series",
+                  "name": "close"
                  }
                 ]
                },
                {
                 "type": "op",
-                "name": "/",
+                "name": "+",
                 "args": [
                  {
                   "type": "op",
                   "name": "+",
                   "args": [
                    {
-                    "type": "op",
-                    "name": "+",
+                    "type": "offset",
+                    "value": 1,
                     "args": [
                      {
-                      "type": "offset",
-                      "value": 1,
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "high"
-                       }
-                      ]
-                     },
-                     {
-                      "type": "offset",
-                      "value": 1,
-                      "args": [
-                       {
-                        "type": "series",
-                        "name": "low"
-                       }
-                      ]
+                      "type": "series",
+                      "name": "high"
                      }
                     ]
                    },
@@ -28595,15 +28509,21 @@
                     "args": [
                      {
                       "type": "series",
-                      "name": "close"
+                      "name": "low"
                      }
                     ]
                    }
                   ]
                  },
                  {
-                  "type": "num",
-                  "value": 3
+                  "type": "offset",
+                  "value": 1,
+                  "args": [
+                   {
+                    "type": "series",
+                    "name": "close"
+                   }
+                  ]
                  }
                 ]
                }
@@ -28687,7 +28607,7 @@
    "versions": [
     {
      "version": 1,
-     "maths": "sha256:ffacbaa0c0c4d250c0a0b04ca77b624ec5236bc403ea051de30b34d066de3540",
+     "maths": "sha256:29f0e7f0cf4c5187fcab5873a60b8a2d46505d76b532af153eee682f97f888ba",
      "since": "2026-12-07",
      "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
     }
