@@ -74,6 +74,7 @@
 //   symbol              the chart symbol `{ticker, exchange, industry?, sector?, securityType?}`
 //   historyFromListing  `true` when bar 0 is the symbol's first bar (the reference series is)
 //   newestBarIsForming  default `false`: a headless series is a finished history
+//   events              ⭐ (2026-12-07) `true`: the answer also carries `events` (`eventOutputs`), the door's self-check
 //   inputs              the instance's settings; default `{}`, the definition's own defaults
 //   otherBars           bars for another symbol: `(storeKey) => rows | null`, or `{[storeKey]: rows}`,
 //                       keyed as the chart fetches them (`otherSymbols.js::fetchableOtherSymbols`), at the
@@ -308,7 +309,21 @@ function hostLane(def, rows, opts) {
   if (why) return refused(lane, why.code, why.message, why.plots ? { plots: why.plots } : {})
   const compute = def.compute || {}
   const runParts = ['runtimeColours', 'runtimeObjects'].filter((k) => compute[k])
-  return { lane, outputs: drawnOutputs(def, out), work: sink.units, ...(runParts.length ? { runParts } : {}) }
+  return { lane, outputs: drawnOutputs(def, out), work: sink.units, ...(runParts.length ? { runParts } : {}),
+    ...(opts.events === true ? { events: eventOutputs(def, out) } : {}) }
+}
+
+/** ⭐ (2026-12-07, door self-verification) the definition's EVENTS as computed by the same run, only when asked
+ *  (`opts.events`): `[{key, label, values}]`, one per declared event whose column came back (an event's column shares
+ *  the plots' namespace, `defSchema.validateEvent`). Absent from every answer that does not ask. */
+function eventOutputs(def, out) {
+  const entries = []
+  for (const e of (Array.isArray(def.events) ? def.events : [])) {
+    const col = e && typeof e.key === 'string' ? out[e.key] : null
+    if (!(col && typeof col.length === 'number')) continue
+    entries.push({ key: e.key, label: typeof e.label === 'string' ? e.label : null, values: Array.from(col) })
+  }
+  return entries
 }
 
 /**

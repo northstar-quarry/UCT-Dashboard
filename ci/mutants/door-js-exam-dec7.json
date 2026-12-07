@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 exam, JavaScript lane: a data program is run (not only compiled); a declared read is a series by its catalogue name; a drawing cap that cuts history is said. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "JX-1",
+      "mutant": "a data program is only compiled again",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if declared_symbols(source) or declared_timeframes(source):",
+      "to": "    if declared_data(source) or declared_symbols(source) or declared_timeframes(source):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
+      "expectRed": "a_data_program_that_throws_on_a_blank_read_is_caught"
+    },
+    {
+      "id": "JX-2",
+      "mutant": "the probe's data reads are never blank",
+      "file": "api/services/script_js_conversation.py",
+      "from": "PROBE_DATA_BLANK = 5",
+      "to": "PROBE_DATA_BLANK = 0",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
+      "expectRed": "a_data_program_that_throws_on_a_blank_read_is_caught"
+    },
+    {
+      "id": "JX-3",
+      "mutant": "the prelude never reads a declared read as a series",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  var a = __S[src] || (__dataSeries && __dataSeries[src]);",
+      "to": "  var a = __S[src];",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
+      "expectRed": "a_declared_read_is_a_series_by_its_catalogue_name"
+    },
+    {
+      "id": "JX-4",
+      "mutant": "an ambiguous short name resolves anyway",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "    __tails[tail] = __tails[tail] === undefined ? did : null;",
+      "to": "    __tails[tail] = did;",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
+      "expectRed": "CONTROL_an_ambiguous_or_unknown_short_name_still_throws"
+    },
+    {
+      "id": "JX-5",
+      "mutant": "the drawing cap is never said",
+      "file": "api/services/script_js_conversation.py",
+      "from": "    if not cap or re.search(",
+      "to": "    if True or re.search(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
+      "expectRed": "a_drawing_cap_that_cuts_history_is_said"
+    },
+    {
+      "id": "JX-6",
+      "mutant": "a length test with no removal is read as a cap",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            if not _REMOVAL.search(code[m.end():m.end() + 160]):\n                continue",
+      "to": "            if False:\n                continue",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
+      "expectRed": "CONTROL_a_reply_that_names_the_cap_or_a_program_without_one_is_unchanged"
+    }
+  ]
+}
