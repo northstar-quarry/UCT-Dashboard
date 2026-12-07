@@ -28,10 +28,11 @@
   },
   {
    "slug": "arnaud-legoux-moving-average",
-   "status": "covered",
-   "as": "Arnaud Legoux Moving Average",
+   "status": "formula-gap",
+   "defaults": "ALMA 9, offset 0.85, sigma 6, close; overlay",
+   "formula": "alma(close, 9, 0.85, 6)",
    "capture": "needed",
-   "note": "reference-checked, capture pending (2026-12-07)"
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `alma()`, which the assistant already builds; the capture should grade that function"
   },
   {
    "slug": "aroon",
@@ -240,10 +241,11 @@
   },
   {
    "slug": "hull-moving-average",
-   "status": "covered",
-   "as": "Hull Moving Average",
+   "status": "formula-gap",
+   "defaults": "HMA 9, close; overlay",
+   "formula": "hma(close, 9)",
    "capture": "needed",
-   "note": "reference-checked, capture pending (2026-12-07)"
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `hma()`, which the assistant already builds; the capture should grade that function"
   },
   {
    "slug": "ichimoku-cloud",
@@ -440,10 +442,11 @@
   },
   {
    "slug": "rank-correlation-index",
-   "status": "covered",
-   "as": "Rank Correlation Index",
+   "status": "formula-gap",
+   "defaults": "length 10, close; pane",
+   "formula": "rci(close, 10)",
    "capture": "needed",
-   "note": "reference-checked, capture pending (2026-12-07)"
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `rci()`, which the assistant already builds; the capture should grade that function"
   },
   {
    "slug": "rate-of-change",
@@ -523,10 +526,11 @@
   },
   {
    "slug": "smoothed-moving-average",
-   "status": "covered",
-   "as": "Smoothed Moving Average",
+   "status": "formula-gap",
+   "defaults": "SMMA 7, close; overlay (Wilder/RMA)",
+   "formula": "rma(close, 7)",
    "capture": "needed",
-   "note": "reference-checked, capture pending (2026-12-07)"
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `rma()`, which the assistant already builds; the capture should grade that function"
   },
   {
    "slug": "stochastic",
@@ -635,10 +639,11 @@
   },
   {
    "slug": "volume-weighted-moving-average",
-   "status": "covered",
-   "as": "Volume Weighted Moving Average",
+   "status": "formula-gap",
+   "defaults": "VWMA 20, close; overlay",
+   "formula": "vwma(close, 20)",
    "capture": "needed",
-   "note": "reference-checked, capture pending (2026-12-07)"
+   "blocked": "not added 2026-12-07: the door reads this name as the native function `vwma`, which the assistant already builds; the capture should grade that function"
   },
   {
    "slug": "vortex-indicator",
@@ -664,10 +669,11 @@
   },
   {
    "slug": "woodies-cci",
-   "status": "covered",
-   "as": "Woodies CCI",
+   "status": "formula-gap",
+   "defaults": "CCI 14 and turbo CCI 6 on hlc3; pane",
+   "formula": "cci(14), cci(6)",
    "capture": "needed",
-   "note": "reference-checked, capture pending (2026-12-07)"
+   "blocked": "not added 2026-12-07: both its lines are the CCI's own formula (the library holds a formula once)"
   },
   {
    "slug": "zigzag",

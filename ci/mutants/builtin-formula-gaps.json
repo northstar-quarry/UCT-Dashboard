@@ -22,12 +22,12 @@
     },
     {
       "id": "NG-3",
-      "mutant": "ALMA's weights read newest-first",
+      "mutant": "BBTrend's numerator swaps its bands",
       "file": "tests/named_indicators_values_builtin_gaps.py",
-      "from": "zip(w, win)",
-      "to": "zip(w, win[::-1])",
+      "from": "(abs(ls - ll) - abs(us - ul))",
+      "to": "(abs(us - ul) - abs(ls - ll))",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
-      "expectRed": "arnaud_legoux"
+      "expectRed": "bbtrend"
     },
     {
       "id": "NG-4",
@@ -40,12 +40,12 @@
     },
     {
       "id": "NG-5",
-      "mutant": "SMMA's formula text becomes an EMA",
-      "file": "api/data/named_indicators.json",
-      "from": "\"formula\": \"rma(close, {length})\"",
-      "to": "\"formula\": \"ema(close, {length})\"",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators.py",
-      "expectRed": "smoothed_moving_average"
+      "mutant": "the PVO signal is a simple average",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "    return ema(pvo(bars, fast, slow), signal)",
+      "to": "    return sma(pvo(bars, fast, slow), signal)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "percentage_volume_oscillator"
     }
   ]
 }

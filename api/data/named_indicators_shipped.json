@@ -7,9 +7,6 @@
   "accumulation_distribution_line": {
    "1": "sha256:03e85afb061af5bf7eaa9a26dea468b33df4b766f7c44b4085b6c1c4f9d04625"
   },
-  "arnaud_legoux_moving_average": {
-   "1": "sha256:c5279eefcd4de2ac9771ed8faafc424eb09cd438cd862229a8e15017b32aec3c"
-  },
   "aroon": {
    "1": "sha256:af6aecd607bbcb2af334e64d97864ea79a2aa5f0c00b9529a63e6f6ca68feec2"
   },
@@ -115,9 +112,6 @@
   "holy_grail_setup": {
    "1": "sha256:23ecb5ec0807acbfe23912c62092935af8d7bbca195fcd220e5d6868ecce7df2"
   },
-  "hull_moving_average": {
-   "1": "sha256:3b170cd662ec5b587ab96494f4b661b0c8a61ba57d031e6b5f10e7b0344985f8"
-  },
   "ichimoku_cloud": {
    "1": "sha256:22559c8e951c703fc0117057d4c594bdbdaf507f746540e6dc3ad648a4416806"
   },
@@ -194,9 +188,6 @@
   "qstick": {
    "1": "sha256:6c3d23967660bf833971580ffe505e9be3d52e0062db30e95f81f07ce3cbc8f6"
   },
-  "rank_correlation_index": {
-   "1": "sha256:0f2d967da64b354f099cd6ea98ad25f0ff386838a71f97e5e1c3efe586ea3203"
-  },
   "relative_vigor_index": {
    "1": "sha256:5ee53682c0ef9a0223a62ceb781931da78cd911a0d9a4363bb1bed633d66782c"
   },
@@ -214,9 +205,6 @@
   },
   "smi_ergodic_oscillator": {
    "1": "sha256:aa4d5b8ff8174fd4df9878d0c56305f23e74852cbce12a2363d0213544f50f5e"
-  },
-  "smoothed_moving_average": {
-   "1": "sha256:202d4523d5acfc4bba598d4207d6d3a4408fd8c4756f072946b6f13cc00c0f3b"
   },
   "squeeze_momentum": {
    "1": "sha256:bcbe0ed27cb47a7a75aac0ce6b172e1e158dc8bdc1a6619db3780edde9e7f911"
@@ -267,9 +255,6 @@
   "volume_price_confirmation_indicator": {
    "1": "sha256:ff71669381a065a47929b157cc05d5d1e2c8210b4da15252b9659f18ed4a9741"
   },
-  "volume_weighted_moving_average": {
-   "1": "sha256:ac71cdd7c97dded1e419fa6b0cfbb1777f08a99f9fe484978edd39bd005ea121"
-  },
   "vortex_indicator": {
    "1": "sha256:c0b7229f3ed3f9b37a55ef9d0b9506c64817bb1e8b8fa0ce148a77244d7225de"
   },
@@ -287,9 +272,6 @@
   },
   "woodie_pivot_points": {
    "1": "sha256:5edd92bc710fdcfe3ede94101ce55c3adb320b6388d79a26921b8f88cfe3ce2b"
-  },
-  "woodies_cci": {
-   "1": "sha256:906e3a778c45f303d81375fb5cb1a4dda0523a035aa8eeb8c792494c1dd4520e"
   },
   "zero_lag_exponential_moving_average": {
    "1": "sha256:9306d038a03ef28db8e5a0c987e79967980f3cbd2a7808be21e24c6b30f6ff33",
