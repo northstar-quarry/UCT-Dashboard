@@ -86,6 +86,24 @@ def test_K_an_init_guard_is_never_the_rule():
     assert rule == "The rule: it acts when crossover(close, ext[1]).", rule
 
 
+PINE_INIT_ONLY = ('//@version=6\nindicator("Run", overlay=true)\nvar float ext = na\n'
+                  'if na(ext)\n    ext := high\nif close > ext\n    ext := close\nplot(ext, "Ext")\n')
+
+
+def test_K_an_init_guard_is_skipped_when_no_block_draws():
+    rule = sc.key_rule(PINE_INIT_ONLY)
+    assert rule == "The rule: it acts when close > ext.", rule
+
+
+PINE_PREFER = ('//@version=6\nindicator("Count", overlay=true)\nvar int n = 0\nbrk = close > open\n'
+               'if volume > 0\n    n := n + 1\nif brk\n    label.new(bar_index, high, "x")\n')
+
+
+def test_K_an_if_whose_block_draws_is_preferred():
+    rule = sc.key_rule(PINE_PREFER)
+    assert rule == "The rule: it acts when close > open.", rule
+
+
 def test_K_CONTROL_a_plotshape_rule_still_wins():
     src = 'indicator("G")\nup = close > open\nplotshape(up, "Up", shape.triangleup)\n'
     assert sc.key_rule(src) == "The rule: it acts when close > open.", sc.key_rule(src)

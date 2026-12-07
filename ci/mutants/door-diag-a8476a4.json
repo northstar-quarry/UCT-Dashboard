@@ -27,7 +27,7 @@
       "from": "            if _is_init_guard(cond):\n                continue",
       "to": "            if False:\n                continue",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_a8476a4.py",
-      "expectRed": "init_guard_is_never_the_rule"
+      "expectRed": "init_guard_is_skipped_when_no_block_draws"
     },
     {
       "id": "A4",
@@ -46,6 +46,15 @@
       "to": "(ok_with_lane_limit(result) or lookback_limit) and another_call_fits()",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_a8476a4.py",
       "expectRed": "hands_off_to_the_script_lane"
+    },
+    {
+      "id": "A6",
+      "mutant": "an if whose block draws is not preferred",
+      "file": "api/services/script_conversation.py",
+      "from": "            found.sort(key=lambda m: 0 if _DRAWS.search(_if_block(text, m)) else 1)",
+      "to": "            pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_a8476a4.py",
+      "expectRed": "block_draws_is_preferred"
     }
   ]
 }
