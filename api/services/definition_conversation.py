@@ -13908,6 +13908,7 @@ RENAME_REQUEST = "Rename the indicator to the member's name (uct_language_notes.
 def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
     """ONE Anthropic call. ⛔ ``system`` and ``tools`` are constants. ⭐⭐ (T199 / T165) inside a bounded turn its read
     bound is what is left of the turn, and its connect phase is short (`_call_timeout`)."""
+    from api.services import door_effort
     from api.services.engine import _get_anthropic_client
     shared = _get_anthropic_client()
     timeout = _call_timeout(shared)
@@ -13920,7 +13921,7 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
         tools=[anthropic_tool()],
         tool_choice={"type": "tool", "name": TOOL_NAME},
         messages=messages,
-        **dc.door_effort_kwargs(),
+        **door_effort.kwargs(),
     )
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), \

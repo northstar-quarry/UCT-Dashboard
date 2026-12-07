@@ -692,10 +692,11 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], st
 
 def _call_model(messages: List[dict]):
     from api.services.engine import _get_anthropic_client
+    from api.services import door_effort
     client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
     msg = client.messages.create(
         model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **dc.door_effort_kwargs())
+        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **door_effort.kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 

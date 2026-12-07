@@ -2,7 +2,7 @@
 
 Mutants this file must kill (run via tools/remote_tests.py with the mutant applied):
   EF-1 `DOOR_EFFORT_DEFAULT = "high"`                        -> test_default_is_medium
-  EF-2 drop `**dc.door_effort_kwargs()` from any one lane    -> test_<lane>_call_sends_effort
+  EF-2 drop `**dc.kwargs()` from any one lane    -> test_<lane>_call_sends_effort
   EF-3 `CONVERSE_EFFORT=model` still sends output_config     -> test_model_sends_nothing
   EF-4 an unknown value passed through as the effort         -> test_unknown_value_is_the_default
 """
@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from api.services import definition_concierge as dc
+from api.services import door_effort as dc
 
 
 class _Usage:
@@ -44,24 +44,24 @@ def seen(monkeypatch):
 
 def test_default_is_medium(monkeypatch):
     monkeypatch.delenv(dc.DOOR_EFFORT_ENV, raising=False)
-    assert dc.door_effort_kwargs() == {"output_config": {"effort": "medium"}}
+    assert dc.kwargs() == {"output_config": {"effort": "medium"}}
 
 
 @pytest.mark.parametrize("level", ["low", "medium", "high", "xhigh", "max", " LOW "])
 def test_each_level_is_sent(monkeypatch, level):
     monkeypatch.setenv(dc.DOOR_EFFORT_ENV, level)
-    assert dc.door_effort_kwargs() == {"output_config": {"effort": level.strip().lower()}}
+    assert dc.kwargs() == {"output_config": {"effort": level.strip().lower()}}
 
 
 def test_model_sends_nothing(monkeypatch):
     monkeypatch.setenv(dc.DOOR_EFFORT_ENV, "model")
-    assert dc.door_effort_kwargs() == {}
+    assert dc.kwargs() == {}
 
 
 @pytest.mark.parametrize("junk", ["", "fast", "none", "0"])
 def test_unknown_value_is_the_default(monkeypatch, junk):
     monkeypatch.setenv(dc.DOOR_EFFORT_ENV, junk)
-    assert dc.door_effort_kwargs() == {"output_config": {"effort": "medium"}}
+    assert dc.kwargs() == {"output_config": {"effort": "medium"}}
 
 
 def _messages():
