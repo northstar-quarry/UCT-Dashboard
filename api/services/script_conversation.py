@@ -35,6 +35,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import pine_authoring, strategy_authoring
+from api.services import output_budget
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +195,58 @@ DATA_CAPABILITY_WORDS = {
 }
 DATA_NOT_SERVED_LINE = ("UCT does not run {what} inside a script yet, so this script cannot draw on this chart as written. "
                         "The same data reads in a formula or a JavaScript indicator, point in time.")
+
+
+GENERIC_SCRIPT_REPLY = "Here is a script for that. The chart's own check decides whether it runs."
+_PINE_CALL_TITLE = re.compile(r"""(?m)^[ \t]*(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?(plot\w*|hline|fill|bgcolor|barcolor|"""
+                              r"""label\.new|line\.new|box\.new|table\.new|alertcondition|input(?:\.\w+)?)[ \t]*\(""")
+_FIRST_STRING = re.compile(r"""title[ \t]*=[ \t]*["']([^"'\n]{1,60})["']|["']([^"'\n]{1,60})["']""")
+_DRAW_KINDS = {"label.new": "labels", "line.new": "lines", "box.new": "boxes", "table.new": "a table",
+               "bgcolor": "a background shade", "barcolor": "bar colours", "fill": "a fill",
+               "alertcondition": "an alert", "hline": "a level"}
+
+
+def described_script(pine: Any, name: Any = "", edited: bool = False) -> str:
+    """A plain description of a built Pine script, read off its source: its title, what it draws, its settings and
+    whether it sits on price or in its own pane. Never raises (`GENERIC_SCRIPT_REPLY` when nothing can be read)."""
+    try:
+        src = str(pine or "")
+        m = re.search(r"""(?m)^[ \t]*(?:indicator|strategy|study)[ \t]*\([ \t]*(?:title[ \t]*=[ \t]*)?["']([^"'\n]{1,80})""",
+                      src)
+        title = (m.group(1) if m else "") or str(name or "").strip()
+        decl = re.search(r"(?m)^[ \t]*(?:indicator|strategy|study)[ \t]*\(([^\n]*)", src)
+        overlay = bool(decl and re.search(r"overlay[ \t]*=[ \t]*true", decl.group(1)))
+        draws: List[str] = []
+        inputs: List[str] = []
+        for line in src.splitlines():
+            c = _PINE_CALL_TITLE.match(line)
+            if not c:
+                continue
+            call = c.group(1)
+            s = _FIRST_STRING.search(line[c.end():])
+            text = (s.group(1) or s.group(2)) if s else ""
+            if call.startswith("input"):
+                if text and text not in inputs:
+                    inputs.append(text)
+                continue
+            if call.startswith("plot"):
+                what = f"“{text}”" if text else "a line"
+            else:
+                what = _DRAW_KINDS.get(call, "")
+            if what and what not in draws:
+                draws.append(what)
+        if not title and not draws:
+            return GENERIC_SCRIPT_REPLY
+        verb = "Changed" if edited else "Built"
+        out = f"{verb} “{title}”" if title else f"{verb} the script"
+        if draws:
+            out += ", drawing " + ", ".join(draws[:5]) + (" and more" if len(draws) > 5 else "")
+        out += (" on the price chart." if overlay else " in its own pane.")
+        if inputs:
+            out += " Settings: " + ", ".join(inputs[:6]) + (", and more." if len(inputs) > 6 else ".")
+        return out
+    except Exception:                              # noqa: BLE001 -- the fixed sentence, as before
+        return GENERIC_SCRIPT_REPLY
 
 
 def said_with_line(said: Any, line: str, cap: Optional[int] = None) -> str:
@@ -571,9 +624,10 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              built_in: Optional[str] = None, convert: Optional[str] = None) -> List[dict]:
+              built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff)   # (diag fc76b4b A, 262168a)
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
@@ -607,6 +661,34 @@ def _tool_use(msg: Any):
             if isinstance(value, dict):
                 return getattr(block, "id", None), value
     return None, None
+
+
+def salvaged_answer(msg: Any, code_key: str) -> Optional[Dict[str, Any]]:
+    """⭐⭐ (2026-12-07 diag 262168a) AN ANSWER WRITTEN AS TEXT IS READ BEFORE IT IS RE-ASKED. A script call wrote ~5k
+    tokens in ~60 s as text, not as the tool's object; the re-ask ran another ~57 s and the turn passed its ceiling.
+    The text's own JSON object (one holding `disposition`), or else its one fenced program, is the answer, with no
+    tool-use id (so no hint repair follows it). None when the text holds neither. Never raises."""
+    try:
+        import json as _json
+        text = "".join(str(getattr(b, "text", "") or "") for b in (getattr(msg, "content", None) or [])
+                       if getattr(b, "type", None) == "text")
+        if not text.strip():
+            return None
+        decoder = _json.JSONDecoder()
+        for at in [m.start() for m in re.finditer(r"\{", text)][:200]:
+            try:
+                value, _end = decoder.raw_decode(text, at)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and isinstance(value.get("disposition"), str):
+                return value
+        fences = re.findall(r"```[A-Za-z]*[ \t]*\n(.*?)```", text, re.S)
+        code = [f for f in fences if f.strip()]
+        if len(code) == 1:
+            return {"disposition": "script", code_key: code[0].strip() + "\n", "reply": ""}
+        return None
+    except Exception:                              # noqa: BLE001
+        return None
 
 
 #: ⭐⭐ (2026-12-06 exam class I) the member asks whether the script repaints
@@ -668,7 +750,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         strategy = False
         trace["script"]["converted"] = convert
     market_date = dc._market_date()
-    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert)
+    messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert,
+                         handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")))
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
@@ -692,7 +775,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         from api.services import reply_claims
         if prior:
             pine, name = reply_claims.synced_title(prior.get("source"), prior.get("name"), pine, name)
-        said = reply or "Here is a script for that. The chart's own check decides whether it runs."
+        # ⭐⭐ (2026-12-06 diag fc76b4b, generic replies) an EMPTY reply over a script that built is described from the
+        # script itself (title, what it draws, its settings, where), never the fixed sentence
+        said = reply or described_script(pine, name, edited=bool(prior))
         if convert:
             said = f"{strategy_authoring.converted_line(convert)} {said}"
         # ⭐ THE DISCLOSURE (ruling 2026-11-19): a script with no value-checked recipe behind it says
@@ -783,7 +868,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
         try:
             call_started = time.monotonic()
-            msg, in_tokens, out_tokens = _call_model(messages)
+            try:
+                msg, in_tokens, out_tokens = _call_model(messages)
+            finally:
+                from api.services import definition_conversation as _dcn
+                _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
             last_call_s = time.monotonic() - call_started
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
@@ -812,6 +901,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                       "cache_creation_tokens": cache_write, "usd": round(spent, 6), "script": True})
 
         tool_use_id, answer = _tool_use(msg)
+        if answer is None:
+            answer = salvaged_answer(msg, "pine")      # (diag 262168a) the text's own answer, before any re-ask
+            if answer is not None:
+                trace["script"]["salvaged"] = True
         reply = answer.get("reply") if isinstance(answer, dict) else None
         reply = reply.strip()[:pine_authoring.REPLY_MAX_CHARS] if isinstance(reply, str) else ""
         # ⭐⭐ (round 6) the model's decision on a named built-in: it covers everything asked, so no script (the door
@@ -936,6 +1029,11 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if problem is None:
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem
+        from api.services import definition_conversation as _dcf
+        if not _dcf.another_call_fits():
+            # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
+            trace["script"]["no_room_for_repair"] = True
+            break
         if tool_use_id:
             messages = messages + [
                 {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
