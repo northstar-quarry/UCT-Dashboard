@@ -20,9 +20,45 @@ def test_a_moved_setting_moves_the_title_and_the_name():
     assert name == "10 EMA" and "name: '10 EMA'" in src
 
 
-def test_new_lines_under_the_old_name_rename_it_to_what_is_drawn():
+def test_a_peer_line_is_appended_to_the_old_name():
+    # (2026-12-07 ruling) a new line of a different study is a PEER: appended, the old name never dropped
     src, name = rc.synced_title_js(EMA10, "10 EMA", EMA10_SMA, "10 EMA")
     assert name == "10 EMA + 50 SMA" and "name: '10 EMA + 50 SMA'" in src
+
+
+VWAP = """indicator({
+  name: 'Session VWAP',
+  pane: 'price',
+  outputs: { vwap: { type: 'line', label: 'VWAP' } },
+  compute(bar) { return { vwap: bar.close } },
+})"""
+VWAP_BAND = VWAP.replace("outputs: { vwap: { type: 'line', label: 'VWAP' } }",
+                         "outputs: { vwap: { type: 'line', label: 'VWAP' }, up: { type: 'line', label: 'Upper' } }")
+VWAP_FILL = VWAP.replace("outputs: { vwap: { type: 'line', label: 'VWAP' } }",
+                         "outputs: { vwap: { type: 'line', label: 'VWAP' }, area: { type: 'fill' } }")
+
+
+def test_a_derived_band_keeps_the_title():
+    # (2026-12-07 ruling) every line the title named is still drawn and the new one is a band of it: no churn
+    assert rc.synced_title_js(VWAP, "Session VWAP", VWAP_BAND, "Session VWAP") == (VWAP_BAND, "Session VWAP")
+
+
+def test_a_derived_fill_keeps_the_title():
+    assert rc.synced_title_js(VWAP, "Session VWAP", VWAP_FILL, "Session VWAP") == (VWAP_FILL, "Session VWAP")
+
+
+def test_a_named_line_gone_renames_to_what_is_drawn():
+    # (2026-12-07 ruling) the turn replaced the subject: the title follows what is drawn
+    only_sma = EMA10_SMA.replace("ema: { type: 'line', label: '10 EMA' }, ", "")
+    src, name = rc.synced_title_js(EMA10_SMA, "10 EMA + 50 SMA", only_sma, "10 EMA + 50 SMA")
+    assert name == "50 SMA" and "name: '50 SMA'" in src
+
+
+def test_CONTROL_a_peer_is_not_read_as_derived():
+    # the derived reading can say no: a 50 SMA beside a 10 EMA shares no base word and is no band
+    kept = [{"key": "ema", "label": "10 EMA", "type": "line"}]
+    assert rc._js_derived({"key": "sma", "label": "50 SMA", "type": "line"}, kept) is False
+    assert rc._js_derived({"key": "up", "label": "Upper", "type": "line"}, kept) is True
 
 
 def test_a_name_the_model_already_changed_is_kept():

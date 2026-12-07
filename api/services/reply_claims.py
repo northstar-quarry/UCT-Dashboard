@@ -276,16 +276,45 @@ def js_defaults(source: Any) -> Dict[str, str]:
     return {k: v for k, v in _JS_INPUT_DEFAULT.findall(_js_inputs_block(source))}
 
 
-def _js_outputs(source: Any) -> List[str]:
+def _js_outputs(source: Any) -> List[Dict[str, Any]]:
     from api.services import script_js_conversation as sjc       # noqa: PLC0415 -- the one reader of `outputs`
-    return [o["label"] or o["key"] for o in sjc.declared_outputs(source)]
+    return sjc.declared_outputs(source)
+
+
+#: (2026-12-07 coordinator ruling) words that mark a new line DERIVED from a line already drawn: a band, a signal, a
+#: fill, a marker of the same base. A new line reading as one of these keeps the old title; any other new line is a PEER.
+_JS_DERIVED_WORDS = frozenset({"upper", "lower", "up", "dn", "down", "band", "bands", "signal", "fill", "basis", "mid",
+                               "middle", "hist", "histogram", "marker", "markers", "cross", "dev", "deviation", "top",
+                               "bottom", "cloud", "channel", "envelope"})
+_JS_DERIVED_TYPES = frozenset({"fill", "marker", "markers", "shape", "shapes", "background", "bgcolor"})
+
+
+def _js_words(text: str) -> "set[str]":
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", text or "")
+    return {w for w in re.split(r"[^a-z0-9]+", spaced.lower()) if w}
+
+
+def _js_derived(out: Dict[str, Any], kept: List[Dict[str, Any]]) -> bool:
+    """A new output reads as derived from the lines still drawn: a fill / marker type, a band or signal word in its key
+    or label, or a label naming a kept line ("VWAP upper")."""
+    if str(out.get("type") or "").lower() in _JS_DERIVED_TYPES:
+        return True
+    words = _js_words(str(out.get("key") or "")) | _js_words(str(out.get("label") or ""))
+    if words & _JS_DERIVED_WORDS:
+        return True
+    base = set()
+    for k in kept:
+        base |= _js_words(str(k.get("key") or "")) | _js_words(str(k.get("label") or ""))
+    return bool(words & {w for w in base if not w.isdigit()})
 
 
 def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
     """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
     that was a setting's default moves to the new default ("21 EMA" -> "10 EMA"), as ``synced_title`` does for Pine;
-    (2) when the edit changed WHICH outputs are drawn and the name still reads as the old one, the name and the title
-    become the drawn outputs' labels ("10 EMA + 50 SMA"), never a title naming only part of what is drawn."""
+    (2) when the edit changed WHICH outputs are drawn and the name still reads as the old one (2026-12-07 ruling): a new
+    line DERIVED from one still drawn (band, signal, fill, marker) keeps the title ("Session VWAP" + a band stays
+    "Session VWAP"); a new PEER line is appended ("10 EMA" + a 50 SMA -> "10 EMA + 50 SMA"); when an output the title
+    named is gone, the title becomes the drawn outputs' labels."""
     old, new = js_defaults(prior_source), js_defaults(source)
     changed = {o: new[k] for k, o in old.items() if k in new and new[k] != o}
     unchanged_values = {v for k, v in new.items() if old.get(k) == v}
@@ -300,10 +329,21 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) 
     m = _JS_TITLE.search(source or "")
     title = move(m.group(2)) if m else ""
     before, after = _js_outputs(prior_source), _js_outputs(source)
-    stale = (before and after and before != after
-             and (name.strip() == move(str(prior_name or "")).strip() or not name.strip()))
-    if stale:
-        joined = " + ".join(after)
+    untouched = name.strip() == move(str(prior_name or "")).strip() or not name.strip()
+    before_keys, after_keys = {o["key"] for o in before}, {o["key"] for o in after}
+    joined = ""
+    if before and after and before_keys != after_keys and untouched:
+        if not before_keys <= after_keys:
+            # an output the title named is gone (the turn replaced the subject): the title becomes what is drawn
+            joined = " + ".join(o["label"] or o["key"] for o in after)
+        else:
+            # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
+            kept = [o for o in after if o["key"] in before_keys]
+            peers = [o["label"] or o["key"] for o in after
+                     if o["key"] not in before_keys and not _js_derived(o, kept)]
+            if peers:
+                joined = " + ".join([name.strip() or title] + peers)
+    if joined:
         name = joined if len(joined) <= 60 else joined[:59].rstrip() + "…"
         title = name
     if m and title != m.group(2):
