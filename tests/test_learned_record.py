@@ -273,7 +273,9 @@ def test_no_catalogue_name_is_one_the_door_already_knows(conv):
             assert whole == [], (row["id"], spelling, whole)
             assert not r.get("named"), (row["id"], spelling)
             checked += 1
-    assert checked >= 130                  # (lane L1, 2026-12-01: fifteen rows joined the checked library)
+    # (lane L1, 2026-12-01: fifteen rows joined the checked library; 2026-12-07 built-in parity: the Klinger's two
+    # spellings and "percentage volume oscillator" are the library's now, by #4220, so they are no longer unknown)
+    assert checked >= 129
 
 
 def test_a_request_is_read_as_whole_words_longest_first_and_answers_ids_only():

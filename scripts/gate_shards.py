@@ -460,6 +460,8 @@ GATE_READ_PATHS = (
     "api/services/bars_window.py",
     # the checked spread stand-in (Create Indicator), read by its app/src rail
     "api/data/spread_estimate.json",
+    # the cookbook blocks, read by app/src/components/chart/supportLoop/cookbookJs.values.test.js
+    "api/data/cookbook_blocks.json",
     "api/services/journal_two/note_connectors/corpora/corpora_gen.py",
     "api/services/journal_two/note_connectors/test_connector_corpora.py",
     "api/services/uct_agent/scan/eval/composition_flatten_cases.json",

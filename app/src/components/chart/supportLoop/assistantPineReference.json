@@ -1392,6 +1392,10 @@
    "call": "ta.pivotlow(close, 14, 2)"
   },
   {
+   "name": "ta.range",
+   "call": "ta.range(close, 14)"
+  },
+  {
    "name": "ta.rci",
    "call": "ta.rci(close, 14)"
   },
