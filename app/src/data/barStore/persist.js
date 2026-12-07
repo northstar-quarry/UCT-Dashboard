@@ -536,6 +536,9 @@ export function createPersist({
    *  (deviceStore/source.js `wholeFrom`: the full-depth daily pack). `deviceWhole` reads it against the entry as it is NOW,
    *  so an entry rebuilt since (another basis, an eviction) that no longer starts there is due its history again. Bounded. */
   const wholeFirst = new Map()
+  /** (2026-12-07) key → the first bar's time of a device copy that is EVERY regular-session bar the server can serve of
+   *  the symbol (deviceStore/source.js `rthWholeFrom`). `deviceRthWhole` reads it against the entry as it is NOW. Bounded. */
+  const rthFirst = new Map()
   /**
    * ⭐ A NEWER RE-READ THAT FOUND NOTHING IS NOT ASKED AGAIN AT ONCE (review of #2565, P6-L1). key → {through, at}: the held
    * copy's stamp a `newer` read was asked against, and when it answered "nothing newer". The device applies a minute's frame
@@ -639,6 +642,14 @@ export function createPersist({
       wholeFirst.delete(key)
       wholeFirst.set(key, got.wholeFrom)
       if (wholeFirst.size > 1000) wholeFirst.delete(wholeFirst.keys().next().value)
+    }
+    // (rth_whole) noted for the copy the entry now holds, forgotten for a device copy that does not say it
+    if (after !== before && after?.source === 'device') {
+      rthFirst.delete(key)
+      if (Number.isFinite(got.rthWholeFrom)) {
+        rthFirst.set(key, got.rthWholeFrom)
+        if (rthFirst.size > 1000) rthFirst.delete(rthFirst.keys().next().value)
+      }
     }
     return after !== before
   }
@@ -1022,6 +1033,18 @@ export function createPersist({
       if (!Number.isFinite(f)) return false
       const bars = registry.peek(key)?.bars
       return !!bars?.length && bars[0].t <= f
+    },
+    /**
+     * (2026-12-07) Is `key`'s entry a device copy that holds EVERY regular-session bar the server can serve of its
+     * symbol (rthFirst)? Then a regular-hours view of it has nothing more to wait for: it paints at once however few
+     * rows it holds (prefetch `_viewRows`). Read against the entry NOW: still the device's copy, still starting at that
+     * first bar. False whenever it cannot say.
+     */
+    deviceRthWhole(key) {
+      const f = rthFirst.get(key)
+      if (!Number.isFinite(f)) return false
+      const s = registry.peek(key)
+      return s?.source === 'device' && !!s.bars?.length && s.bars[0].t === f
     },
     /** Write every pending key now (page hide / the app hidden / tests): the watched keys' and the warm answers' (writeSoon). */
     async flush() {

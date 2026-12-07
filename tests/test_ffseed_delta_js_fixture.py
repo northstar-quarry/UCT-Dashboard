@@ -36,7 +36,7 @@ def _b(s):
 
 def test_every_committed_delta_is_proven_by_the_server_and_names_its_manifest_entry():
     fx = _committed()
-    assert set(fx["cases"]) == {"5", "D", "Dwhole"}
+    assert set(fx["cases"]) == {"5", "D", "Dwhole", "5rth"}
     for tf, c in fx["cases"].items():
         base, new, delta = _b(c["base"]), _b(c["new"]), _b(c["delta"])
         dl.verify_delta(base, delta, new)                      # raises unless delta + base == new, exactly
@@ -44,6 +44,9 @@ def test_every_committed_delta_is_proven_by_the_server_and_names_its_manifest_en
         assert (tr["base"], tr["build"], tr["tf"]) == (fx["base_build"], fx["build"], c["tf"])
         # the full-depth daily case: the delta says what the new pack says about whole / partial
         assert (tr.get("whole"), tr.get("partial")) == ((True, ["DEEP"]) if tf == "Dwhole" else (None, None))
+        # the thin-series case: the delta names what the new pack names (`rth_whole`)
+        assert tr.get("rth_whole") == (["THIN"] if tf == "5rth" else None)
+        assert fmt.read_trailer(new).get("rth_whole") == (["THIN"] if tf == "5rth" else None)
         assert {s: dl.OP_NAMES[e[0]] for s, e in tr["symbols"].items()} == c["ops"]
         e = c["entry"]
         assert (e["bytes"], e["sha256"]) == (len(new), hashlib.sha256(new).hexdigest())

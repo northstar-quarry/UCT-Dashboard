@@ -4,30 +4,30 @@
 .note { margin: 0; font: 400 11.5px/1.4 var(--font-sans); color: var(--ink-faint); }
 .sort {
   display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px;
-  white-space: nowrap; cursor: pointer; background: var(--br-soft); color: var(--text); font: 500 11.5px/24px var(--font-sans);
+  white-space: nowrap; cursor: pointer; background: var(--br-soft, color-mix(in srgb, var(--text-bright) 6%, transparent)); color: var(--text); font: 500 11.5px/24px var(--font-sans);
 }
-.sort:hover { background: var(--br-soft-hi); color: var(--text-bright); }
+.sort:hover { background: var(--br-soft-hi, color-mix(in srgb, var(--text-bright) 11%, transparent)); color: var(--text-bright); }
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .row {
   width: 100%; display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr) 56px 50px; align-items: center;
   column-gap: 10px; height: 24px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
   font: 500 12.5px/1 var(--font-sans); color: var(--text); text-align: left;
 }
-.row:hover, .row[aria-expanded='true'] { background: var(--br-soft); }
+.row:hover, .row[aria-expanded='true'] { background: var(--br-soft, color-mix(in srgb, var(--text-bright) 6%, transparent)); }
 .row:focus-visible, .tk:focus-visible, .sort:focus-visible { outline: 2px solid var(--br-ring); outline-offset: 1px; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-bright); }
-.track { height: 9px; border-radius: 3px; background: var(--br-soft); overflow: hidden; }
-.bar { display: block; height: 100%; border-radius: 3px; background: var(--br-up); }
-.bar[data-tone='down'] { background: var(--br-down); }
+.track { height: 9px; border-radius: 3px; background: var(--br-soft, color-mix(in srgb, var(--text-bright) 6%, transparent)); overflow: hidden; }
+.bar { display: block; height: 100%; border-radius: 3px; background: var(--br-up, var(--gain)); }
+.bar[data-tone='down'] { background: var(--br-down, var(--loss)); }
 .now, .delta { text-align: right; font-variant-numeric: tabular-nums; }
 .now { color: var(--text-bright); }
 .delta { color: var(--ink-faint); font-size: 12px; }
-.delta[data-tone='up'] { color: var(--br-up); }
-.delta[data-tone='down'] { color: var(--br-down); }
+.delta[data-tone='up'] { color: var(--br-up, var(--success-ink)); }
+.delta[data-tone='down'] { color: var(--br-down, var(--danger-ink)); }
 .stocks { padding: 6px 4px 8px; }
 .tickers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
 .tk {
   display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; text-decoration: none;
-  background: var(--br-soft-top); color: var(--text-bright); font: 600 11px/22px var(--font-sans); white-space: nowrap;
+  background: var(--br-soft-top, color-mix(in srgb, var(--text-bright) 8%, transparent)); color: var(--text-bright); font: 600 11px/22px var(--font-sans); white-space: nowrap;
 }
-.tk:hover { background: var(--br-soft-top-hi); }
+.tk:hover { background: var(--br-soft-top-hi, color-mix(in srgb, var(--text-bright) 13%, transparent)); }

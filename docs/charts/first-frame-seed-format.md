@@ -185,6 +185,18 @@ by code point) and do not overlap; a pack is a pure function of its inputs.
 treats every copy as it always did. A reader that knows them refuses a file whose `whole` is not `true`
 or whose `partial` is not a list of strings (`ffseed_format.read_trailer`, `codec.wholeOf`).
 
+**`rth_whole` (2026-12-07, intraday packs only, OPTIONAL).** A list of the pack's symbols whose window is EVERY
+regular-session bar the server can serve of them at this timeframe: a thin or young ticker, packed with fewer rows
+than `depth` from every row the store holds, and proved to have nothing older (`ffseed_intraday.whole_series`: the
+depth request for it began at or before the serve path's own reach, `bars_fetch` max_lookback, or the symbol's first
+daily bar lies 7 or more days inside that request). A device paints such a copy at once in a regular-hours view
+however few rows it holds (`barStore/prefetch._viewRows`); without the name a copy short of 600 rows waits for the
+server. It is not `whole`: the copy holds the regular session only, so no join is skipped on it. Written only when a
+symbol is named. An older reader ignores it (section 8); a reader that knows it refuses a file whose list is empty,
+is not a list of strings, names a symbol the file does not hold, or sits on a D / W / M pack
+(`ffseed_format.read_trailer`, `codec.rthWholeOf`). The delta carries the new pack's list the same way as `whole`
+(section 10). `FFSEED_RTH_WHOLE=0` on the worker stops the builder naming any symbol.
+
 Symbol entry, 10 non-negative integers:
 
 | # | field    | meaning                                                                      |

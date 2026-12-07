@@ -105,7 +105,22 @@ export function parseTrailer(bytes, dataEnd, { tf = null } = {}) {
     row.set(syms[i], i)
   }
   return { tf: T, tunit: tr.tunit, comp: tr.comp, build: tr.build ?? null, asof: tr.asof ?? null, count: n, row, ...cols,
-    ...wholeOf(tr, 'pack') }
+    ...wholeOf(tr, 'pack'), ...rthWholeOf(tr, 'pack', row) }
+}
+
+/**
+ * RTH_WHOLE (2026-12-07, intraday packs; the server's `ffseed_format.PackBuilder.mark_rth_whole`): the symbols whose
+ * window is EVERY regular-session bar the server can serve of them at this timeframe (a thin or young series: nothing
+ * older exists). One optional key: absent, none is (every older pack). Malformed, or a name the file does not hold:
+ * the file is refused. It is not `whole`: the copy holds the regular session only, so nothing skips a join on it; it
+ * lets a regular-hours view paint a short copy at once (barStore/prefetch `_viewRows`).
+ * Returns {rthWhole: Set} for an index. `row`: the file's symbols (a Map), when the caller has them.
+ */
+export function rthWholeOf(tr, what, row = null) {
+  if (!Object.hasOwn(tr, 'rth_whole')) return { rthWhole: new Set() }
+  const l = tr.rth_whole
+  if (!Array.isArray(l) || !l.length || !l.every((x) => typeof x === 'string' && (!row || row.has(x)))) fail(`${what}: rth_whole`)
+  return { rthWhole: new Set(l) }
 }
 
 /**
