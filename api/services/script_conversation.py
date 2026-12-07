@@ -695,7 +695,7 @@ def _call_model(messages: List[dict]):
     client = _get_anthropic_client().with_options(max_retries=dc.MAX_HTTP_RETRIES)
     msg = client.messages.create(
         model=dc.MODEL, max_tokens=dc.MAX_TOKENS, system=system_blocks(), tools=[TOOL],
-        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages)
+        tool_choice={"type": "tool", "name": TOOL_NAME}, messages=messages, **dc.door_effort_kwargs())
     usage = getattr(msg, "usage", None)
     return msg, int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
 
