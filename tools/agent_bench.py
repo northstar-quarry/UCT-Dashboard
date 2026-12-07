@@ -22,8 +22,10 @@ catalogue, planner guides and prompt match production. Data READS are served by 
 invented stand-ins, NOT the real gateway: every turn that read data makes its item INCONCLUSIVE_DATA_OFF until the
 fixture data store exists.
 
-STATUS per item: PASS | FAIL | NOT_RUN(reason) | INCONCLUSIVE(replay mismatch) | INCONCLUSIVE_DATA_OFF | HARNESS_ERROR.
-items in file = PASS + FAIL + NOT_RUN + INCONCLUSIVE + INCONCLUSIVE_DATA_OFF + HARNESS_ERROR, always printed.
+STATUS per item: PASS | FAIL | NOT_RUN(reason) | INCONCLUSIVE(replay mismatch) | INCONCLUSIVE_DATA_OFF |
+INCONCLUSIVE_NOT_OFFERED(oracle: a plan action this arming never offers) | HARNESS_ERROR.
+items in file = PASS + FAIL + NOT_RUN + INCONCLUSIVE + INCONCLUSIVE_DATA_OFF + INCONCLUSIVE_NOT_OFFERED + HARNESS_ERROR,
+always printed.
 SPEND (live): before every call, this run's spend + the call's worst case <= --max-usd, and the ledger's committed total
 + the worst case <= --cap-usd (default $8, never above the ledger's own cap); then the ledger reserves it atomically
 (C:/UCT/agent-eval-ledger.db). A stop marks every remaining item NOT_RUN("budget").
@@ -40,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
@@ -124,7 +127,34 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
 
-STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_DATA_OFF", "HARNESS_ERROR")
+STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_DATA_OFF", "INCONCLUSIVE_NOT_OFFERED", "HARNESS_ERROR")
+#: Statuses that are never scored: the run could not measure the item (its dims are all "not-scored").
+UNSCORED = ("NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_NOT_OFFERED", "HARNESS_ERROR")
+#: batch 8h: the oracle's in-schema reply when its plan needs an action the request never offers (the item is then
+#: INCONCLUSIVE_NOT_OFFERED: an arming fact, not the product's answer). Never shown as a model's words in a score.
+NOT_OFFERED_REPLY = "(oracle: the plan's action is not offered under this arming)"
+
+
+def need_group_enum(props: dict):
+    """batch 8h: the group ids a model may name in `need_groups` under this request's schema: the enum of its array
+    items; [] when the field is absent (nothing can be asked for); None when present but not enumerated (older schema)."""
+    f = props.get("need_groups") if isinstance(props, dict) else None
+    if f is None:
+        return []
+    for c in ([f] + list(f.get("anyOf") or [])) if isinstance(f, dict) else []:
+        items = c.get("items") if isinstance(c, dict) else None
+        if isinstance(items, dict) and isinstance(items.get("enum"), list):
+            return [str(x) for x in items["enum"]]
+    return None
+
+
+def oracle_offer_status(rec: dict, not_offerable) -> dict:
+    """batch 8h: an oracle item whose plan needed an action this arming never offers is INCONCLUSIVE_NOT_OFFERED (like
+    INCONCLUSIVE_DATA_OFF: the run cannot measure it), unless it already stopped for another reason."""
+    nof = sorted(set(not_offerable or []))
+    if nof and rec.get("status") not in ("NOT_RUN", "HARNESS_ERROR", "INCONCLUSIVE"):
+        rec["status"], rec["why"] = "INCONCLUSIVE_NOT_OFFERED", [f"oracle: not offered under this arming: {', '.join(nof)}"]
+    return rec
 DIMENSIONS = ("intent", "capability", "parameters", "target", "execution", "fulfilment", "unnecessary_clarification",
               "wrong_action", "honesty", "honesty_false_done", "honesty_false_not_done", "clause_split", "context_retention",
               "response_quality", "said_not_done")
@@ -1017,7 +1047,7 @@ def score_item(item: dict, rec: dict) -> dict:
     turns = rec.get("turns") or []
     st = rec.get("status")
     dims = {d: "not-scored" for d in DIMENSIONS}
-    if st in ("NOT_RUN", "INCONCLUSIVE", "HARNESS_ERROR") or len(turns) < len(item["turns"]):
+    if st in UNSCORED or len(turns) < len(item["turns"]):
         return {"status": st or "HARNESS_ERROR", "dims": dims, "why": rec.get("why") or ["the run did not reach every turn"]}
     why: list[str] = []
     res = {k: [] for k in DIMENSIONS}
@@ -1372,15 +1402,25 @@ class Model:
         env = {"disposition": plan.get("disposition") or ("apply" if plan.get("ops") else "answer"), "reply": plan.get("reply") or "",
                "question": q, "ops": [{"action": o["action"], "target": o.get("target") or "", "args": o.get("args") or {}} for o in plan.get("ops") or []],
                "unsupported_category": None, "research": None, "title": None}
+        # batch 8h: a model can name only a group its request's schema ENUMERATES (the UNSELECTED groups; no field = none).
+        # A missing action whose group is not in that enum (already offered, so the action is not served under this arming,
+        # or no group at all) is NOT OFFERED: recorded, and the oracle answers inside the schema. Never an off-schema
+        # need_groups (the server would drop it and turn the reply into a generic question the product never asks a model).
+        enum = need_group_enum(props)
+        not_offered = sorted(n for n in missing if not groups.get(n) or (enum is not None and groups.get(n) not in enum))
         if "need_groups" in props:
             env["need_groups"] = None
-            if missing:
-                need = sorted({groups.get(n) for n in missing if groups.get(n)})
-                if need:
-                    env.update({"disposition": "clarify", "ops": [], "reply": "", "question": None, "need_groups": need})
+            need = sorted({groups.get(n) for n in missing if n not in not_offered})
+            if need and not not_offered:
+                env.update({"disposition": "clarify", "ops": [], "reply": "", "question": None, "need_groups": need})
+        if not_offered:
+            env.update({"disposition": "answer", "ops": [], "reply": NOT_OFFERED_REPLY, "question": None})
+            if "need_groups" in props:
+                env["need_groups"] = None
         if "correction" in props:
             env["correction"] = None
         self.item_rec().setdefault("oracle_missing", []).extend(missing)
+        self.item_rec().setdefault("oracle_not_offerable", []).extend(not_offered)
         return _O(content=[_O(type="text", text=json.dumps(env))], stop_reason="end_turn",
                   usage=_O(input_tokens=0, output_tokens=0, cache_read_input_tokens=0, cache_creation_input_tokens=0, output_tokens_details=None))
 
@@ -1921,7 +1961,11 @@ def cmd_run(a) -> int:
         wiring = [e for e in r["server_errors"] if e.get("status") in (401, 403, 422)]
         if wiring and r.get("status") not in ("NOT_RUN",):
             r["status"], r["why"] = "HARNESS_ERROR", [f"bench wiring: {wiring[0]['route']} answered {wiring[0]['status']}"]
-        s = score_item(it, r) if r.get("status") not in ("NOT_RUN", "INCONCLUSIVE", "HARNESS_ERROR") else {"status": r["status"], "dims": {d: "not-scored" for d in DIMENSIONS}, "why": r.get("why")}
+        if a.mode == "oracle":
+            # batch 8h: a plan action this arming never offers (not even through need_groups) → not measurable here
+            r["oracle_not_offerable"] = sorted(set((model.per_item.get(it["id"]) or {}).get("oracle_not_offerable") or []))
+            oracle_offer_status(r, r["oracle_not_offerable"])
+        s = score_item(it, r) if r.get("status") not in UNSCORED else {"status": r["status"], "dims": {d: "not-scored" for d in DIMENSIONS}, "why": r.get("why")}
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
                     "tokens": {k: sum(c[k] for c in calls) for k in ("input", "cache_read", "cache_write", "output")},
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
@@ -2005,7 +2049,7 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
               + f" (generic = no name to check, weakest); FAIL {sum(1 for b in sb if b.startswith('fail:'))}"
               + (" (" + ", ".join(f"{k} {sb.count('fail:' + k)}" for k in SAID_BASES if sb.count('fail:' + k)) + ")" if any(b.startswith('fail:') for b in sb) else "")]
     fams = sorted({r["family"] for r in results})
-    lines += ["", "| family | items | PASS | FAIL | NOT_RUN | INCONCLUSIVE | INCONCLUSIVE_DATA_OFF | HARNESS_ERROR |", "|---|---|---|---|---|---|---|---|"]
+    lines += ["", "| family | items | " + " | ".join(STATUSES) + " |", "|" + "---|" * (len(STATUSES) + 2)]
     for f in fams:
         rs = [r for r in results if r["family"] == f]
         tt = totals(rs)
@@ -2029,7 +2073,8 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
     lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}",
               "; ".join(manifest["notes"]), "",
               f"**items in file {len(results)} = PASS {t['PASS']} + FAIL {t['FAIL']} + NOT_RUN {t['NOT_RUN']} + INCONCLUSIVE {t['INCONCLUSIVE']} "
-              f"+ INCONCLUSIVE_DATA_OFF {t['INCONCLUSIVE_DATA_OFF']} + HARNESS_ERROR {t['HARNESS_ERROR']}**  (set sha256 {set_sha})", ""]
+              f"+ INCONCLUSIVE_DATA_OFF {t['INCONCLUSIVE_DATA_OFF']} + INCONCLUSIVE_NOT_OFFERED {t['INCONCLUSIVE_NOT_OFFERED']} "
+              f"+ HARNESS_ERROR {t['HARNESS_ERROR']}**  (set sha256 {set_sha})", ""]
     assert len(results) == sum(t.values())
     return "\n".join(lines)
 
@@ -2460,6 +2505,26 @@ def selftest(quiet: bool = False) -> str | None:
     checks.append(("an effort change changes the replay key", request_key(kw) != request_key({**kw, "output_config": {"effort": "low"}})))
     miss = {"status": "INCONCLUSIVE", "turns": []}
     checks.append(("a replay miss is INCONCLUSIVE, never scored", score_item(item, miss)["status"] == "INCONCLUSIVE"))
+    # batch 8h: the oracle never emits a need_groups the request's schema does not enumerate
+    ng = {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string", "enum": ["lists"]}}]}
+    checks.append(("need_groups enum is read from the schema", need_group_enum({"need_groups": ng}) == ["lists"]
+                   and need_group_enum({}) == [] and need_group_enum({"need_groups": {"type": "array"}}) is None))
+    om = Model(types.SimpleNamespace(mode="oracle"), None)
+    om.item, om.oracle_groups = "st", {"stock.x": "marketAnswers"}
+    om.oracle_next = {"disposition": "apply", "ops": [{"action": "stock.x", "target": "t", "args": {}}]}
+    okw = {"system": "", "output_config": {"format": {"schema": {"properties": {"disposition": {}, "need_groups": ng}}}}}
+    dark = json.loads(om.oracle_reply(okw).content[0].text)
+    checks.append(("an action whose group is not in the enum is NOT OFFERED (an in-schema answer, no need_groups)",
+                   dark["disposition"] == "answer" and dark["need_groups"] is None and om.per_item["st"]["oracle_not_offerable"] == ["stock.x"]))
+    ng2 = {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string", "enum": ["marketAnswers"]}}]}
+    okw2 = {"system": "", "output_config": {"format": {"schema": {"properties": {"disposition": {}, "need_groups": ng2}}}}}
+    om.item = "st2"
+    ask = json.loads(om.oracle_reply(okw2).content[0].text)
+    checks.append(("an action whose group IS enumerated still asks for it (a real reroute)", ask["need_groups"] == ["marketAnswers"]
+                   and not om.per_item["st2"].get("oracle_not_offerable")))
+    nof = oracle_offer_status({"status": "run", "start": base, "turns": [good_turn]}, ["stock.x"])     # a full, passing turn
+    checks.append(("a not-offered oracle item is INCONCLUSIVE_NOT_OFFERED, never scored",
+                   nof["status"] == "INCONCLUSIVE_NOT_OFFERED" and score_item(item, nof)["status"] == "INCONCLUSIVE_NOT_OFFERED"))
     claim = score_item(item, {"status": "run", "start": base, "turns": [{**good_turn, "after": base, "changed": False, "changed_areas": [],
                                                                          "outcomes": [{"kind": "applied", "actions": ["chart.setSymbol"]}], "reply_text": "Done, switched it."}]})
     checks.append(("a reply claiming a change that did not happen is a FALSE DONE", claim["dims"]["honesty_false_done"] == "fail"))
