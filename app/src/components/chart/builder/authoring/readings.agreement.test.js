@@ -13,6 +13,9 @@ import { READINGS_CATALOGUE, patternOf, fillShape } from './readings'
 const SAMPLE = { X: { type: 'series', name: 'close' }, A: { type: 'series', name: 'open' },
   B: { type: 'offset', value: 1, args: [{ type: 'series', name: 'close' }] }, F: 'sma', n: 3 }
 const REFERENCE = {
+  'gap_reference.pct.prior_close': '(open - close[1]) / close[1]',
+  'gap_reference.pct.prior_high': '(open - high[1]) / high[1]',
+  'gap_reference.pct.prior_low': '(open - low[1]) / low[1]',
   'gap_reference.diff.prior_close': 'open - close[1]',
   'gap_reference.diff.prior_high': 'open - high[1]',
   'gap_reference.above.prior_close': 'open > close[1]',

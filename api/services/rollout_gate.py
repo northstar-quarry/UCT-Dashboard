@@ -739,6 +739,19 @@ PINE_CAPABILITY_FORMING_UNGRADED = frozenset({"realtime-state", "varip", "reques
 #: against a fixture library, or against other code under the same version, never counts. The rule
 #: is the family rule (>= 2 distinct IMPORTING scripts, MATCH with the runtime pane on, >= 1 of them
 #: community); a TradingView-authored library is fine, the importing scripts are what must be.
+#: ⭐⭐ UCT-DATA ADMISSION (coordinator ruling 2026-12-06, owner-delegated): a capability whose values are UCT's own
+#: data, never TradingView's figures (Studio ruling 2026-11-14), can never grade MATCH, so the R1 evidence rule cannot
+#: admit it. It admits ONLY on this separately named path: the name is in `PINE_CAPABILITY_UCT_DATA`, the row says
+#: `admissionPath: "uct-data"`, names the `ruling` that admitted it, and carries `uctDataLabel` EQUAL to the disclosure the
+#: engine prints on every such plot (`pineFinancial.js::FINANCIAL_DATA_WORDS`, railed equal). Any other capability on
+#: this path, a row without the ruling, or a label that is not the engine's, is withheld with the reason.
+PINE_ADMISSION_UCT_DATA = "uct-data"
+PINE_CAPABILITY_UCT_DATA = {
+    "request-financial": "UCT data (company filings)",
+    # coordinator ruling 2026-12-06 (extension): the chart's own earnings / dividends / splits, labelled per family
+    # (`symbolSubstitution.js::EVENT_DATA_WORDS`, railed equal); splits and dividends still grade MATCH where they do
+    "request-events": ["UCT earnings data", "UCT dividend data", "UCT split data"],
+}
 PINE_CAPABILITY_LIBRARY_PREFIX = "library:"
 _PINE_SHA256_RX = re.compile(r"^[0-9a-f]{64}$")
 PINE_CAPABILITY_SCOPE_CLOSED_BARS = "closed-bar-history"
@@ -801,6 +814,20 @@ def pine_capability_admission(name, row) -> list[str]:
         if x_bad:
             reasons.append(f"capability `{name}` has an x grade that DIVERGES ({', '.join(map(str, x_bad))}): "
                            "a drawing on another bar vetoes the family")
+    admission = row.get("admissionPath")
+    if admission is not None:
+        if admission != PINE_ADMISSION_UCT_DATA:
+            return reasons + [f"capability `{name}` names an unknown admission path {admission!r}"]
+        label = PINE_CAPABILITY_UCT_DATA.get(name)
+        if label is None:
+            reasons.append(f"capability `{name}` is not a UCT-data capability, so it cannot admit on the "
+                           f"`{PINE_ADMISSION_UCT_DATA}` path")
+        elif row.get("uctDataLabel") != label:
+            reasons.append(f"capability `{name}` does not carry the engine's UCT-data disclosure {label!r}")
+        ruling = row.get("ruling")
+        if not (isinstance(ruling, str) and ruling.strip()):
+            reasons.append(f"capability `{name}` names no ruling admitting it as UCT data")
+        return reasons
     counted = [e for e in (evidence if isinstance(evidence, list) else [])
                if _pine_capability_evidence_counts(name, e)]
     if name.startswith(PINE_CAPABILITY_LIBRARY_PREFIX):

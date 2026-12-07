@@ -35,7 +35,7 @@ describe('AlertRoutingPanel', () => {
   it('renders nothing while both surfaces are dark', async () => {
     const fetcher = server({ routing: false, webhooks: false })
     const { container } = render(<AlertRoutingPanel fetcher={fetcher} />)
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3)) // routing, quiet hours (same probe), webhooks
     expect(container.textContent).toBe('')
   })
 

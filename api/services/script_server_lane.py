@@ -284,7 +284,11 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
     for k, col in (parsed.get("columns") or {}).items():
         cols[k] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
     drawings = parsed.get("drawings") if isinstance(parsed.get("drawings"), list) else []
-    return {"meta": parsed.get("meta") or {}, "columns": cols,
+    # (coverage item 2, 2026-12-06) bar.alert(message): {bar index in this run: [message, ...]}
+    said_by_bar = parsed.get("alerts") if isinstance(parsed.get("alerts"), dict) else {}
+    alerts = {int(k): [str(m) for m in said] for k, said in said_by_bar.items()
+              if str(k).isdigit() and isinstance(said, list)}
+    return {"meta": parsed.get("meta") or {}, "columns": cols, "alerts": alerts,
             "drawings": {"count": len(drawings),
                          "kinds": sorted({str(d.get("kind")) for d in drawings if isinstance(d, dict)}),
                          "note": DRAWINGS_NOTE if drawings else None}}

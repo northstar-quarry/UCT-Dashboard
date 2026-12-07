@@ -435,6 +435,7 @@ function __run(IN) {
     return __sess[i];
   }
   __sessionAt = __session;
+  var __alerts = Object.create(null);
   var bar = {
     get index() { return __i; }, get count() { return n; },
     get open() { return o[__i]; }, get high() { return h[__i]; }, get low() { return l[__i]; }, get close() { return c[__i]; },
@@ -443,6 +444,14 @@ function __run(IN) {
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
     label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, remove: __draw.remove,
+    // ⭐⭐ (coverage item 2, 2026-12-06) bar.alert(message): an alert event on THIS bar with a message built from this
+    // bar's values (Pine's alert()). The alert lane fires once per closed bar that calls it, carrying the text.
+    alert: function (message) {
+      var m = message === undefined || message === null ? "" : String(message);
+      if (!__alerts[__i]) __alerts[__i] = [];
+      __alerts[__i].push(m.slice(0, 512));
+      return true;
+    },
     // ⭐⭐ (2026-12-02 variety set, class 4) A COUNT BACK IS NEVER BELOW ZERO: bar.past(close, -3) read the bar three
     // AHEAD (the columns hold every bar), a look-ahead under a reply saying "3 bars ago". Refused by name.
     past: function (src, k) {
@@ -533,6 +542,6 @@ function __run(IN) {
     if (o.cells) d.cells = o.cells;
     drawings.push(d);
   });
-  return JSON.stringify({ meta: meta, columns: out, drawings: drawings });
+  return JSON.stringify({ meta: meta, columns: out, drawings: drawings, alerts: __alerts });
 }
 `

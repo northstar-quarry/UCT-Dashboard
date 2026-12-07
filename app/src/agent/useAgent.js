@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps } from './executor'
+import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -924,6 +924,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const tapRef = useRef(null)               // ⭐ PHASE 2: outcome kinds recorded while one step of a multi-step request runs
   const undoAfterRef = useRef(null)         // hotfix 2026-11-03: a model plan "change …, then undo it" — the Undo waits for the change
   const undoneFirstRef = useRef(false)      // review F3: a planned Undo ran FIRST this turn — a later "didn't change anything" isn't true
+  const committedRef = useRef(false)        // (12-06 #4071) something of this turn was committed — a refusal then never adds "Not done either"
+  const ranThisTurn = () => committedRef.current || undoneFirstRef.current
   const createdRef = useRef(null)           // review #771: { turn, refs } — the charts the latest committing request created
   const referentsRef = useRef(null)         // NLM-1 D3 (dark): member turn id → the text it was read as (nlm1/followups.js)
   const stepPlanRef = useRef(null)          // NLM-1 step plans (dark): the structured plan now running { ops, steps, before }
@@ -1549,7 +1551,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     mark('prepared')
     // A read in THIS request (a screen just run) is visible to the writes after it ("find … and save it"):
     // targets are re-read once the request's own queries have answered.
-    const plan = planOps(queries.length ? collectTargets(host, kindsOf(ops)) : targets, ops, env, capCtx)
+    const planTargets = queries.length ? collectTargets(host, kindsOf(ops)) : targets
+    const plan = planOps(planTargets, ops, env, capCtx)
     mark('planned')
     const actions = ops.map(o => o.action)
     if (!plan.ok) {
@@ -1586,7 +1589,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
         return
       }
-      const text = refusalText(plan.refusals)
+      // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
+      const why0 = refusalText(plan.refusals)
+      const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
       return
@@ -1595,7 +1600,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // proposal's Apply (which re-plans here) and a composed plan alike — and before anything writes.
     const guarded = protectionRefusal(host, plan, plan.normalizedOps || ops)   // W1.1 review NB-3: the NORMALIZED ops
     if (guarded) {
-      const text = `I didn't change anything: ${guarded}`
+      const why0 = `I didn't change anything: ${guarded}`
+      const text = `${why0}${notRunLine(why0, plan.lines, ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused-protected', actions }, telemetry: { path, refused: true, actions, voice } })
       return
@@ -1614,8 +1620,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         record({ member, outcome: railed, outcomeData: { kind: 'clarify-target', actions, reason: STATE_RAIL_MARK }, telemetry: { path, clarified: true, actions, voice } })
         return
       }
-      refusalPush(railed)
-      record({ member, outcome: railed, outcomeData: { kind: 'refused', actions, reason: railMarkRef.current }, telemetry: { path, refused: true, actions, voice } })
+      // (12-06 pl-c) a rail refuses the WHOLE plan: what else it would have done is named as not done (its own receipt lines)
+      const text = `${railed}${notRunLine(railed, plan.lines, ops.length, { ran: ranThisTurn() })}`
+      refusalPush(text)
+      record({ member, outcome: text, outcomeData: { kind: 'refused', actions, reason: railMarkRef.current }, telemetry: { path, refused: true, actions, voice } })
       return
     }
     // ⛔ F6: a sealed approval runs only if the plan still reads EXACTLY as the card the member approved
@@ -1702,6 +1710,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (D19) the rows as they stand before this change: "do the same" next finds what the changed one WAS
       noteBeforeRows(memoryRef.current, plan)
       res = await commitPlan(host, plan, { env, ctx: capCtx, ...L().commitHooks() })
+      committedRef.current = true                 // (#4071) any commit attempt — landed or compensated — counts: never "not done either" after it
       mark('commit:end')
       if (res.ok && wholly) {
         res.lines = expansion.lines
@@ -3658,6 +3667,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!res.ok) { live.settle(null); push({ role: 'error', text: res.error }); return }
       if (res.data.conversationId !== conversationRef.current) setConversationId(res.data.conversationId)
       let env = res.data.envelope
+      // ledger (12-06, plan repair): a plan the server sent back through its ONE repair round is marked on the row (codes only)
+      if (res.data.usage?.repaired === 'server') L().onPath('repair')
       // ⭐ NL-1 REPAIR (owner decision 6): if UCT's planner would refuse the model's plan, the plan goes back
       // to the model ONCE with the planner's reasons — as a reroute of this same request, so the server's
       // 2-call ceiling bounds it (and a plan the server already repaired is never repaired again). The new
@@ -3678,6 +3689,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           mark('repair:received', r2.ok ? stagesOf(r2.data) : r2.status || 'error')
           if (r2.ok) {
             res = r2
+            L().onPath('repair')
             env = { ...r2.data.envelope, disposition: repairedDisposition(first, r2.data.envelope.disposition) }
             // a QUESTION back is not a drop (nothing runs; the answer continues the request); an answer in words drops all
             if (env.disposition !== 'clarify') {
@@ -4115,6 +4127,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (!dropHeldForUndo(held)) push({ role: 'agent', text: UNDO_AFTER_NOTHING })
       }
       undoneFirstRef.current = false
+      committedRef.current = false
       questionSetAsideRef.current = false
       // W2 audit: a partly-possible request never reads as complete — what wasn't done is said last, in UCT's own words
       const notDoneIds = L().seed(notDoneSeeds(notDoneRef.current))

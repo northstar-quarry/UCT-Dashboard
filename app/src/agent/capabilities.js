@@ -343,6 +343,8 @@ export function registerContextProvider(p) {
   PROVIDERS.set(p.key, p)
   return () => PROVIDERS.delete(p.key)
 }
+/** Every registered context provider's key (the context refs census enumerates them; nothing reads this at runtime). */
+export const allContextProviderKeys = () => [...PROVIDERS.keys()]
 
 // ── TYPED OUTPUTS (cross-domain composition) ─────────────────────────────────
 // One registered capability's RESULT may feed another's ARGUMENT in the same

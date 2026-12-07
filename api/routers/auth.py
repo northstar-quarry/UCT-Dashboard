@@ -3152,6 +3152,9 @@ _PREFERENCE_KEYS = {
     # through this endpoint — listed so a client that ever writes it directly
     # is not refused for a key the product already owns.
     "shared_tag_colors": _PREF_OPAQUE,
+    # Custom chart keys from Settings > Charts > Keyboard shortcuts ({command: "Alt+K"}),
+    # read by `components/ShortcutRemapper.jsx` (2026-12-06).
+    "shortcut_overrides": _PREF_OPAQUE,
     "tag_labels": _PREF_OPAQUE,
     # TERMINAL-NEXT (2026-10-02): the UCT Terminal shell's panel grid -- count, focus, and
     # per-panel {code, group, sym, args} (`app/src/pages/terminal/useTerminalLayout.js`).

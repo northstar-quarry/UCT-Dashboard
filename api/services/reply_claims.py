@@ -237,3 +237,168 @@ def pivot_line(source: Any) -> str:
              "drawn on the bar that confirms it, not on the pivot bar")
     return (f"A pivot is confirmed only {bars} after it forms, so it is {where}; until then the newest bars can still "
             "gain one, and once confirmed it does not change.")
+
+
+# ── the JS lane: its title follows the edit, and its loops are estimated against the run's deadline ─────────────────
+# ⭐⭐ (2026-12-06, Deepvue h2h item 6 follow-ups) The Pine lane's `synced_title` / `step_cap_line` above, for the JS
+# lane's `indicator({...})` programs. Deepvue IM118: after "add a 50 sma" and "fill green when the 10 is on top" the
+# card still read "10 EMA" -- a title that no longer names what is drawn.
+
+_JS_INPUT_DEFAULT = re.compile(r"([A-Za-z_$][\w$]*)\s*:\s*\{[^{}]*?\bdefault\s*:\s*(-?\d+(?:\.\d+)?)\b")
+_JS_TITLE = re.compile(r"\bname\s*:\s*(['\"`])((?:(?!\1).){0,200})\1")
+_JS_CONST = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(\d+(?:\.\d+)?)\s*[;\n]")
+_JS_FOR_FULL = re.compile(r"\bfor\s*\(\s*(?:let|var|const)?\s*\w+\s*=\s*([^;]+);\s*\w+\s*(<=?|>=?)\s*([^;]+);")
+
+#: The JS sandbox's run: at most `jsSandbox.js::MAX_BARS` bars inside `LIMITS.deadlineMs` (2 s). How many loop
+#: iterations fit in that is an ESTIMATE (QuickJS in the browser, a few million simple iterations a second); the
+#: sentence says "roughly" and never promises a stop or a pass.
+JS_MAX_BARS = 5000
+JS_DEADLINE_S = 2
+JS_ITERATIONS_BUDGET = 5_000_000
+
+
+def _js_inputs_block(source: str) -> str:
+    m = re.search(r"\binputs\s*:\s*\{", source)
+    if not m:
+        return ""
+    depth, i = 0, m.end() - 1
+    for j in range(i, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[j], 0)
+        if depth == 0:
+            return source[i:j + 1]
+    return source[i:]
+
+
+def js_defaults(source: Any) -> Dict[str, str]:
+    """``{input key: its default as written}`` of a JS program's ``inputs: {...}``."""
+    if not isinstance(source, str):
+        return {}
+    return {k: v for k, v in _JS_INPUT_DEFAULT.findall(_js_inputs_block(source))}
+
+
+def _js_outputs(source: Any) -> List[Dict[str, Any]]:
+    from api.services import script_js_conversation as sjc       # noqa: PLC0415 -- the one reader of `outputs`
+    return sjc.declared_outputs(source)
+
+
+#: (2026-12-07 coordinator ruling) words that mark a new line DERIVED from a line already drawn: a band, a signal, a
+#: fill, a marker of the same base. A new line reading as one of these keeps the old title; any other new line is a PEER.
+_JS_DERIVED_WORDS = frozenset({"upper", "lower", "up", "dn", "down", "band", "bands", "signal", "fill", "basis", "mid",
+                               "middle", "hist", "histogram", "marker", "markers", "cross", "dev", "deviation", "top",
+                               "bottom", "cloud", "channel", "envelope"})
+_JS_DERIVED_TYPES = frozenset({"fill", "marker", "markers", "shape", "shapes", "background", "bgcolor"})
+
+
+def _js_words(text: str) -> "set[str]":
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", text or "")
+    return {w for w in re.split(r"[^a-z0-9]+", spaced.lower()) if w}
+
+
+def _js_derived(out: Dict[str, Any], kept: List[Dict[str, Any]]) -> bool:
+    """A new output reads as derived from the lines still drawn: a fill / marker type, a band or signal word in its key
+    or label, or a label naming a kept line ("VWAP upper")."""
+    if str(out.get("type") or "").lower() in _JS_DERIVED_TYPES:
+        return True
+    words = _js_words(str(out.get("key") or "")) | _js_words(str(out.get("label") or ""))
+    if words & _JS_DERIVED_WORDS:
+        return True
+    base = set()
+    for k in kept:
+        base |= _js_words(str(k.get("key") or "")) | _js_words(str(k.get("label") or ""))
+    return bool(words & {w for w in base if not w.isdigit()})
+
+
+def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str) -> "tuple[str, str]":
+    """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
+    that was a setting's default moves to the new default ("21 EMA" -> "10 EMA"), as ``synced_title`` does for Pine;
+    (2) when the edit changed WHICH outputs are drawn and the name still reads as the old one (2026-12-07 ruling): a new
+    line DERIVED from one still drawn (band, signal, fill, marker) keeps the title ("Session VWAP" + a band stays
+    "Session VWAP"); a new PEER line is appended ("10 EMA" + a 50 SMA -> "10 EMA + 50 SMA"); when an output the title
+    named is gone, the title becomes the drawn outputs' labels."""
+    old, new = js_defaults(prior_source), js_defaults(source)
+    changed = {o: new[k] for k, o in old.items() if k in new and new[k] != o}
+    unchanged_values = {v for k, v in new.items() if old.get(k) == v}
+    moves = {o: n for o, n in changed.items() if o not in unchanged_values and list(changed).count(o) == 1}
+
+    def move(text: str) -> str:
+        for o, n in moves.items():
+            text = re.sub(r"(?<![\d.])" + re.escape(o) + r"(?![\d])", n, text)
+        return text
+
+    name = move(name or "")
+    m = _JS_TITLE.search(source or "")
+    title = move(m.group(2)) if m else ""
+    before, after = _js_outputs(prior_source), _js_outputs(source)
+    pm = _JS_TITLE.search(prior_source) if isinstance(prior_source, str) else None
+    # the model already retitled the program (its source's title is not the old one): its title stands
+    retitled = bool(m and pm and title.strip() != move(pm.group(2)).strip())
+    untouched = (name.strip() == move(str(prior_name or "")).strip() or not name.strip()) and not retitled
+    before_keys, after_keys = {o["key"] for o in before}, {o["key"] for o in after}
+    joined = ""
+    if before and after and before_keys != after_keys and untouched:
+        if not before_keys <= after_keys:
+            # an output the title named is gone (the turn replaced the subject): the title becomes what is drawn
+            joined = " + ".join(o["label"] or o["key"] for o in after)
+        else:
+            # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
+            kept = [o for o in after if o["key"] in before_keys]
+            peers = [o["label"] or o["key"] for o in after
+                     if o["key"] not in before_keys and not _js_derived(o, kept)]
+            if peers:
+                joined = " + ".join([name.strip() or title] + peers)
+    if joined:
+        name = joined if len(joined) <= 60 else joined[:59].rstrip() + "…"
+        title = name
+    if m and title != m.group(2):
+        q = m.group(1)
+        source = source[:m.start(2)] + title.replace(q, "") + source[m.end(2):]
+    return source, name
+
+
+def js_loop_iterations(source: Any) -> int:
+    """The largest estimated loop iterations per bar of a nest of ``for`` loops whose bounds the program writes (a
+    number, an input's default through ``bar.input.x``, or a ``const``), nesting read off the braces."""
+    if not isinstance(source, str):
+        return 0
+    known: Dict[str, float] = {k: float(v) for k, v in js_defaults(source).items()}
+    for k, v in _JS_CONST.findall(source):
+        known.setdefault(k, float(v))
+    text = re.sub(r"\bbar\.input\.", "", re.sub(r"//[^\n]*", "", source))
+    worst, depth, stack = 0.0, 0, []              # stack: (brace depth the loop's body opened at, iterations)
+    i = 0
+    while i < len(text):
+        f = _JS_FOR_FULL.match(text, i)
+        if f:
+            a, op, b = f.group(1), f.group(2), f.group(3)
+            lo, hi = _bound(a, known), _bound(b, known)
+            if lo is not None and hi is not None:
+                n = abs(hi - lo) + (1 if "=" in op else 0)
+            else:
+                n = 1.0
+            stack.append((depth + 1, max(1.0, n)))
+            total = 1.0
+            for _, k in stack:
+                total *= k
+            worst = max(worst, total)
+            i = f.end()
+            continue
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            while stack and stack[-1][0] > depth:
+                stack.pop()
+        i += 1
+    return int(worst)
+
+
+def js_step_line(source: Any) -> str:
+    """One plain sentence when the program's loops over the run's bars likely come near the sandbox's deadline, else ""."""
+    per_bar = js_loop_iterations(source)
+    total = per_bar * JS_MAX_BARS
+    if total < JS_ITERATIONS_BUDGET * LIKELY_SHARE:
+        return ""
+    return (f"Its loops come to roughly {per_bar:,} steps on every bar at the default settings, about {total:,} over "
+            f"the {JS_MAX_BARS:,} bars a chart runs, near or over what fits in the {JS_DEADLINE_S}-second run: on a "
+            "long history the chart may stop it and say so. A shorter lookback keeps it inside.")

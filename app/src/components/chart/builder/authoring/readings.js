@@ -180,6 +180,11 @@ export function readingsOf(def, { request = '', tf = 'D' } = {}) {
       }
     } catch { /* no limit read */ }
   }
+  // ⭐ one reading per question: where a whole shape is read (the gap AND its % base), the same reading of a part of it
+  // (the gap's difference alone) is not offered too, or flipping the part would leave the base behind
+  const inner = (r) => r.site && out.some((o) => o !== r && o.id === r.id && o.site && o.site.output === r.site.output
+    && o.site.path.length < r.site.path.length && o.site.path.every((s, i) => r.site.path[i] === s))
+  for (let i = out.length - 1; i >= 0; i -= 1) if (inner(out[i])) out.splice(i, 1)
   // defaults: a setting's number the member did not say
   const said = numbersSaid(request)
   let settings = []

@@ -241,7 +241,7 @@ def naming_split(message: Any) -> Tuple[List[str], str]:
     rest = cue.sub(cut, message)
     rest = re.sub(r"\s+", " ", rest).strip(" ,;")
     # a joining word left dangling at either end ("... 28 and" / "and colour it red")
-    rest = re.sub(r"^(?:and|then|also)\s+|\s+(?:and|then|also)$", "", rest, flags=re.I).strip(" ,;")
+    rest = re.sub(r"^(?:(?:and|then|also)\s+|&\s*)|(?:\s+(?:and|then|also)|\s*&)$", "", rest, flags=re.I).strip(" ,;")
     return names, rest
 
 
@@ -371,6 +371,11 @@ def _wanted_timeframe(message: str) -> Optional[str]:
         n = int(m.group(1))
         unit = m.group(2).lower()
         if n <= 0:
+            continue
+        if m.group(2) == "M":
+            # ⭐⭐ (2026-12-06 exam class E) A CAPITAL M IS MONTHS, NEVER MINUTES: "the 6M high", "12M return" read as a
+            # 6-minute chart wanted (`norm_tf` holds the same: uppercase M = month). The browser reads it the same way
+            # (`preflight.js::wantedTimeframe`).
             continue
         code = f"{n}m" if unit.startswith("m") else f"{n * 60}m"
         hits.append((m.start(), m.end(), code))

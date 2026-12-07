@@ -53,11 +53,11 @@ const THEME = (c, theme) => ({ action: 'settings.setAppTheme', target: ref(c), a
 describe('the app theme', () => {
   it('"switch to light mode": the server and the hook hold light; the receipt names both ends; no proposal; Undo puts it back', async () => {
     const m = await withRealPrefs()
-    await m.say('switch to light mode', (c) => { expect(c.settings[0].appTheme).toMatch(/Graphite/); return [THEME(c, 'light')] })
+    await m.say('switch to light mode', (c) => { expect(c.settings[0].appTheme).toMatch(/Classic Dark/); return [THEME(c, 'light')] })
     await waitFor(() => expect(m.server.theme).toBe('light'))
     expect(m.live.current.prefs.theme).toBe('light')
     expect(m.pending()).toBe(0)
-    expect(m.lastReceipt().textContent).toMatch(/Graphite.*→.*Light/)
+    expect(m.lastReceipt().textContent).toMatch(/Classic Dark.*→.*Light/)
     await m.say('undo')
     await waitFor(() => expect(m.server.theme).toBe('dark'))
     expect(m.live.current.prefs.theme).toBe('dark')
@@ -73,7 +73,7 @@ describe('the app theme', () => {
   it('a theme already on is a no-op, said as one: nothing is sent', async () => {
     const m = await withRealPrefs()
     const out = await m.say('use dark mode', (c) => [THEME(c, 'dark')])
-    expect(out).toMatch(/already Graphite/)
+    expect(out).toMatch(/already Classic Dark/)
     expect(m.server.posts).toEqual([])
   })
   it('a UCT catalog theme is stored under its uct value, the one Layout paints', async () => {

@@ -166,6 +166,8 @@ export default function ConverseBox({
   /* ⭐⭐ (2026-12-02) the script in the editor's box while a saved Pine script is open for edit (`{lane, source, name}`):
      the Ask tab changes THAT script (`workingScript.js`), and its answer goes back into the box */
   workingScript = null,
+  /* ⭐ coverage C (2026-12-06, audit item 6) — each member ask, as sent (the sheet opens the backtest card on a "backtest" ask) */
+  onAsk = null,
 }) {
   // whether this box is still on screen: a script answer that is being checked when the sheet closes stops
   // waiting and sends no more repair calls (`scriptAnswer.settleScript`, `cancelled`)
@@ -369,6 +371,7 @@ export default function ConverseBox({
     const picked = pictureRef.current
     const withPicture = picked ? { image: picked } : {}
     say({ role: 'member', text: words, ...(picked ? { picture: picked.name } : {}) })
+    if (typeof onAsk === 'function') onAsk(words)
     setMessage('')
     setPicture(null)
     // ⭐ SLICE 2 PRE-FLIGHT — an explicit other-symbol / timeframe request: no call.
@@ -461,7 +464,7 @@ export default function ConverseBox({
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return

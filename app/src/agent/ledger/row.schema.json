@@ -53,7 +53,8 @@
         "local",
         "v2",
         "undo",
-        "error"
+        "error",
+        "repair"
       ]
     },
     "outcome": {

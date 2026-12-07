@@ -26,6 +26,8 @@
   "obj:table",
   "realtime-state",
   "reassign",
+  "request-events",
+  "request-financial",
   "request-other",
   "strategy-decl",
   "switch",
@@ -38,6 +40,8 @@
  ],
  "historyOnly": [
   "realtime-state",
+  "request-events",
+  "request-financial",
   "request-other"
  ],
  "capabilityWords": {

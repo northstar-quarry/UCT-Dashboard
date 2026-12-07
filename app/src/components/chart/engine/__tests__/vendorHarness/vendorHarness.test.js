@@ -291,6 +291,7 @@ describe('2 · the TradingView-side snippet, against a RECORDING DOUBLE of the m
       dwgboxes: () => new Map(),
       dwgtables: () => new Map([['a', new Map([['f', byId([{ id: 4 }])]])]]),
       dwgtablecells: () => new Map([['a', new Map([['f', byId([{ id: 5, t: 'UCT' }, { id: 6, t: '1.5' }])]])]]),
+      dwgpolylines: () => new Map(),   // item 5 (#4065) reads polylines; present here so only linefills is absent
     }
     const vh = install({ studies: [mkStudy({ graphics: g })], bars: BARS })
     vh.capture({ study: 'UCTVH', source: SRC })

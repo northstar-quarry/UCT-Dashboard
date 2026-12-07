@@ -55,7 +55,10 @@ CASES = [
     ("laguerre", [HL2, n(0.8)]), ("laguerreRsi", [CLOSE, n(0.5)]),
     ("laguerre", [CLOSE, n(0.6)]), ("laguerre", [CLOSE, n(0.85)]), ("laguerreRsi", [CLOSE, n(0.95)]),
     ("laguerreRsi", [HL2, n(0.2)]),
+    # (2026-12-06) the average of a release series' last n releases: the shortest, a usual count, a formula source
+    ("releaseAverage", [CLOSE, n(1)]), ("releaseAverage", [CLOSE, n(30)]), ("releaseAverage", [HL2, n(8)]),
     # declined (null) in both lanes
+    ("releaseAverage", [CLOSE, n(0)]), ("releaseAverage", [CLOSE, n(2.5)]),
     ("dpo", [CLOSE, n(0)]), ("dpo", [CLOSE, n(20.5)]),
     ("fisher", [n(1)]), ("fisher", [n(9.5)]), ("fisher", [{"type": "series", "name": "len"}]),
     # a gamma that is 0, past the largest that settles, or not a number; a source that is itself a running value
@@ -85,7 +88,7 @@ def test_the_two_lanes_build_byte_identical_trees():
     server = [ce.expand_call({"type": "call", "name": name, "args": args}) for name, args in CASES]
     assert json.dumps(server, sort_keys=True) == json.dumps(browser, sort_keys=True)
     # 9 -> 14 (2026-10-30): five SAR settings outside the measured domain.
-    assert sum(1 for t in server if t is None) == 26    # declined in both: 15, dpo's 2, fisher's 3, the Laguerre pair's 6
+    assert sum(1 for t in server if t is None) == 28    # declined in both: 15, dpo's 2, fisher's 3, the Laguerre pair's 6
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
@@ -367,3 +370,32 @@ def test_every_chart_function_word_names_a_real_expansion_or_declared_function()
     # non-vacuity: both halves are really used
     assert keys & set(ce.EXPANSION_NAMES)
     assert keys & (declared - set(ce.EXPANSION_NAMES))
+
+
+def test_release_average_counts_each_release_once_however_long_it_is_held():
+    """(2026-12-06, door stability A1443) a quarterly value held flat for many bars: the average of its last n
+    RELEASES, never of n bars; nothing before n releases. The first bar has no bar before it to change from, so
+    it is not counted as a release (the same as the hand-written form a model wrote). A count one off must not match."""
+    from api.services import ast_interpret
+    held = [1.0] * 5 + [4.0] * 3 + [2.0] * 7 + [6.0] * 2 + [3.0] * 4     # releases 1, 4, 2, 6, 3
+    import datetime as dt
+    days = [dt.date(2024, 1, 1) + dt.timedelta(days=i) for i in range(60)]
+    days = [d for d in days if d.weekday() < 5][:len(held)]
+    bars = [{"t": d.isoformat(), "o": v, "h": v, "l": v, "c": v, "v": 1.0} for d, v in zip(days, held)]
+
+    def want(count):
+        out, releases = [], []
+        for i, v in enumerate(held):
+            if i > 0 and v != held[i - 1]:
+                releases.append(v)
+            out.append(sum(releases[-count:]) / count if len(releases) >= count else None)
+        return out
+
+    def got(count):
+        tree = ce.expand_calls({"type": "call", "name": "releaseAverage", "args": [CLOSE, n(count)]})
+        return [None if v is None or v != v else round(v, 9) for v in ast_interpret.interpret(tree, bars)]
+
+    for count in (1, 2, 3):
+        assert got(count) == [None if w is None else round(w, 9) for w in want(count)], count
+    assert got(2) != [None if w is None else round(w, 9) for w in want(3)]
+    assert got(2)[-1] == 4.5 and got(3)[-1] == round((2.0 + 6.0 + 3.0) / 3, 9)

@@ -193,7 +193,7 @@
   function readGraphics(ds, series) {
     const g = tryOr(() => (typeof ds.graphics === 'function' ? ds.graphics() : null), null)
     if (!g) return null
-    const families = { lines: 'dwglines', labels: 'dwglabels', boxes: 'dwgboxes', tables: 'dwgtables', tableCells: 'dwgtablecells', linefills: 'dwglinefills' }
+    const families = { lines: 'dwglines', labels: 'dwglabels', boxes: 'dwgboxes', tables: 'dwgtables', tableCells: 'dwgtablecells', linefills: 'dwglinefills', polylines: 'dwgpolylines' }
     const out = { counts: {}, records: {}, texts: {}, unreadable: [] }
     for (const [fam, acc] of Object.entries(families)) {
       const root = tryOr(() => (typeof g[acc] === 'function' ? g[acc]() : null), null)
@@ -205,6 +205,10 @@
         seen.add(node)
         const byId = node._primitivesDataById
         if (byId && typeof byId.forEach === 'function') { byId.forEach((v) => recs.push(v)); return }
+        // ⭐ `dwgpolylines()` (2026-12-06): its collections are Maps of RECORDS
+        // (`{id, points:[{x, y}], closed, curved, …}`), no `_primitivesDataById`.
+        // Before this a polyline was never recorded, so no capture could grade one.
+        if (Array.isArray(node.points)) { recs.push(node); return }
         if (typeof node.forEach === 'function') node.forEach((v) => walk(v, depth + 1))
       }
       walk(root, 0)

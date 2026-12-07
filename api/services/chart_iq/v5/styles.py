@@ -16,6 +16,12 @@ Families come from each drawing's kind and name, so a new detector lands in a st
 """
 from __future__ import annotations
 
+from api.services.rs_weighted_return import IBD_COMPONENTS
+
+#: 1m / 3m / 6m momentum lookbacks, read from the ONE RS lookback table
+#: (``rs_weighted_return``), never restated here.
+_MOMENTUM_BARS = tuple(dict(IBD_COMPONENTS)[k] for k in ("m1", "m3", "m6"))
+
 STYLES = {
     "all": "Everything",
     "team": "UCT team",
@@ -133,7 +139,7 @@ def lenses(S, read):
         + (" Stage 2 candidate." if tt and n_ok == len(tt) else " Not a stage 2 chart yet." if tt else "")}
 
     adr = adr_pct(S)
-    r1, r3, r6 = [(100 * (c / S.c[k - n] - 1)) if k >= n else None for n in (21, 63, 126)]
+    r1, r3, r6 = [(100 * (c / S.c[k - n] - 1)) if k >= n else None for n in _MOMENTUM_BARS]
     surf = "over the 10 and 20 EMA" if c > S.e10[k] and c > S.e20[k] else "over the 20 EMA" if c > S.e20[k] else "under the 20 EMA"
     q_events = [x["name"] for x in setups if x["name"] in ("Episodic pivot", "Power gap", "Breakout")]
     out["qullamaggie"] = {"adr": round(adr, 1), "text": "ADR %.1f%%%s. Momentum 1m %s, 3m %s, 6m %s. Price %s.%s" % (
