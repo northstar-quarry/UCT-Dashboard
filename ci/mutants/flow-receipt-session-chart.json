@@ -1,0 +1,109 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "M1",
+      "mutant": "emit only the buckets that have prints, so a lone spike stops looking isolated",
+      "file": "api/flow_print_conditions.py",
+      "from": "        if start not in placed:",
+      "to": "        if b[\"prints\"] and start not in placed:",
+      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k QUIET_buckets"
+    },
+    {
+      "id": "M2",
+      "mutant": "anchor the bucket grid on the first print instead of the wall clock",
+      "file": "api/flow_print_conditions.py",
+      "from": "        dt = dt.replace(minute=(dt.minute // minutes) * minutes,",
+      "to": "        dt = dt.replace(minute=dt.minute,",
+      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k WALL_CLOCK"
+    },
+    {
+      "id": "M3",
+      "mutant": "floor the raw epoch instead of the ET wall clock",
+      "file": "api/flow_print_conditions.py",
+      "from": "        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=_ET)",
+      "to": "        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=timezone.utc)",
+      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k ODD_bucket_size"
+    },
+    {
+      "id": "M4",
+      "mutant": "drop a bucket the capped walk never reached, losing its premium",
+      "file": "api/flow_print_conditions.py",
+      "from": "    if missed:",
+      "to": "    if False:",
+      "rail": "python -I -m pytest tests/test_flow_print_conditions.py -q -p no:cacheprovider -k \"WALK_CAP or every_dollar\""
+    },
+    {
+      "id": "M5",
+      "mutant": "paint the peak bar with a side colour, inviting a direction read",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": ".chart .b.pk i{background:#c9c6be}",
+      "to": ".chart .b.pk i{background:#74ead0}",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k NO_SIDE_COLOUR"
+    },
+    {
+      "id": "M6",
+      "mutant": "label every bar instead of only the peak",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "            f\"<em>{money if hit else ''}</em>\"",
+      "to": "            f\"<em>{money}</em>\"",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k PEAK_bar_is_labelled"
+    },
+    {
+      "id": "M7",
+      "mutant": "stack the ladder on the rounded percentages, so it can sum to 101",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "f\"<i style='width:{amt / sided * 100:.2f}%;\"",
+      "to": "f\"<i style='width:{amt / sided * 100:.0f}%;\"",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ONE_HUNDRED_percent"
+    },
+    {
+      "id": "M8",
+      "mutant": "print Orders on the free page, which the tier split keeps off it",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if orders:",
+      "to": "    if True:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ORDERS_is_on_the_paid_band"
+    },
+    {
+      "id": "M9",
+      "mutant": "hide the aggregate chart behind the paywall",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    out[\"buckets\"] = _cond.bucket_premium(prints)",
+      "to": "    out[\"buckets\"] = _cond.bucket_premium(prints) if paid else []",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ABOVE_the_paywall"
+    },
+    {
+      "id": "M10",
+      "mutant": "drop the sentence saying what share the busiest quarter hour carries",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if total > 0:",
+      "to": "    if False:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k SAYS_what_share"
+    },
+    {
+      "id": "M11",
+      "mutant": "let a zero-premium session through to the divide",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if peak <= 0:",
+      "to": "    if peak < 0:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k ZERO_premium"
+    },
+    {
+      "id": "M12",
+      "mutant": "let a single bucket draw a chart of one bar",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "    if len(rows) < 2:",
+      "to": "    if len(rows) < 1:",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k single_bucket"
+    },
+    {
+      "id": "M13",
+      "mutant": "leave the rung words out of the legend, making colour the only cue",
+      "file": "api/routers/flow_alert_receipt.py",
+      "from": "                      f\"{code} {_esc(_SIDE_WORD[code])} \"",
+      "to": "                      f\"{code} \"",
+      "rail": "python -I -m pytest tests/test_flow_alert_receipt.py -q -p no:cacheprovider -k legend_names_each_rung"
+    }
+  ]
+}
