@@ -199,7 +199,10 @@ def test_web_builds_and_ships_the_server_bundle_its_client_hashes():
     rel = os.path.relpath(prc.BUNDLE_PATH, REPO).replace(os.sep, "/")
     assert rel == "app/dist-server/pine-runtime.mjs"
     copies = [ln for ln in _stage(WEB, "runtime") if ln.startswith("COPY --from=frontend") and "dist-server" in ln]
-    assert copies == ["COPY --from=frontend /src/app/dist-server/pine-runtime.mjs /app/" + rel], copies
+    # (#4202) web also ships the door-verify bundle and its manifest beside the runtime bundle
+    assert copies == ["COPY --from=frontend /src/app/dist-server/pine-runtime.mjs /app/" + rel] + [
+        f"COPY --from=frontend /src/app/dist-server/{f} /app/app/dist-server/{f}"
+        for f in ("door-verify.mjs", "door-verify.manifest.json")], copies
 
 
 def test_the_build_runs_the_same_frontend_build_then_the_bundle():
