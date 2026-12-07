@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
+import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -64,7 +64,8 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
+import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
@@ -88,7 +89,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverKindLabels, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, serverKindLabels, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -779,8 +780,10 @@ const atCommitOrder = (stack, entry) => {
 const PREFIX_SAID = /^I didn['’]t (?:change|add) (?:it|anything):\s*/
 const SUFFIX_SAID = /\s*Nothing (?:was|has) changed(?: yet)?\.?$/
 const bareReason = (r) => String(r ?? '').replace(PREFIX_SAID, '').replace(SUFFIX_SAID, '')
-export function refusalText(refusals) {
-  const reasons = [...new Set(refusals.map(r => bareReason(r.reason)))]
+// `nameOf(refusal)` (12-06): which change a refusal of ONE op is about (executor.refusedOpName) — said before its reason
+export function refusalText(refusals, nameOf = null) {
+  const named = (r) => { const n = nameOf && Number.isInteger(r?.index) && r.index >= 0 ? nameOf(r) : null; return n ? `for ${n}, ${bareReason(r.reason)}` : bareReason(r.reason) }
+  const reasons = [...new Set(refusals.map(named))]
   return reasons.length === 1
     ? `I didn't change anything: ${reasons[0]}`
     : `I didn't change anything:\n${reasons.map(r => `- ${r}`).join('\n')}`
@@ -916,6 +919,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   const interruptedRef = useRef(null)       // { sig, lines, at } from a mark found at load
   const undoRef = useRef([])                // newest last
   const lastActionsRef = useRef([])         // actions of the last plan (routing keeps follow-ups' groups)
+  const carryRef = useRef(null)             // (2026-12-07) carry-over tools: what the LAST turn planned or ran (carryover.js)
+  if (!carryRef.current) carryRef.current = createCarryover()
   const saidRef = useRef('')                // the member's words this turn (how much an answer shows)
   const memoryRef = useRef(null)            // GATE C session memory (agent/memory.js) — this chat only
   const tapRef = useRef(null)               // ⭐ PHASE 2: outcome kinds recorded while one step of a multi-step request runs
@@ -1190,6 +1195,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // ⭐ PHASE 2: a multi-step request watches what each of its steps came to (runCompound) — synchronous, before any await
     if (tapRef.current && body?.outcomeData?.kind) tapRef.current.push(body.outcomeData.kind)
     if (v2TapRef.current) v2TapRef.current.push(body)
+    // carry-over tools (carryover.js): what this turn RAN, by action name only
+    if (Array.isArray(body?.outcomeData?.actions)) carryRef.current?.note(body.outcomeData.actions)
     // a local turn's time to its first useful output (content-free: one number) rides the telemetry row
     const ms = turnOutputMs()
     if (body?.telemetry && body.telemetry.latency_ms == null && ms != null) body = { ...body, telemetry: { ...body.telemetry, latency_ms: ms } }
@@ -1253,6 +1260,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // 2026-10-12): the held receipt of the step before it (a Save) — said in THIS step's message,
     // first, so "save + apply" reads as ONE confirmation; `lead.used` tells the caller it was said.
     const leadLines = lead && !lead.used ? lead.lines : []
+    // (12-06) which change a validation refusal is about: its target among the plan's own targets, else — an op whose action
+    // names no kind (an unknown capability) — among every kind's targets, read once and only when a refusal needs it
+    let everyTarget = null
+    const namerFor = (tg, list) => (r) => refusedOpName(tg, list[r.index]) || refusedOpName((everyTarget ||= collectTargets(host, allTargetKindNames())), list[r.index])
     const refusalPush = (text, { onScreen = false } = {}) => {
       const full = boardRefusalIn(text)
       if (full) { try { host?.widgets?.raiseBound?.(full) } catch { /* the words below still say it */ } }
@@ -1393,9 +1404,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           const producersNow = consumedProducers(allOps)
           const rest = allOps.filter(o => !producersNow.includes(o) && !getCapability(o?.action)?.query)
           if (rest.length) {
-            const gate = planOps(collectTargets(host, kindsOf(rest)), rest, await prepareOps(rest), capCtx)
+            const gateTargets = collectTargets(host, kindsOf(rest))
+            const gate = planOps(gateTargets, rest, await prepareOps(rest), capCtx)
             if (!gate.ok) {
-              const text = refusalText(gate.refusals)
+              const text = refusalText(gate.refusals, namerFor(gateTargets, rest))
               refusalPush(text)
               record({ member, outcome: text, outcomeData: { kind: 'refused', actions: rest.map(o => o.action) }, telemetry: { path, refused: true, voice } })
               return
@@ -1497,12 +1509,13 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const binds = []
       let needsCard = suggested !== 'apply'
       for (const o of fan) {
-        const one = planOps(collectTargets(host, kindsOf([o])), [o], { ...(await prepareOps([o])), keepTickers: keepTickers(railWordsRef.current, host, createdTickers([o])) }, capCtx)
+        const oneTargets = collectTargets(host, kindsOf([o]))
+        const one = planOps(oneTargets, [o], { ...(await prepareOps([o])), keepTickers: keepTickers(railWordsRef.current, host, createdTickers([o])) }, capCtx)
         if (one.ok) binds.push(approvalBinding(one, host))
         const guard = one.ok ? protectionRefusal(host, one, one.normalizedOps || [o]) : null   // W1.1 review NB-3: normalized
         // ⛔ CHART RAIL (hotfix 11-13): each chart's plan, before anything is proposed or written
         const railed = one.ok && !guard ? railOf(one, suggested === 'approved' ? 'approved' : decideMode(suggested, one)) : null
-        const why = !one.ok ? refusalText(one.refusals) : (guard ? `I didn't change anything: ${guard}` : railed)
+        const why = !one.ok ? refusalText(one.refusals, namerFor(oneTargets, [o])) : (guard ? `I didn't change anything: ${guard}` : railed)
         if (why) {
           refusalPush(why)
           record({ member, outcome: why, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
@@ -1563,8 +1576,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (!sp) return 'unsafe'
           const pre = []
           for (const part of sp.parts) {
-            const pp = planOps(collectTargets(host, kindsOf(part.ops)), part.ops, env, capCtx)
-            if (!pp.ok) return { text: refusalText(pp.refusals) }
+            const ppTargets = collectTargets(host, kindsOf(part.ops))
+            const pp = planOps(ppTargets, part.ops, env, capCtx)
+            if (!pp.ok) return { text: refusalText(pp.refusals, namerFor(ppTargets, part.ops)) }
             const g = protectionRefusal(host, pp, pp.normalizedOps || part.ops)
             if (g) return { text: `I didn't change anything: ${g}` }
             const rg = railOf(pp, 'apply', suggested === 'approved' ? 'approved' : 'apply')
@@ -1586,7 +1600,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         return
       }
       // (12-06 pl-b) the ops the refusal did not itself refuse were not done either — named by their own receipt lines
-      const why0 = refusalText(plan.refusals)
+      const why0 = refusalText(plan.refusals, namerFor(planTargets, ops))
       const text = `${why0}${notRunLine(why0, unrefusedLines(planTargets, ops, plan.refusals, env, capCtx), ops.length, { ran: ranThisTurn() })}`
       refusalPush(text)
       record({ member, outcome: text, outcomeData: { kind: 'refused', actions }, telemetry: { path, refused: true, actions, voice } })
@@ -2888,6 +2902,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // then starts its own; "do it for me" still finds it: guideStore keeps what was last shown)
     endForNewRequest()
     turnStart('send')
+    // carry-over tools: the turn that just ended (its planned + run actions) is what this one's request is guaranteed — never older
+    carryRef.current.begin(lastActionsRef.current)
     L().open('send', text)
     saidRef.current = text
     // ⛔ PENDING TASK: "yes" / "no" typed to "Is that your answer to my question about …?" — exactly as the two choices
@@ -3579,7 +3595,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!nl1) { // ── the legacy routed request: unchanged (not re-indented) ──
       // ⭐ option B (11-30): `full` = v1's budgeted pool (never an outside-budget domain); `outside` (study.*, an armed admin
       // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
-      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators }), { armed: studyArmed() })
+      // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
+      const chooseLines = chooseLinesOn()
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
@@ -3592,7 +3610,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       askedGroupsRef.current = null
       if (askedGroups.length) routeOpts.after = askedGroups
       const router = pickRouter()
-      const route = (m, t, o, x) => withOutsideBudget(router(m, t, o, x), outside, MANIFEST_CONTRACT.limits.maxCapabilities)
+      // (2026-12-07) carry-over tools, ⛔ only while UCT_AGENT_CARRYOVER is on (default OFF; off = master's request byte for
+      // byte): what the LAST turn planned or ran rides along, outside the budget (carryover.js: tools only — no context, refs
+      // or targets; marked `routing.carried`; first to drop on a new subject). A size drop's code is marked either way.
+      const carryOn = carryoverOn()
+      const carried = carryOn ? carryRef.current.carried() : []
+      const route = routeWith({ router, append: (r) => withOutsideBudget(r, outside, MANIFEST_CONTRACT.limits.maxCapabilities),
+        limit: MANIFEST_CONTRACT.limits.maxCapabilities, on: carryOn, carried,
+        newSubject: carryOn && isNewSubject(text, carried, { names: routeOpts.names, correct: routeOpts.correct }),
+        available: carryOn ? [...full, ...outside] : [], onCode: (c) => mark('usage', c) })
       let routed = route(full, text, routeOpts)
       lastRoutedRef.current = routed.routing ? routed.routing.selected : null
       mark('route', routed.routing ? `${routed.manifest.length}/${full.length}` : 'full')
@@ -3628,8 +3654,11 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // PLAN REPAIR a3k (12-07; blind review F1): for each short ref, the offered actions' target ADAPTERS that accept it, beside
         // the context (never in it: the model reads nothing new) — the server's plan validator tells an op aimed at a ref no
         // adapter of its action takes from one aimed at an unknown ref. An adapter that cannot be read: nothing is sent.
-        const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
-        if (accepts) b.refTargets = accepts
+        // ⛔ blind review B1 (#4152): ONLY while the server says it repairs plans — off, no adapter is asked and the request is master's
+        if (serverPlanRepair()) {
+          const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
+          if (accepts) b.refTargets = accepts
+        }
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }
       mark('turn:sent')

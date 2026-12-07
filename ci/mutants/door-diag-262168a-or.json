@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 262168a, wrong refusal: a formula-lane reply that declines because the opening range spends the formula engine's lookback budget is a lane limit (the script lanes have no such budget), so the turn goes to the script lanes. Broken once, the rail must turn red.",
+  "mutants": [
+    {
+      "id": "OR-1",
+      "mutant": "a lookback-budget refusal is not read as a lane limit",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if _LANE_LIMIT_SENTENCE.match(s) or _LANE_BUDGET_SENTENCE.match(s)]",
+      "to": "            if _LANE_LIMIT_SENTENCE.match(s)]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a.py",
+      "expectRed": "budget_refusal_goes_to_the_script_lane"
+    }
+  ]
+}

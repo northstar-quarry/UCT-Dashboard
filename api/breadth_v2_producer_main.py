@@ -34,6 +34,9 @@ class _H(BaseHTTPRequestHandler):
                         # informational only: health stays 200 (a non-200 would restart the service, and
                         # a blocked prune is exactly the state that must NOT be restarted away)
                         "archive_guard_level": prod._guard_status_safe().get("level")}
+            elif self.path.startswith("/custom-backfill"):
+                from api.services import breadth_custom_backfill as cbf
+                body = cbf.status()
             elif self.path.startswith("/exchange"):
                 from api.services import breadth_exchange_runner as exr
                 body = exr.status()
@@ -98,6 +101,10 @@ def main() -> None:
         from api.services import breadth_exchange_runner as exr
         threading.Thread(target=exr.loop, kwargs={"interval": int(os.environ.get("BREADTH_EXCH_TICK_SECS", "900"))},
                          daemon=True, name="exch-runner-loop").start()
+    # (owner 2026-12-06) Monitor custom columns: their point-in-time history, next to the daily files it reads.
+    # Its own thread, off unless BREADTH_CUSTOM_BACKFILL=1; it never touches the producer's tick.
+    from api.services import breadth_custom_backfill as cbf
+    cbf.start_thread()
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), _H).serve_forever()
 
 

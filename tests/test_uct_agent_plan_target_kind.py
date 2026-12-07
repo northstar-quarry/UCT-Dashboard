@@ -205,3 +205,25 @@ def test_run_turn_drops_a_malformed_map_before_the_validator(on):
     # its own i1 entry would be a3k if it were read — but a key the context does not publish drops the WHOLE map
     out = run(c, ref_targets={"i1": ["indicators"], "zz9": ["chart"]})
     assert len(c.calls) == 1 and "plan_fault" not in out["usage"]
+
+
+# ── blind review B1 (#4152): the browser sends refTargets ONLY while the server repairs plans ───────────────────────────────
+def _config(monkeypatch):
+    monkeypatch.setattr(rx, "is_paid_user", lambda u: True)
+    from api.middleware.auth_middleware import get_current_user_with_plan
+    app = FastAPI()
+    app.include_router(rx.router)
+    app.dependency_overrides[get_current_user_with_plan] = lambda: {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a01", "plan": "pro", "role": "admin"}
+    r = TestClient(app, raise_server_exceptions=False).get("/api/agent/config")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_config_says_plan_repair_only_while_the_flag_is_exactly_1(monkeypatch):
+    monkeypatch.delenv(turn.PLAN_REPAIR_ENV, raising=False)
+    assert "plan_repair" not in _config(monkeypatch)
+    for v in ("0", "true", "on"):
+        monkeypatch.setenv(turn.PLAN_REPAIR_ENV, v)
+        assert "plan_repair" not in _config(monkeypatch)
+    monkeypatch.setenv(turn.PLAN_REPAIR_ENV, "1")
+    assert _config(monkeypatch)["plan_repair"] is True

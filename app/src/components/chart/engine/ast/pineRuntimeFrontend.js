@@ -4943,6 +4943,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⛔ A BINDING WINS — the `if (bound)` above returns before this — for the
       // same reason `ownTimeframeOf` consults one first: `period = "60"` is a
       // legal v2/v3 line and means hourly.
+      if (node.name === 'timeframe.main_period') return true
       return OWN_TF_NAMES.has(node.name) && !legacyPeriodUndeclared(node.name, pineVersion)
     }
     // ⛔ A `str.*` THAT RETURNS A STRING IS TEXT; one that returns a NUMBER is
@@ -5833,6 +5834,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (containsRunTostring(node[k], depth + 1)) return true
     }
     for (const a of node.args || []) if (containsRunTostring(a && a.value !== undefined ? a.value : a, depth + 1)) return true
+    return false
+  }
+  /** ⭐ coverage C item 8 (2026-12-06) — A SERVED `str.*` THE COLUMNAR LANE CANNOT FOLD.
+   *  `TEXT_FNS` is served by this lane's call arm, but a subtree reading no slot was routed to the
+   *  columnar lane first, which refused `str.length(str.substring(…))` and `str.tonumber("1.5")`
+   *  as `pine:builtin` before the arm that serves them was reached. ⛔ The one case the columnar
+   *  lane DOES answer — `str.length` / `contains` / `startswith` / `endswith` over string literals,
+   *  folded statically — keeps its route, so no build it already served changes. */
+  const COLUMNAR_FOLDED_STR = new Set(['str.length', 'str.contains', 'str.startswith', 'str.endswith'])
+  const containsServedText = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 32) return false
+    // `timeframe.main_period` is text this lane serves and the columnar lane does not hold
+    if (node.type === 'name' && node.name === 'timeframe.main_period' && !env.has(node.name)) return true
+    if (node.type === 'call' && Object.prototype.hasOwnProperty.call(TEXT_FNS, node.name)
+        && !definedNames.has(node.name)) {
+      const given = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
+      if (!(COLUMNAR_FOLDED_STR.has(node.name) && given.every((g) => g && g.type === 'string'))) return true
+    }
+    for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
+      if (containsServedText(node[k], depth + 1)) return true
+    }
+    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1)) return true
     return false
   }
   /** `<family>.all` — the family's live objects, oldest first. */
@@ -8610,6 +8633,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ? { yes: { lo: 0, hi: k.hi }, no: { lo: k.lo, hi: Infinity } }
       : { yes: { lo: k.lo, hi: Infinity }, no: { lo: 0, hi: k.hi } }
   }
+  /** coverage-b3: the arms of the `if` chain `list[from..to]` when each is ONE expression line
+   *  (no nested block), else `null`. `na` is true when no final `else` (an unmatched chain is `na`). */
+  const blockArmExprs = (list, from, to) => {
+    const exprs = []
+    let finalElse = false
+    for (let k = from; k <= to; k += 1) {
+      const st = list[k]
+      if (!st || !Array.isArray(st.sub) || st.sub.length !== 1) return null
+      const line = st.sub[0]
+      if (!line || !Array.isArray(line.header) || (line.sub && line.sub.length)) return null
+      if (k > from) {
+        const h = st.header || []
+        if (!(h[0] && h[0].kind === 'ident' && h[0].value === 'else')) return null
+        if (!(h[1] && h[1].kind === 'ident' && h[1].value === 'if')) finalElse = true
+      }
+      let e
+      try { e = parseWholeExpression(line.header) } catch { return null }
+      if (!e) return null
+      exprs.push(e)
+    }
+    return { exprs, na: !finalElse }
+  }
   const offsetRange = (e, at, scope, depth = 0, refine = null) => {
     if (!e || typeof e !== 'object' || depth > 32) return null
     if (e.type === 'number') return Number.isFinite(e.value) ? { lo: e.value, hi: e.value } : null
@@ -8646,6 +8691,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (e.type === 'name' && scope) {
       const s = scope.lookup(e.name)
+      // coverage-b3: a block-valued `if` binding is the union of its arms (an unmatched chain is `na`,
+      // which reads the current bar, C29). Test + mutant: runtime/__tests__/blockIfOffsetRange.test.js.
+      if (s !== null && blockArmDefs.has(s) && !loopRanges.has(s)) {
+        const def = blockArmDefs.get(s)
+        const rs = def.exprs.map((x) => offsetRange(x, at, def.scope, depth + 1, refine))
+        if (rs.some((r) => !r)) return null
+        const u = { lo: Math.min(...rs.map((r) => r.lo)), hi: Math.max(...rs.map((r) => r.hi)) }
+        return def.na ? { ...mayNa(u, ...rs), na: true } : mayNa(u, ...rs)
+      }
       // ⭐⭐ A1 — A PARAMETER ITS CALL SITE PASSES PER BAR may hold any number, or `na`: the whole
       // line, marked `series` so only `boundedSlotOffset`'s A1 branch can size a ring on it; a
       // frame local bound once to an expression over such parameters (`frameLocalDefs`, never
@@ -8951,6 +9005,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  function body binds `name = expr` (never `var`, never reassigned anywhere in
    *  the script; `/` and `%` are refused downstream by the fold: T17), and read only by `frameSubstitute`. */
   const frameLocalDefs = new Map()
+  /** coverage-b3: a name bound ONCE to a block-valued `if` whose every arm is one expression line
+   *  (`ix2 = if c1 \n i + p + 1 \n else \n i + p`, reees/TA/11 `div_bull`), by slot: the arms'
+   *  parse expressions, the scope they were written in, and whether no final `else` leaves it `na`.
+   *  Read only by `offsetRange` (the union of the arms' ranges). Never reassigned anywhere. */
+  const blockArmDefs = new Map()
 
   /** ⭐⭐ W4-T9 — THE FRAME'S NAMES, ANSWERED IN ONE PLACE (`constValueOf`'s and
    *  `foldConstNode`'s substitution, which were two copies). A parameter the call
@@ -9606,7 +9665,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return num(ms)
       }
       const first = given[0]
-      const zoned = !!first && (first.type === 'string' || isExchangeZoneNode(first, scope)
+      // coverage-b3: seven arguments are always (zone, y, mo, d, h, mi, s). Pine has no
+      // other seven-argument form, so the zone need not be a shape this test can read
+      // (a `simple string` parameter, chrono_utils/7 `init`). `clockZoneOf` still refuses
+      // a zone not fixed before bar 0 by name. Test + mutant: runtimeClockCalls.test.js.
+      const zoned = !!first && (given.length === 7 || first.type === 'string' || isExchangeZoneNode(first, scope)
         || holdsText(first, scope) || typeof constantArgOf(first, scope).text === 'string')
       const zone = zoned ? clockZoneOf(first, scope, at, 'timestamp') : clockZoneOf(undefined, scope, at, 'timestamp')
       const parts = zoned ? given.slice(1) : given.slice()
@@ -9944,6 +10007,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // this run prints (`str.tostring`), which the columnar lane refuses.
         && !objectAllName(node)
         && !((objectsInRun || !atObjectDoor) && containsRunTostring(node))
+        // ⛔ not at the object door, which keeps master's route (objectDoorGate.test.js)
+        && !(!atObjectDoor && containsServedText(node))
         && !(objectsInRun && containsObjectEnum(node))
         // ⭐ AND A SORT DIRECTION IS A STRING, NOT A COLUMN — same reason as the
         // drawing enums one line up. Handling `order.*` in the name branch is
@@ -10208,6 +10273,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const atVersion = versionAt(node.tok, pineVersion)
           notePeriodRead('timeframe.period', atVersion)
           return str(periodTextOf(lanePeriod, atVersion))
+        }
+        // ⭐ coverage C item 8 (2026-12-06) — `timeframe.main_period` (v6) is THE CHART'S timeframe
+        // in every context, a requested one included: the same text `timeframe.period` reads on the
+        // chart, from the same reader. ⛔ v6 only — below v6 the name is not Pine's and stays refused.
+        if (node.name === 'timeframe.main_period' && versionAt(node.tok, pineVersion) >= 6
+            && scope.lookup(node.name) === null && !env.has(node.name)) {
+          const mainVersion = versionAt(node.tok, pineVersion)
+          notePeriodRead('timeframe.period', mainVersion)
+          return str(periodTextOf(lanePeriod, mainVersion))
         }
         const slot = scope.lookup(node.name)
         if (slot !== null) return read(slot)
@@ -16143,9 +16217,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐ THE CHAIN IS `lowerIfChainInto`'S — collection, source-ordered
           // lowering and the nested-never-flattened shape all live there, shared
           // with the function-body form. This site owns only the loop index.
+          const chainAt = i
           const chain = lowerIfChainInto(list, i, toks.slice(eqBlk + 2), scope, mkArm)
           i = chain.next
           blk = [chain.stmt]
+          if (!once && !mut.mutated.has(nameTok.value)) {
+            const armDef = blockArmExprs(list, chainAt, chain.next)
+            if (armDef) blockArmDefs.set(slot, { ...armDef, scope })
+          }
         } else {
           // ⭐ THE SWITCH IS `lowerSwitchInto`'S — shared with the `:=` form.
           blk = lowerSwitchInto(st.sub, toks.slice(eqBlk + 2), scope, mkArm,
