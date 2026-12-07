@@ -755,6 +755,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
 REFUSALS: Mapping[str, str] = {
     **GUARD_REFUSALS,
     # ⭐ THE NAMED-INDICATOR LIBRARY (`named_indicators.py`)
+    # ⭐⭐ (2026-12-06 exam class R) an addition asked in the same pane, answered without building it here
+    "envelope:same-pane-unbuilt": (
+        "the assistant did not add what you asked for to the same pane as your indicator, so nothing was changed"),
     "named:formula": (
         "the UCT Agent did not build that named indicator to UCT's checked formula, so nothing was changed"),
     "named:unchecked": (
@@ -1551,7 +1554,14 @@ SAME_PANE_RULE = (
     "the door writes that second indicator from it. When one request asks for both (a line that belongs here and an "
     "oscillator that does not, \"add a 50 SMA and RSI 14 below\" on lines of price), make the CHANGE for the part that "
     "belongs here and hand the other on in `note` the same way. Never refuse it as one placement per indicator without "
-    "that note.\n")
+    "that note.\n"
+    # ⭐⭐ (2026-12-06 exam classes R and S) the member's own words about WHERE win over the placement rule above
+    "  * \"IN THE SAME PANE\" (\"add a 9 SMA of it in the same pane\", \"put the ATR in this pane too\") is the member "
+    "choosing the placement: ALWAYS a CHANGE here with add_output, whatever its scale (say in `reply` that it shares "
+    "this pane's one scale), never a second indicator and never an answer in words.\n"
+    "  * \"MOVE <a line> TO ITS OWN PANE\" (or \"to the price pane\", \"onto the candles\") keeps that line: never "
+    "remove_output and never hide it. One indicator draws in one place, so the move is set_placement (pane or price) "
+    "of this indicator with every line kept, and `reply` says the whole indicator moved with it.\n")
 
 #: ⭐⭐ (2026-12-02, variety set, a sealed run) AN INDICATOR IS BUILT FOR EVERY CHART. A reusable indicator was refused
 #: because of the CURRENT chart's symbol (a fund with no earnings), not because of its logic.
@@ -5794,6 +5804,121 @@ def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     if _soft_refusal(refused):
         return
     raise refused
+
+
+#: ⭐⭐ (2026-12-06 exam class R) "ADD X IN THE SAME PANE" IS A CHANGE OF THIS INDICATOR. "Add RSI 14 in the same pane"
+#: on an EMA over price was answered in words, with RSI written as a second indicator of its own (`SAME_PANE_RULE`'s
+#: other-placement branch): nothing was built in the indicator being made. The member's words chose the placement.
+SAME_PANE_GATE = "envelope:same-pane-unbuilt"
+_SAME_PANE_WORDS = re.compile(
+    r"\b(?:in|on|into|onto|to)\s+(?:the\s+)?(?:same|this|that|existing|current)\s+(?:pane|panel|window|sub-?pane)\b"
+    r"|\bsame\s+(?:pane|panel)\b", re.I)
+_ADDITION_WORDS = re.compile(r"\b(?:add|adds|adding|plot|put|draw|show|include|overlay|stick|also|too)\b", re.I)
+
+
+def asks_same_pane_addition(message: Any, view: Any) -> bool:
+    """Do the member's words add something IN THE SAME PANE as the indicator in the (non-empty) view?"""
+    return (isinstance(message, str) and isinstance(view, Mapping) and not view.get("empty")
+            and isinstance(view.get("definition"), Mapping)
+            and bool(_SAME_PANE_WORDS.search(message)) and bool(_ADDITION_WORDS.search(message))
+            and move_target(message) is None)
+
+
+def check_same_pane_built(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """⭐⭐ (exam class R) An addition asked IN THE SAME PANE comes back as a change that adds an output here (or a
+    question). Anything else (an answer in words, `unsupported` with the part handed on as a second indicator) is sent
+    back for its repair. Run only while a repair call is left: the last attempt keeps what it had."""
+    if not asks_same_pane_addition(message, view) or envelope.get("disposition") == "clarify":
+        return
+    ops = envelope.get("ops") or []
+    if envelope.get("disposition") in (None, "change") and any(
+            isinstance(o, Mapping) and o.get("op") == "add_output" for o in ops):
+        return
+    raise _Refused(
+        SAME_PANE_GATE,
+        "the member asked for it IN THE SAME PANE as the indicator in the view: the member chose the placement, so it "
+        "is a CHANGE of this indicator, never a second indicator and never an answer in words. Add its outputs here "
+        "with add_output (disposition change, no `" + SECOND_INDICATOR_NOTE + "` note); they share this pane and its "
+        "one scale: say so in `reply`, and where the scales differ, that the smaller one reads flat beside the other.")
+
+
+#: ⭐⭐ (2026-12-06 exam class S) "MOVE <a line> TO ITS OWN PANE" KEEPS THE LINE. It came back as remove_output of that
+#: line (the rest handed on as a second indicator, or nothing): the line the member asked to move was gone. One
+#: indicator draws in one place, so a move is the indicator's placement, every line kept (`mend_move_kept`).
+MEND_MOVE_KEPT = "move-kept"
+_MOVE_VERB = r"\b(?:move|moving|put|place|shift|send|relocate|bring|drag|switch)\b"
+_TO_OWN_PANE = re.compile(
+    _MOVE_VERB + r"[^.?!]{0,80}?\b(?:to|into|onto|in|on)\s+(?:its|their|a|an|the)\s+"
+    r"(?:own|separate|new|lower|different)\s+(?:pane|panel|window|sub-?pane)\b"
+    r"|" + _MOVE_VERB + r"[^.?!]{0,80}?\b(?:to|into|in)\s+(?:a\s+)?(?:sub-?pane|lower\s+pane)\b"
+    r"|" + _MOVE_VERB + r"[^.?!]{0,80}?\bbelow\s+(?:the\s+)?(?:price|chart|candles)\b", re.I)
+_TO_PRICE = re.compile(
+    _MOVE_VERB + r"[^.?!]{0,80}?\b(?:to|into|onto|on|over)\s+(?:the\s+)?(?:price(?:\s+(?:pane|panel|chart|scale))?"
+    r"|main\s+(?:pane|panel|chart)|candles?|candlesticks?)\b", re.I)
+_MOVE_ALSO_REMOVES = re.compile(r"\b(?:remove|delete|drop|hide|get\s+rid|without|instead\s+of|replace|take\s+\w+\s+out)\b",
+                                re.I)
+MOVE_KEPT_LINE = ("Nothing was removed: one indicator draws in one place, so the whole indicator moved {where}, with "
+                  "every line kept.")
+MOVE_ALREADY_LINE = "Nothing was removed: the indicator already draws {where}, with every line kept."
+_MOVE_WHERE = {"pane": "to its own pane", "price": "onto the price chart"}
+
+
+def move_target(message: Any) -> Optional[str]:
+    """"pane" or "price" when the member's words MOVE something there (and remove nothing), else None."""
+    if not isinstance(message, str) or _MOVE_ALSO_REMOVES.search(message):
+        return None
+    if _TO_OWN_PANE.search(message):
+        return "pane"
+    if _TO_PRICE.search(message):
+        return "price"
+    return None
+
+
+def mend_move_kept(envelope: Any, message: Any, view: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (exam class S) In a MOVE turn, a remove_output (or a hide) of a line the view draws is taken out, and the
+    move is made as the indicator's placement (`set_placement`) when it is not already there; a second indicator
+    handed on for the moved line is dropped (it would draw it twice), and the reply says what happened. Never raises."""
+    try:
+        target = move_target(message)
+        if (target is None or not isinstance(envelope, Mapping)
+                or envelope.get("disposition") not in (None, "change") or not isinstance(envelope.get("ops"), list)):
+            return envelope, False
+        visible = _visible_view_outputs(view)
+        ops: List[Any] = []
+        lost = False
+        for o in envelope["ops"]:
+            if isinstance(o, Mapping) and o.get("output") in visible:
+                if o.get("op") == "remove_output":
+                    lost = True
+                    continue
+                if o.get("op") == "set_style" and o.get("hidden") is True:
+                    lost = True
+                    rest = {k: v for k, v in o.items() if k != "hidden"}
+                    if set(rest) - {"op", "output"}:
+                        ops.append(rest)
+                    continue
+            ops.append(o)
+        if not lost:
+            return envelope, False
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        placement = (d or {}).get("placement")
+        placement = placement.get("target") if isinstance(placement, Mapping) else placement
+        placement = "price" if placement == "price" else "pane"
+        if placement != target and not any(isinstance(o, Mapping) and o.get("op") == "set_placement" for o in ops):
+            ops.append({"op": "set_placement", "target": target})
+        out = dict(envelope)
+        note = out.get("note")
+        if isinstance(note, str) and note.strip().casefold().startswith(SECOND_INDICATOR_NOTE.casefold()):
+            out.pop("note", None)
+        line = (MOVE_KEPT_LINE if placement != target else MOVE_ALREADY_LINE).format(where=_MOVE_WHERE[target])
+        if ops:
+            out["ops"], out["reply"] = ops, line
+        else:
+            out.update(disposition="answer", ops=[], reply=line)
+        return out, True
+    except Exception:                              # noqa: BLE001 -- a mend never breaks a turn
+        logger.exception("[converse] mend_move_kept failed")
+        return envelope, False
 
 
 def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
@@ -17284,6 +17409,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_EMPTY_REPLY]
         if unheld_choices:
             mended = list(mended) + [MEND_UNHELD_CHOICE]
+        candidate, move_kept = mend_move_kept(candidate, message, view)   # (exam S) a moved line is kept
+        if move_kept:
+            mended = list(mended) + [MEND_MOVE_KEPT]
         if mended:
             # shape only: WHICH mends, never what they touched
             logger.info("[converse] mended %s on attempt=%d", ",".join(mended), attempts)
@@ -17300,6 +17428,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 raise _Refused(REPLAYED_GATE, "this is the patch you already sent on an earlier attempt; change it")
             check_not_cut(msg)                                 # (F022) a fragment cut at the output limit, said so
             envelope = check_envelope(candidate, revision, view)
+            if not final:
+                check_same_pane_built(envelope, message, view)   # (exam R) "in the same pane" builds here
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
             if not final:
