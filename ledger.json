@@ -39180,6 +39180,56 @@
     "CSTL",
     "APTV"
    ]
+  },
+  {
+   "id": "cloud/47755835483-1/COV-def-dd-arrows",
+   "at": "2026-12-07T05:23:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "JBHT",
+    "SRRK",
+    "SJM",
+    "RSSS",
+    "OPTT",
+    "UCB",
+    "IACQ",
+    "SXT",
+    "LQDA",
+    "AHRT",
+    "UTI",
+    "BFST",
+    "KLIC"
+   ],
+   "reused": [
+    "JBHT",
+    "SRRK",
+    "SJM",
+    "RSSS",
+    "OPTT",
+    "UCB",
+    "IACQ",
+    "SXT",
+    "LQDA",
+    "AHRT",
+    "UTI",
+    "BFST",
+    "KLIC"
+   ]
+  },
+  {
+   "id": "cloud/47755835483-1/COV-def-tabs",
+   "at": "2026-12-07T05:23:17+00:00",
+   "source": "cloud",
+   "tickers": [
+    "SIMA",
+    "ADSE",
+    "HBIO"
+   ],
+   "reused": [
+    "SIMA",
+    "ADSE",
+    "HBIO"
+   ]
   }
  ]
 }
