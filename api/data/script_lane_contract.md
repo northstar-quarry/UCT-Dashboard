@@ -58,7 +58,8 @@ More output types, each drawn by the chart:
   object is refused.
 - `fill`: the area between two edges, `between: [a, b]`, each a `line`, `histogram` or `value` output, or a built-in
   series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
-  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`).
+  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`). A GRADIENT FILL is
+  this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
 - `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.

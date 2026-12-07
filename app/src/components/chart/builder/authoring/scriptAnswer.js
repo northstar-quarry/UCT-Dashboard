@@ -322,6 +322,8 @@ export function scriptEntry({ script, reply, verdict, rounds = 0 }) {
       name: script.name || '', pine: script.pine, runs: verdict.runs, attaches: verdict.attaches, state: verdict.state,
       // (only when true: an entry that is not being checked is the shape it always was)
       ...(checking ? { checking: true } : {}),
+      // ⭐ (2026-12-06, diag fc76b4b class V) a companion split off beside the bench (`workingScript.scriptOfEntry`)
+      ...(script.companion === true ? { companion: true } : {}),
     },
   }
 }

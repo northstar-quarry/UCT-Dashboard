@@ -123,6 +123,18 @@ describe('⭐⭐ `timestamp` in the run', () => {
     const r = refusalOf(`${HEAD5}${STATE}plot(timestamp("Asia/Tokyo", 2024, 1, 2, 10, 0) + x)\n`)
     expect(r.message).toMatch(/Asia\/Tokyo/)
   })
+  // coverage-b3: SEVEN ARGUMENTS ARE ALWAYS (zone, y, mo, d, h, mi, s). Pine has no other
+  // seven-argument `timestamp`. A zone held by a `simple string` PARAMETER (chrono_utils/7
+  // `init(this, refTimezone, chTimezone, from, to)`, trailing-take-profit) is not a literal the
+  // shape test can see, so the call counted 7 parts and refused `runtime:builtin-args`.
+  it('seven arguments: the first is the zone, even held by a parameter', () => {
+    const [o] = runAll(`${HEAD5}${STATE}f(simple string tz, int y) => timestamp(tz, y, 1, 2, 15, 0, 0)\nplot(f("UTC", 2024) - timestamp(syminfo.timezone, 2024, 1, 2, 10, 0) + x * 0)\n`)
+    expect(o[0]).toBe(0)
+  })
+  it('⛔ seven arguments whose zone is not fixed before bar 0 refuse by the zone, not the count', () => {
+    const r = refusalOf(`${HEAD5}${STATE}tz = close > open ? "UTC" : "UTC+1"\nplot(timestamp(tz, 2024, 1, 2, 15, 0, 0) + x)\n`)
+    expect(r.guard).toBe('runtime:clock-zone')
+  })
   it('⛔ the script\'s own `timestamp` is never replaced', () => {
     const [o] = runAll(`//@version=4\nstudy("t")\n${STATE}timestamp(a, b, c) => a + b + c\nplot(timestamp(1, 2, 3) + x * 0)\n`)
     expect(o[0]).toBe(6)
