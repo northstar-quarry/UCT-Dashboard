@@ -10,7 +10,8 @@
 // the selection; a single-chart board needs no selection at all.
 
 import { addableRows } from './capabilities/indicatorEdits'
-import { resolvedTicker, isReservedWord, PRONOUNS } from './nl/tickers'
+import { resolvedTicker, isReservedWord, PRONOUNS, groundingOf } from './nl/tickers'
+import { plainSymbolWord, lexiconFor } from './nl/lexicon'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
 import { CLICK_ACT_NP } from './clickRef'
 import { namedAnchorRelation, wholeLinesNamed, clickLineMatch, clickLineHits, activeText, relationAnchor, blankStated, negatedClick, withoutExclusions, excludedCharts, everyExceptSet, withoutAnchorRel } from './spatialCheck'
@@ -669,6 +670,70 @@ export function chartNameWord(text, charts = []) {
   const s = String(text || '')
   const nm = NAMED.exec(s)
   return nm && !chartQualifier(s, charts) && !STATE_NAMED.test(s) ? nm[1] : null
+}
+
+/** Every word the member put in a chart's place ("the AMD chart", "the nvidia chart") that no board chart answers to
+ *  (chartQualifier: its ticker, a company name the search resolved, what it shows; a timeframe or state description is not a
+ *  name), as typed. The ticker search is run for these before the gates read the sentence (useAgent). */
+export function chartNameWords(text, charts = []) {
+  const out = []
+  let rest = String(text || '')
+  for (let m = NAMED.exec(rest); m; m = NAMED.exec(rest)) {
+    if (!chartQualifier(m[0], charts) && !STATE_NAMED.test(m[0]) && !TF_NAMED.test(m[0])) out.push(m[1])
+    rest = rest.slice(m.index + m[0].length)
+  }
+  return out
+}
+// ⭐ ABSENT NAMED CHART (safety, T3; the bd10 single-chart probe 12-06): "switch the AMD chart to hourly" on a board showing only
+// NVDA switched NVDA. Of those words, the ones UCT's ticker search grounded as a security (a ticker, or one company's name) that
+// no board chart shows — not as its symbol, nor as a symbol it compares — name a chart the board does not have.
+// ⭐ AUDIT-1 F1/F2/F3 (#4099): FAIL CLOSED. With no verdict at all (the search did not answer in time, or failed — a failed
+// lookup, its near-ticker lookup included, is never cached), any word that is not plainly a word (reserved, a pronoun, or one of
+// UCT's own lexicon words) counts as a missing chart too; and so does a word the search called unknown but either typed as a ticker
+// (tickerTokens: capitals or $) or one edit from a real ticker (the search's own suggestion, "amdd" → AMD); and a company name
+// the search found several tickers for, none of them shown.
+function absentChartNames(text, charts = [], host = null) {
+  const shown = new Set(charts.flatMap(c => [c?.symbol, ...(c?.cs?.comparisonSymbols || []).map(x => x?.sym)]).filter(Boolean).map(x => resolvedTicker(x)))
+  const typed = new Set(tickerTokens(text).filter(t => t.caps || t.dollar).map(t => t.upper))
+  // plainly NOT a security, whatever the search would say: a word UCT itself uses (the lexicon's own words: capability, phrase and
+  // board words; reserved words and pronouns never get this far — the filter below drops them first). Not "one edit from such a
+  // word": with no verdict, "amdd" may be a ticker.
+  const { words } = lexiconFor(host)
+  const plainWord = (w) => words.has(String(w).toLowerCase())
+  const missing = (w) => {
+    const g = groundingOf(String(w).toUpperCase())
+    if (!g) return !plainWord(w)
+    if (g.kind === 'ticker' || g.kind === 'name') return true
+    if (g.kind === 'ambiguous') return !(g.candidates || []).some(c => shown.has(c.ticker))
+    return g.kind === 'unknown' && (!!g.suggestion || (typed.has(String(w).toUpperCase()) && plainSymbolWord(w, host)))
+  }
+  return chartNameWords(text, charts).filter(w => !isReservedWord(w) && !PRONOUNS.has(w.toLowerCase()) && !shown.has(resolvedTicker(w)) && missing(w))
+}
+/** A plan op that changes an EXISTING board chart the words do not name: the words name a chart the board does not have
+ *  (absentChartNames), and the op is on another chart — one the plan does not itself load that ticker onto ("pull up the AMD
+ *  chart" planned as a symbol change of the chart, and that chart's other changes, stand). → { ask } or null. It only ever
+ *  adds a question: no op is redirected or dropped. */
+export function absentNamedChartAsk({ host, ops, text, getTargetKind, getCapability }) {
+  const charts = host?.charts?.list?.() || []
+  // a ticker shown on a chart's CLOSED tab is on the board: closedTabNamed says so in its own words (below in screenDeicticOps)
+  const shut = closedTabNamed(text, host)
+  const absent = absentChartNames(text, charts, host).filter(w => resolvedTicker(w) !== shut)
+  if (!absent.length) return null
+  const chartOf = (o) => {
+    const cap = getCapability(o?.action)
+    const kind = cap ? getTargetKind(cap.target) : null
+    if (!kind || cap.query) return null
+    const snap = (kind.list(host) || []).find(x => x.ref === o.target)
+    const w = o?.args?.widget
+    return (snap && chartRefOf(kind, snap)) || (typeof w === 'string' && w ? charts.find(c => c.ref === w || String(c.ref).startsWith(`${w}~`))?.ref || null : null)
+  }
+  const wanted = new Set(absent.map(w => resolvedTicker(w)))
+  const loads = new Set((ops || []).filter(o => Object.values(o?.args || {}).some(v => typeof v === 'string' && wanted.has(resolvedTicker(v)))).map(chartOf).filter(Boolean))
+  for (const o of ops || []) {
+    const c = chartOf(o)
+    if (c && !loads.has(c)) return { ask: { text: `${absent[0]} isn't on your board. Which chart do you mean?`, choices: charts.map(x => ({ ref: x.ref, label: x.label })), action: o.action } }
+  }
+  return null
 }
 
 /**
@@ -1534,6 +1599,10 @@ function clauseTargets({ host, ops, text, getTargetKind, getCapability, parse })
 
 export function screenDeicticOps({ host, ops, text, getTargetKind, getCapability, parse = null, subject = null }) {
   if (!pointsAtChart(text, { chartOp: true, charts: host?.charts?.list?.() || [] })) return null
+  {
+    const absent = absentNamedChartAsk({ host, ops, text, getTargetKind, getCapability })
+    if (absent) return absent
+  }
   if (planIsExceptSet({ host, ops, text, getTargetKind, getCapability, subject })) return null
   {
     const per = clauseTargets({ host, ops, text, getTargetKind, getCapability, parse })
