@@ -14986,6 +14986,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
+    if door_value is None:
+        result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
+    result = without_internal_ids(result)                              # ⭐⭐ (speed5) never a catalogue code, any lane
     latency_ms = int((time.monotonic() - started) * 1000)
     outcome = result.get("turn") if result.get("ok") else result.get("gate")
     try:
@@ -16984,6 +16987,95 @@ def _read_name_index() -> Tuple["re.Pattern[str]", Dict[str, str]]:
     names = {n: next(iter(t)) for n, t in owners.items() if len(t) == 1}
     alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     return re.compile(r"(?<![\w])(?:" + alt + r")(?![\w])"), names
+
+
+def _said_after(out: Dict[str, Any], reply: str) -> None:
+    """Set the turn's reply, and the envelope's when it carries one."""
+    out["reply"] = reply
+    envelope = out.get("envelope")
+    if isinstance(envelope, Mapping) and "reply" in envelope:
+        out["envelope"] = {**envelope, "reply": reply}
+
+
+def with_built_truth_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5, blind honesty review) A BUILT reply READ AGAINST WHAT WAS BUILT, on every lane:
+      - a hidden plot's invented purpose ("so the script can be used in alerts") becomes the true one when the program
+        sets no alert (`reply_claims.hidden_plot_reasons_cut`);
+      - a mark on the NET insider read compared with zero says it marks only the sessions one side outweighed
+        (`reply_claims.narrowed_condition_lines`), read off the patch's trees or the script;
+      - a Pine shade the member asked to be see-through, written opaque, is given transparency 80
+        (`reply_claims.translucent_pine`); the admission verdict is re-read for the changed script.
+    (A formula's background shade is always drawn at `SIGNAL_BG_OPACITY`, whatever colour the op names.)
+    Returns a NEW result; never raises (the result as it came)."""
+    from api.services import reply_claims
+    out = dict(result)
+    try:
+        if out.get("ok") is not True or out.get("turn") not in ("patch", "script", "js"):
+            return out
+        envelope = out.get("envelope") if isinstance(out.get("envelope"), Mapping) else {}
+        script = dict(out["script"]) if isinstance(out.get("script"), Mapping) else {}
+        if out.get("turn") == "script" and isinstance(script.get("pine"), str):
+            pine, n = reply_claims.translucent_pine(message, script["pine"])
+            if n:
+                script["pine"] = pine
+                if "admission" in script:
+                    from api.services import pine_authoring, runtime_definitions
+                    admission = runtime_definitions.script_answer_admission(
+                        pine, pine_authoring.script_capabilities(pine))
+                    if admission is not None:
+                        script["admission"] = admission
+                    else:
+                        script.pop("admission", None)
+                out["script"] = script
+        source = str(script.get("source") or script.get("pine") or "")
+        reply = str(out.get("reply") or "")
+        said = reply_claims.hidden_plot_reasons_cut(reply, source) if source else reply
+        lines = reply_claims.narrowed_condition_lines(said, envelope.get("ops") or [], source)
+        said = " ".join([said.strip()] + lines).strip()
+        if said != reply:
+            _said_after(out, said)
+    except Exception:                              # noqa: BLE001 -- the reply as the lane wrote it
+        logger.exception("[converse] the built-truth pass failed")
+        return dict(result)
+    return out
+
+
+def without_internal_ids(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5) NO MEMBER READS AN INTERNAL CATALOGUE CODE (`EV-FSI-D0`, `SCR:IV_RANK`), on any lane or
+    turn: the reply, a refusal's reason, the envelope's reply, and each clarify card's text and choice labels are
+    scrubbed (`reply_claims.scrub_internal_ids`). The ops and the script keep their ids: they are code, not words.
+    Returns a NEW result; never raises."""
+    from api.services import reply_claims
+    scrub = reply_claims.scrub_internal_ids
+    out = dict(result)
+    try:
+        for k in ("reply", "reason"):
+            if isinstance(out.get(k), str):
+                out[k] = scrub(out[k])
+        envelope = out.get("envelope")
+        if isinstance(envelope, Mapping):
+            env = dict(envelope)
+            if isinstance(env.get("reply"), str):
+                env["reply"] = scrub(env["reply"])
+            if isinstance(env.get("questions"), list):
+                qs = []
+                for q in env["questions"]:
+                    if isinstance(q, Mapping):
+                        q = dict(q)
+                        for k in ("text", "why", "help"):
+                            if isinstance(q.get(k), str):
+                                q[k] = scrub(q[k])
+                        if isinstance(q.get("choices"), list):
+                            q["choices"] = [({**c, **{k: scrub(c[k]) for k in ("label", "text", "hint")
+                                                      if isinstance(c.get(k), str)}}
+                                             if isinstance(c, Mapping) else scrub(c)) for c in q["choices"]]
+                    qs.append(q)
+                env["questions"] = qs
+            out["envelope"] = env
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the internal-id scrub failed")
+        return dict(result)
+    return out
 
 
 def unserved_named(message: Any) -> List[Dict[str, str]]:
