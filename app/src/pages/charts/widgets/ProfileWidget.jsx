@@ -185,6 +185,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Stock Profile settings"
+          aria-label="Stock Profile settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
       </div>
 

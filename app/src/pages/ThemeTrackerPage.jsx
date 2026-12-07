@@ -3,6 +3,7 @@ import { useWidgetDoor } from './charts/widgetDoors'
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback, useContext, lazy, Suspense, memo } from 'react'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 import { createPortal } from 'react-dom'
 import { useUctHeaderSlotAlways, useUctControlsSlot, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import useMobileSWR from '../hooks/useMobileSWR'
@@ -409,6 +410,8 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
 // widget's overflow:hidden can never clip it — it floats on top and can spill past the edge.
 function FloatingMenu({ anchorRef, onClose, width = 210, up = false, alignRight = false, className = '', children }) {
   const [pos, setPos] = useState(null)
+  const menuRef = useRef(null)
+  useKeepOnScreen(menuRef, pos, anchorRef)   // a widget low on the screen: flip up / slide on screen
   useLayoutEffect(() => {
     const el = anchorRef?.current
     if (!el) return
@@ -425,7 +428,7 @@ function FloatingMenu({ anchorRef, onClose, width = 210, up = false, alignRight 
   return createPortal(
     <>
       <div className={styles.floatBackdrop} onClick={onClose} />
-      <div className={`${styles.floatMenu}${className ? ' ' + className : ''}`} style={style}>{children}</div>
+      <div ref={menuRef} className={`${styles.floatMenu}${className ? ' ' + className : ''}`} style={style}>{children}</div>
     </>,
     document.body,
   )
@@ -638,10 +641,15 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   // periods fold into a ▾ menu (CSS container query) instead of the row dropping a line.
   const uctRowSlot = useUctHeaderSlotAlways('themes')
   const [periodMenu, setPeriodMenu] = useState(null)   // {left, top} — the folded periods
+  const periodMenuRef = useRef(null)
+  const periodBtnRef = useRef(null)
+  useKeepOnScreen(periodMenuRef, periodMenu, periodBtnRef)
   const uctCtrlSlot = useUctControlsSlot()
   const onBoard = !!uctCtrlSlot
   const inUctRow = (el) => (uctRowSlot ? createPortal(el, uctRowSlot) : el)
   const [footMenu, setFootMenu] = useState(null)   // {x, y} — the footer ⋯ menu
+  const footMenuRef = useRef(null)
+  useKeepOnScreen(footMenuRef, footMenu)
   const settingsBtnRef = useRef(null)
   const pageRef = useRef(null)
   const patchSettings = useCallback((patch) => {
@@ -1508,6 +1516,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           ))}
           {onBoard && (
             <button
+              ref={periodBtnRef}
               type="button"
               className={styles.periodMoreBtn}
               aria-haspopup="menu"
@@ -1528,7 +1537,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           {onBoard && periodMenu && createPortal(
             <>
               <div className={styles.ttMenuBackdrop} onClick={() => setPeriodMenu(null)} />
-              <div className={styles.ttMenu} role="menu" aria-label="More periods" style={{ left: periodMenu.left, top: periodMenu.top, minWidth: 120 }}>
+              <div ref={periodMenuRef} className={styles.ttMenu} role="menu" aria-label="More periods" style={{ left: periodMenu.left, top: periodMenu.top, minWidth: 120 }}>
                 {RANK_TABS.slice(periodMenu.tiny ? 1 : periodMenu.narrow ? FOLD_FROM - 1 : FOLD_FROM).filter(tab => !(periodMenu.tiny && tab === activeTab && tab === RANK_TABS[1])).map(tab => (
                   <button key={tab} type="button" role="menuitemradio" aria-checked={activeTab === tab}
                     className={`${styles.ttMenuItem}${activeTab === tab ? ' ' + styles.ttMenuItemOn : ''}`}
@@ -1802,7 +1811,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           {onBoard && footMenu && createPortal(
             <>
               <div className={styles.ttMenuBackdrop} onClick={() => setFootMenu(null)} />
-              <div className={styles.ttMenu} role="menu" aria-label="Theme options" style={{ right: footMenu.right, bottom: footMenu.bottom }}>
+              <div ref={footMenuRef} className={styles.ttMenu} role="menu" aria-label="Theme options" style={{ right: footMenu.right, bottom: footMenu.bottom }}>
                 <button type="button" role="menuitem" className={styles.ttMenuItem} disabled={!filteredThemes.length}
                   onClick={() => { setFootMenu(null); sendThemesToJournal() }}>
                   <UIcon name="journal" size={14} gold={false} /> Send ranking to Journal

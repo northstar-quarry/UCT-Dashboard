@@ -326,6 +326,7 @@ export default function NewsWidget({
           style={journalDoor && sym && events?.length > 0 ? { marginLeft: 2 } : undefined}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="News widget settings"
+          aria-label="News widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
         )}
       </div>

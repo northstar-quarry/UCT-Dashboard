@@ -23,6 +23,7 @@ const PREF_KEYS = ['theme']
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import useJ2Notes, { useJ2Note } from '../../journal-2-0/hooks/useJ2Notes'
 import useJ2NoteFolders from '../../journal-2-0/hooks/useJ2NoteFolders'
@@ -462,6 +463,8 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
   // Board New menu (New → in the selected folder, or pick another).
   const [newMenuOpen, setNewMenuOpen] = useState(false)
   const newMenuRef = useRef(null)
+  const newMenuPopRef = useRef(null)
+  useKeepOnScreen(newMenuPopRef, newMenuOpen, newMenuRef)
   useEffect(() => {
     if (!newMenuOpen) return undefined
     const onDown = (e) => { if (!newMenuRef.current?.contains(e.target)) setNewMenuOpen(false) }
@@ -565,7 +568,7 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
                   <span className={styles.uNewCar} aria-hidden="true"><UIcon name="chevronDown" size={12} gold={false} /></span>
                 </button>
                 {newMenuOpen && (
-                  <div className={styles.uMenu} role="menu" style={menuVars}>
+                  <div ref={newMenuPopRef} className={styles.uMenu} role="menu" style={menuVars}>
                     <button type="button" role="menuitem" className={styles.uMenuItem}
                       onClick={() => { setNewMenuOpen(false); newNote(folderId || '__unfiled__') }}>
                       <span className={styles.uMenuGlyph}><UIcon name="plus" size={12} gold={false} /></span>
@@ -675,6 +678,7 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Notebook widget settings"
+          aria-label="Notebook widget settings"
         ><UIcon name="gear" size={13} /></button>
       </div>
 

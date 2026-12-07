@@ -441,6 +441,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Options Flow widget settings"
+          aria-label="Options Flow widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
       </div>
 

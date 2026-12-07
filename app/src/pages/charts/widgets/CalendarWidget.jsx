@@ -521,6 +521,7 @@ export default function CalendarWidget({ color, opts, onOptsChange, journalDoor 
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="UCT Terminal widget settings"
+          aria-label="UCT Terminal widget settings"
         ><UIcon name="gear" size={13} /></button>
         <JournalToast msg={journalMsg} style={{ top: 'calc(100% + 4px)' }} />
       </div>

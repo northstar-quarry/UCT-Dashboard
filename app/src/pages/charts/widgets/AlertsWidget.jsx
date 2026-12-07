@@ -301,6 +301,7 @@ export default function AlertsWidget({
           onClick={() => setSettingsOpen(o => !o)}
           data-guide="widget.settings"
           title="Alerts widget settings"
+          aria-label="Alerts widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
         )}
       </div>
