@@ -13,10 +13,10 @@
     },
     {
       "id": "NG-2",
-      "mutant": "Klinger signs volume on a strict rise",
+      "mutant": "Klinger counts a falling typical price as buying",
       "file": "tests/named_indicators_values_builtin_gaps.py",
-      "from": "tp[i] >= tp[i - 1]",
-      "to": "tp[i] > tp[i - 1]",
+      "from": "(b[\"v\"] if tp[i] >= tp[i - 1] else -b[\"v\"])",
+      "to": "(-b[\"v\"] if tp[i] >= tp[i - 1] else b[\"v\"])",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
       "expectRed": "klinger"
     },
