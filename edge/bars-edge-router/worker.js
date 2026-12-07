@@ -328,6 +328,16 @@ const MARKET_INDICATOR_SYMBOLS = new Set([
   "VIX9D", "VIX3M", "VIX6M", "VVIX", "VXN", "RVX", "SKEW", "NAAIM",
 ]);
 
+// ⛔⛔ THE CONVENTIONAL A/D TICKERS (2026-12-06, owner on production: USAD / NSAD charts blank, UCTAD fine). The same
+// lesson a third time: `USAD`, `NSAD`, `NYAD` are bare-word ALIASES of breadth ids (`US:NA`, `NASDAQ:NA`, `NYSE:NA`),
+// the tier answered them `bars: []` (`no_data`), and only `UCTAD` reached web because it starts with "UCT". The chart
+// now fetches the canonical id (`canonicalBreadthSymbol`); this keeps any other caller that holds the alias (a saved
+// layout before the registry lands, a watchlist, the UCT Agent) on web too. `tests/test_breadth_ad_edge_routing.py`
+// pins it to `breadth_symbols.AD_TICKERS` (and the `$` spellings `library_aliases` resolves).
+const BREADTH_AD_ALIASES = new Set([
+  "USAD", "$USAD", "NYAD", "$NYAD", "NSAD", "$NSAD",
+]);
+
 // ── tier 5xx classification (2026-11-10) ────────────────────────────────────
 // ⛔⛔ A DELIBERATE 503 IS AN ANSWER, NOT A FAILURE. bars-api answers 503 +
 // Retry-After on purpose when it has STARTED a bounded cold fetch (`warming`) or
@@ -601,7 +611,8 @@ export default {
     // indicators that have no syntax to recognise them by.
     const isBreadth = ticker.startsWith("UCT")
       || ticker.includes(":")
-      || MARKET_INDICATOR_SYMBOLS.has(ticker);
+      || MARKET_INDICATOR_SYMBOLS.has(ticker)
+      || BREADTH_AD_ALIASES.has(ticker);
 
     const headers = new Headers(request.headers);
     headers.delete("host");
