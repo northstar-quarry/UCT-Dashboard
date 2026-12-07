@@ -254,9 +254,31 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
     const back = scriptUndoEntry(transcript)
     if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
+  const typedUndo = typedUndoTurn(before, words, gateCtx)
+  if (typedUndo) return typedUndo
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
   return renameTurn(before, soleName, { gateCtx, memberWords: words })
+}
+
+/** Said when a typed "undo" finds no earlier build to go back to (the indicator on the bench stays). */
+export const NO_EARLIER_BUILD = 'There is no earlier version of this indicator to go back to.'
+
+/**
+ * ⭐ (2026-12-06, diag fc76b4b class U) A TYPED "undo" ABOUT THE INDICATOR ON THE BENCH restores the build before
+ * the last change, here, with no call: the writer was asked before, rewrote from memory and the preview was cleared.
+ * ⛔ Never back to an EMPTY bench: with no earlier build, that is said and the indicator on the bench stays.
+ * @returns null when the words are no undo or nothing is on the bench, else a `localTurn` result.
+ */
+export function typedUndoTurn(before, words, gateCtx = {}) {
+  if (!before || !before.working || !isUndoAsk(words)) return null
+  const prev = before.history.length ? before.history[before.history.length - 1] : null
+  if (!prev || !prev.working) {
+    return { ok: false, state: null, changed: false,
+      entries: [{ role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] }] }
+  }
+  const back = undoTurn(before, gateCtx)
+  return { ok: true, state: back.state, changed: true, entries: [back.entry] }
 }
 
 /**

@@ -219,7 +219,10 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // and only while no formula is on the bench (then the formula is what the member is changing)
   // ⭐⭐ (2026-12-04, Set H HD033 / HD040) ...or when the script IS the bench written again (`replacesBench`): then the
   // member's next edit ("make the average 55") is about it, never the formula left on the bench
-  const carried = gateCtx && gateCtx.showsScripts === true && (!(state && state.working) || !!(script && script.replacesBench))
+  // ⭐ (2026-12-06, diag fc76b4b class V) ...or when the script is a COMPANION split off beside the bench: the door reads
+  // the member's words and edits it only when they name its outputs (the bench is never touched by it)
+  const carried = gateCtx && gateCtx.showsScripts === true
+    && (!(state && state.working) || !!(script && (script.replacesBench || script.companion)))
     ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
   return body
@@ -352,6 +355,9 @@ export function scriptOf(body) {
     // ⭐⭐ (2026-12-03, review of #3851) a SECOND indicator the door wrote beside the one being built carries the request
     // it was written from; a refusal of it echoes that request back, so its repair is written from it too
     ...requestOf(s.request),
+    // ⭐ (2026-12-06, diag fc76b4b class V) a COMPANION: split off beside the indicator on the bench, carried back so a
+    // follow-up naming its outputs reaches it (`workingScript.scriptCarrierBlock`)
+    ...(s.companion === true ? { companion: true } : {}),
   } }
 }
 
@@ -394,6 +400,7 @@ export function jsScriptOf(body) {
     round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
     // ⭐⭐ (2026-12-04, Set H HD033) the bench written again with an edit a formula cannot hold: carried from now on
     ...(s.replaces_bench === true ? { replacesBench: true } : {}),
+    ...(s.companion === true ? { companion: true } : {}),
   } }
 }
 

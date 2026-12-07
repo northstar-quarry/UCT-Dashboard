@@ -10169,6 +10169,32 @@ INDEX_READ_RULE = ("the member's word for this index is the data read `{read}`: 
                    "the bare letters (they are refused) and never a neighbouring index (VIX9D, VIX3M) in its place.")
 
 
+#: ⭐ (2026-12-06, diag fc76b4b class W) a request for the CURRENT value of something: a read noun with a "now" word
+#: or a current/latest word, or a bare "<name> right now" that is no authoring sentence. "Plot the UCT RS Rating now"
+#: names no read noun and stays an authoring ask.
+_VALUE_READ_NOUN = r"(?:value|reading|score)s?"
+_VALUE_READ_ASK = re.compile(
+    r"\b(?:current|latest|today'?s|present|live)\s+(?:[\w-]+\s+){0,4}?" + _VALUE_READ_NOUN + r"\b"
+    r"|\b" + _VALUE_READ_NOUN + r"\s+(?:of\s+[^.?!]{1,60}?\s+)?(?:right\s+now|now|today|currently|at\s+the\s+moment)\b",
+    re.I)
+#: a value read never asks for something drawn or built: "add a line at the current value of the 50 EMA" is authoring
+_VALUE_READ_BUILD_WORDS = re.compile(
+    r"\b(?:add|plot|draw|mark|build|create|make|lines?|alerts?|colou?r|highlight|shade|label|fill|plots?|when|cross\w*)\b",
+    re.I)
+_BARE_NOW_ASK = re.compile(r"^[^.?!]{1,60}?\s+(?:right\s+now|currently|at\s+the\s+moment)\s*[.!]?\s*$", re.I)
+
+
+def value_read_ask(message: Any) -> bool:
+    """Does this message ask for the CURRENT value of something (class W)? Never an authoring sentence's bare "now"."""
+    if not isinstance(message, str):
+        return False
+    if _VALUE_READ_BUILD_WORDS.search(message):
+        return False
+    if _VALUE_READ_ASK.search(message):
+        return True
+    return bool(_BARE_NOW_ASK.search(message)) and conversation_preflight.shape(message) != "authoring"
+
+
 def reads_a_built_ins_value(message: Any, unchecked: Any) -> bool:
     """Is every held name of this request a built-in with a formula read, used for its VALUE (a cross, an alert, a
     threshold, a table of it)? Never for another publisher's number."""
@@ -15190,7 +15216,10 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # McGinley Dynamic" still never reaches a model that could substitute an EMA.
     # Backstop: an advisory turn that bypassed a refusal can never come back as a
     # change (below).
-    advisory = conversation_preflight.is_advisory(message)
+    # ⭐ (2026-12-06, diag fc76b4b class W) a VALUE READ of a named built-in ("current reading of the UCT RS Rating",
+    # "show me the current value of X", "X right now") asks what the number IS, never for the indicator to be built: it
+    # is advisory like a question, so the built-in-name gate no longer refuses it (`value_read_ask`)
+    advisory = conversation_preflight.is_advisory(message) or value_read_ask(message)
     other_sym = conversation_preflight.other_symbol(message, chart)
     # ⭐⭐ (2026-12-02, owner ruling) a bare spelling the vocabulary serves as Cboe's own read ("VIX" is CBOE:VIX spot, the
     # VIX chart's own bars) is that READ, never another symbol to substitute-check
@@ -15472,6 +15501,10 @@ _UNDO_ASK = re.compile(
 UNDO_REPLY = ("Nothing changed. The assistant does not rewrite a script from memory to undo a change: the version "
               "before it is the one above in this conversation, and going back is done in this window, not by asking.")
 
+#: (2026-12-06, diag fc76b4b class U) the same, about the formula on the bench
+BENCH_UNDO_REPLY = ("Nothing changed. The assistant does not rewrite an indicator from memory to undo a change: "
+                    "Undo last change in this window goes back to the version before it.")
+
 
 def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]":
     """``(script, refusal)``. ``script`` is ``{lane, source, name, strategy?, problem?}`` for a well-formed carried
@@ -15494,6 +15527,8 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     name = raw.get("name")
     name = re.sub(r"\s+", " ", name).strip()[:CARRIED_NAME_MAX] if isinstance(name, str) else ""
     out: Dict[str, Any] = {"lane": lane, "source": source, "name": name}
+    if raw.get("companion") is True:
+        out["companion"] = True
     if lane == CARRIED_PINE:
         problem = pine_authoring.script_problem(source, strategy=True)
         out["strategy"] = bool(re.search(r"(?m)^[ \t]*strategy[ \t]*\(", source))
@@ -15509,11 +15544,12 @@ def undo_ask(message: Any) -> bool:
     return isinstance(message, str) and len(message) <= 80 and bool(_UNDO_ASK.match(message))
 
 
-def undo_answer(revision: int) -> Dict[str, Any]:
-    """The door's own answer to "undo that" about a script, with no model call: nothing changes."""
-    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": UNDO_REPLY,
+def undo_answer(revision: int, reply: str = UNDO_REPLY) -> Dict[str, Any]:
+    """The door's own answer to "undo that" about a script (or the formula on the bench), with no model call: nothing
+    changes."""
+    return {"ok": True, "disposition": "answer", "turn": "noop", "reply": reply,
             "envelope": {"contract": PATCH_CONTRACT, "baseRevision": revision, "ops": [], "disposition": "answer",
-                         "reply": UNDO_REPLY},
+                         "reply": reply},
             "answered_by": "door", "not_understood": [], "unavailable": [],
             "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
 
@@ -15975,7 +16011,7 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         if js_written.get("ok") and isinstance(js_written.get("script"), Mapping) and not says_formula_only(js_written):
             from api.services import script_conversation as sc
             said = sc.said_with_line(js_written.get("reply"), SECOND_INDICATOR_LINE)
-            return {**js_written, "reply": said}
+            return as_companion({**js_written, "reply": said})
     if script_open and not (cancelled is not None and cancelled.is_set()) and another_call_fits():
         written = second_indicator_script(ask, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                           calls=calls if calls is not None else [], revision=revision,
@@ -15990,9 +16026,42 @@ def with_second_indicator(result: Dict[str, Any], *, script_open: bool, user_id:
         envelope = result.get("envelope")
         return {**result, "reply": said,
                 **({"envelope": {**envelope, "reply": said}} if isinstance(envelope, Mapping) else {})}
+    written = as_companion(written)
     if result.get("disposition") == "change":
         return {**result, "second_indicator": written}
     return written
+
+
+def as_companion(answer: Dict[str, Any]) -> Dict[str, Any]:
+    """⭐ (2026-12-06, diag fc76b4b class V) a script written as an indicator of its own BESIDE the one on the bench is
+    marked `companion`: the browser carries it back with the bench, so a follow-up naming its outputs reaches it."""
+    script = answer.get("script") if isinstance(answer, Mapping) else None
+    if not answer.get("ok") or not isinstance(script, Mapping):
+        return answer
+    return {**answer, "script": {**script, "companion": True}}
+
+
+def _bench_output_words(view: Any) -> set:
+    """The words of the bench indicator's own name and output labels."""
+    d = view.get("definition") if isinstance(view, Mapping) else None
+    if not isinstance(d, Mapping):
+        return set()
+    texts = [d.get("name")]
+    for o in d.get("outputs") or []:
+        if isinstance(o, Mapping):
+            texts += [o.get("label"), o.get("key")]
+    plain = [t.get("untrusted_text") if isinstance(t, Mapping) else t for t in texts]
+    return {w for w in _vocab_words(" ".join(str(t) for t in plain if t)) if w not in _NAME_STOP}
+
+
+def companion_named(message: Any, prior: Mapping[str, Any], view: Any) -> bool:
+    """Do these words name the companion's own outputs (its name, input and plot titles) and none of the bench's?"""
+    if not isinstance(message, str):
+        return False
+    said = _vocab_words(message)
+    names, _words = _script_vocabulary(prior)
+    bench = _bench_output_words(view)
+    return bool((said & names) - bench) and not (said & bench)
 
 
 def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: Any, authoring: Any, snippets: Any,
@@ -16025,7 +16094,14 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # formula cannot hold (`BENCH_REWRITTEN_LINE`, carried with `replaces_bench`): from then on it is the indicator the
     # member is changing. "make the average 55" was answered "set it to 55 in that indicator's settings"
     replaces_bench = isinstance(carried, Mapping) and carried.get("replaces_bench") is True
-    if not _view_is_empty(view) and not replaces_bench:
+    # ⭐ (2026-12-06, diag fc76b4b class V) ...OR THE SCRIPT IS A COMPANION split off beside the bench by an earlier turn
+    # (`with_second_indicator`), and the words name ITS outputs and none of the bench's: "make the yield line orange" went
+    # to the formula on the bench, which has no such line. The bench is never touched by it (`companion_named`).
+    companion = (prior is not None and prior.get("companion") is True and not _view_is_empty(view)
+                 and companion_named(message, prior, view))
+    if companion:
+        trace["carried_companion"] = True
+    if not _view_is_empty(view) and not replaces_bench and not companion:
         prior, prior_refusal = None, None
     elif isinstance(message, str):
         stand_in = prior if prior is not None else (carried if prior_refusal is not None else None)
@@ -16115,6 +16191,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             return second_indicator_script(ask, refused=refused, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                            calls=calls, revision=revision, trace=trace, cancelled=cancelled,
                                            turns=turns)
+        if companion and prior is not None:
+            # ⭐ (2026-12-06, diag fc76b4b class V) an edit of the companion: its own lane, the bench untouched
+            if undo_ask(words):
+                return undo_answer(revision)
+            edited = (js() if js_open else _script_lane_closed()) if js_prior is not None else script()
+            return as_companion(edited)
         if js_prior is not None and replaces_bench and js_open:
             trace["carried"]["replaces_bench"] = True
             answered = carried_follow_up()
@@ -16124,6 +16206,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             if edited.get("ok") and isinstance(edited.get("script"), Mapping):
                 return _bench_rewrite_answer(edited)
             return edited
+        if undo_ask(words):
+            # ⭐ (2026-12-06, diag fc76b4b class U) "undo" about the formula ON THE BENCH: the writer would rewrite it from
+            # memory (an undo cleared the whole preview). The window restores the previous build itself, with no call;
+            # a request that still reaches here is answered with no call and nothing changes.
+            trace["bench_undo"] = True
+            return undo_answer(revision, BENCH_UNDO_REPLY)
         on_bench_result = formula_turn()
         if (second_indicator_ask(on_bench_result) is None and js_open and bench_needs_a_script(on_bench_result, trace, words, bounded_view)
                 and another_call_fits() and not (cancelled is not None and cancelled.is_set())):
