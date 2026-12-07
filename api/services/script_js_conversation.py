@@ -1065,8 +1065,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
-                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept)
-                                                    + output_budget.budget_text(message, prior))}]
+                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    out[0]["content"] += output_budget.budget_text(message, prior)   # (diag fc76b4b class A) a heavy ask's budget
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [
