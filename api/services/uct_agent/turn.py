@@ -3119,7 +3119,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     # KIND LABELS (#4205 blind review F2, N1): this request's prompts label targets only when the flag is on AND its context
     # carries them; the request state is set for THIS call and reset in a finally (never leaks to the next request on a thread)
     with kind_labels_request(context):
-        return _run_turn(message=message, context=context, history=history, capabilities=capabilities, pending=pending, recent_outcome=recent_outcome, caller=caller, manifest_version=manifest_version, routing=routing, conversation_title=conversation_title, on_event=on_event, stream_caller=stream_caller, reroute=reroute, interpreter=interpreter, repair=repair, reference=reference, headline=headline, answer_only=answer_only, v2=v2, _e1=_e1, items=items, ref_targets=ref_targets)
+        return _run_turn(message=message, context=context, history=history, capabilities=capabilities, pending=pending, recent_outcome=recent_outcome, caller=caller, manifest_version=manifest_version, routing=routing, conversation_title=conversation_title, on_event=on_event, stream_caller=stream_caller, meter=meter, reroute=reroute, interpreter=interpreter, repair=repair, reference=reference, headline=headline, answer_only=answer_only, v2=v2, _e1=_e1, items=items, ref_targets=ref_targets)
 
 
 def _run_turn(*, message: str, context: dict, history: list[dict], capabilities: list | None = None,

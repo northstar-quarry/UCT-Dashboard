@@ -479,7 +479,7 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
     # context carries `targets` — set for this call and reset in a finally. A paused turn's tools and system are built once at its
     # start and kept in its state, so a resume (context {}) never relabels them mid-turn.
     with t1.kind_labels_request(context, _labelled(context, resume)):
-        return _run_turn_v2(message=message, context=context, history=history, capabilities=capabilities, pending=pending, caller=caller, on_event=on_event, wait_step=wait_step, turn_token=turn_token, resume=resume, resume_result=resume_result, reference=reference, repair=repair, step_groups=step_groups)
+        return _run_turn_v2(message=message, context=context, history=history, capabilities=capabilities, pending=pending, caller=caller, meter=meter, on_event=on_event, wait_step=wait_step, turn_token=turn_token, resume=resume, resume_result=resume_result, reference=reference, repair=repair, step_groups=step_groups, **_ignored)
 
 
 def _labelled(context: Any, resume: dict | None) -> bool:
