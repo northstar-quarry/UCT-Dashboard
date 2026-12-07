@@ -1650,6 +1650,28 @@ def wrap_run_turn(turn, model) -> None:
     turn.run_turn = run_turn
 
 
+def priced_models() -> list:
+    """batch 8f: the models --model accepts = the verified price table's keys (the ledger refuses any other anyway)."""
+    from tools import agent_eval_ledger as _led
+    return sorted((_led._prices().get("models") or {}).keys())
+
+
+def latency_lines(results: list) -> list:
+    """batch 8f (AUDIT-2 N2): p50 / p95 per scored item with n, nearest rank. RELATIVE between back-to-back arms only
+    (streaming off, bench machine); p95 on small n is a single high value, so n is always printed."""
+    def pct(xs, q):
+        import math
+        xs = sorted(xs)
+        return xs[max(0, math.ceil(q * len(xs)) - 1)]
+    out = []
+    for key in ("model_ms", "panel_ms"):
+        xs = [r["measured"][key] for r in results
+              if r.get("status") in ("PASS", "FAIL") and isinstance((r.get("measured") or {}).get(key), (int, float)) and r["measured"][key] > 0]
+        out.append(f"latency {key} per scored item: " + (f"n={len(xs)} p50={pct(xs, 0.5)} p95={pct(xs, 0.95)} (relative between back-to-back arms only)"
+                                                          if xs else "n=0"))
+    return out
+
+
 def arm_env(a, catalog: dict) -> dict:
     env = {"UCT_AGENT_MODEL": a.model, "UCT_AGENT_DATA": "1", "UCT_AGENT_SCAN": "1",
            "UCT_AGENT_DATA_KINDS": ",".join(catalog["production_kinds"]), "UCT_AGENT_STREAM": "0", "UCT_AGENT_ROUTING_V2": "1",
@@ -2001,6 +2023,7 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         drove = sum(1 for t in tr if t.get("model_calls"))
         lines += [f"oracle: the injected plan drove {drove} of {len(tr)} scored turns; the other {len(tr) - drove} were handled by a fast path "
                   "or reader BEFORE any model call (their result is the product's own path, not the oracle plan)"]
+    lines += [""] + latency_lines(results)
     lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}",
               "; ".join(manifest["notes"]), "",
               f"**items in file {len(results)} = PASS {t['PASS']} + FAIL {t['FAIL']} + NOT_RUN {t['NOT_RUN']} + INCONCLUSIVE {t['INCONCLUSIVE']} "
@@ -2578,7 +2601,8 @@ def main(argv=None) -> int:
     r.add_argument("--arm", choices=["v1", "v2"], default="v1")
     r.add_argument("--server-flag", action="append", type=server_flag, default=[], metavar="NAME=1",
                    help="turn ON an allowlisted server flag (" + ", ".join(SERVER_FLAG_ALLOW) + "); every other one is popped")
-    r.add_argument("--model", default=DEFAULT_MODEL)
+    r.add_argument("--model", default=DEFAULT_MODEL, choices=priced_models(),
+                   help="a model with a verified price row in tools/agent_eval_prices.json (batch 8f: closed list)")
     r.add_argument("--effort", default=None)
     r.add_argument("--mode", choices=["stub", "oracle", "replay", "live"], required=True)
     r.add_argument("--replay-file")

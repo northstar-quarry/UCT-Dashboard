@@ -21,3 +21,60 @@ def test_the_8f_sets_are_registered_as_sealed_by_full_sha():
     assert len(ab.SEALED_SETS) == len(set(ab.SEALED_SETS.values()))           # no label registered twice
     assert all(len(s) == 64 for s in ab.SEALED_SETS)                         # full shas only, never a prefix
     assert "chart-targeting-v1" in ab.SEALED_SETS.values()                    # the whole set stays registered
+
+
+# ── (c) the Opus 5.5 price row (live-verified 12-07) ──────────────────────────────────────────────────────────────
+def test_the_opus_5_5_row_matches_the_live_page_and_prices_a_call():
+    row = L._prices()["models"]["claude-opus-5-5"]
+    assert (row["input"], row["cache_write_5m"], row["cache_write_1h"], row["cache_read"], row["output"]) == (4.0, 5.0, 8.0, 0.20, 20.0)
+    assert L.rates_for("claude-opus-5-5") == {"input": 4.0, "cache_write": 5.0, "cache_read": 0.20, "output": 20.0}
+    assert L.cost_usd("claude-opus-5-5", output=1_000_000) >= 20.0          # the dearer of the table and the server
+
+
+def test_the_other_rows_are_unchanged_by_8f():
+    m = L._prices()["models"]
+    assert (m["claude-haiku-4-5"]["input"], m["claude-haiku-4-5"]["output"]) == (1.0, 5.0)
+    assert (m["claude-haiku-5-5"]["input"], m["claude-haiku-5-5"]["output"]) == (0.10, 0.50)
+    assert (m["claude-sonnet-5-5"]["input"], m["claude-sonnet-5-5"]["output"]) == (2.0, 10.0)
+
+
+# ── (d) the closed --model allowlist ──────────────────────────────────────────────────────────────────────────────
+RUN = ["run", "--set", "x.json", "--set-sha256", "0" * 64, "--mode", "stub", "--out", "unused"]
+
+
+@pytest.mark.parametrize("bad", ["claude-opus-5-5-20260401", "claude-haiku-5", "gpt-5", "claude-sonnet-4-6", ""])
+def test_a_model_without_a_verified_price_row_is_refused_by_the_parser(bad):
+    with pytest.raises(SystemExit) as e:
+        ab.main(RUN + ["--model", bad])
+    assert e.value.code == 2
+
+
+@pytest.mark.parametrize("good", ["claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"])
+def test_every_priced_model_is_accepted(good, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(ab, "cmd_run", lambda a: seen.setdefault("m", a.model) and 0)
+    assert ab.main(RUN + ["--model", good]) == 0 and seen["m"] == good
+
+
+def test_the_allowlist_is_the_price_table():
+    assert ab.priced_models() == sorted(L._prices()["models"])
+
+
+# ── (e) latency p50 / p95 with n ─────────────────────────────────────────────────────────────────────────────────
+def _row(status, model_ms, panel_ms):
+    return {"status": status, "measured": {"model_ms": model_ms, "panel_ms": panel_ms}}
+
+
+def test_latency_lines_nearest_rank_with_n_over_scored_items_only():
+    rows = [_row("PASS", ms, ms * 2) for ms in range(100, 2100, 100)]          # 20 scored items: 100..2000
+    rows += [_row("NOT_RUN", 99999, 99999), _row("INCONCLUSIVE", 99999, 99999), _row("FAIL", 0, 0)]
+    lines = ab.latency_lines(rows)
+    assert lines[0] == "latency model_ms per scored item: n=20 p50=1000 p95=1900 (relative between back-to-back arms only)"
+    assert lines[1] == "latency panel_ms per scored item: n=20 p50=2000 p95=3800 (relative between back-to-back arms only)"
+    assert ab.latency_lines([]) == ["latency model_ms per scored item: n=0", "latency panel_ms per scored item: n=0"]
+
+
+def test_the_report_carries_the_latency_lines():
+    text = ab.render({"arm": {"planner": "v1", "model": "m", "mode": "stub"}, "spent_usd": 0, "stopped": None, "notes": []},
+                     [], "0" * 64, False)
+    assert "latency model_ms per scored item: n=0" in text

@@ -12,6 +12,10 @@
       "over_100k": { "input": 0.50, "cache_write_5m": 0.625, "cache_write_1h": 1.0, "cache_read": 0.05, "output": 2.50 },
       "cache_minimum_tokens": 512, "thinking": "adaptive, on by default, effort default medium" },
     "claude-sonnet-5-5": { "input": 2.0, "cache_write_5m": 2.50, "cache_write_1h": 4.0, "cache_read": 0.10, "output": 10.0,
-      "cache_minimum_tokens": 512, "thinking": "adaptive, effort default high", "note": "cache hits are 0.05x input ($0.10), not 0.1x" }
-  }
+      "cache_minimum_tokens": 512, "thinking": "adaptive, effort default high", "note": "cache hits are 0.05x input ($0.10), not 0.1x" },
+    "claude-opus-5-5": { "input": 4.0, "cache_write_5m": 5.0, "cache_write_1h": 8.0, "cache_read": 0.20, "output": 20.0,
+      "cache_minimum_tokens": 512, "thinking": "adaptive, always on (disabled is a 400), effort default medium",
+      "note": "batch 8f: verified on https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-07; cache hits are 0.05x input ($0.20). The page lists no minimum cacheable length; 512 is carried from the other 5.5 rows and only the scan-eval stub reads it" }
+  },
+  "reverified_2026_12_07": "batch 8f: the live pricing page (2026-12-07) shows Haiku 4.5, Haiku 5.5 (both tiers), Sonnet 5.5 exactly as above, and adds the Opus 5.5 row"
 }
