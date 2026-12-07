@@ -47,7 +47,7 @@ class _Srv:
     """A fake uvicorn server: its thread runs ONE metered call (the product's last background naming call) and exits
     once should_exit is set AND the call has returned, as uvicorn's graceful shutdown waits for running tasks."""
 
-    def __init__(self, led, run_id, call_s):
+    def __init__(self, led, run_id, call_s, counted=True):
         self.should_exit = False
         self.model = types.SimpleNamespace(inflight=0)
 
@@ -56,13 +56,15 @@ class _Srv:
             return RESP
 
         def run():
-            self.model.inflight += 1
+            if counted:
+                self.model.inflight += 1
             try:
                 led.guarded_call(run_id, slow, KW, tool="agent_bench")
             except BaseException:  # noqa: BLE001
                 pass
             finally:
-                self.model.inflight -= 1
+                if counted:
+                    self.model.inflight -= 1
             while not self.should_exit:
                 time.sleep(0.01)
         self.bench_thread = threading.Thread(target=run, daemon=True)
@@ -81,6 +83,16 @@ def test_drain_waits_for_the_last_call_so_it_settles_normally(led):
     rows = _rows(led, RUN)
     assert [r["status"] for r in rows] == ["settled"] and rows[0]["outcome"] != ab.ABANDONED    # its own settle, from usage
     assert ab.sweep_open(led, RUN) == []
+
+
+def test_drain_joins_the_server_thread_for_work_the_inflight_count_does_not_see(led):
+    """The server's own background work (a task that is not a counted model call) is waited for only by the JOIN:
+    without it the row is still open when the drain returns."""
+    srv = _Srv(led, RUN, call_s=0.5, counted=False)
+    out = ab.drain(srv, srv.model, timeout_s=10)
+    assert out["joined"] is True
+    rows = _rows(led, RUN)
+    assert [r["status"] for r in rows] == ["settled"] and rows[0]["outcome"] != ab.ABANDONED
 
 
 def test_drain_is_bounded_and_never_hangs_then_the_sweep_settles_the_call(led):
