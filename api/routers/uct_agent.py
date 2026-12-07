@@ -258,7 +258,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **_ledger_config(user),
             # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
             # ABSENT otherwise, so this body is byte for byte master's for every other caller
-            **_study_config(user)}
+            **_study_config(user),
+            # KIND LABELS (UCT_AGENT_KIND_LABELS=1): the browser stamps `targets` on context refs; ABSENT while off (master's body)
+            **({"kind_labels": True} if turn.kind_labels_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

@@ -243,6 +243,19 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
     return out
 
 
+# KIND LABELS (12-07, DESIGN-KIND-LABELS-1207.md; OFF unless UCT_AGENT_KIND_LABELS=1): every context ref then carries `targets`
+# (the target kinds whose adapters accept it, from the browser), and each catalog line's target names that join key. Off: every
+# prompt is byte-identical to before.
+KIND_LABELS_ENV = "UCT_AGENT_KIND_LABELS"
+_KIND_LABELS_RULE = ("TARGETS: every ref in <workspace_context> lists `targets` -- the [target: ...] kinds it can be used for. An op's "
+                     "target must be a ref whose `targets` include its action's target kind.")
+
+
+def kind_labels_enabled() -> bool:
+    """Kind labels: served only when the server's own flag is exactly "1"."""
+    return os.environ.get(KIND_LABELS_ENV, "").strip() == "1"
+
+
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
@@ -1232,6 +1245,7 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
     """One line per action (its args, risk, Undo truth, summary and — unless lean — hints), long id lists,
     and the breadth rule when breadth.show is among them."""
     lines = []
+    labels = kind_labels_enabled()
     for a in capabilities:
         props = ", ".join(f"{k}: {_arg_text(v)}" for k, v in a["args"]["properties"].items())
         risk = ", needs confirmation" if a["risk"] == "confirm" else ""
@@ -1239,7 +1253,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
             risk += ", permanent -- no Undo"
         elif a.get("undo") == "none":
             risk += ", no Undo"
-        line = f"- {a['name']}({props}) [target: {a['target']}{risk}]: {a['summary']}"
+        tgt = f"{a['target']}, a ref whose targets list {a['target']}" if labels and a['target'] else a['target']
+        line = f"- {a['name']}({props}) [target: {tgt}{risk}]: {a['summary']}"
         if a.get("hints") and not lean:          # lean (NL-1 eval variant): every action, its args and summary — no usage hints
             line += f" {a['hints']}"
         lines.append(line)
@@ -1269,6 +1284,8 @@ def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
                 lines.extend(str(x) for x in (_CATALOG_GUIDE(a["name"], dict(who)) or []))
             except Exception:                   # a guide never breaks a turn: the action stays listed without it
                 log.warning("[uct-agent] catalog guide failed for %s", a["name"])
+    if labels and lines:
+        lines.append(_KIND_LABELS_RULE)
     return lines
 
 

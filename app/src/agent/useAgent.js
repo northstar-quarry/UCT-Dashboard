@@ -88,7 +88,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverKindLabels, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -3602,7 +3602,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       await refreshContext(1500, { groups: routed.routing ? (routed.refresh || routed.routing.selected) : null, host })
       mark('context:refreshed')
       let context;
-      ({ context, refMap } = buildContext(host, { ...capCtx, message: text }))
+      ({ context, refMap } = buildContext(host, { ...capCtx, message: text, kindLabels: serverKindLabels() }))
       mark('context:built')
       const back = Object.fromEntries(Object.entries(refMap).map(([k, v]) => [v.ref, k]))
       const pending = p?.kind === 'proposal'
@@ -3651,7 +3651,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         mark('reroute', need.join(','))
         // the newly needed groups' data is read fresh, and the context rebuilt from it
         await refreshContext(1500, { groups: need, host });
-        ({ context, refMap } = buildContext(host, { ...capCtx, message: text }))
+        ({ context, refMap } = buildContext(host, { ...capCtx, message: text, kindLabels: serverKindLabels() }))
         res = await ask(routed, { conversationId: res.data.conversationId, reroute: true })
         mark('reroute:received', res.ok ? stagesOf(res.data) : res.status || 'error')
         if (res.ok && (res.data.envelope?.need_groups || []).length) {

@@ -19,6 +19,8 @@
 // alias never leaves the transaction.
 
 import { getCapability, getTargetKind, shapeError, normalizeArgs } from './capabilities'
+// (PLAN REPAIR a3k, #4152: refTargetsOf lives beside buildContext now — KIND LABELS stamps the same answer on the context)
+export { refTargetsOf } from './capabilities'
 import { pendingLines } from './proposalWording'
 
 // The CLIENT planner's ceiling, for every plan (fast path, references, expansions included): 24 units,
@@ -300,23 +302,6 @@ export function collectTargets(host, kinds) {
     for (const snap of kind.list(host)) m.set(snap.ref, { kind: k, snap })
   }
   return m
-}
-
-/** PLAN REPAIR a3k (12-07; blind review F1 #4152): for every short ref the context publishes, the OFFERED target kinds whose
- *  adapter lists it — exactly what collectTargets resolves an op's target with. An action's manifest target is its ADAPTER's
- *  kind, not the kind of the provider that minted the ref (multiChart.cell's gridCell lists a chart's ref), so this says
- *  which adapters ACCEPT each ref. → {short: [kind…]} ([] = no offered adapter takes it), or null when an adapter's list
- *  cannot be read (the server then judges no kind). `getKind` is the registry's (a test seam). */
-export function refTargetsOf(refMap, kindNames, host, getKind = getTargetKind) {
-  const by = new Map()
-  for (const k of kindNames || []) {
-    const kind = getKind(k)
-    if (!kind) continue
-    let list
-    try { list = kind.list(host) || [] } catch { return null }
-    for (const snap of list) { if (!by.has(snap?.ref)) by.set(snap?.ref, []); by.get(snap?.ref).push(k) }
-  }
-  return Object.fromEntries(Object.entries(refMap || {}).map(([short, v]) => [short, [...(by.get(v?.ref) || [])]]))
 }
 
 /** The plan's footprint and strictest risk, for the confirmation policy. */
