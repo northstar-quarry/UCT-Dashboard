@@ -59,14 +59,14 @@ def _parent_env_with_both_inherited():
 def test_an_inherited_flag_is_not_seen_by_the_child_when_not_given():
     env = _parent_env_with_both_inherited()
     got = ab.apply_server_flags(env, [])
-    assert got == {"UCT_AGENT_PLAN_REPAIR": "off", "UCT_AGENT_ASKED_FOR": "off", "UCT_AGENT_CARRYOVER": "off", "UCT_AGENT_CHOOSE_LINES": "off"}
+    assert got == {k: "off" for k in ab.SERVER_FLAG_ALLOW}
     assert _child_sees(env) == ["None", "None"]
 
 
 def test_a_given_flag_is_seen_by_the_child_and_the_other_stays_off():
     env = _parent_env_with_both_inherited()
     got = ab.apply_server_flags(env, ["UCT_AGENT_PLAN_REPAIR"])
-    assert got == {"UCT_AGENT_PLAN_REPAIR": "1", "UCT_AGENT_ASKED_FOR": "off", "UCT_AGENT_CARRYOVER": "off", "UCT_AGENT_CHOOSE_LINES": "off"}
+    assert got == {k: ("1" if k == "UCT_AGENT_PLAN_REPAIR" else "off") for k in ab.SERVER_FLAG_ALLOW}
     assert _child_sees(env) == ["1", "None"]
 
 

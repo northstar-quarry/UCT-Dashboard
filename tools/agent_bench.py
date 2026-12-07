@@ -1629,7 +1629,11 @@ def git_head(root: str | None = None) -> str:
 # and the vitest child both read this process's environment.
 # batch 8g (#4149): + UCT_AGENT_CARRYOVER (carry-over tools) and UCT_AGENT_CHOOSE_LINES (tool-choice catalog lines), both
 # default OFF in the product; the same rules: popped always, "1" only when given, recorded in server_flags_set.
-SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
+# batch 8i: + tonight's default-OFF product flags: UCT_AGENT_PARTIAL_BATCH (#4159), UCT_AGENT_PARTIAL_REPAIR (#4161),
+# UCT_AGENT_RESEARCH_BOUNDS (#4163), UCT_AGENT_GUIDE_CATALOG (#4165), UCT_AGENT_REFERENT_PROMPT (#4166). The same rules.
+SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
+                     "UCT_AGENT_PARTIAL_BATCH", "UCT_AGENT_PARTIAL_REPAIR", "UCT_AGENT_RESEARCH_BOUNDS", "UCT_AGENT_GUIDE_CATALOG",
+                     "UCT_AGENT_REFERENT_PROMPT")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 

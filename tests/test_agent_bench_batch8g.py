@@ -19,8 +19,9 @@ NEW = ("UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
 PROBE = "import os; print(os.environ.get('UCT_AGENT_CARRYOVER'), os.environ.get('UCT_AGENT_CHOOSE_LINES'))"
 
 
-def test_the_allowlist_is_exactly_8e_plus_the_two():
-    assert ab.SERVER_FLAG_ALLOW == ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", *NEW)
+def test_the_allowlist_holds_8e_then_the_two():
+    # batch 8i appends more after these (tests/test_agent_bench_batch8i.py pins the whole tuple)
+    assert ab.SERVER_FLAG_ALLOW[:4] == ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", *NEW)
 
 
 @pytest.mark.parametrize("name", NEW)
