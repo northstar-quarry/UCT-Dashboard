@@ -49,10 +49,7 @@ const REL_ANCHOR_NOUN = '(?:chart|one|cell|pane|panel|ticker|stock|symbol|graph|
 const REL_ANCHOR = `(?:(?:this|that)(?:\\s+${REL_ANCHOR_NOUN}\\b|(?![\\s-]+(?!(?:to|on|in|and|then|please|for|with|as|into|onto|now|weekly|daily|monthly|hourly|intraday|instead|too|also|here)\\b)[a-z]+\\b)\\b)`
   + `|it\\b|here\\b|the\\s+(?:selected|clicked|current|highlighted|active|focused)(?:\\s+${REL_ANCHOR_NOUN})?\\b`
   + `|the\\s+one\\s+(?:that\\s+)?(?:i|you)(?:'ve|\\s+have|\\s+just)?\\s*(?:clicked|selected|picked|chose|chosen|highlighted|tapped)(?:\\s+on)?\\b)`
-/** The intensifiers RELATIVE reads before a relation ("right above", "exactly below"); spatialCheck reads the same ones before a
- *  keep-tail ("exactly as they are"). One word set, named once. */
-export const INTENSIFIER = String.raw`(?:right|just|directly|immediately|exactly)`
-export const RELATIVE = new RegExp(`\\b(?:${INTENSIFIER}\\s+)?(?:(above|over|below|under|underneath|beneath)|(?:to\\s+the\\s+|on\\s+the\\s+)?(left|right)\\s+of|(next\\s+(?:door\\s+)?to|beside|alongside)|(adjacent\\s+to|near|nearest(?:\\s+to)?|closest\\s+to))\\s+(?:(?:right|just|directly|immediately)\\s+)?${REL_ANCHOR}`, 'i')
+export const RELATIVE = new RegExp(`\\b(?:(?:right|just|directly|immediately|exactly)\\s+)?(?:(above|over|below|under|underneath|beneath)|(?:to\\s+the\\s+|on\\s+the\\s+)?(left|right)\\s+of|(next\\s+(?:door\\s+)?to|beside|alongside)|(adjacent\\s+to|near|nearest(?:\\s+to)?|closest\\s+to))\\s+(?:(?:right|just|directly|immediately)\\s+)?${REL_ANCHOR}`, 'i')
 // …and it is about a CHART: the anchor itself names one ("this one", "the selected chart", "the one I clicked"), or the thing
 // meant is named before the relation ("the chart / the one / the ticker / whatever … above it"). "alert above it" and "a line
 // under it" relate a price or a drawing to "it", not a chart to the click: no relation here.
