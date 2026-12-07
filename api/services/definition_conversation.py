@@ -2386,7 +2386,6 @@ DATE_SETTING_RULE = (
     "\"Start day\" (1-31), compared with the bar's `year`, `month` and `dayofmonth` (the first bar on or after that "
     "date starts it). Default them to a recent date and say in `reply` that the date is set in the indicator's "
     "settings as year, month and day.")
-DATE_SETTING_GATE = "envelope:date-setting-asked"
 
 
 def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
