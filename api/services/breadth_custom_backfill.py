@@ -37,7 +37,12 @@ from api.services import breadth_custom_daily as bcd
 
 ROOT = os.environ.get("BREADTH_CUSTOM_PIT_ROOT", "/data/_audit/uct_pit")
 CHUNK = 250
-POLL_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_POLL_S", "120"))
+#: The cube path's window (sessions per block; each block also reads WARMUP sessions before it).
+CHUNK_FAST = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_CHUNK", "1000"))
+#: The website holds the runner's queue request open this long and answers the moment a column is queued (so a new
+#: column starts within a second). POLL_S only paces a website that answers at once (an older deploy).
+WAIT_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_WAIT_S", "25"))
+POLL_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_POLL_S", "30"))
 #: The official history's first session per universe (breadth_authority / breadth_exchange_authority).
 START = {"uct": "2008-01-02", "us": "2008-01-02", "nyse": "2009-06-11", "nasdaq": "2008-01-02"}
 
@@ -82,12 +87,16 @@ class Source:
         g = os.path.join(self.root, "grouped")
         return sorted(f[:10] for f in os.listdir(g) if f.endswith(".json.gz")) if os.path.isdir(g) else []
 
+    def read_day(self, d: str) -> dict:
+        """One session's day file, {TICKER: [o, h, l, c, v, …]} (tickers normalized), not kept."""
+        with gzip.open(os.path.join(self.root, "grouped", f"{d}.json.gz"), "rt") as fh:
+            return {norm(k): v for k, v in json.load(fh).items()}
+
     def day(self, d: str) -> dict:
         if d not in self._days:
             if len(self._days) > CHUNK + bcd.WARMUP + 10:
                 self._days.pop(next(iter(self._days)))
-            with gzip.open(os.path.join(self.root, "grouped", f"{d}.json.gz"), "rt") as fh:
-                self._days[d] = {norm(k): v for k, v in json.load(fh).items()}
+            self._days[d] = self.read_day(d)
         return self._days[d]
 
     def splits(self) -> dict:
@@ -124,11 +133,14 @@ class Source:
                     self._divs = {norm(t): evs for t, evs in (json.load(fh).get("applied") or {}).items()}
         return self._divs
 
+    def ledger_path(self) -> Optional[str]:
+        import glob
+        return os.environ.get("BREADTH_CUSTOM_UCT_LEDGER") or next(iter(sorted(
+            glob.glob(os.path.join(self.root, "*ledger*.json")), key=os.path.getmtime, reverse=True)), None)
+
     def uct_ledger(self) -> dict:
         if self._ledger is None:
-            import glob
-            path = os.environ.get("BREADTH_CUSTOM_UCT_LEDGER") or next(iter(sorted(
-                glob.glob(os.path.join(self.root, "*ledger*.json")), key=os.path.getmtime, reverse=True)), None)
+            path = self.ledger_path()
             self._ledger = {}
             if path and os.path.exists(path):
                 with open(path) as fh:
@@ -276,9 +288,33 @@ def top_up(root: str = ROOT, today: Optional[date] = None) -> dict:
     return out
 
 
-def _frame(src: Source, days: list, tickers: list) -> tuple:
-    """(o, h, l, c, v) stocks × days, split- and dividend-adjusted the way the UCT rebuild's compute.py does."""
+def _adjust(src: Source, days: list, pos: dict, field: str, a: np.ndarray) -> np.ndarray:
+    """Split- and dividend-adjust one RAW field (stocks × days) in place, the way the UCT rebuild's compute.py does:
+    prices before a split's execution date ÷ ratio (volume × ratio), then closes × the dividend ratio before its
+    ex-session. Per stock, events in their stored order (the same arithmetic whichever path read the prices)."""
     import bisect
+    m = len(days)
+    splits = src.splits()
+    for t, i in pos.items():
+        for ex, r in splits.get(t) or ():
+            j = bisect.bisect_left(days, ex)
+            if 0 < j <= m:
+                if field == "v":
+                    a[i, :j] *= r
+                else:
+                    a[i, :j] /= r
+    if field == "c":
+        divs = src.dividends()
+        for t, i in pos.items():
+            for sess, r in divs.get(t) or ():
+                j = bisect.bisect_left(days, sess)
+                if 0 < j <= m and 0 < r <= 1:
+                    a[i, :j] *= r                     # closes only, as the official levels (compute.py)
+    return a
+
+
+def _frame(src: Source, days: list, tickers: list) -> tuple:
+    """(o, h, l, c, v) stocks × days, split- and dividend-adjusted, read from the day files (the reference path)."""
     pos = {t: i for i, t in enumerate(tickers)}
     n, m = len(tickers), len(days)
     o, h, lo, c, v = (np.full((n, m), np.nan) for _ in range(5))
@@ -291,27 +327,64 @@ def _frame(src: Source, days: list, tickers: list) -> tuple:
             v[i, j] = b[4] if b[4] is not None else np.nan
             if b[1] is not None and b[2] is not None:
                 h[i, j], lo[i, j] = b[1], b[2]
-    for t, evs in src.splits().items():
-        i = pos.get(t)
-        if i is None:
-            continue
-        for ex, r in evs:
-            j = bisect.bisect_left(days, ex)
-            if 0 < j <= m:
-                o[i, :j] /= r
-                h[i, :j] /= r
-                lo[i, :j] /= r
-                c[i, :j] /= r
-                v[i, :j] *= r
-    for t, evs in src.dividends().items():
-        i = pos.get(t)
-        if i is None:
-            continue
-        for sess, r in evs:
-            j = bisect.bisect_left(days, sess)
-            if 0 < j <= m and 0 < r <= 1:
-                c[i, :j] *= r                         # closes only, as the official levels (compute.py)
+    for f, a in zip(("o", "h", "l", "c", "v"), (o, h, lo, c, v)):
+        _adjust(src, days, pos, f, a)
     return o, h, lo, c, v
+
+
+def _meta_rows(meta: Optional[dict], pos: dict, n: int) -> tuple:
+    vocab = (meta or {}).get("vocab") or {}
+    codes_of = {k: {name: i for i, name in enumerate(vocab.get(k) or [])} for k in bc.CATEGORIES}
+    rows = (meta or {}).get("rows") or {}
+    out = {}
+    for k in bc.CATEGORIES:
+        col = np.full(n, np.nan)
+        for t, i in pos.items():
+            name = rows.get(t, {}).get(k)
+            if name in codes_of[k]:
+                col[i] = codes_of[k][name]
+        out[f"{k}_code"] = col
+    return vocab, out
+
+
+def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, chunk: Optional[int] = None) -> list:
+    """`history`, read from the price cube (breadth_custom_cube): the same windows, membership, adjustment and
+    formulas, without re-reading the day files. Newest window first, so a column's recent years arrive first."""
+    u = rule.get("universe") or "uct"
+    if u not in START:
+        raise ValueError(f"no point-in-time history for universe {u}")
+    chunk = chunk or CHUNK_FAST
+    sessions = cube.sessions()
+    first = next((i for i, d in enumerate(sessions) if d >= START[u]), None)
+    if first is None:
+        return []
+    src = cube.src
+    out: list = []
+    for s in reversed(range(first, len(sessions), chunk)):
+        e = min(s + chunk, len(sessions))
+        lo_i = max(0, s - bcd.WARMUP)
+        days = sessions[lo_i:e]
+        target = sessions[s:e]
+        names, mask_t, known = cube.members(u, s, e, getattr(src, "_collector", None))
+        if not names:
+            continue
+        pos = {t: i for i, t in enumerate(names)}
+        mask = np.zeros((len(names), len(days)), dtype=bool)
+        mask[:, s - lo_i:] = mask_t
+
+        def load(f, names=names, lo_i=lo_i, e=e, days=days, pos=pos):
+            return lambda: _adjust(src, days, pos, f, cube.field(f, names, lo_i, e))
+        vocab, meta_rows = _meta_rows(meta, pos, len(names))
+        c = load("c")()
+        fr, lv = bcd.block(load("o"), load("h"), load("l"), c, load("v"), len(days) - len(target), {u: mask},
+                           meta_rows)
+        vals = bcd.values(rule, fr, lv, vocab)
+        rows = [(d, val) for d, val, k in zip(target, vals, known) if k and val is not None]
+        out += rows
+        if on_chunk:
+            on_chunk(rows)
+    out.sort()
+    return out
 
 
 def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None) -> list:
@@ -364,30 +437,69 @@ def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None)
 # ── the loop ────────────────────────────────────────────────────────────────────────────────────────
 
 _SRC: dict = {"src": None, "at": 0.0}
-_STATUS: dict = {"started": None, "last_poll": None, "done": 0, "failed": 0, "current": None}
+_STATUS: dict = {"started": None, "last_poll": None, "done": 0, "failed": 0, "current": None, "last_queue": 0}
 
 
-def run_once(src: Optional[Source] = None) -> int:
-    """Backfill every queued metric (oldest first). Returns how many finished."""
+def _source() -> Source:
+    """The day files plus the collector's UCT lists (2026 →), kept 6 hours."""
+    if _SRC.get("src") is not None and time.time() - _SRC["at"] < 6 * 3600:
+        return _SRC["src"]
+    collector = None
+    try:
+        exp = _call("/api/breadth-monitor/pit-export?since=2026-01-01", timeout=300).get("sessions") or {}
+        collector = {d: {norm(t) for t in (e.get("tickers") or [])} for d, e in exp.items()}
+    except Exception as e:                         # noqa: BLE001 - UCT after the ledger reads blank
+        print(f"[custom-backfill] collector lists unavailable: {type(e).__name__}", flush=True)
+    src = Source(collector_lists=collector)
+    _SRC.update(src=src, at=time.time())
+    return src
+
+
+_CUBE: dict = {"cube": None}
+
+
+def cube_enabled() -> bool:
+    return os.environ.get("BREADTH_CUSTOM_BACKFILL_CUBE", "1") != "0"
+
+
+def _cube(src: Source):
+    """The price cube over `src`'s day files, brought up to date (None = read the day files instead)."""
+    if not cube_enabled():
+        return None
+    from api.services import breadth_custom_cube as cm
+    try:
+        cube = _CUBE.get("cube")
+        if cube is None or cube.src.root != src.root:
+            cube = _CUBE["cube"] = cm.Cube(src)
+        cube.src = src
+        t0 = time.time()
+        got = cube.refresh(log=lambda m: print(m, flush=True))
+        if got["built"] or got["uct"]:
+            print(f"[custom-backfill] cube ready: {len(got['built'])} years built, {len(got['uct'])} membership "
+                  f"refreshed in {time.time() - t0:.0f}s", flush=True)
+        return cube if cube.ready() else None
+    except Exception as e:                         # noqa: BLE001 - the day files still answer
+        print(f"[custom-backfill] cube unavailable: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
+def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
+    """Backfill every queued metric (oldest first). Returns how many finished. `wait` = seconds the website may hold
+    the request open until something is queued."""
     if src is None:
-        top_up()
+        if top_up().get("days") and _SRC.get("src") is not None:
+            _cube(_SRC["src"])                         # the new sessions into the cube now, not on the next column
         if _SRC.get("src") is not None:
             _SRC["src"]._splits = None                 # re-read: a top-up may have added splits
-    q = _call("/api/breadth-monitor/custom/internal/queue?meta=1")
+    q = _call(f"/api/breadth-monitor/custom/internal/queue?meta=1{f'&wait={wait}' if wait else ''}",
+              timeout=wait + 120)
     queued = q.get("rules") or []
+    _STATUS["last_queue"] = len(queued)
     if not queued:
         return 0
-    if src is None and _SRC.get("src") is not None and time.time() - _SRC["at"] < 6 * 3600:
-        src = _SRC["src"]
-    if src is None:
-        collector = None
-        try:
-            exp = _call("/api/breadth-monitor/pit-export?since=2026-01-01", timeout=300).get("sessions") or {}
-            collector = {d: {norm(t) for t in (e.get("tickers") or [])} for d, e in exp.items()}
-        except Exception as e:                     # noqa: BLE001 - UCT after the ledger reads blank
-            print(f"[custom-backfill] collector lists unavailable: {type(e).__name__}", flush=True)
-        src = Source(collector_lists=collector)
-        _SRC.update(src=src, at=time.time())
+    explicit = src is not None
+    src = src or _source()
+    cube = _cube(src) if not explicit else None
     meta = q.get("meta") or {}
     finished = 0
     for item in queued:
@@ -409,7 +521,8 @@ def run_once(src: Optional[Source] = None) -> int:
                 if rows:
                     _call("/api/breadth-monitor/custom/internal/history",
                           {"key": key, "state": "running", "rows": [[d, float(v)] for d, v in rows]})
-            got = history(rule, src, meta, on_chunk=push)
+            got = history_cube(rule, cube, meta, on_chunk=push) if cube is not None else history(
+                rule, src, meta, on_chunk=push)
             _call("/api/breadth-monitor/custom/internal/history",
                   {"key": key, "state": "done", "first": got[0][0] if got else None,
                    "last": got[-1][0] if got else None})
@@ -419,7 +532,8 @@ def run_once(src: Optional[Source] = None) -> int:
                 src.save_members()
             except Exception:                      # noqa: BLE001 - only a cache
                 pass
-            print(f"[custom-backfill] {key}: {n[0]} sessions in {time.time() - t0:.0f}s", flush=True)
+            print(f"[custom-backfill] {key}: {n[0]} sessions in {time.time() - t0:.1f}s "
+                  f"({'cube' if cube is not None else 'day files'})", flush=True)
         except Exception as e:                     # noqa: BLE001 - one metric never stops the rest
             _STATUS["failed"] += 1
             print(f"[custom-backfill] {key} failed: {type(e).__name__}: {e}", flush=True)
@@ -434,13 +548,22 @@ def run_once(src: Optional[Source] = None) -> int:
 
 def loop() -> None:
     _STATUS["started"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:                                           # build the cube before anyone asks (minutes once, then a year)
+        top_up()
+        _cube(_source())
+    except Exception as e:                         # noqa: BLE001
+        print(f"[custom-backfill] cube warm failed: {type(e).__name__}", flush=True)
     while True:
         _STATUS["last_poll"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        t0 = time.time()
         try:
-            run_once()
+            run_once(wait=WAIT_S)
         except Exception as e:                     # noqa: BLE001 - the website may be redeploying: next poll
             print(f"[custom-backfill] poll failed: {type(e).__name__}", flush=True)
-        time.sleep(POLL_S)
+            time.sleep(10)
+            continue
+        if not _STATUS.get("last_queue") and time.time() - t0 < 2:   # nothing, at once: a website without the wait
+            time.sleep(POLL_S)
 
 
 def start_thread() -> Optional[threading.Thread]:
