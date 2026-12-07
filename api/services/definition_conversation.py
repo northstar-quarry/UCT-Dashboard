@@ -8668,6 +8668,53 @@ _INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?
                           r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
 
 
+#: ⭐⭐ (2026-12-07) FOUR MORE FORKS THAT CHANGE THE MATHS, read from the words alone. Two have a house default (the
+#: session is regular hours; a lookback a price is compared with does not count the current bar, or a breakout could
+#: never fire): built with it, said, and offered as a one-tap flip (`standard_defaults`, `house_terms.flips`). Two have
+#: none and are asked with their choices: what a divergence compares, and where an anchored line starts.
+_DIVERGENCE_WORD = re.compile(r"\bdivergen(?:ce|ces|t)\b", re.I)
+_DIVERGENCE_SETTLED = re.compile(r"\b(?:clos(?:e|es|ed|ing)|wicks?|highs?|lows?|pivots?|bod(?:y|ies))\b", re.I)
+_ANCHOR_WORD = re.compile(r"\banchor(?:ed|ing|s)?\b", re.I)
+_ANCHOR_SETTLED = re.compile(r"\b(?:earnings|ipo|listing|year|yearly|ytd|annual|high|low|gap|date|week|month|quarter|"
+                             r"session|open|breakout|base|pivot|bottom|top|start|since|from|jan\w*|feb\w*|mar\w*|apr\w*|"
+                             r"may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\b|\d", re.I)
+_SESSION_WORD = re.compile(r"\b(?:session|today'?s|day'?s|intraday)\s+(?:high|low|open|opening|range)s?\b|"
+                           r"\bopening\s+range\b|\b(?:high|low)\s+of\s+(?:the\s+)?day\b|\bhod\b|\blod\b", re.I)
+_SESSION_SETTLED = re.compile(r"\b(?:rth|eth|regular\s+(?:trading\s+)?(?:hours|session)|extended|pre-?market|"
+                              r"after-?\s?hours|post-?market|overnight|globex|24\s?h(?:ours?)?)\b", re.I)
+_LOOKBACK_COMPARE = re.compile(r"\b(?:close[sd]?|closing|price|it)\b[^.;!?]{0,30}?\b(?:above|below|over|under|exceeds?|"
+                               r"breaks?|crosses)\b[^.;!?]{0,30}?\b(?:highest|lowest|max(?:imum)?|min(?:imum)?)\b"
+                               r"[^.;!?]{0,25}?\b(?:of|over|in)\s+(?:the\s+)?(?:last|past)\s+\w+", re.I)
+_LOOKBACK_SETTLED = re.compile(r"\b(?:prior|previous|preceding|excluding|including|counting|current\s+bar|this\s+bar|"
+                               r"before\s+(?:today|this)|yesterday)\b", re.I)
+
+
+def forks_open(understood: Mapping[str, Any], words: str) -> List[str]:
+    """The 2026-12-07 forks this request leaves open (`_DIVERGENCE_*`, `_ANCHOR_*`, `_SESSION_*`, `_LOOKBACK_*`)."""
+    found = []
+    if _DIVERGENCE_WORD.search(words) and not _DIVERGENCE_SETTLED.search(words):
+        found.append("divergence_basis")
+    # (a library entry with an anchor of its own, Anchored VWAP, brings its own setting: never asked here)
+    if _ANCHOR_WORD.search(words) and not _ANCHOR_SETTLED.search(words) and not understood.get("named"):
+        found.append("anchor_point")
+    if _SESSION_WORD.search(words) and not _SESSION_SETTLED.search(words):
+        found.append("session_hours")
+    if _LOOKBACK_COMPARE.search(words) and not _LOOKBACK_SETTLED.search(words):
+        found.append("lookback_current_bar")
+    return found
+
+
+#: What each choice of a door question previews, for the cards the member taps (`choice_cards`). The marks a
+#: remembered or usual choice carries are read past.
+def choice_cards(question: Mapping[str, Any]) -> List[Dict[str, str]]:
+    previews = (clarify_registry().get(question.get("id")) or {}).get("previews") or {}
+    cards = []
+    for shown in question.get("choices") or []:
+        bare = str(shown).replace(f" {LAST_MARK}", "").replace(f" {USUAL_MARK}", "")
+        cards.append({"label": shown, "preview": previews.get(bare, "")})
+    return cards if any(c["preview"] for c in cards) else []
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -8714,6 +8761,7 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     if _stochastic_open(understood, words, numbers):
         found.add("stochastic_kind")
     found.update(open_acronyms(understood))
+    found.update(forks_open(understood, words))
     return [qid for qid in clarify_registry() if qid in found]
 
 
@@ -17538,7 +17586,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             logger.exception("[converse] the door's own question did not pass the door")
         else:
             logger.info("[converse] the door asked %s (no model call)", asking)
+            cards = choice_cards(question["questions"][0])
             return {"ok": True, "disposition": "clarify", "reply": "", "turn": "question", "envelope": question,
+                    **({"choice_cards": cards} if cards else {}),
                     "asked_by": "door", "asked": asking, "not_understood": understood_turn["not_understood"],
                     "unavailable": understood_turn["unavailable"],
                     "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
