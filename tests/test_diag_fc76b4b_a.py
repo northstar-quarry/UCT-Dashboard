@@ -61,6 +61,7 @@ def test_A_both_script_lanes_send_the_budget_on_a_heavy_ask_only(lane_messages):
 def test_A_MUTANT_without_the_heavy_reader_no_lane_sends_the_budget(monkeypatch):
     monkeypatch.setattr(ob, "_HEAVY_WORDS", re.compile(r"(?!x)x"))
     monkeypatch.setattr(ob, "MANY_PARTS", 10 ** 6)
+    monkeypatch.setattr(ob, "_STATE_WORDS", re.compile(r"(?!x)x"))   # (speed5) a state ask is heavy by itself
     content = sc._messages(HEAVY[1], {"sym": "AAPL", "tf": "D"}, None)[0]["content"]
     assert ob.budget_note() not in content
 
