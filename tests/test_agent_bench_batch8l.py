@@ -353,10 +353,112 @@ def test_k3_scores_x_of_k_and_is_pass_only_when_every_sample_passes():
     assert allp["score"] == "3/3" and allp["status"] == "PASS" and allp["dims"]["intent"] == "pass"
 
 
-def test_a_sample_whose_calls_differ_makes_the_item_inconclusive():
+def test_a_sample_whose_first_question_differs_makes_the_item_inconclusive():
     out = ab.aggregate_samples([_row("PASS", 1), _row("PASS", 2, fps=[{**FPX, "system_sha256": "other"}]), _row("PASS", 3)], 3)[0]
-    assert out["status"] == "INCONCLUSIVE" and out["sample_hash_why"] == ["call 1: system_sha256 differs"]
+    assert out["status"] == "INCONCLUSIVE" and out["sample_hash_why"] == ["first question: system_sha256 differs"]
     assert set(out["dims"].values()) == {"not-scored"}
+
+
+# ── review (1): within an arm, only a changed QUESTION is INCONCLUSIVE; a different call count is real variance ──────
+P1 = {**FPX, "kind": "plan"}
+R2 = {**FPX, "kind": "plan", "system_sha256": "round-2-context"}       # a v2 round 2 / a self-correction: its own context
+NAMING = {**FPX, "kind": "side", "system_sha256": "naming", "schema_sha256": "title"}
+
+
+def _s(status, sample, fps, start="st1"):
+    r = _row(status, sample, fps=fps)
+    r["start_sha256"] = start
+    return r
+
+
+def test_the_same_question_with_2_vs_3_calls_is_scored_pass_pass():
+    out = ab.aggregate_samples([_s("PASS", 1, [P1, R2]), _s("PASS", 2, [P1, R2, NAMING])], 2)[0]
+    assert out["status"] == "PASS" and out["score"] == "2/2" and "sample_hash_why" not in out
+    assert out["sample_notes"] == ["call count 2 vs 3"]
+
+
+def test_the_same_question_with_2_vs_3_calls_is_scored_pass_fail():
+    out = ab.aggregate_samples([_s("PASS", 1, [P1, NAMING]), _s("FAIL", 2, [P1, R2, NAMING])], 2)[0]
+    assert out["status"] == "FAIL" and out["score"] == "1/2" and "sample_hash_why" not in out
+    assert "call count 2 vs 3" in out["sample_notes"] and "a later call differs" in out["sample_notes"]
+
+
+def test_a_later_call_that_differs_is_a_note_not_a_verdict():
+    out = ab.aggregate_samples([_s("PASS", 1, [P1, R2]), _s("PASS", 2, [P1, {**R2, "system_sha256": "other-round-2"}])], 2)[0]
+    assert out["status"] == "PASS" and out["sample_notes"] == ["a later call differs"]
+
+
+def test_the_first_question_is_the_first_plan_call_not_a_side_call_before_it():
+    out = ab.aggregate_samples([_s("PASS", 1, [NAMING, P1]), _s("PASS", 2, [P1])], 2)[0]
+    assert out["status"] == "PASS"
+    changed = ab.aggregate_samples([_s("PASS", 1, [NAMING, P1]), _s("PASS", 2, [{**P1, "schema_sha256": "x"}])], 2)[0]
+    assert changed["status"] == "INCONCLUSIVE" and changed["sample_hash_why"] == ["first question: schema_sha256 differs"]
+
+
+def test_a_changed_start_state_is_inconclusive():
+    out = ab.aggregate_samples([_s("PASS", 1, [P1]), _s("PASS", 2, [P1], start="st2")], 2)[0]
+    assert out["status"] == "INCONCLUSIVE" and out["sample_hash_why"] == ["start state differs"]
+
+
+def test_a_changed_model_on_any_call_is_inconclusive():
+    out = ab.aggregate_samples([_s("PASS", 1, [P1, R2]), _s("PASS", 2, [P1, {**R2, "model": "other"}])], 2)[0]
+    assert out["status"] == "INCONCLUSIVE" and out["sample_hash_why"] == ["model id differs"]
+
+
+# ── review (2): every (item, sample) is its own member; prior turns are stored per sample (REAL build_app) ─────────
+def test_k2_a_prior_turns_item_gets_a_new_conversation_under_a_different_member_in_sample_2():
+    from fastapi.testclient import TestClient
+    from api.services.uct_agent import store
+    nonce = "n" * 32
+    model = types.SimpleNamespace(stopped=None, sample=1, item=None, item_rec=lambda: {})
+    by_id = {"p1": {"id": "p1", "setup": {"prior_turns": [{"member": "earlier ask", "agent": "earlier answer"}]}}}
+    c = TestClient(ab.build_app(model, by_id, {"p1": 10_000}, nonce))
+    h = {"x-bench-nonce": nonce}
+    u1 = c.post("/bench/item", json={"id": "p1"}, headers=h).json()["user"]
+    cid1 = c.post("/bench/prior", json={"id": "p1"}, headers=h).json()["conversationId"]
+    assert u1 == 10_000 and cid1
+    assert c.post("/bench/prior", json={"id": "p1"}, headers=h).json()["conversationId"] is None   # once per sample
+    model.sample = 2
+    u2 = c.post("/bench/item", json={"id": "p1"}, headers=h).json()["user"]
+    cid2 = c.post("/bench/prior", json={"id": "p1"}, headers=h).json()["conversationId"]
+    assert u2 == 10_000 + ab.SAMPLE_UID_STRIDE and u2 != u1
+    assert cid2 and cid2 != cid1
+    assert [t["role"] for t in store.get_turns(u2, cid2)] == ["member", "agent"]
+
+
+def test_bench_uid_is_distinct_per_sample_and_never_below_10000():
+    ids = {ab.bench_uid(10_000 + i, s) for i in range(300) for s in (1, 2, 3)}
+    assert len(ids) == 900 and min(ids) == 10_000
+
+
+# ── review (3): the gate closes before the sweep; a late call is refused and reserves nothing ─────────────────────
+def test_a_call_after_the_sweep_is_refused_and_reserves_nothing(led, tmp_path):
+    m = ab.Model(types.SimpleNamespace(mode="replay", replay_file=str(_replay(tmp_path)), model="m", assume_committed=None), L)
+    m._call = lambda **kw: led.reserve(RUN, 0.01, tool="agent_bench")             # a call that WOULD reserve
+    ab._LIVE.clear()
+    ab._LIVE.update(led=led, run_id=RUN, swept=None, model=m)
+    try:
+        ab.finish_live({"joined": False, "inflight_left": 1})                       # the drain timed out
+        with pytest.raises(ab.GateClosed):
+            m(**KW)
+    finally:
+        ab._LIVE.clear()
+    assert _rows(led, RUN) == [] and m.inflight == 0 and m.stopped is None          # nothing reserved; not a NOT_RUN stop
+
+
+def test_a_live_call_already_past_the_door_is_refused_before_its_reservation(led, tmp_path):
+    m = ab.Model(types.SimpleNamespace(mode="replay", replay_file=str(_replay(tmp_path)), model="m", assume_committed=None), L)
+    m.a = types.SimpleNamespace(mode="live", max_usd=1.0, cap_usd=5.0, model="claude-haiku-4-5", run_id="1-x")
+    m.led = led
+    m.gate_closed = True
+    with pytest.raises(ab.GateClosed):
+        m._call(**KW)
+    assert led.rows(10) == []
+
+
+def test_the_run_id_carries_a_nonce():
+    src = open(ab.SELF, encoding="utf-8").read()
+    assert 'a.run_id = f"{int(time.time())}-{_secrets.token_hex(4)}"' in src
 
 
 def test_an_unscored_sample_is_never_a_pass():
