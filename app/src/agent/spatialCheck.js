@@ -15,7 +15,7 @@
 // ⛔ It only CONSTRAINS: a sentence that states none of these leaves the plan to the screens before it (null). A clause that
 // says a chart is fine / left alone / not meant ("the middle of the bottom row looks fine") states no target constraint, and
 // a line or place that is a move's destination, a comparison ("like the top row") or a source states none either.
-import { ordinalChart, chartsNamedBy, relativeChart, selectedChart, chartRefOf, tfOfWord } from './deixis'
+import { ordinalChart, chartsNamedBy, relativeChart, selectedChart, chartRefOf, tfOfWord, INTENSIFIER } from './deixis'
 import { CLICK_ACT_NP } from './clickRef'
 import { chartsLandedOn } from './chartLanding'
 import { tickerChanged, namedTickers } from './chartRail'
@@ -36,9 +36,10 @@ const WHOLE_LINE = /\b(?:the|my)\s+(top|bottom|upper|lower|middle|cent(?:er|re)|
 // "the bottom row"), the count by NUM_WORD, the noun by NOUN_W — and it is that line only when the live board's line on that
 // side holds exactly that many charts (any other count stays unread, and is asked about as before). Rewritten to the line's own
 // words before the readers run, so every rule that reads a line (targets, exclusions, counts) reads this one the same way.
-// …and an "-ly" degree adverb right before one of STRONG_TAIL's own keep-tails ("leave the top two EXACTLY as they are") is
-// that tail: dropped by its position and shape, no word list (every exclusion reader reads "as they are"; one net did not
-// read "exactly as they are" and asked about a phrase the others had placed). Both built on first use (the constants are
+// …and one of the rail's OWN intensifiers (deixis.INTENSIFIER, the words RELATIVE reads: "exactly", "just"…) right before one
+// of STRONG_TAIL's own keep-tails ("leave the top two EXACTLY as they are") is that tail (every exclusion reader reads "as
+// they are"; one net did not read "exactly as they are"). A hedge ("partly as it is") or a timeframe ("quarterly as it is")
+// is none of them: it stays, and the exclusion stays unplaced (asked), as before. Both built on first use (the constants are
 // declared further down this module).
 let SIDE_COUNT = null
 let DEGREE_TAIL = null
@@ -47,7 +48,7 @@ let FOLLOW = null
 const LINE_AXES = ['row', 'column']
 const plural = (w) => String(w).toLowerCase().endsWith('s')
 const sideCount = () => SIDE_COUNT || (SIDE_COUNT = new RegExp(String.raw`\b(the)\s+([a-z]+)\s+([a-z]+)(?:\s+(${NOUN_W}))?\b(?!['’]s)`, 'gi'))
-const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b(?!${KEEP_SETTING}\b)[a-z]+ly\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
+const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b${INTENSIFIER}\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
 const nounOnly = () => NOUN_ONLY || (NOUN_ONLY = new RegExp(String.raw`^${NOUN_W}$`, 'i'))
 /** What may follow a bare count: the clause's end, or a setting (KEEP_SETTING) or keep-tail (STRONG_TAIL) — existing words */
 const followsCount = (rest) => /^\s*$/.test(rest) || /^\s*[,.;!?]/.test(rest)
@@ -56,6 +57,9 @@ export function lineCountForm(text, charts = []) {
   const t = String(text ?? '').replace(degreeTail(), '')
   if (!Array.isArray(charts) || charts.length < 2) return t
   return t.replace(sideCount(), (all, det, side, word, noun, at, whole) => {
+    const s = side.toLowerCase()
+    // only a GEOMETRIC side (a word of exactly one of ROW_WORD / COL_WORD); an ORDER word (first, last, middle…) is in both
+    if ((ROW_WORD[s] === undefined) === (COL_WORD[s] === undefined)) return all
     const n = NUM_WORD[word.toLowerCase()]
     // a count ("two"), or no count but a PLURAL chart noun ("charts"); a singular one ("the bottom row") is read as it is
     if (!n && !(nounOnly().test(word) && plural(word))) return all

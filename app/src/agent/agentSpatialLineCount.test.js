@@ -59,3 +59,42 @@ describe('never over-reads: anything else stays unread (and is asked), as before
     expect([...excludedCharts('make them weekly and leave the middle two alone', live(FOUR()), null)]).toContain(UNPLACED)
   })
 })
+
+// ── review of 16d4f7e7 ──
+// 2×3: a1 a2 a3 / b1 b2 b3
+const TWO_BY_THREE = () => makeBoard(['a1', 'a2', 'a3', 'b1', 'b2', 'b3'].map((id, i) => cell(id, (i % 3) * 8, Math.floor(i / 3) * 10, 8)),
+  { 'N:a1': 'SPY', 'N:a2': 'QQQ', 'N:a3': 'IWM', 'N:b1': 'NVDA', 'N:b2': 'TSLA', 'N:b3': 'AMD' })
+
+describe('R1: only a GEOMETRIC side takes the count form; an ORDER word stays unread (as on master)', () => {
+  it.each(['make the first two charts hourly', 'make the last two charts hourly', 'make the middle two hourly', 'make the second two charts hourly', 'make the first two hourly'])(
+    '2×3 "%s": unchanged, no target stated', (t) => {
+      expect(lineCountForm(t, live(TWO_BY_THREE()))).toBe(t)
+      expect(k(t, TWO_BY_THREE()).allowed).toBeNull()
+    })
+  it('2×3 "make the first two charts hourly": the natural plan (a1, a2) is never asked by this reading', () => {
+    expect(check(TWO_BY_THREE(), 'make the first two charts hourly', ['a1', 'a2'])).toBeNull()
+  })
+  it('2×3 geometric sides still read: "the top three" is the top row; "the left two" is the left column', () => {
+    expect(k('make the top three charts hourly', TWO_BY_THREE()).allowed).toEqual(['a1', 'a2', 'a3'])
+    expect(k('make the left two charts hourly', TWO_BY_THREE()).allowed).toEqual(['a1', 'b1'])
+  })
+})
+
+describe('R2: a timeframe word before a keep-tail is never dropped', () => {
+  it.each(['keep the top row quarterly as it is', 'keep SPY yearly unchanged', 'leave the top row daily as it is', 'keep the bottom row weekly the same'])(
+    '"%s" stays as written', (t) => expect(lineCountForm(t, live(FOUR()))).toBe(t))
+})
+
+describe('N1: a hedge before a keep-tail is no certainty: unchanged, and the exclusion stays unplaced (asked)', () => {
+  it.each(['partly', 'nearly', 'largely', 'mostly', 'roughly'])('"leave the top row %s as it is"', (h) => {
+    const t = `make the bottom row hourly and leave the top row ${h} as it is`
+    expect(lineCountForm(t, live(FOUR()))).toBe(t)
+    expect([...excludedCharts(t, live(FOUR()), null)]).toContain(UNPLACED)
+  })
+  it('the rail\'s own intensifiers are the tail: "exactly" / "just" before "as it is" place the exclusion', () => {
+    for (const w of ['exactly', 'just']) {
+      const t = `make the bottom row hourly and leave the top row ${w} as it is`
+      expect([...excludedCharts(t, live(FOUR()), null)].sort()).toEqual(['c1', 'c2'])
+    }
+  })
+})
