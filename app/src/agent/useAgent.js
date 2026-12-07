@@ -3622,7 +3622,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // only) is appended AFTER the budgeted selection by `route` below: it never takes a slot another capability would get
       // tool-choice lines only while the server says UCT_AGENT_CHOOSE_LINES is on (default OFF: the manifest is master's)
       const chooseLines = chooseLinesOn()
-      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines, dateWindows: researchBoundsOn() }), { armed: studyArmed() })
+      const dateWindows = researchBoundsOn()      // #4163 R1: research bounds (config `research_bounds`, default OFF)
+      const { pool: full, extras: outside } = plannerV1Manifest(manifestFor({ ...capCtx, manageIndicators, chooseLines, dateWindows }), { armed: studyArmed() })
       // limit = the server's per-request maximum; budget = what one routed request may carry.
       // Gate B (0C): the member's live names and the lexicon's typo readings route too (routing.js)
       const routeOpts = { enabled: routingEnabled(), pendingActions: p?.kind === 'proposal' ? p.ops.map(o => o.action) : [], recentActions: lastActionsRef.current, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold,
