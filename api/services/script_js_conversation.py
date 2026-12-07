@@ -1323,7 +1323,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     continue
                 return _refused(NAMED_READ_GATE, dconv.REFUSALS.get(NAMED_READ_GATE), **extra())
             # ⭐⭐ (2026-12-02 capability sweep, T011 / T050) a proprietary name's program says it is an approximation
-            owned = proprietary_problem(message, reply) if answer.get("disposition") == "script" else None
+            # ⭐⭐ (2026-12-06 exam class Q) an answer with NO usable tool call (prose, or a program cut at the output
+            # limit that never parsed) is None here: read as a dict it raised, and a long rewrite ("now make it
+            # weekly", "use the 4h") ended in an internal error instead of its repair (`shape_problem`, `cut_problem`)
+            owned = (proprietary_problem(message, reply)
+                     if isinstance(answer, dict) and answer.get("disposition") == "script" else None)
             if owned and extra_state["attempts"] < MAX_CALLS:
                 trace["js"]["proprietary"] = True
                 messages = _with_repair(messages, tool_use_id, answer, "[js:proprietary] " + owned)
