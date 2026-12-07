@@ -104,7 +104,7 @@ def test_summary_counts_and_new_failures():
     s = dn.summarize(rows, prev)
     assert (s["items"], s["passed"], s["pass_rate"], s["over_90"]) == (4, 2, 0.5, 1)
     assert s["new_failures"] == ["b"] and s["failed"] == ["b", "c"] and s["previous"] == "2026-12-06"
-    assert (s["p50_s"], s["p95_s"]) == (30.0, 90.1)
+    assert (s["p50_s"], s["p95_s"]) == (60.0, 90.1)
     text = dn.screen(s, "2026-12-07", "http://127.0.0.1:8099")
     assert "pass 2/4 (50.0%)" in text and "NEW  b" in text and len(text.splitlines()) <= 25
 

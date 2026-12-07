@@ -224,8 +224,11 @@ def run(items: List[Dict[str, Any]], send: Callable[[Dict[str, Any]], Dict[str, 
 def pct(values: List[float], q: float) -> Optional[float]:
     if not values:
         return None
-    v = sorted(values)
-    return v[min(len(v) - 1, max(0, int(round(q * (len(v) - 1)))))]
+    v = sorted(values)                             # linear interpolation between closest ranks
+    pos = q * (len(v) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(v) - 1)
+    return round(v[lo] + (v[hi] - v[lo]) * (pos - lo), 1)
 
 
 def previous_run(out_dir: Path, exclude: Optional[Path] = None) -> Optional[Dict[str, Any]]:
