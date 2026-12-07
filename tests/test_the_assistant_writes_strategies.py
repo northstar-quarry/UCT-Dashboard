@@ -34,14 +34,15 @@ def test_a_strategy_request_is_written_as_a_strategy_on_the_script_lane_first(co
     assert "doesn't write strategies" not in r["reply"] and "strategy tester" not in r["reply"]
 
 
-def test_a_gate_refusal_for_an_unpinned_rule_is_answered_by_name_with_no_call(conv, clean_env, model, lane):
+def test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name(conv, clean_env, model, lane):
+    # outdated expectation: since 64989d4d07 (2026-12-05) an unpinned rule is CONVERTED to the self-simulating
+    # indicator in one call that names the rule, never refused with no call
     rule = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
-    client = model([])
+    client = model([writes()])
     r = ask(conv, W26, script_refusal={"pine": STRATEGY, "round": 1, "errors": [
         f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned by a matching capture"]})
-    assert client.calls == []
-    assert r["ok"] is False and r["gate"] == sc.STRATEGY_WALL_GATE
-    assert rule in r["reason"] and sa.broker_rules()[rule] in r["reason"]
+    assert len(client.calls) == 1 and f"it needs {rule}" in str(client.calls[0]["messages"])
+    assert r.get("gate") != sc.STRATEGY_WALL_GATE
 
 
 def test_a_gate_refusal_of_another_kind_is_answered_with_the_brokers_sentence(conv, clean_env, model, lane):
