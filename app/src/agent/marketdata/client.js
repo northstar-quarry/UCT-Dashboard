@@ -20,20 +20,18 @@ function refusedLocally(kind, params, reason) {
 // RESEARCH QUALITY (server UCT_AGENT_PROXY_NOTES): a read the server marks with `proxy` (its catalog's fixed sentence,
 // "Using SPY (S&P 500 ETF) as the S&P 500 stand-in.") is remembered for its turn, and the panel says it once beside the
 // answers (takeProxyNotes): every research answer that reads a declared stand-in discloses it, with no per-tool code.
-const proxyNotes = new Map()            // turnId → Set of sentences (taken, so cleared, at the turn's end: useAgent)
+const proxyNotes = new Map()            // turnId → Set of sentences: cleared at a turn's start, taken at its end (useAgent)
 const MAX_PROXY_NOTE = 160
-const MAX_PROXY_TURNS = 4               // backstop: a turn that never reached its end never leaves more than this behind
 // the catalog's ONE wording (study/catalog.py proxy_sentence); anything else is not shown — never a value, never free text
 const PROXY_SHAPE = /^Using [A-Z][A-Z0-9.-]{0,9} \([A-Za-z0-9&' -]{1,60} ETF\) as the [A-Za-z0-9&' -]{1,60} stand-in\.$/
 function noteProxy(turnId, envl) {
   const s = typeof envl?.proxy === 'string' ? envl.proxy.trim() : ''
   if (!s || s.length > MAX_PROXY_NOTE || !PROXY_SHAPE.test(s) || (envl.status !== 'ok' && envl.status !== 'partial')) return
-  if (!proxyNotes.has(turnId)) {
-    proxyNotes.set(turnId, new Set())
-    while (proxyNotes.size > MAX_PROXY_TURNS) proxyNotes.delete(proxyNotes.keys().next().value)
-  }
+  if (!proxyNotes.has(turnId)) proxyNotes.set(turnId, new Set())
   proxyNotes.get(turnId).add(s)
 }
+/** At a turn's START (useAgent): no earlier turn's set survives into it. */
+export function clearProxyNotes() { proxyNotes.clear() }
 /** Test seam: how many turns still hold notes (0 after every turn's end). */
 export const _proxyNotesHeld = () => proxyNotes.size
 /** The proxy sentences this turn's reads carried, in read order, once each; the turn's set is cleared. */

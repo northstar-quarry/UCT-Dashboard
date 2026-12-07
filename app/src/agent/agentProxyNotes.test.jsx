@@ -179,6 +179,8 @@ describe('the stand-in is said at the turn\'s end, whatever path read it; nothin
     say('Find stocks with ADR above 5%, then put the top 3 in a watchlist called High ADR.')
     await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
     expect(screen.getByTestId('agent-transcript').textContent).not.toContain(SPY_LINE)     // nothing read yet
+    await readData('history.eventStudy', { symbol: 'SPY' }, { turnId: 'turn-A-ended' })   // an ended turn's untaken set
+    expect(_proxyNotesHeld()).toBe(1)
     if (via === 'typed') say('do it')
     else fireEvent.click(within(screen.getByTestId('agent-proposal')).getByRole('button', { name: /^apply/i }))
     await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
@@ -186,16 +188,49 @@ describe('the stand-in is said at the turn\'s end, whatever path read it; nothin
     await waitFor(() => expect(_proxyNotesHeld()).toBe(0), { timeout: 6000 })            // taken at the turn's end
   }, 30000)
 
-  it('a turn that never reaches its end leaves at most a few turns\' notes behind (backstop)', async () => {
+  it('take(turn) returns ONLY that turn\'s notes (mutant J7: another turn\'s set never comes back)', async () => {
     globalThis.fetch = vi.fn(async (url) => (url === '/api/agent/config'
       ? json({ stream: false, nl1: false, data: true, scan: false, data_kinds: KINDS })
-      : json({ ...study('SPY'), proxy: SPY_LINE })))
+      : json({ ...study('QQQ'), proxy: QQQ_LINE })))
     await loadAgentConfig()
-    for (let i = 0; i < 10; i += 1) await readData('history.eventStudy', { symbol: 'SPY' }, { turnId: `orphan-${i}` })
-    expect(_proxyNotesHeld()).toBeLessThanOrEqual(4)
-    expect(takeProxyNotes('orphan-9')).toEqual([SPY_LINE])          // the newest kept
-    expect(takeProxyNotes('orphan-0')).toEqual([])                  // the oldest dropped
-    for (let i = 6; i < 9; i += 1) takeProxyNotes(`orphan-${i}`)
+    await readData('history.eventStudy', { symbol: 'QQQ' }, { turnId: 'turn-A' })
+    expect(takeProxyNotes('turn-B')).toEqual([])
+    expect(takeProxyNotes('turn-A')).toEqual([QQQ_LINE])
     expect(_proxyNotesHeld()).toBe(0)
   })
+})
+
+describe('a turn that ended before its notes were taken never leaks into the next turn', () => {
+  beforeEach(() => { _resetAgentConfig(); _resetHistoryForTest(); _resetTerminalWave6ForTest() })
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); _resetHistoryForTest(); _resetTerminalWave6ForTest(); _resetAgentConfig() })
+
+  // turn A read QQQ and ended with its notes untaken (refused / superseded): a read under A's own id, never taken
+  const orphanA = async () => { await readData('history.eventStudy', { symbol: 'QQQ' }, { turnId: 'turn-A-ended' }) }
+
+  it('turn B reads SPY: B shows its own line, never A\'s; nothing is held afterwards', async () => {
+    wire((kind, sym) => (sym === 'SPY' ? SPY_LINE : sym === 'QQQ' ? QQQ_LINE : null))
+    await loadAgentConfig()
+    await orphanA()
+    expect(_proxyNotesHeld()).toBe(1)
+    plans.push(ops(event('SPY')))
+    const t = await ask('what did the S&P 500 do in the 20 sessions after it fell 3% in a day since 2015')
+    expect(visible(t)).toContain(SPY_LINE)
+    expect(t.textContent).not.toContain(QQQ_LINE)
+    await waitFor(() => expect(_proxyNotesHeld()).toBe(0))
+  }, 30000)
+
+  it('turn B reads nothing: A\'s set is dropped at B\'s start and never shown', async () => {
+    wire((kind, sym) => (sym === 'QQQ' ? QQQ_LINE : null))
+    await loadAgentConfig()
+    await orphanA()
+    expect(_proxyNotesHeld()).toBe(1)
+    registerServerGatedBuiltins()
+    const board = makeBoard([{ id: 'c1', type: 'chart', x: 0, y: 0, w: 12, h: 20 }], { A: 'AAPL' })
+    render(<AgentPanel host={board.host} onClose={() => {}} />)
+    const box = screen.getByLabelText('Message UCT Agent')
+    fireEvent.change(box, { target: { value: 'what can you do' } }); fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() => expect(_proxyNotesHeld()).toBe(0), { timeout: 8000 })
+    await waitFor(() => { if (screen.queryByTestId('agent-typing')) throw new Error('busy') }, { timeout: 8000 })
+    expect(screen.getByTestId('agent-transcript').textContent).not.toContain(QQQ_LINE)
+  }, 30000)
 })
