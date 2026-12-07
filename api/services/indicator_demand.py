@@ -1132,7 +1132,9 @@ def learn_from_edit(mk: str, ck: Optional[str], result: Any, view: Any, *, since
             if memory.remember(qid, value_label[0], value_label[1], source="edits"):
                 learned.append({"question": qid, "value": value_label[0], "label": value_label[1], "times": n})
         if learned:
-            said = " ".join(LEARNED_SAID[x["question"]].format(label=x["label"], n=x["times"]) for x in learned)
+            for x in learned:
+                x["said"] = LEARNED_SAID[x["question"]].format(label=x["label"], n=x["times"])
+            said = " ".join(x["said"] for x in learned)
             result["learned"] = learned
             result["reply"] = f"{str(result.get('reply') or '').strip()} {said}".strip()
         return learned

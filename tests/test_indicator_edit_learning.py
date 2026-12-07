@@ -131,8 +131,10 @@ def test_the_second_identical_change_becomes_a_preference_and_is_said():
     mem, _account = memory()
     first, second = _edit_twice(mem)
     assert "learned" not in first and first["reply"] == "Done."                 # once is not a preference
-    assert second["learned"] == [{"question": "average_kind", "value": "ema", "label": "Exponential (EMA)", "times": 2}]
-    assert second["reply"].startswith("Done. I'll use Exponential (EMA)") and "Settings" in second["reply"]
+    (learned,) = second["learned"]
+    assert {k: learned[k] for k in ("question", "value", "label", "times")} ==         {"question": "average_kind", "value": "ema", "label": "Exponential (EMA)", "times": 2}
+    assert learned["said"].startswith("I'll use Exponential (EMA)") and "Settings" in learned["said"]
+    assert second["reply"] == f"Done. {learned['said']}"
     kept = mem.choice("average_kind")
     assert kept["value"] == "ema" and kept["from"] == "edits"
 
