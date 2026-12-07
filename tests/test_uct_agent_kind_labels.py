@@ -9,6 +9,7 @@ No paid call.
 from __future__ import annotations
 
 import importlib
+import json
 
 import pytest
 from fastapi import FastAPI
@@ -100,3 +101,132 @@ def test_config_key_is_absent_while_off_and_true_while_on(monkeypatch):
     assert "kind_labels" not in _config(monkeypatch)
     monkeypatch.setenv(turn.KIND_LABELS_ENV, "1")
     assert _config(monkeypatch)["kind_labels"] is True
+
+
+# ── RULE-ONLY mode (UCT_AGENT_KIND_LABELS=rule; DESIGN-KIND-LABELS-1207.md revision 2) ────────────────────────────────────────
+@pytest.mark.parametrize("value,mode", [("1", "full"), ("rule", "rule"), ("", None), ("0", None), ("true", None), ("RULE", None), ("full", None)])
+def test_the_mode_reads_exactly_1_or_rule(monkeypatch, value, mode):
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, value)
+    assert turn.kind_labels_mode() == mode
+    assert turn.kind_labels_enabled() is (mode is not None)
+
+
+def test_rule_mode_catalog_lines_are_masters_byte_for_byte_plus_the_one_rule_line(monkeypatch):
+    monkeypatch.delenv(turn.KIND_LABELS_ENV, raising=False)
+    with turn.kind_labels_request(LABELLED):
+        master = turn._catalog_lines(ALL)
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, "rule")
+    with turn.kind_labels_request(LABELLED):
+        rule = turn._catalog_lines(ALL)
+    assert rule[:-1] == master and rule[-1] == turn._KIND_LABELS_RULE
+    for p in prompts(LABELLED):
+        assert p.count(turn._KIND_LABELS_RULE) == 1 and "a ref whose targets list" not in p
+
+
+def test_rule_mode_needs_a_labelled_request_F2(monkeypatch):
+    monkeypatch.delenv(turn.KIND_LABELS_ENV, raising=False)
+    off = prompts(BARE)
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, "rule")
+    assert prompts(BARE) == off
+    assert all("TARGETS:" not in p for p in prompts(BARE))
+
+
+def test_full_mode_is_unchanged_per_line_label_and_rule(monkeypatch):
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, "1")
+    for p in prompts(LABELLED):
+        assert "a ref whose targets list" in p and p.count(turn._KIND_LABELS_RULE) == 1
+
+
+@pytest.mark.parametrize("mode", ["1", "rule"])
+def test_the_config_says_kind_labels_in_either_mode(monkeypatch, mode):
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+    assert _config(monkeypatch)["kind_labels"] is True
+
+
+# ── AUDIT-2: the request state never leaks from one run_turn to the next in the same thread ─────────────────────────────────
+@pytest.mark.parametrize("mode", ["1", "rule"])
+def test_two_run_turns_in_one_thread_labelled_then_unlabelled(monkeypatch, mode):
+    monkeypatch.setattr(turn, "_record_cost", lambda resp: 0.001)
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+
+    def system_of(context):
+        c = caller_of(_resp(env("answer", reply="ok")))
+        turn.run_turn(message="hi", context=context, history=[], capabilities=CAPS, caller=c)
+        sent = c.calls[0]["system"]
+        return sent if isinstance(sent, str) else "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in sent)
+    first, second = system_of(LABELLED), system_of(BARE)
+    assert "TARGETS:" in first
+    assert "TARGETS:" not in second and "a ref whose targets list" not in second
+
+
+# ── planner v2 is labelled from ITS OWN request context (#4205 joint decision, option a) ──────────────────────────────────────
+import types  # noqa: E402
+
+
+def _v2_first_call(context):
+    """Run one planner-v2 turn on `context` with a scripted model that answers at once; → (system text, tools json) it SENT."""
+    from api.services.uct_agent import turn_v2
+    calls = []
+
+    def caller(**kw):
+        calls.append(kw)
+        return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=json.dumps(env("answer", reply="ok")))],
+                                     stop_reason="end_turn", usage=types.SimpleNamespace(input_tokens=1, output_tokens=1,
+                                     cache_read_input_tokens=0, cache_creation_input_tokens=0))
+    try:
+        turn_v2.run_turn_v2(message="hi", context=context, history=[], capabilities=CAPS, caller=caller)
+    except Exception:   # noqa: BLE001 -- only the FIRST model call's inputs are read here
+        pass
+    assert calls, "the v2 turn never called the model"
+    sysblk = calls[0]["system"]
+    text = sysblk if isinstance(sysblk, str) else "".join(b.get("text", "") for b in sysblk)
+    return text, json.dumps(calls[0].get("tools") or [])
+
+
+@pytest.fixture
+def _v2_cost(monkeypatch):
+    monkeypatch.setattr(turn, "_record_cost", lambda resp: 0.001)
+
+
+@pytest.mark.parametrize("mode,per_line", [("1", True), ("rule", False)])
+def test_v2_with_targets_carries_the_rule_and_in_full_mode_the_per_line_label(monkeypatch, _v2_cost, mode, per_line):
+    from api.services.uct_agent import turn_v2
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+    monkeypatch.setenv(turn_v2.TOOLS_ENV, "search")          # the capability tools (their descriptions) on the first call
+    system, tools = _v2_first_call(LABELLED)
+    assert turn._KIND_LABELS_RULE in system
+    assert ("a ref whose targets list" in tools) is per_line
+
+
+@pytest.mark.parametrize("mode,context", [("", LABELLED), ("1", BARE), ("rule", BARE)], ids=["flag-off", "full-no-targets", "rule-no-targets"])
+def test_v2_off_or_without_targets_is_unlabelled(monkeypatch, _v2_cost, mode, context):
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+    system, tools = _v2_first_call(context)
+    assert "TARGETS:" not in system and "a ref whose targets list" not in tools
+
+
+@pytest.mark.parametrize("mode", ["1", "rule"])
+def test_v2_after_a_labelled_v1_call_on_the_same_thread_is_unlabelled(monkeypatch, _v2_cost, mode):
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+    c = caller_of(_resp(env("answer", reply="ok")))
+    turn.run_turn(message="hi", context=LABELLED, history=[], capabilities=CAPS, caller=c)
+    assert turn._KIND_LABELS_REQUEST.get() is False                       # reset in the finally (N1)
+    system, tools = _v2_first_call(BARE)
+    assert "TARGETS:" not in system and "a ref whose targets list" not in tools
+
+
+def test_the_request_state_is_reset_after_each_call_and_on_error(monkeypatch, _v2_cost):
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, "1")
+    with turn.kind_labels_request(LABELLED):
+        assert turn.kind_labels_active() is True
+    assert turn._KIND_LABELS_REQUEST.get() is False
+    with pytest.raises(turn.TurnError):
+        turn.run_turn(message="", context=LABELLED, history=[], capabilities=CAPS, caller=caller_of(_resp(env("answer"))))
+    assert turn._KIND_LABELS_REQUEST.get() is False
+
+
+def test_v2_a_resumed_turn_keeps_the_decision_its_start_recorded():
+    from api.services.uct_agent import turn_v2
+    assert turn_v2._labelled(LABELLED, None) is True and turn_v2._labelled(BARE, None) is False
+    assert turn_v2._labelled({}, {"kind_labels": True}) is True          # a resume has no context: its start decided
+    assert turn_v2._labelled({}, {"kind_labels": False}) is False and turn_v2._labelled(LABELLED, {}) is False
