@@ -1,0 +1,69 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 ruling: an N-bar / N-day / N-period average of a release read is over chart bars; only last N releases / reports / prints is releaseAverage. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RW-1",
+      "mutant": "the door never repairs releaseAverage",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    node[\"name\"] = \"sma\"",
+      "to": "                    node[\"name\"] = \"releaseAverage\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "THE_RULING_an_n_bar_ask_is_built_over_chart_bars"
+    },
+    {
+      "id": "RW-2",
+      "mutant": "every ask reads as a release window",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return bool(_ASKS_RELEASE_WINDOW.search(str(message or \"\")))",
+      "to": "        return True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "THE_RULING_an_n_bar_ask_is_built_over_chart_bars"
+    },
+    {
+      "id": "RW-3",
+      "mutant": "no ask reads as a release window",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return bool(_ASKS_RELEASE_WINDOW.search(str(message or \"\")))",
+      "to": "        return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "CONTROL_a_last_n_releases_ask_keeps_release_average"
+    },
+    {
+      "id": "RW-4",
+      "mutant": "the release-average gate ignores the member's words",
+      "file": "api/services/definition_conversation.py",
+      "from": "    if message is not None and not asks_release_window(message):\n        return                                     # (2026-12-07 ruling) an N-bar window is N chart bars, as asked",
+      "to": "    if False:\n        return",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "THE_RULING_an_n_bar_ask_is_built_over_chart_bars"
+    },
+    {
+      "id": "RW-5",
+      "mutant": "the offer sentence is never appended",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if note not in reply:\n                out[\"reply\"] = (reply + \" \" + note).strip()",
+      "to": "            if False:\n                out[\"reply\"] = reply",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "a_bar_average_of_a_catalogue_release_read_gets_the_note_once"
+    },
+    {
+      "id": "RW-6",
+      "mutant": "the door's shape check skips the repair",
+      "file": "api/services/definition_conversation.py",
+      "from": "    out = repair_release_window(envelope, message, chart)   # (2026-12-07 ruling) N bars unless releases are named",
+      "to": "    out = dict(envelope)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "check_formula_shapes_runs_the_repair"
+    },
+    {
+      "id": "RW-7",
+      "mutant": "the script lanes' note ignores a release window",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not m or asks_release_window(ask):\n            return text",
+      "to": "        if not m:\n            return text",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_window_ruling.py",
+      "expectRed": "the_script_lanes_say_the_offer_deterministically"
+    }
+  ]
+}

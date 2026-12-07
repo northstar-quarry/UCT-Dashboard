@@ -166,6 +166,10 @@ def parts_asked(message: Any) -> int:
 #: this many parts AND a rule (a when / if / until / first condition). A plain list of plots ("the 10, 20, 50, 100 and
 #: 200 SMA") has no rule and stays on the formula lane.
 HEAVY_FORMULA_PARTS = 5
+#: "plot nothing when there is none" says what an EMPTY bar shows, never a rule (the look-back count ask in
+#: `test_door_a_disclosed_stand_in_is_not_a_build` was sent to the script lane by its `when`).
+_NULL_CLAUSE = re.compile(r"\b(?:plot|show|draw|display|return|leave)\s+(?:nothing|na|blank|empty|it\s+blank)\s+"
+                          r"(?:when|whenever|if|while|until|unless)\b[^,.;!?\n]*", re.I)
 _RULE_WORDS = re.compile(r"\b(?:when|whenever|if|until|while|unless|first|each\s+time|every\s+time)\b", re.I)
 
 
@@ -173,7 +177,7 @@ def many_part_rule_ask(message: Any) -> bool:
     """A many-part ask with a rule (`HEAVY_FORMULA_PARTS` parts and a `_RULE_WORDS` condition). Never raises (False)."""
     try:
         text = str(message or "")
-        return parts_asked(text) >= HEAVY_FORMULA_PARTS and bool(_RULE_WORDS.search(text))
+        return parts_asked(text) >= HEAVY_FORMULA_PARTS and bool(_RULE_WORDS.search(_NULL_CLAUSE.sub(" ", text)))
     except Exception:                              # noqa: BLE001
         return False
 
@@ -200,7 +204,9 @@ def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outpu
         text = str(message or "")
         if not text.strip():
             return False
-        if handoff or follows_an_empty_build(turns, prior, view_outputs) or structures(text):
+        # ⭐⭐ (2026-12-07 speed5, diag a8476a4 A#2) an ask routed for RUNNING STATE is a state machine by construction:
+        # a 2-part "needs_state" ask on the script lane got no budget and ran out its 63 s with nothing
+        if handoff or follows_an_empty_build(turns, prior, view_outputs) or structures(text) or needs_state(text):
             return True
         if _HEAVY_WORDS.search(text) or len(text) >= LONG_ASK_CHARS or parts_asked(text) >= MANY_PARTS:
             return True

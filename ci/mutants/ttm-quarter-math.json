@@ -96,7 +96,7 @@
       "id": "RC3",
       "mutant": "the gate is not run at the door",
       "file": "api/services/definition_conversation.py",
-      "from": "              (check_release_averages, chart), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),",
+      "from": "              (check_release_averages, chart, message), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),",
       "to": "              (check_release_averages, chart), (check_first_claims,), (check_prior_reads, message, chart),",
       "rail": "python -m pytest tests/test_door_recheck_t199.py -q -p no:cacheprovider",
       "expectRed": "test_the_gate_runs_at_the_door_with_the_members_words"

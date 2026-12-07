@@ -4195,6 +4195,16 @@
       "status": "dark",
       "note": "TERM-085: one sentence under the wire's regime banner naming the surface it came from; this repo carries only the styling (app/src/pages/MorningWire.module.css .rd-surface). Default OFF in the engine. Ledgered HERE because morning-wire has no flag ledger and the dashboard renders its output; arming is a morning-wire config change on the local engine box (CONFIG or env), the owner's call. Reversal: unset it; the dashboard renders nothing when the engine emits no line."
     },
+    "UCT_AGENT_PROXY_NOTES": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/marketdata/gateway.py::proxy_notes_enabled (read per read; exactly '1' is on)",
+      "kind": "config",
+      "status": "pending",
+      "where": [],
+      "since": "2026-12-07",
+      "default": "unset (off)",
+      "note": "Research quality bar (owner 2026-12-03): a research answer that studies a declared STAND-IN says so. When '1', an ok/partial gateway read of a study.catalog.PROXY_DISCLOSED_KINDS kind (history.eventStudy, seasonality.stock) whose one symbol is a declared proxy (catalog.PROXIES: SPY, QQQ, DIA, IWM, MDY) carries `proxy`, the catalog's fixed sentence (\"Using SPY (S&P 500 ETF) as the S&P 500 stand-in.\"); the panel shows it once per turn as its own visible line (app/src/agent/marketdata/client.js takeProxyNotes, at useAgent.js's turn end). Catalog wording only, never a value. Unset or any other value: the envelope is byte-identical to before and nothing is shown. Built in #4183. PENDING: no decision to arm yet. Rails: tests/test_uct_agent_proxy_notes.py, app/src/agent/agentProxyNotes.test.jsx. ARM: railway variables --service web --set UCT_AGENT_PROXY_NOTES=1. OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_ISOLATED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/marketdata/gateway.py::isolated_kinds (read per call; == '1' is on)",

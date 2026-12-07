@@ -205,12 +205,12 @@ def test_THE_RUN_F025_a_program_that_calls_what_it_never_defines_is_named():
     assert sjs.program_check(PROGRAM) == (None, None)
 
 
-def test_THE_RUN_F025_a_program_with_data_reads_is_compiled():
+def test_THE_RUN_F025_a_program_with_data_reads_is_checked():
     _qjs()
     with_data = PROGRAM.replace("pane: 'price',", "pane: 'price', data: ['EV-FNE-D0'],")
     assert sjs.program_check(with_data) == (None, None)
     problem, _scale = sjs.program_check(with_data.replace("return {", "return {{"))
-    assert problem and problem.startswith("the program does not compile")
+    assert problem and ("does not compile" in problem or "SyntaxError" in problem)   # (2026-12-07) a data program is RUN now
 
 
 def test_THE_RUN_F118_an_oscillator_on_the_price_pane_is_hinted_and_its_own_pane_is_not():
