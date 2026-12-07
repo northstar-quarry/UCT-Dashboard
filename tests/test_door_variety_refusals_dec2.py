@@ -430,7 +430,9 @@ def test_FOLLOWUP_a_line_said_drawn_above_or_below_is_a_claim_and_is_named(reply
     # the comma list: declared outputs, an offer, a denial
     ("It shows the MACD line, the signal line and the histogram.", MACD_FULL),
     ("If you want, I can add the MACD line, the signal line and the histogram.", MACD_ONE),
-    ("It draws the MACD line, colored blue, and the histogram is not shown.", MACD_ONE),
+    # (fa0e052, owner ruling 2026-12-06: a colour the reply names must be backed) the line IS blue here
+    ("It draws the MACD line, colored blue, and the histogram is not shown.",
+     MACD_ONE.replace("label: 'MACD' }", "label: 'MACD', color: 'blue' }")),
     ("The MACD line is blue, the histogram flips at zero.", MACD_ONE),
     # a long clause after the comma is a clause of its own, never an item the verb carries
     ("It plots the MACD line, and the histogram you asked about needs its own output first.", MACD_ONE),
