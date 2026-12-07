@@ -16276,6 +16276,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # hands the same answer to the JavaScript lane. Here the JavaScript lane writes the indicator WITH the edit,
             # from the lines on the bench, as an indicator of its own (the window offers it; the bench is not touched).
             trace["bench_to_js"] = True
+            trace["handed_off"] = True                 # (diag 262168a) a hand-off carries the output budget
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 return _bench_rewrite_answer(written)
@@ -16284,6 +16285,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
             if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
                 trace["patch_lane_limit_rerouted"] = True
+                trace["handed_off"] = True             # (diag 262168a) a hand-off carries the output budget
                 written = js_rewrite_of_bench(js, words, bounded_view)
                 if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                     return _bench_rewrite_answer(written)
@@ -16455,6 +16457,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # for a script lane's call as long as it. Answered now, honestly, with no further call.
         trace["no_room_for_script_lane"] = True
         return no_room_for_script(result)
+    # ⭐⭐ (2026-12-07 diag 262168a) A HAND-OFF IS A HEAVY ASK: the formula lane gave up on it, so every script call
+    # that follows in this turn carries the output budget whatever the words (`output_budget.is_heavy`)
+    trace["handed_off"] = True
     if js_open:
         written = js(keep=keep)
         if written.get("ok"):
@@ -17428,7 +17433,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # ⭐⭐ (2026-12-06 diag fc76b4b class A) a heavy ask is told its output budget (`output_budget`), in the turn
     from api.services import output_budget
     _outs = view.get("outputs") if isinstance(view, Mapping) else None
-    if output_budget.is_heavy(message, None, len(_outs) if isinstance(_outs, (list, dict)) else 0):
+    if output_budget.is_heavy(message, None, len(_outs) if isinstance(_outs, (list, dict)) else 0, turns):
         notes = {**notes, "output_budget": output_budget.budget_note()}
         trace["output_budget"] = True
     from api.services import worked_examples
