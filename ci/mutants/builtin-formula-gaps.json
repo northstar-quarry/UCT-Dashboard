@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 built-in parity: 12 TradingView built-ins in the named library, reference-checked, capture pending.",
+  "mutants": [
+    {
+      "id": "NG-1",
+      "mutant": "the built-in gaps' references are not wired in",
+      "file": "tests/test_named_indicators_values.py",
+      "from": "REFERENCES.update(REFERENCES_BUILTIN_GAPS)\n",
+      "to": "\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "every_output_has_a_reference"
+    },
+    {
+      "id": "NG-2",
+      "mutant": "Klinger counts a falling typical price as buying",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "(b[\"v\"] if tp[i] >= tp[i - 1] else -b[\"v\"])",
+      "to": "(-b[\"v\"] if tp[i] >= tp[i - 1] else b[\"v\"])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "klinger"
+    },
+    {
+      "id": "NG-3",
+      "mutant": "BBTrend's numerator swaps its bands",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "(abs(ls - ll) - abs(us - ul))",
+      "to": "(abs(us - ul) - abs(ls - ll))",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "bbtrend"
+    },
+    {
+      "id": "NG-4",
+      "mutant": "the median is the window's mean",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "out.append(w[math.ceil(0.5 * n) - 1])",
+      "to": "out.append(sum(w) / n)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "median_atr_bands"
+    },
+    {
+      "id": "NG-5",
+      "mutant": "the PVO signal is a simple average",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "    return ema(pvo(bars, fast, slow), signal)",
+      "to": "    return sma(pvo(bars, fast, slow), signal)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "percentage_volume_oscillator"
+    }
+  ]
+}
