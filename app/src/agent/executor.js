@@ -234,6 +234,17 @@ export function unrefusedLines(targets, ops, refusals, env = {}, ctx = null) {
   if (!keep.length) return []
   try { const p = planOps(targets, keep, env, ctx); return p.ok ? p.lines : [] } catch { return [] }
 }
+// ── (12-06) WHICH change a VALIDATION refusal is about. A refused op cannot be planned, so it has no plan-time line of its own
+// (its describe() would read the very value that was refused); it is named STRUCTURALLY instead: the planner's own label of its
+// target and the ticker identifiers it carries — never its refused value; the label is the target's own (a kind's name, or the name the member gave it). null: no known target.
+const TICKER_ID = /^\$?[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,3})?$/
+export function refusedOpName(targets, op) {
+  const label = op && typeof op === 'object' ? targets?.get?.(op.target)?.snap?.label : null
+  if (!label) return null
+  const a = op.args && typeof op.args === 'object' ? op.args : {}
+  const ids = [...new Set((Array.isArray(a.symbols) ? a.symbols : a.symbol != null ? [a.symbol] : []).map(s => String(s).trim().toUpperCase()).filter(s => TICKER_ID.test(s)))]
+  return `the change to “${String(label).replace(/[“”]/g, '')}”${ids.length ? ` (${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ', …' : ''})` : ''}`
+}
 const plainOf = (s) => String(s || '').replace(/[“”"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 /** The one sentence appended to a whole-plan refusal of a request of 2+ ops: each line the refusal does not already name (its
  *  object, the line minus its verb), in the APPROVAL CARD's own plan-time words (proposalWording.pendingLines: "Add NVDA to

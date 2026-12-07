@@ -755,6 +755,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
 REFUSALS: Mapping[str, str] = {
     **GUARD_REFUSALS,
     # ⭐ THE NAMED-INDICATOR LIBRARY (`named_indicators.py`)
+    # ⭐⭐ (2026-12-06 exam class R) an addition asked in the same pane, answered without building it here
+    "envelope:same-pane-unbuilt": (
+        "the assistant did not add what you asked for to the same pane as your indicator, so nothing was changed"),
     "named:formula": (
         "the UCT Agent did not build that named indicator to UCT's checked formula, so nothing was changed"),
     "named:unchecked": (
@@ -1551,7 +1554,14 @@ SAME_PANE_RULE = (
     "the door writes that second indicator from it. When one request asks for both (a line that belongs here and an "
     "oscillator that does not, \"add a 50 SMA and RSI 14 below\" on lines of price), make the CHANGE for the part that "
     "belongs here and hand the other on in `note` the same way. Never refuse it as one placement per indicator without "
-    "that note.\n")
+    "that note.\n"
+    # ⭐⭐ (2026-12-06 exam classes R and S) the member's own words about WHERE win over the placement rule above
+    "  * \"IN THE SAME PANE\" (\"add a 9 SMA of it in the same pane\", \"put the ATR in this pane too\") is the member "
+    "choosing the placement: ALWAYS a CHANGE here with add_output, whatever its scale (say in `reply` that it shares "
+    "this pane's one scale), never a second indicator and never an answer in words.\n"
+    "  * \"MOVE <a line> TO ITS OWN PANE\" (or \"to the price pane\", \"onto the candles\") keeps that line: never "
+    "remove_output and never hide it. One indicator draws in one place, so the move is set_placement (pane or price) "
+    "of this indicator with every line kept, and `reply` says the whole indicator moved with it.\n")
 
 #: ⭐⭐ (2026-12-02, variety set, a sealed run) AN INDICATOR IS BUILT FOR EVERY CHART. A reusable indicator was refused
 #: because of the CURRENT chart's symbol (a fund with no earnings), not because of its logic.
@@ -5796,6 +5806,121 @@ def check_removal_claims(envelope: Mapping[str, Any], view: Any) -> None:
     raise refused
 
 
+#: ⭐⭐ (2026-12-06 exam class R) "ADD X IN THE SAME PANE" IS A CHANGE OF THIS INDICATOR. "Add RSI 14 in the same pane"
+#: on an EMA over price was answered in words, with RSI written as a second indicator of its own (`SAME_PANE_RULE`'s
+#: other-placement branch): nothing was built in the indicator being made. The member's words chose the placement.
+SAME_PANE_GATE = "envelope:same-pane-unbuilt"
+_SAME_PANE_WORDS = re.compile(
+    r"\b(?:in|on|into|onto|to)\s+(?:the\s+)?(?:same|this|that|existing|current)\s+(?:pane|panel|window|sub-?pane)\b"
+    r"|\bsame\s+(?:pane|panel)\b", re.I)
+_ADDITION_WORDS = re.compile(r"\b(?:add|adds|adding|plot|put|draw|show|include|overlay|stick|also|too)\b", re.I)
+
+
+def asks_same_pane_addition(message: Any, view: Any) -> bool:
+    """Do the member's words add something IN THE SAME PANE as the indicator in the (non-empty) view?"""
+    return (isinstance(message, str) and isinstance(view, Mapping) and not view.get("empty")
+            and isinstance(view.get("definition"), Mapping)
+            and bool(_SAME_PANE_WORDS.search(message)) and bool(_ADDITION_WORDS.search(message))
+            and move_target(message) is None)
+
+
+def check_same_pane_built(envelope: Mapping[str, Any], message: Any, view: Any) -> None:
+    """⭐⭐ (exam class R) An addition asked IN THE SAME PANE comes back as a change that adds an output here (or a
+    question). Anything else (an answer in words, `unsupported` with the part handed on as a second indicator) is sent
+    back for its repair. Run only while a repair call is left: the last attempt keeps what it had."""
+    if not asks_same_pane_addition(message, view) or envelope.get("disposition") == "clarify":
+        return
+    ops = envelope.get("ops") or []
+    if envelope.get("disposition") in (None, "change") and any(
+            isinstance(o, Mapping) and o.get("op") == "add_output" for o in ops):
+        return
+    raise _Refused(
+        SAME_PANE_GATE,
+        "the member asked for it IN THE SAME PANE as the indicator in the view: the member chose the placement, so it "
+        "is a CHANGE of this indicator, never a second indicator and never an answer in words. Add its outputs here "
+        "with add_output (disposition change, no `" + SECOND_INDICATOR_NOTE + "` note); they share this pane and its "
+        "one scale: say so in `reply`, and where the scales differ, that the smaller one reads flat beside the other.")
+
+
+#: ⭐⭐ (2026-12-06 exam class S) "MOVE <a line> TO ITS OWN PANE" KEEPS THE LINE. It came back as remove_output of that
+#: line (the rest handed on as a second indicator, or nothing): the line the member asked to move was gone. One
+#: indicator draws in one place, so a move is the indicator's placement, every line kept (`mend_move_kept`).
+MEND_MOVE_KEPT = "move-kept"
+_MOVE_VERB = r"\b(?:move|moving|put|place|shift|send|relocate|bring|drag|switch)\b"
+_TO_OWN_PANE = re.compile(
+    _MOVE_VERB + r"[^.?!]{0,80}?\b(?:to|into|onto|in|on)\s+(?:its|their|a|an|the)\s+"
+    r"(?:own|separate|new|lower|different)\s+(?:pane|panel|window|sub-?pane)\b"
+    r"|" + _MOVE_VERB + r"[^.?!]{0,80}?\b(?:to|into|in)\s+(?:a\s+)?(?:sub-?pane|lower\s+pane)\b"
+    r"|" + _MOVE_VERB + r"[^.?!]{0,80}?\bbelow\s+(?:the\s+)?(?:price|chart|candles)\b", re.I)
+_TO_PRICE = re.compile(
+    _MOVE_VERB + r"[^.?!]{0,80}?\b(?:to|into|onto|on|over)\s+(?:the\s+)?(?:price(?:\s+(?:pane|panel|chart|scale))?"
+    r"|main\s+(?:pane|panel|chart)|candles?|candlesticks?)\b", re.I)
+_MOVE_ALSO_REMOVES = re.compile(r"\b(?:remove|delete|drop|hide|get\s+rid|without|instead\s+of|replace|take\s+\w+\s+out)\b",
+                                re.I)
+MOVE_KEPT_LINE = ("Nothing was removed: one indicator draws in one place, so the whole indicator moved {where}, with "
+                  "every line kept.")
+MOVE_ALREADY_LINE = "Nothing was removed: the indicator already draws {where}, with every line kept."
+_MOVE_WHERE = {"pane": "to its own pane", "price": "onto the price chart"}
+
+
+def move_target(message: Any) -> Optional[str]:
+    """"pane" or "price" when the member's words MOVE something there (and remove nothing), else None."""
+    if not isinstance(message, str) or _MOVE_ALSO_REMOVES.search(message):
+        return None
+    if _TO_OWN_PANE.search(message):
+        return "pane"
+    if _TO_PRICE.search(message):
+        return "price"
+    return None
+
+
+def mend_move_kept(envelope: Any, message: Any, view: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (exam class S) In a MOVE turn, a remove_output (or a hide) of a line the view draws is taken out, and the
+    move is made as the indicator's placement (`set_placement`) when it is not already there; a second indicator
+    handed on for the moved line is dropped (it would draw it twice), and the reply says what happened. Never raises."""
+    try:
+        target = move_target(message)
+        if (target is None or not isinstance(envelope, Mapping)
+                or envelope.get("disposition") not in (None, "change") or not isinstance(envelope.get("ops"), list)):
+            return envelope, False
+        visible = _visible_view_outputs(view)
+        ops: List[Any] = []
+        lost = False
+        for o in envelope["ops"]:
+            if isinstance(o, Mapping) and o.get("output") in visible:
+                if o.get("op") == "remove_output":
+                    lost = True
+                    continue
+                if o.get("op") == "set_style" and o.get("hidden") is True:
+                    lost = True
+                    rest = {k: v for k, v in o.items() if k != "hidden"}
+                    if set(rest) - {"op", "output"}:
+                        ops.append(rest)
+                    continue
+            ops.append(o)
+        if not lost:
+            return envelope, False
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        placement = (d or {}).get("placement")
+        placement = placement.get("target") if isinstance(placement, Mapping) else placement
+        placement = "price" if placement == "price" else "pane"
+        if placement != target and not any(isinstance(o, Mapping) and o.get("op") == "set_placement" for o in ops):
+            ops.append({"op": "set_placement", "target": target})
+        out = dict(envelope)
+        note = out.get("note")
+        if isinstance(note, str) and note.strip().casefold().startswith(SECOND_INDICATOR_NOTE.casefold()):
+            out.pop("note", None)
+        line = (MOVE_KEPT_LINE if placement != target else MOVE_ALREADY_LINE).format(where=_MOVE_WHERE[target])
+        if ops:
+            out["ops"], out["reply"] = ops, line
+        else:
+            out.update(disposition="answer", ops=[], reply=line)
+        return out, True
+    except Exception:                              # noqa: BLE001 -- a mend never breaks a turn
+        logger.exception("[converse] mend_move_kept failed")
+        return envelope, False
+
+
 def check_ttm_quarter(envelope: Mapping[str, Any]) -> None:
     """⭐⭐ (live verify 2026-12-02, T211; #3751 review, F6) A change that calls a difference of trailing-twelve-month
     reads a single quarter's value (``door_shape_gates.ttm_quarter_claims``) is refused with the honest build as its
@@ -5847,12 +5972,18 @@ def mixed_scale(envelope: Mapping[str, Any]) -> Optional[Tuple[str, float, str, 
     """``(bigger key, its largest size, smaller key, its largest size)`` of a new pane's visible lines on scales at least
     ``MIXED_SCALE_RATIO`` apart on UCT's probe bars, or None."""
     from api.services import ast_interpret                          # noqa: PLC0415
+    # (2026-12-07) only LINES are sized: an output drawn as markers (`set_marker`) or a yes/no condition is no line on
+    # the pane's scale (house-distribution-day-count: a 0..25 count beside its 0/1 marker source read as "mixed")
+    marked = {str(o.get("output")) for o in envelope.get("ops") or []
+              if isinstance(o, Mapping) and o.get("op") == "set_marker" and isinstance(o.get("output"), str)}
     for op in envelope.get("ops") or []:
         if not isinstance(op, Mapping) or op.get("op") != "create" or op.get("placement") in (None, "price"):
             continue
         sizes: List[Tuple[float, str]] = []
         for o in op.get("outputs") or []:
             if not isinstance(o, Mapping) or o.get("hidden") or not _bars_only(o.get("tree")):
+                continue
+            if str(o.get("key")) in marked or _is_condition_tree(o.get("tree")):
                 continue
             try:
                 vals = ast_interpret.interpret(call_expansions.expand_calls(o["tree"]), _scale_probe_bars())
@@ -15398,19 +15529,36 @@ _NEW_CUE = re.compile(
     r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
     r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
     r"|\bsomething\s+else\b", re.I)
+#: ⭐⭐ (2026-12-06 diag fc76b4b class B) the parts of price structure a script marks: "alert me on new swing highs"
+#: after a script build is a change of that script, never a new indicator
+_CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|breakouts?|breakdowns?|"
+               r"crosse?s?|crossings?|touch(?:es)?|supports?|resistances?|zones?|ranges?|trendlines?|channels?|"
+               r"gaps?|wicks?|candles?|bars?|closes?|retests?|bounces?|reversals?|divergences?|squeezes?|"
+               r"pullbacks?)")
 #: words that point at the script on screen (or a part of it)
+#: ⭐⭐ (2026-12-06 diag fc76b4b class B) after ANY determiner (not only "the"), with up to two adjectives between
+#: ("the original settings", "my old inputs"), singular or plural
 _EDIT_REF = re.compile(
-    r"\b(?:it|its|it's|itself|this|that|these|those|them|the\s+(?:script|indicator|study|code|line|lines|plot|plots|"
-    r"label|labels|colou?rs?|length|period|lookback|settings?|inputs?|threshold|deviation|percent(?:age)?|band|bands|"
-    r"marker|markers|arrows?|shapes?|fill|background|pane|levels?|signal|signals|title|name|width|style|text|table|"
-    r"boxes|box|alert|alerts|logic|rules?|calculation|formula|version|one))\b", re.I)
+    r"\b(?:it|its|it's|itself|this|that|these|those|them|"
+    r"(?:the|my|your|its|their|our|these|those|this|that|all(?:\s+(?:the|my|your))?)\s+(?:[a-z][a-z-]*\s+){0,2}?"
+    r"(?:script|indicator|study|code|lines?|plots?|labels?|colou?rs?|lengths?|periods?|lookbacks?|settings?|inputs?|"
+    r"thresholds?|deviations?|percent(?:age)?s?|bands?|markers?|arrows?|shapes?|fills?|backgrounds?|panes?|levels?|"
+    r"signals?|titles?|names?|widths?|styles?|texts?|tables?|box(?:es)?|alerts?|logic|rules?|calculations?|"
+    r"formulas?|version|one|defaults?|parameters?|params?|options?|values?|numbers?|" + _CHART_PART + r"))\b", re.I)
 #: a sentence that opens by changing something
 _CHANGE_VERB = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|but\s+|then\s+)*(?:change|make|set|use|increase|decrease|"
     r"raise|lower|bump|reduce|switch|swap|turn|rename|recolou?r|colou?r|move|shift|remove|delete|drop|hide|unhide|"
     r"thicken|thin|widen|narrow|smooth|only|instead|fix|tweak|adjust|update|replace|edit|modify|double|halve|extend|"
-    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back)\b",
+    r"shorten|lengthen|flip|invert|reverse|add|include|put|label|mark|highlight|undo|revert|restore|bring\s+back|"
+    # ⭐⭐ (2026-12-06 diag fc76b4b class B) go-type revert verbs, and an alert opener (an alert is the script's edit)
+    r"go\s+back|roll\s*back|reset|switch\s+back|change\s+back|set\s+back|alert|notify|warn|ping|trigger|fire)\b",
     re.I)
+#: ⭐⭐ (2026-12-06 diag fc76b4b class B) a follow-up that OPENS with an alert verb ("alert me when...", "notify me on
+#: new pivot highs") asks the script on screen to fire: an alert is never an indicator of its own
+_ALERT_OPEN = re.compile(r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|also\s+|then\s+|can\s+you\s+|could\s+you\s+)*"
+                         r"(?:alert|notify|warn|ping)\s+(?:me|us)\b|^\s*(?:send|give|fire|trigger|add|set\s+up|create)\s+"
+                         r"(?:me\s+)?(?:an?\s+)?alerts?\b", re.I)
 #: a sentence that opens by asking for something to be built
 _BUILD_VERB = re.compile(
     r"^\s*(?:please\s+|now\s+|ok(?:ay)?[,\s]+|and\s+|then\s+|can\s+you\s+|could\s+you\s+|i\s+want\s+|i'?d\s+like\s+)*"
@@ -15439,7 +15587,7 @@ _PART_WORD = re.compile(
     r"fills?|shad(?:e|ing)|highlights?|tables?|alerts?|colou?rs?|colou?red|dashed|dotted|solid|thick(?:er)?|"
     r"thin(?:ner)?|bold(?:er)?|wider|transparen(?:t|cy)|opacity|red|green|blue|orange|yellow|purple|white|"
     r"black|gr[ae]y|pink|teal|aqua|lime|maroon|navy|font|bigger|smaller|larger|signals?|crossovers?|"
-    r"crossunders?)\b", re.I)
+    r"crossunders?|swings?|pivots?|breakouts?|breakdowns?|retests?|divergences?|squeezes?)\b", re.I)
 #: the words of a script that are its language or its plumbing, never what THIS script is about
 _VOCAB_STOP = frozenset({
     "line", "pane", "price", "own", "type", "label", "color", "colour", "default", "true", "false", "int", "float",
@@ -15559,7 +15707,8 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         said = _vocab_words(words)
         its_names, its_words = _script_vocabulary(prior)
         names_it = bool(said & its_names)
-        refers = bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
+        refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
+                  or bool(_ALERT_OPEN.match(words)))
         if _BARE_SETTING.match(words) or undo_ask(words):
             return CARRIED_EDIT
         if not refers and said & its_words:
@@ -15987,6 +16136,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             written = js_rewrite_of_bench(js, words, bounded_view)
             if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
                 return _bench_rewrite_answer(written)
+        elif ok_with_lane_limit(on_bench_result):
+            # ⭐⭐ (2026-12-06 diag fc76b4b class D) a drawing limit the formula lane claimed on a formula ON THE BENCH: the
+            # script lane writes the indicator with that drawing; when it cannot, the false sentence is dropped
+            if js_open and another_call_fits() and not (cancelled is not None and cancelled.is_set()):
+                trace["patch_lane_limit_rerouted"] = True
+                written = js_rewrite_of_bench(js, words, bounded_view)
+                if written.get("ok") and isinstance(written.get("script"), Mapping) and not says_formula_only(written):
+                    return _bench_rewrite_answer(written)
+            on_bench_result = without_lane_limit(on_bench_result)
         return with_second_indicator(on_bench_result, script_open=True, user_id=user_id, chart=chart, cap_usd=cap_usd,
                                      calls=calls, revision=revision, trace=trace, cancelled=cancelled, turns=turns,
                                      js_open=js_open)
@@ -16125,7 +16283,15 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     if result.get("ok") and STOP_VARIANT_GATE in (result.get("softened") or []) and js_open and another_call_fits():
         written = js()                             # (review of #3838, 3) never past the ceiling: the formula build stands
         return written if written.get("ok") else result
-    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula:
+    # ⭐⭐ (2026-12-06 diag fc76b4b class D) THE FORMULA LANE NEVER ASSERTS A DRAWING LIMIT ANOTHER LANE DOES NOT HAVE.
+    # It wrote "this chart can't draw a true vertical line", "a date can't be written as text on each bar" and "hover
+    # tooltips aren't something an indicator here can attach": the script lanes draw each. Such a reply (built or not)
+    # hands the turn to the script lanes; when neither builds, the formula answer stands WITHOUT the false sentence.
+    lane_limit = ok_with_lane_limit(result) and another_call_fits()
+    if lane_limit:
+        trace["patch_lane_limit_rerouted"] = True
+        result = without_lane_limit(result)
+    if result.get("disposition") != "unsupported" and not by_name and not beyond_a_formula and not lane_limit:
         return result
     # ⭐⭐ (2026-12-03, frontier F024) the formula lane's repair of a patch the app refused declined: the script keeps
     # what that patch measured (only after a browser refusal this turn: `trace["repair_gate"]`)
@@ -16145,7 +16311,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # composite's JavaScript call ran past the call bound, the Pine turn then started on what was left, and the
             # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
             trace["no_second_lane_after_timeout"] = True
-            return written
+            return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
@@ -16154,7 +16320,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # JavaScript turn's too, and it also reads UCT's data, which the Pine turn cannot: "colour the background blue when
     # <a UCT series> is above its 20-bar average" was answered with Pine's "a formula does read it", after the formula
     # lane had declined.
-    if written is not None and js_said_why(written):
+    built_stand_in = lane_limit and result.get("disposition") == "change"   # (diag class D) the built stand-in stands
+    if written is not None and js_said_why(written) and not built_stand_in:
         trace["js_reason_heard"] = True
         return written
     # ⭐ 2026-11-26 -- BOTH DECLINED: THE SCRIPT TURN'S REASON IS THE ONE THE MEMBER HEARS (coordinator's ruling). The
@@ -16165,7 +16332,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # the script lane in the same run. The script turn knows the wider engine (fundamentals, drawings, tables), so its
     # own sentence is the most specific truthful one. ⛔ Only a decline the script model SAID: a script that failed
     # for another reason (no answer, a shape refused, the repair rounds spent) says nothing about the request.
-    if said_why(scripted):
+    if said_why(scripted) and not built_stand_in:
         return scripted
     return result
 
@@ -16708,6 +16875,45 @@ def _catalogue_name_words(name: Any) -> set:
     return {w for w in re.findall(r"[a-z0-9%]+", str(name).lower().replace("-", " ")) if w not in _CATALOGUE_NAME_STOP}
 
 
+#: ⭐⭐ (2026-12-06 diag fc76b4b class D) a sentence saying a drawing the SCRIPT lanes make cannot be made here: a
+#: per-bar text or date label, a vertical line, a hover tooltip, a box, a table, a free text label
+_LANE_DRAWING = (r"(?:vertical\s+lines?|true\s+vertical|tooltips?|hover|(?:text|dates?|words?|strings?|labels?)\s+"
+                 r"(?:on|at|above|below|beside|next\s+to)\s+(?:each|every|the)|(?:a|the)\s+dates?\b|"
+                 r"written\s+as\s+text|text\s+labels?|boxes|rectangles?|tables?)")
+_LANE_LIMIT_SENTENCE = re.compile(
+    r"(?=.*" + _LANE_DRAWING + r")(?=.*(?:\b(?:can(?:'|’)?t|cannot|can\s+not|isn(?:'|’)?t|aren(?:'|’)?t|"
+    r"not\s+(?:something|possible|able|supported|available)|unable|no\s+way|doesn(?:'|’)?t\s+support)\b))", re.I | re.S)
+LANE_LIMIT_NOOP_REPLY = ("That drawing is made by a script, and no script could be built for it this turn, so nothing "
+                         "changed. Ask again to have it written as a script.")
+
+
+def _lane_limit_sentences(reply: Any) -> List[str]:
+    if not isinstance(reply, str) or not reply.strip():
+        return []
+    return [s for s in re.split(r"(?<=[.!?])\s+", reply.strip()) if _LANE_LIMIT_SENTENCE.match(s)]
+
+
+def ok_with_lane_limit(result: Mapping[str, Any]) -> bool:
+    """Is this a FORMULA-lane answer whose reply claims a drawing limit the script lanes do not have? Never raises."""
+    try:
+        return (result.get("ok") is True and result.get("turn") in ("patch", "noop")
+                and result.get("answered_by") != "door" and bool(_lane_limit_sentences(result.get("reply"))))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def without_lane_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """The result with every such sentence dropped (`LANE_LIMIT_NOOP_REPLY` when nothing is left). A NEW result."""
+    out = dict(result)
+    bad = set(_lane_limit_sentences(out.get("reply")))
+    kept = " ".join(s for s in re.split(r"(?<=[.!?])\s+", str(out.get("reply") or "").strip()) if s and s not in bad)
+    out["reply"] = kept or (LANE_LIMIT_NOOP_REPLY if out.get("disposition") != "change"
+                            else "Built a stand-in on the chart for that drawing.")
+    if isinstance(out.get("envelope"), Mapping):
+        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
+    return out
+
+
 def _is_a_decline(out: Mapping[str, Any]) -> bool:
     """A model's own decline: a script lane's declined gate, or a formula turn answering `unsupported`."""
     from api.services import script_conversation as sc
@@ -17203,6 +17409,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_EMPTY_REPLY]
         if unheld_choices:
             mended = list(mended) + [MEND_UNHELD_CHOICE]
+        candidate, move_kept = mend_move_kept(candidate, message, view)   # (exam S) a moved line is kept
+        if move_kept:
+            mended = list(mended) + [MEND_MOVE_KEPT]
         if mended:
             # shape only: WHICH mends, never what they touched
             logger.info("[converse] mended %s on attempt=%d", ",".join(mended), attempts)
@@ -17219,6 +17428,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 raise _Refused(REPLAYED_GATE, "this is the patch you already sent on an earlier attempt; change it")
             check_not_cut(msg)                                 # (F022) a fragment cut at the output limit, said so
             envelope = check_envelope(candidate, revision, view)
+            if not final:
+                check_same_pane_built(envelope, message, view)   # (exam R) "in the same pane" builds here
             check_compacted_edits(envelope, compacted, view)   # what was left out for size is never edited blind
             check_date_numbers(envelope, date_numbers)         # a date number is the door's, never the assistant's
             if not final:

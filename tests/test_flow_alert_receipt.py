@@ -36,6 +36,7 @@ import os
 import sys
 import time
 
+import re
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -290,7 +291,13 @@ def test_the_page_renders_the_TABLE_for_a_paid_caller(client, tape, monkeypatch)
     # vocabulary the rest of the product uses: 219 is a SWEEP and a multi-leg
     # print is a SPREAD. The rename is the point, so the rail follows it rather
     # than pinning wording the page no longer uses.
-    assert "SPREAD" in body and "SWEEP" in body
+    # ⚰️ Asserted uppercase SPREAD/SWEEP until the C2 restyle title-cased the
+    # Type cell (house style is sentence case). The rail is about the member
+    # VOCABULARY -- 219 is a sweep, a multi-leg print is a spread -- not about
+    # the casing, so it now reads case-insensitively and still fails if either
+    # word leaves the row.
+    low = body.lower()
+    assert "spread" in low and "sweep" in low
     assert "Sign in" not in body
 
 
@@ -475,8 +482,13 @@ def test_an_unpriced_print_renders_a_DASH_and_never_a_word():
     assert "s-none" in html and ">-<" in html
     for word in ("None", "n/a", "N/A", "unknown", "MID"):
         assert word not in html
-    # The control: a print that DOES carry a side renders the code itself.
-    assert "AA" in far._render_prints([_sided(1_000, 1.0, 10, side="AA")])
+    # The control: a print that DOES carry a side renders that side.
+    # ⚰️ Asserted the bare code "AA" until the C2 restyle, which names the rung
+    # in words on the row and maps word to code in the ladder legend. What this
+    # control is for is unchanged: a priced row must say its side, so that the
+    # dash above is proof of silence and not of a renderer that says nothing.
+    assert "above the ask" in far._render_prints(
+        [_sided(1_000, 1.0, 10, side="AA")])
 
 
 def test_the_sort_order_is_NOT_part_of_the_signed_scope(client, tape, monkeypatch):
@@ -547,6 +559,26 @@ def _many(n_orders=40, per_order=3):
     return rows
 
 
+def _row_sizes(html: str) -> list[int]:
+    """Contracts per order row, in render order.
+
+    ⚰️ The two rails below indexed `body.split("<td>")` with a stride of SIX and
+    read the Size column at `cells[4 + 6*i]`. The C2 restyle merged size and
+    price into one cell -- four columns, not six -- and both rails began reading
+    the Side cell of the wrong row while still looking like they worked (one
+    passed an `in` check against a string that happened to contain the digits).
+    A stride over a flat split is a claim about the column COUNT, which no rail
+    here means to make; parsing row by row says what they actually assert.
+    """
+    body = html[html.index("<tbody>"):html.index("</tbody>")]
+    out = []
+    for row in body.split("<tr>")[1:]:
+        m = re.search(r"<td class='r'>([\d,]+) <span", row)
+        assert m, f"no size cell in row: {row[:160]!r}"
+        out.append(int(m.group(1).replace(",", "")))
+    return out
+
+
 def test_the_table_shows_TEN_orders_not_every_print(client, tape, monkeypatch):
     """⛔⛔ THE DEFECT THIS SECTION IS ABOUT.
 
@@ -584,13 +616,10 @@ def test_the_default_ranking_is_by_SIZE_and_not_the_tape_order(client, tape,
     _paid(monkeypatch, True)
     tape["prints"] = _many(40, 3)
     html = client.get("/flow/alert", params=_qs()).text
-    body = html[html.index("<tbody>"):]
-    cells = body.split("<td>")
-    first_size = cells[4]                        # row 1, Size column
+    sizes = _row_sizes(html)
     # order 39 is 3 fills of 400 = 1,200 contracts, and it is LAST on the tape
-    assert "1,200" in first_size, f"top row was not the biggest order: {first_size!r}"
-    sizes = [int(cells[4 + 6 * i].split("<")[0].replace(",", ""))
-             for i in range(far.DEFAULT_ROWS)]
+    assert sizes[0] == 1_200, f"top row was not the biggest order: {sizes[:3]}"
+    assert len(sizes) == far.DEFAULT_ROWS
     assert sizes == sorted(sizes, reverse=True), f"rows are not size-ordered: {sizes}"
     assert sizes[-1] < sizes[0]
 
@@ -619,7 +648,10 @@ def test_a_rolled_up_row_admits_it_is_a_rollup(client, tape, monkeypatch):
     _paid(monkeypatch, True)
     tape["prints"] = _many(3, 4)
     html = client.get("/flow/alert", params=_qs()).text
-    assert "x4" in html, "a four-fill order did not carry its count badge"
+    # ⚰️ Was "x4". The C2 restyle spells it out under the timestamp; what must
+    # not change is that the row ADMITS it is a rollup rather than presenting
+    # four fills as one print.
+    assert "4 fills" in html, "a four-fill order did not admit it is a rollup"
 
 
 def test_a_single_print_order_carries_NO_count_badge(client, tape, monkeypatch):
@@ -652,7 +684,204 @@ def test_ranking_is_by_CONTRACTS_and_premium_order_would_differ(client, tape,
          "is_iso": False, "is_extended_hours": False},
     ]
     html = client.get("/flow/alert", params=_qs()).text
-    body = html[html.index("<tbody>"):]
-    cells = body.split("<td>")
-    assert "5,000" in cells[4], "the 5,000-lot is not first: ranked by premium"
-    assert "100" in cells[10], "the 100-lot is not second"
+    # ⛔ EXACT, NOT `in`. "100" is a substring of "5,000" once the commas go, so
+    # an `in` check here passed for the premium ranking too and proved nothing.
+    assert _row_sizes(html) == [5_000, 100], "not ranked by contracts"
+
+
+# ── 9. The session chart and the C2 restyle ────────────────────────────────
+
+def _spread(peak_at=(11, 22), quiet_at=(14, 45)):
+    """A tape with one burst and one lone print hours later."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    def ns(h, m, s=0):
+        return int(datetime(2026, 12, 4, h, m, s,
+                            tzinfo=ZoneInfo("America/New_York")).timestamp() * 1e9)
+    base = dict(exchange=1, conditions=[227], is_cancel=False,
+                is_multi_leg=False, is_single_leg=True, is_iso=False,
+                is_extended_hours=False)
+    return [
+        {"ts_ns": ns(*peak_at), "price": 9.56, "size": 4000,
+         "premium": 9.56 * 4000 * 100, **base},
+        # ⚠️ Sized so the burst is 60% of the session, as the measured 4 Dec
+        # session was. A token 100-lot here makes the share round to 100% and
+        # the share assertion then holds for almost any implementation.
+        {"ts_ns": ns(*quiet_at), "price": 1.00, "size": 25_493,
+         "premium": 1.00 * 25_493 * 100, **base},
+    ]
+
+
+def test_the_chart_is_ABOVE_the_paywall_because_it_names_no_print(
+        client, tape, monkeypatch):
+    """⛔ The owner's tier rule is summary free, per-print rows paid.
+
+    A premium-per-quarter-hour curve names no print, no size and no price, so it
+    belongs with the band on the free page. It is also the one thing that tells
+    an unpaid reader whether the alert was a burst or a day of accumulation,
+    which is most of what they came to find out.
+    """
+    _paid(monkeypatch, False)
+    tape["prints"] = _spread()
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "When the money traded" in html
+    assert "class='chart'" in html
+    # ...and still no print table for them
+    assert "<table" not in html
+    assert "Sign in" in html
+
+
+def test_the_chart_SAYS_what_share_the_busiest_quarter_hour_carries():
+    """⛔⛔ THE FINDING THE CHART EXISTS FOR, in words as well as a picture.
+
+    Measured on the real 4 Dec NVDA $150C session: $30.90M of $51.35M, 60.2%,
+    in the single bucket 11:15-11:30, with all ten of the biggest orders inside
+    it. A reader who only skims must still get that fact.
+    """
+    buckets = fpc.bucket_premium(_spread())
+    out = far._render_session_chart(buckets)
+    assert "The busiest quarter hour, 11:15," in out
+    assert "60% of the session's premium" in out      # $3.82M of $6.37M
+
+
+def test_only_the_PEAK_bar_is_labelled():
+    """⚠️ A number on each of 35 bars is unreadable and buries the one that
+    matters. The peak carries its value; the rest carry a hover title."""
+    out = far._render_session_chart(fpc.bucket_premium(_spread()))
+    assert out.count("class='b pk'") == 1
+    # every bar is hoverable, so no value is actually hidden
+    assert out.count("title='") == len(fpc.bucket_premium(_spread()))
+    # exactly one bar prints a visible figure
+    assert len([e for e in out.split("<em>")[1:] if not e.startswith("</em>")]) == 1
+
+
+def test_the_chart_bars_carry_NO_SIDE_COLOUR():
+    """⛔ ONE MEASURE, SO NO HUE.
+
+    Painting a bar green or red would invite reading it as a direction, which is
+    the exact inference the ladder's own footnote refuses to support: only AA
+    and BB mean anything directional, and a time bucket is neither.
+    """
+    out = far._render_session_chart(fpc.bucket_premium(_spread()))
+    for ink in far._SIDE_INK.values():
+        assert ink not in out, f"a side colour {ink} reached the session chart"
+
+
+def test_a_single_bucket_draws_NO_chart():
+    """One bar is not a distribution, and the band already states the total."""
+    one = [{"ts_ns": 1_764_700_000_000_000_000, "price": 1.0, "size": 10,
+            "premium": 1000.0, "exchange": 1, "conditions": [227],
+            "is_cancel": False, "is_multi_leg": False, "is_single_leg": True,
+            "is_iso": False, "is_extended_hours": False}]
+    assert far._render_session_chart(fpc.bucket_premium(one)) == ""
+    assert far._render_session_chart([]) == ""
+    assert far._render_session_chart(None) == ""
+
+
+def test_a_session_of_ZERO_premium_draws_no_chart_instead_of_dividing_by_it():
+    """⚠️ Every bar is a share of the peak, so a peak of 0 is a ZeroDivisionError
+    on a member's page rather than a quiet empty state."""
+    rows = [{"ts_ns": 1_764_700_000_000_000_000 + i * 900_000_000_000,
+             "price": 0.0, "size": 0, "premium": 0.0, "exchange": 1,
+             "conditions": [227], "is_cancel": False, "is_multi_leg": False,
+             "is_single_leg": True, "is_iso": False, "is_extended_hours": False}
+            for i in range(3)]
+    assert far._render_session_chart(fpc.bucket_premium(rows)) == ""
+
+
+def test_the_ladder_legend_names_each_rung_so_colour_is_never_the_only_cue():
+    """⛔ The rows say "above the ask"; without the word here nothing on the
+
+    page maps that to AA. It is also what makes the deep shades legal: a reader
+    who cannot separate the two greens still has the code and the amount.
+    """
+    out = far._render_ladder({"by_side": {"AA": 1.0, "A": 2.0, "MID": 3.0,
+                                          "B": 4.0, "BB": 5.0},
+                              "sided_premium": 15.0, "ambiguous_premium": 9.0})
+    for code, word in far._SIDE_WORD.items():
+        assert code in out and word in out
+
+
+def test_the_stacked_ladder_sums_to_ONE_HUNDRED_percent():
+    """⚰️ Built from the rounded percentages the legend prints, the bar came to
+    101% and overflowed. The segments use the exact shares."""
+    def widths(by, sided):
+        out = far._render_ladder({"by_side": by, "sided_premium": sided,
+                                  "ambiguous_premium": sided / 2})
+        # ⚠️ `min-width:` contains "width:", so a plain split counts it too.
+        return [float(w) for w in re.findall(r"(?<!min-)width:([\d.]+)%", out)]
+
+    # ⚰️ THIS RAIL USED ONLY THE REAL NVDA SPLIT AND A ROUNDED IMPLEMENTATION
+    # SURVIVED IT: those five shares are 5, 48, 39, 8 and 0 to the nearest
+    # point, which sum to exactly 100 by luck, so the rounding bug the rail
+    # exists to catch was invisible. These five round UP to 101.
+    assert sum(widths({"AA": 207, "A": 207, "MID": 207, "B": 207, "BB": 172},
+                      1000.0)) == 100.0
+    # and the real session, which is the case that was actually shipped broken
+    assert abs(sum(widths({"AA": 1.44, "A": 12.91, "MID": 10.45,
+                           "B": 2.11, "BB": 0.0945}, 27.0045)) - 100.0) < 0.05
+
+
+def test_a_rung_with_NO_premium_draws_no_segment_at_all():
+    """⛔ A minimum-width floor keeps a 0.35% rung visible; applied blindly it
+
+    also puts a 4px mark on the bar for a rung that traded nothing, which reads
+    as real premium. Zero draws nothing; the legend still lists it at $0.
+    """
+    out = far._render_ladder({"by_side": {"AA": 0.0, "A": 10.0, "MID": 0.0,
+                                          "B": 0.0, "BB": 0.05},
+                              "sided_premium": 10.05, "ambiguous_premium": 10.0})
+    widths = re.findall(r"(?<!min-)width:([\d.]+)%", out)
+    assert len(widths) == 2, f"a zero rung drew a segment: {widths}"
+    # the tiny one survives and is floored so it cannot read as an artefact
+    assert out.count("min-width:4px") == 2
+    # every rung is still NAMED, including the ones with nothing in them
+    for code in far._SIDE_WORD:
+        assert code in out
+
+
+def test_ORDERS_is_on_the_paid_band_and_absent_from_the_free_one(
+        client, tape, monkeypatch):
+    """⚠️ Clustering happens on the paid branch, so an unpaid page has no order
+
+    count. Printing 0 there would state a false fact about the session.
+    """
+    tape["prints"] = _spread()
+    _paid(monkeypatch, True)
+    assert "Orders" in client.get("/flow/alert", params=_qs()).text
+    _paid(monkeypatch, False)
+    assert "Orders" not in client.get("/flow/alert", params=_qs()).text
+
+
+def test_the_page_SHOUTS_at_nobody():
+    """⛔ House style: sentence case, no tracked-out capitals. The stylesheet is
+
+    the authority on this, and the old one uppercased every band and column
+    label, which is most of why the page read as a spreadsheet.
+    """
+    assert "text-transform:uppercase" not in far._CSS
+    assert "letter-spacing:.14em" not in far._CSS
+
+
+def test_the_stylesheet_carries_no_row_tag_literal(client, tape, monkeypatch):
+    """⚰️ A CSS comment mentioning the row tag inflated every row-cap rail by
+
+    two, because the stylesheet is inlined into the page and those rails count
+    the whole document. Cost: three green-looking failures.
+    """
+    i = far._CSS.find("{")
+    assert "<tr" not in far._CSS, "a row-tag literal is back in the stylesheet"
+    assert i > 0
+
+
+def test_the_order_table_sits_in_a_SCROLL_BOX_so_a_phone_never_scrolls_the_page():
+    """⚠️ Most of these links are opened on a phone.
+
+    Four columns at 390px is close, and a row carrying a mixed-side split is
+    wider again. Without the box the overflow is PAGE-wide horizontal scroll,
+    which drags the heading, the chart and the ladder sideways with it.
+    """
+    out = far._render_prints([_sided(1_000, 1.0, 10, side="AA")])
+    assert out.startswith("<div class='tw'>") and out.endswith("</div>")
+    assert ".tw{overflow-x:auto" in far._CSS
