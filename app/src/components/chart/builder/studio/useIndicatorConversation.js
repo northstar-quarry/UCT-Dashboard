@@ -255,7 +255,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const undo = useCallback(() => {
     const cur = stateRef.current
     if (!cur.history.length || busy || saving) return false
-    const out = undoTurn(cur, gateCtx)
+    // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) a companion beside the bench: Undo never empties the preview under it
+    const working = currentScriptOf(transcriptRef.current)
+    const out = undoTurn(cur, gateCtx, { keepFirstBuild: !!(working && working.companion) })
     commit(out.state)
     // Shape only, once per conversation: a preview drew and was taken back.
     logStudioAction(cur.lineage, 'undone', { surface: 'studio' })

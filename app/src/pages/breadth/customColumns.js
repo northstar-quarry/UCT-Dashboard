@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import jsonFetcher from '../../utils/jsonFetcher'
 import useCustomMetrics, { CUSTOM_URL } from './today/useCustomMetrics'
@@ -46,15 +46,22 @@ export function shadeOf(v, sorted, { better = 'higher', signedZero = false } = {
   return { tone: good ? 'bull' : 'bear', level }
 }
 
+/** True while any column's history is queued or being built. */
+export const historyFilling = d =>
+  Object.values(d?.columns ?? {}).some(c => ['queued', 'running'].includes(c?.history?.state))
+
 export default function useMonitorCustomColumns(tip) {
   const { metrics } = useCustomMetrics()
   const pending = useMemo(() => metrics.length > 0, [metrics])
+  // a history on its way is re-read every 2 s (it arrives in seconds, newest years first — owner 2026-12-07); a settled
+  // one each 5 minutes (a close is added once a day). ⛔ A NUMBER, not a function of the data: swr re-asks a function
+  // only when its timer fires, so a column added mid-wait would sit out the 5 minutes (swr-first-render-config-trap).
+  const [filling, setFilling] = useState(false)
   const { data, mutate } = useSWR(pending ? `${CUSTOM_URL}/daily` : null, jsonFetcher, {
     revalidateOnFocus: false, shouldRetryOnError: false,
-    // a history on its way is re-read every 20 s; a settled one each 5 minutes (a close is added once a day)
-    refreshInterval: d => (Object.values(d?.columns ?? {}).some(c => ['queued', 'running'].includes(c?.history?.state))
-      ? 20_000 : 300_000),
+    refreshInterval: filling ? 2_000 : 300_000,
   })
+  useEffect(() => { setFilling(historyFilling(data)) }, [data])
   return useMemo(() => {
     const columns = data?.columns ?? {}
     const cols = metrics.map(m => ({

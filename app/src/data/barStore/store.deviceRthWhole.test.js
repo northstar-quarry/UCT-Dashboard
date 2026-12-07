@@ -8,6 +8,8 @@
 //   RW3 the extended-hours view of a named copy: its rows, as before (the copy holds the regular session only)
 //   RW4 once the server's answer is the entry, the name no longer speaks for it, and a shorter answer (the serve path's
 //       first read of a thin ticker reaches ~30 days) removes none of the copy's older rows
+//   RW5 (red first) the 1h regular-session key (every row of it is a regular-session row): a named copy of 14 rows
+//       covers the view; not named, its 14 rows (desktop run 2026-12-07: thin typed tickers waited on the network at 1h)
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -23,11 +25,12 @@ const NIGHT = Date.UTC(2026, 10, 19, 2, 0)                 // Wed 2026-11-18 21:
 const OPEN = Date.UTC(2026, 10, 18, 14, 30) / 1000         // that session's 09:30 ET
 const ROWS = Array.from({ length: 78 }, (_, i) => ({ t: OPEN + i * 300, o: 5 + i / 100, h: 5.1 + i / 100, l: 4.9 + i / 100, c: 5.05 + i / 100, v: 100 + i }))
 
+const HOURS = Array.from({ length: 14 }, (_, i) => ({ t: OPEN - 86400 * (i < 7 ? 1 : 0) + (i % 7) * 3600, o: 5, h: 5.1, l: 4.9, c: 5.05, v: 100 + i })).sort((a, b) => a.t - b.t)
+
 function fakeDevice({ named }) {
   const through = Date.UTC(2026, 10, 19) / 1000
-  const hit = (s, t) => (s === 'THIN' && t === '5'
-    ? { rows: ROWS, n: ROWS.length, through, savedAt: through * 1000, lastT: ROWS[ROWS.length - 1].t, wholeFrom: null, rthWholeFrom: named ? ROWS[0].t : null }
-    : null)
+  const of = (rows) => ({ rows, n: rows.length, through, savedAt: through * 1000, lastT: rows[rows.length - 1].t, wholeFrom: null, rthWholeFrom: named ? rows[0].t : null })
+  const hit = (s, t) => (s !== 'THIN' ? null : t === '5' ? of(ROWS) : t === '60' ? of(HOURS) : null)
   return { peek: vi.fn((s, t) => hit(s, t)), read: vi.fn(async (s, t) => hit(s, t)) }
 }
 
@@ -83,5 +86,19 @@ describe('a named short device copy covers a regular-hours view', () => {
     // ...and the answer's 40 rows never take the copy's older rows off the chart (the entry still holds all 78)
     expect(store.peek(key).bars.length + (store.peek(key).developing ? 1 : 0)).toBe(78)
     expect(pf.heldRows('THIN', '5', { showExtended: false })).toBe(78)
+  })
+
+  it('RW5 (red first) the 1h regular-session key: a named short copy covers the view, an unnamed one counts its rows', async () => {
+    for (const named of [true, false]) {
+      memClear(); fakeDb._clear()
+      const b = boot(fakeDevice({ named }))
+      await b.pf.deviceWarm('THIN', '60')
+      await vi.advanceTimersByTimeAsync(20)
+      const key = keyOf({ sym: 'THIN', tf: '60' })
+      expect(b.store.peek(key)?.source).toBe('device')
+      const held = b.store.peek(key).bars.length + (b.store.peek(key).developing ? 1 : 0)
+      expect(held).toBe(14)
+      expect(b.pf.heldRows('THIN', '60', { showExtended: false })).toBe(named ? COVER_ROWS : 14)
+    }
   })
 })

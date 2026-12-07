@@ -97,7 +97,7 @@ def proxy_lines(plan: dict) -> list:
         p = catalog.proxy_of(ref.get("ds"), ref.get("key"))
         if p is not None and p["symbol"] not in seen:
             seen.add(p["symbol"])
-            out.append(f"Using {p['symbol']} ({p['what']}) as the {p['stands_for']} stand-in.")
+            out.append(catalog.proxy_sentence(p))
     return out
 
 
