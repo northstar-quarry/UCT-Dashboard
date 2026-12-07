@@ -7233,6 +7233,39 @@
     }
    }
   },
+  "chart.setHeaderStatLook.marketCapBoldLarge": {
+   "digest": "2b6f0e4d04a9437b",
+   "phrasings": {
+    "make the market cap in the header bold and larger": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "bold the market cap stat and bump it to size L": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"bold the market cap stat and bump it to size L\" → chart.setHeaderStatLook"
+     }
+    },
+    "in the info row, set market cap to large bold text": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "make Market Cap stand out up top: bold, large": {
+     "digest": "44136fa355b3678a",
+     "gaps": [
+      "a"
+     ],
+     "modes": {
+      "a": "\"make Market Cap stand out up top: bold, large\" → chart.setHeaderStatLook"
+     }
+    }
+   }
+  },
   "alert.family-create": {
    "digest": "29d6f8af0ff10b30",
    "phrasings": {
