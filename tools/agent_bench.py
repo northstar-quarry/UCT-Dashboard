@@ -112,7 +112,14 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                # batch 6: prcheck.notenabled (member-armed not-enabled replies + near-neighbours; AUDIT-2 custody 12-05)
                "1027ed8cde7378906e4fd3e98cb1eda1741ddd58a06820ddaef27d9dc2c672cc": "prcheck-notenabled-sealed-v1",
                # batch 8: the failure-family before/after set (rename_compound, saveas_screen, transfer, silent_omission; AUDIT-2 custody 12-06)
-               "175e7046bbf8ec359ecbb4099357163ebf9a25288159f3cd8824c47c070b7681": "family-sealed-v1"}
+               "175e7046bbf8ec359ecbb4099357163ebf9a25288159f3cd8824c47c070b7681": "family-sealed-v1",
+               # batch 8f (AUDIT-2 custody 12-07; registered by sha only, the files are never read here):
+               # chart-targeting-v1 split byte-for-byte into two halves (Sonnet arms fit the $3 per-run cap)
+               "8b958cea4f7beaf2a02fefe21415ba48951a68154752acc5db71e15535340a6b": "chart-targeting-v1-half-a",
+               "ffd60670ec1bec07e0b2b6b661c5f606c36e4b4e63671b97a3708dfdd909dfae": "chart-targeting-v1-half-b",
+               # the flag evals' sets: plan repair (#4074) and asked-for (#4095)
+               "4d89a6525b542ad08e3f30b01c56047b11feae17669e774e673263a72beaa8e7": "prcheck-4074-sealed-v1",
+               "7af26cc5c539520006875645ee09ab51ac16691820541cd9ba949aa8a24baba3": "prcheck-4095-sealed-v1"}
 # The product's timeframes (app/src/components/chart/timeframes.js NATIVE_TFS = chart.setTimeframe's enum, plus the
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
