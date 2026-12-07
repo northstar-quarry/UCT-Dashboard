@@ -52,7 +52,8 @@ def test_a_declared_partial_plan_gets_one_repair_round_and_the_whole_plan_runs()
     sent = c.calls[1]["messages"][-1]["content"]
     assert "validation_error" in sent and "declared 2 separate changes but planned 1" in sent
     assert "both charts" not in sent                       # numbers only: never the member's words
-    assert out["envelope"]["disposition"] == "apply" and out["envelope"]["ops"] == [BARS1, LINE1]   # same target: applies
+    # Q1 (joint review): a completed a6 repair ADDS a write, so it is a card the member confirms, even on the same target
+    assert out["envelope"]["disposition"] == "propose" and out["envelope"]["ops"] == [BARS1, LINE1]
     assert "partial_planned" not in out["envelope"]
 
 
@@ -202,3 +203,79 @@ def test_a6_obeys_the_same_ceilings_no_call_left_or_over_the_turn_cap(monkeypatc
     out = run(c, meter=meter)
     assert len(c.calls) == 1 and out["usage"]["repair_skipped"] == why and "repaired" not in out["usage"]
     assert out["envelope"].get("partial_planned") is True                # said instead (#4095)
+
+
+# ── blind review X9 (#4161 HOLD): a knowledge op is never counted as a write ─────────────────────────────────────────
+KNOW = {"action": "playbook.lookup", "target": "c1", "args": {"query": "breakout"}}   # a knowledge action (frame.ACTION_PREFIX)
+
+
+def test_a_knowledge_op_is_not_a_write_so_one_write_plus_one_knowledge_op_against_two_declared_changes_is_partial():
+    """certainly_partial counts WRITES only: a knowledge op (playbook.*) is not one. 1 write + 1 knowledge op with changes=2 is
+    certainly partial, so a6 fires and the #4095 line (partial_planned) is set. Killed mutant X9: dropping the knowledge filter
+    counts the knowledge op as a second write, and the plan reads as complete."""
+    from api.services.uct_agent.knowledge import frame
+    assert frame.is_knowledge_action(KNOW["action"]) and turn.DATA_READ_ACTIONS.isdisjoint({KNOW["action"]})
+    assert turn.certainly_partial([BARS1, KNOW], 2) == 1
+    plan = decl(env("apply", ops=[BARS1, KNOW]), changes=2)
+    assert "a6_partial_plan" in turn.plan_faults(plan, CAPS, {"c1", "c2"})[0]
+    marked = turn.mark_intent({"disposition": "apply", "ops": [BARS1, KNOW], "reply": ""}, plan)
+    assert marked.get("partial_planned") is True
+
+
+# ── B1 (joint review of #4161): the model's ops are COMPACT by default ({action, target, args_json}) ───────────────────
+import json as _json  # noqa: E402
+
+
+def compact(o):
+    return {"action": o["action"], "target": o["target"], "args_json": _json.dumps(o["args"])}
+
+
+def test_compact_a_single_op_against_two_declared_changes_fires_a6():
+    plan = decl(env("apply", ops=[compact(BARS1)]), changes=2)
+    assert turn.certainly_partial(plan["ops"], 2) == 1
+    assert "a6_partial_plan" in turn.plan_faults(plan, CAPS, {"c1", "c2"})[0]
+
+
+def test_compact_a_two_op_plan_against_three_declared_changes_fires_a6():
+    plan = decl(env("apply", ops=[compact(BARS1), compact(BARS2)]), changes=3)
+    codes, errors = turn.plan_faults(plan, CAPS, {"c1", "c2"})
+    assert "a6_partial_plan" in codes and any("declared 3 separate changes but planned 2" in e for e in errors)
+
+
+@pytest.mark.parametrize("inner", [["bars", "line"], {"type": "bars"}])
+def test_compact_a_batched_op_a_list_or_object_inside_args_json_never_fires_a6(inner):
+    op = {"action": "chart.setType", "target": "c1", "args_json": _json.dumps({"type": inner})}
+    plan = decl(env("apply", ops=[op]), changes=2)
+    assert turn.certainly_partial(plan["ops"], 2) is None
+    assert "a6_partial_plan" not in turn.plan_faults(plan, CAPS, {"c1", "c2"})[0]
+
+
+def test_compact_the_repair_round_fires_and_the_completed_plan_is_a_card():
+    c = caller_of(_resp(decl(env("apply", ops=[compact(BARS1)]), changes=2)),
+                  _resp(decl(env("apply", ops=[compact(BARS1), compact(BARS2)]), changes=2)))
+    out = run(c)
+    assert len(c.calls) == 2 and out["usage"]["repair_cause"] == ["a6_partial_plan"]
+    assert out["envelope"]["disposition"] == "propose"
+    assert [(o["action"], o["target"]) for o in out["envelope"]["ops"]] == [("chart.setType", "c1"), ("chart.setType", "c2")]
+
+
+# ── Q1 (joint review): every write an a6 repair ADDS is a card, compared as a MULTISET of (action, target) ─────────────
+TF1 = {"action": "chart.setTimeframe", "target": "c1", "args": {"timeframe": "W"}}
+
+
+def test_q1_a_new_action_on_a_target_the_partial_plan_named_is_a_card():
+    usage = {"repair_cause": ["a6_partial_plan"]}
+    env_ = {"disposition": "apply", "ops": [BARS1, TF1]}
+    assert turn.clamp_repair(env_, usage, {"c1"}, [("chart.setType", "c1")])["disposition"] == "propose"
+
+
+def test_q1_an_exact_duplicate_write_is_added_so_it_is_a_card():
+    usage = {"repair_cause": ["a6_partial_plan"]}
+    env_ = {"disposition": "apply", "ops": [BARS1, BARS1]}
+    assert turn.clamp_repair(env_, usage, {"c1"}, [("chart.setType", "c1")])["disposition"] == "propose"
+
+
+def test_q1_a_repair_that_adds_no_write_is_not_clamped_by_a6():
+    usage = {"repair_cause": ["a6_partial_plan"]}
+    env_ = {"disposition": "apply", "ops": [BARS1]}
+    assert turn.clamp_repair(env_, usage, {"c1"}, [("chart.setType", "c1")])["disposition"] == "apply"
