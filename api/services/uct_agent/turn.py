@@ -137,6 +137,9 @@ ASKED_FOR_ENV = "UCT_AGENT_ASKED_FOR"
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
 PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
+# PARTIAL-PLAN REPAIR (12-07, DESIGN-PARTIAL-PLAN-REPAIR-1207.md; OFF unless UCT_AGENT_PARTIAL_REPAIR=1 AND the two flags it builds
+# on are on): plan_faults gains a6_partial_plan -- the model DECLARED more changes than it planned write ops (none batched).
+PARTIAL_REPAIR_ENV = "UCT_AGENT_PARTIAL_REPAIR"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -250,9 +253,17 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 def asked_for_enabled() -> bool:
     """PR-B: the declared-intent marks, served only when the server's own flag is exactly "1"."""
     return os.environ.get(ASKED_FOR_ENV, "").strip() == "1"
+
+
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
+
+
+def partial_repair_enabled() -> bool:
+    """a6_partial_plan: only when its own flag is exactly "1" AND plan repair (#4074) AND the declared-intent marks (#4095) are on,
+    so turning those two on for their own purposes never adds this repair."""
+    return (os.environ.get(PARTIAL_REPAIR_ENV, "").strip() == "1" and plan_repair_enabled() and asked_for_enabled())
 
 
 def nl1_enabled() -> bool:
@@ -2668,16 +2679,25 @@ def mark_intent(envelope: dict, raw: Any) -> dict:
         if str(out.get("reply") or "") in (NOTHING_DONE, NOTHING_LOOKED_UP):
             out["unplanned_said"] = True
     elif disp in MUTATING and ops and changes is not None:
-        writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
-        # ⛔ AUDIT-2 (#4095): only when it is CERTAIN parts are missing. The comparison is per write OP; an op that may carry
-        # several units of change in one (any list- or object-valued arg: "add AAPL, MSFT and NVDA" as ONE watchlist.add of
-        # three symbols, a {from, top} reference, a list of filters) makes the count uncertain, so NO line (a missed line,
-        # never a false one). Structural, from the ops' own args, never the member's words.
-        batched = any(isinstance(v, (list, dict)) for o in writes for v in (o.get("args") or {}).values()
-                      ) if all(isinstance(o.get("args"), dict) for o in writes) else True
-        if len(writes) < changes and not batched:
+        if certainly_partial(ops, changes) is not None:
             out["partial_planned"] = True
     return out
+
+
+def certainly_partial(ops: list, changes: int | None) -> int | None:
+    """The number of write ops when the plan CERTAINLY holds fewer than the `changes` the model declared, else None.
+    ⛔ AUDIT-2 (#4095): only when it is CERTAIN parts are missing. The comparison is per write OP; an op that may carry
+    several units of change in one (any list- or object-valued arg: "add AAPL, MSFT and NVDA" as ONE watchlist.add of
+    three symbols, a {from, top} reference, a list of filters) makes the count uncertain, so None (a missed line or repair,
+    never a false one). Structural, from the ops' own args, never the member's words. Shared by mark_intent (the line) and
+    plan_faults a6 (the repair)."""
+    if changes is None:
+        return None
+    ops = [o for o in ops or [] if isinstance(o, dict)]
+    writes = [o for o in ops if o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+    batched = any(isinstance(v, (list, dict)) for o in writes for v in (o.get("args") or {}).values()
+                  ) if all(isinstance(o.get("args"), dict) for o in writes) else True
+    return len(writes) if (len(writes) < changes and not batched) else None
 
 
 def enforce_approval(envelope: dict, caps: list[dict] | None) -> dict:
@@ -2829,6 +2849,14 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
             if not (isinstance(args, dict) and args_match(cap["args"], args)):
                 fault("a4_args_schema", f"The arguments for {name} do not match its schema (its args: "
                                         f"{', '.join(sorted(cap['args'].get('properties') or {}))}).")
+        if ops and partial_repair_enabled():
+            # a6 (DESIGN-PARTIAL-PLAN-REPAIR-1207.md): the model's OWN declaration says more changes than it planned write ops,
+            # none batched (certainly_partial: the #4095 rule). Numbers only in the sentence: no member word, no value.
+            asked, changes = declared_intent(env)
+            n = certainly_partial(ops, changes) if asked == "change" else None
+            if n is not None:
+                fault("a6_partial_plan", f"You declared {changes} separate changes but planned {n} change op(s). Plan every part "
+                                         "the member asked for, or, if they asked for fewer, set changes to the number planned.")
     return codes, errors[:MAX_REPAIR_ERRORS]
 
 
@@ -2846,7 +2874,8 @@ def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = No
     # never asked for, the same class as the ref-shift door. Like a5, a repaired plan that keeps a write is a card (propose).
     if ("a5_talk_with_writes" in cause or "a2_unknown_action" in cause) and writes:
         return {**envelope, "disposition": "propose"}
-    if "a4_args_schema" in cause and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
+    # a6 (partial plan): the added part was never seen in a plan; a write on any target the partial plan did not name is a card
+    if ("a4_args_schema" in cause or "a6_partial_plan" in cause) and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
         return {**envelope, "disposition": "propose"}
     return envelope
 
