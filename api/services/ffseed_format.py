@@ -293,7 +293,7 @@ class PackBuilder:
     function of (timeframe, as-of, build id, compression, depth, the bar sets)."""
 
     def __init__(self, tf: str, *, asof: str, build: str, depth: int, comp: str = "gzip",
-                 whole: bool = False, partial: Iterable[str] = ()):
+                 whole: bool = False, partial: Iterable[str] = (), rth_whole: Iterable[str] = ()):
         if tf not in T_UNIT:
             raise SeedError(f"unknown timeframe {tf!r}")
         if comp not in COMPRESSIONS:
@@ -306,10 +306,22 @@ class PackBuilder:
         # keys (section 8: readers ignore keys they do not know), written only when `whole` is set.
         self.whole = bool(whole)
         self.partial = set(partial or ())
+        # RTH_WHOLE (2026-12-07, intraday packs): the symbols whose window is EVERY regular-session bar the server can
+        # serve of them at this timeframe (a thin or young series: fewer rows than `depth`, and nothing older exists
+        # inside the serve path's reach). One optional trailer key, written only when a symbol is named. It is not
+        # `whole`: that key says the copy is the symbol's whole stored series (a device skips its history join on it),
+        # and an intraday copy holds the regular session only, so its extended-session rows still join.
+        self.rth_whole = set(rth_whole or ())
 
     def mark_partial(self, symbol: str) -> None:
         """`symbol`'s window may not be its whole series (only meaningful on a `whole` pack)."""
         self.partial.add(symbol)
+
+    def mark_rth_whole(self, symbol: str) -> None:
+        """`symbol`'s window is every regular-session bar the server can serve of it (intraday packs only)."""
+        if self.tf in DATE_TFS:
+            raise SeedError("rth_whole is an intraday key")
+        self.rth_whole.add(symbol)
 
     def add_served(self, symbol: str, bars: List[dict]) -> dict:
         """Encode one symbol's served bars. Raises SeedError (the symbol is then not in the pack)."""
@@ -344,6 +356,9 @@ class PackBuilder:
         if self.whole:
             tr["whole"] = True
             tr["partial"] = sorted(s for s in self.partial if s in entries)
+        named = sorted(s for s in self.rth_whole if s in entries)
+        if named:
+            tr["rth_whole"] = named
         trailer = _json(tr)
         parts.append(trailer)
         parts.append(_TAIL.pack(len(trailer)))
@@ -400,6 +415,9 @@ def read_trailer(data: bytes) -> dict:
     if "whole" in tr and (tr["whole"] is not True or not isinstance(tr.get("partial"), list)
                           or not all(isinstance(x, str) for x in tr["partial"])):
         raise SeedError("trailer whole/partial are malformed")
+    if "rth_whole" in tr and (tr["tf"] in DATE_TFS or not isinstance(tr["rth_whole"], list) or not tr["rth_whole"]
+                              or not all(isinstance(x, str) and x in tr["symbols"] for x in tr["rth_whole"])):
+        raise SeedError("trailer rth_whole is malformed")
     tr["blob_bytes"] = blob_end
     return tr
 

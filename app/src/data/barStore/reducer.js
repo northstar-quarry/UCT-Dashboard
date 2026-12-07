@@ -470,11 +470,16 @@ function ingestRows(raw, state, extra) {
 
 // ── identity (S7) ────────────────────────────────────────────────────────────
 
-function _cacheKeyParts(ck) {
+// ⛔⛔ (2026-12-06, owner: NSAD daily blank while the server sent 600 bars) THE TICKER IS THE MIDDLE, READ FROM BOTH
+// ENDS. The server's key is `<version>:<TICKER>:<tf>:<grid>` (`bar_contract.cache_key`), and a breadth or market-indicator
+// id carries its own colon (`NASDAQ:NA`, `US:MCO`). Reading `parts[1]` / `parts[2]` turned `b1:NASDAQ:NA:D:plain` into
+// ticker `NASDAQ`, tf `NA`, so every answer for a colon id was judged foreign and dropped. Version, tf and grid never
+// hold a colon, so they are the first part and the last two; everything between is the ticker.
+export function _cacheKeyParts(ck) {
   if (typeof ck !== 'string') return null
   const parts = ck.split(':')
   if (parts.length < 4) return null
-  return { ticker: parts[1].toUpperCase(), tf: parts[2], grid: parts.slice(3).join(':') }
+  return { ticker: parts.slice(1, -2).join(':').toUpperCase(), tf: parts[parts.length - 2], grid: parts[parts.length - 1] }
 }
 
 /** True when `obj` (payload/frame) names a different series than `state.key`. */
