@@ -643,6 +643,164 @@ const CHECKS = {
     expect(chopCols).toHaveLength(1)
     same(chopCols[0], chop.want, 'follow-through day on choppy bars', { from: LOOK - 1 })
   },
+
+  // ── ⭐ 2026-12-07 -- TRADINGVIEW BUILT-INS AS RECIPES (the parity inventory's script gaps). Each is held here to a
+  // hand reference written from the recipe's stated rule; each is REFERENCE-CHECKED, CAPTURE PENDING: none claims
+  // equality with TradingView until a capture grades it (BUILTIN-CAPTURES-NEEDED.md).
+  'price-momentum-oscillator': () => {
+    const c = C(BARS.daily), n = c.length
+    const roc = c.map((x, i) => (i === 0 ? 0 : x / c[i - 1] * 100 - 100))
+    const sm = [], pmo = []
+    for (let i = 0; i < n; i += 1) {
+      sm.push(i === 0 ? roc[0] : sm[i - 1] + (roc[i] - sm[i - 1]) * (2 / 35))
+      pmo.push(i === 0 ? 10 * sm[0] : pmo[i - 1] + (10 * sm[i] - pmo[i - 1]) * (2 / 20))
+    }
+    const signal = emaSeeded(pmo, 10)
+    const [gotPmo, gotSignal, zero] = engineColumns('price-momentum-oscillator')
+    same(gotPmo, pmo, 'PMO', { rel: 1e-7 })
+    same(gotSignal, signal, 'PMO signal', { rel: 1e-7 })
+    expect(zero.every((x) => x === 0)).toBe(true)
+    // ⛔ the weight is 2 / length, not the EMA's 2 / (length + 1): the EMA's weight is another line
+    const asEma = []
+    for (let i = 0; i < n; i += 1) asEma.push(i === 0 ? roc[0] : asEma[i - 1] + (roc[i] - asEma[i - 1]) * (2 / 36))
+    expect(sm.slice(500).some((x, k) => Math.abs(x - asEma[500 + k]) > 1e-4)).toBe(true)
+  },
+
+  'time-weighted-average-price': () => {
+    const b = BARS.intraday, want = []
+    let total = 0, count = 0, resets = 0
+    for (let i = 0; i < b.length; i += 1) {
+      if (i > 0 && ymd(b[i].t)[2] !== ymd(b[i - 1].t)[2]) { total = 0; count = 0; resets += 1 }
+      total += (b[i].o + b[i].h + b[i].l + b[i].c) / 4
+      count += 1
+      want.push(total / count)
+    }
+    expect(resets).toBeGreaterThan(10)
+    const [got] = engineColumns('time-weighted-average-price')
+    same(got, want, 'TWAP')
+    // not VWAP: volume does not weigh it
+    const vw = []
+    let sv = 0, spv = 0
+    for (let i = 0; i < b.length; i += 1) {
+      if (i > 0 && ymd(b[i].t)[2] !== ymd(b[i - 1].t)[2]) { sv = 0; spv = 0 }
+      sv += b[i].v; spv += b[i].v * (b[i].o + b[i].h + b[i].l + b[i].c) / 4
+      vw.push(spv / sv)
+    }
+    expect(want.filter((x, i) => Math.abs(x - vw[i]) > 1e-6 * x).length).toBeGreaterThan(b.length / 2)
+  },
+
+  'volatility-stop': () => {
+    const b = BARS.daily, c = C(b), n = c.length
+    const tr = b.map((x, i) => (i === 0 ? x.h - x.l : Math.max(x.h - x.l, Math.abs(x.h - c[i - 1]), Math.abs(x.l - c[i - 1]))))
+    const atr = new Array(n).fill(NAN)
+    for (let i = 19; i < n; i += 1) {
+      if (i === 19) { let s = 0; for (let k = 0; k < 20; k += 1) s += tr[k]; atr[i] = s / 20 } else atr[i] = (atr[i - 1] * 19 + tr[i]) / 20
+    }
+    const want = [], trend = []
+    let hi = c[0], lo = c[0], up = true, stop = NAN, flips = 0
+    for (let i = 0; i < n; i += 1) {
+      const atrM = ok(atr[i]) ? atr[i] * 2 : (i === 0 ? NAN : tr[i])
+      hi = Math.max(hi, c[i]); lo = Math.min(lo, c[i])
+      const cand = up ? Math.max(stop, hi - atrM) : Math.min(stop, lo + atrM)
+      stop = ok(cand) ? cand : c[i]
+      const was = up
+      up = c[i] - stop >= 0
+      if (up !== was) { hi = c[i]; lo = c[i]; stop = up ? hi - atrM : lo + atrM; flips += 1 }
+      want.push(stop); trend.push(up ? 1 : -1)
+    }
+    expect(flips).toBeGreaterThan(10)
+    // the stop's colour is a column too (its position is the cost route's): each column is found by what it holds
+    const cols = engineColumns('volatility-stop')
+    const got = cols.find((col) => ok(col[n - 1]) && close2(col[n - 1], want[n - 1], 1e-7))
+    expect(got, 'no engine column holds the stop').toBeTruthy()
+    same(got, want, 'Volatility Stop', { from: 100, rel: 1e-7 })
+    expect(cols.some((col) => col.slice(100).every((v, k) => v === trend[100 + k])), 'the trend column').toBe(true)
+    // the stop is ratcheted: in an uptrend it never falls from one bar to the next
+    for (let i = 101; i < n; i += 1) if (trend[i] === 1 && trend[i - 1] === 1) expect(want[i]).toBeGreaterThanOrEqual(want[i - 1])
+  },
+
+  'bollinger-bars': () => {
+    const b = BARS.daily, c = C(b), n = c.length
+    const upper = new Array(n).fill(NAN), lower = new Array(n).fill(NAN), state = new Array(n).fill(0)
+    for (let i = 19; i < n; i += 1) {
+      let s = 0; for (let k = i - 19; k <= i; k += 1) s += c[k]
+      const m = s / 20
+      let v = 0; for (let k = i - 19; k <= i; k += 1) v += (c[k] - m) ** 2
+      const d = 2 * Math.sqrt(v / 20)
+      upper[i] = m + d; lower[i] = m - d
+      state[i] = c[i] > upper[i] ? 1 : c[i] < lower[i] ? -1 : 0
+    }
+    const cols = engineColumns('bollinger-bars')
+    const near = (got, want) => got.length === want.length && want.every((w, i) => (ok(w) ? close2(got[i], w, 1e-7) : !ok(got[i])))
+    expect(cols.some((col) => near(col, upper)), 'upper band').toBe(true)
+    expect(cols.some((col) => near(col, lower)), 'lower band').toBe(true)
+    expect(cols.some((col) => near(col, state)), 'state').toBe(true)
+    for (const k of ['o', 'h', 'l', 'c']) expect(cols.some((col) => near(col, b.map((x) => x[k]))), `candle ${k}`).toBe(true)
+    const colour = { 1: objectHexToPacked('#4CAF50'), [-1]: objectHexToPacked('#FF5252'), 0: objectHexToPacked('#787B86') }
+    const wantColour = state.map((s) => colour[s])
+    expect(cols.some((col) => col.length === n && col.every((v, i) => v === wantColour[i])), 'the candle colour').toBe(true)
+    expect(new Set(state.slice(19)).size).toBe(3)                  // above, below and inside all occur on these bars
+  },
+
+  'chop-zone': () => {
+    const b = BARS.daily, c = C(b), n = c.length
+    const e = emaSeeded(c, 34)
+    const angle = new Array(n).fill(NAN), zone = new Array(n).fill(NAN)
+    for (let i = 34; i < n; i += 1) {
+      if (i < 29) continue
+      const hh = maxOf(H(b), i, 30), ll = minOf(L(b), i, 30)
+      const span = 25 / (hh - ll) * ll
+      const avg = (b[i].h + b[i].l + b[i].c) / 3
+      const y2 = (e[i - 1] - e[i]) / avg * span
+      const a1 = Math.round(180 * Math.acos(1 / Math.sqrt(1 + y2 * y2)) / Math.PI)
+      const a = y2 > 0 ? -a1 : a1
+      angle[i] = a
+      zone[i] = a >= 5 ? 4 : a >= 3.57 ? 3 : a >= 2.14 ? 2 : a >= 0.71 ? 1 : a <= -5 ? -4 : a <= -3.57 ? -3 : a <= -2.14 ? -2 : a <= -0.71 ? -1 : 0
+    }
+    const cols = engineColumns('chop-zone')
+    const near = (got, want) => got.length === want.length && want.every((w, i) => i < 34 || got[i] === w || (w === 0 && got[i] === 0))
+    expect(cols.some((col) => near(col, angle)), 'EMA angle').toBe(true)
+    expect(cols.some((col) => near(col, zone)), 'zone').toBe(true)
+    expect(new Set(zone.slice(34)).size).toBeGreaterThan(5)          // most zones occur on these bars
+  },
+
+  'rob-booker-adx-breakout': () => {
+    const b = BARS.daily, c = C(b), h = H(b), l = L(b), n = b.length
+    const [boxHigh, boxLow, adx, up, down] = engineColumns('rob-booker-adx-breakout')
+    // the ADX is the platform's own (`ta.dmi`, held elsewhere); the box and the breakouts are held to it here
+    let quietBars = 0, ups = 0, downs = 0
+    for (let i = 300; i < n; i += 1) {
+      const quiet = adx[i] < 18, wasQuiet = adx[i - 1] < 18
+      const hb = maxOf(h, i - 1, 20), lb = minOf(l, i - 1, 20)
+      if (quiet) { quietBars += 1; expect(close2(boxHigh[i], hb, 1e-12) && close2(boxLow[i], lb, 1e-12), `box ${i}`).toBe(true) }
+      else expect(ok(boxHigh[i]) || ok(boxLow[i]), `bar ${i}: a box while the ADX is not quiet`).toBe(false)
+      const wantUp = wasQuiet && c[i] > hb, wantDown = wasQuiet && c[i] < lb
+      expect(Boolean(up[i]), `up ${i}`).toBe(wantUp)
+      expect(Boolean(down[i]), `down ${i}`).toBe(wantDown)
+      ups += wantUp; downs += wantDown
+    }
+    expect(quietBars).toBeGreaterThan(20)
+    expect(ups + downs).toBeGreaterThan(0)
+    expect(adx.slice(300).every((x) => ok(x) && x >= 0 && x <= 100)).toBe(true)
+  },
+
+  'rob-booker-ziv-ghost-pivots': () => {
+    const b = BARS.daily, c = C(b), n = b.length
+    const wantHi = [], wantLo = []
+    let gh = NAN, gl = NAN, cleared = 0
+    for (let i = 0; i < n; i += 1) {
+      const ph = pivot(H(b), 5, 5, i, true), pl = pivot(L(b), 5, 5, i, false)
+      if (ok(ph)) gh = ph
+      if (ok(pl)) gl = pl
+      if (ok(gh) && c[i] > gh) { gh = NAN; cleared += 1 }
+      if (ok(gl) && c[i] < gl) { gl = NAN; cleared += 1 }
+      wantHi.push(gh); wantLo.push(gl)
+    }
+    expect(cleared).toBeGreaterThan(20)
+    const [gotHi, gotLo] = engineColumns('rob-booker-ziv-ghost-pivots')
+    same(gotHi, wantHi, 'ghost pivot high')
+    same(gotLo, wantLo, 'ghost pivot low')
+  },
 }
 
 describe('what each recipe plots equals an independent calculation', () => {

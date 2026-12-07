@@ -1,0 +1,13 @@
+//@version=5
+indicator("Time Weighted Average Price", shorttitle="TWAP", overlay=true)
+src = ohlc4
+newDay = ta.change(dayofmonth) != 0
+var float total = 0.0
+var int count = 0
+if newDay
+    total := 0.0
+    count := 0
+total += src
+count += 1
+twap = total / count
+plot(twap, "TWAP", color=color.purple, linewidth=2)
