@@ -45,8 +45,8 @@ def test_A_an_edit_of_a_long_script_is_heavy_and_a_short_one_is_not():
 
 def test_A_the_note_says_compact_core_first_and_never_nothing():
     note = ob.budget_note()
-    for part in ("3,000 output tokens", "no comments", "CORE", "next turn", "Never answer with nothing",
-                 "never repeat the code"):
+    for part in ("2,500 output tokens", "NO comments", "CORE", "next turn", "Never answer with nothing",
+                 "never repeat the code"):   # (diag 262168a) the hard 2.5k target
         assert part in note, part
 
 
