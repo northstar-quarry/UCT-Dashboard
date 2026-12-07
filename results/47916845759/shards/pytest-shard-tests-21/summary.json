@@ -1,0 +1,13 @@
+{
+  "suite": "pytest",
+  "collected": 3527,
+  "passed": 3527,
+  "failed": 0,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 373.58,
+  "failed_files": [],
+  "totals_line_found": true,
+  "runner_line": "3527 passed, 3 xfailed, 6 warnings in 373.58s (0:06:13)",
+  "ok": true
+}

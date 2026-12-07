@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 1549,
+  "passed": 1546,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 493.82,
+  "failed_files": [
+    "tests/test_term053_route_families.py",
+    "tests/test_terminal_seen.py",
+    "tests/test_terminal_speed_pass3.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 1546 passed, 83 warnings in 493.82s (0:08:13)",
+  "ok": true
+}

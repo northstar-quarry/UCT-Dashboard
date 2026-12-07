@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 4569,
+  "passed": 4555,
+  "failed": 13,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 934.58,
+  "failed_files": [
+    "tests/test_chart_edge_worker_interop.py",
+    "tests/test_chart_health_severity_vocabulary.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "13 failed, 4555 passed, 1 skipped, 237 warnings in 934.58s (0:15:34)",
+  "ok": true
+}

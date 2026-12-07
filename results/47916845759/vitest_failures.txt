@@ -1,0 +1,8 @@
+src/hooks/pollingSites.rail.test.js :: polling sites — the opt-in helper gets a rail > no NEW bare polling site, and no allow-listed one that has since moved
+    A bare `useSWR(..., { refreshInterval })` site appeared that the 2026-08-09 census did not hold. That is a decision, not a lint nit:   • `useMobileSWR` HALVES the tick on a touch client — take it if a phone renders this;   • bare `useSWR` keeps the app-global `revalidateOnFocus: false` from App.jsx —     the wrapper agrees (off, since 2026-10-05), and adds     a visibilitychange listener and a 60s useMarketOpen timer per call site. Pick one, then add the row below with your reason. Do NOT add a row to silence this.: expected [ Array(1) ] to deeply equal []
+src/hub/sections/chartDrawDoor.test.jsx :: D-01 — the Draw action > is declared by the registry AND shipped by the controller — both halves, separately
+    [vitest] No "canonicalBreadthSymbol" export is defined on the "../../hooks/useBreadthSymbols" mock. Did you forget to return it from "vi.mock"? If you need to partially mock a module, you can use "importOriginal" helper inside:
+src/hub/sections/chartDrawDoor.test.jsx :: D-01 — the Draw action > ⛔⛔ arms the REAL trendline tool — the drawbar tile a thumb taps reads pressed
+    [vitest] No "canonicalBreadthSymbol" export is defined on the "../../hooks/useBreadthSymbols" mock. Did you forget to return it from "vi.mock"? If you need to partially mock a module, you can use "importOriginal" helper inside:
+src/components/ShortcutRemapper.test.jsx :: ShortcutRemapGate > the gate imports nothing from the chart (it sits in the entry bundle)
+    The URL must be of scheme file

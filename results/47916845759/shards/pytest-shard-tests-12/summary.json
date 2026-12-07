@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 2128,
+  "passed": 2088,
+  "failed": 5,
+  "errored": 0,
+  "skipped": 35,
+  "wall_s": 585.14,
+  "failed_files": [
+    "tests/test_gitattributes_eol.py",
+    "tests/test_history_prewarm.py",
+    "tests/test_history_rev_content_base.py",
+    "tests/test_hub_sandbox_model_keys.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "5 failed, 2088 passed, 35 skipped, 41 warnings in 585.14s (0:09:45)",
+  "ok": true
+}
