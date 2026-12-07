@@ -13993,6 +13993,14 @@ def _call_model(messages: List[dict]) -> Tuple[Any, int, int]:
         int(getattr(usage, "output_tokens", 0) or 0)
 
 
+def spent_a_call(calls: Any) -> bool:
+    """Has this turn already made a model call (a ledger row in `calls`)? Never raises (False)."""
+    try:
+        return any(isinstance(c, Mapping) and "output_tokens" in c for c in (calls or []))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 def _account_call(msg: Any, in_tokens: int, out_tokens: int, user_id: Any, market_date: str, messages: List[dict],
                   tokens: Dict[str, int], calls: List[Dict[str, Any]]) -> Tuple[int, int]:
     """One answered call into the ledger and the turn's tallies (``tokens``, ``calls``: its ``usd`` is the spend).
@@ -16316,6 +16324,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     js_open = sjs.accepts_js(accepts)
 
     def js(refused_js=None, keep=None, words=words, prior=js_prior):
+        # ⭐⭐ (2026-12-07 speed5) A JAVASCRIPT CALL AFTER ANOTHER MODEL CALL IN THIS TURN IS A HAND-OFF, whichever branch
+        # made it: it carries the output budget (`output_budget.is_heavy(handoff=True)`). The diag a8476a4 class-A turn
+        # handed a formula answer to the JavaScript writer with no budget and ran out its 60 s with nothing.
+        if spent_a_call(calls):
+            trace["handed_off"] = True
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
                            turns=turns, prior=prior, kept=keep)
