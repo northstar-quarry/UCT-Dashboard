@@ -265,3 +265,16 @@ def test_run_turn_v2_forwards_every_argument_and_extra_keywords(monkeypatch):
     params, sent, seen = _forwarded(monkeypatch, turn_v2, turn_v2.run_turn_v2, "_turn_v2_body", extra={"later_kw": 7})
     assert "meter" in params
     assert seen.keys() == set(sent) | {"later_kw"} and seen["later_kw"] == 7 and all(seen[n] is sent[n] for n in params)
+
+
+@pytest.mark.parametrize("mode", ["1", "rule"])
+def test_v2_resets_the_request_state_after_it_returns_and_after_it_raises(monkeypatch, mode):
+    from api.services.uct_agent import turn_v2
+    monkeypatch.setenv(turn.KIND_LABELS_ENV, mode)
+    monkeypatch.setattr(turn_v2, "_rounds", lambda state, *a, **k: {"state": state})
+    out = turn_v2.run_turn_v2(message="hi", context=LABELLED, history=[], capabilities=CAPS, caller=lambda **kw: None)
+    assert out["state"]["kind_labels"] is True                       # it WAS labelled inside the call
+    assert turn._KIND_LABELS_REQUEST.get() is False and turn.kind_labels_active() is False
+    with pytest.raises(turn.TurnError):
+        turn_v2.run_turn_v2(message="", context=LABELLED, history=[], capabilities=CAPS, caller=lambda **kw: None)
+    assert turn._KIND_LABELS_REQUEST.get() is False and turn.kind_labels_active() is False
