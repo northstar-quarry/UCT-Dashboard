@@ -32,8 +32,8 @@ def _base(monkeypatch):
         monkeypatch.setenv(f, "1")
 
 
-def run(c, message="make both charts bars", context=CTX_TWO):
-    return turn.run_turn(message=message, context=context, history=[], capabilities=CAPS, caller=c)
+def run(c, message="make both charts bars", context=CTX_TWO, capabilities=CAPS, **kw):
+    return turn.run_turn(message=message, context=context, history=[], capabilities=capabilities, caller=c, **kw)
 
 
 def test_the_flag_needs_all_three(monkeypatch):
@@ -116,3 +116,89 @@ def test_plan_faults_is_unchanged_with_the_flag_off(monkeypatch):
     monkeypatch.delenv(turn.PARTIAL_REPAIR_ENV, raising=False)
     e = decl(env("apply", ops=[BARS1]), changes=2)
     assert turn.plan_faults(e, CAPS, {"c1", "c2"}) == ([], [])
+
+
+# ── AUDIT-2 (#4161): single-flag-off, unparseable counts, batched ops, one round total ──────────────────────────────────
+PARTIAL = decl(env("apply", ops=[BARS1]), changes=2)
+
+
+@pytest.mark.parametrize("off", FLAGS)
+def test_each_single_flag_off_no_a6_and_plan_faults_is_byte_identical_to_a6_off(monkeypatch, off):
+    monkeypatch.delenv(turn.PARTIAL_REPAIR_ENV, raising=False)
+    baseline = turn.plan_faults(PARTIAL, CAPS, {"c1", "c2"})          # a6 off: the faults #4074 alone reads
+    for f in FLAGS:
+        monkeypatch.setenv(f, "1")
+    assert turn.plan_faults(PARTIAL, CAPS, {"c1", "c2"})[0] == ["a6_partial_plan"]   # all three on: a6
+    monkeypatch.delenv(off, raising=False)
+    assert turn.partial_repair_enabled() is False
+    assert turn.plan_faults(PARTIAL, CAPS, {"c1", "c2"}) == baseline
+
+
+@pytest.mark.parametrize("changes", ["2", 2.5, True, 0, -1, turn.MAX_DECLARED_CHANGES + 1, None, [2], {"n": 2}])
+def test_an_unparseable_changes_value_never_fires_a6(changes):
+    e = {**env("apply", ops=[BARS1]), "asked_for": "change", "changes": changes}
+    assert "a6_partial_plan" not in turn.plan_faults(e, CAPS, {"c1", "c2"})[0]
+    c = caller_of(_resp(e), _resp(decl(env("apply", ops=[BARS1, LINE1]), changes=2)))
+    out = run(c)
+    assert len(c.calls) == 1 and "repair_cause" not in out["usage"]
+
+
+WL_ADD = {"name": "watchlist.add", "domain": "watchlist", "target": "watchlist", "risk": "local", "reversible": True,
+          "summary": "Add symbols to a watchlist.", "hints": None,
+          "args": {"type": "object", "properties": {"symbols": {"type": "array", "items": {"type": "string"}}},
+                   "required": ["symbols"], "additionalProperties": False}}
+
+
+def test_a6_never_fires_on_a_schema_valid_batched_op():
+    ctx = {**CTX_TWO, "watchlists": [{"ref": "w1", "label": "Swing"}]}
+    batched = {"action": "watchlist.add", "target": "w1", "args": {"symbols": ["AAPL", "MSFT", "NVDA"]}}
+    e = decl(env("apply", ops=[batched]), changes=3)
+    assert turn.plan_faults(e, CAPS + [WL_ADD], {"c1", "c2", "w1"}) == ([], [])     # valid, batched: nothing to repair
+    c = caller_of(_resp(e), _resp(env("apply", ops=[batched])))
+    out = run(c, context=ctx, capabilities=CAPS + [WL_ADD])
+    assert len(c.calls) == 1 and "plan_fault" not in out["usage"]
+
+
+BAD_TYPE = {"action": "chart.setType", "target": "c1", "args": {"type": "squiggles"}}
+
+
+def test_one_round_total_a6_beside_a4_is_one_shared_round_and_never_a_second():
+    # the first reply has an a4 fault AND is partial: ONE round carries both causes; a still-faulted repair is never repaired again
+    first = decl(env("apply", ops=[BAD_TYPE]), changes=2)
+    c = caller_of(_resp(first), _resp(decl(env("apply", ops=[BARS1]), changes=2)), _resp(decl(env("apply", ops=[BARS1, LINE1]), changes=2)))
+    out = run(c)
+    assert len(c.calls) == 2                                              # one round, never a third call
+    assert set(out["usage"]["repair_cause"]) == {"a4_args_schema", "a6_partial_plan"}
+    assert out["envelope"].get("partial_planned") is True                # still partial after the round: said (#4095)
+
+
+def test_a6_after_another_repair_round_never_adds_a_second_one():
+    # #4074's a1 repair spends the round; a repaired reply that is partial is said (#4095), never repaired again
+    c = caller_of(_resp(decl(env("apply", ops=[], reply="Sure."), changes=2)), _resp(decl(env("apply", ops=[BARS1]), changes=2)),
+                  _resp(decl(env("apply", ops=[BARS1, LINE1]), changes=2)))
+    out = run(c)
+    assert len(c.calls) == 2 and out["usage"]["repair_cause"] == ["a1_empty_plan"]
+    assert out["envelope"].get("partial_planned") is True
+
+
+class _Meter:
+    def __init__(self, left=2, affords=True):
+        self.left, self.ok = left, affords
+
+    def calls_left(self):
+        return self.left
+
+    def affords(self, *a):
+        return self.ok
+
+    def call(self, category, fn, **kw):
+        return fn(**kw)
+
+
+@pytest.mark.parametrize("meter,why", [(_Meter(left=0), "no_call"), (_Meter(left=1, affords=False), "turn_cap")])
+def test_a6_obeys_the_same_ceilings_no_call_left_or_over_the_turn_cap(monkeypatch, meter, why):
+    monkeypatch.setattr(turn, "_paid", lambda m, category, fn, **kw: fn(**kw))
+    c = caller_of(_resp(PARTIAL), _resp(decl(env("apply", ops=[BARS1, LINE1]), changes=2)))
+    out = run(c, meter=meter)
+    assert len(c.calls) == 1 and out["usage"]["repair_skipped"] == why and "repaired" not in out["usage"]
+    assert out["envelope"].get("partial_planned") is True                # said instead (#4095)
