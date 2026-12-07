@@ -31,27 +31,44 @@ const ROW_WORD = { top: 'first', upper: 'first', first: 'first', bottom: 'last',
 const COL_WORD = { left: 'first', first: 'first', right: 'last', last: 'last', middle: 'middle', center: 'middle', centre: 'middle', second: 1, third: 2 }
 const WHOLE_LINE = /\b(?:the|my)\s+(top|bottom|upper|lower|middle|cent(?:er|re)|first|second|third|last|left|right)\s+(row|column)\b(?!['’]s)/gi
 // ⭐ (2026-12-07, C:/w/pl-notes/CHART-EXEC-FAILURES-1207.md; Baseline 1 own-bottom-two-hourly) a WHOLE line said by its side and
-// its COUNT ("the bottom two", "the left two charts") or by its side and a plural noun ("the bottom charts") is that line —
-// only when the board's line on that side holds exactly that many charts (a count that is not the line's size stays unread,
-// and is asked about as before). Rewritten to the line's own words ("the bottom row") before the readers run, so every rule
-// that reads a line (targets, exclusions, counts) reads this one the same way. Structural: side + count + the live board.
-const SIDE_COUNT = /\b(the|my)\s+(top|bottom|upper|lower|left|right)\s+(?:(two|three|four)(?:\s+(?:charts|ones))?|(charts|ones))\b(?!['’]s)(?=\s+(?:to|on|in|at|as|alone|and|but|hourly|daily|weekly|monthly)\b|\s*[,.;!?]|\s*$)/gi
-const COUNT_WORD = { two: 2, three: 3, four: 4 }
-// …and a DEGREE word before a keep-tail ("leave the top two EXACTLY as they are", "just as it is", "precisely the same") is
-// that tail: every exclusion reader below reads "as they are", none of them reads "exactly as they are" (the unplaced net then
-// asked about a phrase every other reader had placed). Dropped here, once, for all of them — the tails are STRONG_TAIL's own
-// (built on first use: STRONG_TAIL is declared further down this module).
+// its COUNT ("the bottom two", "the left two charts") or by its side and a plural chart noun ("the bottom charts") is that line.
+// BOARD GEOMETRY decides, with the rail's EXISTING words only: the side word is read by pickLine (ROW_WORD / COL_WORD, as for
+// "the bottom row"), the count by NUM_WORD, the noun by NOUN_W — and it is that line only when the live board's line on that
+// side holds exactly that many charts (any other count stays unread, and is asked about as before). Rewritten to the line's own
+// words before the readers run, so every rule that reads a line (targets, exclusions, counts) reads this one the same way.
+// …and an "-ly" degree adverb right before one of STRONG_TAIL's own keep-tails ("leave the top two EXACTLY as they are") is
+// that tail: dropped by its position and shape, no word list (every exclusion reader reads "as they are"; one net did not
+// read "exactly as they are" and asked about a phrase the others had placed). Both built on first use (the constants are
+// declared further down this module).
+let SIDE_COUNT = null
 let DEGREE_TAIL = null
-const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b(?:exactly|just|precisely)\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
+let NOUN_ONLY = null
+let FOLLOW = null
+const LINE_AXES = ['row', 'column']
+const plural = (w) => String(w).toLowerCase().endsWith('s')
+const sideCount = () => SIDE_COUNT || (SIDE_COUNT = new RegExp(String.raw`\b(the)\s+([a-z]+)\s+([a-z]+)(?:\s+(${NOUN_W}))?\b(?!['’]s)`, 'gi'))
+const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b(?!${KEEP_SETTING}\b)[a-z]+ly\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
+const nounOnly = () => NOUN_ONLY || (NOUN_ONLY = new RegExp(String.raw`^${NOUN_W}$`, 'i'))
+/** What may follow a bare count: the clause's end, or a setting (KEEP_SETTING) or keep-tail (STRONG_TAIL) — existing words */
+const followsCount = (rest) => /^\s*$/.test(rest) || /^\s*[,.;!?]/.test(rest)
+  || (FOLLOW || (FOLLOW = [new RegExp(String.raw`^\s+${KEEP_SETTING}\b`, 'i'), new RegExp(String.raw`^\s+${STRONG_TAIL.source.replace(/^\\b/, '')}`, 'i')])).some(re => re.test(rest))
 export function lineCountForm(text, charts = []) {
   const t = String(text ?? '').replace(degreeTail(), '')
   if (!Array.isArray(charts) || charts.length < 2) return t
-  return t.replace(SIDE_COUNT, (all, det, side, count, _noun, pluralNoun) => {
-    const axis = /^(?:left|right)$/i.test(side) ? 'column' : 'row'
-    const line = pickLine(linesOf(charts, axis), side.toLowerCase(), axis)
-    if (!line || line.length < 2) return all
-    if (count ? COUNT_WORD[count.toLowerCase()] !== line.length : !pluralNoun) return all
-    return `${det} ${side} ${axis}`
+  return t.replace(sideCount(), (all, det, side, word, noun, at, whole) => {
+    const n = NUM_WORD[word.toLowerCase()]
+    // a count ("two"), or no count but a PLURAL chart noun ("charts"); a singular one ("the bottom row") is read as it is
+    if (!n && !(nounOnly().test(word) && plural(word))) return all
+    if (n && noun && !plural(noun)) return all
+    // a bare count must END its phrase (the clause ends, or a setting / keep-tail follows): "the bottom two bars" is no line
+    if (n && !noun && !followsCount(whole.slice(at + all.length))) return all
+    // a LINE noun after the count ("the bottom two rows") names lines, not charts: never this
+    if (noun && LINE_AXES.some(a => noun.toLowerCase().startsWith(a))) return all
+    for (const axis of LINE_AXES) {
+      const line = pickLine(linesOf(charts, axis), side, axis)
+      if (line && line.length >= 2 && (!n || line.length === n)) return `${det} ${side} ${axis}`
+    }
+    return all
   })
 }
 const PLACE_BEFORE = /\b(?:first|second|third|last|middle|cent(?:er|re)|left(?:most)?|right(?:most)?|top(?:most)?|bottom(?:most)?|upper(?:most)?|lower(?:most)?)\s+(?:chart|one|cell|pane|panel|graph)\s+(?:in|of|on|along|from)\s*$/i

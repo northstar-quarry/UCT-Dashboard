@@ -46,8 +46,8 @@ describe('never over-reads: anything else stays unread (and is asked), as before
     expect(check(FOUR(), 'make the bottom two charts hourly', ['c1', 'c2'])?.ask).toBeTruthy()
     expect(check(FOUR(), 'make the bottom two hourly and leave the top two exactly as they are', ['c1', 'c3'])?.ask).toBeTruthy()
   })
-  it('a count without a line ("two charts"), a line word on something else ("the bottom two bars"), a single chart: unchanged', () => {
-    for (const t of ['make two charts hourly', 'hide the bottom two bars', 'make the top one weekly', 'make the bottom two rows hourly'])
+  it('a count without a line ("two charts"), a count on something else ("the bottom two drawings"), a single chart, line nouns: unchanged', () => {
+    for (const t of ['make two charts hourly', 'delete the bottom two drawings', 'make the top one weekly', 'make the bottom two rows hourly'])
       expect(lineCountForm(t, live(FOUR()))).toBe(t)
   })
   it('the degree word goes only before a keep-tail ("exactly 50", "just the RSI" are untouched)', () => {
