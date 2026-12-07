@@ -89,6 +89,20 @@
 [data-dn-corners='soft'] .react-grid-item[data-uct-frame]::after,
 [data-dn-corners='square'] .react-grid-item[data-uct-frame]::after { border-radius: inherit; }
 
+/* ── Widget icon ───────────────────────────────────────────────────────────────────────── */
+[data-dn-headerIcon='hidden'] .uct-frame [data-uct-icon] { display: none !important; }
+
+/* ── Numbers: even-width digits so prices line up in columns ───────────────────────────── */
+[data-dn-numbers='mono'] .uct-frame [data-chrome='body'] { font-variant-numeric: tabular-nums; }
+
+/* ── Row stripes ───────────────────────────────────────────────────────────────────────── */
+[data-dn-stripes='on'] .uct-frame [data-chrome-row]:nth-of-type(even) { background-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 3.5%, transparent); }
+
+/* ── Borders and shadows ───────────────────────────────────────────────────────────────── */
+[data-dn-borders='subtle'] .uct-frame { border-color: color-mix(in srgb, var(--border, #1f2937) 35%, transparent) !important; }
+[data-dn-borders='none'] .uct-frame { border-color: transparent !important; }
+[data-dn-shadows='none'] .uct-frame { box-shadow: none !important; }
+
 @media (prefers-reduced-motion: reduce) {
   [data-dn-header='hover'] .uct-frame [data-uct-header],
   [data-dn-footer='hover'] .uct-frame [data-chrome='footer'],

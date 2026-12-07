@@ -121,7 +121,7 @@ import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
-import DensityMenu from './density/DensityMenu'
+import { WidgetLookContext } from './density/WidgetSettingsSection'
 import './density/boardDensity.css'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -1169,13 +1169,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const merged = parsePref(prefs?.charts_merged, false) === true
   // Merged: zero gap so adjacent widget borders TOUCH into one continuous thin grey
   // line (no dark seam showing between them).
-  // Board density (the top bar's Density menu): how much room widget chrome takes. Its gutter is the grid's
+  // Board density (Chart settings → Widgets, via WidgetLookContext): how much room widget chrome takes. Its gutter is the grid's
   // margin AND the row-height math's gap (one number, `gapFor`), so the viewport-lock fit stays exact.
   const density = useMemo(() => resolveDensity(prefs?.charts_density), [prefs?.charts_density])
   const densityDom = useMemo(() => densityAttrs(density), [density])
   // A merge, never a whole write: a preset sends every setting, a single pick sends only its own.
   const setDensity = useCallback((change) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', mergeDensity(change)) }, [setPrefMerged])
   const gridGap = gapFor(density, merged)
+  const widgetLook = useMemo(() => ({ density, setDensity }), [density, setDensity])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
@@ -3879,10 +3880,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [layoutsMenuOpen, setLayoutsMenuOpen] = useState(false)
   const [layoutsSub, setLayoutsSub] = useState(null)   // null | 'open' | 'save'
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
-  const [densityMenuOpen, setDensityMenuOpen] = useState(false)
-  const densityBtnRef = useRef(null)
   const closeToolbarMenus = useCallback(() => {
-    setDensityMenuOpen(false)
     setWidgetsMenuOpen(false); setWidgetsSub(null)
     setLayoutsMenuOpen(false); setLayoutsSub(null); setToolsMenuOpen(false)
     setAddMenuOpen(false); setOpenMenuOpen(false); setSaveMenuOpen(false); setMcMenuOpen(false)
@@ -5439,6 +5437,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   return (
     <ContextChannelsProvider>
     <WorkspaceContext.Provider value={workspaceValue}>
+    <WidgetLookContext.Provider value={widgetLook}>
       <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
@@ -5700,26 +5699,6 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </div>
           )}
 
-          {/* Density: how much room widget chrome takes (presets + every setting on its own). */}
-          {!gridMode && (
-            <div className={styles.toolbarBtnGroup} style={{ position: 'relative' }}>
-              <button
-                ref={densityBtnRef}
-                type="button"
-                className={`${styles.tbSoft}${densityMenuOpen ? ' ' + styles.tbModeOn : ''}`}
-                aria-haspopup="dialog"
-                aria-expanded={densityMenuOpen}
-                aria-label="Density"
-                data-guide="workspace.density"
-                data-testid="density-button"
-                title="Density: headers, rows, spacing"
-                onClick={() => { const n = !densityMenuOpen; closeToolbarMenus(); setDensityMenuOpen(n) }}
-              >Density<UIcon name="chevronDown" size={12} gold={false} /></button>
-              {densityMenuOpen && (
-                <DensityMenu density={density} onChange={setDensity} anchorRef={densityBtnRef} onClose={() => setDensityMenuOpen(false)} />
-              )}
-            </div>
-          )}
           {/* CREATE INDICATOR: the page's one visible door to the builder (`createIndicatorEntry.js`).
               A direct child of the header and never inside a `toolbarBtnGroup`: it opens no menu. */}
           {!gridMode && <CreateIndicatorTopBarButton className={styles.tbSoft} onOpen={openCreateIndicatorFromTopBar} />}
@@ -6013,6 +5992,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {noticeHost}
         </>)}
       </div>
+    </WidgetLookContext.Provider>
     </WorkspaceContext.Provider>
     </ContextChannelsProvider>
   )

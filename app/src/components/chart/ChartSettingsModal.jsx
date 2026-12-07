@@ -49,6 +49,7 @@ import { keepIndicatorState } from './indicatorPreservation'
 import { recordIndicatorChange } from './indicatorHistoryStore'
 import TypeGlyph from './ChartTypeGlyph'
 import ChoiceMenu from './ChoiceMenu'
+import WidgetSettingsSection, { useWidgetLook } from '../../pages/charts/density/WidgetSettingsSection'
 import { APPEARANCE_SECTION_KEYS } from './chartAppearance'
 import Switch from '../ui/Switch'
 import { PANE_LOOK } from './pane/paneLook'
@@ -234,6 +235,9 @@ const SETTINGS_TABS = [
   ['indicators', 'Indicators', 'wave'],
   ['header', 'Header & legend', 'rows'],
   ['markers', 'Markers', 'pin'],
+  // Widgets (owner 12-07): every widget's look and spacing on the /charts board. Shown only on the board
+  // (WidgetLookContext present); a chart anywhere else has no board to style.
+  ['widgets', 'Widgets', 'columns'],
 ]
 const TAB_LABEL = Object.fromEntries(SETTINGS_TABS.map(([id, label]) => [id, label]))
 // "Reset this section" (owner 11-15): the settings keys each section's own controls write. A reset puts
@@ -258,6 +262,7 @@ const SETTINGS_TARGET_TAB = {
   header: 'header',
   'header:add': 'header',
   'header:custom': 'header',
+  widgets: 'widgets',
 }
 // When the on-chart OHLCV legend shows. ⚠️ The VALUES are not written here —
 // `LEGEND_MODES` is the enumeration, and this only supplies each one's label and
@@ -360,6 +365,8 @@ function ChartSettingsModal({
   const volumeRef = useRef(null)      // Volume group (Indicators) — for scrollTo='volume'
   const dragRef = useRef(null)
   const [activeTab, setActiveTab] = useState('price') // 'price' | 'canvas'
+  const widgetLook = useWidgetLook()
+  const visibleTabs = widgetLook ? SETTINGS_TABS : SETTINGS_TABS.filter(([id]) => id !== 'widgets')
   const [activeTarget, setActiveTarget] = useState(null) // { target, label }
   const [panelPos, setPanelPos] = useState(null)
   const [pos, setPos] = useState(null) // dragged modal position {left, top}; null = centered
@@ -1154,7 +1161,7 @@ function ChartSettingsModal({
             <span className={styles.title}>{title}</span>
           </div>
           <div className={styles.tabs} role="tablist" aria-orientation="vertical">
-          {SETTINGS_TABS.map(([id, label, icon]) => (
+          {visibleTabs.map(([id, label, icon]) => (
             <button
               key={id}
               type="button"
@@ -1345,6 +1352,7 @@ function ChartSettingsModal({
             if (!row || row.hasAttribute('data-soon') || e.target.closest('button, input, select, a, [role="switch"], [role="option"]')) return
             row.querySelector('[role="switch"]:not([disabled]):not([aria-disabled="true"])')?.click()
           }}>
+          {activeTab === 'widgets' && <WidgetSettingsSection ms={styles} />}
           {activeTab === 'canvas' && (<>
           <section className={styles.section}>
             <div className={styles.sectionLabel}>Background</div>

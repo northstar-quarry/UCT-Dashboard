@@ -1,38 +1,58 @@
-// Board density — the member's choice of how much room the /charts board gives to widget chrome
-// (headers, second rows, search, column headers, footers) versus content (rows, charts).
+// Widget settings for the /charts board — how much room widget chrome takes (headers, second rows,
+// search, column headers, footers) versus content, and how the widgets look (rows, frame).
+// Chosen in Chart settings → Widgets (also reached from a chart's right-click "Widget settings").
 //
-// ONE authority: SETTINGS below is what the menu offers, what `resolveDensity` accepts, and what
-// `densityAttrs` stamps on the board. The CSS (`boardDensity.css`) reads the stamped
-// `data-dn-*` attributes; widgets mark their chrome with `data-chrome="…"` hooks.
-// Stored as the `charts_density` preference (a JSON string, like `charts_merged`).
+// ONE authority: SETTINGS below is what the section offers, what `resolveDensity` accepts, and what
+// `densityAttrs` stamps on the board. The CSS (`boardDensity.css`) reads the stamped `data-dn-*`
+// attributes; widgets mark their chrome with `data-chrome="…"` hooks.
+// Stored as the `charts_density` preference (JSON), written with the merge writer.
 import { MARGIN_Y } from '../rowHeight'
 
-/** Each setting: its options in order (first = the product's standard look). */
+/** Groups, in the order the section shows them. */
+export const GROUPS = [
+  { id: 'headers', label: 'Headers and controls' },
+  { id: 'rows', label: 'Rows and text' },
+  { id: 'frame', label: 'Frame' },
+]
+
+/** Each setting: its group and its options in order (first = the product's standard look). */
 export const SETTINGS = [
-  { id: 'header', label: 'Widget header', hint: 'The row with the widget’s tabs and window buttons',
+  { id: 'header', group: 'headers', label: 'Widget header', hint: 'The row with the widget’s tabs and window buttons',
     options: [['standard', 'Standard'], ['roomy', 'Roomy'], ['compact', 'Compact'], ['tight', 'Tight'], ['hover', 'Show on hover']] },
-  { id: 'subrow', label: 'Second row', hint: 'Periods, Close / Open, a tabbed widget’s controls',
+  { id: 'headerIcon', group: 'headers', label: 'Widget icon', hint: 'The small icon at the left of the header',
+    options: [['standard', 'Show'], ['hidden', 'Hide']] },
+  { id: 'subrow', group: 'headers', label: 'Second row', hint: 'Periods, Close / Open, a tabbed widget’s controls',
     options: [['standard', 'Standard'], ['compact', 'Compact'], ['tight', 'Tight'], ['hover', 'Show on hover']] },
-  { id: 'search', label: 'Search and pickers', hint: 'Search boxes and set pickers inside widgets',
+  { id: 'search', group: 'headers', label: 'Search and pickers', hint: 'Search boxes and set pickers inside widgets',
     options: [['standard', 'Standard'], ['slim', 'Slim'], ['hover', 'Show on hover'], ['hidden', 'Hidden']] },
-  { id: 'colhead', label: 'Column headers', hint: '“Theme … 1D”, list column names',
+  { id: 'colhead', group: 'headers', label: 'Column headers', hint: '“Theme … 1D”, list column names',
     options: [['standard', 'Standard'], ['slim', 'Slim'], ['hidden', 'Hidden']] },
-  { id: 'footer', label: 'Footers', hint: 'Counts, “Updated …”, refresh',
+  { id: 'footer', group: 'headers', label: 'Footers', hint: 'Counts, “Updated …”, refresh',
     options: [['standard', 'Standard'], ['slim', 'Slim'], ['hover', 'Show on hover'], ['hidden', 'Hidden']] },
-  { id: 'rows', label: 'Row height', hint: 'Rows in lists, themes and scans',
+
+  { id: 'rows', group: 'rows', label: 'Row height', hint: 'Rows in lists, themes and scans',
     options: [['standard', 'Standard'], ['relaxed', 'Relaxed'], ['compact', 'Compact'], ['dense', 'Dense']] },
-  { id: 'text', label: 'Text size', hint: 'Text inside widgets',
+  { id: 'text', group: 'rows', label: 'Text size', hint: 'Text inside widgets (charts keep theirs)',
     options: [['standard', 'Standard'], ['small', 'Small'], ['large', 'Large']] },
-  { id: 'logos', label: 'Logos', hint: 'Company logos beside tickers',
+  { id: 'numbers', group: 'rows', label: 'Numbers', hint: 'Even-width digits line prices up in columns',
+    options: [['standard', 'Standard'], ['mono', 'Even width']] },
+  { id: 'logos', group: 'rows', label: 'Logos', hint: 'Company logos beside tickers',
     options: [['standard', 'Standard'], ['small', 'Small'], ['hidden', 'Hidden']] },
-  { id: 'dividers', label: 'Row lines', hint: 'Hairlines between rows',
-    options: [['standard', 'Standard'], ['none', 'None']] },
-  { id: 'index', label: 'Theme index row', hint: '“Shipping Index · Equal weight” in an open theme',
+  { id: 'dividers', group: 'rows', label: 'Row lines', hint: 'Hairlines between rows',
+    options: [['standard', 'Show'], ['none', 'Hide']] },
+  { id: 'stripes', group: 'rows', label: 'Row stripes', hint: 'Every other row a shade lighter',
+    options: [['standard', 'Off'], ['on', 'On']] },
+  { id: 'index', group: 'rows', label: 'Theme index row', hint: '“Shipping Index · Equal weight” in an open theme',
     options: [['standard', 'Standard'], ['slim', 'Slim'], ['hidden', 'Hidden']] },
-  { id: 'gap', label: 'Space between widgets', hint: 'The gutter around each widget',
+
+  { id: 'gap', group: 'frame', label: 'Space between widgets', hint: 'The gutter around each widget',
     options: [['standard', 'Standard'], ['roomy', 'Roomy'], ['tight', 'Tight'], ['hairline', 'Hairline']] },
-  { id: 'corners', label: 'Corners', hint: 'Widget corner shape',
+  { id: 'corners', group: 'frame', label: 'Corners', hint: 'Widget corner shape',
     options: [['standard', 'Rounded'], ['soft', 'Soft'], ['square', 'Square']] },
+  { id: 'borders', group: 'frame', label: 'Borders', hint: 'The outline around each widget',
+    options: [['standard', 'Standard'], ['subtle', 'Subtle'], ['none', 'None']] },
+  { id: 'shadows', group: 'frame', label: 'Shadows', hint: 'The soft shadow under each widget',
+    options: [['standard', 'On'], ['none', 'Off']] },
 ]
 
 const BY_ID = Object.fromEntries(SETTINGS.map(s => [s.id, s]))
@@ -40,19 +60,35 @@ const BY_ID = Object.fromEntries(SETTINGS.map(s => [s.id, s]))
 /** The product's standard look: every setting at its first option. */
 export const DEFAULT_DENSITY = Object.freeze(Object.fromEntries(SETTINGS.map(s => [s.id, s.options[0][0]])))
 
-/** Ready-made looks. Each names only what it changes; the rest stay standard. */
+/** Ready-made looks, roomiest to densest. Each names only what it changes; the rest stay standard. */
 export const PRESETS = [
   { id: 'standard', label: 'Standard', blurb: 'The UCT look as it ships.', values: {} },
-  { id: 'comfortable', label: 'Comfortable', blurb: 'More air, larger text. For big screens.',
+  { id: 'presentation', label: 'Presentation', blurb: 'Large and calm. Search and footers out of the way.',
+    values: { header: 'roomy', rows: 'relaxed', text: 'large', search: 'hidden', footer: 'hidden', gap: 'roomy', borders: 'subtle' } },
+  { id: 'bigscreen', label: 'Big screen', blurb: 'Larger text and roomy rows for big monitors.',
     values: { header: 'roomy', rows: 'relaxed', text: 'large', gap: 'roomy' } },
+  { id: 'comfortable', label: 'Comfortable', blurb: 'More air between rows and widgets.',
+    values: { header: 'roomy', rows: 'relaxed', gap: 'roomy' } },
+  { id: 'balanced', label: 'Balanced', blurb: 'Slimmer headers and footers, rows untouched.',
+    values: { header: 'compact', search: 'slim', footer: 'slim' } },
   { id: 'compact', label: 'Compact', blurb: 'Every row a little shorter, nothing hidden.',
     values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', index: 'slim', gap: 'tight' } },
+  { id: 'snug', label: 'Snug', blurb: 'Compact, with smaller text and logos.',
+    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', text: 'small', logos: 'small', index: 'slim', gap: 'tight' } },
   { id: 'focus', label: 'Focus', blurb: 'Controls appear when you point at a widget.',
     values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', gap: 'tight' } },
-  { id: 'maxrows', label: 'Max rows', blurb: 'The most rows in small widgets.',
+  { id: 'clean', label: 'Clean', blurb: 'Focus, without row lines, shadows or heavy borders.',
+    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', dividers: 'none', borders: 'subtle', shadows: 'none', gap: 'tight' } },
+  { id: 'minimal', label: 'Minimal', blurb: 'Just the data. The rest shows on hover.',
+    values: { header: 'hover', headerIcon: 'hidden', subrow: 'hover', search: 'hidden', colhead: 'hidden', footer: 'hidden', logos: 'hidden', dividers: 'none', borders: 'none', shadows: 'none', corners: 'soft', gap: 'tight' } },
+  { id: 'maxrows', label: 'Max rows', blurb: 'The most rows in small widgets, controls on hover.',
     values: { header: 'tight', subrow: 'tight', search: 'hover', colhead: 'hidden', footer: 'hover', rows: 'compact', logos: 'small', index: 'hidden', gap: 'tight' } },
-  { id: 'terminal', label: 'Terminal', blurb: 'Dense, square, edge to edge.',
-    values: { header: 'tight', subrow: 'tight', search: 'hidden', colhead: 'hidden', footer: 'hidden', rows: 'dense', text: 'small', logos: 'hidden', dividers: 'none', index: 'hidden', gap: 'hairline', corners: 'square' } },
+  { id: 'dense', label: 'Dense', blurb: 'Tight rows and small text, nothing hidden.',
+    values: { header: 'tight', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'dense', text: 'small', logos: 'small', index: 'slim', gap: 'tight' } },
+  { id: 'terminal', label: 'Terminal', blurb: 'Dense, square, edge to edge, even-width numbers.',
+    values: { header: 'tight', subrow: 'tight', search: 'hidden', colhead: 'hidden', footer: 'hidden', rows: 'dense', text: 'small', numbers: 'mono', logos: 'hidden', dividers: 'none', index: 'hidden', gap: 'hairline', corners: 'square', borders: 'subtle', shadows: 'none' } },
+  { id: 'datawall', label: 'Data wall', blurb: 'Striped dense rows that tile into one surface.',
+    values: { header: 'tight', headerIcon: 'hidden', subrow: 'tight', search: 'hidden', colhead: 'slim', footer: 'hidden', rows: 'dense', numbers: 'mono', dividers: 'none', stripes: 'on', index: 'hidden', gap: 'hairline', corners: 'square', shadows: 'none' } },
 ]
 
 export function presetValues(id) {
@@ -66,17 +102,21 @@ export function matchPreset(d) {
   return hit ? hit.id : null
 }
 
-/** Stored value (JSON string, object, or junk) -> a complete, valid density. Never throws. */
-export function resolveDensity(stored) {
-  let raw = stored
-  if (typeof raw === 'string') { try { raw = JSON.parse(raw) } catch { raw = null } }
-  const out = { ...DEFAULT_DENSITY }
+function validOnly(raw) {
+  const out = {}
   if (!raw || typeof raw !== 'object') return out
   for (const s of SETTINGS) {
     const v = raw[s.id]
     if (typeof v === 'string' && s.options.some(([o]) => o === v)) out[s.id] = v
   }
   return out
+}
+
+/** Stored value (JSON string, object, or junk) -> a complete, valid density. Never throws. */
+export function resolveDensity(stored) {
+  let raw = stored
+  if (typeof raw === 'string') { try { raw = JSON.parse(raw) } catch { raw = null } }
+  return { ...DEFAULT_DENSITY, ...validOnly(raw) }
 }
 
 /** What to store: only the settings that differ from standard ({} = standard). */
@@ -89,15 +129,7 @@ export function densityDiff(d) {
 /** The merge updater for `setPrefMerged('charts_density', …)`: `change` (some or all settings)
  *  laid over what the server holds, so two tabs changing different settings both keep theirs. */
 export function mergeDensity(change) {
-  return (stored) => densityDiff({ ...resolveDensity(stored), ...resolveChange(change) })
-}
-function resolveChange(change) {
-  const out = {}
-  for (const s of SETTINGS) {
-    const v = change?.[s.id]
-    if (typeof v === 'string' && s.options.some(([o]) => o === v)) out[s.id] = v
-  }
-  return out
+  return (stored) => densityDiff({ ...resolveDensity(stored), ...validOnly(change) })
 }
 
 /** data-dn-* attributes for the board root. Standard settings stamp nothing (the CSS's default). */

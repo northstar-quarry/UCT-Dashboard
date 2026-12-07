@@ -2545,6 +2545,7 @@
   flex-shrink: 0;
   color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
 }
+.uctIconWrap { display: inline-flex; align-items: center; }
 .uctIdent > .colorDot {
   position: absolute;
   right: -5px;
