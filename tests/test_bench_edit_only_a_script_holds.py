@@ -1,6 +1,6 @@
 """AN EDIT ONLY A SCRIPT CAN HOLD, ON A FORMULA ON THE BENCH, IS WRITTEN BY THE JAVASCRIPT LANE (2026-12-04, Set H HD022).
 
-"chart St. Louis Fed Financial Stress Index", then "add a 30-bar simple moving average of it in the same pane": an
+"chart St. Louis Fed Financial Stress Index", then "add an average of its last 30 releases in the same pane": an
 average of a weekly release over 30 bars is an average of 30 releases (`check_release_averages`), past what a formula
 can write out, so the formula lane declined, and on an EMPTY bench that answer goes to the JavaScript lane
 (`test_door_release_average_long`). On a bench the member was told no, and the rest of the conversation (make it 40,
@@ -18,7 +18,7 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 WEEKLY = "FRED:STLFSI4"
 DAILY = {"sym": "SPY", "tf": "D"}
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
-ASK = "add a 30-bar simple moving average of it in the same pane"
+ASK = "add an average of its last 30 releases in the same pane"
 READ = {"type": "sym", "value": WEEKLY, "args": [{"type": "series", "name": "close"}]}
 
 
@@ -129,7 +129,7 @@ def test_THE_CASE_HD033_an_edit_after_the_rewrite_changes_the_rewrite(conv, clea
 def test_CONTROL_a_script_that_does_not_replace_the_bench_is_not_carried_over_it(conv, clean_env, model, lane):
     client = model([emits(env(1, [add_average()], reply="Added it."))])
     plain = {k: v for k, v in REWRITE.items() if k != "replaces_bench"}
-    conv.converse("add a 30-bar simple moving average of it in the same pane", user_id="u1", view=bench(), chart=DAILY,
+    conv.converse("add an average of its last 30 releases in the same pane", user_id="u1", view=bench(), chart=DAILY,
                   admin=True, accepts=ACCEPTS_JS, script=plain)
     assert tools_called(client)[0] == dc.TOOL_NAME                       # the formula on the bench is the artifact
 
