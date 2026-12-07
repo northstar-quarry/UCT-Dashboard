@@ -22,8 +22,28 @@ from typing import Any, Mapping, Optional
 #: ⭐⭐ (2026-12-07 diag 262168a) a HARD target: successful heavy calls still ran 4-6k output tokens at 3k, so the
 #: target is about half of what a call reaches inside its 60 s bound (~5k)
 TARGET_OUTPUT_TOKENS = 2500
+#: ⭐⭐ (2026-12-07 diag 614fe0d) THE BUDGET IS SIZED TO THE CALL'S OWN CLOCK. After an earlier call in the same turn the
+#: bound left for this one was 53-58 s, not 60 s, and the budget aimed at 60 s was too long for it. Now the target is
+#: what the call can write in the time it actually has: seconds left x `TOKENS_PER_S` x `BUDGET_SHARE`, capped at
+#: `TARGET_OUTPUT_TOKENS` and never under `MIN_OUTPUT_TOKENS`.
+#: a model call's own read bound (the client's 60 s minute)
+MODEL_CALL_S = 60.0
+#: output tokens per second a call writes, the slow end of what was measured on the door (p10 ~76/s over 2,169 calls)
+TOKENS_PER_S = 70.0
+#: the share of the call's time the answer is aimed at
+BUDGET_SHARE = 0.6
+#: below this a budget says nothing useful: the core of any build
+MIN_OUTPUT_TOKENS = 600
 #: a script being EDITED is rewritten whole: past this many characters the rewrite alone is a heavy output
 LONG_SCRIPT_CHARS = 3500
+#: ⭐⭐ (2026-12-07 diag 614fe0d) A CARRIED SCRIPT THAT ALREADY MANAGES DRAWING ARRAYS: any edit of it is heavy, whatever
+#: its length or the parts asked. A 2,537-character script keeping arrays of boxes, edited to add a line extended until
+#: a later event, ran out its 60 s with no answer: the edit needs per-bar state and object management on top of the
+#: object bookkeeping the script already carries, and the whole script is written back.
+_CARRIED_DRAWING_ARRAYS = re.compile(
+    r"\barray\s*\.\s*new\s*<\s*(?:box|line|label|polyline|linefill)\s*>|\barray\s*<\s*(?:box|line|label|polyline|linefill)\s*>"
+    r"|\b(?:box|line|label|polyline|linefill)\.all\b|\barray\.new_(?:box|line|label)\b"
+    r"|\b(?:boxes|lines|labels|zones|rays)\s*(?:\.push\b|=\s*\[\s*\])", re.I)
 #: a request this long describes many parts
 LONG_ASK_CHARS = 420
 #: this many distinct things asked for ("and", commas, "plus", "also", list items) make a multi-output ask
@@ -43,9 +63,10 @@ BUDGET_NOTE = (
     "whole): a HARD limit of about {tokens} output tokens for the WHOLE answer, planning included. Plan in a few "
     "lines. Write compact code: NO comments, NO blank lines, no banners or section dividers, short variable names, one "
     "helper reused rather than repeated, no unused inputs. Never restate the request, the inputs or the settings, and "
-    "never repeat the code in the reply; the reply is at most two plain sentences. Build the CORE only (the main logic "
-    "and its main output, working and complete); in the reply name the parts not built yet and offer to add them next "
-    "turn. Never answer with nothing.")
+    "never repeat the code in the reply. The reply is REQUIRED and is one to three plain sentences: state the key rule "
+    "the script follows (when it marks, fills, allocates or resets) and any ambiguity in the ask you resolved, and how. "
+    "Build the CORE only (the main logic and its main output, working and complete); in the reply name the parts not "
+    "built yet and offer to add them next turn. Never answer with nothing, and never with an empty reply.")
 
 
 #: running state a formula cannot hold: stages, a state machine, a simulation, a counter of bars, trades
@@ -154,13 +175,43 @@ def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outpu
             return True
         if isinstance(prior, Mapping) and len(str(prior.get("source") or "")) >= LONG_SCRIPT_CHARS:
             return True
+        if carries_drawing_arrays(prior):
+            return True
         return view_outputs >= 3 and parts_asked(text) >= 2
     except Exception:                              # noqa: BLE001 -- no budget, as before
         return False
 
 
-def budget_note() -> str:
-    return BUDGET_NOTE.format(tokens=f"{TARGET_OUTPUT_TOKENS:,}")
+def carries_drawing_arrays(prior: Any) -> bool:
+    """Is the script being edited one that already manages drawing arrays (`_CARRIED_DRAWING_ARRAYS`)? Never raises."""
+    try:
+        return isinstance(prior, Mapping) and bool(_CARRIED_DRAWING_ARRAYS.search(str(prior.get("source") or "")))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+def call_seconds() -> float:
+    """The seconds the NEXT model call has: its own bound, cut to what is left of the bounded turn less the door's
+    margin (`definition_conversation._call_timeout`'s rule). `MODEL_CALL_S` outside a bounded turn. Never raises."""
+    try:
+        from api.services import definition_conversation as dconv
+        left = dconv.turn_seconds_left()
+        if left is None:
+            return MODEL_CALL_S
+        return max(0.0, min(MODEL_CALL_S, float(left) - dconv.TURN_MARGIN_S))
+    except Exception:                              # noqa: BLE001
+        return MODEL_CALL_S
+
+
+def budget_tokens(seconds: Optional[float] = None) -> int:
+    """The output budget for a call with `seconds` on its clock (`call_seconds()` when None), in whole hundreds."""
+    s = call_seconds() if seconds is None else max(0.0, float(seconds))
+    tokens = min(float(TARGET_OUTPUT_TOKENS), s * TOKENS_PER_S * BUDGET_SHARE)
+    return int(max(MIN_OUTPUT_TOKENS, tokens) // 100 * 100)
+
+
+def budget_note(seconds: Optional[float] = None) -> str:
+    return BUDGET_NOTE.format(tokens=f"{budget_tokens(seconds):,}")
 
 
 def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
