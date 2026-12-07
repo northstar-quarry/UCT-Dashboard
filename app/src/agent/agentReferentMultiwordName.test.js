@@ -141,6 +141,12 @@ describe('#4034: an indefinite before the matched NAME, at every occurrence → 
   ])('multi-word indefinite: "%s" (BAC shown once) → never name, the BAC chart is not the target', async (t) => {
     expect((await name(t, [TF('BL')], BAC1())).kind).not.toBe('name')
   })
+  it.each([
+    'make a bank-of-america chart weekly',
+    'make a bank.of.america chart weekly',
+  ])('the name written with normName’s separators: "%s" (BAC shown once) → never name', async (t) => {
+    expect((await name(t, [TF('BL')], BAC1())).kind).not.toBe('name')
+  })
   it('control: "make bank of america weekly" (no indefinite) still names BAC', async () => {
     expect(await name('make bank of america weekly', [TF('BL')], BAC1())).toMatchObject({ kind: 'name', ticker: 'BAC' })
   })
