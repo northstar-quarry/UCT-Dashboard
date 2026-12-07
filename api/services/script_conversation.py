@@ -206,6 +206,48 @@ _DRAW_KINDS = {"label.new": "labels", "line.new": "lines", "box.new": "boxes", "
                "alertcondition": "an alert", "hline": "a level"}
 
 
+#: ⭐⭐ (2026-12-07 diag 614fe0d) THE SCRIPT'S KEY RULE, read off its source when the model wrote no reply: the condition
+#: that drives what it marks, colours, fills or alerts on (in that order), its name resolved to its definition once.
+_RULE_SITES = (
+    re.compile(r"(?m)^[ \t]*alertcondition[ \t]*\([ \t]*(?:condition[ \t]*=[ \t]*)?([^,\n]+?)[ \t]*,"),
+    re.compile(r"(?m)^[ \t]*(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?plot(?:shape|char|arrow)[ \t]*\([ \t]*(?:series[ \t]*=[ \t]*)?([^,\n]+?)[ \t]*,"),
+    re.compile(r"(?m)^[ \t]*(?:\}[ \t]*else[ \t]+)?if[ \t]*\(([^\n]+?)\)[ \t]*\{"),
+    re.compile(r"(?m)^[ \t]*if[ \t]+([^\n{]+?)[ \t]*$"),
+    re.compile(r"(?m)(?:fill|bgcolor|barcolor)[ \t]*\([^\n]*?(?:color[ \t]*=[ \t]*)?\(?([A-Za-z_][^?\n]{0,160}?)[ \t]*\?"),
+)
+_RULE_MAX = 180
+
+
+def _definition_of(src: str, name: str) -> Optional[str]:
+    m = re.search(r"(?m)^[ \t]*(?:var[ \t]+|const[ \t]+|let[ \t]+)?(?:bool[ \t]+)?" + re.escape(name)
+                  + r"[ \t]*:?=[ \t]*([^\n;]+)", src)
+    return m.group(1).strip() if m else None
+
+
+def key_rule(src: Any) -> str:
+    """"The rule: ..." for the condition that drives the script's marks (`_RULE_SITES`), or "". Never raises."""
+    try:
+        text = str(src or "")
+        for rx in _RULE_SITES:
+            m = rx.search(text)
+            if not m:
+                continue
+            cond = m.group(1).strip()
+            if cond.count("(") != cond.count(")"):
+                continue                           # a call cut at its own comma: not a whole condition
+            if re.fullmatch(r"[A-Za-z_]\w*", cond):
+                cond = _definition_of(text, cond) or cond
+            if re.fullmatch(r"(?:true|false|na|\d+)", cond) or len(cond) < 3:
+                continue
+            cond = re.sub(r"\bta\.", "", re.sub(r"\s+", " ", cond))
+            if len(cond) > _RULE_MAX:
+                cond = cond[:_RULE_MAX - 1].rstrip() + "…"
+            return f"The rule: it acts when {cond}."
+        return ""
+    except Exception:                              # noqa: BLE001
+        return ""
+
+
 def described_script(pine: Any, name: Any = "", edited: bool = False) -> str:
     """A plain description of a built Pine script, read off its source: its title, what it draws, its settings and
     whether it sits on price or in its own pane. Never raises (`GENERIC_SCRIPT_REPLY` when nothing can be read)."""
@@ -242,6 +284,9 @@ def described_script(pine: Any, name: Any = "", edited: bool = False) -> str:
         if draws:
             out += ", drawing " + ", ".join(draws[:5]) + (" and more" if len(draws) > 5 else "")
         out += (" on the price chart." if overlay else " in its own pane.")
+        rule = key_rule(src)
+        if rule:
+            out += " " + rule
         if inputs:
             out += " Settings: " + ", ".join(inputs[:6]) + (", and more." if len(inputs) > 6 else ".")
         return out
@@ -624,10 +669,11 @@ def _recipe_line(message: str, refused: Mapping[str, Any]) -> str:
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], strategy: bool = False,
               turns: Any = None, prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
-              built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False) -> List[dict]:
+              built_in: Optional[str] = None, convert: Optional[str] = None, handoff: bool = False,
+              core_only: bool = False) -> List[dict]:
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart, strategy, built_in) + recent_turns_text(turns)
                                                     + edit_text(prior, "pine") + kept_text(kept))}]
-    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff)   # (diag fc76b4b A, 262168a)
+    out[0]["content"] += output_budget.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only)   # (diag fc76b4b A, 262168a)
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused["errors"]))
         out += [
@@ -751,7 +797,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         trace["script"]["converted"] = convert
     market_date = dc._market_date()
     messages = _messages(message, chart, refused, strategy, turns, prior, kept, built_in, convert=convert,
-                         handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")))
+                         handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
+                         core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")))
     tokens = {"input": 0, "output": 0}
     cost_usd, attempts = 0.0, 0
     other_read_repaired = False
