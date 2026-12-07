@@ -454,7 +454,9 @@ BUILT_ON = frozenset({("true_range", "vortex_indicator"), ("true_range", "choppi
                       # (sweep lane "patterns", 2026-12-02) Raschke's Holy Grail reads Wilder's ADX
                       ("directional_movement_index", "holy_grail_setup"),
                       # (2026-12-07 built-in parity) the Median's ATR bands read the true range
-                      ("true_range", "median_atr_bands")})
+                      ("true_range", "median_atr_bands"),
+                      # ... and the SMI Ergodic Oscillator IS the indicator's line minus its signal
+                      ("smi_ergodic_indicator", "smi_ergodic_oscillator")})
 # (lane L1 part 3) a line of Guppy's ribbon is an EMA of the close, which Elder Ray, DEMA, TEMA, the PPO and the Schaff
 # Trend Cycle each hold; but one EMA is not the ribbon (`named_indicators.ribbon_whole`), so none of them holds Guppy's.
 
