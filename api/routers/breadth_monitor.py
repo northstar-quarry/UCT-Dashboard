@@ -1670,11 +1670,8 @@ def _live_payload(force: bool, persist: bool) -> dict:
                 from api.services import breadth_custom
                 lf = live.LAST_FRAME
                 if lf and lf.get("levels"):
-                    breadth_custom.record_frame(
-                        payload["session_date"],
-                        breadth_custom.build_frame(lf["levels"], lf["prices"], lf["opens"], lf["highs"],
-                                                   lf["lows"], lf["vols"]),
-                        lf["levels"])
+                    frame, wide = breadth_custom.live_frame(lf)      # every universe (owner 2026-12-06)
+                    breadth_custom.record_frame(payload["session_date"], frame, wide)
             except Exception as e:  # noqa: BLE001 - never breaks the live payload
                 print(f"[breadth_custom] frame not recorded: {e}")
         # Perf wave 2: these four reads scan the session's stored rows (three full scans with a
@@ -1984,19 +1981,24 @@ def get_breadth_live_tip(user: dict = Depends(require_paid)):
     tip = breadth_tip.read()
     if not tip:
         return {"ok": False}
-    mine = {}
-    if tip.get("custom"):
+    mine, split = {}, {}
+    if tip.get("custom") or tip.get("split"):
         from api.services import breadth_custom as bc
         try:
             for m in bc.list_metrics(str(user["id"])):
-                v = tip["custom"].get(bc.rule_key(m["rule"]))
+                k = bc.rule_key(m["rule"])
+                v = (tip.get("custom") or {}).get(k)
                 if v is not None:
                     mine[m["key"]] = v
+                # (owner 2026-12-06) a by-sector card's bars tick with the tip too
+                bars = (tip.get("split") or {}).get(k)
+                if bars:
+                    split[m["key"]] = bars
         except Exception:                            # noqa: BLE001 - the built-in tip still answers
-            mine = {}
+            mine, split = {}, {}
     return {"ok": True, "session_date": tip["session_date"], "t": tip["t"], "as_of": tip.get("as_of"),
             "data_as_of": tip.get("data_as_of"), "row": tip.get("row") or {}, "custom": mine,
-            "universes": tip.get("universes") or {}}
+            "universes": tip.get("universes") or {}, "split": split}
 
 
 @router.get("/api/breadth-monitor/live/drill/{metric_key}")
@@ -2329,8 +2331,8 @@ async def patch_breadth_field(date_str: str, request: Request):
 
 
 # ── custom breadth metrics (owner 2026-12-04) ────────────────────────────────────────────────────────
-# A member describes a metric in plain English; it becomes a rule counted across the UCT universe each
-# minute (api/services/breadth_custom.py). The path route answers in the session-path shape
+# A member describes a metric in plain English; it becomes a rule counted across a universe (UCT / US / NYSE /
+# Nasdaq, owner 2026-12-06) each minute (api/services/breadth_custom.py). The path route answers in the session-path shape
 # ({path: {key: [[t, v], ...]}, open: {key: v}}) so a Today card reads it exactly like a built-in metric.
 
 CUSTOM_COMPILE_LIMIT = 30          # compiles per member per hour (a Claude call on the long tail)
@@ -2362,6 +2364,59 @@ def _custom_demo() -> None:
     breadth_custom_demo.ensure_session()
 
 
+def _custom_mine(user_id: str) -> dict:
+    """(owner 2026-12-06) the member's OWN watchlists and saved scans a metric may count across: {"lists": [{id,
+    name}], "scans": [...]}. The prebuilt index lists are left out (the index universes cover them)."""
+    out = {"lists": [], "scans": []}
+    try:
+        from api.services import watchlist_service
+        out["lists"] = [{"id": str(w["id"]), "name": str(w.get("name") or "List")}
+                        for w in watchlist_service.list_user_watchlists(user_id, include_items=False,
+                                                                        include_prebuilt=False)]
+    except Exception as e:      # noqa: BLE001 - no lists offered, nothing else changes
+        print(f"[breadth_custom] lists unavailable: {e}")
+    try:
+        from api.services.screener import saved_screens
+        out["scans"] = [{"id": str(r["id"]), "name": str(r.get("name") or "Scan")} for r in saved_screens.list_for(user_id)]
+    except Exception as e:      # noqa: BLE001
+        print(f"[breadth_custom] scans unavailable: {e}")
+    return out
+
+
+@router.get("/api/breadth-monitor/custom/sources")
+def get_breadth_custom_sources(user: dict = Depends(require_paid)):
+    """The builder's "Count across" dropdown: the universes plus the member's own lists and scans."""
+    from api.services import breadth_custom as bc
+    return {"universes": [{"id": u, "label": bc.UNIVERSE_LABEL[u]} for u in bc.UNIVERSES],
+            **_custom_mine(str(user["id"]))}
+
+
+def _history_note(rule: dict) -> dict:
+    """(owner 2026-12-06, Monitor columns) does this metric get a full daily history, or start today (and why)?"""
+    from api.services import breadth_custom_daily as bcd
+    ok, why = bcd.history_support(rule)
+    return {"ok": ok, "reason": why}
+
+
+def _with_within(out: dict, body: dict, uid: str, mine: dict) -> dict:
+    """The builder's dropdown picked one of the member's lists / scans: the compiled rule counts across it."""
+    from api.services import breadth_custom as bc
+    w = body.get("within")
+    if not out.get("ok") or not isinstance(w, dict) or out["rule"].get("within"):
+        return out
+    try:
+        rule = bc.validate(bc.bind_refs(bc.validate({**out["rule"], "within": w}), uid, mine))
+    except bc.RuleError as e:
+        return {"ok": False, "reason": str(e)}
+    return {**out, "rule": rule, "readback": bc.readback(rule)}
+
+
+def _universe_arg(body: dict):
+    """The builder's universe dropdown (owner 2026-12-06); the wording can still name its own."""
+    u = str(body.get("universe") or "").strip().lower()
+    return u or None
+
+
 def _custom_now(rule: dict) -> dict:
     from api.services import breadth_custom as bc
     _custom_demo()
@@ -2381,10 +2436,13 @@ async def post_breadth_custom_compile(request: Request, user: dict = Depends(req
     hit = bc.template(text)
     if not hit:
         _custom_rate(str(user["id"]))
-    out = bc.compile_text(text)
+    uid = str(user["id"])
+    mine = _custom_mine(uid)
+    out = _with_within(bc.compile_text(text, universe=_universe_arg(body), mine=mine, owner=uid), body, uid, mine)
     if out.get("ok"):
         out["now"] = _custom_now(out["rule"])
         out["better"] = bc.better_of(out["rule"])
+        out["history"] = _history_note(out["rule"])
     return out
 
 
@@ -2394,11 +2452,12 @@ async def post_breadth_custom_preview(request: Request, _user: dict = Depends(re
     from api.services import breadth_custom as bc
     body = await _json_body(request)
     try:
-        rule = bc.validate(body.get("rule"))
+        rule = bc.validate(bc.bind_refs(bc.validate(body.get("rule")), str(_user["id"]),
+                                         _custom_mine(str(_user["id"]))))
     except bc.RuleError as e:
         return {"ok": False, "reason": str(e)}
     return {"ok": True, "rule": rule, "readback": bc.readback(rule), "now": _custom_now(rule),
-            "better": bc.better_of(rule)}
+            "better": bc.better_of(rule), "history": _history_note(rule)}
 
 
 @router.get("/api/breadth-monitor/custom")
@@ -2412,10 +2471,24 @@ async def post_breadth_custom(request: Request, user: dict = Depends(require_pai
     from api.services import breadth_custom as bc
     body = await _json_body(request)
     try:
-        return bc.save_metric(str(user["id"]), str(body.get("name") or ""), body.get("rule"),
-                              str(body.get("text") or ""))
+        uid = str(user["id"])
+        rule = bc.bind_refs(bc.validate(body.get("rule")), uid, _custom_mine(uid))
+        m = bc.save_metric(uid, str(body.get("name") or ""), rule,
+                           str(body.get("text") or ""))
     except bc.RuleError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    _queue_history(m, rule)
+    return m
+
+
+def _queue_history(m, rule) -> None:
+    """Queue a saved metric's daily history at once (owner 2026-12-07: a column's history should arrive in seconds),
+    so the runner's held queue request answers now rather than when the Monitor next asks."""
+    from api.services import breadth_custom_daily as bcd
+    try:
+        bcd.request_history((m or {}).get("rule") or rule)
+    except Exception as e:      # noqa: BLE001 - GET /custom/daily queues it too
+        print(f"[breadth_custom] history not queued: {type(e).__name__}")
 
 
 @router.put("/api/breadth-monitor/custom/{mid}")
@@ -2426,12 +2499,15 @@ async def put_breadth_custom(mid: str, request: Request, user: dict = Depends(re
         raise HTTPException(status_code=404, detail="Not Found")
     body = await _json_body(request)
     try:
-        m = bc.update_metric(str(user["id"]), mid, str(body.get("name") or ""), body.get("rule"),
+        uid = str(user["id"])
+        rule = bc.bind_refs(bc.validate(body.get("rule")), uid, _custom_mine(uid))
+        m = bc.update_metric(uid, mid, str(body.get("name") or ""), rule,
                              str(body.get("text") or ""))
     except bc.RuleError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not m:
         raise HTTPException(status_code=404, detail="Not Found")
+    _queue_history(m, rule)
     return m
 
 
@@ -2443,6 +2519,75 @@ def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
     if not bc.delete_metric(str(user["id"]), mid):
         raise HTTPException(status_code=404, detail="Not Found")
     return {"ok": True}
+
+
+@router.get("/api/breadth-monitor/custom/internal/queue")
+async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55),
+                                            _auth: None = Depends(require_push_secret)):
+    """The breadth runner's history backfill: the metrics waiting for a history, and (meta=1, when there are any)
+    today's categories. `wait` = hold the request up to that many seconds until something is queued (checked each
+    second), so a new column starts at once. PUSH_SECRET-gated (a service credential, never a member)."""
+    import asyncio
+    from api.services import breadth_custom as bc
+    from api.services import breadth_custom_daily as bcd
+    rules = await asyncio.to_thread(bcd.queued)
+    deadline = time.monotonic() + wait
+    while not rules and time.monotonic() < deadline:
+        await asyncio.sleep(1.0)
+        rules = await asyncio.to_thread(bcd.queued)
+    out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
+    if meta and rules:
+        m = await asyncio.to_thread(bc._static_meta)
+        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
+                                                     for t, r in (m["rows"] or {}).items()}}
+    return out
+
+
+@router.post("/api/breadth-monitor/custom/internal/history")
+async def post_breadth_custom_internal_history(request: Request, _auth: None = Depends(require_push_secret)):
+    """The runner posts a metric's history a year at a time, and its state. PUSH_SECRET-gated."""
+    from api.services import breadth_custom_daily as bcd
+    body = await _json_body(request)
+    key = str(body.get("key") or "")
+    if not re.fullmatch(r"[0-9a-f]{16}", key):
+        raise HTTPException(status_code=400, detail="bad key")
+    st = bcd.status(key)
+    if not st.get("state"):
+        raise HTTPException(status_code=404, detail="unknown metric")
+    rows = []
+    for r in body.get("rows") or []:
+        if (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])
+                and isinstance(r[1], (int, float))):
+            rows.append((r[0], float(r[1])))
+    bcd.put(key, rows, "history")
+    state = body.get("state")
+    if state in ("running", "done", "failed", "today"):
+        bcd.set_status(key, bcd.rule_of(key) or {}, state, body.get("reason"),
+                       body.get("first") or st.get("first"), body.get("last") or st.get("last"))
+    return {"ok": True, "stored": len(rows)}
+
+
+@router.get("/api/breadth-monitor/custom/daily")
+def get_breadth_custom_daily(user: dict = Depends(require_paid)):
+    """(owner 2026-12-06) The member's metrics as Monitor columns: one value per session ([[date, value], …]) and
+    whether a full history is coming ("queued" / "running" / "done") or the column starts today ("today", with
+    the reason). Each finished session's close is recorded on the way (idempotent)."""
+    from api.services import breadth_custom as bc
+    from api.services import breadth_custom_daily as bcd
+    try:
+        bcd.record_closes()
+    except Exception as e:      # noqa: BLE001 - the columns still answer with what is stored
+        print(f"[breadth_custom] closes not recorded: {e}")
+    out = {}
+    for m in bc.list_metrics(str(user["id"])):
+        key = bc.rule_key(m["rule"])
+        try:
+            st = bcd.request_history(m["rule"])
+            out[m["key"]] = {"points": bcd.series(key), "history": st}
+        except Exception as e:  # noqa: BLE001
+            print(f"[breadth_custom] daily {m['key']} failed: {e}")
+            out[m["key"]] = {"points": [], "history": {"state": None}}
+    return {"ok": True, "columns": out}
 
 
 @router.get("/api/breadth-monitor/custom/{mid}/path")
@@ -2466,6 +2611,41 @@ def get_breadth_custom_path(mid: str, limit: int = Query(400, ge=2, le=400), use
             "last": p["last"]}
 
 
+@router.get("/api/breadth-monitor/custom/{mid}/breakdown")
+def get_breadth_custom_breakdown(mid: str, user: dict = Depends(require_paid)):
+    """(owner 2026-12-06, the by-sector card) the metric per sector now and when its line started."""
+    from api.services import breadth_custom as bc
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    m = bc.get_metric(str(user["id"]), mid)
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    _custom_demo()
+    try:
+        return {"ok": True, "key": m["key"], **bc.breakdown(m["rule"])}
+    except Exception as e:      # noqa: BLE001 - the card says it has nothing yet
+        print(f"[breadth_custom] breakdown failed: {e}")
+        return {"ok": False, "key": m["key"], "rows": []}
+
+
+@router.get("/api/breadth-monitor/custom/{mid}/stocks")
+def get_breadth_custom_stocks(mid: str, name: str = Query(..., min_length=1, max_length=120),
+                              user: dict = Depends(require_paid)):
+    """One bar's stocks (a sector, industry or theme of a split card), biggest volume first."""
+    from api.services import breadth_custom as bc
+    if not re.fullmatch(r"[0-9a-f]{12}", mid):
+        raise HTTPException(status_code=404, detail="Not Found")
+    m = bc.get_metric(str(user["id"]), mid)
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    _custom_demo()
+    try:
+        return {"ok": True, **bc.members(bc.in_category(m["rule"], m["rule"].get("by") or "sector", name))}
+    except Exception as e:      # noqa: BLE001
+        print(f"[breadth_custom] stocks failed: {e}")
+        return {"ok": False, "tickers": [], "total": 0}
+
+
 @router.post("/api/breadth-monitor/custom/ask")
 async def post_breadth_custom_ask(request: Request, user: dict = Depends(require_paid)):
     """The Breadth Lab (owner 2026-12-04): a plain-English question answered in one call — the rule and its
@@ -2477,7 +2657,9 @@ async def post_breadth_custom_ask(request: Request, user: dict = Depends(require
     text = str(body.get("text") or "")
     if not bc.template(text):
         _custom_rate(str(user["id"]))
-    out = bc.compile_text(text)
+    uid = str(user["id"])
+    mine = _custom_mine(uid)
+    out = _with_within(bc.compile_text(text, universe=_universe_arg(body), mine=mine, owner=uid), body, uid, mine)
     if not out.get("ok"):
         return out
     _custom_demo()

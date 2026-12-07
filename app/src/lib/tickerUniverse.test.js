@@ -128,6 +128,25 @@ describe('tickerUniverse: the common shares beyond the cap universe', () => {
     expect(rankedCompletions('CR', 3)).toEqual(['CRM', 'CRBG', 'CRBQ'])   // the cap list by popularity, then the rest
     expect(hasLongerCompletion('CRB')).toBe(true)
   })
+  // (2026-12-06) units, warrants, rights, preferreds: the answer's `other`
+  it('a symbol typed as anything else is KNOWN (its typed warm leaves on the last key) and is never a completion', async () => {
+    const f = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('common-stocks')
+      ? { ready: true, rows: [['ZZSM', 'NYSE']], other: ['zzsmw', 'KIXTR'] } : { v: 'c', symbols: ['CRM'], pop: [1] }) }))
+    await ensureTickerUniverse({ fetchImpl: f })
+    expect(isKnownTicker('KIXTR')).toBe(false)
+    expect(await ensureCommonShares({ fetchImpl: f })).toBe(true)
+    expect(isKnownTicker('KIXTR')).toBe(true)
+    expect(isKnownTicker('ZZSMW')).toBe(true)
+    expect(isKnownTicker('KIXT')).toBe(false)                 // a prefix of one is not one
+    expect(uniqueCompletion('KIX')).toBe(null)                // never completed to
+    expect(uniqueCompletion('ZZ')).toBe('ZZSM')               // the share still is, alone
+    expect(rankedCompletions('ZZ', 3)).toEqual(['ZZSM'])
+    // ...and the browser's kept copy carries them: known on the next page load with no request
+    __resetTickerUniverseForTests({ cache: false })
+    const none = vi.fn(async () => ({ ok: false, json: async () => null }))
+    await ensureCommonShares({ fetchImpl: none })
+    expect(isKnownTicker('KIXTR')).toBe(true)
+  })
   it('a not-ready answer is never adopted nor kept; it is asked again only after COMMON_RETRY_MS, never on every open', async () => {
     const { COMMON_RETRY_MS } = await import('./tickerUniverse')
     expect(COMMON_RETRY_MS).toBe(60000)

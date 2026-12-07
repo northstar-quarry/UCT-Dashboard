@@ -188,6 +188,9 @@ def build_delta(base_bytes: bytes, new_bytes: bytes, *, splits_symbols: Iterable
         # ⭐ the NEW build's whole/partial (ffseed_format PackBuilder): a device rebuilding the pack from this delta
         # writes them into its trailer, so a delta-built generation says what the full pack says (verify_delta checks)
         dtr["whole"], dtr["partial"] = True, list(ntr.get("partial") or [])
+    if ntr.get("rth_whole"):
+        # the NEW build's `rth_whole` (ffseed_format PackBuilder), carried the same way and for the same reason
+        dtr["rth_whole"] = list(ntr["rth_whole"])
     trailer = json.dumps(dtr, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     trailer = gzip.compress(trailer, 9, mtime=0)       # deterministic: same inputs, same bytes
     data = b"".join(blobs) + trailer + _TAIL.pack(len(trailer)) + MAGIC
@@ -236,6 +239,8 @@ def verify_delta(base_bytes: bytes, delta_bytes: bytes, new_bytes: bytes) -> Non
     dtr = read_delta_trailer(delta_bytes)
     if (dtr.get("whole") is True) != (ntr.get("whole") is True) or             sorted(dtr.get("partial") or []) != sorted(ntr.get("partial") or []):
         raise DeltaError("the delta does not carry the new pack's whole/partial")
+    if sorted(dtr.get("rth_whole") or []) != sorted(ntr.get("rth_whole") or []):
+        raise DeltaError("the delta does not carry the new pack's rth_whole")
     seen = set()
     for sym, got in apply_delta_iter(base_bytes, delta_bytes):
         want = _decode(new_bytes, ntr, sym) if sym in ntr["symbols"] else None

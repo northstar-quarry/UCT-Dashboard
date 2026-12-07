@@ -50,6 +50,7 @@ export { typeWord, replyLines } from '../authoring/authoringSession'
 import { settingTurn, settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { settingsOf } from '../authoring/derivedSettings'
 import { savedVersionRows, restoreTurn } from '../authoring/restoreVersion'
+import { turnStepAction } from '../authoring/turnSteps'
 // ⭐⭐ H12 — branch and compare: the winner of a side-by-side comparison is kept through the same `settingTurn`.
 import { keepCheck, keptLine } from '../../proof/variants'
 import { fetchDefinitionHistory } from '../../../../hooks/useUserDefinitions'
@@ -181,7 +182,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcriptRef.current)
     // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
-    const script = before.working ? null : currentScriptOf(transcriptRef.current)
+    // ⭐ (2026-12-06, diag fc76b4b class V) ...or a COMPANION split off beside the bench, whatever the bench holds
+    const working = currentScriptOf(transcriptRef.current)
+    const script = !before.working || (working && working.companion) ? working : null
     const prior = transcriptRef.current
     say({ role: 'member', text: words })
     // the local half (pre-flight, a name-only message, "undo" about a script) — no request leaves the browser
@@ -252,7 +255,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const undo = useCallback(() => {
     const cur = stateRef.current
     if (!cur.history.length || busy || saving) return false
-    const out = undoTurn(cur, gateCtx)
+    // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) a companion beside the bench: Undo never empties the preview under it
+    const working = currentScriptOf(transcriptRef.current)
+    const out = undoTurn(cur, gateCtx, { keepFirstBuild: !!(working && working.companion) })
     commit(out.state)
     // Shape only, once per conversation: a preview drew and was taken back.
     logStudioAction(cur.lineage, 'undone', { surface: 'studio' })
@@ -371,6 +376,18 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out
   }, [busy, saving, versionList, take])
 
+  /** ⭐⭐ (2026-12-06, ruling (a)) "Go back to this" on a transcript card: a formula turn goes back to the step it left
+   *  (`goBackTo`), a script turn is said again as the working script (`turnSteps.turnStepAction`). Stored nowhere. */
+  const stepActionOf = useCallback((index) => turnStepAction(transcriptRef.current, index, stateRef.current), [])
+  const goBackToEntry = useCallback((index) => {
+    if (busy || saving) return false
+    const act = turnStepAction(transcriptRef.current, index, stateRef.current)
+    if (!act) return false
+    if (act.kind === 'formula') return goBackTo(act.historyIndex)
+    say(act.entry)
+    setChangeSeq((n) => n + 1)
+    return true
+  }, [busy, saving, goBackTo, say])
   /** The earlier steps, oldest first (`historySteps`). */
   const steps = useMemo(() => historySteps(state, gateCtx), [state, gateCtx])
 
@@ -436,7 +453,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
 
   return {
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
-    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, steps, save, discard, dirty, restored, recovered, dropped, editing,
+    previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),

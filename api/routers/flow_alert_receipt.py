@@ -72,6 +72,7 @@ import logging
 import os
 from datetime import datetime
 from typing import Optional
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request
@@ -211,6 +212,53 @@ def _log_refusal(request: Request, kind: str, scope: str) -> None:
         logger.info("[alert-receipt] refused=%s scope=%s", kind, scope or "-")
 
 
+#: How many order rows the table shows before the "show every" link.
+DEFAULT_ROWS = 10
+_ROW_CHOICES = (5, 10, 25, 50)
+
+
+def _row_limit(n: str):
+    """`None` means every row. Anything unrecognised means the default.
+
+    ⚠️ An unparsable `n` must not 400 and must not show everything. This value
+    arrives on a link a member may have edited or a client may have mangled,
+    and a receipt that answers with 3,644 rows on a phone because of a typo is
+    a worse failure than one that quietly shows ten.
+    """
+    v = (n or "").strip().lower()
+    if v == "all":
+        return None
+    try:
+        iv = int(v)
+    except (TypeError, ValueError):
+        return DEFAULT_ROWS
+    return iv if iv in _ROW_CHOICES else DEFAULT_ROWS
+
+
+def _order_prints(rows: list, order: str) -> list:
+    """Biggest first by default; chronological on request.
+
+    ⛔ SIZE DESCENDING IS THE DEFAULT AND THAT IS A CORRECTNESS CHOICE, not a
+    preference. The vendor returns the tape in time order, so the old default
+    opened the receipt on the 07:30 pre-market one-lots: on the measured NVDA
+    session 42.5% of the rows are size-1 prints carrying 2.9% of the premium,
+    and the hundred prints that carry half the money were thousands of rows
+    down. A member who taps an alert about $30M is answering "what was that",
+    and the first screen has to be able to answer it.
+
+    ⚠️ Ranked by CONTRACTS, not premium. They order almost identically on one
+    contract in one session, because premium is size x price x 100 and the
+    price moves in a narrow band, but they are not the same question and the
+    owner asked for size.
+
+    ⚠️ Time order is kept, not thrown away: clustering and pacing are real reads
+    and size order destroys both.
+    """
+    if order == "time":
+        return sorted(rows, key=lambda r: int(r.get("ts_ns") or 0))
+    return sorted(rows, key=lambda r: int(r.get("size") or 0), reverse=True)
+
+
 def build_receipt(s: str, cp: str, k: str, x: str, d: str,
                   paid: bool) -> dict:
     """The receipt body for an ALREADY VERIFIED scope.
@@ -245,8 +293,32 @@ def build_receipt(s: str, cp: str, k: str, x: str, d: str,
 
     out["available"] = True
     out["summary"] = summary
+    # ⭐ AGGREGATE, SO IT IS NOT BEHIND THE PAYWALL. The owner's tier rule is
+    # summary free, per-print rows paid; a premium-per-quarter-hour curve names
+    # no print, no size and no price, so it sits on the free page with the band.
+    # It costs nothing extra -- `prints` is already fetched above.
+    # ⚠️ Additive key on `/api/alert-receipt`. The warning below is about
+    # REORDERING `prints`, which would change what an existing caller reads; a
+    # new key beside it cannot.
+    out["buckets"] = _cond.bucket_premium(prints)
     if paid:
-        out["prints"] = prints
+        # ⭐ Type is FREE: every tag it reads is already on the print from the
+        # tape fetch. Side costs one consolidated-NBBO lookup per distinct
+        # timestamp, bounded by `SIDE_LOOKUP_CAP` and spent on the biggest
+        # prints. Neither needs flow.db, which is why both are here and not
+        # deferred to the worker.
+        try:
+            occ = _cond.occ_symbol(s, cp, k, mdy_from_iso(x))
+        except (ValueError, TypeError, AttributeError):
+            occ = ""
+        rows = _cond.annotate(prints, occ, d) if occ else prints
+        out["sides"] = _cond.side_summary(rows)
+        # ⛔ TAPE ORDER, DELIBERATELY. Sorting is a VIEW concern and this is the
+        # JSON contract: `/api/alert-receipt` has answered in tape order since
+        # it shipped, and reordering it here would change what an existing
+        # caller reads while looking like a cosmetic change. The page calls
+        # `_order_prints` on its own copy.
+        out["prints"] = rows
     else:
         # ⛔ The KEY IS PRESENT AND NULL on purpose, with the reason beside it, so
         # the page renders a teaser rather than an empty table and a reader can
@@ -318,38 +390,100 @@ def _esc(v) -> str:
 
 _CSS = """
 *{box-sizing:border-box}
-body{margin:0;background:#0b0e13;color:#e6e9ef;
+body{margin:0;background:#0b0c0e;color:#ededed;
   font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:28px 18px 64px}
-.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#7d8699}
-h1{font-size:25px;margin:.3em 0 .1em;letter-spacing:-.01em}
-.sub{color:#9aa3b5;font-size:13px;margin-bottom:26px}
-.band{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;
-  background:#1b2030;border:1px solid #1b2030;border-radius:10px;overflow:hidden;margin:0 0 12px}
-.cell{background:#111622;padding:13px 14px}
-.cell .n{font-size:19px;font-weight:620;letter-spacing:-.02em}
-.cell .l{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:#7d8699;margin-top:3px}
-.hl .n{color:#f0b32d}
-.note{color:#9aa3b5;font-size:12.5px;margin:14px 0 0}
-table{width:100%;border-collapse:collapse;margin-top:20px;font-variant-numeric:tabular-nums}
-th{text-align:right;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;
-  color:#7d8699;font-weight:600;padding:8px 10px;border-bottom:1px solid #1b2030}
-th:first-child,td:first-child{text-align:left}
-td{text-align:right;padding:8px 10px;border-bottom:1px solid #141927;font-size:13.5px}
-.tag{display:inline-block;font-size:10px;letter-spacing:.05em;padding:1.5px 5px;
-  border-radius:4px;margin-left:4px;vertical-align:1px}
-.ml{background:#2a2136;color:#c9a6f0}
-.iso{background:#13262c;color:#7fd4c1}
+.wrap{max-width:760px;margin:0 auto;padding:30px 20px 64px}
+.num{font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11.5px;color:#93939a}
+h1{font-size:28px;margin:.22em 0 .06em;letter-spacing:-.02em;color:#f8f7f3;font-weight:700}
+.sub{color:#a9a59b;font-size:14px}
+.hero{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap;
+  margin:20px 0 0;padding-bottom:18px;border-bottom:1px solid #26282c}
+.hero .big{font-size:38px;font-weight:700;letter-spacing:-.03em;line-height:1;color:#f8f7f3;
+  font-variant-numeric:tabular-nums}
+.hero .cap{font-size:12px;color:#93939a;margin-top:5px}
+.stats{display:flex;gap:22px;flex-wrap:wrap;padding-bottom:3px}
+.stats .n{font-size:16px;font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
+.stats .l{font-size:11px;color:#93939a;margin-top:2px}
+.stats .hl .n{color:#dcbb5e}
+.note{color:#93939a;font-size:12.5px;margin:15px 0 0;line-height:1.55}
+.sec{margin:22px 0 0}
+.sec h2{font-size:13px;margin:0 0 4px;font-weight:600;color:#f8f7f3}
+.sec p.lead{margin:0 0 12px;font-size:11.5px;color:#93939a;line-height:1.55}
+/* the session chart: one measure, premium, so the bars carry no hue */
+.chart{display:flex;align-items:flex-end;gap:2px;height:132px}
+.chart .b{flex:1 1 0;min-width:0;display:flex;flex-direction:column;
+  justify-content:flex-end;height:100%}
+.chart .b i{display:block;background:#3a3c42;border-radius:3px 3px 0 0}
+.chart .b.pk i{background:#c9c6be}
+.chart .b em{font-style:normal;font-size:9.5px;color:#f8f7f3;text-align:center;
+  white-space:nowrap;height:13px;line-height:13px;font-variant-numeric:tabular-nums}
+.axis{display:flex;justify-content:space-between;border-top:1px solid #26282c;
+  padding-top:5px;font-size:10.5px;color:#6f7076;font-variant-numeric:tabular-nums}
+/* the ladder: one stacked bar plus a labelled legend, never colour alone */
+/* ⛔ SEPARATORS ARE CARVED OUT OF EACH SEGMENT, NEVER ADDED BETWEEN THEM.
+   `gap:2px` on five segments whose widths already sum to 100% makes the row
+   108% wide, and `overflow:hidden` then clips the LAST rung -- which is the
+   smallest one, so the bar silently drops the rung most in need of showing. A
+   right border inside the box takes its 2px from the segment itself. */
+.stack{display:flex;height:10px;border-radius:5px;overflow:hidden}
+.stack i{display:block;border-right:2px solid #0b0c0e}
+.stack i:last-child{border-right:0}
+/* a grid, so five rungs form tidy columns instead of wrapping one orphan */
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));
+  gap:7px 14px;margin-top:10px}
+.legend span{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#a9a59b}
+.legend i{width:8px;height:8px;border-radius:2px;flex:none}
+.legend b{font-weight:600;color:#ededed;font-variant-numeric:tabular-nums}
+/* one row per order. A table, because it is tabular data. */
+/* ⚠️ A SCROLL BOX, NOT A PROMISE THAT IT FITS. Four columns at 390px is
+   close, and a row carrying a mixed-side split is wider still; without
+   this the overflow becomes PAGE-wide horizontal scroll, which drags the
+   heading and the chart sideways too. Costs nothing when it does fit. */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tw table{min-width:330px}
+table{width:100%;border-collapse:collapse;margin-top:2px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-size:11px;font-weight:500;color:#93939a;padding:0 10px 7px;
+  border-bottom:1px solid #26282c}
+th.r,td.r{text-align:right}
+td{padding:9px 10px;border-bottom:1px solid #1c1d21;font-size:13px;vertical-align:middle}
+/* STRIPING IN CSS, NEVER A CLASS PER ROW: a class on every other row also
+   halves the row count the cap rails measure, so the markup stays uniform
+   and the stylesheet does the work. Keep row-tag literals OUT of this
+   stylesheet -- it is inlined into the page, so anything written here is
+   counted by those same rails. */
+tbody tr:nth-child(even) td{background:#121316}
+td.when{border-left:3px solid #3a3c42;white-space:nowrap}
+.fills{display:block;font-size:10.5px;color:#6f7076;margin-top:1px}
+.sd{display:flex;align-items:center;gap:6px}
+.sd i{width:8px;height:8px;border-radius:2px;flex:none}
+.sd span{font-size:11.5px;font-weight:600;color:#c9c6be}
+.s-none{color:#5f6066}
+.ty{display:block;font-size:10.5px;color:#6f7076;margin-top:1px}
+.sx{display:block;margin-top:2px;color:#6f7076;font-size:10.5px}
+.prem{font-size:16px;font-weight:700;color:#f8f7f3;letter-spacing:-.02em;white-space:nowrap}
+.tag{display:inline-block;font-size:10px;padding:1.5px 5px;border-radius:4px;margin-left:5px;
+  vertical-align:1px}
 .eh{background:#2b2318;color:#e0b878}
-.lock{border:1px solid #1b2030;border-radius:10px;padding:20px;margin-top:20px;background:#0f141f}
-.lock h2{font-size:15px;margin:0 0 6px}
-.lock p{color:#9aa3b5;font-size:13px;margin:0 0 14px}
-.btn{display:inline-block;background:#f0b32d;color:#15120a;text-decoration:none;
-  font-weight:620;font-size:13.5px;padding:9px 16px;border-radius:7px}
-.foot{color:#5f677a;font-size:11.5px;margin-top:34px;border-top:1px solid #141927;padding-top:14px}
-.bad{border:1px solid #3a2026;background:#160f12;border-radius:10px;padding:22px}
+.ord{font-size:11.5px;color:#93939a;margin:13px 0 0;line-height:1.6}
+.ord a{color:#c9c6be}
+.lock{border:1px solid #26282c;border-radius:9px;padding:20px;margin-top:22px;background:#1a1b1f}
+.lock h2{font-size:15px;margin:0 0 6px;color:#f8f7f3}
+.lock p{color:#a9a59b;font-size:13px;margin:0 0 14px}
+.btn{display:inline-block;background:#f8f7f3;color:#15161a;text-decoration:none;
+  font-weight:600;font-size:13.5px;padding:10px 17px;border-radius:7px}
+.foot{color:#6f7076;font-size:11.5px;margin-top:34px;border-top:1px solid #1c1d21;padding-top:14px}
+.bad{border:1px solid #3a2026;background:#160f12;border-radius:9px;padding:22px}
 .bad h1{font-size:19px;margin:0 0 8px}
-.bad p{color:#9aa3b5;font-size:13.5px;margin:0}
+.bad p{color:#a9a59b;font-size:13.5px;margin:0}
+@media (max-width:560px){
+  h1{font-size:23px}
+  .hero{gap:16px}
+  .hero .big{font-size:31px}
+  td,th{padding-left:7px;padding-right:7px}
+  .prem{font-size:14.5px}
+  .chart{height:104px}
+}
 """
 
 
@@ -378,53 +512,293 @@ def _contract_label(s: str, cp: str, k: str, x: str) -> str:
     return f"{s} ${k} {side} - {exp}"
 
 
-def _render_prints(prints: list) -> str:
+#: Ask side green, bid side red, neutral between -- owner's call, 2026-12-06.
+#:
+#: ⛔ THE TWO GREENS DIFFER BY LIGHTNESS, NOT HUE, AND SO DO THE TWO REDS. The
+#: palette this replaced put AA and A at a CVD delta-E of 6.6 in NORMAL vision,
+#: under the 15 floor: the only bullish rung was near-indistinguishable from the
+#: ambiguous one beside it, for every reader, not only a colour-blind one.
+#: Re-stepping on lightness takes that pair to 34.6 and B/BB to 20.6 while
+#: keeping the ask side green, and every rung clears 3:1 on this surface.
+#: Checked with the dataviz validator, not by eye; re-run it before editing.
+_SIDE_INK = {"AA": "#74ead0", "A": "#0f7a5a", "MID": "#8a8c93",
+             "B": "#b84a40", "BB": "#ff8b78"}
+
+#: ⚠️ The deep green and deep red clear 3:1 as a SWATCH and not 4.5:1 as 11px
+#: TEXT, so a side is named in a text ink with a colour chip beside it. Text
+#: wears text tokens; the chip carries the identity.
+_INK_TEXT = "#c9c6be"
+
+_SIDE_WORD = {"AA": "above the ask", "A": "at the ask", "MID": "between",
+              "B": "at the bid", "BB": "below the bid"}
+
+
+def _render_prints(clusters: list) -> str:
+    """One row per ORDER, biggest first, not one row per tape print.
+
+    ⛔ THE COUNT BADGE IS LOAD-BEARING. A row reading 3,999 at 9.56 that was
+    actually three fills is a different fact from one print of 3,999, and a
+    reader pricing liquidity needs to tell them apart. "3 fills" is how the row
+    admits it is a rollup.
+
+    ⚠️ A mixed-side cluster names its dominant side AND shows the split. One
+    sweep crossing venues whose quotes differ is genuinely AA on one and A on
+    another; printing only the dominant would state a cleaner fact than the
+    tape supports.
+
+    ⛔ STILL A `<table>`, DELIBERATELY. The look is one object per row, but this
+    is five measures for each of ten orders, which is tabular data: a screen
+    reader needs the column a cell belongs to, and a stack of flex divs cannot
+    say it. Size and price share a cell because they are one fact, "1,037 at
+    9.65", not two.
+    """
     rows = []
-    for p in prints:
-        tags = ""
-        if p.get("is_multi_leg"):
-            tags += "<span class='tag ml'>SPREAD LEG</span>"
-        if p.get("is_iso"):
-            tags += "<span class='tag iso'>ISO</span>"
-        if p.get("is_extended_hours"):
-            tags += "<span class='tag eh'>EXT</span>"
-        ts = p.get("ts_ns") or 0
+    for c in clusters:
+        ts = c.get("ts_ns") or 0
         try:
             clock = datetime.fromtimestamp(ts / 1e9, tz=ET).strftime("%H:%M:%S")
         except (ValueError, OSError, OverflowError, TypeError):
             clock = "-"
+        tag = "<span class='tag eh'>EXT</span>" if c.get("is_extended_hours") else ""
+        n = int(c.get("count") or 1)
+        fills = f"<span class='fills'>{n:,} fills</span>" if n > 1 else ""
+
+        side = c.get("side")
+        # ⚠️ A dash, never a word. `side` is None both for a cluster we did not
+        # spend a lookup on and for one whose quote could not be read, and a
+        # word here would tell a reader those two silences apart when they are
+        # not. How many rows were priced is said once, in the footnote.
+        if side:
+            cell = (f"<span class='sd'><i style='background:{_SIDE_INK.get(side, '#5f6066')}'></i>"
+                    f"<span>{_esc(_SIDE_WORD.get(side, side))}</span></span>")
+        else:
+            cell = "<span class='s-none'>-</span>"
+        cell += f"<span class='ty'>{_esc((c.get('type') or '').title())}</span>"
+        if c.get("mixed"):
+            by = c.get("sides") or {}
+            split = " &middot; ".join(f"{code} {by[code]:,}"
+                                      for code in _cond.SIDE_CODES if by.get(code))
+            size_extra = f"<span class='sx'>{split}</span>"
+        else:
+            size_extra = ""
+
+        ink = _SIDE_INK.get(side, "#3a3c42")
         rows.append(
-            f"<tr><td>{_esc(clock)}{tags}</td>"
-            f"<td>{p.get('size') or 0:,}</td>"
-            f"<td>{float(p.get('price') or 0):,.2f}</td>"
-            f"<td>{_esc(_fmt_money(p.get('premium')))}</td></tr>")
+            "<tr>"
+            f"<td class='when' style='border-left-color:{ink}'>"
+            f"{_esc(clock)}{tag}{fills}</td>"
+            f"<td>{cell}</td>"
+            f"<td class='r'>{c.get('size') or 0:,} "
+            f"<span style='color:#6f7076'>at</span> "
+            f"{float(c.get('price') or 0):,.2f}{size_extra}</td>"
+            f"<td class='r'><span class='prem'>"
+            f"{_esc(_fmt_money(c.get('premium')))}</span></td></tr>")
     if not rows:
         return "<p class='note'>No prints on the tape for this contract on this session.</p>"
-    return ("<table><thead><tr><th>Time (ET)</th><th>Size</th><th>Price</th>"
-            "<th>Premium</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>")
+    return ("<div class='tw'><table><thead><tr><th>Time (ET)</th><th>Side</th>"
+            "<th class='r'>Size at price</th><th class='r'>Premium</th>"
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
 
 
-def _render_band(sm: dict) -> str:
-    def cell(n, label, hl=False):
-        klass = "cell hl" if hl else "cell"
-        return (f"<div class='{klass}'><div class='n'>{n}</div>"
+def _render_ladder(sides: dict) -> str:
+    """Where the priced premium hit the quote.
+
+    ⛔ AA AND BB ARE THE ONLY RUNGS THAT MEAN A DIRECTION, and the footnote says
+    so rather than leaving a reader to assume at-the-bid is a sell. The measured
+    NVDA session is the argument for saying it out loud: 48% of the priced
+    premium went off AT the ask and 39% between the quotes, so a page that
+    folded A into "bullish" would report a conviction the tape does not support.
+
+    ⛔ IDENTITY IS NEVER COLOUR ALONE. Every rung carries its code and its
+    amount in the legend, which is also what makes the deep shades legal: they
+    clear 3:1 as a swatch, and the words do the work for anyone who cannot
+    separate the two greens.
+    """
+    by = (sides or {}).get("by_side") or {}
+    sided = float((sides or {}).get("sided_premium") or 0.0)
+    if sided <= 0:
+        return ""
+    segs, legend = [], []
+    for code in _cond.SIDE_CODES:
+        amt = float(by.get(code) or 0.0)
+        # ⚠️ The stacked widths are the EXACT shares so they sum to 100. Using
+        # the rounded percentages the legend prints overflowed the bar by 1%.
+        # ⛔ A rung of ZERO draws nothing -- a minimum-width sliver would put a
+        # mark on the bar for premium that does not exist. A rung that is merely
+        # TINY keeps a 4px floor: BB is 0.35% of this session, which is 2px, and
+        # at 2px it reads as a rendering artefact rather than a real rung.
+        if amt > 0:
+            segs.append(f"<i style='width:{amt / sided * 100:.2f}%;"
+                        f"min-width:4px;background:{_SIDE_INK[code]}'></i>")
+        # ⛔ CODE *AND* WORD. The rows name a side in words; without the word
+        # here, nothing on the page maps "AA" to "above the ask".
+        legend.append(f"<span><i style='background:{_SIDE_INK[code]}'></i>"
+                      f"{code} {_esc(_SIDE_WORD[code])} "
+                      f"<b>{_esc(_fmt_money(amt))}</b></span>")
+    amb = float((sides or {}).get("ambiguous_premium") or 0.0)
+    return ("<div class='sec'><h2>Where the premium hit the quote</h2>"
+            "<p class='lead'>Read from the consolidated NBBO at each print. "
+            "Green is the ask side, red the bid side, and the brighter shade is "
+            "the outer rung.</p>"
+            f"<div class='stack'>{''.join(segs)}</div>"
+            f"<div class='legend'>{''.join(legend)}</div>"
+            "<p class='note'>Read as direction, only <b>AA</b> (above the ask) "
+            "and <b>BB</b> (below the bid) count: a print at the bid is not "
+            "automatically a sell, and one at the ask is not automatically a "
+            f"buy, so {amb / sided * 100:.0f}% of this premium stays ambiguous "
+            "rather than being counted as a lean.</p></div>")
+
+
+def _render_band(sm: dict, orders: int = 0) -> str:
+    """Premium as the headline, the rest as a quiet stat row.
+
+    ⛔ "Spread-leg premium" KEEPS ITS WORDING AND ITS PLACE ON THE FREE PAGE.
+    It is the one number on this band that changes a read -- premium that was
+    hedged or paired rather than an outright bet -- and it is quoted BY PREMIUM,
+    never by count: on the vendor's own unusual-activity feed multi-leg was 20%
+    of prints but 90% of premium, so a count understates it fourfold.
+    """
+    def stat(n, label, hl=False):
+        return (f"<div class='{'hl' if hl else ''}'><div class='n'>{n}</div>"
                 f"<div class='l'>{label}</div></div>")
+
     ml_pct = sm.get("ml_premium_pct") or 0.0
-    return "<div class='band'>" + "".join([
-        cell(f"{sm.get('prints') or 0:,}", "Prints"),
-        cell(f"{sm.get('size') or 0:,}", "Contracts"),
-        cell(_esc(_fmt_money(sm.get("premium"))), "Premium"),
-        cell(f"{ml_pct:.0f}%", "Spread-leg premium", hl=ml_pct >= 50),
-        cell(f"{sm.get('iso_prints') or 0:,}", "ISO sweeps"),
-    ]) + "</div>"
+    cells = [stat(f"{sm.get('size') or 0:,}", "Contracts")]
+    # ⚠️ Orders only where there are orders to count: clustering happens on the
+    # paid branch, so a 0 here would state a false fact on the free page.
+    if orders:
+        cells.append(stat(f"{orders:,}", "Orders"))
+    cells += [
+        stat(f"{sm.get('prints') or 0:,}", "Prints"),
+        stat(f"{ml_pct:.0f}%", "Spread-leg premium", hl=ml_pct >= 50),
+        stat(f"{sm.get('iso_prints') or 0:,}", "ISO sweeps"),
+    ]
+    return ("<div class='hero'><div>"
+            f"<div class='big'>{_esc(_fmt_money(sm.get('premium')))}</div>"
+            "<div class='cap'>traded on this contract</div></div>"
+            f"<div class='stats'>{''.join(cells)}</div></div>")
+
+
+def _render_session_chart(buckets: list) -> str:
+    """Premium per quarter hour, across the whole session.
+
+    ⛔⛔ THIS IS THE ONE THING THE TABLE CANNOT SAY. On the measured 4 Dec 2026
+    NVDA $150C session, $30.90M of the $51.35M -- 60.2% -- landed in the single
+    bucket 11:15-11:30, and every one of the ten biggest orders is inside it. A
+    reader given only the top orders sees a busy session; the truth is one burst
+    and a quiet day either side of it, and that changes what the alert means.
+
+    ⛔ ONE MEASURE, SO NO HUE. The bars are neutral and only the peak is
+    brightened. Painting them by side would invite reading a bar as a direction,
+    which is exactly the inference the ladder's own footnote refuses to support.
+
+    ⚠️ The peak's value is the only direct label. A number on every bar is
+    unreadable at 35 bars wide and buries the one that matters.
+    """
+    rows = [b for b in (buckets or []) if b is not None]
+    if len(rows) < 2:
+        # One bucket is not a distribution; the band already says the total.
+        return ""
+    peak = max((float(b.get("premium") or 0.0) for b in rows), default=0.0)
+    if peak <= 0:
+        return ""
+    bars = []
+    for b in rows:
+        v = float(b.get("premium") or 0.0)
+        hit = v >= peak
+        # A floor of 2px: a bucket that traded something must not render as
+        # nothing, or a quiet hour and a dead one look identical.
+        px = max(2, round(v / peak * 117)) if v > 0 else 1
+        klass = "b pk" if hit else "b"
+        money = _esc(_fmt_money(v))
+        label = _esc(b.get("label"))
+        bars.append(
+            f"<span class='{klass}' title='{label} {money}'>"
+            f"<em>{money if hit else ''}</em>"
+            f"<i style='height:{px}px'></i></span>")
+    marks = [rows[0], rows[len(rows) // 2], rows[-1]]
+    axis = "".join(f"<span>{_esc(m.get('label'))}</span>" for m in marks)
+    share = ""
+    total = sum(float(b.get("premium") or 0.0) for b in rows)
+    if total > 0:
+        top = max(rows, key=lambda b: float(b.get("premium") or 0.0))
+        share = (f" The busiest quarter hour, {_esc(top.get('label'))}, carries "
+                 f"{peak / total * 100:.0f}% of the session's premium on its own.")
+    return ("<div class='sec'><h2>When the money traded</h2>"
+            "<p class='lead'>Premium per 15 minutes, in ET."
+            f"{share}</p>"
+            f"<div class='chart'>{''.join(bars)}</div>"
+            f"<div class='axis'>{axis}</div></div>")
+
+
+def _render_order_note(r: dict, order: str, s: str, cp: str, k: str, x: str,
+                       d: str, t: str, shown: int = 0, total: int = 0,
+                       limit=None) -> str:
+    """The sort toggle, the row cap, and how much of the tape carries a side.
+
+    ⛔ THE COVERAGE SENTENCE IS NOT OPTIONAL. The Side column is filled for the
+    biggest prints only, so without this line a reader seeing dashes down the
+    page would reasonably conclude the tape had no quote for them. Saying how
+    many rows were priced, and what share of the premium that is, is what keeps
+    a bounded budget from reading as missing data.
+
+    ⛔ AND NEITHER IS SAYING WHAT WAS HIDDEN. The table shows ten orders out of
+    however many there were; a reader who is not told that reads the tenth row
+    as the smallest order of the session.
+    """
+    rows = r.get("prints") or []
+    if not rows:
+        return ""
+
+    def _q(**over):
+        base = {"s": s, "cp": cp, "k": k, "x": x, "d": d, "t": t, "o": order}
+        base.update(over)
+        return urlencode(base)
+
+    nxt = "premium" if order == "time" else "time"
+    word = "biggest first" if nxt == "premium" else "oldest first"
+
+    bits = [f"Showing the {shown:,} biggest of {total:,} orders"
+            if (limit is not None and total > shown)
+            else f"Showing all {total:,} orders"]
+    bits.append(f"grouped from {len(rows):,} tape prints that landed within "
+                f"{_cond.CLUSTER_WINDOW_NS // 1_000_000_000}s of each other")
+
+    links = [f"<a href='/flow/alert?{_q(o=nxt, n=('all' if limit is None else limit))}'>"
+             f"Show {word}</a>"]
+    if limit is not None and total > shown:
+        links.append(f"<a href='/flow/alert?{_q(n='all')}'>Show every order</a>")
+    else:
+        links.append(f"<a href='/flow/alert?{_q(n=DEFAULT_ROWS)}'>"
+                     f"Show the top {DEFAULT_ROWS}</a>")
+
+    sides = r.get("sides") or {}
+    sided = int(sides.get("sided_prints") or 0)
+    total_prem = float((r.get("summary") or {}).get("premium") or 0.0)
+    sided_prem = float(sides.get("sided_premium") or 0.0)
+    cover = ""
+    if sided and total_prem > 0:
+        cover = (f" Side is filled for the {sided:,} biggest prints, "
+                 f"{sided_prem / total_prem * 100:.0f}% of the session's premium; "
+                 "the rest show a dash.")
+    return (f"<p class='ord'>{_esc(', '.join(bits))}. "
+            + " &middot; ".join(links) + f".{_esc(cover)}</p>")
 
 
 @router.get("/flow/alert", include_in_schema=False)
 def alert_receipt_page(request: Request,
                        s: str = Query(default=""), cp: str = Query(default=""),
                        k: str = Query(default=""), x: str = Query(default=""),
-                       d: str = Query(default=""), t: str = Query(default="")):
+                       d: str = Query(default=""), t: str = Query(default=""),
+                       o: str = Query(default="premium"),
+                       n: str = Query(default="")):
     """The member-facing page the Discord card links to.
+
+    ⚠️ `o` IS NOT PART OF THE SCOPE AND MUST NEVER BECOME PART OF IT. The token
+    signs the contract and the session; the sort order is a view preference, so
+    flipping it cannot be allowed to invalidate a link a member is holding.
+    `verify_scope_token` reads only the five scope parameters, which is what
+    makes adding this one safe.
 
     ⛔ SERVER-RENDERED, AND NOT A ROUTE IN THE SPA. The summary tier answers a
     caller with NO session, so it cannot live behind `AuthGuard`; and rendering
@@ -448,10 +822,12 @@ def alert_receipt_page(request: Request,
 
     cp1 = cp.upper()[:1]
     paid = _viewer_is_paid(request)
+    order = "time" if o == "time" else "premium"
+    limit = _row_limit(n)
     r = build_receipt(s, cp1, k, x, d, paid)
     label = _contract_label(s, cp1, k, x)
 
-    head = (f"<div class='eyebrow'>Alert receipt - {_esc(d)}</div>"
+    head = (f"<div class='eyebrow'>Alert receipt &middot; {_esc(d)}</div>"
             f"<h1>{_esc(label)}</h1>"
             "<div class='sub'>Every print the tape recorded for this contract on "
             "this session, cancellations removed.</div>")
@@ -462,7 +838,14 @@ def alert_receipt_page(request: Request,
                         media_type="text/html; charset=utf-8", headers=_NO_STORE)
 
     sm = r["summary"]
-    parts = [head, _render_band(sm)]
+    # ⛔ CLUSTER FIRST, THEN RANK. Ranking raw prints puts each shard of one
+    # routed order in the table separately and lets a third of an order outrank
+    # a whole one somewhere else. It is done here rather than inside the paid
+    # branch only so the band can print the order count; `clusters` is empty for
+    # an unpaid caller because `prints` is None, which is what keeps "Orders"
+    # off the free page instead of showing it as 0.
+    clusters = _cond.cluster_prints(r.get("prints") or []) or []
+    parts = [head, _render_band(sm, orders=len(clusters))]
 
     # ⭐ The one line that answers the question the alert provokes. Spread-leg
     # share is quoted BY PREMIUM, not by count: on the vendor's own
@@ -476,8 +859,21 @@ def alert_receipt_page(request: Request,
             f"({(sm.get('ml_premium_pct') or 0):.0f}%) printed as a spread leg, "
             "which is premium that was hedged or paired rather than an outright bet.</p>")
 
+    # ⭐ Aggregate, so it is above the paywall with the band: it names no print.
+    parts.append(_render_session_chart(r.get("buckets") or []))
+
     if paid:
-        parts.append(_render_prints(r.get("prints") or []))
+        ranked = _order_prints(clusters, order)
+        shown = ranked if limit is None else ranked[:limit]
+        parts.append(_render_ladder(r.get("sides") or {}))
+        head_n = (f"The {len(shown):,} biggest orders"
+                  if limit is not None and len(ranked) > len(shown)
+                  else f"All {len(ranked):,} orders")
+        parts.append(f"<div class='sec'><h2>{_esc(head_n)}</h2></div>")
+        parts.append(_render_prints(shown))
+        parts.append(_render_order_note(r, order, s, cp1, k, x, d, t,
+                                        shown=len(shown), total=len(ranked),
+                                        limit=limit))
     else:
         parts.append(
             "<div class='lock'><h2>The individual prints</h2>"

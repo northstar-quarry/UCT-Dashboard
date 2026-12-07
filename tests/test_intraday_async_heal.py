@@ -160,7 +160,8 @@ def test_CONTROL_gapped_intraday_still_blocks(monkeypatch):
     monkeypatch.setattr(bars_fetch, "_is_intraday_stale", lambda raw: False)
     monkeypatch.setattr(bars_fetch._sqlite, "put_bars", lambda *a, **k: None)
 
-    last_ts = _unix_at(2026, 8, 15, 15, 55)   # an EARLIER session → gapped → not deblockable
+    # (2026-12-07) Friday the 14th: the 15th is a Saturday, and a row outside every session is no longer read as depth
+    last_ts = _unix_at(2026, 8, 14, 15, 55)   # an EARLIER session → gapped → not deblockable
     _stub_store(monkeypatch, rows=[(last_ts, 1.0, 1.1, 0.9, 1.05, 100)], last_ts=last_ts)
     # cold-stale intraday with an earlier-session tail falls to Layer 4; make it the
     # designated fetcher path by leaving _inflight empty.

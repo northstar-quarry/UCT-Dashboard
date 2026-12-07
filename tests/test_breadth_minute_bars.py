@@ -205,13 +205,15 @@ def test_a_tick_records_each_universe_on_its_own_gate(monkeypatch):
     monkeypatch.setattr(tip, "in_session", lambda: True)
     monkeypatch.setattr(tip, "_recent", lambda: [])
     monkeypatch.setattr(tip, "_first_point", lambda d: None)
-    monkeypatch.setattr(tip, "_custom_values", lambda: {})
+    monkeypatch.setattr(tip, "_custom_values", lambda *a: {})
     now = at(10, 15, 4)
     pay = {"ok": True, "session_live": True, "anchored": False, "degraded": False, "session_date": DAY,
            "metrics": {"adv_decline": 7}}
     monkeypatch.setattr(live, "refresh_from_shared_snapshot", lambda n=None: pay)
     monkeypatch.setattr(tip, "_universe_rows", lambda p: {"us": {"adv_decline": 30}})
-    assert tip.tick(now=now) is None                                  # UCT un-anchored: no UCT tip ...
+    got = tip.tick(now=now)                                           # UCT un-anchored: no UCT row ...
+    # (owner 2026-12-05) ... but the universes still tick: the tip carries US alone
+    assert got["row"] == {} and got["universes"] == {"us": {"adv_decline": 30}}
     assert bmb.minute_series("us", "adv_decline")[0][2] == [30, 30, 30, 30]        # ... US still records
     assert bmb.minute_series("uct", "adv_decline") == []
     assert set(tip.LAST_TIMINGS) >= {"uct", "universes", "minute", "total"}

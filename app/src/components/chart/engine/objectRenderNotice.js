@@ -111,5 +111,5 @@ export function renderHeldCount(state) {
   if (!state) return 0
   const cells = (state.tables || []).reduce((a, t) => a + ((t && t.cells) || []).length, 0)
   return (state.lines || []).length + (state.labels || []).length + (state.boxes || []).length
-    + (state.fills || []).length + cells + renderDroppedCount(state)
+    + (state.fills || []).length + (state.polylines || []).length + cells + renderDroppedCount(state)
 }

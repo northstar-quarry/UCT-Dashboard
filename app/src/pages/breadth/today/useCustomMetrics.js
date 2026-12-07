@@ -33,10 +33,31 @@ async function send(url, method, body) {
   return data
 }
 
-export const compileMetric = text => send(`${CUSTOM_URL}/compile`, 'POST', { text })
+export const compileMetric = (text, universe, within) => send(`${CUSTOM_URL}/compile`, 'POST', { text, universe, within })
 export const previewMetric = rule => send(`${CUSTOM_URL}/preview`, 'POST', { rule })
 /** The Breadth Lab: a question → { ok, rule, name, readback, now, points, open, members } in one call. */
-export const askBreadth = text => send(`${CUSTOM_URL}/ask`, 'POST', { text })
+export const askBreadth = (text, universe, within) => send(`${CUSTOM_URL}/ask`, 'POST', { text, universe, within })
+
+/** (owner 2026-12-06) what a metric can count across: the universes plus the member's own lists and saved scans. */
+export function useCustomSources() {
+  const { data } = useSWR(`${CUSTOM_URL}/sources`, jsonFetcher, { revalidateOnFocus: false, shouldRetryOnError: false })
+  return { lists: data?.lists ?? EMPTY, scans: data?.scans ?? EMPTY }
+}
+
+/** A rule's source as the dropdown's value: "list:<id>", "scan:<id>" or a universe id. */
+export const sourceOf = rule => {
+  const w = rule?.within
+  if (w?.list) return `list:${w.list}`
+  if (w?.scan) return `scan:${w.scan}`
+  return rule?.universe || 'uct'
+}
+
+/** "list:<id>" / "scan:<id>" / a universe id → { universe, within } for the server. */
+export function sourceParts(source) {
+  const [kind, id] = String(source || 'uct').split(/:(.*)/s)
+  if ((kind === 'list' || kind === 'scan') && id) return { universe: 'us', within: { [kind]: id } }
+  return { universe: source || 'uct', within: null }
+}
 export default function useCustomMetrics() {
   const { data, error, mutate } = useSWR(CUSTOM_URL, jsonFetcher, {
     revalidateOnFocus: false, shouldRetryOnError: false,

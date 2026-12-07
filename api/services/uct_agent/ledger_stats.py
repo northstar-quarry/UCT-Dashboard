@@ -33,7 +33,7 @@ RETENTION_DAYS = 30
 MAX_READ = 5000
 
 ENTRIES = ("send", "undo", "approve", "dismiss", "choice", "openChart", "door", "busy", "notice")
-PATHS = ("fast", "model", "card", "followup", "approved", "local", "v2", "undo", "error")
+PATHS = ("fast", "model", "card", "followup", "approved", "local", "v2", "undo", "error", "repair")
 OUTCOME_KEYS = ("done", "asked", "refused", "unsupported", "unaccounted")
 FINALS = ("done", "asked", "refused", "unsupported", "partial", "none")
 CAUSES = ("applied", "noop", "answered", "undone", "question", "card", "pick", "rail", "policy", "protected", "stale",

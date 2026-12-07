@@ -254,9 +254,35 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
     const back = scriptUndoEntry(transcript)
     if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }
+  const typedUndo = typedUndoTurn(before, words, gateCtx)
+  if (typedUndo) {
+    // ⭐ learning loop P1: a TYPED undo is the same trouble signal as the Undo press (`useIndicatorConversation.undo`)
+    if (typedUndo.ok) logStudioAction(before.lineage, 'undone', { surface: 'studio' })
+    return typedUndo
+  }
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
   return renameTurn(before, soleName, { gateCtx, memberWords: words })
+}
+
+/** Said when a typed "undo" finds no earlier build to go back to (the indicator on the bench stays). */
+export const NO_EARLIER_BUILD = 'There is no earlier version of this indicator to go back to.'
+
+/**
+ * ⭐ (2026-12-06, diag fc76b4b class U) A TYPED "undo" ABOUT THE INDICATOR ON THE BENCH restores the build before
+ * the last change, here, with no call: the writer was asked before, rewrote from memory and the preview was cleared.
+ * ⛔ Never back to an EMPTY bench: with no earlier build, that is said and the indicator on the bench stays.
+ * @returns null when the words are no undo or nothing is on the bench, else a `localTurn` result.
+ */
+export function typedUndoTurn(before, words, gateCtx = {}) {
+  if (!before || !before.working || !isUndoAsk(words)) return null
+  const prev = before.history.length ? before.history[before.history.length - 1] : null
+  if (!prev || !prev.working) {
+    return { ok: false, state: null, changed: false,
+      entries: [{ role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] }] }
+  }
+  const back = undoTurn(before, gateCtx)
+  return { ok: true, state: back.state, changed: true, entries: [back.entry] }
 }
 
 /**
@@ -567,6 +593,56 @@ async function defaultAnswerSavedValue({ indicator, ticker }) {
 /** Said when that answer could not be produced at all (its own refusals are said by it, by name). */
 export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s value just now, so no value is stated. Try again in a moment.'
 
+/** The door's whole-turn ceiling (`definition_conversation.TURN_CEILING_S`) and the margin a repair keeps, in ms. */
+export const TURN_CEILING_MS = 90_000
+export const TURN_MARGIN_MS = 5_000
+
+/**
+ * (2026-12-07 diag 262168a) Does a browser-refusal repair fit the turn: the first call took `firstMs`, the repair is
+ * expected to take as long, and both end inside `TURN_CEILING_MS` less `TURN_MARGIN_MS`?
+ * @param {number} firstMs
+ */
+export function repairFitsTurn(firstMs) {
+  const first = Number.isFinite(firstMs) && firstMs > 0 ? firstMs : 0
+  return first * 2 + TURN_MARGIN_MS <= TURN_CEILING_MS
+}
+
+/**
+ * (2026-12-07 diag 614fe0d) The ONE concrete next step after this engine refused a change and no repair was made: read
+ * off the refusal's own codes, never the model's words.
+ * @param {Array<{code?: string}>} errors
+ */
+export function refusalNextStep(errors) {
+  const codes = (errors || []).map((e) => String((e && e.code) || ''))
+  if (codes.includes('budget:series')) {
+    return 'Next step: ask for fewer separate symbols or data series in one indicator (or split it into two indicators), and it can be built.'
+  }
+  if (codes.some((c) => c.startsWith('calc-tf:'))) {
+    return 'Next step: ask for it on the chart’s own timeframe, or switch the chart to the timeframe you want and ask again.'
+  }
+  if (codes.includes('budget:lookback')) return 'Next step: ask for a shorter look-back (fewer bars), and it can be built.'
+  if (codes.includes('budget:nodes')) return 'Next step: ask for a simpler version, one part at a time, and it can be built.'
+  return 'Next step: ask again for one part of the change at a time, and it can be built.'
+}
+
+/**
+ * The refusal's reply: what this engine refused, in its own words, then `refusalNextStep`. Deterministic.
+ * @param {Array<object>} errors
+ * @param {object|null} [working]
+ */
+export function refusalReply(errors, working = null) {
+  const words = (errors || []).map((e) => errorWords(e, working)).filter(Boolean)
+  return [...(words.length ? words : ['That change could not be applied.']), refusalNextStep(errors)].join(' ')
+}
+
+/** The refusal entry with `refusalNextStep` before its notes and `refusalReply` as the turn's reply. */
+function refusalWithNextStep(refusal, errors, working, gaps) {
+  const entry = refusal.entries[0]
+  const lines = [...entry.lines.slice(0, entry.lines.length - gaps.length - 1), refusalNextStep(errors), ...gaps, NOTHING_CHANGED]
+  const reply = refusalReply(errors, working)
+  return { ...refusal, reply, entries: [{ ...entry, reply, lines }] }
+}
+
 /**
  * THE MODEL HALF OF A TURN — one `/converse` call; the server declares what the turn is
  * (`classifyTurn`). ANSWER / UNSUPPORTED / REFUSED are the assistant's words and nothing
@@ -582,6 +658,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
   const carried = script ? { script } : {}
+  const askedAt = Date.now()
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
@@ -690,6 +767,10 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const refusal = said(false, { role: 'uct', kind: 'refusal', codes: (result.errors || []).map((e) => e.code),
       details: (result.errors || []).map((e) => memberError(e).detail),
       lines: [...(result.errors || []).map((e) => errorWords(e, now.working)), ...gaps, NOTHING_CHANGED] }, { errors: result.errors || [] })
+    // ⭐⭐ (2026-12-07 diag 614fe0d) A REFUSAL NO REPAIR FOLLOWS SAYS WHAT WAS REFUSED AND ONE CONCRETE NEXT STEP, and
+    // the turn's reply is that deterministic sentence: the model's "I built ..." never stands as the reply of a turn
+    // that changed nothing (`refusalReply`)
+    const final = refusalWithNextStep(refusal, result.errors || [], now.working, gaps)
     // ⭐ 2026-11-17 — ONE REPAIR, WITH THIS ENGINE'S OWN WORDS. The door offered a change and this
     // engine refused it: before the member reads "Nothing was changed" for a request the assistant
     // built, the same turn goes back once with the refused patch and why (`converseClient.
@@ -697,13 +778,16 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // request costs at most one extra round trip. Whatever the repair turn says is what the member
     // reads, except the door's own refusal of it (an allowance, the network): that says nothing
     // about the request, so the member reads this engine's refusal instead.
+    // ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the repair is asked only when the turn so far
+    // plus a repair as long as the first call still ends inside the door's turn ceiling with a margin
+    // (`repairFitsTurn`); otherwise this engine's own refusal is the answer, said now
     const repairable = turn.outcome === OUTCOMES.CHANGE && !browserRefusal && !(signal && signal.aborted)
-      && turn.envelope && (result.errors || []).length > 0
-    if (!repairable) return refusal
+      && turn.envelope && (result.errors || []).length > 0 && repairFitsTurn(Date.now() - askedAt)
+    if (!repairable) return final
     const again = await modelTurn(before, current, words, { snippets, gateCtx, converse, keepCreateName, keepCreateLabel, signal,
       browserRefusal: { envelope: turn.envelope, errors: (result.errors || []).map((e) => memberError(e).detail) } })
     if (again.stopped) return again
-    return again.outcome === OUTCOMES.REFUSED ? refusal : { ...again, repairedAfterRefusal: true }
+    return again.outcome === OUTCOMES.REFUSED ? final : { ...again, repairedAfterRefusal: true }
   }
   if (result.status === 'question') {
     return { ok: true, state: out.state, changed: false, outcome: turn.outcome,
@@ -721,9 +805,13 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const onChart = typeof chartOf === 'function'
       ? (pine, script, { cancelled } = {}) => (checkScript || defaultCheckScript)(pine, { chart: chartOf(), admission: script && script.admission, cancelled })
       : checkScript
-    const settled = await settleScript(second,
-      (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, scriptRefusal: refusal }),
-      { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
+    const resend = (refusal) => converse({ message: words, state: out.state, gateCtx, snippets, signal, scriptRefusal: refusal })
+    // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) a JavaScript companion is run and repaired in the sandbox, and its entry
+    // carries the companion mark, so the next turn sends it back (`workingScript.scriptOfEntry`)
+    const settled = second.turn === 'js'
+      ? await (await import('./jsScriptAnswer')).settleJs(second, resend, { chart: typeof chartOf === 'function' ? chartOf() : undefined, cancelled: () => !!(signal && signal.aborted) })
+      : await settleScript(second, resend,
+        { ...(onChart ? { check: onChart } : {}), cancelled: () => !!(signal && signal.aborted) })
     if (!(signal && signal.aborted)) secondEntry = settled.entry
   }
   // ⛔ P3S: a CHANGE shows the deterministic readback of the RESULT and nothing the model wrote.
@@ -771,9 +859,18 @@ export function unavailableLines(res) {
 }
 
 /** Undo the last applied change. @returns null (nothing to undo) | `{state, entry}`. */
-export function undoTurn(cur, gateCtx = {}) {
+export function undoTurn(cur, gateCtx = {}, { keepFirstBuild = false } = {}) {
   if (!cur.history.length) return null
   const next = undoState(cur)
+  // ⭐⭐ (2026-12-07 diag Set H 4f75960, 3) UNDO NEVER EMPTIES A BUILD WITH A COMPANION. A formula with a JavaScript
+  // companion beside it: two Undo presses stepped back past the formula's own creation and the preview went EMPTY.
+  // With `keepFirstBuild` the step that would leave nothing on the bench is not taken; the member is told why.
+  // Asked for by the dock while a COMPANION rides beside the bench (`useIndicatorConversation.undo`): the build is the
+  // formula AND its companion, and Undo must never leave the preview empty under it. Without one, the second Undo
+  // after a first build still goes back to before the build, as the dock always did.
+  if (keepFirstBuild && cur.working && !next.working) {
+    return { state: cur, unchanged: true, entry: { role: 'uct', kind: 'undo', lines: [NO_EARLIER_BUILD, NOTHING_CHANGED] } }
+  }
   const after = readback(next.working, next, gateCtx)
   return { state: next, entry: { role: 'uct', kind: 'undo', lines: next.working
     ? ['Undid the last change.', ...(after.outputs || []).map((o) => (o.phrase ? `${o.name || o.label} — ${o.phrase}` : o.sentence)).filter(Boolean)]

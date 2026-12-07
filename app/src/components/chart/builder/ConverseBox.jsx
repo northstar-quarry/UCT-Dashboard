@@ -48,7 +48,7 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, settingTurn } from './authoring/authoringSession'
+import { nameFromAssistant, settingTurn, typedUndoTurn } from './authoring/authoringSession'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -106,6 +106,12 @@ function FlipPicture({ caption, outputs, testId }) {
 }
 
 /** Deterministic words for the engine's own disclosures (not model prose). */
+/** ⭐ LEARNING LOOP P2 — what the door learned from the member's repeated edits this turn (its own sentences). */
+export function learnedLines(res) {
+  const learned = res && Array.isArray(res.learned) ? res.learned : []
+  return learned.map((l) => (l && typeof l.said === 'string' ? l.said.trim() : '')).filter(Boolean)
+}
+
 function changeLine(c) {
   switch (c.kind) {
     case 'type-changed': return `${c.output} is now ${c.to} (was ${c.from}).`
@@ -381,13 +387,23 @@ export default function ConverseBox({
       setPartial(null)
       return
     }
+    // ⭐ (2026-12-06, diag fc76b4b class U) a typed "undo" restores the previous build here, never asks the writer
+    const typedUndo = typedUndoTurn(before, words, gateCtx)
+    if (typedUndo) {
+      if (typedUndo.state) commit(typedUndo.state)
+      setPartial(null)
+      for (const e of typedUndo.entries) say(e)
+      return
+    }
     setBusy(true)
     setMarkHold(null)
     try {
       // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
       if (marksOf(before.working).length) await loadMarkCompute().catch(() => LOAD_FAILED)
       // ⭐⭐ (2026-12-02) the editor's script rides with the turn and its repairs while no formula is on the bench
-      const carried = !before.working && opensScripts && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
+      // ⭐ (2026-12-06, diag fc76b4b class V) ...and a companion split off beside the bench rides with it too
+      const carried = (!before.working || (workingScript && workingScript.companion)) && opensScripts
+        && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
       let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
@@ -455,6 +471,9 @@ export default function ConverseBox({
         return
       }
       if (gaps.length) say({ role: 'uct', kind: 'gaps', lines: gaps })
+      // ⭐ LEARNING LOOP P2 — a change the member made twice is now their preference: said once, here
+      const learned = learnedLines(res)
+      if (learned.length) say({ role: 'uct', kind: 'learned', lines: learned })
       // ⭐ 2026-11-17 — THE ASSISTANT'S NAME, HERE TOO. The turn that CREATES the indicator keeps the
       // assistant's name when the derived one is unreadable (`readableName.js`, the dock's rule): a
       // member read "EMA 10 · EMA 21 +2" on the chart for "EMA 10/21 Trend". The host shows it in its
@@ -464,7 +483,7 @@ export default function ConverseBox({
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk, commit])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return

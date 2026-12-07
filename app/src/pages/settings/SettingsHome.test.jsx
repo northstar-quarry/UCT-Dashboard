@@ -75,3 +75,23 @@ describe('<SettingsHome>', () => {
     expect(screen.getByText(/All set/)).toBeTruthy()
   })
 })
+
+describe('<SettingsHome> changed from default', () => {
+  it('lists changes with Open and Reset; Reset writes the default; nothing changed shows no section', async () => {
+    const { vi } = await import('vitest')
+    const onGo = vi.fn(); const onReset = vi.fn()
+    const base = { sections: [], status: {}, needs: [], user: { display_name: 'A' }, planLine: 'Pro', onGo }
+    const { rerender } = render(<SettingsHome {...base} />)
+    expect(screen.queryByText('Changed from default')).toBeNull()
+    rerender(<SettingsHome {...base} onReset={onReset} changed={[
+      { key: 'theme', label: 'Theme', now: 'Light', section: 'appearance', card: 'appearance', reset: 'oled' },
+      { key: 'chart_settings', label: 'Chart look', now: 'Custom', section: 'charts', card: 'chartSettings', reset: null },
+    ]} />)
+    expect(screen.getByText('Changed from default')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Theme' }))
+    expect(onReset).toHaveBeenCalledWith('theme', 'oled')
+    expect(screen.queryByRole('button', { name: 'Reset Chart look' })).toBeNull()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Open' })[1])
+    expect(onGo).toHaveBeenCalledWith('charts', 'chartSettings')
+  })
+})

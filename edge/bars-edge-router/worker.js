@@ -39,7 +39,7 @@ import { isStreamPath, handleStream } from "./stream.js";
 import { isBarsHistoryPath, handleBarsHistory } from "./bars_history.js";
 import { referenceRouteOf, handleReference } from "./reference.js";
 import { BARS_TIER_ORIGIN, readTail, TIER_FAILED, TIER_SHED_HEADER, isDeliberateTierShed, tierAuthHeaders,
-         TIER_ORIGIN_HEADER } from "./tail.js";
+         TIER_ORIGIN_HEADER, TIER_HANDOFF, isTierHandoff } from "./tail.js";
 
 // One authority for the tier's address: the shared-tail entrypoint (tail.js) asks the same one.
 const BARS_ORIGIN = BARS_TIER_ORIGIN;
@@ -119,6 +119,32 @@ export function makeTierBreaker(now = () => Date.now()) {
   };
 }
 export const TIER_BREAKER = makeTierBreaker();
+
+// A symbol the tier handed to web (a currency pair, tail.js TIER_HANDOFF) is asked of web directly for a while: the
+// tier would only say "ask web" again, one wasted hop per read (measured 2026-12-06: IQUSD 241 ms through the tier's
+// handoff against ~70 ms asked of web). Per isolate, bounded, and it expires, so a symbol that becomes a stock is
+// asked of the tier again.
+export const HANDOFF_REMEMBER_MS = 10 * 60 * 1000;
+export const HANDOFF_REMEMBER_MAX = 2000;
+export function makeHandoffMemory(now = () => Date.now()) {
+  const until = new Map();
+  return {
+    has(ticker) {
+      const t = until.get(ticker);
+      if (t == null) return false;
+      if (now() < t) return true;
+      until.delete(ticker);
+      return false;
+    },
+    add(ticker) {
+      if (until.size >= HANDOFF_REMEMBER_MAX && !until.has(ticker)) until.delete(until.keys().next().value);
+      until.set(ticker, now() + HANDOFF_REMEMBER_MS);
+    },
+    reset() { until.clear(); },
+  };
+}
+export const HANDED_TO_WEB = makeHandoffMemory();
+export const HANDOFF_EDGE = "web-handoff";
 
 // ⛔⛔ A `history_rev`-BEARING READ HEDGES TO WEB ONLY WHEN THE TIER IS REALLY STUCK (2026-11-21, measured).
 // `/api/bars/<sym>` JSON carries the bar contract's `history_rev`, and that number is comparable only
@@ -239,6 +265,7 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
   const webAc = new AbortController();
   const tierTimer = setTimeout(() => tierAc.abort(), timeoutMs);
   let why = "web-fallback";
+  let handedOff = false;        // the tier ANSWERED "web serves this" (a pair): web is asked, the breaker is left alone
   let openWeb;
   const webGate = new Promise((res) => { openWeb = res; });
   const hedgeable = HEDGE_METHODS.has(String(opts.method || "GET").toUpperCase());
@@ -254,10 +281,11 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
       tierOpts.headers = h;
     }
     const r = await fetchImpl(tierUrl, tierOpts);
+    if (isTierHandoff(r)) { handedOff = true; throw new Error("bars-api handoff"); }
     if (r.status >= 500 && !(await isDeliberateTierShed(r))) throw new Error("bars-api " + r.status);
     return { src: "tier", r };
   })();
-  tierP.catch(() => { why = "web-fallback"; openWeb(); });   // a tier failure asks web now
+  tierP.catch(() => { why = handedOff ? HANDOFF_EDGE : "web-fallback"; openWeb(); });   // a tier failure (or handoff) asks web now
   const webP = webGate.then(() => fetchImpl(webUrl, webOptsFor(opts, webAc.signal)))
     .then((r) => ({ src: "web", r }));
 
@@ -273,7 +301,7 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
   if (won.src === "tier") webAc.abort(); else tierAc.abort();
   // Web answered for a tier that failed or was out-waited by the hedge: stop asking it for a while.
   // A history_rev read that web won by its LONG hedge: the tier is effectively down, a window they honour.
-  if (won.src === "web" && hedgeable && breaker) breaker.open(historyRev && why === "web-hedge" ? "web-hedge-long" : why);
+  if (won.src === "web" && hedgeable && breaker && !handedOff) breaker.open(historyRev && why === "web-hedge" ? "web-hedge-long" : why);
   const out = new Response(won.r.body, won.r);
   out.headers.set("X-Bars-Edge", won.src === "tier" ? "tier" : why);
   return out;
@@ -298,6 +326,16 @@ async function routeTier(fetchImpl, tierUrl, webUrl, opts, { timeoutMs, hedgeMs,
 // answers from its own registry, so a stale entry costs a redirect and nothing more.
 const MARKET_INDICATOR_SYMBOLS = new Set([
   "VIX9D", "VIX3M", "VIX6M", "VVIX", "VXN", "RVX", "SKEW", "NAAIM",
+]);
+
+// ⛔⛔ THE CONVENTIONAL A/D TICKERS (2026-12-06, owner on production: USAD / NSAD charts blank, UCTAD fine). The same
+// lesson a third time: `USAD`, `NSAD`, `NYAD` are bare-word ALIASES of breadth ids (`US:NA`, `NASDAQ:NA`, `NYSE:NA`),
+// the tier answered them `bars: []` (`no_data`), and only `UCTAD` reached web because it starts with "UCT". The chart
+// now fetches the canonical id (`canonicalBreadthSymbol`); this keeps any other caller that holds the alias (a saved
+// layout before the registry lands, a watchlist, the UCT Agent) on web too. `tests/test_breadth_ad_edge_routing.py`
+// pins it to `breadth_symbols.AD_TICKERS` (and the `$` spellings `library_aliases` resolves).
+const BREADTH_AD_ALIASES = new Set([
+  "USAD", "$USAD", "NYAD", "$NYAD", "NSAD", "$NSAD",
 ]);
 
 // ── tier 5xx classification (2026-11-10) ────────────────────────────────────
@@ -573,7 +611,8 @@ export default {
     // indicators that have no syntax to recognise them by.
     const isBreadth = ticker.startsWith("UCT")
       || ticker.includes(":")
-      || MARKET_INDICATOR_SYMBOLS.has(ticker);
+      || MARKET_INDICATOR_SYMBOLS.has(ticker)
+      || BREADTH_AD_ALIASES.has(ticker);
 
     const headers = new Headers(request.headers);
     headers.delete("host");
@@ -614,6 +653,16 @@ export default {
 
     if (isBreadth) return fetch(target(WEB_ORIGIN), opts);
 
+    // the tier's handoff (a currency pair): web answers this read, and the breaker is not touched
+    const viaWeb = async () => {
+      const r = await fetch(target(WEB_ORIGIN), webOptsFor(opts));
+      const out = new Response(r.body, r);
+      out.headers.set("X-Bars-Edge", HANDOFF_EDGE);
+      return out;
+    };
+    const readOnly = HEDGE_METHODS.has(request.method);
+    if (readOnly && HANDED_TO_WEB.has(ticker)) return viaWeb();
+
     // ⭐ THE SHARED TAIL (tail.js, 2026-11-28): an ENTITLED chart read is answered from a copy at most a few
     // seconds old when one exists, else fills it from the tier. Unentitled reads never reach it and take the
     // path below unchanged; any failure of the copy is also the path below.
@@ -626,6 +675,7 @@ export default {
         // that IS a tier failure. Asking the tier again below would wait the same hedge twice and double the
         // load on a struggling bars-api; open the breaker, and the path below goes to web first.
         if (shared === TIER_FAILED) TIER_BREAKER.open("web-fallback");
+        else if (shared === TIER_HANDOFF) { HANDED_TO_WEB.add(ticker); return viaWeb(); }
         else if (shared) return shared;
       } catch (_e) { /* the copy failing is the old path */ }
     }
@@ -636,7 +686,9 @@ export default {
     // client already treats as "nothing now".
     if (isPrefetchRead(url, request.method) && TIER_BREAKER.isOpen()) return breakerShed();
 
-    return routeToTier((u, o) => fetch(u, o), target(BARS_ORIGIN), target(WEB_ORIGIN), opts,
-                       { ...hedgeFor(url.pathname), tierHeaders: tierAuthHeaders(env) });
+    const routed = await routeToTier((u, o) => fetch(u, o), target(BARS_ORIGIN), target(WEB_ORIGIN), opts,
+                                     { ...hedgeFor(url.pathname), tierHeaders: tierAuthHeaders(env) });
+    if (readOnly && routed.headers.get("X-Bars-Edge") === HANDOFF_EDGE) HANDED_TO_WEB.add(ticker);
+    return routed;
   },
 };

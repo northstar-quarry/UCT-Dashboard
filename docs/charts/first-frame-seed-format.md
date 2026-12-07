@@ -185,6 +185,18 @@ by code point) and do not overlap; a pack is a pure function of its inputs.
 treats every copy as it always did. A reader that knows them refuses a file whose `whole` is not `true`
 or whose `partial` is not a list of strings (`ffseed_format.read_trailer`, `codec.wholeOf`).
 
+**`rth_whole` (2026-12-07, intraday packs only, OPTIONAL).** A list of the pack's symbols whose window is EVERY
+regular-session bar the server can serve of them at this timeframe: a thin or young ticker, packed with fewer rows
+than `depth` from every row the store holds, and proved to have nothing older (`ffseed_intraday.whole_series`: the
+depth request for it began at or before the serve path's own reach, `bars_fetch` max_lookback, or the symbol's first
+daily bar lies 7 or more days inside that request). A device paints such a copy at once in a regular-hours view
+however few rows it holds (`barStore/prefetch._viewRows`); without the name a copy short of 600 rows waits for the
+server. It is not `whole`: the copy holds the regular session only, so no join is skipped on it. Written only when a
+symbol is named. An older reader ignores it (section 8); a reader that knows it refuses a file whose list is empty,
+is not a list of strings, names a symbol the file does not hold, or sits on a D / W / M pack
+(`ffseed_format.read_trailer`, `codec.rthWholeOf`). The delta carries the new pack's list the same way as `whole`
+(section 10). `FFSEED_RTH_WHOLE=0` on the worker stops the builder naming any symbol.
+
 Symbol entry, 10 non-negative integers:
 
 | # | field    | meaning                                                                      |
@@ -406,7 +418,12 @@ build (`ffseed.nightly`) therefore runs, in order:
    part, so summed minutes fall 1 to 5 shares short of the provider's own 5m / 15m bar (measured).
    Two requests a symbol (~7,300 a night), 2 threads (`FFSEED_INTRADAY_WORKERS`), at most 90 min
    (`FFSEED_INTRADAY_DEADLINE_S`); `FFSEED_INTRADAY_BACKFILL=0` turns it off (the build then refuses
-   those timeframes). What it proved is the ledger `<DATA_DIR>/ffseed_intraday_complete.json`: per
+   those timeframes). **A thin day (2026-12-07):** a symbol whose answer holds no bar of the session
+   is also proven complete when its stored daily shows under `FFSEED_THIN_DAY_SHARES` shares that
+   day (default 1,000; 0 = off) and no intraday record of the day carries a share of volume: a day
+   of odd-lot prints, which the provider's intraday need not hold and `/api/bars` answers the same
+   way. Counted `thin`; the builder packs it like a quiet symbol (measured before the rule: 1,357
+   symbols' 5m in no pack). What it proved is the ledger `<DATA_DIR>/ffseed_intraday_complete.json`: per
    timeframe and symbol `[the store's revision of the series right after the pass's write, the first
    day written, the check instant of the rows written]` (the instant since 2026-11-22), so any later
    write voids the entry. A 30m / 60m re-derived from a 15m an earlier pass proved is written with that

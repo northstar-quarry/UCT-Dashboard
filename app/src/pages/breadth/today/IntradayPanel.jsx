@@ -16,9 +16,10 @@ import {
   SESSION_SECONDS, OPT_LABELS, TITLE_MAX,
   clipToSession, axisTicks, clockLabel, seriesStats, niceTicks, yDomain, indexAt, spreadTags,
   fmtPanel, fmtChange, fmtAxis, changeTone, changeToneOf, panelOpts, panelColor, smoothForDisplay, lightSmooth, monotonePath, linearPath,
-  pairNet, NET_KEY, netPath, UP_KEY, DOWN_KEY, toneVars, universeShort,
+  pairNet, NET_KEY, netPath, UP_KEY, DOWN_KEY, toneVars, universeShort, startClock,
 } from './intradayPanels'
 import styles from './IntradayGrid.module.css'
+import SectorBars from './SectorBars'
 
 // (owner 2026-12-02) the axis column starts COL_X past the plot, so the end dot (r 5.5) never touches the value chip
 const COL_X = 14
@@ -233,10 +234,11 @@ function IntradayPanel({
       const chg = shown - s.stats.base
       const tone = changeTone(chg, changeToneOf(s))
       value = <span className={styles.bigValue} data-testid="panel-now">{fmtPanel(vdef.kind, shown)}</span>
-      const since = vdef.lateStart ? 'since 9:35' : 'since open'
+      const at = startClock(vdef.startMin)
+      const since = vdef.lateStart ? `since ${at}` : 'since open'
       change = changeEl(unsigned(fmtChange(vdef.kind, chg)), tone, s.stats.baseIsPrior ? null : since,
         s.stats.baseIsPrior ? 'Change vs the prior close'
-          : vdef.lateStart ? 'Change since 9:35 (the line starts once the day has a range)' : 'Change since the open')
+          : vdef.lateStart ? `Change since ${at} (the line starts once the day has a range)` : 'Change since the open')
       detail = hv ? (
         <span className={styles.faint}>at {clockLabel(hv.t)}</span>
       ) : asNet ? (
@@ -301,7 +303,7 @@ function IntradayPanel({
             {def.custom && def.about && (
               <InfoDot title={def.label}>
                 <p>{def.about}</p>
-                <InfoRow k="Your metric">Built from your description and counted across the UCT universe every minute.</InfoRow>
+                <InfoRow k="Your metric">Built from your description and counted across {(def.universe ?? 'uct') === 'us' ? 'U.S. stocks' : `${universeShort(def.universe ?? 'uct')} stocks`} every 2 seconds{def.by ? `, split by ${def.by}` : ''}.</InfoRow>
               </InfoDot>
             )}
             {/* (owner 2026-12-01) the default universe's chip is quiet until the card is hovered: on all six it was noise */}
@@ -332,6 +334,7 @@ function IntradayPanel({
           )}
         </div>
       </div>
+      {def.by ? <SectorBars def={def} live={live} /> : (
       <div className={styles.plot} ref={boxRef} onPointerMove={onMove} onPointerLeave={() => onHover(null)}
            data-testid="panel-plot">
         {size && geom && (
@@ -474,6 +477,7 @@ function IntradayPanel({
           <div className={styles.noData} data-testid="panel-empty">{emptyNote ?? 'No intraday samples for this metric'}</div>
         )}
       </div>
+      )}
     </section>
   )
 }

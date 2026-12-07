@@ -58,7 +58,8 @@ More output types, each drawn by the chart:
   object is refused.
 - `fill`: the area between two edges, `between: [a, b]`, each a `line`, `histogram` or `value` output, or a built-in
   series (`'close'`, `'high'`, `'hl2'`, ...): `band: { type: 'fill', between: ['ema', 'close'], color: '#26a69a33' }`.
-  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`).
+  Return a colour for that bar, `null` (no fill on this bar), or nothing (its declared `color`). A GRADIENT FILL is
+  this: return a per-bar colour whose alpha (or hue) deepens with the distance between the edges.
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
 - `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
@@ -107,8 +108,10 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.session`: the bar's NEW YORK trading session, never the UTC date: `day` ("2026-11-27"), `minute` (minutes after New York midnight; 570 is 09:30, 960 is 16:00; `null` on a daily or longer chart), `weekday` (0 is Sunday), `regular` (inside 09:30 to 16:00 on a weekday; always `true` on a daily chart) and `isNew` (the first bar of its day). Split, count and compare sessions with `bar.session.day` and `isNew`, and "the same time of day" with `minute`; never with `bar.time` arithmetic.
 - `bar.input.<key>`: the member's setting (its `default` unless changed).
 - `bar.alert(message)`: an alert event on THIS bar, with a message built from this bar's values
-  (`bar.alert('Close ' + bar.close.toFixed(2) + ' crossed the 21 EMA')`). An alert armed on "the script's alert()
-  calls" fires once per closed bar that calls it, carrying the message. Call it only on the bars the event happens.
+  (`bar.alert('Close ' + bar.close.toFixed(2) + ' crossed the 21 EMA')`). An alert armed on "the script's
+  bar.alert() messages" fires once per closed bar that calls it, carrying the message. Call it only on the bars the event happens.
+  When the member asks for an alert that SAYS something ("alert me with the price", "tell me which level broke"), call
+  `bar.alert(...)` with that text and say in the reply that they arm it as "the script's bar.alert() messages".
 - `bar.past(source, k = 1)`: the value of a series `k` bars ago, or `null` before the history starts.
 - `bar.set(name, value)`: records `value` as this bar's value of a series called `name` (letters, digits, `_`), so the
   helpers and `bar.past` can read its history. Set it on every bar you read it on, BEFORE reading it on that bar.
