@@ -1006,7 +1006,8 @@
     },
     {
       "id": "chart.setETF.long",
-      "source": "C3 chart.setETF (#4153, AUDIT-2 authored 12-07): the chart header's leveraged / inverse switcher; board ONE shows NVDA and the capreg harness serves ONE invented NVDA family (NVUP 2x / NVU3 3x long, NVDN 2x short; best_long NVUP, best_short NVDN). The fund is read from UCT, never named by the model. long, no leverage said: the most liquid long (best_long).",
+      "source": "C3 chart.setETF (#4153, AUDIT-2 authored 12-07): the chart header's leveraged / inverse switcher; board ONE shows NVDA and the capreg harness serves ONE invented NVDA family (NVUP 2x / NVU3 3x long, NVDN 2x short; best_long NVUP, best_short NVDN). The fund is read from UCT, never named by the model. long, no leverage said: the most liquid long (best_long). Dark: chart.setETF is registered only while UCT_AGENT_ROUTING_59_ENABLED is on (owner D2 12-07; #4153 flag rework)",
+      "kinds": "ALL",
       "capabilities": [
         "chart.setETF"
       ],
@@ -1052,7 +1053,8 @@
     },
     {
       "id": "chart.setETF.short",
-      "source": "C3 chart.setETF (#4153, AUDIT-2 authored 12-07): the chart header's leveraged / inverse switcher; board ONE shows NVDA and the capreg harness serves ONE invented NVDA family (NVUP 2x / NVU3 3x long, NVDN 2x short; best_long NVUP, best_short NVDN). The fund is read from UCT, never named by the model. short, no leverage said: the most liquid short (best_short).",
+      "source": "C3 chart.setETF (#4153, AUDIT-2 authored 12-07): the chart header's leveraged / inverse switcher; board ONE shows NVDA and the capreg harness serves ONE invented NVDA family (NVUP 2x / NVU3 3x long, NVDN 2x short; best_long NVUP, best_short NVDN). The fund is read from UCT, never named by the model. short, no leverage said: the most liquid short (best_short). Dark: chart.setETF is registered only while UCT_AGENT_ROUTING_59_ENABLED is on (owner D2 12-07; #4153 flag rework)",
+      "kinds": "ALL",
       "capabilities": [
         "chart.setETF"
       ],
