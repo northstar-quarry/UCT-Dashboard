@@ -8432,6 +8432,9 @@ def compacted_views(view: Any) -> List[Tuple[str, Dict[str, Any]]]:
 def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
               state: Mapping[str, Any], snippets: List[Mapping[str, str]]) -> str:
     """The ONE place request data enters the conversation."""
+    from api.services import cookbook
+    # ⭐ (2026-12-07) the cookbook blocks the request names, in the formula lane's terms (UCT's text, never the member's)
+    blocks = cookbook.text(cookbook.blocks_for(message), "formula")
     return "\n\n".join([
         DATA_PREAMBLE,
         _block(REQUEST_BLOCK, message),
@@ -8439,7 +8442,7 @@ def user_turn(message: str, notes: Mapping[str, Any], view: Mapping[str, Any],
         _block("uct_indicator_data", view),
         _block("uct_authoring_state", state),
         _block("uct_recent_turns", snippets),
-    ])
+    ] + ([_block("uct_cookbook", blocks)] if blocks else []))
 
 
 # --------------------------------------------------------------------------- #
