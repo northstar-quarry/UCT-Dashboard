@@ -92,7 +92,7 @@ function indicator(def) {
 }
 // ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
 // averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
-// time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (`__src`).
+// time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (__src).
 var __dataSeries = null;
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
 var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
