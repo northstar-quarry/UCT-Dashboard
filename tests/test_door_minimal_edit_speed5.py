@@ -1,7 +1,7 @@
 """speed5 (2026-12-07, diag a8476a4): a small edit re-sent whole is repaired for the minimal ops, only while it fits.
 
 Mutants this file must kill:
-  RE-1 `REEMIT_OPS_CHARS` raised past any patch (the guard never fires)       -> test_a_reemitted_small_edit_is_repaired
+  RE-1 `REEMIT_OPS_CHARS` raised past any patch (the guard never fires)       -> test_check_minimal_edit_*
   RE-2 the call site checks on `final` / always (repairs past the hint budget) -> test_no_room_accepts_the_patch_as_it_is
   RE-3 the heavy exemption dropped                                          -> test_a_heavy_ask_is_never_checked
 """
@@ -47,9 +47,14 @@ def test_a_heavy_ask_is_never_checked(conv):
     conv.check_minimal_edit(env(1, BIG), heavy, _view())
 
 
+#: a VALID patch for the converse runs (the door refuses a formula as deep as `BIG`), past a threshold lowered to it
+MID = [{"op": "set_output_tree", "output": "value", "tree": _deep(4)}]
+
+
 def test_a_reemitted_small_edit_is_repaired(conv, model, monkeypatch):
     monkeypatch.setattr(conv, "soft_repair_fits", lambda *_a: True)
-    client = model([emits(env(1, BIG)), emits(env(1, SMALL))])
+    monkeypatch.setattr(conv, "REEMIT_OPS_CHARS", 100)
+    client = model([emits(env(1, MID)), emits(env(1, SMALL))])
     r = conv.converse("make the line thicker", user_id="u1", view=_view())
     assert len(client.calls) == 2, (r.get("gate"), r.get("reason"))
     assert r["ok"] is True and r["envelope"]["ops"] == SMALL
@@ -57,7 +62,8 @@ def test_a_reemitted_small_edit_is_repaired(conv, model, monkeypatch):
 
 def test_no_room_accepts_the_patch_as_it_is(conv, model, monkeypatch):
     monkeypatch.setattr(conv, "soft_repair_fits", lambda *_a: False)
-    client = model([emits(env(1, BIG)), emits(env(1, SMALL))])
+    monkeypatch.setattr(conv, "REEMIT_OPS_CHARS", 100)
+    client = model([emits(env(1, MID)), emits(env(1, SMALL))])
     r = conv.converse("make the line thicker", user_id="u1", view=_view())
     assert len(client.calls) == 1, (r.get("gate"), r.get("reason"))
-    assert r["ok"] is True and r["envelope"]["ops"] == BIG
+    assert r["ok"] is True and r["envelope"]["ops"] == MID
