@@ -354,7 +354,7 @@ export function resolveFollowUpOps(text, { host, memory, epoch = null, created =
       // (back-to-before is dark behind the in-plan key: no sealed pass took it)
       if (!before || !inplanOn()) return null
       const attr = /\b(time ?frame|interval)\b/i.test(value) ? 'tf' : /\b(symbol|ticker|stock)\b/i.test(value) ? 'symbol' : null
-      const changed = new Set((last.ops || []).map(o => (o.action === 'chart.setTimeframe' ? 'tf' : o.action === 'chart.setSymbol' ? 'symbol' : null)).filter(Boolean))
+      const changed = new Set((last.ops || []).map(o => (o.action === 'chart.setTimeframe' ? 'tf' : (o.action === 'chart.setSymbol' || o.action === 'chart.setETF') ? 'symbol' : null)).filter(Boolean))
       const ops = []
       for (const ref of refs) {
         const was = before[ref]

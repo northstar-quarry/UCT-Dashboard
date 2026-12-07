@@ -2,8 +2,8 @@
  "generatedBy": "app/src/agent/qa/capabilityRegression/inventory.test.js (UPDATE_CAPREG=1)",
  "catalog": {
   "all": 305,
-  "withProductionKinds": 268,
-  "darkGated": 37
+  "withProductionKinds": 267,
+  "darkGated": 38
  },
  "totals": {
   "capabilities": 305,
@@ -91,26 +91,6 @@
    "level": "a",
    "intent": "widget.readOptions",
    "phrasing": "how is that one set right now"
-  },
-  {
-   "id": "GAP-HEADERSTAT-V1-ROUTE",
-   "router": "v1",
-   "reason": "v1 ONLY (the kill-switch fallback): measured 2026-12-07 by AUDIT-1, v1 routing does not send the charts group for this wording; the model can still ask for the group (need_groups). Routing v2 (production) reaches chart.setHeaderStatLook",
-   "owner": "agent-lead",
-   "mode": "\"bold the market cap stat and bump it to size L\" → chart.setHeaderStatLook",
-   "level": "a",
-   "intent": "chart.setHeaderStatLook.marketCapBoldLarge",
-   "phrasing": "bold the market cap stat and bump it to size L"
-  },
-  {
-   "id": "GAP-HEADERSTAT-V1-ROUTE",
-   "router": "v1",
-   "reason": "v1 ONLY (the kill-switch fallback): measured 2026-12-07 by AUDIT-1, v1 routing does not send the charts group for this wording; the model can still ask for the group (need_groups). Routing v2 (production) reaches chart.setHeaderStatLook",
-   "owner": "agent-lead",
-   "mode": "\"make Market Cap stand out up top: bold, large\" → chart.setHeaderStatLook",
-   "level": "a",
-   "intent": "chart.setHeaderStatLook.marketCapBoldLarge",
-   "phrasing": "make Market Cap stand out up top: bold, large"
   },
   {
    "id": "GAP-C5-RESIZE-WIDTH-ROUTE",
@@ -1739,7 +1719,7 @@
     "phrasings": []
    }
   },
-  "chart.setHeaderStatLook": {
+  "chart.setETF": {
    "domain": "chart",
    "group": "charts",
    "target": "chart",
@@ -1763,31 +1743,41 @@
     "multiStep": false,
     "phrasings": true
    },
-   "phrasings": 4,
+   "phrasings": 6,
    "evidence": {
     "nl": [
-     "chart.setHeaderStatLook.marketCapBoldLarge: \"make the market cap in the header bold and larger\"",
-     "chart.setHeaderStatLook.marketCapBoldLarge: \"bold the market cap stat and bump it to size L\"",
-     "chart.setHeaderStatLook.marketCapBoldLarge: \"in the info row, set market cap to large bold text\"",
-     "chart.setHeaderStatLook.marketCapBoldLarge: \"make Market Cap stand out up top: bold, large\""
+     "chart.setETF.long: \"switch NVDA to its leveraged ETF\"",
+     "chart.setETF.long: \"show the leveraged long version of NVDA\"",
+     "chart.setETF.long: \"swap this chart to NVDA's long leveraged ETF\"",
+     "chart.setETF.short: \"switch NVDA to its inverse ETF\"",
+     "chart.setETF.short: \"show the inverse version of NVDA\"",
+     "chart.setETF.short: \"swap this chart to NVDA's short ETF\""
     ],
     "routing": [
-     "chart.setHeaderStatLook.marketCapBoldLarge: \"make the market cap in the header bold and larger\"",
-     "chart.setHeaderStatLook.marketCapBoldLarge: \"in the info row, set market cap to large bold text\""
+     "chart.setETF.long: \"switch NVDA to its leveraged ETF\"",
+     "chart.setETF.long: \"show the leveraged long version of NVDA\"",
+     "chart.setETF.long: \"swap this chart to NVDA's long leveraged ETF\"",
+     "chart.setETF.short: \"switch NVDA to its inverse ETF\"",
+     "chart.setETF.short: \"show the inverse version of NVDA\"",
+     "chart.setETF.short: \"swap this chart to NVDA's short ETF\""
     ],
     "args": [
-     "corpus chart.setHeaderStatLook.marketCapBoldLarge"
+     "corpus chart.setETF.long",
+     "corpus chart.setETF.short"
     ],
     "execution": [
-     "chart.setHeaderStatLook.marketCapBoldLarge (c)"
+     "chart.setETF.long (c)",
+     "chart.setETF.short (c)"
     ],
     "receipt": [
-     "chart.setHeaderStatLook.marketCapBoldLarge (c)"
+     "chart.setETF.long (c)",
+     "chart.setETF.short (c)"
     ],
     "refusal": [],
     "permission": [],
     "undo": [
-     "chart.setHeaderStatLook.marketCapBoldLarge: undo restores"
+     "chart.setETF.long: undo restores",
+     "chart.setETF.short: undo restores"
     ],
     "multiStep": [],
     "phrasings": []

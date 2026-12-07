@@ -76,3 +76,17 @@ PR "agent/qa/capability-regression"._
 - Binds: ad86724245de5c8a->d720d8f0b0e67645
 - Why: as BASELINE:refuse.history.breadth-thrust.
 - Replacement protection: as BASELINE:refuse.history.breadth-thrust.
+
+### BASELINE:chart.setETF.long — dark while the 59-action routing budget is flag-gated (kinds ALL)
+- Date: 2026-12-07
+- Decided by: AUDIT-2 — technical decision under D-001 item 2, implementing owner decision D2 of 2026-12-07 (typed in the AUDIT-2 terminal, verbatim: "I approve increasing the Agent tool-list limit from 57 to 59, subject to independent review and real-AI validation. Preserve existing chart grid and calendar capabilities."); to be concurred by AUDIT-1 in its #4153 review
+- Binds: 0341a484aa3ff22f->c53f508d6bd6b61d
+- Why: until both an independent review GO and a real-AI validation result exist, 59 is not in force: chart.setETF is registered only while the server flag UCT_AGENT_ROUTING_59_ENABLED is on (#4153). The entry (authored by AUDIT-2 on #4153, never on master before it) therefore runs in the dark corpus (`"kinds": "ALL"`) instead of the production routing set. Nothing on master is removed or weakened; needs, model, expect and phrasings are byte-identical.
+- Replacement protection: the entry still runs routing / final state in the dark corpus (corpus.dark), and agentRouting59.test.jsx pins flag OFF = the exact base request (57 actions incl. chartGrid.set and calendar.day) and flag ON = 59 (a superset). When 59 is put in force, removing `"kinds": "ALL"` returns the entry to the production set (a new decision row).
+
+### BASELINE:chart.setETF.short — the same change, short side
+- Date: 2026-12-07
+- Decided by: AUDIT-2 — as BASELINE:chart.setETF.long
+- Binds: c9e1d246ed0d5ca1->82a4f4cb375dc989
+- Why: as BASELINE:chart.setETF.long.
+- Replacement protection: as BASELINE:chart.setETF.long.

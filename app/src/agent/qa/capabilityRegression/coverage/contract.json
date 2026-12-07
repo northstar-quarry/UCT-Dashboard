@@ -379,7 +379,7 @@
    ],
    "fast": false
   },
-  "chart.setHeaderStatLook": {
+  "chart.setETF": {
    "domain": "chart",
    "group": "charts",
    "target": "chart",

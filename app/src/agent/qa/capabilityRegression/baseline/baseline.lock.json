@@ -607,6 +607,46 @@
     }
    }
   },
+  "chart.setETF.long": {
+   "digest": "d543791e7d20f4d7",
+   "phrasings": {
+    "switch NVDA to its leveraged ETF": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show the leveraged long version of NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "swap this chart to NVDA's long leveraged ETF": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
+  "chart.setETF.short": {
+   "digest": "e58304aaef552beb",
+   "phrasings": {
+    "switch NVDA to its inverse ETF": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "show the inverse version of NVDA": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    },
+    "swap this chart to NVDA's short ETF": {
+     "digest": "44136fa355b3678a",
+     "gaps": [],
+     "modes": {}
+    }
+   }
+  },
   "charttype.line": {
    "digest": "e50ac96b761d1507",
    "phrasings": {

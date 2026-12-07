@@ -73,9 +73,10 @@ export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'rese
 export const kindsFor = (entry) => (entry?.kinds === 'ALL' ? ALL_KINDS : PROD_KINDS)
 export const isDark = (entry) => entry?.kinds === 'ALL'
 
-/** The /api/agent/config answer for a kinds list (coach on only for the whole catalog). */
+/** The /api/agent/config answer for a kinds list (coach, study and routing_59 — UCT_AGENT_ROUTING_59_ENABLED, routing59.js — on only for
+ *  the whole catalog). */
 export const configFor = (kinds) => ({ stream: false, nl1: false, data: true, scan: kinds.includes('screen.run'), data_kinds: kinds, news: true,
-  planner: 'v1', coach: kinds === ALL_KINDS, ...(kinds === ALL_KINDS ? { study: true } : {}) })
+  planner: 'v1', coach: kinds === ALL_KINDS, ...(kinds === ALL_KINDS ? { study: true, routing_59: true } : {}) })
 
 /** Registers the built-ins and the server-gated capabilities a server serving `kinds` would activate. */
 export async function registerCatalog(kinds = PROD_KINDS) {
