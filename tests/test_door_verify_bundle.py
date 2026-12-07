@@ -185,7 +185,7 @@ def test_IT_RUNS_a_refused_patch_is_skipped_silently(engine):
 def test_THE_BUDGET_p95_of_a_whole_check_is_within_1_5_s(engine):
     """The added time a member waits: the whole check (process start, bundle load, both runs, the five checks)."""
     times = {"pine": [], "formula": []}
-    for _ in range(3):
+    for _ in range(8):
         t = time.monotonic()
         dsv.verify_pine(SMA_PINE, "a 10 bar moving average", CHART)
         times["pine"].append(time.monotonic() - t)
