@@ -45,7 +45,8 @@ _SOURCE_WORDS = {
     "uct_exposure": "the Morning Wire's published rating",
     "cnn_fear_greed": "CNN's index as UCT records it",
     "cboe_putcall": "Cboe's ratio as UCT records it",
-    "aaii_spread": "the AAII survey as UCT records it",
+    # (2026-12-07) the survey is weekly: it says so in `_WEEKLY_RELEASE`'s words, so the door's release rule reads it
+    "aaii_spread": "the AAII survey as UCT records it, each week's release held until the next",
     "rsp_spy_ratio": "UCT's calculation from the two funds' closes",
     "iwm_qqq_ratio": "UCT's calculation from the two funds' closes",
 }
@@ -64,6 +65,12 @@ _MI_WORDS = {
 }
 
 
+#: ⭐⭐ (2026-12-07) A WEEKLY SERIES SAYS IT IS ONE VALUE PER RELEASE (COT, AAII, NAAIM), in the same words the FRED reads
+#: use (`_FRED_RELEASE`), so the door's release-averaging rule (`definition_conversation._release_cadences`) reads it as
+#: one and an N-bar average of it gets the release note. A daily series (breadth, volatility, McClellan) says nothing.
+_WEEKLY_RELEASE = "each week's release held until the next"
+
+
 def _market_indicator_reads() -> List[Dict[str, Any]]:
     from api.services.market_indicators import registry as mi
     out = []
@@ -78,7 +85,8 @@ def _market_indicator_reads() -> List[Dict[str, Any]]:
         charts = ["D", "W"] if s.frequency == "weekly" else ["D"]
         shown = f" ({s.display_symbol})" if s.display_symbol else ""
         out.append({"ticker": s.id, "family": f"mi_{s.family}", "field": s.id, "period": None, "venue": "bars",
-                    "words": f"{s.display}{shown} ({_MI_WORDS.get(s.family, 'UCT market data')})", "charts": charts})
+                    "words": (f"{s.display}{shown} ({_MI_WORDS.get(s.family, 'UCT market data')}"
+                              + (f"; {_WEEKLY_RELEASE})" if s.frequency == "weekly" else ")")), "charts": charts})
     return out
 
 

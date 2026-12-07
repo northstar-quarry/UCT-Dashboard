@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 follow-up to #4224: every release-stepped read (COT, AAII, NAAIM, UCT's AAII spread) is marked by its true cadence in the data catalogue, and the door reads the mark. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "RS-1",
+      "mutant": "the door reads no cadence off a UCT read's own words",
+      "file": "api/services/definition_conversation.py",
+      "from": "                                             or _SAYS_RELEASE_CADENCE.search(words))):",
+      "to": "                                             or False)):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
+      "expectRed": "test_a_release_stepped_read_is_marked_and_its_bar_average_gets_the_note"
+    },
+    {
+      "id": "RS-2",
+      "mutant": "the generator marks no weekly market indicator",
+      "file": "api/services/formula_data_reads_uct.py",
+      "from": "                              + (f\"; {_WEEKLY_RELEASE})\" if s.frequency == \"weekly\" else \")\")), \"charts\": charts})",
+      "to": "                              + \")\"), \"charts\": charts})",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
+      "expectRed": "test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does"
+    },
+    {
+      "id": "RS-3",
+      "mutant": "the generator marks every market indicator, daily ones too",
+      "file": "api/services/formula_data_reads_uct.py",
+      "from": "if s.frequency == \"weekly\" else \")\")), \"charts\": charts})",
+      "to": "if True else \")\")), \"charts\": charts})",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
+      "expectRed": "test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does"
+    },
+    {
+      "id": "RS-4",
+      "mutant": "the committed catalogue drops the weekly mark",
+      "file": "app/src/components/chart/engine/ast/formulaDataReadsUct.json",
+      "from": "\"AAII Bullish (the survey as of its publication; each week's release held until the next)\"",
+      "to": "\"AAII Bullish (the survey as of its publication)\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
+      "expectRed": "AAII:BULLS"
+    }
+  ]
+}

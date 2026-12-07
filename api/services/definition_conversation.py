@@ -3664,6 +3664,9 @@ _RELEASE_WORDS = (
 #: (`ECON:`, the econ registry) and the FRED reads (`FRED:`), each saying its cadence in its own words
 #: (`formula_data_reads_uct`: "each month's release ...") and so read by the same words as the agencies' EV-F reads.
 _RELEASE_UCT_PREFIXES = ("ECON:", "FRED:")
+#: ⭐⭐ (2026-12-07) Any other UCT read is a release series when the catalogue says its cadence in these words (COT, AAII,
+#: NAAIM, UCT's AAII spread: `formula_data_reads_uct._WEEKLY_RELEASE`). A daily read (breadth) says no such thing.
+_SAYS_RELEASE_CADENCE = re.compile(r"\beach (?:week|month|quarter)'s release\b", re.I)
 
 
 @functools.lru_cache(maxsize=1)
@@ -3681,11 +3684,13 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
     except Exception:                              # noqa: BLE001 -- the same
         uct = []
     reads = list(reads) + [r for r in uct if isinstance(r.get("ticker"), str)
-                           and r["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
+                           and (r["ticker"].startswith(_RELEASE_UCT_PREFIXES)
+                                or _SAYS_RELEASE_CADENCE.search(str(r.get("words") or "")))]
     out: Dict[str, Tuple[Optional[str], str]] = {}
     for r in reads:
         ticker, words, period = r.get("ticker"), str(r.get("words") or ""), r.get("period")
-        if not (isinstance(ticker, str) and ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)):
+        if not (isinstance(ticker, str) and (ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)
+                                             or _SAYS_RELEASE_CADENCE.search(words))):
             continue
         if period in ("FQ", "TTM"):
             out[ticker] = (None, "quarter")
