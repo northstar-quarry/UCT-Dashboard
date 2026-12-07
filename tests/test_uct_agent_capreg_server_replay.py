@@ -152,3 +152,38 @@ def test_control_an_unknown_target_still_asks():
     bad = {**row, "envelope": {**row["envelope"], "ops": [{**row["envelope"]["ops"][0], "target": "zz_unpublished"}]}}
     _, out = replay(bad)
     assert out["disposition"] == "clarify" and out["ops"] == [], out
+
+
+# ── PLAN REPAIR a3k (blind review F1, #4152): no correct plan is ever a target-kind fault ─────────────────────────────────────
+def _ctx_refs(row: dict) -> set[str]:
+    return {e["ref"] for v in row["context"].values() for e in (v if isinstance(v, list) else [v])}
+
+
+def _a3k(row: dict, ref_targets: dict | None) -> list[str]:
+    env = {"disposition": row["envelope"]["disposition"], "reply": "", "question": None, "unsupported_category": None,
+           "research": None, "ops": [dict(o) for o in row["envelope"]["ops"]]}
+    refs = _ctx_refs(row)
+    codes, errors = turn.plan_faults(env, turn.validate_manifest(row["capabilities"]), refs, turn.bounded_ref_targets(ref_targets, refs))
+    return [e for c, e in zip(codes, errors) if c == "a3k_target_kind"] if "a3k_target_kind" in codes else []
+
+
+def test_every_row_records_the_accepting_adapters_of_its_refs():
+    """The browser's refTargets (real buildContext, real adapters) is recorded for every kept ref, and is in bounds."""
+    missing = [_id(r) for r in ROWS if set((r.get("refTargets") or {})) != _ctx_refs(r)]
+    assert not missing, missing[:20]
+    dropped = [_id(r) for r in ROWS if turn.bounded_ref_targets(r["refTargets"], _ctx_refs(r)) is None]
+    assert not dropped, dropped[:20]
+
+
+def test_no_corpus_or_golden_plan_is_a_target_kind_fault():
+    """Every plan the corpus and the golden workflows expect to act, with the refTargets the real browser sent: ZERO a3k
+    (an adapter whose target is another kind than the ref it is given — gridCell takes a chart's ref — is never a fault)."""
+    bad = {_id(r): got for r in EXPECT_ACT if (got := _a3k(r, r.get("refTargets")))}
+    assert not bad, bad
+
+
+def test_control_a_ref_no_adapter_of_its_action_accepts_is_a3k():
+    row = next(r for r in EXPECT_ACT if r["envelope"]["disposition"] == "apply" and r["envelope"]["ops"]
+               and r["envelope"]["ops"][0]["target"] in _ctx_refs(r))
+    first = row["envelope"]["ops"][0]["target"]
+    assert _a3k(row, {**row["refTargets"], first: []})
