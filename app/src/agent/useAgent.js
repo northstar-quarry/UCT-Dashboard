@@ -37,6 +37,7 @@ import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, c
 import { screenWatchlistWidget } from './watchlistTarget'
 import { whichListView, LIST_VIEW_WHICH } from './whichWidget'
 import { resolveReferent, liveReferent, nameCandidates, nameConflict, NAME_WORDS_MAX, opCharts } from './referents'
+import { resolve as resolveTarget, stateFromMemory, onReferent } from './referentResolver'
 import { checkSpatialConstraints, excludedCharts, spatialConstraints, UNPLACED, withoutExcludedCharts, everyExceptSet, everyExceptNothing, nothingLeftText } from './spatialCheck'
 import { groundSymbols, groundingOf } from './nl/tickers'
 import { multiChartPlan, screenChartGrid, isWorkspaceRequest, gridChoiceFor, sideBySideScreen } from './multiChart'
@@ -2564,17 +2565,22 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           if (host?.charts?.selected?.() && !sw0.changed) return false
           if (sw0.changed && !sw0.subject) return false
           const sw = sw0
-          // ⭐ REFERENT RESOLVER, family 1 (C:/w/REFERENT-RESOLVER.md): words with no pronoun ("now log scale", "line chart too")
-          // are on the subject only when it is the LIVE referent — the one chart the immediately previous turn changed, landed
-          // cleanly, on this unchanged board — the words say nothing about which chart, and the plan is exactly that chart
-          if (sw.text === text && !/\bit\b/i.test(text)) {
-            const r = resolveReferent({ host, text, ops, memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) })
-            // ⭐ family 3: a company name grounded to the one chart the plan writes (no memory involved, so not held by atStart)
-            if (r.kind === 'name') return true
-            if (atStart) return false
-            return r.kind === 'referent'
+          // ⭐ S1 SHARED RESOLVER (referentResolver.js over referents.js, REFERENT-RESOLVER.md rev 2): outside a whole NLM-1 reading
+          // and without a "the one I just changed / the new one" binding, the subject counts ONLY through the resolver — the live
+          // referent of the IMMEDIATELY previous turn (landed, board unchanged, words that say nothing else about which chart, the
+          // plan EXACTLY that chart or set), or the one chart a company name grounds. This replaces the `\bit\b` gate: "it", "that
+          // one" and elided follow-ups ("now log scale") are judged by the same rule, so a stale subject (an unrelated turn since,
+          // a card, a failed step, a board changed by hand) never skips the rails because the words happened to say "it". The words are
+          // the panel's own subject reading (asSubjectWords: "that one" / "that chart" read as "it", exactly as the old path read them).
+          if (!sw.subject && !atStart) {
+            return onReferent({ host, words: sw.text, ops, state: stateFromMemory({ memory: memoryRef.current, host, epoch: epochOf(host) }) })
           }
-          const s = sw.subject ? { ref: sw.subject } : atStart ? (subjectAt ? { ref: subjectAt } : null) : memoryRef.current.subject('chart', epochOf(host))
+          if (sw.text === text && !/\bit\b/i.test(text)) {
+            // (atStart) a step of a whole NLM-1 reading: only family 3's company name, which reads no memory (unchanged)
+            const r = resolveReferent({ host, text, ops, memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) })
+            return r.kind === 'name'
+          }
+          const s = sw.subject ? { ref: sw.subject } : atStart ? (subjectAt ? { ref: subjectAt } : null) : null
           if (!s?.ref || !ops.length) return false
           // ⛔ G1b (AUDIT 11-23): only when the subject is the SOLE grounding — words that also name a chart (by ticker, place,
           // order, relation) are read by the rails, never "satisfied" by the subject
@@ -3432,7 +3438,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         // else (a click, a name, a pointer, a set, an indefinite chart, a stale or unclean turn) asks exactly as before.
         if (!fast.target?.position && !fast.target?.chart && !fast.target?.all && !fast.target?.refs && !fast.target?.ask && !ordAsk
           && candidates.length > 1 && candidates.length === charts.length) {
-          const meant = charts.filter(c => resolveReferent({ host, text, ops: fast.ops.map(o => ({ ...o, target: c.ref })), memory: memoryRef.current, epoch: epochOf(host), selected: selectedChart(host) }).kind === 'referent')
+          // (S1: the shared resolver; a SINGLE-chart referent only — a set referent never equals a one-chart plan, so it still asks)
+          const rstate = stateFromMemory({ memory: memoryRef.current, host, epoch: epochOf(host) })
+          const meant = charts.filter(c => { const r = resolveTarget({ slot: { kind: 'chart', role: 'target', action: fast.ops[0]?.action }, words: text, plan: fast.ops.map(o => ({ ...o, target: c.ref })), state: rstate, host }); return r.status === 'referent' && r.ids.length === 1 })
           if (meant.length === 1) {
             candidates = meant
             implicitTarget = `On ${meant[0].label || 'that chart'} — the chart you just changed.`
