@@ -589,6 +589,20 @@ async function defaultAnswerSavedValue({ indicator, ticker }) {
 /** Said when that answer could not be produced at all (its own refusals are said by it, by name). */
 export const SAVED_VALUE_UNREAD = 'I couldn’t read your saved indicator’s value just now, so no value is stated. Try again in a moment.'
 
+/** The door's whole-turn ceiling (`definition_conversation.TURN_CEILING_S`) and the margin a repair keeps, in ms. */
+export const TURN_CEILING_MS = 90_000
+export const TURN_MARGIN_MS = 5_000
+
+/**
+ * (2026-12-07 diag 262168a) Does a browser-refusal repair fit the turn: the first call took `firstMs`, the repair is
+ * expected to take as long, and both end inside `TURN_CEILING_MS` less `TURN_MARGIN_MS`?
+ * @param {number} firstMs
+ */
+export function repairFitsTurn(firstMs) {
+  const first = Number.isFinite(firstMs) && firstMs > 0 ? firstMs : 0
+  return first * 2 + TURN_MARGIN_MS <= TURN_CEILING_MS
+}
+
 /**
  * THE MODEL HALF OF A TURN — one `/converse` call; the server declares what the turn is
  * (`classifyTurn`). ANSWER / UNSUPPORTED / REFUSED are the assistant's words and nothing
@@ -604,6 +618,7 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
   // ⭐⭐ (2026-12-02) `script`: the WORKING SCRIPT (`workingScript.currentScriptOf`), sent with the turn and with every
   // repair of it, so the door's script lane changes that script instead of writing a new one from these words alone
   const carried = script ? { script } : {}
+  const askedAt = Date.now()
   const res = await converse({ message: words, state: before, gateCtx, snippets, signal, ...carried, ...(browserRefusal ? { browserRefusal } : {}), ...(readings ? { readings } : {}) })
   // ⭐ STOP (2026-11-16) — the member stopped waiting. Whatever came back (or did not) is
   // NOT read: no reply, no patch, no refusal. Checked on the signal as well as the gate,
@@ -719,8 +734,11 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // request costs at most one extra round trip. Whatever the repair turn says is what the member
     // reads, except the door's own refusal of it (an allowance, the network): that says nothing
     // about the request, so the member reads this engine's refusal instead.
+    // ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the repair is asked only when the turn so far
+    // plus a repair as long as the first call still ends inside the door's turn ceiling with a margin
+    // (`repairFitsTurn`); otherwise this engine's own refusal is the answer, said now
     const repairable = turn.outcome === OUTCOMES.CHANGE && !browserRefusal && !(signal && signal.aborted)
-      && turn.envelope && (result.errors || []).length > 0
+      && turn.envelope && (result.errors || []).length > 0 && repairFitsTurn(Date.now() - askedAt)
     if (!repairable) return refusal
     const again = await modelTurn(before, current, words, { snippets, gateCtx, converse, keepCreateName, keepCreateLabel, signal,
       browserRefusal: { envelope: turn.envelope, errors: (result.errors || []).map((e) => memberError(e).detail) } })

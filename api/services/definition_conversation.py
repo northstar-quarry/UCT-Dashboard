@@ -961,10 +961,33 @@ def turn_seconds_left() -> Optional[float]:
     return None if deadline is None else deadline - time.monotonic()
 
 
+#: ⭐⭐ (2026-12-07 diag 262168a) THE LONGEST MODEL CALL SO FAR IN THIS BOUNDED TURN, in seconds (0.0 before any).
+_TURN_LAST_CALL_S: "contextvars.ContextVar[float]" = contextvars.ContextVar("door_turn_last_call_s", default=0.0)
+#: the least a second call is expected to take when the calls so far were quick
+EXPECTED_SECOND_CALL_MIN_S = 20.0
+
+
+def note_call_seconds(seconds: Any) -> None:
+    """Record how long a model call of this bounded turn took (the longest is kept). Never raises."""
+    try:
+        _TURN_LAST_CALL_S.set(max(_TURN_LAST_CALL_S.get(), float(seconds)))
+    except Exception:                              # noqa: BLE001
+        pass
+
+
 def another_call_fits() -> bool:
-    """Is there room in this turn for one more model call (a repair, a transport retry)?"""
+    """Is there room in this turn for one more model call (a repair, a transport retry, a hand-off to another lane)?
+
+    ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL. Three turns ran past the 90 s ceiling: a patch
+    call handed to the JS writer, a script call re-asked after a long write, a browser-refused patch repaired, each a
+    second call as long as the first started with the first's length or less left. A further call now starts only when
+    the turn so far plus the call EXPECTED (as long as the longest call so far, at least `EXPECTED_SECOND_CALL_MIN_S`)
+    ends inside the ceiling with `TURN_MARGIN_S` to spare. Otherwise the lane answers deterministically."""
     left = turn_seconds_left()
-    return left is None or left >= CALL_MIN_SECONDS
+    if left is None:
+        return True
+    expected = max(EXPECTED_SECOND_CALL_MIN_S, _TURN_LAST_CALL_S.get())
+    return left >= CALL_MIN_SECONDS and left - TURN_MARGIN_S >= expected
 
 
 #: ⭐⭐ (2026-12-06 exam class A) A HINT REPAIR IS STARTED ONLY WHEN THE TURN STAYS INSIDE THIS. A hint repair (an
@@ -1076,6 +1099,7 @@ def _bounded_turn(run: Any, cancelled: threading.Event) -> Optional[Dict[str, An
 
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
+        _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         try:
             box["result"] = run()
         except BaseException:                      # noqa: BLE001 -- a thread never raises out
@@ -16426,6 +16450,11 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # runs it whatever its form; the Pine turn stays for what only Pine is asked for (pasted Pine, a named method, a
     # strategy, above) and answers here only when the JavaScript turn did not
     written = None
+    if not another_call_fits():
+        # ⭐⭐ (2026-12-07 diag 262168a) NO STACKED SECOND NEAR-BOUND CALL: the formula call left too little of the turn
+        # for a script lane's call as long as it. Answered now, honestly, with no further call.
+        trace["no_room_for_script_lane"] = True
+        return no_room_for_script(result)
     if js_open:
         written = js(keep=keep)
         if written.get("ok"):
@@ -16436,6 +16465,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             # member read a timeout after ~90 s. The first lane's own answer (its timeout, said) stands.
             trace["no_second_lane_after_timeout"] = True
             return result if lane_limit else written   # (diag class D) the formula answer, its false sentence dropped
+    if written is not None and not another_call_fits():
+        trace["no_room_for_script_lane"] = True     # (diag 262168a) no third call after a JS call that did not build
+        return written if js_said_why(written) and not lane_limit else no_room_for_script(result)
     scripted = script(keep=keep)
     if scripted.get("ok"):
         return scripted
@@ -17054,6 +17086,25 @@ def without_lane_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: ⭐⭐ (2026-12-07 diag 262168a) said when a script lane's call would not fit what is left of the turn
+NO_ROOM_FOR_SCRIPT_REPLY = ("This needs a script, and there was not enough time left in this turn to write one, so "
+                            "nothing changed. Ask again and it is written as a script first.")
+
+
+def no_room_for_script(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """The formula lane's answer when no script call fits the turn: a build it made stands; otherwise the member is told
+    plainly that nothing changed and that asking again writes the script (`NO_ROOM_FOR_SCRIPT_REPLY`). A NEW result."""
+    out = dict(result)
+    if out.get("ok") and out.get("disposition") == "change":
+        return out
+    if not out.get("ok"):
+        return {**out, "reason": NO_ROOM_FOR_SCRIPT_REPLY}
+    out["reply"] = NO_ROOM_FOR_SCRIPT_REPLY
+    if isinstance(out.get("envelope"), Mapping):
+        out["envelope"] = {**out["envelope"], "reply": out["reply"]}
+    return out
+
+
 def _is_a_decline(out: Mapping[str, Any]) -> bool:
     """A model's own decline: a script lane's declined gate, or a formula turn answering `unsupported`."""
     from api.services import script_conversation as sc
@@ -17445,7 +17496,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         rechecked = False                          # (review of #3838, 1) the refused attempt, checked again as the last
         try:
             _TURN_BOUND_CALL.set(False)
-            msg, in_tokens, out_tokens = _call_model_retrying(messages, cancelled)   # (T165) one transport retry
+            call_started = time.monotonic()
+            try:
+                msg, in_tokens, out_tokens = _call_model_retrying(messages, cancelled)   # (T165) one transport retry
+            finally:
+                note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) a timed-out call counts too
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
             gate = dc.model_failure_gate(exc)
