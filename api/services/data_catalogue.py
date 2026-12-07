@@ -1321,3 +1321,66 @@ def with_ttm_quarter_line(reply: Any) -> str:
     """The reply with the door's own sentence after it (the last attempt fails soft)."""
     text = str(reply or "").strip()
     return text if TTM_QUARTER_NOTE in text else (text + " " if text else "") + TTM_QUARTER_NOTE
+
+
+# ⭐⭐ (2026-12-07 speed5, blind honesty review) WHICH SHORT READINGS UCT HOLDS IS THE CATALOGUE'S ANSWER, NOT THE
+# MODEL'S. Two replies to the same ask said "two" and "three". The readings are the formula vocabulary's own rows
+# (`formulaDataReads.json`, fields UCT_SHORT_*/UCT_DAYS_TO_COVER), named by their own words.
+_SHORT_FIELD = re.compile(r"^UCT_(?:SHORT_|DAYS_TO_COVER)")
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+@lru_cache(maxsize=1)
+def short_readings() -> Tuple[str, ...]:
+    """The short readings UCT holds, by their catalogue names ("short interest", "days to cover", ...). () on a read
+    failure."""
+    try:
+        path = (Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine" / "ast"
+                / "formulaDataReads.json")
+        text = json.dumps(json.loads(path.read_text(encoding="utf-8")))
+        names = []
+        for m in re.finditer(r'"field": "([A-Z_]+)"', text):
+            if not _SHORT_FIELD.match(m.group(1)):
+                continue
+            row = text[text.rfind("{", 0, m.start()):text.find("}", m.end())]
+            w = re.search(r'"words": "the latest daily (.+?) \(', row)
+            if w and w.group(1) not in names:
+                names.append(w.group(1))
+        return tuple(names)
+    except Exception:                              # noqa: BLE001
+        return ()
+
+
+def short_readings_line() -> str:
+    names = short_readings()
+    if not names:
+        return ""
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"UCT holds {_NUMBER_WORDS[len(names)] if len(names) < 10 else len(names)} short readings: {listed}."
+
+
+#: A count the reply gives of the short readings UCT holds ("UCT holds two short readings").
+_SHORT_COUNT = re.compile(r"\b(holds?|has|have|carries|keeps|offers)\s+(zero|one|two|three|four|five|six|\d)\s+"
+                          r"((?:daily\s+)?short(?:[\s-]+(?:interest|selling|side))?\s+(?:readings?|figures?|series|"
+                          r"measures?|numbers?|datasets?|data\s+sets?))", re.I)
+
+
+def with_short_readings_said(reply: Any) -> str:
+    """The reply with any count of UCT's short readings set to the catalogue's, and the catalogue's sentence after it
+    when the reply speaks of short interest but does not name every reading. A reply silent on short data is untouched.
+    Never raises (the reply as it came)."""
+    text = str(reply or "")
+    try:
+        names = short_readings()
+        if not names or not re.search(r"\bshort[\s-]+(?:interest|volume|sale|readings?)\b|\bdays\s+to\s+cover\b",
+                                      text, re.I):
+            return text
+        right = _NUMBER_WORDS[len(names)] if len(names) < 10 else str(len(names))
+        text = _SHORT_COUNT.sub(lambda m: f"{m.group(1)} {right} {m.group(3)}", text)
+        if not all(re.search(re.escape(n), text, re.I) for n in names):
+            line = short_readings_line()
+            if line and line not in text:
+                text = (text.rstrip() + " " + line).strip()
+        return text
+    except Exception:                              # noqa: BLE001
+        return str(reply or "")
