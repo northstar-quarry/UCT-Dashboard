@@ -21,6 +21,8 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import cookbook
+from api.services import door_self_verify
 from api.services import output_budget
 from api.services import own_data_units
 
@@ -262,6 +264,42 @@ def without_false_drawing_limit(reply: Any, source: Any) -> Any:
         return reply
 
 
+# ⭐⭐ (2026-12-07 exam) A DRAWING CAP THAT CUTS HISTORY IS SAID. A label set kept to the newest 300 (the program removed
+# the oldest past 300) shipped under a reply that said nothing, and the member saw labels stop partway back. Read off the
+# PROGRAM, never the model: a length test against a number beside a removal (bar.remove / shift / splice) is a cap of
+# that many drawings, and the reply says it (`DRAWING_CAP_NOTE`) unless it already names that number.
+_CAP_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(\d{1,5})\b")
+_REMOVAL = re.compile(r"\bbar\s*\.\s*remove\s*\(|\.\s*shift\s*\(\s*\)|\.\s*splice\s*\(")
+DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older ones are removed as new ones are drawn, so "
+                    "history further back is not marked.")
+
+
+def drawing_cap_of(source: Any) -> Optional[Tuple[int, str]]:
+    """``(n, noun)`` when the program keeps at most n drawings by removing the oldest, else None. Never raises."""
+    try:
+        code = _code_views(source)[1] if isinstance(source, str) else ""
+        for m in _CAP_TEST.finditer(code):
+            if not _REMOVAL.search(code[m.end():m.end() + 160]):
+                continue
+            name = (m.group(1) or "").lower()
+            noun = ("labels" if "label" in name or "lbl" in name else "lines" if "line" in name
+                    else "boxes" if "box" in name else "drawings")
+            return int(m.group(2)), noun
+        return None
+    except Exception:                              # noqa: BLE001
+        return None
+
+
+def with_drawing_cap_note(reply: Any, source: Any) -> str:
+    """The reply, with `DRAWING_CAP_NOTE` after it when the program caps its drawings and the reply does not say that
+    number. Never raises."""
+    text = str(reply or "")
+    cap = drawing_cap_of(source)
+    if not cap or re.search(r"(?<![\w.])" + str(cap[0]) + r"(?![\w.])", text):
+        return text
+    return (text.rstrip() + " " + DRAWING_CAP_NOTE.format(n=cap[0], noun=cap[1])).strip()
+
+
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
 # drawing placed after the bar being computed (`prelude.js`: script:object-future), so a line for the next earnings date
 # stands on the chart's newest bar however the reply puts it ("marks the day once the chart scrolls there" was false).
@@ -316,6 +354,24 @@ def _probe_bars(n: int = 160) -> List[Dict[str, Any]]:
     return out
 
 
+#: the probe's data reads start blank for this many bars (a read's history can be shorter than the chart's)
+PROBE_DATA_BLANK = 5
+
+
+def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
+    """{id: column} for each declared data read: blank for `PROBE_DATA_BLANK` bars, then a value held 5 bars at a time
+    (a release series' shape). {} when none is declared. Never raises."""
+    import math
+    try:
+        out: Dict[str, List[Optional[float]]] = {}
+        for k, i in enumerate(list(ids or [])):
+            out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
+                           for j in range(n)]
+        return out
+    except Exception:                              # noqa: BLE001
+        return {}
+
+
 def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     """``(problem, scale_hint)`` for THIS program: why it does not compile or stops with an error (a repair, then a
     refusal), and whether a visible price-pane output is on another scale from price (a hint). ``(None, None)`` where
@@ -324,15 +380,19 @@ def program_check(source: Any) -> Tuple[Optional[str], Optional[str]]:
     if not isinstance(source, str) or not source.strip() or not ssl.available():
         return None, None
     import quickjs
-    if declared_data(source) or declared_symbols(source) or declared_timeframes(source):
+    if declared_symbols(source) or declared_timeframes(source):
         try:
             quickjs.Context().eval("(function () {\n" + source + "\n})")
         except quickjs.JSException as exc:
             return f"the program does not compile: {str(exc).splitlines()[0][:200]}", None
         return None, None
     bars = _probe_bars()
+    # ⭐⭐ (2026-12-07 exam: "not a function", "toFixed of undefined", "unknown series 'comm'") A PROGRAM ON UCT DATA IS
+    # RUN TOO, never only compiled: each declared read is supplied as a release-like probe column (blank for its first
+    # bars, as a short history is, then a value held for 5 bars at a time), so a throw on a data read is repaired here.
+    columns = _probe_data_columns(declared_data(source), len(bars))
     try:
-        result = ssl.run(source, bars)
+        result = ssl.run(source, bars, data_columns=columns) if columns else ssl.run(source, bars)
     except ssl.ScriptRefused as refused:
         if refused.guard == ssl.GUARD_RUN:
             return f"the program stops with an error when UCT runs it: {str(refused.sentence)[:200]}", None
@@ -1058,7 +1118,7 @@ def _request_text(message: str, chart: Any) -> str:
     data += dconv.named_read_script_facts(message)            # (2026-12-05) a series named by its catalogue name
     data += js_simulation_facts(message)                      # (2026-12-05) a backtest follows the one simulation rule
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
-            f"Write the indicator with the {TOOL_NAME} tool.")
+            f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
@@ -1223,6 +1283,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
         if prior:
             trace["js"]["edit"] = True
+        verdicts: Dict[str, Any] = {}
+        verify_repaired = False
+
+        def verified(source: str) -> Any:
+            """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
+            if source not in verdicts:
+                verdicts[source] = door_self_verify.verify_js(source, message, chart)
+                trace["js"]["verify_ms"] = int(verdicts[source].seconds * 1000)
+            return verdicts[source]
 
         def ship(answer: Any, reply: str, source: str) -> Dict[str, Any]:
             """The program the member is answered with (a new one, or the changed working program)."""
@@ -1245,6 +1314,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 said = said or door_reply(source)
             from api.services import script_conversation as _sc
             said = _sc.with_not_built(said, answer)
+            said = dconv.with_release_bar_note(said, message, source)   # (2026-12-07 ruling) N bars, as asked
             if ttm_quarter_problem(answer):            # the last attempt still says it: built, with the door's sentence
                 trace["js"]["ttm_quarter_soft"] = True
                 from api.services.door_shape_gates import TTM_QUARTER_GATE   # noqa: PLC0415 -- one gate name
@@ -1254,6 +1324,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if line not in said:
                     said = f"{said} {line}".strip()
             said = with_pane_note(said, source)
+            said = with_drawing_cap_note(said, source)   # (2026-12-07 exam) a cap that cuts history is said
             said = with_placement_note(said, source)  # ⭐⭐ (T164) a future date's drawing stands on the newest bar
             said = without_false_drawing_limit(said, source)   # ⭐⭐ (2026-12-06 exam class D)
             # (2026-12-04 sealed run; review of #3886, B3) a program RELATIVE to the benchmark, on the benchmark's own
@@ -1266,8 +1337,15 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if steps and steps not in said:
                 trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
                 said = f"{said} {steps}".strip()
+            # ⭐⭐ (2026-12-07, self-verification) the program as shipped, run on the chart's own bars: a factual line
+            verdict = verified(source)
+            checked = door_self_verify.line_for(verdict)
+            if checked and checked not in said:
+                said = f"{said} {checked}".strip()
             trace["js"]["chars"] = len(source)
+            facts = door_self_verify.public_facts(verdict)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
+                    **({"verified": facts} if facts else {}),
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},
                     "envelope": {"contract": contract_id, "baseRevision": revision, "ops": [],
                                  "disposition": "answer", "reply": said},
@@ -1456,6 +1534,18 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if unfaithful and extra_state["attempts"] < MAX_CALLS:
                     trace["js"]["reply_fidelity"] = True
                     messages = _with_repair(messages, tool_use_id, answer, reply_fidelity_repair(unfaithful))
+                    continue
+                # ⭐⭐ (2026-12-07, self-verification) run on the chart's own bars: a finding gets ONE targeted repair
+                # while a call is left and the turn has room (`soft_repair_fits`); this program is its fallback, and
+                # otherwise it ships with the honest line (`ship`)
+                verdict = verified(source)
+                if (verdict.findings and not verify_repaired and fallback is None
+                        and extra_state["attempts"] < MAX_CALLS and hint_fits):
+                    verify_repaired = True
+                    fallback = (answer, reply, source)
+                    trace["js"]["verify_repaired"] = [f.code for f in verdict.findings]
+                    messages = _with_repair(messages, tool_use_id, answer,
+                                            door_self_verify.repair_note(verdict.facts, verdict.findings))
                     continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem

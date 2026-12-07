@@ -34,7 +34,9 @@ from typing import Any, Dict, List, Mapping, Optional
 from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import code_paste
+from api.services import door_self_verify
 from api.services import pine_authoring, strategy_authoring
+from api.services import cookbook
 from api.services import output_budget
 
 logger = logging.getLogger(__name__)
@@ -532,7 +534,8 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
     facts += sector_fact(message, chart)                             # (2026-12-05) the chart symbol's sector ETF
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
-            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
+            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief
+            + cookbook.facts(message, "pine"))                  # (2026-12-07) the cookbook blocks this request names
 
 
 # --------------------------------------------------------------------------- #
@@ -841,6 +844,15 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     lookahead_repaired = False      # ⭐⭐ (2026-12-03, frontier F036) the prior-day read's one soft repair
     rewrite_repaired = False
     fallback = None                 # (review of #3762, H2) a valid edit sent back for keeping too little
+    verify_repaired = False         # ⭐⭐ (2026-12-07, self-verification) the one repair a check on real bars may cost
+    verdicts: Dict[str, Any] = {}
+
+    def verified(pine: str) -> Any:
+        """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
+        if pine not in verdicts:
+            verdicts[pine] = door_self_verify.verify_pine(pine, message, chart)
+            trace["script"]["verify_ms"] = int(verdicts[pine].seconds * 1000)
+        return verdicts[pine]
     if prior:
         trace["script"]["edit"] = True
     extra = lambda: {"tokens": dict(tokens), "cost_usd": round(cost_usd, 6), "attempts": attempts, "model": dc.MODEL}  # noqa: E731
@@ -906,6 +918,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             if not admission.get("admitted") and unserved:
                 said = said_with_line(said, DATA_NOT_SERVED_LINE.format(what=" and ".join(unserved)))
         said = with_not_built(said, answer)
+        from api.services import definition_conversation as _dconv   # (2026-12-07 ruling) N bars, as asked
+        said = _dconv.with_release_bar_note(said, message, pine)
         # ⭐⭐ (2026-12-06, rulings 1 and 2) a claim the code does not back is corrected in UCT's words, and loops likely to
         # meet the chart's step limit are said in one plain sentence (`reply_claims`)
         from api.services import reply_claims
@@ -933,7 +947,14 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             trace["script"]["unconfirmed"] = len(unconfirmed)
             said = said_with_line(said, pine_authoring.UNCONFIRMED_LINE.format(
                 names=", ".join(f"`{n}`" for n in unconfirmed[:3]), s="s" if len(unconfirmed) > 1 else ""))
+        # ⭐⭐ (2026-12-07, self-verification) the script as shipped, run on the chart's own bars: one factual line
+        verdict = verified(pine)
+        checked = door_self_verify.line_for(verdict)
+        if checked and checked not in said:
+            said = said_with_line(said, checked)
+        facts = door_self_verify.public_facts(verdict)
         return {"ok": True, "disposition": "answer", "turn": "script", "reply": said,
+                **({"verified": facts} if facts else {}),
                 "script": script_out,
                 "envelope": {"contract": contract, "baseRevision": revision, "ops": [], "disposition": "answer",
                              "reply": said},
@@ -1109,11 +1130,32 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
                                                   "content": pine_authoring.lookahead_repair(stale)}]},
                 ]
                 continue
+        # ⭐⭐ (2026-12-07, self-verification) run on the chart's own bars: a finding gets ONE targeted repair while a call
+        # is left and the turn has room (`soft_repair_fits`); this script is its fallback, and otherwise it ships with the
+        # honest line (`ship`)
+        if (problem is None and not verify_repaired and fallback is None and attempts < MAX_SCRIPT_CALLS and tool_use_id
+                and hint_fits):
+            verdict = verified(pine)
+            if verdict.findings:
+                verify_repaired = True
+                fallback = (answer, reply, pine)
+                trace["script"]["verify_repaired"] = [f.code for f in verdict.findings]
+                messages = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use", "id": tool_use_id, "name": TOOL_NAME,
+                                                       "input": answer or {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                                                  "content": door_self_verify.repair_note(verdict.facts, verdict.findings,
+                                                                                          lane="script")}]},
+                ]
+                continue
         if problem is None:
             return ship(answer, reply, pine)
         trace["script"]["shape"] = problem
         from api.services import definition_conversation as _dcf
-        if not _dcf.another_call_fits():
+        # ⭐⭐ (2026-12-07 diag a8476a4) A COMPILE/SHAPE REPAIR RE-SENDS THE SAME SCRIPT FIXED, like a schema repair (#4201): it
+        # is expected to take at most the longest call so far (1.0x) and must end inside the ceiling with 5 s to spare. The
+        # 1.5x rule skipped the repair of a checked Darvas Box script that would have ended inside 90 s.
+        if not _dcf.schema_repair_fits():
             # ⭐⭐ (2026-12-07 diag 262168a) no second near-bound call: the shape repair would not fit the turn
             trace["script"]["no_room_for_repair"] = True
             break

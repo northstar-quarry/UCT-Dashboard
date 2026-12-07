@@ -44,10 +44,17 @@ import { bucketEndChartTime } from '../components/chart/liveBuckets'
 
 const finitePos = (v) => Number.isFinite(v) && v > 0
 
-/** True when every OHLC field is a finite positive number and low <= high. */
-export function isCompleteOhlc(b) {
-  return !!b && finitePos(b.open) && finitePos(b.high) && finitePos(b.low) && finitePos(b.close) &&
-    b.low <= b.high
+// ⛔⛔ (2026-12-07, owner: NYAD never went below zero) A VALUE IS PRESENT WHEN IT IS A NUMBER THE SERIES CAN TAKE.
+// A price is positive, so for a security zero or below means "absent / bad print" and these rules treat it so. A
+// breadth or market-indicator series (net advancers, McClellan) is SIGNED: below zero is most of its history, and
+// reading it as absent dropped every such bar (NYAD held 1,092 of 4,399 days, all above zero). `signed` comes from
+// the series' identity (`data/barStore/seriesDomain.js`), never from the value.
+const presentIn = (signed) => (signed ? Number.isFinite : finitePos)
+
+/** True when every OHLC field is present (finite; and positive unless `signed`) and low <= high. */
+export function isCompleteOhlc(b, { signed = false } = {}) {
+  const ok = presentIn(signed)
+  return !!b && ok(b.open) && ok(b.high) && ok(b.low) && ok(b.close) && b.low <= b.high
 }
 
 function _vol(v) { return Number.isFinite(v) && v >= 0 ? v : 0 }
@@ -92,8 +99,9 @@ export function bucketEndTime(barTime, tf, session = 'rth') {
  *   drop   — malformed / inconsistent frame
  */
 export function mergePushBar(prev, inc, opts = {}) {
-  const { sym = null, final = false, tradeTs = null, tf = null, timeOffsetSec = 0, session = 'rth', toChart = null } = opts
-  if (!inc || !Number.isFinite(inc.time) || !isCompleteOhlc(inc)) return { kind: 'drop' }
+  const { sym = null, final = false, tradeTs = null, tf = null, timeOffsetSec = 0, session = 'rth', toChart = null, signed = false } = opts
+  const present = presentIn(signed)   // a value this series can take (see `presentIn`)
+  if (!inc || !Number.isFinite(inc.time) || !isCompleteOhlc(inc, { signed })) return { kind: 'drop' }
   // I4 by trade time: when the server tells us WHEN the newest trade in this bar
   // printed, it must fall inside the bar's own bucket. A frame whose trade lies
   // outside it is a mis-bucketed partial — painting it would fuse prints across
@@ -136,14 +144,14 @@ export function mergePushBar(prev, inc, opts = {}) {
   // Out-of-order frame within the bucket (older trade than the one we already show):
   // it may still widen the range or carry more volume, but must not move the close back.
   const older = Number.isFinite(tradeTs) && Number.isFinite(prev.tradeTs) && tradeTs < prev.tradeTs
-  const open = finitePos(prev.open) ? prev.open : inc.open                         // I2
+  const open = present(prev.open) ? prev.open : inc.open                         // I2
   // I7: widen from the AUTHORITATIVE extremes, never from a fallback print (a bar with no
   // provenance — e.g. seeded from the fetched series — is authoritative as a whole).
-  const ph = finitePos(prev.authHigh) ? prev.authHigh : prev.high
-  const pl = finitePos(prev.authLow) ? prev.authLow : prev.low
-  const high = Math.max(finitePos(ph) ? ph : inc.high, inc.high)                    // I1
-  const low = Math.min(finitePos(pl) ? pl : inc.low, inc.low)                       // I1
-  const close = older && finitePos(prev.close) ? prev.close : inc.close
+  const ph = present(prev.authHigh) ? prev.authHigh : prev.high
+  const pl = present(prev.authLow) ? prev.authLow : prev.low
+  const high = Math.max(present(ph) ? ph : inc.high, inc.high)                    // I1
+  const low = Math.min(present(pl) ? pl : inc.low, inc.low)                       // I1
+  const close = older && present(prev.close) ? prev.close : inc.close
   const hi = Math.max(high, close), lo = Math.min(low, close)
   return {
     kind: 'update',
@@ -178,7 +186,8 @@ export function mergePushBar(prev, inc, opts = {}) {
  */
 export const RECONCILE_AHEAD_GRACE_SEC = 45
 
-export function reconcileWithServerTail(live, server, { sym = null, periodSec = 300, nowChart = null, tf = null, session = 'rth', graceSec = RECONCILE_AHEAD_GRACE_SEC, serverHasLater = false } = {}) {
+export function reconcileWithServerTail(live, server, { sym = null, periodSec = 300, nowChart = null, tf = null, session = 'rth', graceSec = RECONCILE_AHEAD_GRACE_SEC, serverHasLater = false, signed = false } = {}) {
+  const present = presentIn(signed)   // a value this series can take (see `presentIn`)
   // F2: a server bar is authoritative as a whole — stamp its extremes as such (I7), so a
   // later fallback print folded onto it is never mistaken for an authoritative extreme.
   const srv = { ...server, volume: _vol(server.volume), sym, authHigh: server.high, authLow: server.low }
@@ -199,9 +208,9 @@ export function reconcileWithServerTail(live, server, { sym = null, periodSec = 
       // (lagging) poll snapshot may not hold yet, so H/L are the union of both; the live
       // close (newer than the snapshot) stands.
       const { provisional: _p, ...rest } = live
-      const close = finitePos(live.close) ? live.close : server.close
-      const lh = finitePos(live.high) ? live.high : server.high
-      const ll = finitePos(live.low) ? live.low : server.low
+      const close = present(live.close) ? live.close : server.close
+      const lh = present(live.high) ? live.high : server.high
+      const ll = present(live.low) ? live.low : server.low
       return {
         bar: { ...rest, open: server.open, high: Math.max(server.high, lh, close), low: Math.min(server.low, ll, close), close,
           volume: Math.max(srv.volume, _vol(live.volume)), sym, authHigh: server.high, authLow: server.low },
@@ -211,11 +220,11 @@ export function reconcileWithServerTail(live, server, { sym = null, periodSec = 
     // I2: the server open is the true bucket open. I1: H/L keep what live showed.
     // The developing close tracks the tape — the server snapshot lags it by up to a
     // poll interval, so the live close stands. I3: volume = max.
-    const high = Math.max(server.high, finitePos(live.high) ? live.high : server.high)
-    const low = Math.min(server.low, finitePos(live.low) ? live.low : server.low)
-    const close = finitePos(live.close) ? live.close : server.close
-    const ah = Math.max(server.high, finitePos(live.authHigh) ? live.authHigh : server.high)
-    const al = Math.min(server.low, finitePos(live.authLow) ? live.authLow : server.low)
+    const high = Math.max(server.high, present(live.high) ? live.high : server.high)
+    const low = Math.min(server.low, present(live.low) ? live.low : server.low)
+    const close = present(live.close) ? live.close : server.close
+    const ah = Math.max(server.high, present(live.authHigh) ? live.authHigh : server.high)
+    const al = Math.min(server.low, present(live.authLow) ? live.authLow : server.low)
     return {
       bar: { ...live, open: server.open, high: Math.max(high, close), low: Math.min(low, close), close,
         volume: Math.max(srv.volume, _vol(live.volume)), sym, authHigh: ah, authLow: al },
