@@ -3857,6 +3857,52 @@ def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
         return False
 
 
+# ⭐ (2026-12-07) THE ANCHOR MUST BE NEAR THE PAYLOAD'S NEWEST BAR. The chain below takes the stored tail's close as
+# "today". A tail weeks old is not today: once the price is 5% away from it every bar under 1,000 shares fails the
+# low-volume gate against it (50% away: every bar), the payload is refused, nothing is stored and the tail stays
+# stale, so every later fetch meets the same anchor. Production 2026-12-07: seven liquid tickers were served intraday
+# bars ending weeks to months ago beside a current daily, with "all sources failed validation" logged on every fetch.
+# A stored close this far (or less) before the payload's newest bar may speak for it: a long weekend plus a holiday.
+_ANCHOR_NEAR_S = int(float(_os.environ.get("BARS_ANCHOR_NEAR_DAYS", "5")) * 86400)
+
+
+def _payload_anchor(ticker: str, src_tf: str, anchor_tfs, bars):
+    """The stored close the backward chain starts from, or None: the newest stored row of `src_tf` (then of each of
+    `anchor_tfs`) when it is within `_ANCHOR_NEAR_S` of the payload's newest bar; else the stored DAILY's newest
+    close when its date is; else None (the chain starts at the payload's own newest bar, and `_overlap_disagrees`
+    still refuses another basis). Never raises."""
+    try:
+        newest = int(bars[-1]["t"])
+    except Exception:                      # noqa: BLE001
+        newest = None
+    t_up = str(ticker).upper()
+    for tf_ in (src_tf, *anchor_tfs):
+        try:
+            rows = _sqlite.get_bars(t_up, tf_, 1)
+        except Exception:                  # noqa: BLE001
+            rows = None
+        if not rows:
+            continue
+        try:
+            if newest is None or abs(newest - int(rows[0][0])) <= _ANCHOR_NEAR_S:
+                return float(rows[0][4])
+        except Exception:                  # noqa: BLE001
+            return None
+        break                              # a stale tail: the daily below, never an older derived series
+    else:
+        return None                        # nothing stored at all: no anchor, as before
+    try:
+        day = _sqlite.get_bars(t_up, "D", 1)
+        if day:
+            ymd = int(day[0][0])
+            d_end = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, tzinfo=timezone.utc).timestamp() + 86400
+            if abs(newest - d_end) <= _ANCHOR_NEAR_S:
+                return float(day[0][4])
+    except Exception:                      # noqa: BLE001
+        pass
+    return None
+
+
 def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) -> bool:
     """THE validity question for an intraday provider payload (`fetch_with_validation`'s
     `validate_for`).
@@ -3876,14 +3922,27 @@ def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) ->
     bars = [b for b in (bars or []) if isinstance(b, dict) and isinstance(b.get("t"), (int, float))]
     if not bars:
         return False
-    anchor = None
-    for tf_ in (src_tf, *anchor_tfs):
-        anchor = _last_known_close(ticker, tf_)
-        if anchor is not None:
-            break
+    anchor = _payload_anchor(ticker, src_tf, anchor_tfs, bars)
+    # (2026-12-07) a payload that HAD bars and is refused says which rule refused it: "all sources failed validation"
+    # alone could not tell a refusal from an empty answer (TCBI, KOYN: stale beside a current daily, cause not known)
     if not _desc_chain_valid(bars, anchor):
+        _note_refused(ticker, src_tf, "chain", bars, anchor)
         return False
-    return not _overlap_disagrees(ticker, src_tf, bars)
+    if _overlap_disagrees(ticker, src_tf, bars):
+        _note_refused(ticker, src_tf, "overlap", bars, anchor)
+        return False
+    return True
+
+
+def _note_refused(ticker, src_tf, rule, bars, anchor) -> None:
+    """One log line for a refused intraday payload. Never raises."""
+    try:
+        import logging as _lg
+        _lg.getLogger(__name__).warning(
+            "[bars-refused] %s tf=%s rule=%s bars=%d newest_t=%s newest_c=%s anchor=%s",
+            ticker, src_tf, rule, len(bars), bars[-1].get("t"), bars[-1].get("c"), anchor)
+    except Exception:                      # noqa: BLE001 - a log line only
+        pass
 
 
 def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
