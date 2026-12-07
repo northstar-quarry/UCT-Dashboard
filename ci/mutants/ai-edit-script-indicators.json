@@ -51,8 +51,8 @@
    "id": "AE-6",
    "mutant": "\"undo\" about a script is sent to the writer",
    "file": "api/services/definition_conversation.py",
-   "from": "        if undo_ask(words):\n",
-   "to": "        if False:\n",
+   "from": "        if undo_ask(words):\n            trace[\"carried\"][\"undo\"] = True\n",
+   "to": "        if False:\n            trace[\"carried\"][\"undo\"] = True\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "undo_about_a_script"
   },
@@ -114,7 +114,7 @@
    "id": "AE-13",
    "mutant": "a formula on the bench loses to a carried script",
    "file": "api/services/definition_conversation.py",
-   "from": "    if not _view_is_empty(view) and not replaces_bench:\n        prior, prior_refusal = None, None\n",
+   "from": "    if not _view_is_empty(view) and not replaces_bench and not companion:\n        prior, prior_refusal = None, None\n",
    "to": "    if False:\n        prior, prior_refusal = None, None\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "formula_on_the_bench"

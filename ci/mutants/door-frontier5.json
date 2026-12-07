@@ -42,7 +42,7 @@
       "id": "F5-R5",
       "mutant": "the browser sends no working script while a formula is on the bench, whatever the script is",
       "file": "app/src/components/chart/builder/authoring/converseClient.js",
-      "from": "(!(state && state.working) || !!(script && script.replacesBench))",
+      "from": "(!(state && state.working) || !!(script && (script.replacesBench || script.companion)))",
       "to": "!(state && state.working)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.replacesBench.test.js",
       "expectRed": "THE CASE"
