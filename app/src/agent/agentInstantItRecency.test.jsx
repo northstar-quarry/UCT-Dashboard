@@ -33,6 +33,11 @@ beforeEach(() => {
     if (url === '/api/agent/turn' || url === '/api/agent/turn/stream') return json(script(body))
     if (url === '/api/agent/config') return json(CFG)
     if (url === '/api/agent/record') { recs.push(body); return json({ conversationId: 'c1' }) }
+    // the app's own ticker search knows the invented board symbols (a created chart's symbol is checked through it)
+    if (String(url).startsWith('/api/ticker-search')) {
+      const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(url)?.[1] || '').toUpperCase()
+      return json({ results: ['AMD', 'META', 'SPY', 'QQQ', 'NVDA', 'TSLA'].includes(q) ? [{ ticker: q, name: null }] : [] })
+    }
     return json({ conversations: [], results: [] })
   })
 })
@@ -132,5 +137,54 @@ describe('a SUBJECT CHANGE via a different chart moves "it" there (the old chart
     const { b, n0 } = await run([NVDA_W, ['Change TSLA to daily', [TF('TSLA', 'D')]]], 'make it log scale')
     expect(isLog(b, 'NVDA')).toBe(false)
     expect(askedSince(n0)).toBe(true)
+  }, 40000)
+})
+
+// ── blind-review pins (#4171 R3/R4/R5): the word-bound subjects stay live, and a pronoun the instant path bound keeps the thread ──
+const chartsAll = (b) => b.host.charts.list()
+// two charts on the top half of the board: room below for the charts a creating request adds
+const roomy = () => makeBoard([{ id: 'L', type: 'chart', x: 0, y: 0, w: 12, h: 10, color: 'N' }, { id: 'R', type: 'chart', x: 12, y: 0, w: 12, h: 10, color: 'N' }], { 'N:L': 'NVDA', 'N:R': 'TSLA' })
+describe('word-bound subjects are not bare pronouns: they bind after an unrelated turn, WITHOUT asking (R4 / R5)', () => {
+  it('"make the new one weekly" after an unrelated turn → the chart just created (withSubject reports live)', async () => {
+    const b = roomy(); b.host.charts.selected = () => null
+    const say = await mount(b)
+    const before = new Set(chartsAll(b).map(c => c.ref))
+    await say('add a chart for AMD')
+    const made = chartsAll(b).filter(c => !before.has(c.ref))
+    expect(made.length, JSON.stringify([chartsAll(b).map(c => c.symbol), recs.map(r => [r.outcomeData?.kind, r.outcome])])).toBe(1)
+    await say(UNRELATED[0])
+    const n0 = recs.length
+    await say('make the new one weekly')
+    expect(b.host.charts.read(made[0].ref).tf).toBe('W')
+    expect(askedSince(n0)).toBe(false)
+  }, 40000)
+  it('"make the new charts weekly" after an unrelated turn → exactly the charts just created (withCreatedSet reports live)', async () => {
+    const b = roomy(); b.host.charts.selected = () => null
+    const say = await mount(b)
+    const before = new Set(chartsAll(b).map(c => c.ref))
+    await say('add charts for AMD and META')
+    const made = chartsAll(b).filter(c => !before.has(c.ref))
+    expect(made.length, JSON.stringify([chartsAll(b).map(c => c.symbol), recs.map(r => [r.outcomeData?.kind, r.outcome])])).toBe(2)
+    await say(UNRELATED[0])
+    const n0 = recs.length
+    await say('make the new charts weekly')
+    for (const c of made) expect(b.host.charts.read(c.ref).tf).toBe('W')
+    for (const c of chartsAll(b).filter(x => before.has(x.ref))) expect(c.tf).not.toBe('W')
+    expect(askedSince(n0)).toBe(false)
+  }, 40000)
+})
+
+describe('a pronoun the instant path BOUND keeps the thread live even when its turn commits nothing (R3: noteEngaged)', () => {
+  it('"make it weekly" while already weekly (a no-op) → "make it log scale" binds the same chart', async () => {
+    const { b, n0 } = await run([NVDA_W, ['make it weekly', null]], 'make it log scale')
+    expect(recs.some(r => r?.outcomeData?.kind === 'noop')).toBe(true)
+    expect(isLog(b, 'NVDA')).toBe(true)
+    expect(askedSince(n0)).toBe(false)
+  }, 40000)
+  it('"put a 34 EMA on it" refused on the chart → "make it log scale" binds the same chart', async () => {
+    const { b, n0 } = await run([NVDA_W, ['put a 34 EMA on it', null]], 'make it log scale')
+    expect(recs.some(r => /refused/.test(r?.outcomeData?.kind || ''))).toBe(true)
+    expect(isLog(b, 'NVDA')).toBe(true)
+    expect(askedSince(n0)).toBe(false)
   }, 40000)
 })
