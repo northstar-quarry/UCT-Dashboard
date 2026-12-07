@@ -62,6 +62,22 @@ _subscribers: dict = {"prices": set(), "bars": set()}
 _conn_seq = 0
 
 
+def parse_stream_pairs(raw_list: str) -> list[tuple[str, str]]:
+    """`SYM:TF,SYM:TF` → `[(SYM, TF)]` for the intraday TFs. The tf is AFTER THE LAST colon: a breadth id has its own."""
+    out: list[tuple[str, str]] = []
+    for raw in raw_list.split(","):
+        s = raw.strip()
+        if not s or ":" not in s:
+            continue
+        # ⛔ rsplit (2026-12-06): a breadth id carries its own colon (`NASDAQ:NA:1`); the tf never does.
+        sym, tf = s.rsplit(":", 1)
+        sym = sym.strip().upper()
+        tf = tf.strip()
+        if sym and tf in ("1", "5", "15", "30", "60"):  # 60-min uses canonical ET-anchored bucket
+            out.append((sym, tf))
+    return out
+
+
 def subscribe(stream: str):
     """Register one SSE connection. Returns its token, or None if the subscriber
     cap is hit (the caller should refuse with 503 and let the client poll)."""
@@ -810,20 +826,7 @@ async def stream_bars(
     if os.environ.get("STREAM_BARS_ENABLED") != "1":
         return JSONResponse({"error": "Bar streaming disabled"}, status_code=503)
 
-    def _parse_pairs(raw_list: str) -> list[tuple[str, str]]:
-        out: list[tuple[str, str]] = []
-        for raw in raw_list.split(","):
-            s = raw.strip()
-            if not s or ":" not in s:
-                continue
-            sym, tf = s.split(":", 1)
-            sym = sym.strip().upper()
-            tf = tf.strip()
-            if sym and tf in ("1", "5", "15", "30", "60"):  # 60-min uses canonical ET-anchored bucket
-                out.append((sym, tf))
-        return out
-
-    pairs: list[tuple[str, str]] = _parse_pairs(bars)
+    pairs: list[tuple[str, str]] = parse_stream_pairs(bars)
     lat_on = str(lat or "").strip() == "1"
 
     if not pairs:
@@ -834,7 +837,7 @@ async def stream_bars(
     pairs = pairs[:MAX_BARS_PAIRS]  # cap to prevent runaway subscriptions per connection
     # the rows ahead: never a pair the chart already holds, within the same 50-pair cap, after the chart's own
     ahead_pairs: list[tuple[str, str]] = []
-    for pair in (_parse_pairs(ahead) if isinstance(ahead, str) else []):
+    for pair in (parse_stream_pairs(ahead) if isinstance(ahead, str) else []):
         if pair not in pairs and pair not in ahead_pairs:
             ahead_pairs.append(pair)
     ahead_pairs = ahead_pairs[:max(0, min(AHEAD_MAX_PER_CONN, MAX_BARS_PAIRS - len(pairs)))]
