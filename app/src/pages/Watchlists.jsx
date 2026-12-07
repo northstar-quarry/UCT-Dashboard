@@ -790,6 +790,7 @@ const WatchRow = React.memo(function WatchRow({
     <div
       data-watch-sym={sym}
       className={`${styles.listRow} ${styles.wlRow}${selected ? ' ' + styles.listRowSelected : ''}`}
+      data-chrome-row=""
       onClick={activateRow}
       onContextMenu={wlId ? onRowMenu : undefined}
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
@@ -3458,7 +3459,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     )
   }
   const columnHeader = (
-    <div className={styles.gridHead} data-sticky-head="" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
+    <div className={styles.gridHead} data-sticky-head="" data-chrome="colhead" onContextMenu={e => { e.preventDefault(); setColMenu({ x: e.clientX, y: e.clientY }) }}>
       {orderedKeys.map(renderHeaderCell)}
       {/* Column library (owner 11-14): the + opens it under itself; right-click opens it at the cursor. */}
       {!isAllIdxList && (
@@ -4434,7 +4435,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {scanMode && scanFooter}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
-          <div className={styles.wlCountFooter}>
+          <div className={styles.wlCountFooter} data-chrome="footer">
             <span className={styles.wlCountText}>{pickLoading ? 'Loading…' : `${pickCount} ${pickCount === 1 ? 'stock' : 'stocks'}`}</span>
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the

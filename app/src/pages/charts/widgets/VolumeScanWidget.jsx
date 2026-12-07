@@ -122,6 +122,7 @@ function Row({ e, onPick, logos, onContext }) {
       type="button"
       role="listitem"
       className={`${styles.row} ${cls}`}
+      data-chrome-row=""
       onClick={() => onPick(e.sym)}
       onContextMenu={onContext ? (ev) => onContext(ev, e.sym) : undefined}
       aria-label={desc}

@@ -572,7 +572,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   [!!ws, active.type, ownLook, active.opts, widget])
   const subRow = tabbedUct ? <div className={styles.uctSubRow} ref={setSubSlotEl} data-uct-subrow="" /> : null
   const body = (
-    <div className={styles.widgetBody} ref={bodyRef}>
+    <div className={styles.widgetBody} ref={bodyRef} data-chrome="body" data-widget-type={active.type}>
       {mounted
         ? (
           <>

@@ -175,6 +175,7 @@ export default function AlertsWidget({
         key={a.id}
         data-guide="alerts.row"
         className={`${styles.row}${isTriggered ? ' ' + styles.rowTriggered : ''}`}
+        data-chrome-row=""
         onClick={readOnly ? undefined : () => goToSym(a.sym)}
         title={readOnly ? undefined : `Show ${a.sym} on the linked chart`}
       >

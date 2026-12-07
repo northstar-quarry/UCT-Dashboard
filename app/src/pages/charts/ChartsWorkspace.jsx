@@ -102,7 +102,7 @@ import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardS
 import { jsonEqual } from '../../lib/jsonMerge3'
 import { addWidgetTab, resolveActiveTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
-import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, MARGIN_Y as _MARGIN_Y, BODY_PAD as _BODY_PAD } from './rowHeight'
+import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, BODY_PAD as _BODY_PAD } from './rowHeight'
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, labelMap, menuGroups, catalogMeta } from '../../widgets/registry'
 import { GRID_COLS, repackAroundMoved } from './repackAroundMoved'
 import useTracingsSync from '../../components/chart/useTracingsSync'
@@ -120,6 +120,9 @@ import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
+import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
+import DensityMenu from './density/DensityMenu'
+import './density/boardDensity.css'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -183,7 +186,6 @@ const PANEL_ADMIT_INTERVAL_MS = 300
 // legacy first-fit + full-width bottom strip. Flip to false for an instant rollback
 // to the old behavior. Phase 1 = instant-place (no ghost preview yet).
 const SMART_PLACEMENT = true
-const MARGIN_Y = _MARGIN_Y       // px gap between widgets vertically
 const BODY_PAD = _BODY_PAD       // px padding around the grid (matches .workspaceBody)
 
 // New users (and Reset) land on an EMPTY workspace + the "get started" panel.
@@ -1167,7 +1169,13 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const merged = parsePref(prefs?.charts_merged, false) === true
   // Merged: zero gap so adjacent widget borders TOUCH into one continuous thin grey
   // line (no dark seam showing between them).
-  const gridGap = merged ? 0 : MARGIN_Y
+  // Board density (the top bar's Density menu): how much room widget chrome takes. Its gutter is the grid's
+  // margin AND the row-height math's gap (one number, `gapFor`), so the viewport-lock fit stays exact.
+  const density = useMemo(() => resolveDensity(prefs?.charts_density), [prefs?.charts_density])
+  const densityDom = useMemo(() => densityAttrs(density), [density])
+  // A merge, never a whole write: a preset sends every setting, a single pick sends only its own.
+  const setDensity = useCallback((change) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', mergeDensity(change)) }, [setPrefMerged])
+  const gridGap = gapFor(density, merged)
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
@@ -1198,8 +1206,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // The formula lives in ./rowHeight.js so the popped board runs the identical math
   // and so the "grid always fits inside the measured body" invariant is testable.
   const computeRowHeight = useCallback(
-    (clientHeight) => rowHeightFor(clientHeight, merged),
-    [merged],
+    (clientHeight) => rowHeightFor(clientHeight, merged, gridGap),
+    [merged, gridGap],
   )
 
   // ⭐ (2026-11-29, zero shifts) a LAYOUT effect: the row height is the measured one at the board's first paint (as an
@@ -3871,7 +3879,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const [layoutsMenuOpen, setLayoutsMenuOpen] = useState(false)
   const [layoutsSub, setLayoutsSub] = useState(null)   // null | 'open' | 'save'
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
+  const [densityMenuOpen, setDensityMenuOpen] = useState(false)
+  const densityBtnRef = useRef(null)
   const closeToolbarMenus = useCallback(() => {
+    setDensityMenuOpen(false)
     setWidgetsMenuOpen(false); setWidgetsSub(null)
     setLayoutsMenuOpen(false); setLayoutsSub(null); setToolsMenuOpen(false)
     setAddMenuOpen(false); setOpenMenuOpen(false); setSaveMenuOpen(false); setMcMenuOpen(false)
@@ -5428,7 +5439,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   return (
     <ContextChannelsProvider>
     <WorkspaceContext.Provider value={workspaceValue}>
-      <div className={styles.workspace} data-charts-theme={chartsTheme} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
+      <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
             that has no widget anchor). Below the popup band (8500+). */}
@@ -5745,6 +5756,26 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           {/* Screenshot workspace (owner 11-16): captures ONLY <main> (bodyRef) — never the site rail,
               or this top row (with its layout tabs). Capture code is loaded on the click (workspaceShot.js). */}
           <WorkspaceShotButton getBoard={() => bodyRef.current} layoutName={layoutTitle} excludeClasses={SHOT_EXCLUDE_CLASSES} onBeforeCapture={closeToolbarMenus} />
+          {/* Density: how much room widget chrome takes (presets + every setting on its own). */}
+          {!gridMode && (
+            <>
+              <button
+                ref={densityBtnRef}
+                type="button"
+                className={styles.tbIcon}
+                aria-haspopup="dialog"
+                aria-expanded={densityMenuOpen}
+                aria-label="Density"
+                data-guide="workspace.density"
+                data-testid="density-button"
+                title="Density: headers, rows, spacing"
+                onClick={() => { const n = !densityMenuOpen; closeToolbarMenus(); setDensityMenuOpen(n) }}
+              ><UIcon name="sliders" size={16} gold={false} /></button>
+              {densityMenuOpen && (
+                <DensityMenu density={density} onChange={setDensity} anchorRef={densityBtnRef} onClose={() => setDensityMenuOpen(false)} />
+              )}
+            </>
+          )}
           {/* Merge Widgets is a mode you switch, so it is a toggle here, not a buried menu row
               (owner 11-15). On = the gold 1D underline. */}
           {!gridMode && (

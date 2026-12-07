@@ -288,6 +288,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
       <div
         key={r.id}
         className={`${styles.row}${flash.has(r.id) ? ' ' + styles.flash : ''}`}
+        data-chrome-row=""
         onClick={() => goToSym(r.ticker)}
         title={`Show ${r.ticker} on the linked chart`}
       >

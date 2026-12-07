@@ -1,0 +1,50 @@
+/* Density menu — UCT Signature (docs/uct-signature-style.md): graphite #111214 panel, #1a1b1f card
+   with hairline rows, #ededed / #a9a59b text, gold ONLY on the chosen ✓. */
+.panel {
+  position: fixed;
+  z-index: 9000;
+  width: 340px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: 10px;
+  background: #111214;
+  border: 1px solid #26272c;
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  color: #ededed;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+}
+.head { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px 8px; }
+.title { font-size: 14px; font-weight: 700; flex: 1; }
+.sub { color: #a9a59b; font-size: 11.5px; }
+.section {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 4px 6px; color: #a9a59b; font-size: 11.5px; font-weight: 600;
+}
+.reset { background: none; border: 0; color: #a9a59b; font: inherit; cursor: pointer; padding: 0; }
+.reset:hover { color: #ededed; }
+.card { background: #1a1b1f; border-radius: 9px; overflow: hidden; }
+.card > * + * { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.row:hover { background: rgba(255, 255, 255, 0.04); }
+.row:focus-visible, .choice:focus-visible { outline: 2px solid var(--accent, #dcbb5e); outline-offset: -2px; }
+.rowMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rowLabel { color: #ededed; font-weight: 600; }
+.rowHint { color: #a9a59b; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.value { color: #ededed; font-size: 11.5px; white-space: nowrap; }
+.chev { color: #a9a59b; transition: transform 0.12s ease; }
+.chevOpen { color: #ededed; transform: rotate(180deg); transition: transform 0.12s ease; }
+.check { width: 14px; display: inline-flex; justify-content: center; color: var(--ut-gold, #dcbb5e); }
+.choices { padding: 2px 0 6px; background: rgba(0, 0, 0, 0.18); }
+.choice {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 6px 12px 6px 22px; background: none; border: 0; color: #a9a59b; font: inherit; text-align: left; cursor: pointer;
+}
+.choice:hover { color: #ededed; background: rgba(255, 255, 255, 0.04); }
+.choice[aria-checked='true'] { color: #ededed; }
+.foot { padding: 8px 4px 2px; color: #a9a59b; font-size: 11px; }
+@media (prefers-reduced-motion: reduce) { .chev, .chevOpen { transition: none; } }

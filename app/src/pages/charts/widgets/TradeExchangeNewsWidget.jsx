@@ -833,7 +833,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
       </div>
       {/* Date and time controls only: the count and the notes live in the LIVE popover. */}
       {!unavailable && (
-        <div className={styles.footer}>
+        <div className={styles.footer} data-chrome="footer">
           <DayBar day={day} calRef={calRef} timeRef={timeRef} calendarOpen={calendarOpen} timeOpen={timeOpen}
             count={onBoard && day.total != null ? footerCount(filtered, day.total, day.dayTotal ?? day.total) : null}
             onCalendar={() => { setTimeOpen(false); setCalendarOpen((o) => !o) }}

@@ -201,7 +201,7 @@ export default function MarketContextWidget({
       )}
 
       {!uncaptured && (
-        <div className={styles.footer}>
+        <div className={styles.footer} data-chrome="footer">
           <span className={styles.footerUpdated}>
             {wireDate ? `Wire ${wireDate}` : 'Wire —'}{updated ? ` · updated ${updated}` : ''}
           </span>

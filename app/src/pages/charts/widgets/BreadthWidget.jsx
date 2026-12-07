@@ -587,7 +587,7 @@ export default function BreadthWidget({
       )}
 
       {/* Footer: last-updated + refresh (mirrors the Scanner widget). */}
-      <div className={styles.footer}>
+      <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         {!readOnly && (
         <button type="button" className={styles.footerRefresh} onClick={refreshAll} title="Refresh" aria-label="Refresh">

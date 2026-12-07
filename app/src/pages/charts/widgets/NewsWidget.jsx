@@ -375,6 +375,7 @@ export default function NewsWidget({
                 key={key}
                 data-news-row
                 className={`${styles.row}${rowExpandable ? ' ' + styles.rowClickable : ''}`}
+                data-chrome-row=""
                 onClick={rowExpandable ? () => setExpandedKey(k => (k === key ? null : key)) : undefined}
               >
                 <span className={`${styles.icon} ${dirCls}`} title={SOURCE_LABEL[e.type] || e.type}>

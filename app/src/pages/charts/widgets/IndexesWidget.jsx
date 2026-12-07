@@ -175,7 +175,7 @@ export default function IndexesWidget({
         </div>
       )}
 
-      <div className={styles.footer}>
+      <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
       </div>

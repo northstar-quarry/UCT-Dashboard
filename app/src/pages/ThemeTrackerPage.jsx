@@ -234,7 +234,7 @@ const ThemeSearchBox = memo(function ThemeSearchBox({ onDebounced }) {
     return () => clearTimeout(t)
   }, [val, onDebounced])
   return (
-    <div className={styles.searchBar}>
+    <div className={styles.searchBar} data-chrome="search">
       <span className={styles.searchGlyph} aria-hidden="true"><UIcon name="search" size={14} gold={false} /></span>
       <input aria-label="Search themes or tickers"
         className={styles.searchInput}
@@ -301,6 +301,7 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
       <div
         data-guide="themes.group"
         className={`${styles.groupRow} ${flash ? styles.groupFlash : ''}${open ? ' ' + styles.groupRowOpen : ''}`}
+        data-chrome-row=""
         ref={el => { if (groupRefs) groupRefs.current[tk] = el }}
         onClick={() => onToggle(tk)}
       >
@@ -337,13 +338,14 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
         return (
           <div
             className={`${styles.stockRow} ${styles.indexRow} ${selectedSym === indexSym ? styles.selected : ''}`}
+            data-chrome-row="" data-chrome="index"
             onClick={() => onSelectSym(indexSym, `${theme.name} Index`, theme.ticker)}
             title="Equal-weight combined chart of the whole theme"
           >
             <span className={styles.stockLabel}>
               <span className={styles.stockLogo}><UIcon name="equity" size={13} /></span>
               {grouped
-                ? <><span className={`${styles.sym} ${styles.indexName}`} title={`${theme.name} Index`}>{theme.name} Index</span><span className={styles.indexSub}>{theme.etf_name ? 'ETF · equal weight' : 'Equal weight'}</span></>
+                ? <><span className={`${styles.sym} ${styles.indexName}`} title={`${theme.name} Index`}>{theme.name} Index</span><span className={styles.indexSub} data-chrome="index-sub">{theme.etf_name ? 'ETF · equal weight' : 'Equal weight'}</span></>
                 : <span className={styles.sym} style={{ fontWeight: 700 }}>{theme.name} Index</span>}
               {/* The row is always the equal-weight SYNTHETIC index ($IDX). Only
                   label it "ETF" when the theme is actually ETF-backed — the 48
@@ -367,6 +369,7 @@ function ThemeGroup({ theme, themeKey, selectedSym, selectedNavKey, onSelectSym,
             key={h.sym}
             ref={el => { if (rowRefs) rowRefs.current[rowKey] = el }}
             className={`${styles.stockRow} ${isSelected ? styles.selected : ''}`}
+            data-chrome-row=""
             onClick={() => onSelectSym(h.sym, h.name, theme.ticker)}
             onMouseEnter={onHoverSym ? () => onHoverSym(h.sym) : undefined}
             onFocus={onHoverSym ? () => onHoverSym(h.sym) : undefined}
@@ -1493,7 +1496,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
         {/* Period tabs + the Journal / ⚙ cluster on the right (same layout as the
             Watchlist / Scanner pickers — buttons ride the tab row, not the search). */}
         {inUctRow(
-        <div className={styles.periodBar} data-guide="themes.periods">
+        <div className={styles.periodBar} data-guide="themes.periods" data-chrome="subrow">
           {RANK_TABS.map((tab, i) => (
             <button
               key={tab}
@@ -1591,7 +1594,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
 
         {/* Search row — the set picker rides alongside the search (no dedicated header row). */}
         {themeSetsEnabled ? (
-          <div className={styles.searchRow}>
+          <div className={styles.searchRow} data-chrome="search">
             {(() => {
               const picker = (
                 <SetPicker
@@ -1687,7 +1690,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           <div className={`${styles.editHintRow}${onBoard ? ' ' + styles.editUctHint : ''}`}>Add a theme, then tap it to add tickers.</div>
         )}
         {!editing && (
-        <div className={styles.tableHeader}>
+        <div className={styles.tableHeader} data-chrome="colhead">
           <span className={styles.themeCol}>
             <span className={styles.thMark} aria-hidden="true">◆</span>
             <span className={styles.colLabel}>Theme</span>
@@ -1767,7 +1770,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
 
       {/* ── Footer (embedded widget only): stock count · last-updated · manual refresh ── */}
       {embedded && (
-        <div className={styles.ttFooter}>
+        <div className={styles.ttFooter} data-chrome="footer">
           <span className={styles.ttFooterCount}>{stockCount} {stockCount === 1 ? 'stock' : 'stocks'}</span>
           {(data?.live_as_of || data?.generated_at) && (
             <span className={styles.ttFooterUpdated}>· Updated {fmtEtTime(data.live_as_of || data.generated_at)} ET</span>
