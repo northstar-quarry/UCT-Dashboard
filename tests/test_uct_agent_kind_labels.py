@@ -262,6 +262,6 @@ def test_run_turn_forwards_every_argument(monkeypatch):
 
 def test_run_turn_v2_forwards_every_argument_and_extra_keywords(monkeypatch):
     from api.services.uct_agent import turn_v2
-    params, sent, seen = _forwarded(monkeypatch, turn_v2, turn_v2.run_turn_v2, "_run_turn_v2", extra={"later_kw": 7})
+    params, sent, seen = _forwarded(monkeypatch, turn_v2, turn_v2.run_turn_v2, "_turn_v2_body", extra={"later_kw": 7})
     assert "meter" in params
     assert seen.keys() == set(sent) | {"later_kw"} and seen["later_kw"] == 7 and all(seen[n] is sent[n] for n in params)
