@@ -20,6 +20,7 @@
 
 import { getCapability, getTargetKind, shapeError, normalizeArgs } from './capabilities'
 import { pendingLines } from './proposalWording'
+import { serverPartialBatch } from './agentClient'
 
 // The CLIENT planner's ceiling, for every plan (fast path, references, expansions included): 24 units,
 // an expansion counting once, 96 raw ops at most. A MODEL plan is held to 12 ops before it gets here
@@ -245,9 +246,10 @@ export function unrefusedLines(targets, ops, refusals, env = {}, ctx = null) {
 // closed transitively. A plan-level refusal (no op index: too many changes, used before created, mixed, exclusive) keeps the
 // request atomic, as before. The kept ops are planned AGAIN from scratch and go through every check after planning (protected
 // layouts, the chart rail, policy, approval) exactly as any plan does: nothing here bypasses a rail.
-// Switch: localStorage `uct.agent.partialBatch = '1'` (absent = off). Pinned by qa/chartsOutcome/partialBatch.outcome.test.jsx.
-export const PARTIAL_BATCH_KEY = 'uct.agent.partialBatch'
-export const partialBatchOn = () => { try { return globalThis.localStorage?.getItem(PARTIAL_BATCH_KEY) === '1' } catch { return false } }
+// Switch: the SERVER flag UCT_AGENT_PARTIAL_BATCH (env -> /api/agent/config `partial_batch` -> agentClient.serverPartialBatch),
+// false until the config answers exactly true and on any error; no browser key turns it on. Pinned by
+// qa/chartsOutcome/partialBatch.outcome.test.jsx and tests/test_uct_agent_partial_batch_flag.py.
+export const partialBatchOn = () => { try { return serverPartialBatch() === true } catch { return false } }
 
 const mentions = (v, alias) => {
   if (v === alias) return true

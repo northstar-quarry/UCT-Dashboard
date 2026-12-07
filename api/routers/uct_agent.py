@@ -231,6 +231,16 @@ def routing_v2_enabled() -> bool:
     return str(os.environ.get(ROUTING_V2_ENV) or "").strip().lower() not in ("0", "false", "off", "no")
 
 
+PARTIAL_BATCH_ENV = "UCT_AGENT_PARTIAL_BATCH"
+
+
+def partial_batch_enabled() -> bool:
+    """Compound planning (2026-12-07): partial execution with a precise refusal (app/src/agent/executor.js partialPlan).
+    DEFAULT OFF. Only 1 / true / on / yes turns it on; any other value, or none, is off. While off, the config body does
+    not carry the key at all, so it is byte for byte master's."""
+    return str(os.environ.get(PARTIAL_BATCH_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
 @router.get("/api/agent/config")
 def agent_config(user: dict = Depends(require_admin_dark)):
     """What the browser needs to know about this server's Agent: whether turns stream, and whether it serves
@@ -254,7 +264,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **_ledger_config(user),
             # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
             # ABSENT otherwise, so this body is byte for byte master's for every other caller
-            **_study_config(user)}
+            **_study_config(user),
+            # Compound planning (UCT_AGENT_PARTIAL_BATCH, default off): partial execution; the key is ABSENT while off
+            **({"partial_batch": True} if partial_batch_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:
