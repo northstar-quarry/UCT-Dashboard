@@ -16527,7 +16527,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     stand_in = silent_label_stand_in(result, words)
     if stand_in:
         trace["label_stand_in"] = True
-        result = with_stand_in_said(result)
+        result = with_label_stand_in_said(result)
     lane_limit = (ok_with_lane_limit(result) or lookback_limit or stand_in) and another_call_fits()
     if lane_limit:
         trace["patch_lane_limit_rerouted"] = True
@@ -17213,7 +17213,7 @@ def silent_label_stand_in(result: Mapping[str, Any], words: Any) -> bool:
         return False
 
 
-def with_stand_in_said(result: Mapping[str, Any]) -> Dict[str, Any]:
+def with_label_stand_in_said(result: Mapping[str, Any]) -> Dict[str, Any]:
     """The result with `STAND_IN_LABELS_SENTENCE` added to its reply (once). A NEW result."""
     out = dict(result)
     reply = str(out.get("reply") or "").strip()

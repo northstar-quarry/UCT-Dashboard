@@ -105,7 +105,7 @@ def test_L_the_ask_is_read_for_per_event_date_labels():
 def test_L_a_formula_build_for_it_is_a_stand_in_and_says_so():
     built = {"ok": True, "turn": "patch", "disposition": "change", "reply": "Added arrows and a table."}
     assert dc.silent_label_stand_in(built, ASK)
-    said = dc.with_stand_in_said(built)["reply"]
+    said = dc.with_label_stand_in_said(built)["reply"]
     assert dc.STAND_IN_LABELS_SENTENCE in said and said.startswith("Added arrows")
 
 
