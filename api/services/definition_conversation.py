@@ -77,6 +77,7 @@ from api.services import house_terms
 from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
+from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -732,6 +733,11 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-06, Deepvue fault "mixed-scale series in one pane") `check_mixed_scale` (a WORDING-class gate: soft)
     "envelope:mixed-scale": (
         "the assistant put lines of very different sizes in one pane, so the smaller one would read as flat, and "
+        "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-07, self-verification) `check_self_verify`: a new build run on the chart's own bars that does not do what
+    # was asked (a WORDING-class gate: soft, its last attempt ships with UCT's line)
+    "envelope:self-verify": (
+        "the assistant built an indicator that did not do what was asked when UCT ran it on this chart's own bars, so "
         "nothing was offered to apply"),
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
@@ -6078,6 +6084,32 @@ def check_mixed_scale(envelope: Mapping[str, Any]) -> None:
     raise refused
 
 
+#: ⭐⭐ (2026-12-07, self-verification) a NEW formula build, applied and computed by the browser's own code on the chart's
+#: own bars (`door_self_verify.verify_formula`), that does not do what was asked: ONE repair, then it ships with UCT's
+#: honest line after the reply (a wording gate: `fail_soft`)
+SELF_VERIFY_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":self-verify"))
+
+
+def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> None:
+    """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line."""
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+    if not verdict.findings:
+        return
+    refused = _Refused("envelope:self-verify",
+                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
+def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> List[str]:
+    """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+    line = door_self_verify.line_for(verdict) if verdict.ok else None
+    return [line] if line else []
+
+
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
     """A change whose reply asks whether to build something else instead, or says what it built would all be one line,
     is refused: either build what the reply describes and say what was built, or ask with `questions` and no ops."""
@@ -6398,6 +6430,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
                                                "house-rule-added",
                                                "reply-disowns", "no-data-build", "ttm-quarter", "mixed-scale",
+                                               # (2026-12-07) a new build that does not do what was asked on real bars
+                                               "self-verify",
                                                # (2026-12-02 live re-check, T129) a reply's bars the chart has not
                                                "reply-timeframe",
                                                "event-as-state",
@@ -17675,6 +17709,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # (`forced_tool_choice`). Everything the door answers WITHOUT the assistant was answered above, as always.
         return _refusal(dc.FORCED_TOOL_CHOICE_GATE, **extra)
 
+    verify_repaired = False                        # ⭐⭐ (2026-12-07) the one repair a check on real bars may cost
     while attempts < MAX_MODEL_CALLS:
         if cancelled is not None and cancelled.is_set():
             # the ceiling passed and the member has been answered: no (further) model call is made.
@@ -17888,6 +17923,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = fail_soft(envelope, check_mixed_scale, final=soft_final, softened=scale_softened)
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
+            verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
+            envelope = fail_soft(envelope, check_self_verify, message, chart, view,
+                                 final=soft_final or verify_repaired, softened=verify_softened)
+            if verify_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
+            else:
+                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view))
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
@@ -17939,6 +17981,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             refused_msg = msg
             if refused.gate in _TERMINAL_GATES:
                 break
+            if refused.gate == SELF_VERIFY_GATE:
+                verify_repaired = True
+                trace["verify_repaired"] = True
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
@@ -18035,6 +18080,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "attempts": attempts,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
+            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
+                door_self_verify.verify_formula(envelope, message, chart, view))) else {}),
         }
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")

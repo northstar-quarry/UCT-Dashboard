@@ -5,6 +5,10 @@ own symbol and timeframe from the local bar store (``local_bars.read_bars``, no 
 uses (the JavaScript lane: ``script_server_lane.run``, QuickJS with the chart's own ``prelude.js``), and checked against
 what was asked. Plan: ``deepvue-indicator-teardown/PLAN-self-verify.md``.
 
+THE LANES: JavaScript (`verify_js`, QuickJS + `prelude.js`), and since PR2 the formula and Pine lanes (`verify_formula`,
+`verify_pine`), which run the BROWSER'S OWN builder and chart-door code from `app/dist-server/door-verify.mjs`
+(`door_verify_engine`). The same five checks, repair and lines serve all three.
+
 THE CHECKS (each its own function, each with a rail and a mutant in ``tests/test_door_self_verify.py``):
 
 * ``check_plots``     every visible line plots a value, and not one constant value unless the ask names a flat line.
@@ -385,6 +389,91 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
         v = Verdict()
     v.seconds = round(time.monotonic() - started, 4)
     return v
+
+
+# ------------------------------------------------------------------------------------------ the formula and Pine lanes
+
+#: a Pine script that reads where the chart ENDS declares live behaviour: its past values may change by design, so the
+#: look-ahead re-run is not made for it (the JS lane's ``bar.isLast`` / ``bar.count`` rule)
+_PINE_LIVE_RX = re.compile(r"\b(barstate\s*\.\s*(islast|isrealtime|islastconfirmedhistory|isnew)|last_bar_index|"
+                           r"last_bar_time|timenow)\b")
+
+
+def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: Any, live: bool,
+                    bars: Optional[List[Mapping[str, Any]]]) -> Verdict:
+    """Run a build through the browser's own engine bundle (``door_verify_engine``) on the chart's own bars and check it.
+    ``Verdict(ran=False)`` when it cannot run here (no bundle, no bars, a refusal, a runtime-lane script). NEVER raises."""
+    started = time.monotonic()
+    v = Verdict()
+    try:
+        if not enabled():
+            return v
+        where = chart_of(chart)
+        if where is None:
+            return v
+        from api.services import door_verify_engine as dve
+        if not dve.available():
+            return v
+        sym, tf = where
+        rows = list(bars) if bars is not None else read_bars(sym, tf)
+        if len(rows) < 30:
+            return v
+        cut = LOOKAHEAD_CUT if not live and len(rows) > 2 * LOOKAHEAD_CUT else 0
+        answer = dve.run({"lane": lane, **payload, "bars": dve.chart_bars(rows), "sym": sym, "tf": tf, "cut": cut,
+                          "rerunMs": int(RERUN_SKIP_S * 1000)})
+        if not answer or not answer.get("ok"):
+            return v                                   # skipped by the engine: nothing checked, nothing said
+        meta = answer.get("meta") or {}
+        cols = answer.get("columns") or {}
+        prefix = answer.get("prefix") if isinstance(answer.get("prefix"), Mapping) else None
+        v.findings = run_checks(meta, cols, rows, intent_of(message), prefix)
+        v.facts = _facts(sym, tf, rows, meta, cols, prefix is not None)
+        v.ran = True
+    except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
+        logger.exception("[self-verify] the %s check failed", lane)
+        v = Verdict()
+    v.seconds = round(time.monotonic() - started, 4)
+    return v
+
+
+def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
+                   bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+    """A formula patch, applied as the builder applies it, run on the chart's own bars and checked. Only a NEW build
+    (the view is empty): an edit's working definition is in the member's browser, not here, so an edit is not checked
+    and nothing is said. NEVER raises."""
+    if not isinstance(envelope, Mapping) or envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
+        return Verdict()
+    if isinstance(view, Mapping) and view.get("empty") is False:
+        return Verdict()
+    # ONE run per patch per turn: the door's gate, its clean line and its facts all ask about the same ops (the notes the
+    # door adds after the gate change no value), so the answer is kept by the ops, the chart and the ask
+    import json as _json
+    try:
+        key = _json.dumps([envelope.get("ops"), chart_of(chart), message if isinstance(message, str) else None],
+                          sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        key = None
+    if bars is None and key is not None and key in _FORMULA_RUNS:
+        return _FORMULA_RUNS[key]
+    v = _engine_verdict("formula", {"envelope": dict(envelope)}, message, chart, False, bars)
+    if bars is None and key is not None:
+        _FORMULA_RUNS[key] = v
+        while len(_FORMULA_RUNS) > _FORMULA_RUNS_MAX:
+            _FORMULA_RUNS.pop(next(iter(_FORMULA_RUNS)))
+    return v
+
+
+#: the last few formula runs (``verify_formula``), oldest first
+_FORMULA_RUNS: Dict[str, Verdict] = {}
+_FORMULA_RUNS_MAX = 16
+
+
+def verify_pine(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
+    """A Pine script, turned into the chart door's document as the chart turns it, run on the chart's own bars and
+    checked. A script the chart hands to the runtime lane is not checked and nothing is said. NEVER raises."""
+    if not isinstance(source, str) or not source.strip():
+        return Verdict()
+    return _engine_verdict("pine", {"source": source}, message, chart, bool(_PINE_LIVE_RX.search(source)), bars)
 
 
 def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:
