@@ -1,5 +1,5 @@
 {
-  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `named` what names it in a question (its `match` when absent); `asks` the alternatives a QUESTION about it offers (with a question asking what the word means, the only questions refused: one that merely repeats the word is the model's); `either` the choices a question offers when it names TWO of them (two universes, never one); `tree` the reading as ONE formula (the build the model is handed ends with it, printed: the tree is the authority, never the prose); `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json).",
+  "_": "STATED READINGS (2026-12-02 capability sweep, theme C). Short words a member writes that have ONE common reading UCT builds and says, with the other reading offered in the reply: the door never asks which. Read by api/services/door_readings.py. A trader term with a FIRM definition (a house indicator, the checked library, a house detector) is in trader_terms.json instead; these are market conventions no firm artifact holds. `match` is a case-insensitive pattern for the member's words; `build` is what is built (formula words the model writes); `said` is the member's sentence for what it was read as; `offer` the other reading, offered in one sentence; `unless` words that name another reading (the request is then left to the model); `reads` the reads a change built to this reading draws; `named` what names it in a question (its `match` when absent); `asks` the alternatives a QUESTION about it offers (with a question asking what the word means, the only questions refused: one that merely repeats the word is the model's); `either` the choices a question offers when it names TWO of them (two universes, never one); `tree` the reading as ONE formula (the build the model is handed ends with it, printed: the tree is the authority, never the prose); `holds` the calls a change built to this reading uses (a change without them was built from other words and is never said to be this reading). Two more kinds are DERIVED, never listed: a bare ratio of two tickers (\"mstr/ibit\") and a level UCT holds both as a CURRENT read and as a RECORDED daily line (`current` lists the member's words for each; the reads themselves come from formulaDataReads.json). `builtin_defaults` (2026-12-07): the row is a TradingView built-in the door reads as a NATIVE function (ALMA, HMA, SMMA, VWMA, RCI); named with no number of the member's own it is built at TradingView's default inputs, and the door asks no length for it (definition_conversation.open_questions).",
   "contract": "uct.door-readings/1",
   "readings": [
     {
@@ -39,7 +39,540 @@
       "holds": [
         "pivotlow"
       ],
-      "tree": {"type": "op", "name": "&&", "args": [{"type": "op", "name": "&&", "args": [{"type": "op", "name": "&&", "args": [{"type": "op", "name": "&&", "args": [{"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}, {"type": "op", "name": "<", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}, {"type": "call", "name": "valuewhenOccurrence", "args": [{"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}, {"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}, {"type": "num", "value": 1}]}]}]}, {"type": "op", "name": ">=", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}, {"type": "op", "name": "*", "args": [{"type": "call", "name": "valuewhenOccurrence", "args": [{"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}, {"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}, {"type": "num", "value": 1}]}, {"type": "num", "value": 0.97}]}]}]}, {"type": "op", "name": "<=", "args": [{"type": "offset", "value": 1, "args": [{"type": "call", "name": "cumSince", "args": [{"type": "num", "value": 1}, {"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}]}]}, {"type": "num", "value": 60}]}]}, {"type": "op", "name": ">", "args": [{"type": "offset", "value": 1, "args": [{"type": "call", "name": "cumSince", "args": [{"type": "op", "name": "&&", "args": [{"type": "op", "name": "!", "args": [{"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}]}, {"type": "op", "name": ">=", "args": [{"type": "offset", "value": 5, "args": [{"type": "series", "name": "high"}]}, {"type": "op", "name": "*", "args": [{"type": "call", "name": "valuewhenOccurrence", "args": [{"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}, {"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}, {"type": "num", "value": 0}]}, {"type": "num", "value": 1.05}]}]}]}, {"type": "op", "name": "!", "args": [{"type": "call", "name": "na", "args": [{"type": "offset", "value": 5, "args": [{"type": "call", "name": "pivotlow", "args": [{"type": "series", "name": "low"}, {"type": "num", "value": 5}, {"type": "num", "value": 5}]}]}]}]}]}]}, {"type": "num", "value": 0}]}]},
+      "tree": {
+        "type": "op",
+        "name": "&&",
+        "args": [
+          {
+            "type": "op",
+            "name": "&&",
+            "args": [
+              {
+                "type": "op",
+                "name": "&&",
+                "args": [
+                  {
+                    "type": "op",
+                    "name": "&&",
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "!",
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "na",
+                            "args": [
+                              {
+                                "type": "offset",
+                                "value": 5,
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "pivotlow",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "low"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "op",
+                        "name": "<",
+                        "args": [
+                          {
+                            "type": "offset",
+                            "value": 5,
+                            "args": [
+                              {
+                                "type": "call",
+                                "name": "pivotlow",
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "low"
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 5
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 5
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "call",
+                            "name": "valuewhenOccurrence",
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "!",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "na",
+                                    "args": [
+                                      {
+                                        "type": "offset",
+                                        "value": 5,
+                                        "args": [
+                                          {
+                                            "type": "call",
+                                            "name": "pivotlow",
+                                            "args": [
+                                              {
+                                                "type": "series",
+                                                "name": "low"
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "offset",
+                                "value": 5,
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "pivotlow",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "low"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "num",
+                                "value": 1
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "op",
+                    "name": ">=",
+                    "args": [
+                      {
+                        "type": "offset",
+                        "value": 5,
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "pivotlow",
+                            "args": [
+                              {
+                                "type": "series",
+                                "name": "low"
+                              },
+                              {
+                                "type": "num",
+                                "value": 5
+                              },
+                              {
+                                "type": "num",
+                                "value": 5
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "op",
+                        "name": "*",
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "valuewhenOccurrence",
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "!",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "na",
+                                    "args": [
+                                      {
+                                        "type": "offset",
+                                        "value": 5,
+                                        "args": [
+                                          {
+                                            "type": "call",
+                                            "name": "pivotlow",
+                                            "args": [
+                                              {
+                                                "type": "series",
+                                                "name": "low"
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "offset",
+                                "value": 5,
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "pivotlow",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "low"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "num",
+                                "value": 1
+                              }
+                            ]
+                          },
+                          {
+                            "type": "num",
+                            "value": 0.97
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "op",
+                "name": "<=",
+                "args": [
+                  {
+                    "type": "offset",
+                    "value": 1,
+                    "args": [
+                      {
+                        "type": "call",
+                        "name": "cumSince",
+                        "args": [
+                          {
+                            "type": "num",
+                            "value": 1
+                          },
+                          {
+                            "type": "op",
+                            "name": "!",
+                            "args": [
+                              {
+                                "type": "call",
+                                "name": "na",
+                                "args": [
+                                  {
+                                    "type": "offset",
+                                    "value": 5,
+                                    "args": [
+                                      {
+                                        "type": "call",
+                                        "name": "pivotlow",
+                                        "args": [
+                                          {
+                                            "type": "series",
+                                            "name": "low"
+                                          },
+                                          {
+                                            "type": "num",
+                                            "value": 5
+                                          },
+                                          {
+                                            "type": "num",
+                                            "value": 5
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "num",
+                    "value": 60
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "op",
+            "name": ">",
+            "args": [
+              {
+                "type": "offset",
+                "value": 1,
+                "args": [
+                  {
+                    "type": "call",
+                    "name": "cumSince",
+                    "args": [
+                      {
+                        "type": "op",
+                        "name": "&&",
+                        "args": [
+                          {
+                            "type": "op",
+                            "name": "!",
+                            "args": [
+                              {
+                                "type": "op",
+                                "name": "!",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "na",
+                                    "args": [
+                                      {
+                                        "type": "offset",
+                                        "value": 5,
+                                        "args": [
+                                          {
+                                            "type": "call",
+                                            "name": "pivotlow",
+                                            "args": [
+                                              {
+                                                "type": "series",
+                                                "name": "low"
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "op",
+                            "name": ">=",
+                            "args": [
+                              {
+                                "type": "offset",
+                                "value": 5,
+                                "args": [
+                                  {
+                                    "type": "series",
+                                    "name": "high"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "op",
+                                "name": "*",
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "valuewhenOccurrence",
+                                    "args": [
+                                      {
+                                        "type": "op",
+                                        "name": "!",
+                                        "args": [
+                                          {
+                                            "type": "call",
+                                            "name": "na",
+                                            "args": [
+                                              {
+                                                "type": "offset",
+                                                "value": 5,
+                                                "args": [
+                                                  {
+                                                    "type": "call",
+                                                    "name": "pivotlow",
+                                                    "args": [
+                                                      {
+                                                        "type": "series",
+                                                        "name": "low"
+                                                      },
+                                                      {
+                                                        "type": "num",
+                                                        "value": 5
+                                                      },
+                                                      {
+                                                        "type": "num",
+                                                        "value": 5
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "type": "offset",
+                                        "value": 5,
+                                        "args": [
+                                          {
+                                            "type": "call",
+                                            "name": "pivotlow",
+                                            "args": [
+                                              {
+                                                "type": "series",
+                                                "name": "low"
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              },
+                                              {
+                                                "type": "num",
+                                                "value": 5
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 0
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "num",
+                                    "value": 1.05
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "op",
+                        "name": "!",
+                        "args": [
+                          {
+                            "type": "call",
+                            "name": "na",
+                            "args": [
+                              {
+                                "type": "offset",
+                                "value": 5,
+                                "args": [
+                                  {
+                                    "type": "call",
+                                    "name": "pivotlow",
+                                    "args": [
+                                      {
+                                        "type": "series",
+                                        "name": "low"
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      },
+                                      {
+                                        "type": "num",
+                                        "value": 5
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "num",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
       "asks": "\\bbars?\\s+(?:on\\s+)?(?:each|either)\\s+side\\b|\\bhow\\s+(?:should|do|are|will)\\s+(?:the\\s+)?(?:two\\s+)?(?:swing\\s+|pivot\\s+)?lows\\s+(?:be\\s+)?(?:found|identified|detected|picked|chosen)\\b|\\bpivot\\s+(?:size|length|strength|width)\\b|\\bhow\\s+(?:far|deep|much)\\s+(?:below|under|beneath)\\b|\\bhow\\s+(?:big|deep|large)\\s+(?:an?\\s+|the\\s+)?undercut\\b|\\bundercut\\s+(?:of|by|depth|size)?\\s*(?:up\\s+to\\s+|at\\s+most\\s+)?\\d+(?:\\.\\d+)?\\s*%|\\b(?:second|2nd)\\s+low\\b(?!['’]s)[^?]{0,30}\\bbelow\\s+the\\s+(?:first|1st)\\b(?!\\s+lows?['’]s)|\\bwithin\\s+how\\s+many\\s+bars\\b|\\bhow\\s+many\\s+bars\\s+(?:apart\\s+|between\\s+|separate\\s+|from\\s+)[^?]{0,30}\\b(?:lows?|pivots?)\\b(?=\\s*(?:[?,.;:]|$|\\s+(?:be|can|may|must|are|is|count|at\\s+(?:most|least)|apart)\\b))|\\bhow\\s+many\\s+bars\\s+(?:should|must|can|may|do|will)\\s+(?:separate|be\\s+between)\\s+(?:the\\s+)?(?:two\\s+)?(?:lows|pivots)\\b|\\blows?\\b[^?]{0,40}\\bapart\\b|\\bapart\\b[^?]{0,10}\\bthe\\s+(?:two\\s+)?lows\\b",
       "named": "\\bdouble[\\s-]+bottoms?\\b|\\bundercut\\b|\\b(?:two|second|2nd|first|1st)\\s+lows?\\b"
     },
@@ -60,6 +593,149 @@
         "\\bus[\\s-]+wide\\b|\\ball\\s+(?:us|u\\.s\\.)\\b|\\ball[\\s-]+listed\\b|\\bwhole\\s+(?:us|u\\.s\\.)\\b|(?-i:\\bUS\\b)"
       ],
       "named": "\\bmcclell[ae]n\\b|\\bsummation\\b|\\bnysi\\b|\\bnasi\\b"
+    },
+    {
+      "id": "tv_builtin_alma",
+      "match": "\\barnaud[\\s-]+legoux(?:[\\s-]+moving[\\s-]+average)?\\b|\\balma\\s+indicator\\b",
+      "unless": "\\d+(?:\\.\\d+)?[\\s-]*(?:bars?|days?|periods?|sessions?|candles?|length)?[\\s-]*(?:arnaud[\\s-]+legoux(?:[\\s-]+moving[\\s-]+average)?|alma)\\b|\\b(?:arnaud[\\s-]+legoux(?:[\\s-]+moving[\\s-]+average)?|alma)[^.?!\\d]{0,25}?\\d|\\b(?:length|period|lookback|offset|sigma)\\s*(?:of\\s+|=\\s*|:\\s*)?\\d",
+      "build": "TradingView's built-in Arnaud Legoux Moving Average at its default inputs: alma(close, 9, 0.85, 6) (length 9, offset 0.85, sigma 6, on the close), on the price pane",
+      "said": "TradingView's Arnaud Legoux Moving Average at its default inputs: 9 bars, offset 0.85, sigma 6, on the close",
+      "offer": "another length, offset or sigma",
+      "holds": [
+        "alma"
+      ],
+      "asks": "\\bhow\\s+many\\s+bars\\b|\\b(?:which|what)\\s+(?:length|period|lookback|offset|sigma)\\b|\\bwhat\\s+settings\\b",
+      "tree": {
+        "type": "call",
+        "name": "alma",
+        "args": [
+          {
+            "type": "series",
+            "name": "close"
+          },
+          {
+            "type": "num",
+            "value": 9
+          },
+          {
+            "type": "num",
+            "value": 0.85
+          },
+          {
+            "type": "num",
+            "value": 6
+          }
+        ]
+      },
+      "builtin_defaults": "tradingview"
+    },
+    {
+      "id": "tv_builtin_hma",
+      "match": "\\bhull[\\s-]+moving[\\s-]+average\\b|\\bhull\\s+(?:ma|indicator)\\b|\\bhma\\s+indicator\\b",
+      "unless": "\\d+(?:\\.\\d+)?[\\s-]*(?:bars?|days?|periods?|sessions?|candles?|length)?[\\s-]*(?:hull(?:[\\s-]+moving[\\s-]+average|\\s+ma)?|hma)\\b|\\b(?:hull(?:[\\s-]+moving[\\s-]+average|\\s+ma)?|hma)[^.?!\\d]{0,25}?\\d|\\b(?:length|period|lookback|offset|sigma)\\s*(?:of\\s+|=\\s*|:\\s*)?\\d",
+      "build": "TradingView's built-in Hull Moving Average at its default inputs: hma(close, 9) (length 9, on the close), on the price pane",
+      "said": "TradingView's Hull Moving Average at its default inputs: 9 bars, on the close",
+      "offer": "another length",
+      "holds": [
+        "hma"
+      ],
+      "asks": "\\bhow\\s+many\\s+bars\\b|\\b(?:which|what)\\s+(?:length|period|lookback|offset|sigma)\\b|\\bwhat\\s+settings\\b",
+      "tree": {
+        "type": "call",
+        "name": "hma",
+        "args": [
+          {
+            "type": "series",
+            "name": "close"
+          },
+          {
+            "type": "num",
+            "value": 9
+          }
+        ]
+      },
+      "builtin_defaults": "tradingview"
+    },
+    {
+      "id": "tv_builtin_smma",
+      "match": "\\bsmoothed[\\s-]+moving[\\s-]+average\\b|\\bsmma\\b",
+      "unless": "\\d+(?:\\.\\d+)?[\\s-]*(?:bars?|days?|periods?|sessions?|candles?|length)?[\\s-]*(?:smoothed[\\s-]+moving[\\s-]+average|smma)\\b|\\b(?:smoothed[\\s-]+moving[\\s-]+average|smma)[^.?!\\d]{0,25}?\\d|\\b(?:length|period|lookback|offset|sigma)\\s*(?:of\\s+|=\\s*|:\\s*)?\\d",
+      "build": "TradingView's built-in Smoothed Moving Average (SMMA, Wilder's smoothing) at its default inputs: rma(close, 7) (length 7, on the close), on the price pane",
+      "said": "TradingView's Smoothed Moving Average (Wilder's smoothing) at its default inputs: 7 bars, on the close",
+      "offer": "another length",
+      "holds": [
+        "rma"
+      ],
+      "asks": "\\bhow\\s+many\\s+bars\\b|\\b(?:which|what)\\s+(?:length|period|lookback|offset|sigma)\\b|\\bwhat\\s+settings\\b",
+      "tree": {
+        "type": "call",
+        "name": "rma",
+        "args": [
+          {
+            "type": "series",
+            "name": "close"
+          },
+          {
+            "type": "num",
+            "value": 7
+          }
+        ]
+      },
+      "builtin_defaults": "tradingview"
+    },
+    {
+      "id": "tv_builtin_vwma",
+      "match": "\\bvolume[\\s-]+weighted[\\s-]+moving[\\s-]+average\\b|\\bvwma\\s+indicator\\b",
+      "unless": "\\d+(?:\\.\\d+)?[\\s-]*(?:bars?|days?|periods?|sessions?|candles?|length)?[\\s-]*(?:volume[\\s-]+weighted[\\s-]+moving[\\s-]+average|vwma)\\b|\\b(?:volume[\\s-]+weighted[\\s-]+moving[\\s-]+average|vwma)[^.?!\\d]{0,25}?\\d|\\b(?:length|period|lookback|offset|sigma)\\s*(?:of\\s+|=\\s*|:\\s*)?\\d",
+      "build": "TradingView's built-in Volume Weighted Moving Average at its default inputs: vwma(close, 20) (length 20, on the close), on the price pane",
+      "said": "TradingView's Volume Weighted Moving Average at its default inputs: 20 bars, on the close",
+      "offer": "another length",
+      "holds": [
+        "vwma"
+      ],
+      "asks": "\\bhow\\s+many\\s+bars\\b|\\b(?:which|what)\\s+(?:length|period|lookback|offset|sigma)\\b|\\bwhat\\s+settings\\b",
+      "tree": {
+        "type": "call",
+        "name": "vwma",
+        "args": [
+          {
+            "type": "series",
+            "name": "close"
+          },
+          {
+            "type": "num",
+            "value": 20
+          }
+        ]
+      },
+      "builtin_defaults": "tradingview"
+    },
+    {
+      "id": "tv_builtin_rci",
+      "match": "\\brank[\\s-]+correlation[\\s-]+index\\b|\\brci\\s+indicator\\b",
+      "unless": "\\d+(?:\\.\\d+)?[\\s-]*(?:bars?|days?|periods?|sessions?|candles?|length)?[\\s-]*(?:rank[\\s-]+correlation[\\s-]+index|rci)\\b|\\b(?:rank[\\s-]+correlation[\\s-]+index|rci)[^.?!\\d]{0,25}?\\d|\\b(?:length|period|lookback|offset|sigma)\\s*(?:of\\s+|=\\s*|:\\s*)?\\d",
+      "build": "TradingView's built-in Rank Correlation Index at its default inputs: rci(close, 10) (length 10, on the close), in its own pane",
+      "said": "TradingView's Rank Correlation Index at its default inputs: 10 bars, on the close",
+      "offer": "another length",
+      "holds": [
+        "rci"
+      ],
+      "asks": "\\bhow\\s+many\\s+bars\\b|\\b(?:which|what)\\s+(?:length|period|lookback|offset|sigma)\\b|\\bwhat\\s+settings\\b",
+      "tree": {
+        "type": "call",
+        "name": "rci",
+        "args": [
+          {
+            "type": "series",
+            "name": "close"
+          },
+          {
+            "type": "num",
+            "value": 10
+          }
+        ]
+      },
+      "builtin_defaults": "tradingview"
     }
   ],
   "current": [
