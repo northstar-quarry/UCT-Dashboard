@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
+import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -3624,10 +3624,12 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const b = {
           conversationId: conversationRef.current, message: text, voice, pending,
           context: mem ? { ...context, conversation_memory: mem } : context, capabilities: r.manifest, manifestVersion: MANIFEST_VERSION, routing: r.routing, ...extra,
-          // PLAN REPAIR a3k (12-07): each short ref's KIND, beside the context (never in it: the model reads nothing new) — the
-          // server's plan validator tells an op aimed at a ref of the wrong kind from one aimed at an unknown ref
-          refKinds: Object.fromEntries(Object.entries(refMap || {}).map(([k, v]) => [k, v.kind])),
         }
+        // PLAN REPAIR a3k (12-07; blind review F1): for each short ref, the offered actions' target ADAPTERS that accept it, beside
+        // the context (never in it: the model reads nothing new) — the server's plan validator tells an op aimed at a ref no
+        // adapter of its action takes from one aimed at an unknown ref. An adapter that cannot be read: nothing is sent.
+        const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
+        if (accepts) b.refTargets = accepts
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }
       mark('turn:sent')
