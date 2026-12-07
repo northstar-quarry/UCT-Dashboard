@@ -303,7 +303,7 @@
       "id": "BE21",
       "mutant": "the script lane never asks a proprietary build to declare itself",
       "file": "api/services/script_js_conversation.py",
-      "from": "            owned = proprietary_problem(message, reply) if answer.get(\"disposition\") == \"script\" else None",
+      "from": "            owned = (proprietary_problem(message, reply)\n                     if isinstance(answer, dict) and answer.get(\"disposition\") == \"script\" else None)",
       "to": "            owned = None",
       "rail": "python -m pytest tests/test_door_sweep_themes_b_e.py -q -p no:cacheprovider",
       "expectRed": "AT_THE_SCRIPT_LANE"

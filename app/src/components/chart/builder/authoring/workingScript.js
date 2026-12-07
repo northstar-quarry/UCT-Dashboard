@@ -45,11 +45,16 @@ export function scriptOfDefinition(def) {
 /** The script one transcript entry holds, or null. */
 export function scriptOfEntry(entry) {
   if (!entry || typeof entry !== 'object' || entry.role !== 'uct') return null
-  if (entry.kind === 'script' && entry.script) return clean(SCRIPT_LANES.PINE, entry.script.pine, entry.script.name)
+  if (entry.kind === 'script' && entry.script) {
+    const s = clean(SCRIPT_LANES.PINE, entry.script.pine, entry.script.name)
+    // ⭐ (2026-12-06, diag fc76b4b class V) a companion split off beside the bench is carried with the bench
+    return s && entry.script.companion === true ? { ...s, companion: true } : s
+  }
   if (entry.kind === 'script-js' && entry.jsScript) {
     const s = clean(SCRIPT_LANES.JS, entry.jsScript.source, entry.jsScript.name)
     // ⭐⭐ (2026-12-04) the bench written again as this script: it is carried over the formula on the bench
-    return s && entry.jsScript.replacesBench === true ? { ...s, replacesBench: true } : s
+    if (s && entry.jsScript.replacesBench === true) return { ...s, replacesBench: true }
+    return s && entry.jsScript.companion === true ? { ...s, companion: true } : s
   }
   if (entry.kind === 'opened' && entry.carried) return clean(entry.carried.lane, entry.carried.source, entry.carried.name)
   return null
@@ -57,12 +62,19 @@ export function scriptOfEntry(entry) {
 
 /** The index of the entry holding the working script, or -1. */
 function carrierIndex(list) {
+  let companion = -1
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const e = list[i]
-    if (scriptOfEntry(e)) return i
-    if (endsTheScript(e)) return -1
+    const s = scriptOfEntry(e)
+    // ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) A COMPANION NEVER DISPLACES THE MEMBER'S SCRIPT: an "add X in its own pane"
+    // follow-up on a JavaScript script was answered with an indicator of its own, and it became the working script, so
+    // a later recolour went to it instead of the original. The original stays primary; a companion is the working
+    // script only when no script was carried before it (a formula on the bench: diag fc76b4b class V).
+    if (s && s.companion) { if (companion < 0) companion = i; continue }
+    if (s) return i
+    if (endsTheScript(e)) return companion
   }
-  return -1
+  return companion
 }
 
 /** ⭐ THE WORKING SCRIPT of a conversation: `{lane, source, name}` or null (see the note above). */
@@ -78,7 +90,8 @@ export function scriptCarrierBlock(script) {
   if (!script || typeof script !== 'object') return null
   if (script.lane !== SCRIPT_LANES.PINE && script.lane !== SCRIPT_LANES.JS) return null
   const block = clean(script.lane, script.source, script.name)
-  return block && script.replacesBench === true ? { ...block, replaces_bench: true } : block
+  if (block && script.replacesBench === true) return { ...block, replaces_bench: true }
+  return block && script.companion === true ? { ...block, companion: true } : block
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */

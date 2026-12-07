@@ -21,6 +21,7 @@
 import { readback, isDirty } from './authoring'
 import { newAuthoringState } from './authoring/authoringState'
 import { converseTurn, transcriptSnippets } from './authoring/converseClient'
+import { currentScriptOf } from './authoring/workingScript'
 import {
   readSession, writeSession, clearSession, createKey, editKey, mintScope, sessionKeys, isHeldInDock,
 } from './authoring/conversationSessions'
@@ -297,6 +298,13 @@ function outcomeOf(out, snapBefore, snapAfter) {
       ...(entry.codes ? { codes: entry.codes.slice() } : {}) } }
 }
 
+/** The working script a draft turn carries (`{script}`), or nothing: the dock's own rule. */
+export function carriedScriptOf(before, transcript) {
+  const working = currentScriptOf(transcript)
+  const script = !(before && before.working) || (working && working.companion) ? working : null
+  return script ? { script } : {}
+}
+
 /**
  * Continue a draft with one conversational turn — the dock's exact pipeline. ADVICE,
  * CLARIFICATION and UNSUPPORTED replies change nothing; only a CHANGE reaches the engine.
@@ -326,6 +334,9 @@ export async function draftTurn(draftRef, message, opts = {}, ctx = {}) {
       const now = readSession(key)
       return now && now.state ? now.state : before
     }, words, { snippets, gateCtx, converse: ctx.converse || converseTurn,
+      // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) the working script rides with the turn as the dock sends it: while no
+      // formula is on the bench, or when it is a companion beside the bench (`useIndicatorConversation.send`)
+      ...carriedScriptOf(before, snap.transcript),
       // PACKAGE 3 (§17): the caller may keep the model's create-name as a custom name, in the same patch
       ...(typeof opts.keepCreateName === 'function' ? { keepCreateName: opts.keepCreateName } : {}) })
     // ⛔ the dock may have opened, or the draft moved, while the model answered — nothing written then
