@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Mapping, Optional
 
 from api.services.catalyst import cost_guard
@@ -778,7 +779,9 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         attempts += 1
         request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
         try:
+            call_started = time.monotonic()
             msg, in_tokens, out_tokens = _call_model(messages)
+            last_call_s = time.monotonic() - call_started
             dc.note_model_answered()
         except Exception as exc:                   # noqa: BLE001 -- never raises out
             gate = dc.model_failure_gate(exc)
@@ -859,7 +862,10 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         if problem is None and prior and unchanged(prior.get("source"), pine):
             trace["script"]["unchanged"] = True
             return unchanged_answer(reply, contract=contract, revision=revision, extra=extra())
-        if problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        from api.services import definition_conversation as _dct
+        hint_fits = _dct.soft_repair_fits(last_call_s)    # (2026-12-06 exam class A) a hint never runs a turn long
+        if (problem is None and prior and not rewrite_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id
+                and hint_fits):
             note = rewrite_note(prior.get("source"), pine, "script")
             if note:
                 rewrite_repaired = True
@@ -876,7 +882,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # reasons at `pine_authoring.other_read_asked`). Decided by reading THIS script's own requests against the
         # member's words and the chart. ONE repair, inside this turn's own call limit; a second answer that still
         # reads it is KEPT (the window says what the limit is), and "unsure" is never repaired.
-        if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        if problem is None and not other_read_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:
             asked, unasked = pine_authoring.other_read_asked(message, pine, chart)
             if asked == pine_authoring.OTHER_READ_NOT_ASKED and prior:
                 # ⭐⭐ (2026-12-06 exam class K) A READ THE MEMBER'S SCRIPT ALREADY HELD IS NOT "UNASKED" ON ITS EDIT. "Add
@@ -910,7 +916,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # 17): ONE soft repair inside this turn's call limit, never a refusal; a second answer that keeps it is shipped.
         # (review of #3852) Only a read THIS answer introduced: an edit never hints a request the member's script already
         # held. And the valid first script is the FALLBACK: a repair that declines, breaks, hits a cap or fails ships it
-        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id:
+        if problem is None and not lookahead_repaired and attempts < MAX_SCRIPT_CALLS and tool_use_id and hint_fits:
             held = {p["call"] for p in pine_authoring.lookahead_problems((prior or {}).get("source"), chart)}
             stale = [p for p in pine_authoring.lookahead_problems(pine, chart) if p["call"] not in held]
             if stale:

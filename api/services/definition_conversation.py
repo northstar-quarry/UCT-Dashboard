@@ -960,6 +960,28 @@ def another_call_fits() -> bool:
     return left is None or left >= CALL_MIN_SECONDS
 
 
+#: ⭐⭐ (2026-12-06 exam class A) A HINT REPAIR IS STARTED ONLY WHEN THE TURN STAYS INSIDE THIS. A hint repair (an
+#: unasked read, a look-ahead read, a rewrite kept too little) is one whose first answer is valid and ships as written
+#: when the repair is not made. A composite whose first script call took ~42 s started one and the member waited ~85 s
+#: for a hint. The target is a turn of at most 45 s: a hint whose repair would end past it is not started.
+SOFT_REPAIR_BUDGET_S = 45.0
+
+
+def soft_repair_fits(last_call_s: Any) -> bool:
+    """Is there room for a HINT repair (`SOFT_REPAIR_BUDGET_S`): the turn so far plus one more call as long as the last
+    one ends inside the budget, and another call fits the turn at all? True outside a bounded turn (a test stub)."""
+    if not another_call_fits():
+        return False
+    left = turn_seconds_left()
+    if left is None:
+        return True
+    try:
+        last = max(0.0, float(last_call_s))
+    except (TypeError, ValueError):
+        last = 0.0
+    return (TURN_CEILING_S - left) + last <= SOFT_REPAIR_BUDGET_S
+
+
 def _call_timeout(client: Any) -> Any:
     """The timeout of one model call: the client's own read bound, cut to what is left of the bounded turn (less
     `TURN_MARGIN_S`), with its connect phase bounded by `CONNECT_TIMEOUT_S`. None when the client states no bound (a

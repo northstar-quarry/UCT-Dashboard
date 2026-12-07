@@ -14,6 +14,7 @@ import json
 import logging
 import pathlib
 import re
+import time
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from api.services.catalyst import cost_guard
@@ -1266,7 +1267,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             extra_state["attempts"] += 1
             request = {"system": system_blocks(), "tools": [TOOL], "messages": messages}
             try:
+                call_started = time.monotonic()
                 msg, in_tokens, out_tokens = _call_model(messages)
+                last_call_s = time.monotonic() - call_started
                 dc.note_model_answered()
             except Exception as exc:                   # noqa: BLE001 -- never raises out
                 gate = dc.model_failure_gate(exc)
@@ -1374,7 +1377,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if problem is None and prior and _edit.unchanged(prior.get("source"), source):
                 trace["js"]["unchanged"] = True
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra())
-            if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS:
+            hint_fits = dconv.soft_repair_fits(last_call_s)   # (2026-12-06 exam class A) a hint never runs a turn long
+            if problem is None and prior and not rewrite_repaired and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 note = _edit.rewrite_note(prior.get("source"), source, "js")
                 if note:
                     rewrite_repaired = True
@@ -1387,7 +1391,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ships it), and the last attempt ships whatever it holds
             flag = constant_flag_problem(source) if problem is None and fallback is None else None
             # (review of #3838, 3) only with room in the turn: never past the ceiling where the program would have shipped
-            if flag and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits():
+            if flag and extra_state["attempts"] < MAX_CALLS and hint_fits:
                 fallback = (answer, reply, source)
                 trace["js"]["constant_flag"] = True
                 messages = _with_repair(messages, tool_use_id, answer, f"[js:constant-flag] {flag}.")
@@ -1401,7 +1405,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 continue
             # ⭐⭐ (frontier F118) a price-pane output on another scale from price: a hint, once, while a call is left
             if (problem is None and scale and fallback is None and extra_state["attempts"] < MAX_CALLS
-                    and dconv.another_call_fits()):
+                    and hint_fits):
                 fallback = (answer, reply, source)
                 trace["js"]["scale"] = True
                 messages = _with_repair(messages, tool_use_id, answer, f"[js:scale] {scale}.")
