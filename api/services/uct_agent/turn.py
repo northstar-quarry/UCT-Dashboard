@@ -2709,10 +2709,11 @@ MAX_KIND = 40
 
 
 def bounded_ref_targets(raw: Any, valid_refs: set[str]) -> dict | None:
-    """The browser's refTargets as plan_faults may read it, or None (then no a3k): a dict of at most min(MAX_REF_TARGETS, the
-    context's ref count) entries, each a ref the context publishes (≤ MAX_REF_KEY chars) → a list of ≤ MAX_REF_KINDS kind names
+    """The browser's refTargets as plan_faults may read it, or None (then no a3k): a dict of at most MAX_REF_TARGETS entries
+    (and so never more than the context's refs), each a ref the context publishes (≤ MAX_REF_KEY chars) → a list of ≤ MAX_REF_KINDS kind names
     (strings, ≤ MAX_KIND chars). Anything else anywhere in it: the WHOLE map is dropped (never half-read). A copy."""
-    if not isinstance(raw, dict) or len(raw) > min(MAX_REF_TARGETS, len(valid_refs)):
+    # (never more entries than the context publishes refs: every key must be one of them, and keys are distinct)
+    if not isinstance(raw, dict) or len(raw) > MAX_REF_TARGETS:
         return None
     out: dict[str, list[str]] = {}
     for k, v in raw.items():

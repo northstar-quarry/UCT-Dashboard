@@ -202,5 +202,6 @@ def test_ref_targets_entry_cap(monkeypatch):
 
 def test_run_turn_drops_a_malformed_map_before_the_validator(on):
     c = caller_of(_resp(env("apply", ops=[WRONG])), _resp(env("apply", ops=[RIGHT])))
-    out = run(c, ref_targets={"i1": "indicators"})
+    # its own i1 entry would be a3k if it were read — but a key the context does not publish drops the WHOLE map
+    out = run(c, ref_targets={"i1": ["indicators"], "zz9": ["chart"]})
     assert len(c.calls) == 1 and "plan_fault" not in out["usage"]
