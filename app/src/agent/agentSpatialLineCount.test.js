@@ -98,3 +98,33 @@ describe('N1: a hedge before a keep-tail is no certainty: unchanged, and the exc
     }
   })
 })
+
+// ── review of 358b6527: "right" is an intensifier AND a side — a side / position word before a keep-tail is never dropped ──
+// 2×2 FOUR: c1 c2 / c3 c4 (top-left, top-right / bottom-left, bottom-right). Each reads as on master.
+const ex = (t) => [...excludedCharts(t, live(FOUR()), null)].sort()
+describe('a side word before a keep-tail is a PLACE, never an intensifier to drop (master\'s readings)', () => {
+  it('1: "make the left charts daily and leave the right alone": the right column excluded; an all-four plan is asked', () => {
+    const t = 'make the left charts daily and leave the right alone'
+    expect(ex(t)).toEqual(['c2', 'c4'])
+    expect(check(FOUR(), t, ['c1', 'c2', 'c3', 'c4'])?.ask).toBeTruthy()
+  })
+  it('2: "make everything daily but leave the top right as it is": c2 only', () => {
+    expect(ex('make everything daily but leave the top right as it is')).toEqual(['c2'])
+  })
+  it('3: "make all charts daily, keep the bottom right unchanged": c4 only', () => {
+    expect(ex('make all charts daily, keep the bottom right unchanged')).toEqual(['c4'])
+  })
+  it('4: "make all daily and leave the one on the right alone": the right column', () => {
+    expect(ex('make all daily and leave the one on the right alone')).toEqual(['c2', 'c4'])
+  })
+  it('5: "…leave the top right exactly as it is": c2, and the two readers agree', () => {
+    const t = 'make everything daily but leave the top right exactly as it is'
+    expect(ex(t)).toEqual(['c2'])
+    expect([...spatialConstraints(t, live(FOUR()), null, {}).excluded].sort()).toEqual(['c2'])
+  })
+  it('of the rail\'s intensifiers only the side word stays: "right as it is" is kept, the others are dropped', () => {
+    expect(lineCountForm('leave the top right as it is', live(FOUR()))).toBe('leave the top right as it is')
+    for (const w of ['just', 'directly', 'immediately', 'exactly'])
+      expect(lineCountForm(`leave the top row ${w} as it is`, live(FOUR()))).toBe('leave the top row as it is')
+  })
+})

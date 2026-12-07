@@ -44,17 +44,25 @@ const WHOLE_LINE = /\b(?:the|my)\s+(top|bottom|upper|lower|middle|cent(?:er|re)|
 let SIDE_COUNT = null
 let DEGREE_TAIL = null
 let NOUN_ONLY = null
+let PLACE_ONLY = null
 let FOLLOW = null
 const LINE_AXES = ['row', 'column']
 const plural = (w) => String(w).toLowerCase().endsWith('s')
 const sideCount = () => SIDE_COUNT || (SIDE_COUNT = new RegExp(String.raw`\b(the)\s+([a-z]+)\s+([a-z]+)(?:\s+(${NOUN_W}))?\b(?!['’]s)`, 'gi'))
-const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b${INTENSIFIER}\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
+const degreeTail = () => DEGREE_TAIL || (DEGREE_TAIL = new RegExp(String.raw`\b(${INTENSIFIER})\s+(?=${STRONG_TAIL.source.replace(/^\\b/, '')})`, 'gi'))
 const nounOnly = () => NOUN_ONLY || (NOUN_ONLY = new RegExp(String.raw`^${NOUN_W}$`, 'i'))
+/** A word the rail's side / position readers know (ROW_WORD, COL_WORD, PLACE_W): "right" is an intensifier AND a side. Such a
+ *  word before a keep-tail is a PLACE ("leave the right alone", "the top right as it is"), never dropped. Computed from the
+ *  existing maps, so the drop set is deixis.INTENSIFIER minus every side / position word, with no word of its own. */
+const placeWord = (w) => {
+  const x = String(w).toLowerCase()
+  return ROW_WORD[x] !== undefined || COL_WORD[x] !== undefined || (PLACE_ONLY || (PLACE_ONLY = new RegExp(String.raw`^${PLACE_W}$`, 'i'))).test(x)
+}
 /** What may follow a bare count: the clause's end, or a setting (KEEP_SETTING) or keep-tail (STRONG_TAIL) — existing words */
 const followsCount = (rest) => /^\s*$/.test(rest) || /^\s*[,.;!?]/.test(rest)
   || (FOLLOW || (FOLLOW = [new RegExp(String.raw`^\s+${KEEP_SETTING}\b`, 'i'), new RegExp(String.raw`^\s+${STRONG_TAIL.source.replace(/^\\b/, '')}`, 'i')])).some(re => re.test(rest))
 export function lineCountForm(text, charts = []) {
-  const t = String(text ?? '').replace(degreeTail(), '')
+  const t = String(text ?? '').replace(degreeTail(), (all, w) => (placeWord(w) ? all : ''))
   if (!Array.isArray(charts) || charts.length < 2) return t
   return t.replace(sideCount(), (all, det, side, word, noun, at, whole) => {
     const s = side.toLowerCase()
