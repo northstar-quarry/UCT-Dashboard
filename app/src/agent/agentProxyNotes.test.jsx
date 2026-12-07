@@ -4,12 +4,15 @@
 // once per turn whichever tool read it (marketdata/client.js takeProxyNotes). Real panel (AgentPanel + useAgent),
 // scripted model, synthetic envelopes only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import './terminalWaves'
 import { loadAgentConfig, _resetAgentConfig } from './agentClient'
 import { resolveEnvelope } from './marketdata/__fixtures__/fakeResolve'
-import { takeProxyNotes } from './marketdata/client'
+import { takeProxyNotes, readData, _proxyNotesHeld } from './marketdata/client'
+import { getCapability } from './capabilities'
+import { currentTurnId } from './trace'
+import { _resetScreenerCache, loadMeta } from './capabilities/screener'
 import { makeBoard } from './__fixtures__/board'
 import { _resetHistoryForTest } from './capabilities/history'
 import { _resetTerminalWave6ForTest } from './capabilities/terminalDataWave6'
@@ -134,5 +137,65 @@ describe('a research answer on a declared stand-in says so, visibly, whichever t
     globalThis.fetch = vi.fn(async () => json({ ...base('history.eventStudy'), status: 'refused', data: null, proxy: SPY_LINE }))
     await readData('history.eventStudy', { symbol: 'SPY' }, { turnId: 'tr' })
     expect(takeProxyNotes('tr')).toEqual([])
+  })
+})
+
+// ── NOT the answers block: a compose PRODUCER run at Apply (compose.js cap.produce). No shipped producer reads a disclosed
+// kind today; the pin wraps screener.run's own producer with one such read, so the note can only be said at the turn's end.
+describe('the stand-in is said at the turn\'s end, whatever path read it; nothing is left behind', () => {
+  const UNIVERSE = Array.from({ length: 6 }, (_, i) => ({ ticker: `T${i + 1}`, adr_pct: 6 + i, price: 20 + i }))
+  let restore = null
+  beforeEach(() => { _resetAgentConfig(); _resetScreenerCache(); try { localStorage.clear() } catch { /* */ } })
+  afterEach(() => { if (restore) restore(); restore = null; cleanup(); vi.restoreAllMocks(); _resetAgentConfig() })
+
+  for (const via of ['typed', 'clicked']) it(`a producer at Apply (${via}) reads SPY: the line is shown, and the turn holds no note afterwards`, async () => {
+    const envelopes = []
+    globalThis.fetch = vi.fn(async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : null
+      if (url === '/api/agent/config') return json({ stream: false, nl1: false, data: true, scan: false, data_kinds: KINDS })
+      if (url === '/api/screener/fields') return json({ fields: [{ key: 'adr_pct', label: 'ADR %', type: 'range', unit: '%' }] })
+      if (url === '/api/screener/saved-screens') return json({ saved: [], starters: [] })
+      if (url === '/api/screener/scan') return json({ total: UNIVERSE.length, rows: UNIVERSE.slice(0, body.page_size), snapshot_date: '2026-10-07' })
+      if (url === '/api/agent/turn') return json({ conversationId: 'c', envelope: envelopes.shift() || { disposition: 'answer', reply: 'ok', question: null, unsupported_category: null, ops: [] }, usage: {} })
+      if (url === '/api/agent/data') return json({ ...study('SPY'), params_echo: body.params, proxy: SPY_LINE })
+      if (url === '/api/agent/record') return json({ conversationId: 'c' })
+      if (String(url).startsWith('/api/ticker-search')) return json({ results: [] })
+      return json({ conversations: [] })
+    })
+    await loadAgentConfig()
+    const cap = getCapability('screener.run')
+    const produce = cap.produce
+    cap.produce = async (...a) => { await readData('history.eventStudy', { symbol: 'SPY' }, { turnId: currentTurnId() }); return produce(...a) }
+    restore = () => { cap.produce = produce }
+    const board = makeBoard([], { A: 'AAPL' }, { watchlists: [{ id: 'm1', name: 'Momentum', symbols: ['T5'] }] })
+    render(<AgentPanel host={board.host} onClose={() => {}} />)
+    await loadMeta()
+    const box = screen.getByLabelText('Message UCT Agent')
+    const say = (t) => { fireEvent.change(box, { target: { value: t } }); fireEvent.keyDown(box, { key: 'Enter' }) }
+    envelopes.push({ disposition: 'propose', reply: '', question: null, unsupported_category: null, ops: [
+      { action: 'screener.run', target: 's1', args: { filters: [{ field: 'adr_pct', op: 'gt', value: 5, max: null }], sort_field: null, sort_dir: null, mode: 'new', show: null, as: 'screen1' } },
+      { action: 'watchlist.create', target: 'w3', args: { name: 'High ADR', as: 'new1' } },
+      { action: 'watchlist.add', target: 'new1', args: { symbols: { from: 'screen1', top: 3 } } }] })
+    say('Find stocks with ADR above 5%, then put the top 3 in a watchlist called High ADR.')
+    await screen.findByTestId('agent-proposal', {}, { timeout: 6000 })
+    expect(screen.getByTestId('agent-transcript').textContent).not.toContain(SPY_LINE)     // nothing read yet
+    if (via === 'typed') say('do it')
+    else fireEvent.click(within(screen.getByTestId('agent-proposal')).getByRole('button', { name: /^apply/i }))
+    await screen.findByTestId('agent-receipt', {}, { timeout: 6000 })
+    await waitFor(() => expect(visible(screen.getByTestId('agent-transcript'))).toContain(SPY_LINE), { timeout: 6000 })
+    await waitFor(() => expect(_proxyNotesHeld()).toBe(0), { timeout: 6000 })            // taken at the turn's end
+  }, 30000)
+
+  it('a turn that never reaches its end leaves at most a few turns\' notes behind (backstop)', async () => {
+    globalThis.fetch = vi.fn(async (url) => (url === '/api/agent/config'
+      ? json({ stream: false, nl1: false, data: true, scan: false, data_kinds: KINDS })
+      : json({ ...study('SPY'), proxy: SPY_LINE })))
+    await loadAgentConfig()
+    for (let i = 0; i < 10; i += 1) await readData('history.eventStudy', { symbol: 'SPY' }, { turnId: `orphan-${i}` })
+    expect(_proxyNotesHeld()).toBeLessThanOrEqual(4)
+    expect(takeProxyNotes('orphan-9')).toEqual([SPY_LINE])          // the newest kept
+    expect(takeProxyNotes('orphan-0')).toEqual([])                  // the oldest dropped
+    for (let i = 6; i < 9; i += 1) takeProxyNotes(`orphan-${i}`)
+    expect(_proxyNotesHeld()).toBe(0)
   })
 })
