@@ -106,6 +106,12 @@ function FlipPicture({ caption, outputs, testId }) {
 }
 
 /** Deterministic words for the engine's own disclosures (not model prose). */
+/** ⭐ LEARNING LOOP P2 — what the door learned from the member's repeated edits this turn (its own sentences). */
+export function learnedLines(res) {
+  const learned = res && Array.isArray(res.learned) ? res.learned : []
+  return learned.map((l) => (l && typeof l.said === 'string' ? l.said.trim() : '')).filter(Boolean)
+}
+
 function changeLine(c) {
   switch (c.kind) {
     case 'type-changed': return `${c.output} is now ${c.to} (was ${c.from}).`
@@ -465,6 +471,9 @@ export default function ConverseBox({
         return
       }
       if (gaps.length) say({ role: 'uct', kind: 'gaps', lines: gaps })
+      // ⭐ LEARNING LOOP P2 — a change the member made twice is now their preference: said once, here
+      const learned = learnedLines(res)
+      if (learned.length) say({ role: 'uct', kind: 'learned', lines: learned })
       // ⭐ 2026-11-17 — THE ASSISTANT'S NAME, HERE TOO. The turn that CREATES the indicator keeps the
       // assistant's name when the derived one is unreadable (`readableName.js`, the dock's rule): a
       // member read "EMA 10 · EMA 21 +2" on the chart for "EMA 10/21 Trend". The host shows it in its

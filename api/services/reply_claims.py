@@ -21,7 +21,7 @@ writes (a number, or a setting's default), never run. The chart still names a li
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 #: The runtime's per-bar step limit (`app/src/components/chart/engine/runtime/limits.js`, INSTRUCTIONS_PER_BAR).
 STEP_LIMIT = 200_000
@@ -402,3 +402,152 @@ def js_step_line(source: Any) -> str:
     return (f"Its loops come to roughly {per_bar:,} steps on every bar at the default settings, about {total:,} over "
             f"the {JS_MAX_BARS:,} bars a chart runs, near or over what fits in the {JS_DEADLINE_S}-second run: on a "
             "long history the chart may stop it and say so. A shorter lookback keeps it inside.")
+
+
+# ── speed5 honesty (2026-12-07): what the reply says, read against what was BUILT ─────────────────────────────────
+
+#: An internal catalogue code a member must never read: a UCT data read's ticker (`EV-FSI-D0`, `EV-FED-QB4`) or a
+#: screener read (`SCR:IV_RANK`). The member-facing name lives in the words around it.
+INTERNAL_ID = re.compile(r"\bEV-[A-Z0-9]{2,4}-[A-Z0-9]{1,4}\b|\bSCR:[A-Z0-9_]+\b")
+_ID_IN_PARENS = re.compile(r"\s*\(\s*(?:" + INTERNAL_ID.pattern + r")(?:\s*[,/;]\s*(?:" + INTERNAL_ID.pattern
+                           + r"))*\s*\)")
+
+
+def scrub_internal_ids(text: Any) -> Any:
+    """``text`` with every internal id taken out: an id alone in brackets goes with its brackets, a bare one becomes
+    "that series". A non-string is returned as it came. Never raises."""
+    if not isinstance(text, str) or not INTERNAL_ID.search(text):
+        return text
+    try:
+        out = _ID_IN_PARENS.sub("", text)
+        out = INTERNAL_ID.sub("that series", out)
+        return re.sub(r"[ \t]{2,}", " ", re.sub(r"\s+([.,;:!?])", r"\1", out)).strip()
+    except Exception:                              # noqa: BLE001
+        return text
+
+
+_HIDDEN_WORDS = re.compile(r"\b(?:transparent|invisible|hidden)\b", re.I)
+#: A purpose the model gives a hidden plot: "so the script can be used in alerts", "there for alerts".
+_ALERT_PURPOSE = re.compile(
+    r",?\s*(?:(?:so|in\s+order)\s+(?:that\s+)?(?:the\s+script|the\s+indicator|it|this|they|you)\s+can\s+"
+    r"(?:be\s+used\s+(?:in|for|with)|drive|trigger|power|back|work\s+with|set)\s+(?:an?\s+)?alerts?"
+    r"|(?:kept\s+|there\s+|included\s+)?(?:for|to\s+support|to\s+allow|to\s+enable|to\s+power)\s+(?:an?\s+)?alerts?)"
+    r"(?:\s+on\s+it)?\b", re.I)
+_ALERT_CODE = re.compile(r"\balert(?:condition)?\s*\(", re.I)
+#: The true reason a Pine script here keeps a plot it does not show (`pine_authoring` "no-plot": a script with no
+#: plot is refused).
+HIDDEN_PLOT_REASON = " because a script here must plot at least one value"
+
+
+def hidden_plot_reasons_cut(reply: Any, source: Any) -> str:
+    """The reply with each reason it gives a hidden plot ("so the script can be used in alerts") replaced by the true
+    one, when the program sets no alert (`alertcondition(` / `alert(`). A program that does set one keeps the words.
+    Never raises (the reply as it came)."""
+    if not isinstance(reply, str) or not reply.strip():
+        return reply if isinstance(reply, str) else ""
+    try:
+        code = re.sub(r"//[^\n]*", "", str(source or ""))
+        if _ALERT_CODE.search(code):
+            return reply
+        pine = bool(re.search(r"\bindicator\s*\(", code)) and bool(re.search(r"\bplot\s*\(", code))
+        out = []
+        for s in re.split(r"(?<=[.!?])(\s+)", reply):
+            if _HIDDEN_WORDS.search(s) and _ALERT_PURPOSE.search(s):
+                s = _ALERT_PURPOSE.sub(HIDDEN_PLOT_REASON if pine else "", s, count=1)
+            out.append(s)
+        return "".join(out)
+    except Exception:                              # noqa: BLE001
+        return reply
+
+
+#: The insider read (`formulaDataReads.json` EV-FIN-D0: Form 4 purchases LESS sales, in dollars).
+INSIDER_READ = "EV-FIN-D0"
+_NARROW_SAID = re.compile(r"outweigh|exceed|more\s+than\s+(?:\w+\s+){0,3}(?:sold|sales|selling)|"
+                          r"net\s+of\s+(?:sales|selling)", re.I)
+NET_BUYING_LINE = ("Only sessions where insider purchases outweighed insider sales in dollars are marked: a session "
+                   "with some buying but more selling gets no mark.")
+NET_SELLING_LINE = ("Only sessions where insider sales outweighed insider purchases in dollars are marked: a session "
+                    "with some selling but more buying gets no mark.")
+
+
+def _insider_comparisons(ops: Any) -> List[Tuple[str, float]]:
+    """``[(op, threshold)]`` for each comparison of the insider read with a number in the patch's trees, as
+    ``read <op> n`` (a flipped comparison is turned round)."""
+    flip = {">": "<", ">=": "<=", "<": ">", "<=": ">="}
+    found: List[Tuple[str, float]] = []
+
+    def is_read(n: Any) -> bool:
+        return isinstance(n, dict) and n.get("type") == "sym" and n.get("value") == INSIDER_READ
+
+    def go(n: Any) -> None:
+        if isinstance(n, dict):
+            args = n.get("args")
+            if n.get("type") == "op" and n.get("name") in flip and isinstance(args, list) and len(args) == 2:
+                a, b = args
+                if is_read(a) and isinstance(b, dict) and b.get("type") == "num":
+                    found.append((n["name"], float(b.get("value") or 0)))
+                elif is_read(b) and isinstance(a, dict) and a.get("type") == "num":
+                    found.append((flip[n["name"]], float(a.get("value") or 0)))
+            for v in n.values():
+                go(v)
+        elif isinstance(n, list):
+            for v in n:
+                go(v)
+
+    go(ops)
+    return found
+
+
+def narrowed_condition_lines(reply: Any, ops: Any = None, source: Any = None) -> List[str]:
+    """The sentences a reply needs when what was BUILT marks a narrower set than the words "insider buying" or
+    "insider selling" suggest: the read is NET (purchases less sales), so a comparison with zero marks only the sessions
+    one side outweighed the other. [] when the reply already says so, or nothing narrows. Never raises."""
+    try:
+        said = str(reply or "")
+        if _NARROW_SAID.search(said):
+            return []
+        sides = set()
+        for op, n in _insider_comparisons(ops):
+            if n == 0 and op in (">", ">="):
+                sides.add("buy")
+            elif n == 0 and op in ("<", "<="):
+                sides.add("sell")
+        code = re.sub(r"//[^\n]*", "", str(source or ""))
+        if INSIDER_READ in code:
+            if re.search(r">=?\s*0(?![\d.])", code):
+                sides.add("buy")
+            if re.search(r"<=?\s*0(?![\d.])", code):
+                sides.add("sell")
+        return ([NET_BUYING_LINE] if "buy" in sides else []) + ([NET_SELLING_LINE] if "sell" in sides else [])
+    except Exception:                              # noqa: BLE001
+        return []
+
+
+#: Words that ask for a see-through shade.
+TRANSLUCENT_ASK = re.compile(r"\b(?:translucent|(?:semi-?)?transparen\w*|faded?|faint|see-?through|light(?:ly)?\s+"
+                             r"(?:shad\w*|tint\w*|fill\w*))\b", re.I)
+#: The transparency a Pine shade gets when the member asked for a see-through one and the script gave none.
+DEFAULT_TRANSP = 80
+_PINE_BARE_COLOUR = re.compile(r"(?<![\w.])(color\.(?!new\b|rgb\b|from_gradient\b|na\b)[a-z]+\b|#[0-9A-Fa-f]{6}(?![0-9A-Fa-f]))")
+
+
+def translucent_pine(message: Any, source: Any) -> Tuple[str, int]:
+    """``(source, n)``: when the member asked for a see-through shade, each opaque colour written straight into a
+    ``bgcolor(...)`` or ``fill(...)`` call gets ``color.new(<colour>, 80)``. A colour already given a transparency
+    (``color.new``) is kept. Never raises (the source as it came, 0)."""
+    src = str(source or "")
+    if not isinstance(message, str) or not TRANSLUCENT_ASK.search(message) or not src:
+        return src, 0
+    try:
+        n = 0
+        lines = src.split("\n")
+        for i, line in enumerate(lines):
+            code, sep, comment = line.partition("//")
+            if not re.search(r"\b(?:bgcolor|fill)\s*\(", code):
+                continue
+            new, k = _PINE_BARE_COLOUR.subn(lambda m: f"color.new({m.group(1)}, {DEFAULT_TRANSP})", code)
+            if k:
+                lines[i], n = new + sep + comment, n + k
+        return "\n".join(lines), n
+    except Exception:                              # noqa: BLE001
+        return src, 0
