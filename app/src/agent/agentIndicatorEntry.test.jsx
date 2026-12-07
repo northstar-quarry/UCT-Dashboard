@@ -20,6 +20,8 @@ import {
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 import AgentPanel from './AgentPanel'
+import { ledgerCensus, _resetLedger } from './ledger/ledger.js'
+import { _setLedgerTestMode } from './ledger/flag'
 
 const PATCH = 'uct.authoring.patch/1'
 const P = (src) => { const r = parseFormula(src); if (!r.ok) throw new Error(src); return r.ast }
@@ -54,7 +56,23 @@ function makeHost(refs) {
   }
 }
 
+vi.mock('./ledger/flag', async (orig) => {
+  const m = await orig()
+  let forced = null
+  return { ...m, ledgerMode: () => forced ?? m.ledgerMode(), _setLedgerTestMode: (x) => { forced = x } }
+})
+
+// ISOLATION (flake: the busy-door row flipped between model+fast done/answered and fast+model done/applied). A test's own
+// turn can still be finishing when its last assertion passes: an indicator.draft built from the member's answer commits,
+// pushes its receipt and records `applied` a moment later. Left running past the test, that tail lands on the NEXT test's
+// open ledger row (the ledger takes a funnel event on whatever row is open), before or after that row's own envelope.
+// So every test ends with its panel idle — its turn finished inside the test that started it.
+const idle = () => waitFor(() => { if (screen.queryByTestId('agent-typing')) throw new Error('the Agent is still busy') }, { timeout: 10000 })
+
 beforeEach(() => {
+  // the whole file runs under the SHADOW ledger (behaviour-neutral by design: transcripts equal off), so a leaked tail is
+  // seen in every run, not only in the census run — and each test starts with an empty ledger
+  _resetLedger(); _setLedgerTestMode('shadow')
   converseCalls = []; turnCalls = []
   _resetIndicatorEntry()
   _simulateReload()
@@ -72,8 +90,10 @@ beforeEach(() => {
     return json({})
   })
 })
-afterEach(() => {
+afterEach(async () => {
+  await idle()
   cleanup()
+  _setLedgerTestMode(null)
   vi.restoreAllMocks()
   try { localStorage.removeItem(CREATE_INDICATOR_FLAG_KEY) } catch { /* */ }
 })
@@ -307,6 +327,14 @@ describe('a door clicked while the Agent is busy', () => {
     expect(screen.queryByText('What indicator would you like to build?')).toBeNull()
     await act(async () => { release() })
     expect(await screen.findByText('What indicator would you like to build?')).toBeTruthy()
+    await idle()
+    // ONE outcome for the message the member sent while the door waited (the shadow ledger, this test's rows only):
+    // the model answered it; nothing else (no other test's tail) is on its row
+    const sends = ledgerCensus().rows.filter(r => r.entry === 'send')
+    expect(sends).toHaveLength(1)
+    expect(sends[0].paths).toEqual(['model'])
+    expect(sends[0].steps.map(x => x.outcome && [x.outcome.outcome, x.outcome.cause])).toEqual([['done', 'answered']])
+    expect(sends[0].census).toMatchObject({ late: 0, records: {} })
   })
 })
 

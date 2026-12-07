@@ -58,7 +58,10 @@ def test_a_turn_is_handed_only_the_reads_its_words_point_at_within_a_bound():
     cot = dc.data_turn_notes({"tf": "D"}, "COT commercials net position for ES")
     tickers = [r["ticker"] for r in cot["data_reads_inside"]]
     assert tickers[0] == "COT:ES:COMM" and len(tickers) <= dc.DATA_READS_PER_TURN
-    assert len(json.dumps(cot)) < 12000                     # was ~40,000 for every daily turn
+    # the DATA READS a turn is handed are bounded (was ~40,000 for every daily turn); `house_conventions` (#4043) is
+    # the door's fixed readings for under-specified words, not a read, and has its own rail (test_house_conventions.py)
+    reads = {k: v for k, v in cot.items() if k != "house_conventions"}
+    assert len(json.dumps(reads)) < 12000
     pe = [r["ticker"] for r in dc.data_turn_notes({"tf": "D"}, "P/E ratio")["data_reads_inside"]]
     assert "EV-FED-T0" in pe                                 # the synonym: P/E reads earnings per share
     rev = [r["ticker"] for r in dc.data_turn_notes({"tf": "D"}, "revenue growth versus a year ago")["data_reads_inside"]]

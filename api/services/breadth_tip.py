@@ -1,8 +1,8 @@
 """The live tip: breadth every few seconds, between the minute points (owner 2026-12-04).
 
 The intraday path keeps ONE point a minute (`breadth_intraday`), like candles. The tip is the forming end of every
-line: a scheduler job (`tick`, every TICK_S in the regular session) re-reads breadth off the SHARED whole-market
-snapshot the live scanners already pull every ~2 s (`breadth_live.refresh_from_shared_snapshot`: no extra vendor
+line (UCT's, and since 2026-12-05 US / NYSE / Nasdaq's under `universes`): a scheduler job (`tick`, every
+TICK_S in the regular session) re-reads breadth off the SHARED whole-market snapshot the live scanners already pull every ~2 s (`breadth_live.refresh_from_shared_snapshot`: no extra vendor
 call while they run; the compute itself is ~3 ms for the universe), derives the same row the minute sampler records,
 values every saved custom metric on the same snapshot, and publishes the result to a one-row table every worker
 process reads (`read`). `GET /api/breadth-monitor/live/tip` serves it; the Today tab moves the end of each line.
@@ -212,8 +212,18 @@ def tick(now: Optional[float] = None) -> Optional[dict]:
         LAST_TIMINGS.update(uct=round((t1 - t0) * 1000, 1), universes=round((t2 - t1) * 1000, 1),
                             minute=round((t3 - t2) * 1000, 1), total=round((t3 - t0) * 1000, 1),
                             recorded=sorted(rows), at=time.time())
+        # (owner 2026-12-05: live updates for every universe) US / NYSE / Nasdaq ride the same tip, each gated on
+        # its own reconciliation, so a universe line ticks even on a tick where UCT's read is withheld.
+        universes = {u: r for u, r in rows.items() if u != "uct" and r}
         if not tip:
-            return None
+            if not universes or not payload.get("session_date"):
+                return None
+            tip = {"ok": True, "session_date": payload["session_date"],
+                   "t": int(now if now is not None else time.time()), "as_of": payload.get("as_of"),
+                   "data_as_of": payload.get("data_as_of"), "row": {}, "custom": {}, "universes": universes}
+            write(tip)
+            return tip
+        tip["universes"] = universes
         try:
             tip["custom"] = _custom_values()
         except Exception as e:                       # noqa: BLE001 - the built-in tip still publishes

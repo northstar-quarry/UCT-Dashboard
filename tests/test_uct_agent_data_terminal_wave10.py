@@ -50,6 +50,7 @@ from tests import test_setup_history as T_SH
 from tests.test_factor_exposure import _fex_world
 from tests.test_stock_stats import _world as _stats_world
 from tests.test_volume_footprint import _vfp_world
+from tests._thread_starts import record_thread_starts
 
 REPO = Path(__file__).resolve().parents[1]
 MODULES = (ssr, vfr, fxr, shr, prr, fhr)
@@ -181,12 +182,7 @@ def world(monkeypatch, tmp_path):
 def work(monkeypatch):
     """Counts the work a turn must never cause: every thread started (by name)."""
     seen = {"threads": []}
-    real_start = threading.Thread.start
-
-    def start(self):
-        seen["threads"].append(self.name)
-        return real_start(self)
-    monkeypatch.setattr(threading.Thread, "start", start)
+    record_thread_starts(monkeypatch, seen["threads"])     # only this test's own starts (tests/_thread_starts.py)
     return seen
 
 

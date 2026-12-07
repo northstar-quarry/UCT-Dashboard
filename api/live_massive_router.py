@@ -43,6 +43,7 @@ from fastapi import APIRouter, Query, Request, HTTPException, Depends
 # already used by darkpool_router / dealer_positioning_router / flow_gap_autofill.
 from api.flow_admin_auth import require_flow_admin, require_flow_user
 from api.sqlite_one_step import fetch_rows_one_step
+from api import flow_alert_link as _alert_link
 from api.services.mem_observe import bump as _memobs_bump   # OBSERVE ONLY (2026-11-06): would-have counters
 from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -6040,6 +6041,48 @@ def _build_massive_embed(alert: dict, *, mode: str = "single") -> dict:
         embed["author"] = {"name": alert.get("alertName") or default_name, "icon_url": _UCT_LOGO_URL}
     else:
         embed["footer"] = {"text": f"{default_name} · UCT Massive"}
+
+    # ── Drill-down link (dark by default) ─────────────────────
+    # ⛔ WITH `FLOW_ALERT_LINK_ENABLED` UNSET THIS ADDS NOTHING, so every card
+    # stays byte-identical to today's. ⛔ `include_footer=False` is load-bearing:
+    # the two branches above already set `author` or `footer` on EVERY card, and
+    # splatting a footer in would silently replace the "UCT Massive" branding.
+    # ⭐ The session date comes from the alert's OWN timestamp, not today: a card
+    # posted just after midnight ET for a 23:59 print would otherwise be scoped
+    # to the wrong session, and the link would then refuse itself.
+    #
+    # ⛔⛔ TWO SHAPES REACH HERE AND ONLY ONE HAS `timestamp`.
+    # A single-print alert carries `timestamp`. An ACCUMULATION rollup does not:
+    # it spans a multi-day lookback and carries `first_ts` / `last_ts` instead
+    # (verified against the live /by-contract payload, 2026-12-06). Reading only
+    # `timestamp` left `_sess` None for every accumulation card, so the link fell
+    # back to `datetime.now(ET)` and was minted for TODAY.
+    # ⚰️ Found in production 2026-12-06: a force-pushed NVDA 150C 2/19/2027 card
+    # whose build was on 12/4 minted a link scoped to 12/6, a Sunday. The receipt
+    # answered 200 with a confident, well-formatted ZERO -- no error anywhere,
+    # because "no prints on this session" is a legitimate answer to a legitimate
+    # question about the wrong day. Live, Monday's cards would have shown members
+    # a subset of the build that triggered the alert, or nothing at all.
+    # 🔑 `last_ts` is the right fallback, not `first_ts`: it is the most recent
+    # qualifying print, i.e. the session that actually fired the alert, and it is
+    # the very value the card already prints as "Last hit".
+    _sess = None
+    try:
+        _link_ts = float(alert.get("timestamp") or alert.get("last_ts") or 0)
+        if _link_ts > 0:
+            _sess = datetime.fromtimestamp(_link_ts, tz=timezone.utc).astimezone(ET).date().isoformat()
+    except (TypeError, ValueError, OSError, OverflowError):
+        _sess = None
+
+    embed.update(_alert_link.embed_link_fields(alert, session_date=_sess,
+                                               include_footer=False))
+    _link_line = _alert_link.description_link_line(alert, session_date=_sess)
+    if _link_line:
+        _existing = embed.get("description")
+        if _existing:
+            embed["description"] = _existing + "\n\n" + _link_line.strip()
+        else:
+            embed["description"] = _link_line.strip()
     return embed
 
 

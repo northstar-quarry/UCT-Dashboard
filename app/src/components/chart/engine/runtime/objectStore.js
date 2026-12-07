@@ -28,6 +28,7 @@
 import { POOL_LIMITS, resolveCapacity, collectsAbove, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX } from '../objectPool.js'
 import { packedToObjectHex } from './colours.js'
 import { objectHandle, isDrawingHandle } from './handles.js'
+import { isUdtRecord, fieldGet } from './records.js'
 import { ENUM_NA_SENTENCE, ENUM_DROPS } from '../enumNaRule.js'
 import { pointSizeWord } from '../objectPointSizes.js'
 import { writeCell, spanned, CELL_WRITE, MERGED_HEAD_REWRITE, MERGED_HEAD_REWRITE_SENTENCE } from '../objectCells.js'
@@ -36,10 +37,10 @@ import { writeCell, spanned, CELL_WRITE, MERGED_HEAD_REWRITE, MERGED_HEAD_REWRIT
  *  `NA_OBJECT_COLOUR` (`pine.js`). */
 const NA_COLOUR = '#00000000'
 
-/** The families this store mints. ⛔ `polyline` is NOT one: the chart's render
- *  state has no polyline, so a `polyline.new` is refused at the front end by name
- *  (`OBJECT_REFUSED`) rather than drawn as nothing. */
-export const RUN_FAMILIES = Object.freeze(['line', 'label', 'box', 'table', 'linefill'])
+/** The families this store mints. ⭐⭐ ENGINE 102 — `polyline` is one: its points are the
+ *  `chart.point` records the script built (`ast/pineRuntimeFrontend.js`, the built-in record),
+ *  copied when it is made, and the render state draws them (`objectRenderState.js`). */
+export const RUN_FAMILIES = Object.freeze(['line', 'label', 'box', 'table', 'linefill', 'polyline'])
 
 // ── THE SIGNATURES ───────────────────────────────────────────────────────────
 //
@@ -58,6 +59,10 @@ const LABEL_NEW = ['x', 'y', 'text', 'xloc', 'yloc', 'color', 'style', 'textcolo
 const BOX_NEW = ['left', 'top', 'right', 'bottom', 'border_color', 'border_width', 'border_style',
   'extend', 'xloc', 'bgcolor', 'text', 'text_size', 'text_color', 'text_halign', 'text_valign',
   'text_wrap', 'text_font_family', 'force_overlay', 'text_formatting']
+/** Pine's `polyline.new(points, curved, closed, xloc, line_color, fill_color, line_style,
+ *  line_width, force_overlay)`, in the reference's order. */
+const POLYLINE_NEW = ['points', 'curved', 'closed', 'xloc', 'line_color', 'fill_color', 'line_style',
+  'line_width', 'force_overlay']
 const TABLE_NEW = ['position', 'columns', 'rows', 'bgcolor', 'frame_color', 'frame_width',
   'border_color', 'border_width', 'force_overlay']
 const CELL_ARGS = ['table_id', 'column', 'row', 'text', 'width', 'height', 'text_color', 'text_halign',
@@ -70,7 +75,8 @@ const PROP_KIND = Object.freeze({
   x1: 'x', x2: 'x', x: 'x', left: 'x', right: 'x',
   y1: 'y', y2: 'y', y: 'y', top: 'y', bottom: 'y',
   color: 'colour', textcolor: 'colour', border_color: 'colour', bgcolor: 'colour', text_color: 'colour',
-  frame_color: 'colour',
+  frame_color: 'colour', line_color: 'colour', fill_color: 'colour',
+  line_width: 'num', line_style: 'enum', points: 'points', curved: 'flag', closed: 'flag',
   width: 'num', border_width: 'num', frame_width: 'num', height: 'num', columns: 'num', rows: 'num',
   text: 'text', tooltip: 'text',
   xloc: 'enum', yloc: 'enum', extend: 'enum', style: 'enum', border_style: 'enum', size: 'enum',
@@ -157,6 +163,7 @@ function buildOps() {
   add('box.new', { family: 'box', kind: 'create', params: BOX_NEW, returns: 'handle' })
   add('table.new', { family: 'table', kind: 'create', params: TABLE_NEW, returns: 'handle' })
   add('linefill.new', { family: 'linefill', kind: 'create', params: ['line1', 'line2', 'color'], returns: 'handle' })
+  add('polyline.new', { family: 'polyline', kind: 'create', params: POLYLINE_NEW, returns: 'handle' })
   for (const fam of RUN_FAMILIES) {
     add(`${fam}.delete`, { family: fam, kind: 'delete', params: ['id'], returns: 'void' })
     add(`${fam}.all`, { family: fam, kind: 'all', params: [], returns: 'array' })
@@ -297,7 +304,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
   const live = new Map()
   /** handle object → id, and id → handle, so a handle is one identity for life. */
   const handles = new Map()
-  const counts = { line: 0, label: 0, box: 0, table: 0, linefill: 0 }
+  const counts = { line: 0, label: 0, box: 0, table: 0, linefill: 0, polyline: 0 }
   let nextId = 1
   /** family → reason it is withheld (not drawn) */
   const withheldFams = new Map()
@@ -390,6 +397,28 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
         return raw.replace(/^(position|xloc|yloc|extend|size|text)\./, '')
       }
       case 'bool': return undefined
+      // ⭐⭐ ENGINE 102 — `curved` / `closed`: Pine's bool, carried as true / false (`na` is false).
+      case 'flag': {
+        if (isNa(raw)) return false
+        if (typeof raw === 'boolean') return raw
+        if (isNum(raw)) return raw !== 0
+        throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes a bool`)
+      }
+      // ⭐⭐ ENGINE 102 — a polyline's `array<chart.point>`, COPIED here: a later `array.push` or
+      // `p.price :=` on the script's own array does not move a polyline already made (Pine's
+      // reference: the polyline is drawn from the points it was handed). Each point keeps all
+      // three fields; which of `index` / `time` is its x is the polyline's `xloc` (`finish`).
+      case 'points': {
+        if (isNa(raw)) return []
+        if (!Array.isArray(raw)) throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes an array of chart.point`)
+        return raw.map((p) => {
+          if (isNa(p)) return { index: NaN, time: NaN, price: NaN }
+          if (!isUdtRecord(p) || p.type !== 'chart.point') {
+            throw new ObjectRunError(`\`${name}\`: \`${prop}\` takes an array of chart.point`)
+          }
+          return { index: fieldGet(p, 'index'), time: fieldGet(p, 'time'), price: fieldGet(p, 'price') }
+        })
+      }
       case 'ref': return raw
       default:
         throw new ObjectRunError(`\`${name}\`: no property \`${prop}\``)
@@ -695,6 +724,12 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
           // ⭐ a linefill's two lines are written as the render state's own
           // `{__ref: id}` form (`toRenderState`), never as a handle object.
           rec.props[k] = (k === 'line1' || k === 'line2') ? { __ref: idOf(v) } : v
+        }
+        // ⭐⭐ ENGINE 102 — a polyline's points as `{x, y}`: `x` is the point's `index` on the
+        // default `xloc.bar_index`, its `time` on `xloc.bar_time` (Pine's reference for `xloc`).
+        if (inst.family === 'polyline') {
+          const byTime = inst.props.xloc === 'bar_time'
+          rec.props.points = (inst.props.points || []).map((p) => ({ x: byTime ? p.time : p.index, y: p.price }))
         }
         if (inst.family === 'table') {
           rec.cells = [...inst.cells.entries()].map(([key, props]) => {

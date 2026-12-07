@@ -32,6 +32,11 @@ let _loading = null
 let _checkedAt = 0
 let _cap = null          // the cap universe's own sorted symbols (the server's list), or null
 let _common = null       // the common shares beyond it (sorted), or null
+// (2026-12-06, typed trace on production: DJSZ, KIXTR, OHACU... nothing asked before Enter, first bars 70-190 ms after it)
+// EVERY OTHER SYMBOL OF THE SEARCH INDEX (units, warrants, rights, preferreds, funds: the common-shares answer's `other`).
+// KNOWN at the keystroke (isKnownTicker), so their typed warm leaves on the last key like a stock's; never a completion
+// (a prefix still completes to shares and ETFs only, as before).
+let _other = null
 let _commonLoading = null
 let _commonAt = 0
 /** (review of #3129) A "not ready" (or failed) answer is asked again only after this: never on every search open. */
@@ -52,7 +57,7 @@ function _rebuild() {
   if (!_cap && !_common && !_etf) { _list = null; _set = null; return }
   const set = new Set([...(_cap || []), ...(_common || []), ...(_etf || [])])
   _list = [...set].sort()
-  _set = set
+  _set = _other ? new Set([...set, ..._other]) : set
 }
 
 function _adopt(symbols, pop = null) {
@@ -79,9 +84,10 @@ function _readCache() {
   } catch { return null }
 }
 
-function _adoptCommon(symbols) {
+function _adoptCommon(symbols, other = null) {
   if (!Array.isArray(symbols) || !symbols.length) return false
   _common = [...new Set(symbols.filter((s) => typeof s === 'string' && s).map((s) => s.toUpperCase()))].sort()
+  _other = Array.isArray(other) && other.length ? [...new Set(other.filter((s) => typeof s === 'string' && s).map((s) => s.toUpperCase()))] : null
   _rebuild()
   return true
 }
@@ -96,7 +102,7 @@ export function ensureCommonShares({ fetchImpl } = {}) {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(COMMON_STORE_KEY) : null
       const c = raw ? JSON.parse(raw) : null
-      if (c && Array.isArray(c.symbols) && _adoptCommon(c.symbols)) _commonAt = Number(c.at) || 0
+      if (c && Array.isArray(c.symbols) && _adoptCommon(c.symbols, c.other)) _commonAt = Number(c.at) || 0
     } catch { /* no copy */ }
   }
   if (_common && Date.now() - _commonAt < FRESH_MS) return Promise.resolve(true)
@@ -110,10 +116,10 @@ export function ensureCommonShares({ fetchImpl } = {}) {
     .then((j) => {
       if (!j || j.ready !== true || !Array.isArray(j.rows)) { _commonMissAt = Date.now(); return !!_common }
       const syms = j.rows.map((r) => (Array.isArray(r) ? r[0] : r)).filter((s) => typeof s === 'string')
-      if (_adoptCommon(syms)) {
+      if (_adoptCommon(syms, j.other)) {
         _commonMissAt = 0
         _commonAt = Date.now()
-        try { localStorage.setItem(COMMON_STORE_KEY, JSON.stringify({ at: _commonAt, symbols: _common })) } catch { /* memory only */ }
+        try { localStorage.setItem(COMMON_STORE_KEY, JSON.stringify({ at: _commonAt, symbols: _common, other: _other || [] })) } catch { /* memory only */ }
       }
       return !!_common
     })
@@ -256,7 +262,7 @@ export function rankedCompletions(prefix, k = 3, { score = null, exclude = null 
 /** Tests: forget the list (and, with `cache`, this browser's copy). */
 export function __resetTickerUniverseForTests({ cache = true } = {}) {
   _list = null; _set = null; _loading = null; _checkedAt = 0; _v = null; _pop = new Map()
-  _cap = null; _common = null; _commonLoading = null; _commonAt = 0; _commonMissAt = 0
+  _cap = null; _common = null; _other = null; _commonLoading = null; _commonAt = 0; _commonMissAt = 0
   _etf = null; _etfLoading = null; _etfAt = 0; _etfMissAt = 0
   if (cache) { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(COMMON_STORE_KEY); localStorage.removeItem(ETF_STORE_KEY) } catch { /* */ } }
 }

@@ -23,7 +23,8 @@ export const DESTINATIONS = Object.fromEntries([
   ['settings', { to: '/settings', label: 'Settings' }],
   ['research', { to: '/research', label: 'Research' }],
 ])
-export const SETTINGS_SECTIONS = ['account', 'billing', 'preferences', 'charts', 'compass', 'connections', 'legal']
+// The Settings pages (owner's pick B, 2026-12-06); Settings.jsx SECTIONS is the authority.
+export const SETTINGS_SECTIONS = ['account', 'billing', 'notifications', 'privacy', 'appearance', 'charts', 'alerts', 'compass', 'study', 'connections']
 const TICKER = /^[A-Z][A-Z0-9.-]{0,9}$/
 const upper = (s) => String(s || '').trim().toUpperCase().replace(/^\$/, '')
 const NAV_DELAY_MS = 900                 // the receipt is on screen before the page changes

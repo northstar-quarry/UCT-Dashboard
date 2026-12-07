@@ -122,9 +122,10 @@ import { readFunctionDefs } from './objectFnInline.js'
 import { OBJECT_OPS, ANY_METHODS, paramsOfAny, declaredCapsOf, isArmSafeObjectOp } from '../runtime/objectStore.js'
 import { historyHeldOf } from '../objectPool.js'
 import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
-import { setterPineParams, setterPineParamsOfAny } from '../objectSetterParams.js'
+import { setterPineParams, setterPineParamsOfAny, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 // ⭐⭐ ENGINE 54 — the source call a drawing is made at, as the host object pass names it
 import { objectSiteKey } from './objectProgram.js'
+import { pointFieldsOf } from './pineObjects.js'
 
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
@@ -724,6 +725,35 @@ function readTypeFields(toks) {
  * otherwise depend on walk order. Pine forbids the duplicate outright; keeping
  * the first is the stable answer, and it is recorded rather than assumed.
  */
+/** ⭐⭐ ENGINE 102 — the built-in `chart.point` record (see its registration in `buildRuntimeIr`). */
+export const CHART_POINT_TYPE = 'chart.point'
+const CHART_POINT_SHORTHANDS = new Set(['chart.point.from_index', 'chart.point.from_time', 'chart.point.now'])
+function chartPointType() {
+  const f = (name, type) => ({ name, type, typeArgs: null, def: null, tok: null })
+  return { name: CHART_POINT_TYPE, fields: [f('time', 'int'), f('index', 'int'), f('price', 'float')], tok: null, builtin: true }
+}
+function scriptNamesChartPoint(stmts) {
+  for (const st of stmts) {
+    for (const t of st.header || []) {
+      if (t && t.kind === 'ident' && /^chart\.point(\.|$)/.test(String(t.value))) return true
+      if (t && Array.isArray(t.typeArgs) && t.typeArgs.some((a) => /chart\.point/.test(JSON.stringify(a)))) return true
+    }
+    if (st.sub && st.sub.length && scriptNamesChartPoint(st.sub)) return true
+  }
+  return false
+}
+/** A `chart.point.from_index/from_time/now(…)` call → the same point as `chart.point.new(time=, index=,
+ *  price=)` (named), through `pineObjects.js::pointFieldsOf`, the table the host lane reads; any other
+ *  call is returned as it is; a shorthand whose arguments are not Pine's → null. */
+function chartPointAsNew(node) {
+  if (!node || !CHART_POINT_SHORTHANDS.has(String(node.name || ''))) return node
+  const f = pointFieldsOf(node)
+  if (!f) return null
+  const tok = node.tok
+  return { type: 'call', name: 'chart.point.new', tok,
+    args: ['time', 'index', 'price'].map((name) => ({ name, value: f[name], tok })) }
+}
+
 export function collectUdtTypes(stmts, out) {
   const acc = out || new Map()
   for (const st of stmts) {
@@ -1037,6 +1067,56 @@ export function declarationPersists(headerToks) {
  *  lazily — as each statement is reached — would classify its first read as pure
  *  and fold it, which is the silent-wrong-result shape this whole program exists
  *  to prevent. */
+/** ⭐ coverage-b (2026-12-06) — `var n = input.int(4, …)` AT THE TOP LEVEL, NEVER REASSIGNED, IS `n = input.int(4, …)`.
+ *  An input holds one value for the whole run, so keeping it from the first bar changes nothing, and TradingView
+ *  compiles it as the `simple` value it is (strength-of-divergence passes `var ppLength = input.int(…)` to
+ *  `reees/TA/11`'s `simple int pivot_length`). Declared `var`, it became a persistent SLOT that no call site could
+ *  fold, and the call refused `runtime:history-dynamic-offset` ("passes a value only known while the bar is running").
+ *  The `var` is dropped from the header in place, before `scanMutability`, so ONE binding path reads it.
+ *  ⛔ Only a bare `input` / `input.*` initialiser (no `varip`, no block value), only at the top level, and only when
+ *  nothing in the script writes the name (`:=`, a compound op) and no second declaration of it exists anywhere.
+ *  @returns {Set<string>} the names it unpersisted (for rails) */
+export function unpersistFixedVarInputs(stmts) {
+  const done = new Set()
+  if (!Array.isArray(stmts)) return done
+  const declared = new Map()
+  const writes = new Set()
+  const walk = (list) => {
+    for (const st of list || []) {
+      const toks = st.header || []
+      const eq = findTop(toks, (t) => isPunct(t, '='))
+      const nameTok = eq > 0 ? boundName(toks, eq) : null
+      if (nameTok) declared.set(nameTok.value, (declared.get(nameTok.value) || 0) + 1)
+      for (const seg of [toks, inlineArmStatement(toks)]) {
+        const op = seg && seg[1]
+        if (seg && seg[0] && seg[0].kind === 'ident' && op && op.kind === 'punct'
+            && (op.value === ':=' || (op.value.length === 2 && op.value.endsWith('=') && MUTATOR_OPS.has(op.value[0])))) {
+          writes.add(seg[0].value)
+        }
+      }
+      const walrus = findTop(toks, (t) => isPunct(t, ':='))
+      if (walrus > 0 && toks[walrus - 1] && toks[walrus - 1].kind === 'ident') writes.add(toks[walrus - 1].value)
+      walk(st.sub)
+    }
+  }
+  walk(stmts)
+  for (const st of stmts) {
+    const toks = st.header || []
+    if (!toks[0] || toks[0].kind !== 'ident' || toks[0].value !== 'var' || (st.sub && st.sub.length)) continue
+    const eq = findTop(toks, (t) => isPunct(t, '='))
+    const nameTok = eq > 0 ? boundName(toks, eq) : null
+    const init = eq > 0 ? toks[eq + 1] : null
+    if (!nameTok || !init || init.kind !== 'ident' || !(init.value === 'input' || init.value.startsWith('input.'))) continue
+    const close = toks.length - 1
+    if (!isPunct(toks[eq + 2], '(') || !isPunct(toks[close], ')')) continue
+    if (findTop(toks.slice(eq + 1), (t) => isPunct(t, '?') || isPunct(t, ':')) >= 0) continue
+    if (writes.has(nameTok.value) || declared.get(nameTok.value) !== 1) continue
+    st.header = toks.slice(1)
+    done.add(nameTok.value)
+  }
+  return done
+}
+
 /** The statement after a top-level `=>` (an inline arm), for `scanMutability`.
  *  ⚰️ P3 WS-A (review L-1) — a comma split lived here too; a mutation removing
  *  it kept every rail green (the walk already resolves a later segment's write),
@@ -2147,7 +2227,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // call is then a built-in member of that type, and the caller's other paths take it).
     let fn = uf.method
     if (receiverTypesServed && scope) {
-      const r = resolveMethod(uf.method, exprType(recv, scope), node.tok)
+      const r = resolveMethod(uf.method, exprType(recv, scope), node.tok, false, 1 + (node.args || []).length)
       if (!r.fn) return null
       fn = r.fn
     }
@@ -2202,8 +2282,63 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return methodSigCache.get(name)
   }
-  /** An overload's own function name: the method name and its receiver type's key. */
-  const overloadFnName = (name, ty) => `${name}#${tyKey(ty)}`
+  /** ⭐ coverage-b 4c (2026-12-06) — the argument counts a `method` header accepts, receiver counted:
+   *  `{lo, hi}` (a parameter with a default may be left out), or null when the header is not read. */
+  const methodArityOf = (head) => {
+    if (!head || !isPunct(head[1], '(')) return null
+    let depth = 0
+    let n = 0
+    let defaults = 0
+    let seen = false
+    let eq = false
+    for (let i = 2; i < head.length; i += 1) {
+      const t = head[i]
+      if (isPunct(t, '(') || isPunct(t, '[')) depth += 1
+      else if (isPunct(t, ']')) depth -= 1
+      else if (isPunct(t, ')')) {
+        if (depth === 0) {
+          if (seen) { n += 1; if (eq) defaults += 1 }
+          return { lo: n - defaults, hi: n }
+        }
+        depth -= 1
+      } else if (depth === 0 && isPunct(t, ',')) {
+        if (seen) { n += 1; if (eq) defaults += 1 }
+        seen = false; eq = false
+        continue
+      } else if (depth === 0 && isPunct(t, '=')) eq = true
+      seen = true
+    }
+    return null
+  }
+  const methodArityCache = new Map()
+  const methodAritiesOf = (name) => {
+    if (!methodArityCache.has(name)) {
+      methodArityCache.set(name, (methodHeads.get(name) || []).map((h) => methodArityOf(h)))
+    }
+    return methodArityCache.get(name)
+  }
+  /** Do the declarations of `name` taking receiver key `key` accept pairwise-disjoint argument counts?
+   *  Then a call's argument count picks one of them (Pine's overloads by "different parameter
+   *  signatures"; chrono_utils/7 overloads `init` on one receiver type by count). */
+  const sameTyByArity = (name, key) => {
+    const sigs = methodSigsOf(name)
+    const ar = methodAritiesOf(name)
+    const idx = sigs.map((t, k) => (t && tyKey(t) === key ? k : -1)).filter((k) => k >= 0)
+    if (idx.length < 2) return false
+    if (idx.some((k) => !ar[k])) return false
+    for (let a = 0; a < idx.length; a += 1) {
+      for (let b = a + 1; b < idx.length; b += 1) {
+        const x = ar[idx[a]]
+        const y = ar[idx[b]]
+        if (!(x.hi < y.lo || y.hi < x.lo)) return false
+      }
+    }
+    return true
+  }
+  /** An overload's own function name: the method name and its receiver type's key, and, where one
+   *  receiver type has several declarations told apart by count, that declaration's count range. */
+  const overloadFnName = (name, ty, arity = null) => (arity
+    ? `${name}#${tyKey(ty)}#${arity.lo}-${arity.hi}` : `${name}#${tyKey(ty)}`)
   /** Why an OVERLOADED name cannot be served, or null when every declaration's receiver
    *  type is read and no two are the same type to this lane. */
   const overloadRefusal = (name) => {
@@ -2212,8 +2347,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const sigs = methodSigsOf(name)
     if (sigs.some((t) => !t)) return 'one of them declares a receiver type this lane does not read'
     const keys = sigs.map(tyKey)
-    if (new Set(keys).size !== keys.length) {
-      const dup = sigs.find((t, k) => keys.indexOf(tyKey(t)) !== k)
+    const clash = keys.filter((k, i) => keys.indexOf(k) !== i && !sameTyByArity(name, k))
+    if (clash.length) {
+      const dup = sigs.find((t, k) => keys.indexOf(tyKey(t)) !== k && !sameTyByArity(name, tyKey(t)))
       return tyHasNumber(dup)
         ? 'two of them take receivers this lane cannot tell apart (an `int` and a `float` are one number type here)'
         : 'two of them take the same receiver type, and Pine then chooses by the other arguments, which this lane does not resolve'
@@ -2239,7 +2375,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const methodDefName = (name, head) => {
     if (bindableMethod(name)) return name
     if ((methodDecls.get(name) || 0) < 2 || overloadRefusal(name)) return null
-    return overloadFnName(name, methodRecvTyOf(head))
+    const ty = methodRecvTyOf(head)
+    return overloadFnName(name, ty, sameTyByArity(name, tyKey(ty)) ? methodArityOf(head) : null)
   }
   /** ⭐⭐ WHICH DEFINITION `recv.name(…)` CALLS, given the receiver's type (`exprType`):
    *  `{fn}` a script's own method; `{fn: null}` none of its declarations takes this
@@ -2247,7 +2384,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  shadowing rule, typed: a user method wins only for its own receiver type).
    *  ⛔ A single declaration on a receiver this lane cannot type keeps master's binding.
    *  An overloaded one refuses by name. */
-  const resolveMethod = (name, recvTy, tok, quiet = false) => {
+  const resolveMethod = (name, recvTy, tok, quiet = false, argc = null) => {
     const sigs = methodSigsOf(name)
     if (bindableMethod(name)) {
       const own = sigs[0]
@@ -2266,6 +2403,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const exact = sigs.findIndex((t) => tyKey(t) === tyKey(recvTy))
     const chosen = (sig) => {
+      if (!tyHasNumber(sig) && sameTyByArity(name, tyKey(sig))) {
+        // ⭐ coverage-b 4c — one receiver type, several declarations: the argument count picks
+        const ar = methodAritiesOf(name)
+        const k = sigs.findIndex((t, i) => tyKey(t) === tyKey(sig) && argc !== null && ar[i].lo <= argc && argc <= ar[i].hi)
+        if (k >= 0) return { fn: overloadFnName(name, sig, ar[k]) }
+        if (quiet) return { fn: null, refused: true }
+        note('runtime:udt-method')
+        throw new RuntimeRefusal('runtime:udt-method', `\`${name}\` is declared more than once for a \``
+          + `${tyKey(sig)}\` receiver, told apart by argument count, and ${argc === null
+            ? 'the count of this call is not read here' : `none of them takes ${argc} arguments`}`, locate(tok))
+      }
       if (!tyHasNumber(sig)) return { fn: overloadFnName(name, sig) }
       if (quiet) return { fn: null, refused: true }
       return numberOverloadRefusal(name, sig, tok)
@@ -2426,7 +2574,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const recvTy = exprType(recv, scope)
     const recvArg = { name: null, value: recv, tok: node.tok }
     if (methodDecls.has(method)) {
-      const r = resolveMethod(method, recvTy, node.tok)
+      const r = resolveMethod(method, recvTy, node.tok, false, 1 + rest.length)
       if (r.fn) {
         // ⛔⛔ KEPT REFUSED UNTIL W6-U1: a script's method beside a BUILT-IN member of the same
         // name that could take this very call (same receiver type, an argument count the
@@ -2488,10 +2636,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         `\`${hit.value}\``, locate(hit)), diagnostics)
     }
   }
+  unpersistFixedVarInputs(stmts)
   const mut = scanMutability(stmts)
   /** ⭐⭐ EVERY `type Foo` THIS SCRIPT DECLARES, collected before the walk — see
    *  `collectUdtTypes` for why the order matters. `typeName → {name, fields}`. */
   const udtTypes = collectUdtTypes(stmts)
+  // ⭐⭐ ENGINE 102 — `chart.point` IS A BUILT-IN RECORD: Pine's reference gives it three fields,
+  // `time` (int), `index` (int) and `price` (float), and every constructor is `.new` with some of
+  // them `na` (`chart.point.from_index` leaves `time` na, `from_time` leaves `index` na, `now` reads
+  // `time` / `bar_index`). Registered only when the script names it, so no other script's type
+  // table changes; a script's own `type` of the same name is not legal Pine and is never overwritten.
+  if (!udtTypes.has(CHART_POINT_TYPE) && scriptNamesChartPoint(stmts)) udtTypes.set(CHART_POINT_TYPE, chartPointType())
 
   // The resolver's environment holds ONLY pure bindings. A mutable name never
   // enters it — that is what keeps the two lanes from disagreeing about a name.
@@ -4276,7 +4431,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // arguments are evaluated before the call. `runtimeRespelling` writes it as a `?:` that
       // `SELECT` evaluates on every bar, so it is served, not walked here.
       // ⭐⭐ the version island: a v5 library's `and` / `or` evaluates both sides on every bar (`versionAt`)
-      else if (node.type === 'binary' && SHORT_CIRCUIT.has(node.op) && versionAt(node.tok, pineVersion) >= 6) { arms = [node.right]; test = node.left }
+      else if (node.type === 'binary' && SHORT_CIRCUIT.has(node.op) && versionAt(node.tok, pineVersion) >= 6) {
+        // ⭐ coverage-b item 4b (2026-12-06) — v6's `a and b` IS `a ? b : false` and `a or b` IS `a ? true : b`: the
+        // right side runs on exactly the bars the left lets it, which is the lazy `?:` arm this lane already serves
+        // as a jump (W4 T4 / HIST-S3, witnessed v4+). So a right side holding history is RESPELLED IN PLACE as that
+        // `?:` (the node keeps its identity: the lowering's `lazyArmNodes` reads it) and takes the `?:` rules below
+        // (adaptive-trend: `barstate.isconfirmed and ta.change(x) != 0`). A v6 bool is never `na`, so the test
+        // chooses exactly as `and` / `or` does. Without history nothing changes.
+        if (lexArmHistory(node.right)) {
+          const lit = (on) => ({ type: 'number', value: on ? 1 : 0, tok: { ...node.tok, kind: 'ident', value: on ? 'true' : 'false' } })
+          const { left, right, op } = node
+          for (const k of Object.keys(node)) if (k !== 'tok') delete node[k]
+          Object.assign(node, op === 'and'
+            ? { type: 'ternary', test: left, yes: right, no: lit(false) }
+            : { type: 'ternary', test: left, yes: lit(true), no: right })
+          arms = [node.yes, node.no]; test = node.test
+        } else { arms = [node.right]; test = node.left }
+      }
       if (!arms || !arms.some((a) => lexArmHistory(a))) return false
       let inv = false
       // the parameter this test is blocked on, if any (`invariantTest`), read
@@ -5455,10 +5626,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // taken arm. A drawing made in an arm would be made on every bar.
     // ⭐ WS-E — a GETTER makes nothing, so it may stand in an arm (`objectStore.isArmSafeObjectOp`).
     if (armDepth > 0 && !isArmSafeObjectOp(fn)) refuseObject(fn, DRAW_IN_ARM_WHY, tok)
-    if (/^polyline\./.test(fn) || /^chart\.point/.test(fn)) {
-      refuseObject(fn, 'the chart this lane draws on has no polyline, so a polyline is not drawn rather '
-        + 'than drawn as something else', tok)
-    }
     const method = fn.startsWith('any.') ? fn.slice(4) : null
     const spec = method ? null : OBJECT_OPS[fn]
     if (!method && !spec) refuseObject(fn, 'not a drawing operation this lane runs', tok)
@@ -5502,6 +5669,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (at >= params.length) refuseObject(fn, `more arguments than the ${params.length} it takes`, tok)
       if (slotsOf[at] !== null) refuseObject(fn, `\`${params[at]}\` is given twice`, tok)
+      const coll = drawingCollectionOf(v)
+      if (coll && scope.lookup(coll) === null) refuseObject(fn, drawingCollectionRefusal(coll, at === 0 ? null : params[at]), tok)
       if (v && v.type === 'call' && /^chart\.point\./.test(String(v.name || ''))) {
         refuseObject(fn, 'a `chart.point` coordinate is not one this lane carries', tok)
       }
@@ -5691,7 +5860,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** `<family>.all` — the family's live objects, oldest first. */
   const objectAllName = (node) => (objectsInRun && node && node.type === 'name'
-    && /^(line|label|box|table|linefill)\.all$/.test(String(node.name || '')) ? String(node.name) : null)
+    && /^(line|label|box|table|linefill|polyline)\.all$/.test(String(node.name || '')) ? String(node.name) : null)
 
   /** Does this subtree evaluate to a COLLECTION?
    *
@@ -5737,6 +5906,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  its own declaration is what Pine means too. */
   const udtCtorOf = (node) => {
     if (!node || node.type !== 'call') return null
+    if (CHART_POINT_SHORTHANDS.has(String(node.name || ''))) return udtTypes.get(CHART_POINT_TYPE) || null
     const split = splitMethodName(String(node.name || ''))
     if (!split || split.method !== 'new') return null
     return udtTypes.get(split.recv) || null
@@ -5897,7 +6067,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    * ⭐ A FIELD WITH NO DEFAULT IS `na`, which is Pine's own rule and the same
    * answer `var float x = na` already gives in this lane.
    */
-  const lowerRecordNew = (ctor, node, scope) => {
+  const lowerRecordNew = (ctor, nodeIn, scope) => {
+    const node = chartPointAsNew(nodeIn)
+    if (!node) {
+      note('runtime:udt')
+      throw new RuntimeRefusal('runtime:udt',
+        `\`${nodeIn.name}\` — its arguments are not the ones Pine's reference gives it`, locate(nodeIn.tok))
+    }
     const fields = ctor.fields
     if (!fields.length) {
       // ⛔ A TYPE WHOSE FIELDS THIS LANE COULD NOT READ IS REFUSED, NOT BUILT
@@ -6497,7 +6673,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ W6-T9 — the method the call dispatches to by this receiver type (`resolveMethod`):
     // an overload's own definition, or none (a built-in member of the type, below).
     if (methodDecls.has(method)) {
-      const r = resolveMethod(method, plainTy(recvTy), null, true)
+      const r = resolveMethod(method, plainTy(recvTy), null, true, Array.isArray(args) ? 1 + args.length : null)
       if (r.refused) return null
       if (r.fn) {
         const tys = userArgTys(r.fn, args, scope, tenv, depth, [recvTy])
@@ -15458,7 +15634,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               else if (functions[idx]) functions[idx].compiling = false
             }
             deferredFnRefusals.set(fname, err)
-            deferredFnDefs.set(fname, { st, toks, arrow })
+            // ⭐ coverage-b (2026-12-06): kept with the header `defineFunction` reads, `T[] name` folded to
+            // `array<T> name` (`foldBracketParamTypes`). Kept raw, every call-site reader of this record
+            // (`functionParams`: null at the `[`) found no parameters, so NO call site could settle the held
+            // refusal: smc-structures' `findFVGs(…, FVG[] fvgBox)` refused on `tf`, a constant at every call.
+            deferredFnDefs.set(fname, { st, ...foldBracketParamTypes(toks, arrow) })
             const at = locate(nameTok)
             skippedFunctions.push(
               `${fname}@${at ? at.line : '?'} ${err && err.guard ? err.guard : 'refused'}`)
@@ -16919,8 +17099,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     /** parameter → the CALLER's frame name that kept its argument from folding */
     const blockedBy = new Map()
     params.forEach((p, i) => {
-      if (quals.get(p) === 'series') return
       const c = constantArgOf(args[i], scope)
+      // ⭐ coverage-b (2026-12-06) — a `series string` parameter this call passes a TEXT fixed before bar 0 holds
+      // that text on every bar, so it is fixed for this call site like any other (TradingView/ta/10's
+      // `checkLTF(series string lowerTimeframe)` measures it with `timeframe.in_seconds`). Only text: a series
+      // NUMBER keeps the per-bar path (`seriesParamOf`), whose history reads are what the qualifier promises.
+      if (quals.get(p) === 'series') {
+        if (typeof c.text === 'string') consts.set(p, c.text)
+        else if (c.frameName) blockedBy.set(p, c.frameName)   // the caller's call site may fix it in turn
+        return
+      }
       if (c.value !== null) consts.set(p, c.value)
       // ⭐ C47 — a text argument fixed before bar 0 (a quoted string, an
       // `input.string` at the value in force, a text this frame's own call site

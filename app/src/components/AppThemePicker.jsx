@@ -4,10 +4,11 @@ import styles from './AppThemePicker.module.css'
 import Input from './ui/Input'
 
 // The always-present base themes (not in the catalog — plain data-theme values).
-// 'dark' is the default (neutral graphite, tokens.css :root); 'oled' is pure black.
+// 'oled' (pure black) is what a new member gets (usePreferences DEFAULTS); 'dark' is the neutral graphite of tokens.css
+// :root. It is labelled Classic Dark so it is not a second "Graphite" beside the catalog's (owner ruling 2026-12-06).
 const BASICS = [
-  { value: 'dark', label: 'Graphite', desc: 'Default — soft neutral graphite', swatch: '#17181a' },
-  { value: 'oled', label: 'OLED Black', desc: 'Pure black for AMOLED', swatch: '#000000' },
+  { value: 'dark', label: 'Classic Dark', desc: 'Soft neutral graphite', swatch: '#17181a' },
+  { value: 'oled', label: 'OLED Black', desc: 'Pure black · the default', swatch: '#000000' },
   { value: 'light', label: 'Light', desc: 'Clean white', swatch: '#e8eff5' },
 ]
 
