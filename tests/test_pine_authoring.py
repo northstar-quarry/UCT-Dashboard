@@ -784,9 +784,10 @@ def test_rule_eleven_the_plot_a_drawing_only_request_keeps_is_invisible():
     path by `supportLoop/invisiblePlotCarriesDrawings.test.js`, whose colour this sentence must match."""
     rule = next(line for line in pa.document().split(chr(10)) if line.startswith("11. "))
     assert "ONLY a drawing (a box, a line, labels, a table)" in rule and "names no plotted line" in rule
-    assert "used in alerts" in rule                                   # the reason the plot stays
+    assert "must plot at least one value" in rule                     # the reason the plot stays (speed5: the TRUE one)
+    assert "used in alerts" not in rule                               # never a purpose the script does not have
     assert "`plot(level, \"Level\", color=color.new(color.gray, 100))`" in rule      # the form, written out
-    assert "a hidden plot is there for alerts" in rule                # and the member is told
+    assert "a hidden plot is there because a script here must plot at least one value" in rule   # the member is told
     assert rule.rstrip().endswith("Never hide a plot the member asked to see.")
     # the same colour the engine test proves, read from that file so the two cannot drift apart
     import pathlib

@@ -3,8 +3,8 @@
  "version": 1,
  "counts": {
   "call-unmapped": 388,
-  "name-unknown": 199,
-  "reachable": 168
+  "name-unknown": 198,
+  "reachable": 169
  },
  "names": {
   "abs": {
@@ -2668,8 +2668,8 @@
    "guard": "pine:function"
   },
   "ta.range": {
-   "status": "name-unknown",
-   "guard": "pine:function"
+   "status": "reachable",
+   "probe": "ta.range(close, 14)"
   },
   "ta.rci": {
    "status": "reachable",

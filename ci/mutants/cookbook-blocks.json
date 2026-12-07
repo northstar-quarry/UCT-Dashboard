@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-07 the cookbook: blocks reach a request by its own words, in each lane's own terms.",
+  "mutants": [
+    {"id": "CK-1", "mutant": "the shortest phrase wins",
+     "file": "api/services/cookbook.py",
+     "from": "scored.append((-max(len(a) for a in hits), -len(hits), order, b))",
+     "to": "scored.append((max(len(a) for a in hits), -len(hits), order, b))",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_cookbook_blocks.py", "expectRed": "longest"},
+    {"id": "CK-2", "mutant": "the formula lane is handed the JS snippet",
+     "file": "api/services/cookbook.py",
+     "from": "        if lane == \"formula\":",
+     "to": "        if lane == \"js\":",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_cookbook_blocks.py", "expectRed": "own_terms"},
+    {"id": "CK-3", "mutant": "no cap on blocks per request",
+     "file": "api/services/cookbook.py",
+     "from": "    return [b for *_rank, b in sorted(scored, key=lambda t: t[:3])][:max(0, int(limit))]",
+     "to": "    return [b for *_rank, b in sorted(scored, key=lambda t: t[:3])]",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_cookbook_blocks.py", "expectRed": "cap_holds"},
+    {"id": "CK-4", "mutant": "a phrase matches inside a word",
+     "file": "api/services/cookbook.py",
+     "from": "        hits = [a for a in b[\"asks\"] if _spoken(a) in words]",
+     "to": "        hits = [a for a in b[\"asks\"] if a.lower() in words]",
+     "rail": "python -m pytest -q -p no:cacheprovider tests/test_cookbook_blocks.py", "expectRed": "names_no_block"}
+  ]
+}

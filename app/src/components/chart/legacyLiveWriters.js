@@ -29,6 +29,7 @@ import useRealtimeBars from '../../hooks/useRealtimeBars'
 import * as realtimeCandle from '../../lib/realtimeCandle'
 import * as barsStreamManager from '../../lib/barsStreamManager'
 import { mergePushBar, reconcileWithServerTail, foldPrice, mergeRegistryMinute, isCompleteOhlc, LIVE_PERIOD_SECONDS, provisionalOpen } from '../../lib/liveBarMerge'
+import { seriesIsSigned } from '../../data/barStore/seriesDomain'
 import { toChartTime, fromChartTime, isRthBar, computeBarTime, barsSessionQuery, isOnSixtyMinGrid } from './barTime'
 import { liveStreamSession } from './liveBuckets'
 import { classifyLiveBar } from './liveBarClassify'
@@ -611,7 +612,7 @@ function usePushWriterB(ctx) {
       : (lastBarRef.current ? { ...lastBarRef.current, sym } : null)
     const _mB = mergePushBar(_prevB, { time: tSec, open: o, high: h, low: l, close: c, volume: Number(data.bar.v) || 0 }, {
       sym, final: data.bar.final === true, tradeTs: Number.isFinite(data.bar.trade_ts) ? data.bar.trade_ts : null,
-      tf: resolvedTf, toChart: toChartTime, session: _barSession,
+      tf: resolvedTf, toChart: toChartTime, session: _barSession, signed: seriesIsSigned(sym),
     })
     if (_mB.kind === 'correct') {
       // The server's late FINAL correction of an already-closed bucket (older t than the
@@ -886,7 +887,7 @@ function legacyAfterSetData(ctx) {
       // glitches / its low disappears" report). Volume = max(server, live), never down.
       const _rec = reconcileWithServerTail(_lb ? { ..._lb, sym: _lb.sym ?? _lbOwnerSym } : null,
         { time: _lt, open: last.o, high: last.h, low: last.l, close: last.c, volume: last.v || 0 },
-        { sym, periodSec: LIVE_PERIOD_SECONDS[resolvedTf] || 300,
+        { sym, signed: seriesIsSigned(sym), periodSec: LIVE_PERIOD_SECONDS[resolvedTf] || 300,
           nowChart: toChartTime(Date.now() / 1000), tf: resolvedTf,
           session: liveStreamSession(showExtendedRef.current),
           // I8: the only poll-side proof a bucket is sealed — the SAME response holds a later
@@ -1038,7 +1039,7 @@ function legacyAfterSetData(ctx) {
       }
     } else if (decision.kind === 'skip') {
       // New day for D/W/M but no confirmed session — don't corrupt yesterday's bar
-    } else if (isIntradayTf && lb && lb.time > last.time && isCompleteOhlc(lb)) {
+    } else if (isIntradayTf && lb && lb.time > last.time && isCompleteOhlc(lb, { signed: seriesIsSigned(sym) })) {
       // The held live bucket is AHEAD of the fetched tail (reconcileWithServerTail kept
       // it) and this tick is stamped for an older bucket. Re-append the live bucket
       // exactly as it stood — never fold the stale tick into it, and never paint its
@@ -1087,7 +1088,7 @@ function legacyAfterSetData(ctx) {
     if (isIntraday && !barsPushActiveRef.current && !provisionalStaleRef.current
         && _lbN && _tailN && _lbN.time > _tailN.time
         && _lbN.time - _tailN.time <= (LIVE_PERIOD_SECONDS[resolvedTf] || 300)
-        && isCompleteOhlc(_lbN) && candleSeriesRef.current) {
+        && isCompleteOhlc(_lbN, { signed: seriesIsSigned(sym) }) && candleSeriesRef.current) {
       try {
         // (P3-S2: one call — a ternary point instead of an if/else pair; same writes.)
         candleSeriesRef.current.update(isOhlcType(cs.chartType)

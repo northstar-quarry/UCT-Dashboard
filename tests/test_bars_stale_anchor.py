@@ -13,8 +13,8 @@ else the stored daily's newest close when that is, else none (the chain then sta
 the overlap rule still refuses another basis).
   SA1 (red first) a stale tail 12% below today, a current daily, a thin payload at today's price: valid
   SA2 the same with no daily stored: valid (no near anchor)
-  SA3 a fresh tail and a thin payload 12% away from it: refused, as before
-  SA4 a stale tail, a current daily, and a thin payload 12% away from that daily: refused
+  SA3 a fresh tail and a thin payload on another basis (3x): refused; 12% away (an overnight gap): valid (2026-12-07)
+  SA4 a stale tail, a current daily, and a thin payload 3x that daily: refused
 """
 from __future__ import annotations
 
@@ -65,10 +65,11 @@ def test_sa2_a_stale_tail_and_no_daily(store):
 def test_sa3_a_fresh_tail_still_refuses_a_payload_away_from_it(store):
     prev = _dt.date(2026, 12, 3)
     bars_sqlite.put_bars("THIN", "5", _session(prev, 50.0))
-    assert bars_fetch._intraday_payload_valid("THIN", "5", _session(TODAY, 56.0)) is False
+    assert bars_fetch._intraday_payload_valid("THIN", "5", _session(TODAY, 150.0)) is False
+    assert bars_fetch._intraday_payload_valid("THIN", "5", _session(TODAY, 56.0)) is True     # an overnight gap
 
 
 def test_sa4_a_stale_tail_and_a_payload_away_from_todays_daily(store):
     bars_sqlite.put_bars("THIN", "5", _session(OLD, 50.0))
     bars_sqlite.put_bars("THIN", "D", [_daily(OLD, 50.0), _daily(TODAY, 50.0)], date_tf=True)
-    assert bars_fetch._intraday_payload_valid("THIN", "5", _session(TODAY, 56.0)) is False
+    assert bars_fetch._intraday_payload_valid("THIN", "5", _session(TODAY, 150.0)) is False
