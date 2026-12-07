@@ -604,6 +604,42 @@ export function repairFitsTurn(firstMs) {
 }
 
 /**
+ * (2026-12-07 diag 614fe0d) The ONE concrete next step after this engine refused a change and no repair was made: read
+ * off the refusal's own codes, never the model's words.
+ * @param {Array<{code?: string}>} errors
+ */
+export function refusalNextStep(errors) {
+  const codes = (errors || []).map((e) => String((e && e.code) || ''))
+  if (codes.includes('budget:series')) {
+    return 'Next step: ask for fewer separate symbols or data series in one indicator (or split it into two indicators), and it can be built.'
+  }
+  if (codes.some((c) => c.startsWith('calc-tf:'))) {
+    return 'Next step: ask for it on the chart’s own timeframe, or switch the chart to the timeframe you want and ask again.'
+  }
+  if (codes.includes('budget:lookback')) return 'Next step: ask for a shorter look-back (fewer bars), and it can be built.'
+  if (codes.includes('budget:nodes')) return 'Next step: ask for a simpler version, one part at a time, and it can be built.'
+  return 'Next step: ask again for one part of the change at a time, and it can be built.'
+}
+
+/**
+ * The refusal's reply: what this engine refused, in its own words, then `refusalNextStep`. Deterministic.
+ * @param {Array<object>} errors
+ * @param {object|null} [working]
+ */
+export function refusalReply(errors, working = null) {
+  const words = (errors || []).map((e) => errorWords(e, working)).filter(Boolean)
+  return [...(words.length ? words : ['That change could not be applied.']), refusalNextStep(errors)].join(' ')
+}
+
+/** The refusal entry with `refusalNextStep` before its notes and `refusalReply` as the turn's reply. */
+function refusalWithNextStep(refusal, errors, working, gaps) {
+  const entry = refusal.entries[0]
+  const lines = [...entry.lines.slice(0, entry.lines.length - gaps.length - 1), refusalNextStep(errors), ...gaps, NOTHING_CHANGED]
+  const reply = refusalReply(errors, working)
+  return { ...refusal, reply, entries: [{ ...entry, reply, lines }] }
+}
+
+/**
  * THE MODEL HALF OF A TURN — one `/converse` call; the server declares what the turn is
  * (`classifyTurn`). ANSWER / UNSUPPORTED / REFUSED are the assistant's words and nothing
  * else (the state is not touched); CLARIFY records its questions; only a CHANGE reaches
@@ -727,6 +763,10 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     const refusal = said(false, { role: 'uct', kind: 'refusal', codes: (result.errors || []).map((e) => e.code),
       details: (result.errors || []).map((e) => memberError(e).detail),
       lines: [...(result.errors || []).map((e) => errorWords(e, now.working)), ...gaps, NOTHING_CHANGED] }, { errors: result.errors || [] })
+    // ⭐⭐ (2026-12-07 diag 614fe0d) A REFUSAL NO REPAIR FOLLOWS SAYS WHAT WAS REFUSED AND ONE CONCRETE NEXT STEP, and
+    // the turn's reply is that deterministic sentence: the model's "I built ..." never stands as the reply of a turn
+    // that changed nothing (`refusalReply`)
+    const final = refusalWithNextStep(refusal, result.errors || [], now.working, gaps)
     // ⭐ 2026-11-17 — ONE REPAIR, WITH THIS ENGINE'S OWN WORDS. The door offered a change and this
     // engine refused it: before the member reads "Nothing was changed" for a request the assistant
     // built, the same turn goes back once with the refused patch and why (`converseClient.
@@ -739,11 +779,11 @@ export async function modelTurn(before, current, words, { snippets = [], gateCtx
     // (`repairFitsTurn`); otherwise this engine's own refusal is the answer, said now
     const repairable = turn.outcome === OUTCOMES.CHANGE && !browserRefusal && !(signal && signal.aborted)
       && turn.envelope && (result.errors || []).length > 0 && repairFitsTurn(Date.now() - askedAt)
-    if (!repairable) return refusal
+    if (!repairable) return final
     const again = await modelTurn(before, current, words, { snippets, gateCtx, converse, keepCreateName, keepCreateLabel, signal,
       browserRefusal: { envelope: turn.envelope, errors: (result.errors || []).map((e) => memberError(e).detail) } })
     if (again.stopped) return again
-    return again.outcome === OUTCOMES.REFUSED ? refusal : { ...again, repairedAfterRefusal: true }
+    return again.outcome === OUTCOMES.REFUSED ? final : { ...again, repairedAfterRefusal: true }
   }
   if (result.status === 'question') {
     return { ok: true, state: out.state, changed: false, outcome: turn.outcome,
