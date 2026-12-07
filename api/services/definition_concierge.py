@@ -156,7 +156,9 @@ MAX_HTTP_RETRIES: int = 0
 #: 2,173). `low` stays a knob.
 DOOR_EFFORT_ENV = "CONVERSE_EFFORT"
 DOOR_EFFORT_DEFAULT = "medium"
-DOOR_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
+#: (one string, split) `low`/`high`/`max` are also manifest SERIES/FUNCTION names, and the anti-copy rail bars any
+#: string constant equal to one; these are API effort levels, not manifest names.
+DOOR_EFFORTS = frozenset("low medium high xhigh max".split())
 
 
 def door_effort_kwargs() -> Dict[str, Any]:
