@@ -240,3 +240,28 @@ def test_v2_start_records_this_turns_own_decision_for_its_resumes(monkeypatch, m
     monkeypatch.setattr(turn_v2, "_rounds", lambda state, *a, **k: {"state": state})
     out = turn_v2.run_turn_v2(message="hi", context=context, history=[], capabilities=CAPS, caller=lambda **kw: None)
     assert out["state"]["kind_labels"] is recorded
+
+
+# ── the per-call wrappers forward EVERY argument unchanged (a dropped `meter` once disabled E-1's budget and the caps) ────────
+def _forwarded(monkeypatch, mod, wrapper, inner, extra=None):
+    import inspect
+    seen = {}
+    monkeypatch.setattr(mod, inner, lambda **kw: seen.update(kw) or {"ok": True})
+    params = [n for n, p in inspect.signature(wrapper).parameters.items() if p.kind is p.KEYWORD_ONLY]
+    sent = {n: object() for n in params}
+    sent["context"] = {}
+    wrapper(**sent, **(extra or {}))
+    return params, sent, seen
+
+
+def test_run_turn_forwards_every_argument(monkeypatch):
+    params, sent, seen = _forwarded(monkeypatch, turn, turn.run_turn, "_run_turn")
+    assert "meter" in params and len(params) >= 20
+    assert seen.keys() == sent.keys() and all(seen[n] is sent[n] for n in params)
+
+
+def test_run_turn_v2_forwards_every_argument_and_extra_keywords(monkeypatch):
+    from api.services.uct_agent import turn_v2
+    params, sent, seen = _forwarded(monkeypatch, turn_v2, turn_v2.run_turn_v2, "_run_turn_v2", extra={"later_kw": 7})
+    assert "meter" in params
+    assert seen.keys() == set(sent) | {"later_kw"} and seen["later_kw"] == 7 and all(seen[n] is sent[n] for n in params)
