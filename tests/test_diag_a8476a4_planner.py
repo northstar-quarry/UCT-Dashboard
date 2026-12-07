@@ -72,7 +72,8 @@ def test_a_persons_possessive_before_a_concept_is_no_unknown_name():
 
 
 def test_a_possessive_inside_a_title_case_name_stays_a_name():
-    assert dc._possessive_before_a_concept("add Wilder's Smoothing", list(dc._WORD_TOKEN.finditer("add Wilder's Smoothing")), 2) is False
+    assert dc._possessive_before_a_concept("add Wilder's Smoothing", list(dc._WORD_TOKEN.finditer("add Wilder's Smoothing")), 2,
+                                           conv.CHART_LEXICON) is False
     gate, _ = _gate("add Brannock's Wave Oscillator")
     assert gate == "concept:ungrounded"
 

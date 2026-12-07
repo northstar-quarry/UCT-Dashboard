@@ -2669,6 +2669,9 @@ def _resolve_run(lexicon: Dict[str, Any], words: Tuple[str, ...]) -> Optional[di
 
 #: `named_indicators.SECTION` (not imported here: that module reads this one)
 _NAMED_LIBRARY_SECTION = "named_indicators"
+#: a qualifier that makes a variant of the entry it stands before ("slow stochastic"): before a library reading that
+#: starts right after it ("slow" + "stochastic RSI"), it qualifies that reading and never names the shorter entry
+_VARIANT_QUALIFIERS = frozenset({"slow", "fast", "full"})
 
 
 def _matches(prompt: str, lexicon: Dict[str, Any]) -> List[dict]:
@@ -2701,7 +2704,9 @@ def _matches(prompt: str, lexicon: Dict[str, Any]) -> List[dict]:
             row = rows.get(i)
             if row is None:
                 continue
-            if library(row) and any(library(rows[j]) for j in range(i + 1, i + width) if j in rows):
+            # (only a variant QUALIFIER yields: "strong heikin ashi candles" keeps its first reading)
+            if library(row) and str(spans[i][0]).lower() in _VARIANT_QUALIFIERS and i + 1 in rows \
+                    and library(rows[i + 1]):
                 continue
             for j in range(i, i + width):
                 taken[j] = True
@@ -3045,7 +3050,7 @@ def _tradingview_builtin(phrase: Any) -> bool:
         return False
 
 
-def _possessive_before_a_concept(text: str, words: List[Any], k: int) -> bool:
+def _possessive_before_a_concept(text: str, words: List[Any], k: int, lexicon: Mapping[str, Any]) -> bool:
     """⭐⭐ (2026-12-07 diag a8476a4) Does this Title-Case run END in a person's possessive ("John Smith's") with a
     lowercase phrase right after it ("... ascending triangle")? The capitals are the PERSON's name, not an indicator's:
     the same concept without the name builds. The lowercase phrase is then read exactly as it is with no name before it
@@ -3053,6 +3058,11 @@ def _possessive_before_a_concept(text: str, words: List[Any], k: int) -> bool:
     "Pring's Special K") is not at the run's END, so it stays a name."""
     last = words[k - 1].group(0)
     if not re.search(r"'s$", last) or _acronym_possessive(last) or k >= len(words):
+        return False
+    # ⛔ A PERSON's name: the possessive word is no word of the product ("Swing Line's average" names a LINE, and the
+    # chart-name reader answers for it)
+    stems = _stem_key(_form_tokens(last[:-2]))[0]
+    if stems and all(st in _lexicon_vocabulary(lexicon) for st in stems):
         return False
     return text[words[k - 1].end():words[k].start()].isspace() and words[k].group(0)[:1].islower()
 
@@ -3143,7 +3153,7 @@ def _named_phrases(prompt: str, already_found: List[dict],
                                                    # ⭐⭐ (2026-12-07 diag a8476a4) a TradingView built-in's name, and a
                                                    # person's possessive before a known concept, are no unknown name
                                                    or _tradingview_builtin(phrase)
-                                                   or _possessive_before_a_concept(text, words, k))
+                                                   or _possessive_before_a_concept(text, words, k, strict_lexicon))
             if (not overlaps or (strict_lexicon is not None and k - first <= NAME_MAX_WORDS
                                  and _foreign_words(rest, strict_lexicon))) and not only_relations and not held:
                 out.append({"kind": NAMED_ENTRY, "key": phrase, "section": None,
