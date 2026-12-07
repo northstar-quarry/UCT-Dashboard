@@ -187,3 +187,14 @@ def test_control_a_ref_no_adapter_of_its_action_accepts_is_a3k():
                and r["envelope"]["ops"][0]["target"] in _ctx_refs(r))
     first = row["envelope"]["ops"][0]["target"]
     assert _a3k(row, {**row["refTargets"], first: []})
+
+
+def test_the_a3k_rail_exercises_real_refs_never_zero():
+    """#4152 blind review: refTargets is recorded only when the capture runs as a plan-repairing server. A capture without it
+    would leave the zero-a3k rail vacuous; this counts what the rail actually replays."""
+    exercised = sum(len(r.get("refTargets") or {}) for r in EXPECT_ACT)
+    per_slice = {f.stem: sum(len(r.get("refTargets") or {}) for r in ROWS if r["slice"] == f.stem) for f in SLICES}
+    print(f"the rail exercises {exercised} refs over {len(EXPECT_ACT)} acting rows; recorded per slice: {per_slice}")
+    assert len(per_slice) == SLICE_COUNT and all(n > 0 for n in per_slice.values()), per_slice
+    assert exercised >= 200, exercised
+    assert all(r.get("refTargets") for r in EXPECT_ACT if _ctx_refs(r)), [_id(r) for r in EXPECT_ACT if _ctx_refs(r) and not r.get("refTargets")][:10]
