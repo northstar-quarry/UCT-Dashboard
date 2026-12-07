@@ -88,8 +88,13 @@ def test_CONTROL_a_bare_function_name_is_not_the_builtin(words):
 def test_each_rows_tree_is_tradingviews_default_call(rid):
     fn, length, extra = TV_DEFAULTS[rid]
     row = _row(rid)
-    tree = row["tree"]
     assert row["builtin_defaults"] == "tradingview"
+    call = f"{fn}(close, {', '.join(str(x) for x in (length, *extra))})"
+    assert call in row["build"], (call, row["build"])
+    tree = row.get("tree")
+    if tree is None:                   # `vwma` is an offered call the formula printer does not spell: the build says it
+        assert fn == "vwma"
+        return
     assert tree["type"] == "call" and tree["name"] == fn
     assert tree["args"][0] == {"type": "series", "name": "close"}
     assert [a["value"] for a in tree["args"][1:]] == [length, *extra]
@@ -103,7 +108,7 @@ def test_no_length_question_is_asked_of_a_named_builtin(words):
     assert "average_length" not in opened and "average_kind" not in opened, opened
 
 
-@pytest.mark.parametrize("words", ["a hull moving average", "Smoothed Moving Average"])
+@pytest.mark.parametrize("words", ["a hull moving average", "Hull Moving Average"])
 def test_CONTROL_without_the_reading_the_length_would_be_asked(words, monkeypatch):
     """The question this rail keeps closed is a real one: with the readings file empty the door asks the length."""
     monkeypatch.setattr(door_readings, "readings", lambda message, vocabulary=None: [])

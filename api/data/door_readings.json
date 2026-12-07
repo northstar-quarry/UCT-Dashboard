@@ -694,20 +694,6 @@
         "vwma"
       ],
       "asks": "\\bhow\\s+many\\s+bars\\b|\\b(?:which|what)\\s+(?:length|period|lookback|offset|sigma)\\b|\\bwhat\\s+settings\\b",
-      "tree": {
-        "type": "call",
-        "name": "vwma",
-        "args": [
-          {
-            "type": "series",
-            "name": "close"
-          },
-          {
-            "type": "num",
-            "value": 20
-          }
-        ]
-      },
       "builtin_defaults": "tradingview"
     },
     {

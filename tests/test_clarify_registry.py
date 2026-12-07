@@ -35,8 +35,9 @@ CASES = {
         ["add a 50 day moving average", "Plot the Moving Average", "add a 50 MA", "add the 200 dma", "add a moving average"],
         ["add a 50 day EMA", "50 day simple moving average", "Add the Kaufman Adaptive Moving Average", "Add RSI 14"]),
     "average_length": (
-        ["Add an EMA", "add a simple moving average", "Add the Hull Moving Average", "show the exponential moving average"],
-        ["Add a 50 day EMA", "20 and 50 day simple moving averages", "Add the McGinley Dynamic", "Add RSI 14",
+        ["Add an EMA", "add a simple moving average", "Add an HMA", "show the exponential moving average"],
+        ["Add the Hull Moving Average",     # TradingView's built-in: its default 9 (2026-12-07)
+         "Add a 50 day EMA", "20 and 50 day simple moving averages", "Add the McGinley Dynamic", "Add RSI 14",
          "a ribbon of EMAs", "show two simple moving averages"]),          # several averages: not this question's to ask
     "cross_meaning": (
         ["alert me when price crosses above the 50 day EMA", "mark where price crossed the 200 day SMA",
