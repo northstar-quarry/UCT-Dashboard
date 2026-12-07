@@ -1,0 +1,674 @@
+{
+ "_": "TradingView built-ins (docs/pine/census-full/population.json, population=builtin) against UCT's named catalogue (api/data/named_indicators.json), native built-ins (builtInNames.json), recipes and the cookbook, 2026-12-07. formula-gap: expressible today, defaults from TradingView's public documentation, NOT yet value-checked (capture needed before an entry is added). tests/test_builtin_parity_inventory.py keeps every census slug classified.",
+ "version": 1,
+ "builtins": [
+  {
+   "slug": "24-hour-volume",
+   "status": "needs-data",
+   "why": "crypto 24h volume"
+  },
+  {
+   "slug": "accumulationdistribution",
+   "status": "covered"
+  },
+  {
+   "slug": "advance-decline-line",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "advance-decline-ratio",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "advance-decline-ratio-bars",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "arnaud-legoux-moving-average",
+   "status": "formula-gap",
+   "defaults": "ALMA 9, offset 0.85, sigma 6, close; overlay",
+   "formula": "alma(close, 9, 0.85, 6)",
+   "capture": "needed"
+  },
+  {
+   "slug": "aroon",
+   "status": "covered"
+  },
+  {
+   "slug": "aroon-oscillator",
+   "status": "formula-gap",
+   "defaults": "length 14; pane",
+   "formula": "aroonUp(14) - aroonDown(14)",
+   "capture": "needed"
+  },
+  {
+   "slug": "auto-fib-extension",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "auto-fib-retracement",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "auto-pitchfork",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "average-daily-range",
+   "status": "covered",
+   "as": "ADR %"
+  },
+  {
+   "slug": "average-directional-index",
+   "status": "covered"
+  },
+  {
+   "slug": "average-true-range",
+   "status": "covered"
+  },
+  {
+   "slug": "awesome-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "balance-of-power",
+   "status": "covered"
+  },
+  {
+   "slug": "bar-updown-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "bbtrend",
+   "status": "formula-gap",
+   "defaults": "short 20, long 50, stdDev 2; histogram",
+   "formula": "(|bbLower20 - bbLower50| - |bbUpper20 - bbUpper50|) / bbMiddle20 * 100",
+   "capture": "needed"
+  },
+  {
+   "slug": "bollinger-bands",
+   "status": "covered"
+  },
+  {
+   "slug": "bollinger-bands-b",
+   "status": "covered",
+   "as": "Bollinger %B"
+  },
+  {
+   "slug": "bollinger-bands-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "bollinger-bands-strategy-directed",
+   "status": "strategy"
+  },
+  {
+   "slug": "bollinger-bandwidth",
+   "status": "covered"
+  },
+  {
+   "slug": "bollinger-bars",
+   "status": "script-gap",
+   "via": "script: candles",
+   "capture": "needed"
+  },
+  {
+   "slug": "bull-bear-power",
+   "status": "covered"
+  },
+  {
+   "slug": "chaikin-money-flow",
+   "status": "covered"
+  },
+  {
+   "slug": "chaikin-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "chande-kroll-stop",
+   "status": "covered"
+  },
+  {
+   "slug": "chande-momentum-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "chandelier-exit",
+   "status": "covered"
+  },
+  {
+   "slug": "channel-breakout-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "chop-zone",
+   "status": "script-gap",
+   "via": "script: EMA-34 angle colour bands",
+   "capture": "needed"
+  },
+  {
+   "slug": "choppiness-index",
+   "status": "covered"
+  },
+  {
+   "slug": "commodity-channel-index",
+   "status": "covered"
+  },
+  {
+   "slug": "connors-rsi",
+   "status": "covered"
+  },
+  {
+   "slug": "consecutive-updown-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "coppock-curve",
+   "status": "covered"
+  },
+  {
+   "slug": "correlation-coefficient",
+   "status": "formula-gap",
+   "defaults": "symbol GOOG, close, length 20; pane",
+   "formula": "correlation(close, sym(\"GOOG\", close), 20)",
+   "capture": "needed"
+  },
+  {
+   "slug": "cumulative-volume-delta",
+   "status": "needs-data",
+   "why": "intrabar volume"
+  },
+  {
+   "slug": "cumulative-volume-index",
+   "status": "needs-data",
+   "why": "breadth"
+  },
+  {
+   "slug": "detrended-price-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "directional-movement-index",
+   "status": "covered"
+  },
+  {
+   "slug": "donchian-channels",
+   "status": "covered"
+  },
+  {
+   "slug": "double-exponential-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "ease-of-movement",
+   "status": "covered"
+  },
+  {
+   "slug": "elder039s-force-index",
+   "status": "covered"
+  },
+  {
+   "slug": "envelope",
+   "status": "covered"
+  },
+  {
+   "slug": "exponential-moving-average",
+   "status": "covered",
+   "as": "Moving Average"
+  },
+  {
+   "slug": "fisher-transform",
+   "status": "covered"
+  },
+  {
+   "slug": "gaps",
+   "status": "script-gap",
+   "via": "recipe gap-zones + cookbook gap_detection",
+   "capture": "needed"
+  },
+  {
+   "slug": "greedy-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "historical-volatility",
+   "status": "covered"
+  },
+  {
+   "slug": "hull-moving-average",
+   "status": "formula-gap",
+   "defaults": "HMA 9, close; overlay",
+   "formula": "hma(close, 9)",
+   "capture": "needed"
+  },
+  {
+   "slug": "ichimoku-cloud",
+   "status": "covered"
+  },
+  {
+   "slug": "inside-bar-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "kaufman039s-adaptive-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "keltner-channels",
+   "status": "covered"
+  },
+  {
+   "slug": "keltner-channels-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "klinger-oscillator",
+   "status": "formula-gap",
+   "defaults": "fast 34, slow 55, signal 13; pane",
+   "formula": "ema(vf, 34) - ema(vf, 55), signal ema 13",
+   "capture": "needed"
+  },
+  {
+   "slug": "know-sure-thing",
+   "status": "covered"
+  },
+  {
+   "slug": "least-squares-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "linear-regression-channel",
+   "status": "script-gap",
+   "via": "recipe regression-channel",
+   "capture": "needed"
+  },
+  {
+   "slug": "macd-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "mass-index",
+   "status": "covered"
+  },
+  {
+   "slug": "mcginley-dynamic",
+   "status": "covered"
+  },
+  {
+   "slug": "median",
+   "status": "formula-gap",
+   "defaults": "hl2, length 3, ATR 14 x 2 bands; overlay",
+   "formula": "median(hl2, 3) \u00b1 2 * atrPine(high, low, close, 14)",
+   "capture": "needed"
+  },
+  {
+   "slug": "momentum",
+   "status": "covered"
+  },
+  {
+   "slug": "momentum-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "money-flow-index",
+   "status": "covered"
+  },
+  {
+   "slug": "moon-phases",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "moving-average-convergence-divergence",
+   "status": "covered",
+   "as": "MACD"
+  },
+  {
+   "slug": "moving-average-crossover",
+   "status": "strategy"
+  },
+  {
+   "slug": "moving-average-ribbon",
+   "status": "formula-gap",
+   "defaults": "SMA 20/50/100/200, close; overlay",
+   "formula": "sma(close, 20|50|100|200)",
+   "capture": "needed"
+  },
+  {
+   "slug": "multi-time-period-charts",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "negative-volume-index",
+   "status": "covered"
+  },
+  {
+   "slug": "net-volume",
+   "status": "needs-data",
+   "why": "intrabar volume (current TV version)"
+  },
+  {
+   "slug": "on-balance-volume",
+   "status": "covered"
+  },
+  {
+   "slug": "open-interest",
+   "status": "needs-data",
+   "why": "futures open interest"
+  },
+  {
+   "slug": "outside-bar-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "parabolic-sar",
+   "status": "covered"
+  },
+  {
+   "slug": "parabolic-sar-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "percentage-volume-oscillator",
+   "status": "formula-gap",
+   "defaults": "fast 12, slow 26, signal 9 on volume; pane",
+   "formula": "(ema(volume,12) - ema(volume,26)) / ema(volume,26) * 100",
+   "capture": "needed"
+  },
+  {
+   "slug": "performance",
+   "status": "needs-data",
+   "why": "table of returns"
+  },
+  {
+   "slug": "pivot-extension-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "pivot-points-high-low",
+   "status": "script-gap",
+   "via": "cookbook pivots_swings",
+   "capture": "needed"
+  },
+  {
+   "slug": "pivot-points-standard",
+   "status": "covered"
+  },
+  {
+   "slug": "pivot-reversal-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "positive-volume-index",
+   "status": "covered"
+  },
+  {
+   "slug": "price-channel-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "price-momentum-oscillator",
+   "status": "script-gap",
+   "via": "script: 35/20 custom-alpha smoothing, signal 10",
+   "capture": "needed"
+  },
+  {
+   "slug": "price-oscillator",
+   "status": "covered",
+   "as": "Percentage Price Oscillator"
+  },
+  {
+   "slug": "price-target",
+   "status": "needs-data",
+   "why": "analyst targets"
+  },
+  {
+   "slug": "price-volume-trend",
+   "status": "covered"
+  },
+  {
+   "slug": "pring039s-special-k",
+   "status": "formula-gap",
+   "defaults": "ROC 10..530 weighted SMAs, signal SMA 100; pane",
+   "formula": "sum of weighted sma(roc(close, n), m)",
+   "capture": "needed"
+  },
+  {
+   "slug": "rank-correlation-index",
+   "status": "formula-gap",
+   "defaults": "length 10, close; pane",
+   "formula": "rci(close, 10)",
+   "capture": "needed"
+  },
+  {
+   "slug": "rate-of-change",
+   "status": "covered"
+  },
+  {
+   "slug": "rci-ribbon",
+   "status": "formula-gap",
+   "defaults": "lengths 10, 30, 50; pane",
+   "formula": "rci(close, 10), rci(close, 30), rci(close, 50)",
+   "capture": "needed"
+  },
+  {
+   "slug": "relative-strength-index",
+   "status": "covered"
+  },
+  {
+   "slug": "relative-vigor-index",
+   "status": "covered"
+  },
+  {
+   "slug": "relative-volatility-index",
+   "status": "covered"
+  },
+  {
+   "slug": "relative-volume-at-time",
+   "status": "script-gap",
+   "via": "recipe time-of-day-volume",
+   "capture": "needed"
+  },
+  {
+   "slug": "rob-booker-adx-breakout",
+   "status": "script-gap",
+   "via": "script",
+   "capture": "needed"
+  },
+  {
+   "slug": "rob-booker-ziv-ghost-pivots",
+   "status": "script-gap",
+   "via": "script",
+   "capture": "needed"
+  },
+  {
+   "slug": "rsi-divergence-indicator",
+   "status": "script-gap",
+   "via": "recipe rsi-divergence + cookbook divergence",
+   "capture": "needed"
+  },
+  {
+   "slug": "rsi-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "seasonality",
+   "status": "needs-data",
+   "why": "multi-year table"
+  },
+  {
+   "slug": "simple-moving-average",
+   "status": "covered",
+   "as": "Moving Average"
+  },
+  {
+   "slug": "smi-ergodic-indicator",
+   "status": "formula-gap",
+   "defaults": "long 20, short 5, signal 5; pane",
+   "formula": "tsi(close, 5, 20) and ema(tsi, 5)",
+   "capture": "needed"
+  },
+  {
+   "slug": "smi-ergodic-oscillator",
+   "status": "formula-gap",
+   "defaults": "long 20, short 5, signal 5; histogram",
+   "formula": "tsi - ema(tsi, 5)",
+   "capture": "needed"
+  },
+  {
+   "slug": "smoothed-moving-average",
+   "status": "formula-gap",
+   "defaults": "SMMA 7, close; overlay (Wilder/RMA)",
+   "formula": "rma(close, 7)",
+   "capture": "needed"
+  },
+  {
+   "slug": "stochastic",
+   "status": "covered",
+   "as": "Stochastic Oscillator"
+  },
+  {
+   "slug": "stochastic-momentum-index",
+   "status": "covered"
+  },
+  {
+   "slug": "stochastic-rsi",
+   "status": "covered"
+  },
+  {
+   "slug": "stochastic-slow-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "supertrend",
+   "status": "covered"
+  },
+  {
+   "slug": "supertrend-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "technical-ratings",
+   "status": "needs-data",
+   "why": "TV ratings"
+  },
+  {
+   "slug": "technical-ratings-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "time-weighted-average-price",
+   "status": "script-gap",
+   "via": "script: session-reset average of ohlc4",
+   "capture": "needed"
+  },
+  {
+   "slug": "trading-sessions",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "trend-strength-index",
+   "status": "formula-gap",
+   "defaults": "length 14; pane",
+   "formula": "correlation of close with the bar index over 14",
+   "capture": "needed"
+  },
+  {
+   "slug": "triple-exponential-moving-average",
+   "status": "covered"
+  },
+  {
+   "slug": "trix",
+   "status": "covered"
+  },
+  {
+   "slug": "true-strength-index",
+   "status": "covered"
+  },
+  {
+   "slug": "two-moving-averages-crossover",
+   "status": "strategy"
+  },
+  {
+   "slug": "ulcer-index",
+   "status": "covered"
+  },
+  {
+   "slug": "ultimate-oscillator",
+   "status": "covered"
+  },
+  {
+   "slug": "updown-volume",
+   "status": "needs-data",
+   "why": "intrabar volume (TradingView's; UCT's Up/Down Volume Ratio is a different measure)"
+  },
+  {
+   "slug": "visible-average-price",
+   "status": "chart-tool"
+  },
+  {
+   "slug": "volatility-expansion-close-strategy",
+   "status": "strategy"
+  },
+  {
+   "slug": "volatility-stop",
+   "status": "script-gap",
+   "via": "script: ATR 20 x 2 stop-and-reverse (recursive)",
+   "capture": "needed"
+  },
+  {
+   "slug": "volume-delta",
+   "status": "needs-data",
+   "why": "intrabar volume"
+  },
+  {
+   "slug": "volume-weighted-average-price",
+   "status": "covered",
+   "as": "Session VWAP"
+  },
+  {
+   "slug": "volume-weighted-moving-average",
+   "status": "formula-gap",
+   "defaults": "VWMA 20, close; overlay",
+   "formula": "vwma(close, 20)",
+   "capture": "needed"
+  },
+  {
+   "slug": "vortex-indicator",
+   "status": "covered"
+  },
+  {
+   "slug": "weighted-moving-average",
+   "status": "covered",
+   "as": "Moving Average"
+  },
+  {
+   "slug": "williams-alligator",
+   "status": "covered"
+  },
+  {
+   "slug": "williams-fractal",
+   "status": "covered"
+  },
+  {
+   "slug": "williams-percent-range",
+   "status": "covered",
+   "as": "Williams %R"
+  },
+  {
+   "slug": "woodies-cci",
+   "status": "formula-gap",
+   "defaults": "CCI 14 and turbo CCI 6 on hlc3; pane",
+   "formula": "cci(14), cci(6)",
+   "capture": "needed"
+  },
+  {
+   "slug": "zigzag",
+   "status": "script-gap",
+   "via": "recipe zigzag-percent",
+   "capture": "needed"
+  }
+ ]
+}
