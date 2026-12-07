@@ -293,6 +293,12 @@
  *  such script refused `runtime:udt-method` (jason5480/chrono_utils/7 `init`; trailing-take-profit). Overlapping or
  *  equal counts and a count none takes still refuse by name. runtime/__tests__/methodOverloadArity.test.js. */
 /** 104 = (engine 104; coverage C audit item 8; feat/coverage-c-ta-range) `ta.range(source, length)` IS SERVED, both lanes: `ta.highest(source, length) - ta.lowest(source, length)` (pine.js BUILTIN_CALL_TREE `range`, modern spelling only), where it refused `pine:function` naming `ta.range`. Rail ast/taRangeBuiltin.test.js (every bar against the window's max - min). */
+/** NUMBER PENDING = (coverage C item 8; feat/coverage-c-item8) SERVED str.* AND timeframe.main_period REACH THE RUNTIME
+ *  LANE: a subtree calling a TEXT_FNS name (str.tonumber, substring, pos, lower, trim, replace_all ...) was routed to the
+ *  columnar lane, which refused it as pine:builtin; pineRuntimeFrontend.js containsServedText keeps it on the lane that
+ *  serves it (str.length / contains / startswith / endswith over literals keep their columnar fold). v6
+ *  timeframe.main_period reads the chart's own period text. Scripts move from refused to built; re-keys translation
+ *  caches. Rail: ast/coverageItem8Text.test.js (two mutants). */
 /** NUMBER PENDING = (engine train after e103; fix/coverage-b3-timestamp7, coverage-b3) A SEVEN-ARGUMENT `timestamp` READS
  *  ITS FIRST ARGUMENT AS THE ZONE (Pine has no other 7-argument form), so a zone held by a `simple string` parameter
  *  (jason5480/chrono_utils/7 `init`) is no longer refused `runtime:builtin-args`; a zone not fixed before bar 0 still
