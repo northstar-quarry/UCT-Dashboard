@@ -15,7 +15,7 @@
       "id": "SP-2b",
       "mutant": "the rule words are not required (a list of plots is routed too)",
       "file": "api/services/output_budget.py",
-      "from": "        return parts_asked(text) >= HEAVY_FORMULA_PARTS and bool(_RULE_WORDS.search(text))",
+      "from": "        return parts_asked(text) >= HEAVY_FORMULA_PARTS and bool(_RULE_WORDS.search(_NULL_CLAUSE.sub(\" \", text)))",
       "to": "        return parts_asked(text) >= HEAVY_FORMULA_PARTS",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_speed4_heavy_route.py",
       "expectRed": "CONTROL_a_list_of_plots"
