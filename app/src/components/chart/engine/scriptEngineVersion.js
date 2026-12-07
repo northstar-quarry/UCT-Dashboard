@@ -299,6 +299,12 @@
  *  serves it (str.length / contains / startswith / endswith over literals keep their columnar fold). v6
  *  timeframe.main_period reads the chart's own period text. Scripts move from refused to built; re-keys translation
  *  caches. Rail: ast/coverageItem8Text.test.js (two mutants). */
+/** NUMBER PENDING = (engine train after e103; fix/coverage-b3-timestamp7, coverage-b3) A SEVEN-ARGUMENT `timestamp` READS
+ *  ITS FIRST ARGUMENT AS THE ZONE (Pine has no other 7-argument form), so a zone held by a `simple string` parameter
+ *  (jason5480/chrono_utils/7 `init`) is no longer refused `runtime:builtin-args`; a zone not fixed before bar 0 still
+ *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
+ *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
+ *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
