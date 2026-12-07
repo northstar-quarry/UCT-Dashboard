@@ -36,6 +36,7 @@ from api.services import definition_concierge as dc
 from api.services import code_paste
 from api.services import door_self_verify
 from api.services import pine_authoring, strategy_authoring
+from api.services import cookbook
 from api.services import output_budget
 
 logger = logging.getLogger(__name__)
@@ -533,7 +534,8 @@ def _request_text(message: str, chart: Any, strategy: bool = False, built_in: Op
     facts += dconv.built_in_facts(built_in) if built_in else ""     # (round 6) the built-in the model decides on
     facts += sector_fact(message, chart)                             # (2026-12-05) the chart symbol's sector ETF
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on} {formula_only_data_line()}{facts} "
-            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief)
+            "Write the script with the emit_script tool." + (f"\n\n{found}" if found else "") + brief
+            + cookbook.facts(message, "pine"))                  # (2026-12-07) the cookbook blocks this request names
 
 
 # --------------------------------------------------------------------------- #

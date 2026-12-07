@@ -31,9 +31,9 @@ logger = logging.getLogger(__name__)
 #: The `user_preferences` key. One document per member.
 KEY = "create_indicator_memory"
 VERSION = 1
-#: Where a remembered choice came from. Only an answer (or the member's own edit in Settings)
-#: makes a choice; nothing is inferred into this list.
-SOURCES = ("answer", "settings")
+#: Where a remembered choice came from: an answer, the member's own edit in Settings, or (learning loop
+#: phase 2, `indicator_demand.learn_from_edit`) the same change made to a fresh build REPEATEDLY. Nothing else.
+SOURCES = ("answer", "settings", "edits")
 MAX_CHOICES = 24
 MAX_DOC_CHARS = 4000
 _ID = re.compile(r"^[a-z][a-z_]{0,31}$")

@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import cookbook
 from api.services import door_self_verify
 from api.services import output_budget
 from api.services import own_data_units
@@ -1059,7 +1060,7 @@ def _request_text(message: str, chart: Any) -> str:
     data += dconv.named_read_script_facts(message)            # (2026-12-05) a series named by its catalogue name
     data += js_simulation_facts(message)                      # (2026-12-05) a backtest follows the one simulation rule
     return (f"<member_request>{dc.escape_json(message)}</member_request>{on}{data} "
-            f"Write the indicator with the {TOOL_NAME} tool.")
+            f"Write the indicator with the {TOOL_NAME} tool." + cookbook.facts(message, "js"))   # (2026-12-07) cookbook
 
 
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,

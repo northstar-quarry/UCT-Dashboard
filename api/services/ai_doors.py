@@ -81,6 +81,17 @@ DOORS: dict[str, Door] = {
         "OFF unless BREADTH_NAAIM_WEB_CONFIRM=1 (default OFF); when on, <= 6 calls per UTC "
         "day (in-process WEB_CONFIRM_DAILY_CAP) and one chatter search per survey week "
         "per 6 h (`fill`'s _DONE throttle)"),
+    "api/services/breadth_brief_writer.py": Door(
+        "background", "Breadth summary scheduler (breadth_monitor.brief_scheduler_tick); a member's "
+        "GET of the brief reads with may_write=False and never waits on Claude",
+        "OFF unless BREADTH_BRIEF_ENABLED (admin|1); one write per checkpoint (or a new major fact, "
+        ">= 15 min apart), at most 2 attempts each, MAX_TOKENS 4000; the template covers a failure"),
+    "api/services/breadth_custom.py": Door(
+        "member", "POST /api/breadth-monitor/custom/compile and /custom/ask (require_paid): plain "
+        "English -> a custom breadth rule, when no template matches",
+        "30 model compiles per member per hour (in-process `_custom_rate`, CUSTOM_COMPILE_LIMIT); "
+        "at most 2 calls per compile; a template match spends nothing",
+        gap="hourly in-process limit only; no ai_meters meter or population cap wired yet"),
     "api/services/brain_kb_service.py": Door(
         "member", "embeddings inside AI Search, Compass voice/chat tools, community ask",
         "none of its own; bounded by each calling door's cap",

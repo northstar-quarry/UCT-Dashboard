@@ -6,6 +6,7 @@
   * GET  /api/admin/indicator-demand/digest.md        (admin) -- the same, as markdown
   * GET  /api/admin/indicator-demand/rows             (admin) -- the newest raw rows
   * GET  /api/admin/indicator-demand/trouble          (admin) -- the learning loop's trouble events (``?clustered=1``)
+  * GET  /api/admin/indicator-demand/edits            (admin) -- phase 2's edit diffs (``?aggregated=1``)
   * POST /api/admin/indicator-demand/run              (admin) -- run the digest and the replay now
   * POST /api/internal/indicator-demand/run           (PUSH_SECRET) -- the worker's scheduled trigger
 
@@ -103,6 +104,20 @@ def get_trouble(days: int = Query(1, ge=1, le=90), kind: Optional[str] = Query(N
         out["rows"] = rs[:limit]
     return out
 
+
+
+@router.get("/api/admin/indicator-demand/edits")
+def get_edits(days: int = Query(1, ge=1, le=90), limit: int = Query(500, ge=1, le=5000),
+              aggregated: int = Query(0, ge=0, le=1), _admin=Depends(require_admin)) -> dict[str, Any]:
+    """⭐ LEARNING LOOP P2 -- the edit diffs (admin only): raw rows, or ``?aggregated=1`` the default-change
+    suggestions (proposals for an admin; nothing is applied)."""
+    rs = demand.edit_rows(days)
+    out: dict[str, Any] = {"retention_days": demand.trouble_retention_days(), "count": len(rs)}
+    if aggregated:
+        out["suggestions"] = demand.aggregate_edits(rs)
+    else:
+        out["rows"] = rs[:limit]
+    return out
 
 def _run(job: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
