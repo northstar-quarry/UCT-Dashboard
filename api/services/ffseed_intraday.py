@@ -73,6 +73,23 @@ series is complete all the same when the provider SAYS the day was quiet, which 
 Such a series is written and proven like any other (`quiet` counts them); the pack then holds a symbol whose
 last bar is an earlier session's, complete through the as-of session. `quiet_day` answers which symbols those are.
 
+A THIN DAY (2026-12-07, `thin_day`). Measured on the 2026-12-04 pass: 1,357 symbols' 5m and 1,342 symbols' 15m
+were `empty` (no bar of the as-of day, the day not proven quiet), so they were in no pack and every visit waited on
+the network. A sample of 60 of them through `/api/bars`: 38 had a DAILY bar of the day with 6 to 236 shares (none
+above 236) and either no intraday bar of the day at all or bars of zero volume at one timeframe and none at the
+other; 18 had a daily bar of zero volume. Those are days of odd-lot and sub-share prints: the provider's daily
+counts them and its intraday aggregates need not hold a bar for them, and the serve path answers the same rows. So
+an answer with no bar of the as-of day also proves the series complete when
+  * the answer meets the quiet rule's own first three conditions (asked from the stored tail's earlier day and
+    holding that day's bars; every provider timeframe answered or already proven);
+  * the stored DAILY bar of the as-of day (or a newer stored day's absence of one) shows under
+    `FFSEED_THIN_DAY_SHARES` shares (default 1,000; 0 turns the rule off); and
+  * no intraday record of the as-of day carries a share of volume: not a stored 1m / 5m / 15m / 30m / 60m bar, not
+    a bar of either answer.
+A symbol whose daily shows real volume and whose intraday shows none stays out, as before (that is a fault to
+repair, not a thin day). Counted `thin` (and `quiet`: the write and the proof are the quiet session's).
+`ffseed.build_tf` packs such a timeframe though its last bar is an earlier day's (`thin_day`).
+
 DEPTH (2026-12-05, `_DEPTH_DAYS`). A provider series this store holds too few rows of to fill a pack is asked for
 ONCE from further back (5m: 120 days, 15m: 230; the derived series are re-derived over the whole range), whether or
 not the session was already proven; the day asked is recorded in <DATA_DIR>/ffseed_intraday_depth.json so a symbol
@@ -378,6 +395,59 @@ def _daily_ymd(sym: str) -> Optional[int]:
     return int(lt) if lt is not None else None
 
 
+def thin_day_shares() -> int:
+    """The DAILY volume under which a day with no volume-bearing intraday bar is a THIN DAY (module doc). 0: off."""
+    return max(0, _int_env("FFSEED_THIN_DAY_SHARES", 1000))
+
+
+def _daily_shares(sym: str, d: date) -> Optional[float]:
+    """Volume of the stored DAILY bar of the ET day `d`; 0.0 when the newest stored daily is an EARLIER day (the
+    store holds no bar of `d`); None when the store holds no daily of the symbol at all."""
+    from api.services import bars_sqlite
+    ymd = int(d.strftime("%Y%m%d"))
+    rows = bars_sqlite.get_bars_before(sym, "D", 1, ymd)
+    if not rows:
+        return None
+    return float(rows[-1][5] or 0.0) if int(rows[-1][0]) == ymd else 0.0
+
+
+#: The most rows one ET day holds at any stored intraday timeframe (1m, 04:00 to 20:00) and some room.
+_DAY_ROWS = 1000
+
+
+def _stored_day_volume(sym: str, tf: str, d: date) -> float:
+    """Summed volume of the STORED (sym, tf) bars that lie in the ET day `d`. One bounded read."""
+    from api.services import bars_sqlite
+    lo, hi = day_bounds(d)
+    return float(sum(float(r[5] or 0.0) for r in bars_sqlite.get_bars_before(sym, tf, _DAY_ROWS, hi - 1)
+                     if int(r[0]) >= lo))
+
+
+def day_volume_of(rows: list, d: date) -> float:
+    """Summed volume of the bars of `rows` that lie in the ET day `d`."""
+    lo, hi = day_bounds(d)
+    return float(sum(float(b.get("v") or 0.0) for b in rows or () if lo <= int(b["t"]) < hi))
+
+
+def thin_day(asof: date, *, day_shares: Callable[[str, date], Optional[float]] = None,
+             limit: Optional[int] = None) -> Callable[[str], bool]:
+    """`symbol -> did the stored DAILY show under the thin-day limit on `asof`` (module doc, A THIN DAY). False when
+    the rule is off, when the store holds no daily of the symbol, and when it cannot be read."""
+    day_shares = day_shares or _daily_shares
+    cap = thin_day_shares() if limit is None else int(limit)
+
+    def thin(sym: str) -> bool:
+        if cap <= 0:
+            return False
+        try:
+            v = day_shares(str(sym).upper(), asof)
+            return v is not None and float(v) < cap
+        except Exception:  # noqa: BLE001 - unknown is not thin
+            return False
+
+    return thin
+
+
 def reach_days() -> int:
     """How far back (calendar days) a stored tail may be for the pass to join it. The serve path's tail
     repair fetches from the stored tail's day however old; this bounds one symbol's request.
@@ -646,6 +716,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      seal_checked: Callable[[str, str], Optional[float]] = None,
                      stored_bar: Callable[[str, str, int], Optional[dict]] = None,
                      daily_ymd: Callable[[str], Optional[int]] = None,
+                     day_shares: Callable[[str, date], Optional[float]] = None,
+                     day_volume: Callable[[str, str, date], float] = None,
                      count: Callable[[str, str], int] = None,
                      depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
@@ -659,6 +731,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     seal_checked = seal_checked or _seal_checked
     stored_bar = stored_bar or _stored_bar
     daily_ymd = daily_ymd or _daily_ymd
+    is_thin = thin_day(asof, day_shares=day_shares)
+    day_volume = day_volume or _stored_day_volume
     count = count or _stored_count
     asof_ymd = int(asof.strftime("%Y%m%d"))
     # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
@@ -667,7 +741,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis", "deepened", "absent")
+                "basis", "deepened", "absent", "thin")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -849,11 +923,13 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         # at the derived ones (read before this pass writes), and what each answer of this pass holds (see
         # WHOLE in the module doc)
         records: List[Tuple[str, int]] = []
+        stored_day: List[str] = []                  # the stored timeframes that hold a bar of the as-of day
         try:
             for r_tf in ("1",) + base_tfs + derived_tfs:
                 t = day_tail(sym, r_tf, asof)
                 if t is not None:
                     records.append((f"the stored {r_tf}m", t))
+                    stored_day.append(r_tf)
         except Exception as e:  # noqa: BLE001 - records that cannot be read: nothing is proved
             log.info("[ffseed-intraday] %s records unreadable: %s", sym, type(e).__name__)
             for tf in answers:
@@ -877,6 +953,17 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     no_trade = False
             except Exception:  # noqa: BLE001 - a daily that cannot be read: nothing is proved quiet
                 no_trade = False
+        # A THIN DAY (module doc): records of the as-of day there are, and none of them carries a share of volume
+        # beyond the daily's odd lots. Read only for a symbol the quiet rule has just turned down.
+        thin = False
+        if (not no_trade and answers
+                and all((tf in answers and answers[tf][0]) or state.get(tf) == "current" for tf in base_tfs)):
+            try:
+                thin = bool(is_thin(sym)
+                            and not any(day_volume_of(a[0], asof) >= 1.0 for a in answers.values())
+                            and not any(day_volume(sym, r_tf, asof) >= 1.0 for r_tf in stored_day))
+            except Exception:  # noqa: BLE001 - a volume that cannot be read: nothing is proved thin
+                thin = False
         for tf, (rows, frm, checked, tail, seam, deep) in answers.items():
             try:
                 # ⛔ (review of #3948) THE ANSWER IS ON THE PROVIDER'S BASIS AS OF NOW; the rows stored before the tail
@@ -896,8 +983,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                     # the stored tail's EARLIER day and holds that day's bars
                     # (DEPTH) ...or, with NOTHING stored (no tail to start on), when a depth request's answer holds
                     # earlier bars: they are the proof that it is this symbol's answer over the range
-                    quiet = bool(no_trade and rows and ((seam < asof and last_bar_of_day(rows, seam) is not None)
-                                                        or (deep and seam >= asof)))
+                    quiet = bool((no_trade or thin) and rows
+                                 and ((seam < asof and last_bar_of_day(rows, seam) is not None)
+                                      or (deep and seam >= asof)))
                     if not quiet:
                         bump(tf, "empty")
                         continue
@@ -915,6 +1003,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 bump(tf, "rows", n)
                 if quiet:
                     bump(tf, "quiet")
+                    if not no_trade:
+                        bump(tf, "thin")
                 state[tf] = "done"
                 if tf == derived_base:
                     checked_base = checked
@@ -958,7 +1048,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 quiet = False
                 if last is None:
                     # derived from a base that is proven and holds no bar of the as-of day: the same quiet session
-                    quiet = bool(no_trade and rows and day_tail(sym, derived_base, asof) is None)
+                    quiet = bool((no_trade or thin) and rows and day_tail(sym, derived_base, asof) is None)
                     if not quiet:
                         bump(tf, "empty")
                         continue
@@ -976,6 +1066,8 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 bump(tf, "rows", n)
                 if quiet:
                     bump(tf, "quiet")
+                    if not no_trade:
+                        bump(tf, "thin")
             except Exception as e:  # noqa: BLE001
                 log.info("[ffseed-intraday] %s tf=%s failed: %s", sym, tf, type(e).__name__)
                 bump(tf, "failed")
@@ -1036,5 +1128,5 @@ def status(asof: date) -> dict:
 
 __all__: List[str] = ["complete_session", "known_complete", "run_pass", "enabled", "tf_roles", "settled_at",
                       "gap_end", "cannot_run", "later_trade", "last_bar_of_day", "first_day", "load_ledger",
-                      "save_ledger", "status", "quiet_day", "absent_enabled", "load_absent",
+                      "save_ledger", "status", "quiet_day", "thin_day", "absent_enabled", "load_absent",
                       "save_absent", "proved_absent"]

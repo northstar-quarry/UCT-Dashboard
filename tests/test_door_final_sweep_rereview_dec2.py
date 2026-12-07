@@ -122,7 +122,9 @@ def test_FAIL_SOFT_the_wording_gates_are_named_and_the_hard_ones_are_not():
                              "envelope:stub-answer",
                              # (round 6, T077 / coordinator's ruling) an earlier value claimed of this bar's: soft
                              # everywhere, the assumption sentence cut and a label's read said
-                             "envelope:prior-as-current"}
+                             "envelope:prior-as-current",
+                             # (2026-12-06, coordinator ruling, a7d0f39) lines on scales 10x apart in one new pane
+                             "envelope:mixed-scale"}
 
 
 def test_FAIL_SOFT_a_first_claim_on_the_last_attempt_ships_with_the_claim_taken_out():

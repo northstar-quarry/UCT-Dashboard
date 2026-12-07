@@ -6,7 +6,7 @@
       "id": "FU1",
       "mutant": "the last attempt is never the last at the door (fail soft)",
       "file": "api/services/definition_conversation.py",
-      "from": "                                          final=final)   # (T143...T189); the last attempt fails soft",
+      "from": "                                          final=soft_final)   # (T143...T189); the last attempt fails soft",
       "to": "                                          final=False)   # (T143...T189); the last attempt fails soft",
       "rail": "python -m pytest tests/test_door_readings_followup.py -q -p no:cacheprovider",
       "expectRed": "AT_THE_DOOR"

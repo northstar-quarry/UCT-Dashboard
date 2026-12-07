@@ -597,3 +597,94 @@ def cluster_prints(prints: Optional[list[dict]],
             "is_extended_hours": any(p.get("is_extended_hours") for p in g),
         })
     return out
+
+
+# ---------------------------------------------------------------------------
+# 9. When the money traded
+# ---------------------------------------------------------------------------
+
+BUCKET_MINUTES = 15
+
+
+def bucket_premium(prints: Optional[list[dict]],
+                   minutes: int = BUCKET_MINUTES) -> Optional[list[dict]]:
+    """Premium per wall-clock bucket, as a CONTIGUOUS series.
+
+    Measured on the 4 Dec 2026 NVDA $150C session, which is the whole argument
+    for this function existing: $30.91M of the $51.35M total, 60.2%, landed in
+    the single 15-minute bucket 11:15-11:30, and 63% in the 11:00 hour. Every
+    one of the ten biggest orders sits inside that one bar. A table of the top
+    orders cannot say that, because every row it shows is from the spike -- the
+    page reads as a busy session instead of one burst and a quiet day.
+
+    ⛔ EMPTY BUCKETS ARE EMITTED, and that is the point. Returning only the
+    buckets that have prints would pack 11:15 up against 13:00 and draw a
+    comfortable-looking spread of activity; the isolation of the spike IS the
+    finding, and it only survives if the quiet buckets take up their real width.
+    So the series runs from the first print's bucket to the last one's with no
+    holes.
+
+    ⛔ BOUNDARIES ARE WALL-CLOCK IN ET, not offsets from the first print. A
+    bucket has to be nameable ("11:15") for the label under the chart to mean
+    anything, and anchoring on the first print would slide every boundary by
+    however many seconds into the session the first trade happened to land.
+
+    ⚠️ The floor is taken in ET, not UTC, and then converted back. Flooring the
+    epoch directly would be correct only while the offset is a whole multiple of
+    the bucket -- true for 15 minutes at -05:00, and the kind of thing that
+    stops being true the moment somebody passes minutes=20 or India ships a
+    30-minute offset into a test fixture.
+    """
+    if prints is None:
+        return None
+    minutes = max(1, int(minutes or 1))
+    rows = [p for p in prints if p is not None and (p.get("ts_ns") or 0) > 0]
+    if not rows:
+        return []
+
+    step_ns = minutes * 60 * 1_000_000_000
+
+    def floor_ns(ts_ns: int) -> tuple[int, str]:
+        dt = datetime.fromtimestamp(int(ts_ns) / 1e9, tz=_ET)
+        dt = dt.replace(minute=(dt.minute // minutes) * minutes,
+                        second=0, microsecond=0)
+        return int(dt.timestamp() * 1_000_000_000), dt.strftime("%H:%M")
+
+    tally: dict[int, dict] = {}
+    for p in rows:
+        start, label = floor_ns(p.get("ts_ns") or 0)
+        b = tally.get(start)
+        if b is None:
+            b = tally[start] = {"start_ns": start, "label": label,
+                                "premium": 0.0, "size": 0, "prints": 0}
+        b["premium"] += float(p.get("premium") or 0.0)
+        b["size"] += int(p.get("size") or 0)
+        b["prints"] += 1
+
+    first, last = min(tally), max(tally)
+    out: list[dict] = []
+    placed: set[int] = set()
+    # ⚠️ Each slot is RE-FLOORED and advanced from its own floored start, so a
+    # boundary cannot drift away from the wall clock as the walk accumulates.
+    cur = first
+    while cur <= last and len(out) <= 4096:
+        start, label = floor_ns(cur)
+        b = tally.get(start)
+        if b is None:
+            b = {"start_ns": start, "label": label,
+                 "premium": 0.0, "size": 0, "prints": 0}
+        if start not in placed:
+            out.append(b)
+            placed.add(start)
+        nxt = start + step_ns
+        cur = nxt if nxt > cur else cur + step_ns   # never stall
+    # ⛔ A BUCKET WITH PRINTS CAN NEVER BE DROPPED. The walk above is the shape
+    # of the series; this is the guarantee about its contents. If any arithmetic
+    # above ever failed to land on a real bucket, its premium would vanish from
+    # a page that exists to account for every dollar -- so the leftovers are
+    # appended and the series re-sorted rather than trusted to be complete.
+    missed = [b for k, b in tally.items() if k not in placed]
+    if missed:
+        out.extend(missed)
+        out.sort(key=lambda b: b["start_ns"])
+    return out

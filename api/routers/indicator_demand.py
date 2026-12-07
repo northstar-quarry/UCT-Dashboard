@@ -5,6 +5,8 @@
                                                        "fixed in" marks laid over it (``?live=1``: computed now)
   * GET  /api/admin/indicator-demand/digest.md        (admin) -- the same, as markdown
   * GET  /api/admin/indicator-demand/rows             (admin) -- the newest raw rows
+  * GET  /api/admin/indicator-demand/trouble          (admin) -- the learning loop's trouble events (``?clustered=1``)
+  * GET  /api/admin/indicator-demand/edits            (admin) -- phase 2's edit diffs (``?aggregated=1``)
   * POST /api/admin/indicator-demand/run              (admin) -- run the digest and the replay now
   * POST /api/internal/indicator-demand/run           (PUSH_SECRET) -- the worker's scheduled trigger
 
@@ -86,6 +88,36 @@ def get_rows(limit: int = Query(100, ge=1, le=1000), days: int = Query(30, ge=1,
     rs = demand.rows(days)[:limit]
     return {"rows": rs, "retention_days": demand.retention_days()}
 
+
+@router.get("/api/admin/indicator-demand/trouble")
+def get_trouble(days: int = Query(1, ge=1, le=90), kind: Optional[str] = Query(None, max_length=24),
+                limit: int = Query(500, ge=1, le=5000), clustered: int = Query(0, ge=0, le=1),
+                _admin=Depends(require_admin)) -> dict[str, Any]:
+    """⭐ LEARNING LOOP P1 -- the trouble events (admin only): raw rows, or ``?clustered=1`` the ranked groups."""
+    if kind is not None and kind not in demand.TROUBLE_KINDS:
+        raise HTTPException(status_code=400, detail="unknown kind")
+    rs = demand.trouble_rows(days, kind=kind)
+    out: dict[str, Any] = {"retention_days": demand.trouble_retention_days(), "count": len(rs)}
+    if clustered:
+        out["clusters"] = demand.cluster_trouble(rs)
+    else:
+        out["rows"] = rs[:limit]
+    return out
+
+
+
+@router.get("/api/admin/indicator-demand/edits")
+def get_edits(days: int = Query(1, ge=1, le=90), limit: int = Query(500, ge=1, le=5000),
+              aggregated: int = Query(0, ge=0, le=1), _admin=Depends(require_admin)) -> dict[str, Any]:
+    """⭐ LEARNING LOOP P2 -- the edit diffs (admin only): raw rows, or ``?aggregated=1`` the default-change
+    suggestions (proposals for an admin; nothing is applied)."""
+    rs = demand.edit_rows(days)
+    out: dict[str, Any] = {"retention_days": demand.trouble_retention_days(), "count": len(rs)}
+    if aggregated:
+        out["suggestions"] = demand.aggregate_edits(rs)
+    else:
+        out["rows"] = rs[:limit]
+    return out
 
 def _run(job: str) -> dict[str, Any]:
     out: dict[str, Any] = {}

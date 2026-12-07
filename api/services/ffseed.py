@@ -805,7 +805,8 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
              quiet: Optional[Callable[[str], Optional[date]]] = None,
              complete_1m: Optional[Callable[[str], bool]] = None,
              packed: Optional[set] = None,
-             series_whole: Optional[Callable[[str, str], bool]] = None) -> Tuple[bytes, dict]:
+             series_whole: Optional[Callable[[str, str], bool]] = None,
+             thin: Optional[Callable[[str], bool]] = None) -> Tuple[bytes, dict]:
     """One timeframe's pack bytes and its stats. A symbol that fails is counted, never fatal.
 
     A gated timeframe (`GATED_TFS`) packs a symbol only when `complete(symbol, tf)` says its as-of
@@ -819,6 +820,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
     `stale`: a gated timeframe's when its rows end on or before that day, the daily's when its newest bar IS that
     day (a daily that is merely behind stays out). Counted (`quiet`), and left out of `tail_share`: the share
     measures answers cut short, and a quiet symbol has no bucket of the session to reach. 1m, W and M: never.
+
+    A THIN DAY (2026-12-07, `thin(symbol)`, default `ffseed_intraday.thin_day` with the default proof): a gated
+    timeframe's symbol the pass PROVED complete, whose rows end before the as-of session and whose stored daily
+    shows under the thin-day limit that day (odd-lot prints, or its only bars outside regular hours), is packed
+    the same way (counted `quiet` and `thin`). The proof is the gate's; this only stops calling it `stale`.
 
     1m WITH `complete_1m` (the build passes `ffseed_onemin.known_complete`): a symbol whose last bar is not the
     session's last regular minute is packed only when `complete_1m(symbol)` says the 1m pass read its session whole
@@ -842,6 +848,11 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
         from api.services import ffseed_intraday
         quiet = ffseed_intraday.quiet_day(asof)
     stats["quiet"] = 0
+    if thin is None and complete is None and tf in GATED_TFS:
+        from api.services import ffseed_intraday
+        thin = ffseed_intraday.thin_day(asof)
+    if tf in GATED_TFS:
+        stats["thin"] = 0
     # RTH_WHOLE (2026-12-07): a gated timeframe's symbol packed SHORT of the depth from every stored row, whose series
     # the fill pass proved has nothing older for the server to serve (`ffseed_intraday.whole_series`), is named in the
     # trailer: a device paints that copy at once however few rows it holds. The default proof goes with the default
@@ -901,6 +912,13 @@ def build_tf(tf: str, symbols: Iterable[str], asof: date, build: str, *, comp: s
             last_ymd = session_ymd_of(bars[-1], tf)
             q_ymd = int(q.strftime("%Y%m%d")) if q is not None else None
             is_quiet = q_ymd is not None and q_ymd < asof_ymd and (last_ymd == q_ymd if tf == "D" else last_ymd <= q_ymd)
+            if not is_quiet and gate is not None and thin is not None:
+                try:
+                    is_quiet = bool(thin(sym))       # proven complete by the gate above (A THIN DAY)
+                except Exception:  # noqa: BLE001 - unknown is not thin
+                    is_quiet = False
+                if is_quiet:
+                    stats["thin"] += 1
             if not is_quiet:
                 stats["stale"] += 1
                 continue

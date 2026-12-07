@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 614fe0d output budget: (1) sized to the call's own clock, (2) a carried script with drawing arrays is heavy, (5) the note requires a key-rule reply and an empty reply is described with the script's key rule. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "BU-1",
+      "mutant": "the budget ignores the clock",
+      "file": "api/services/output_budget.py",
+      "from": "    tokens = min(float(TARGET_OUTPUT_TOKENS), s * TOKENS_PER_S * BUDGET_SHARE)",
+      "to": "    tokens = float(TARGET_OUTPUT_TOKENS)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_budget.py",
+      "expectRed": "test_B1_the_budget_is_sized"
+    },
+    {
+      "id": "BU-1b",
+      "mutant": "the call's seconds are never read off the turn",
+      "file": "api/services/output_budget.py",
+      "from": "        left = dconv.turn_seconds_left()\n",
+      "to": "        left = None\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_budget.py",
+      "expectRed": "after_an_earlier_call"
+    },
+    {
+      "id": "BU-2",
+      "mutant": "a carried script with drawing arrays is not read",
+      "file": "api/services/output_budget.py",
+      "from": "        if carries_drawing_arrays(prior):\n            return True",
+      "to": "        if False:\n            return True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_budget.py",
+      "expectRed": "drawing_arrays_is_heavy"
+    },
+    {
+      "id": "BU-5",
+      "mutant": "the note caps the reply again",
+      "file": "api/services/output_budget.py",
+      "from": "    \"never repeat the code in the reply. The reply is REQUIRED and is one to three plain sentences: state the key rule \"",
+      "to": "    \"never repeat the code in the reply; the reply is at most three plain sentences. Do not state the key rule \"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_budget.py",
+      "expectRed": "requires_a_reply"
+    },
+    {
+      "id": "BU-5b",
+      "mutant": "the description states no key rule",
+      "file": "api/services/script_conversation.py",
+      "from": "        rule = key_rule(src)\n",
+      "to": "        rule = \"\"\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_budget.py",
+      "expectRed": "described_with_the_scripts_key_rule"
+    }
+  ]
+}
