@@ -3812,16 +3812,23 @@ def _desc_chain_valid(bars, anchor) -> bool:
     weeks newer. Production 2026-12-07: the whole intraday history of thin tickers was refused on every fetch with
     the newest bar EQUAL to the stored close (CDLR, GMM, QH, HCAI, EYPT, DOX 15m); on real bars the frozen walk
     passed 38-43% of CDLR/DOX and the neighbour walk 100%.
-    "Agrees with today" is asked separately and first: at least half of the newest `_ANCHOR_AGREE_BARS` bars pass
-    the same per-bar rules against `anchor` (the stored close) itself, so a payload on another price basis, or a
-    thin one 5% off the stored close, is still refused whole, and one phantom newest bar is not."""
+    "Agrees with today" is asked separately and first: at least half of the newest `_ANCHOR_AGREE_BARS` closes are
+    within the deviation limit (50%) of `anchor` (the stored close), so a payload on another price basis is still
+    refused whole, and one phantom newest bar is not. The 5% low-volume rule is a NEIGHBOUR rule and is not asked of
+    the anchor: the stored close can be days old, and a thin ticker 12% from it is an ordinary gap (production
+    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it)."""
     rows = [b for b in bars if isinstance(b, dict)]
     if not rows:
         return False
     if anchor is not None and anchor > 0:
         head = rows[-_ANCHOR_AGREE_BARS:]
-        agree = sum(1 for b in head
-                    if _bar_validation.validate_bar(dict(b, o=b.get("c"), c=b.get("o")), prior_close=anchor)[0])
+        agree = 0
+        for b in head:
+            try:
+                if abs(float(b.get("c")) - anchor) / anchor <= _bar_validation._DEVIATION_THRESHOLD:
+                    agree += 1
+            except (TypeError, ValueError):
+                pass
         if agree * 2 < len(head):
             return False
     pc = anchor
