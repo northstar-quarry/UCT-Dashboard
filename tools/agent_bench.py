@@ -1606,6 +1606,7 @@ class Model:
         self.client = self.led = self.key_fp = None
         self.oracle_next = self.oracle_groups = None
         self.sim_committed = 0.0
+        self.inflight = 0                      # batch 8l: model calls in flight (drain waits for 0)
         if a.mode == "stub":
             if a.assume_committed is not None:
                 self.sim_committed = float(a.assume_committed)
@@ -1724,6 +1725,17 @@ class Model:
         return self.per_item.setdefault(self.item or "?", {"calls": [], "replay_miss": False})
 
     def __call__(self, **kw):
+        """batch 8l: every model call is counted in flight (+1 before, -1 in a finally) so the teardown can wait for the
+        last one (drain) instead of exiting under it and leaving its ledger reservation open."""
+        with self.lock:
+            self.inflight = getattr(self, "inflight", 0) + 1
+        try:
+            return self._call(**kw)
+        finally:
+            with self.lock:
+                self.inflight -= 1
+
+    def _call(self, **kw):
         ledger = self.ledger
         rec = self.item_rec()
         key = request_key(kw)
@@ -1871,7 +1883,9 @@ def serve(app):
     """uvicorn on 127.0.0.1, an OS-assigned port, in a thread. Returns (server, port)."""
     import uvicorn
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", access_log=False, lifespan="off"))
-    threading.Thread(target=server.run, daemon=True).start()
+    th = threading.Thread(target=server.run, daemon=True)
+    th.start()
+    server.bench_thread = th              # batch 8l: kept, so the teardown can join it (drain)
     deadline = time.monotonic() + 30
     while not server.started:
         if time.monotonic() > deadline:
@@ -1879,6 +1893,40 @@ def serve(app):
         time.sleep(0.05)
     port = server.servers[0].sockets[0].getsockname()[1]
     return server, port
+
+
+def drain(srv, model, timeout_s: float) -> dict:
+    """batch 8l (a): stop the in-process server and wait for the work still in it, ALL bounded by `timeout_s`: the server
+    thread is joined (uvicorn's graceful exit waits for running background tasks, e.g. the product's post-reply chat
+    naming), then the model's in-flight call count is waited to 0. Never hangs: on timeout it returns what is left and
+    the run goes on to the sweep. → {"joined", "inflight_left", "seconds"}."""
+    t0 = time.monotonic()
+    deadline = t0 + max(0.0, float(timeout_s))
+    srv.should_exit = True
+    th = getattr(srv, "bench_thread", None)
+    if th is not None:
+        th.join(max(0.0, deadline - time.monotonic()))
+    while (getattr(model, "inflight", 0) or 0) > 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return {"joined": th is None or not th.is_alive(), "inflight_left": int(getattr(model, "inflight", 0) or 0),
+            "seconds": round(time.monotonic() - t0, 3)}
+
+
+ABANDONED = "abandoned_at_exit"
+
+
+def sweep_open(led, run_id: str) -> list[int]:
+    """batch 8l (b): settle at WORST CASE every still-`reserved` ledger row of THIS run's run_id (never another run's),
+    outcome abandoned_at_exit: a call cut off at exit may have reached the provider, so it counts at its bound (over-
+    counts, never under-counts). → the ids settled."""
+    if led is None or not run_id:
+        return []
+    ids = []
+    for r in led.rows(1_000_000):
+        if r.get("run_id") == run_id and r.get("status") == "reserved":
+            led.settle(int(r["id"]), None, None, model=r.get("model"), outcome=ABANDONED)
+            ids.append(int(r["id"]))
+    return sorted(ids)
 
 
 def product_merges(root: str) -> list:
@@ -2216,7 +2264,33 @@ def check_store_date(data_store: dict, data_through: str | None) -> str:
     return want
 
 
+_LIVE: dict = {}          # batch 8l: the live run in progress: {"led", "run_id", "swept"} (empty when none)
+
+
+def finish_live(drained: dict | None = None) -> dict | None:
+    """batch 8l (b): sweep THIS live run's still-reserved rows (once) and say so on stdout. → {"count", "ids"} or None
+    (not a live run)."""
+    if not _LIVE.get("run_id") or _LIVE.get("swept") is not None:
+        return _LIVE.get("swept")
+    ids = sweep_open(_LIVE.get("led"), _LIVE["run_id"])
+    _LIVE["swept"] = {"count": len(ids), "ids": ids}
+    if ids:
+        print(f"abandoned at exit: {len(ids)} reservation(s) of {_LIVE['run_id']} settled at worst case: ids {ids}"
+              + (f" (drain: {drained})" if drained else ""))
+    return _LIVE["swept"]
+
+
 def cmd_run(a) -> int:
+    """batch 8l: the run, then (in a finally, so a failed run too) the sweep of THIS run's open reservations."""
+    _LIVE.clear()
+    try:
+        return _cmd_run(a)
+    finally:
+        finish_live()
+        _LIVE.clear()
+
+
+def _cmd_run(a) -> int:
     global PRODUCT
     if getattr(a, "data_through", None) and not a.data_store:
         raise Refused("--data-through needs --data-store (it sets the fixture store's last session)")
@@ -2327,6 +2401,8 @@ def cmd_run(a) -> int:
         model = Model(a, ledger)
     except ledger.LedgerRefused as e:
         raise Refused(str(e)) from e
+    if a.mode == "live":                     # batch 8l: what cmd_run's finally sweeps if this run ends any other way
+        _LIVE.update(led=model.led, run_id=f"{TOOL}-{a.run_id}", swept=None)
     turn._default_caller = model
     wrap_run_turn(turn, model)               # batch 8e: per-turn server telemetry, codes only
     # AUDIT-1 12-05: every OTHER path to the model is closed (the streamed caller, the engine's client, the SDK transport),
@@ -2381,7 +2457,10 @@ def cmd_run(a) -> int:
     with open(os.path.join(raw_dir, "vitest.log"), "w", encoding="utf-8") as log:
         rc = subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
                             stdout=log, stderr=subprocess.STDOUT).returncode
-    srv.should_exit = True
+    # batch 8l (a)+(b): wait (bounded) for the server and every model call still in flight, then settle at worst case any
+    # reservation of THIS run still open, so no row is left `reserved` behind a finished run
+    drained = drain(srv, model, float(getattr(a, "timeout_s", 60.0) or 60.0) + 30.0)
+    swept = finish_live(drained)
     if data_undo:
         data_undo()
     recs = {}
@@ -2467,7 +2546,9 @@ def cmd_run(a) -> int:
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "clock_frozen_at", "format", "build_network_attempts")}
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},
-                "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
+                "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0),
+                # batch 8l: the bounded teardown, and the reservations settled at worst case as abandoned at exit
+                "drain": drained, "abandoned_at_exit": swept}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
         manifest["ledger_after"] = {"committed_usd": s2["committed_usd"], "remaining_usd": s2["remaining_usd"]}
@@ -2539,7 +2620,10 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         lines += [f"oracle: the injected plan drove {drove} of {len(tr)} scored turns; the other {len(tr) - drove} were handled by a fast path "
                   "or reader BEFORE any model call (their result is the product's own path, not the oracle plan)"]
     lines += [""] + latency_lines(results)
-    lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}",
+    ab_exit = manifest.get("abandoned_at_exit") or {}
+    lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}"
+              + (f"; abandoned at exit: {ab_exit.get('count', 0)} reservation(s) settled at worst case (ids {ab_exit.get('ids')})"
+                 if manifest["arm"]["mode"] == "live" else ""),
               "; ".join(manifest["notes"]), "",
               f"**items in file {len(results)} = PASS {t['PASS']} + FAIL {t['FAIL']} + NOT_RUN {t['NOT_RUN']} + INCONCLUSIVE {t['INCONCLUSIVE']} "
               f"+ INCONCLUSIVE_DATA_OFF {t['INCONCLUSIVE_DATA_OFF']} + INCONCLUSIVE_NOT_OFFERED {t['INCONCLUSIVE_NOT_OFFERED']} "

@@ -390,7 +390,8 @@ class Ledger:
     def guarded_call(self, run_id: str, fn, kwargs: dict, *, tool: str, key_fp: str | None = None, per_run_cap=None):
         """ONE metered Messages call: reserve its worst case, call, settle from usage. `per_run_cap(worst) -> str|None`
         may refuse the call for a run-level reason (the run's own --max-usd) before anything is reserved. Only an
-        `anthropic.APIStatusError` releases; any other exception settles at the worst case and is re-raised."""
+        `anthropic.APIStatusError` releases; anything else raised, KeyboardInterrupt / SystemExit included (batch 8l),
+        settles at the worst case and is re-raised."""
         model = str(kwargs.get("model") or "")
         worst = worst_case_usd(kwargs)
         if per_run_cap is not None:
@@ -400,8 +401,8 @@ class Ledger:
         rid = self.reserve(run_id, worst, tool=tool, model=model, key_fp=key_fp)
         try:
             resp = fn(**kwargs)
-        except Exception as e:
-            if _is_provider_error_response(e):
+        except BaseException as e:
+            if isinstance(e, Exception) and _is_provider_error_response(e):
                 self.release(rid)
             else:
                 self.settle(rid, None, None, model=model, outcome="worst_case")
