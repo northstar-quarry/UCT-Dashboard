@@ -117,6 +117,8 @@ def test_check_formula_shapes_runs_the_repair():
     ("shade when Cheese COT Commercials is above the average of its last 10 reports", "", False),
     ("shade when x is above its 20-day average", 'sym("FRED:PAYEMS")', True),
     ("RSI above its 10-bar average", "ta.rsi(close, 14)", False),
+    # (2026-12-07, RW-7 survived) a bar window AND a release window in one ask: the releases are named, so no offer
+    ("shade when jobless claims' 4-week average is above its 20-day average", 'sym("FRED:ICSA")', False),
 ])
 def test_the_script_lanes_say_the_offer_deterministically(ask, source, noted):
     said = dc.with_release_bar_note("Built.", ask, source)
