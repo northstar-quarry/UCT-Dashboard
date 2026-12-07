@@ -118,7 +118,11 @@
     "swing high",
     "swing low",
     "swings",
-    "fractal"
+    "fractal",
+    "swing highs",
+    "swing lows",
+    "pivot highs",
+    "pivot lows"
    ],
    "structure": [
     "pivot",
@@ -310,7 +314,6 @@
    "asks": [
     "last 5",
     "last n",
-    "most recent",
     "only the last",
     "keep the last",
     "last three"
