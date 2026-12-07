@@ -636,7 +636,7 @@ export function describeChart(snap, shortRef) {
 
 const onCharts = (ctx) => ctx.surface === 'charts'
 
-// ── chart.setFund: a stock's leveraged / inverse single-stock ETF family ──
+// ── chart.setETF: a stock's leveraged / inverse single-stock ETF family ──
 // Read with the switcher's OWN key and fetcher (hooks/singleStockEtfsKey.js: GET /api/single-stock-etfs/{sym}), so the
 // Agent and the control can never disagree on the family. Rows arrive liquidity-descending, as the control lists them.
 export const FUND_SEATS = ['long', 'short', 'stock']
@@ -836,11 +836,10 @@ const CAPABILITIES = [
     // 2X ↓ and its family panel). The fund is the one the control's own buttons pick, from the SAME read (readFundFamily
     // below: the UI's key and fetcher) — never a ticker the model remembers. The chart must already show the stock or one of
     // its funds (the family guard): "NVDA's 2x long" never lands on a chart showing anything else.
-    name: 'chart.setFund',
+    name: 'chart.setETF',
     // (12-07, merge onto #4167) words a member does not already share with the registry are written in CAPITALS, which the
     // typo lexicon skips (nl/lexicon.js) and routing v2's index lowercases: they reach the planner and the index without
     // turning a member's "funds" / "liquid" / "etfs" into a correction (terminal data waves 3, 6, 13 rails)
-    lexiconScope: 'name',
     summary: 'Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header\'s STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.',
     hints: 'Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.',
     args: { type: 'object', properties: { fund: { type: 'string', enum: FUND_SEATS }, of: { type: 'string' }, factor: { type: ['number', 'null'] } }, required: ['fund', 'of', 'factor'], additionalProperties: false },

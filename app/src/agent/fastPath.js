@@ -215,7 +215,7 @@ const VERB_LEAD = /^(add|remove|show|hide|put)\b/
 // local, reversible actions — never an approval, never a confirm/irreversible action, never an action
 // that takes tickers from the text (a ticker is never "corrected"). Anything else → the model, as before.
 // The receipt states what actually changed ("Switched timeframe to Weekly"); `corrected` is telemetry.
-const SYMBOL_ACTIONS = new Set(['chart.setSymbol', 'chart.setFund', 'chart.compare', 'watchlist.add', 'watchlist.remove', 'widget.addCharts'])
+const SYMBOL_ACTIONS = new Set(['chart.setSymbol', 'chart.setETF', 'chart.compare', 'watchlist.add', 'watchlist.remove', 'widget.addCharts'])
 function safeCorrected(r) {
   if (!r) return false
   if (r.kind === 'undo') return true

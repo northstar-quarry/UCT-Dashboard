@@ -1,5 +1,5 @@
 // FIRST-CALL HEADROOM (#4167, routed budget 55 -> 57): backs the claim that the budget lets the two pending Charts actions —
-// chart.setFund (#4153) and chart.setHeaderStatLook (#4157), both in `charts` — land with ZERO first-call ratchet losses.
+// chart.setETF (#4153) and chart.setHeaderStatLook (#4157), both in `charts` — land with ZERO first-call ratchet losses.
 // The two are registered here as stand-ins from their OWN manifest entries (name, summary, hints, args, read from their PR
 // heads' manifest.golden.json: firstCallHeadroom.standins.json), so routing v2's index sees exactly the words they bring.
 // Every request the first-call ratchet routes (the same sets, the same call) is routed through v1 and v2:

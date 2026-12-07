@@ -84,7 +84,7 @@ function* combos(schema, cap = 4000) {
     if (i < 0) return
   }
 }
-// chart.setFund (#4153): its fund family is read by its async prepare (GET /api/single-stock-etfs), which planOps does not
+// chart.setETF (#4153): its fund family is read by its async prepare (GET /api/single-stock-etfs), which planOps does not
 // run — the census hands the planner one invented family for the fixture's SPY chart (c1), so the real planner plans the
 // symbol switch and the rail's symbol effect is SEEN (never hidden by a refusal). Made-up fund tickers.
 const CENSUS_FUND_FAMILY = { underlying: 'SPY', long: [{ ticker: 'SPYU', factor: 2 }, { ticker: 'SPY3', factor: 3 }], short: [{ ticker: 'SPYD', factor: 2 }], bestLong: 'SPYU', bestShort: 'SPYD' }
@@ -190,7 +190,7 @@ describe('CHART RAIL census — by tool, from the registry', () => {
   })
   it('the set is exactly what the rail is tested against (a new tool with a chart effect fails here until it is covered)', () => {
     expect(Object.fromEntries(hits.map(r => [r.name, r.effects]))).toEqual({
-      'chart.setFund': ['symbol'],
+      'chart.setETF': ['symbol'],
       'chart.setSymbol': ['symbol'],
       'chartGrid.set': ['remove', 'symbol'],
       'layout.open': ['switch'],

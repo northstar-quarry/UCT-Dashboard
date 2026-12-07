@@ -1,5 +1,5 @@
 // C3 (charts gap list 11-30): the chart header's leveraged / inverse switcher (LeverageInverseControl: STOCK | 2X ↑ | 2X ↓ and
-// its family panel), executed by the Agent as chart.setFund through the REAL panel: the fund is the one the control's own
+// its family panel), executed by the Agent as chart.setETF through the REAL panel: the fund is the one the control's own
 // buttons pick, read from the control's own endpoint (/api/single-stock-etfs/{sym}); the board is read after every turn.
 // The family guard: the target chart must already show the stock or one of its funds, so "NVDA's 2x" never lands on another
 // chart. Fixture tickers only (the fund tickers are invented); no market data.
@@ -51,9 +51,9 @@ afterEach(() => { vi.restoreAllMocks(); cleanup() })
 
 const symOf = (b, id) => b.state.groupSyms[`N:${id}`]
 const refOf = (body, sym) => body.context.charts.find(c => c.symbol === sym).ref
-const fundOn = (sym, args) => (body) => p.env('apply', [{ action: 'chart.setFund', target: refOf(body, sym), args: { factor: null, ...args } }])
+const fundOn = (sym, args) => (body) => p.env('apply', [{ action: 'chart.setETF', target: refOf(body, sym), args: { factor: null, ...args } }])
 
-describe('chart.setFund through the real panel: the fund the switcher picks lands on the chart', () => {
+describe('chart.setETF through the real panel: the fund the switcher picks lands on the chart', () => {
   it('long: the most liquid long fund (best_long), read from the switcher\'s endpoint; the receipt names it; Undo puts the stock back', async () => {
     const { say, board: b } = p.mount(...ONE('NVDA'))
     p.st.envelopes.push(fundOn('NVDA', { fund: 'long', of: 'NVDA' }))
@@ -92,7 +92,7 @@ describe('chart.setFund through the real panel: the fund the switcher picks land
   it('compound: the fund and a timeframe on the same chart both land', async () => {
     const { say, board: b } = p.mount(...ONE('NVDA'))
     p.st.envelopes.push((body) => p.env('apply', [
-      { action: 'chart.setFund', target: refOf(body, 'NVDA'), args: { fund: 'long', of: 'NVDA', factor: null } },
+      { action: 'chart.setETF', target: refOf(body, 'NVDA'), args: { fund: 'long', of: 'NVDA', factor: null } },
       { action: 'chart.setTimeframe', target: refOf(body, 'NVDA'), args: { timeframe: 'W' } },
     ]))
     const out = await say('switch to the 2x long NVDA ETF and make it weekly')
@@ -106,13 +106,13 @@ describe('chart.setFund through the real panel: the fund the switcher picks land
       { id: 'a2', type: 'chart', x: 12, y: 0, w: 12, h: 20, color: 'A', opts: {} },
     ]
     const { say, board: b } = p.mount(widgets, { A: 'NVDA' })
-    p.st.envelopes.push((body) => p.env('apply', [{ action: 'chart.setFund', target: body.context.charts[0].ref, args: { fund: 'long', of: 'NVDA', factor: null } }]))
+    p.st.envelopes.push((body) => p.env('apply', [{ action: 'chart.setETF', target: body.context.charts[0].ref, args: { fund: 'long', of: 'NVDA', factor: null } }]))
     const out = await say('switch the left chart to the 2x long NVDA ETF')
     expect(b.state.groupSyms.A, out).toBe('NVUP')
   }, 40000)
 })
 
-describe('chart.setFund refuses, writing nothing', () => {
+describe('chart.setETF refuses, writing nothing', () => {
   it('NEGATIVE the family guard: a plan aimed at the AMD chart for NVDA\'s fund is refused; both charts unchanged', async () => {
     const { say, board: b } = p.mount(...TWO('NVDA', 'AMD'))
     p.st.envelopes.push(fundOn('AMD', { fund: 'long', of: 'NVDA' }))
@@ -157,7 +157,7 @@ describe('chart.setFund refuses, writing nothing', () => {
   }, 40000)
 })
 
-describe('chart.setFund is a symbol write to every rail that lists one', () => {
+describe('chart.setETF is a symbol write to every rail that lists one', () => {
   it('the switcher\'s pick: best_long / best_short, else the first row; a factor picks its first row in liquidity order', () => {
     const fam = { underlying: 'NVDA', long: FAMILY.long, short: FAMILY.short, bestLong: 'NVUP', bestShort: 'NVDN' }
     expect(pickFund(fam, 'long').ticker).toBe('NVUP')
@@ -169,21 +169,21 @@ describe('chart.setFund is a symbol write to every rail that lists one', () => {
     expect(FUND_SEATS).toEqual(['long', 'short', 'stock'])
   })
   it('linked widgets follow it (the excluded-chart gate reads LINK_FOLLOWING)', () => {
-    expect(LINK_FOLLOWING.has('chart.setFund')).toBe(true)
+    expect(LINK_FOLLOWING.has('chart.setETF')).toBe(true)
   })
   it('Multi Chart Groups mode refuses it on one cell, as it refuses chart.setSymbol', () => {
     const host = { charts: { grid: () => ({ groupsMode: () => true, maximized: () => null }), read: () => ({ symbol: 'NVDA' }) } }
-    expect(screenGridOps([{ action: 'chart.setFund', target: 'c', args: { fund: 'long', of: 'NVDA', factor: null } }], host)).toEqual({ refuse: GRID_GROUPS_REFUSAL })
+    expect(screenGridOps([{ action: 'chart.setETF', target: 'c', args: { fund: 'long', of: 'NVDA', factor: null } }], host)).toEqual({ refuse: GRID_GROUPS_REFUSAL })
   })
   it('routing: in the charts group by its domain; v1 and v2 both send it for a leveraged / inverse request (budget 57)', () => {
     for (const t of ['switch NVDA to its 2x leveraged ETF', 'show the inverse ETF of NVDA', 'switch this chart to the 3x long fund']) {
-      expect(routedNames(t, { v2: true }).names, t).toContain('chart.setFund')
-      expect(routedNames(t, {}).names, t).toContain('chart.setFund')
+      expect(routedNames(t, { v2: true }).names, t).toContain('chart.setETF')
+      expect(routedNames(t, {}).names, t).toContain('chart.setETF')
     }
-    expect(groupOfAction('chart.setFund')).toBe('charts')
+    expect(groupOfAction('chart.setETF')).toBe('charts')
   })
   it('its description says when to use it and when chart.setSymbol is meant', () => {
-    const c = getCapability('chart.setFund')
+    const c = getCapability('chart.setETF')
     expect(c.hints).toMatch(/Use when .*leveraged .*OF a stock.*not when they name the ticker to show \(that is chart\.setSymbol\)/i)
   })
 })

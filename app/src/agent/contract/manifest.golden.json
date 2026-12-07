@@ -106,7 +106,7 @@
    "shape": null
   },
   {
-   "name": "chart.setFund",
+   "name": "chart.setETF",
    "domain": "chart",
    "target": "chart",
    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",

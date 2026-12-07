@@ -1028,7 +1028,7 @@ export function mountCase(boardName = 'ONE', { kinds = PROD_KINDS, seed = {}, st
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
     if (u === '/api/agent/turn' || u === '/api/agent/record' || u.startsWith('/api/ticker-search')) return base(url, init)
     p.st.calls.push([method, u, body])
-    // chart.setFund (C3): the leveraged / inverse family as GET /api/single-stock-etfs/{sym} answers it — one invented family
+    // chart.setETF (C3): the leveraged / inverse family as GET /api/single-stock-etfs/{sym} answers it — one invented family
     // for NVDA (answered for the stock and each fund, as the endpoint does); every other ticker has none. Made-up tickers.
     const fund = /^\/api\/single-stock-etfs\/([^/?]+)$/.exec(u)
     if (fund) {
