@@ -89,6 +89,10 @@ const EXPANSION_ARGS = Object.freeze({
   // 2026-11-18: the functions that stand for running values. Their numbers are read as what they
   // are ("fisher length 9"), where they read "fisher argument 1 9".
   fisher: ['length'], laguerre: ['source', 'gamma'], laguerreRsi: ['source', 'gamma'], releaseAverage: ['source', 'count'],
+  atrBandUpper: ['source', 'length', 'multiplier'], atrBandLower: ['source', 'length', 'multiplier'],
+  chandelierLong: ['length', 'multiplier'], chandelierShort: ['length', 'multiplier'],
+  crossOverConfirmed: ['a', 'b', 'bars'], crossUnderConfirmed: ['a', 'b', 'bars'],
+  rsReturn: ['source', 'benchmark', 'length'],
 })
 
 function roleOf(parent, index) {
