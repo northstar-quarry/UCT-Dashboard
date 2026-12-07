@@ -159,6 +159,37 @@ def parts_asked(message: Any) -> int:
     return 1 + len(_PART_SPLIT.findall(text)) if text.strip() else 0
 
 
+#: ⭐⭐ (2026-12-07 speed4) A MANY-PART RULE ASK IS THE SCRIPT LANE'S FIRST. "RSI 14, the MACD histogram and stochastic
+#: %K in one pane, shade the background green when all three are bullish and red when all three are bearish, and mark
+#: the first bar of each agreement" names nothing stateful, so it went to the formula lane, whose call wrote 4.7-5.6k
+#: output tokens against a 2.5k budget, took 47-55 s and once ran out its 60 s with nothing built. Read off the SHAPE:
+#: this many parts AND a rule (a when / if / until / first condition). A plain list of plots ("the 10, 20, 50, 100 and
+#: 200 SMA") has no rule and stays on the formula lane.
+HEAVY_FORMULA_PARTS = 5
+_RULE_WORDS = re.compile(r"\b(?:when|whenever|if|until|while|unless|first|each\s+time|every\s+time)\b", re.I)
+
+
+def many_part_rule_ask(message: Any) -> bool:
+    """A many-part ask with a rule (`HEAVY_FORMULA_PARTS` parts and a `_RULE_WORDS` condition). Never raises (False)."""
+    try:
+        text = str(message or "")
+        return parts_asked(text) >= HEAVY_FORMULA_PARTS and bool(_RULE_WORDS.search(text))
+    except Exception:                              # noqa: BLE001
+        return False
+
+
+#: ⭐⭐ (2026-12-07 speed4) A HEAVY CALL THAT RAN OUT ITS TIME IS FOLLOWED BY ONE CORE-ONLY CALL, NEVER BY NOTHING. The
+#: formula call on a many-part ask timed out at 62.8 s and the member read "could not be reached" with ~27 s of the turn
+#: left. When at least `CORE_RETRY_MIN_S` of a call fit, the script lane is asked for the FIRST parts only, in a budget
+#: sized to that time, and the reply names the rest and offers it.
+CORE_RETRY_MIN_S = 15.0
+CORE_ONLY_NOTE = (
+    "CORE ONLY (the first attempt at this ask ran out of time, and this is the last call this turn): build ONLY the "
+    "first one or two parts of the ask, the main logic and its main output, working and complete, in the fewest lines. "
+    "Do not attempt the remaining parts. The reply is REQUIRED: say plainly which parts are built, and name each part "
+    "not built yet, offering to add them next turn.")
+
+
 def is_heavy(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
              turns: Any = None, handoff: bool = False) -> bool:
     """Does this ask need a long answer: heavy words, a structural feature (`structures`), many parts, a long request,
@@ -215,6 +246,20 @@ def budget_note(seconds: Optional[float] = None) -> str:
 
 
 def budget_text(message: Any, prior: Optional[Mapping[str, Any]] = None, view_outputs: int = 0,
-                turns: Any = None, handoff: bool = False) -> str:
-    """The note appended to a heavy ask's per-turn message ("" for any other ask)."""
+                turns: Any = None, handoff: bool = False, core_only: bool = False) -> str:
+    """The note appended to a heavy ask's per-turn message ("" for any other ask). A core-only call after a heavy call
+    ran out its time is always budgeted, and told to build the first parts only (`CORE_ONLY_NOTE`)."""
+    if core_only:
+        return "\n\n" + budget_note() + "\n\n" + CORE_ONLY_NOTE
     return ("\n\n" + budget_note()) if is_heavy(message, prior, view_outputs, turns, handoff) else ""
+
+
+def core_retry_fits() -> bool:
+    """Is there room in this bounded turn for a core-only call: `CORE_RETRY_MIN_S` after the door's margin? True outside
+    a bounded turn (a test stub). Never raises (False)."""
+    try:
+        from api.services import definition_conversation as dconv
+        left = dconv.turn_seconds_left()
+        return left is None or float(left) - dconv.TURN_MARGIN_S >= CORE_RETRY_MIN_S
+    except Exception:                              # noqa: BLE001
+        return False
