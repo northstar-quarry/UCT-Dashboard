@@ -26,7 +26,7 @@ def _clarify(*texts):
 def test_F_a_date_the_member_sets_is_never_asked_for(ask):
     with pytest.raises(dc._Refused) as e:
         dc.check_date_setting_asked(_clarify("Which date should it start from? Give the day, month and year."), ask)
-    assert e.value.gate == dc.DATE_SETTING_GATE
+    assert e.value.gate == "envelope:date-setting-asked"
     assert "Start year" in e.value.detail
 
 

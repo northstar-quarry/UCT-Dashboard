@@ -2386,7 +2386,6 @@ DATE_SETTING_RULE = (
     "\"Start day\" (1-31), compared with the bar's `year`, `month` and `dayofmonth` (the first bar on or after that "
     "date starts it). Default them to a recent date and say in `reply` that the date is set in the indicator's "
     "settings as year, month and day.")
-DATE_SETTING_GATE = "envelope:date-setting-asked"
 
 
 def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
@@ -2398,7 +2397,7 @@ def check_date_setting_asked(envelope: Mapping[str, Any], message: Any) -> None:
         return
     qs = [q.get("text") for q in (envelope.get("questions") or []) if isinstance(q, Mapping)]
     if qs and all(isinstance(t, str) and re.search(r"\b(?:date|day|when)\b", t, re.I) for t in qs):
-        raise _Refused(DATE_SETTING_GATE, DATE_SETTING_RULE)
+        raise _Refused("envelope:date-setting-asked", DATE_SETTING_RULE)
 
 
 def check_date_numbers(envelope: Mapping[str, Any], supplied: Mapping[int, str]) -> None:
