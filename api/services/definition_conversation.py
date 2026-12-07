@@ -17039,7 +17039,10 @@ _LANE_DRAWING = (r"(?:vertical\s+lines?|true\s+vertical|tooltips?|hover|(?:text|
                  # ⭐⭐ (2026-12-07 diag 262168a class D) a gradient fill ("cannot deepen smoothly ... rather than a
                  # true gradient": the JS lane returns a per-bar fill colour) and a per-event date label ("a per-cross
                  # date label is not something this chart can draw": the script lanes write text labels)
-                 r"gradients?|deepens?\s+smoothly|date\s+labels?|per[-\s]+\w+\s+(?:date|text)\s+labels?)")
+                 r"gradients?|deepens?\s+smoothly|date\s+labels?|per[-\s]+\w+\s+(?:date|text)\s+labels?|"
+                 # (local rig, own asks) "a fill here takes one fixed transparency, so the shade cannot deepen"
+                 r"(?:shade|shading|fill|colou?r)\s+(?:cannot|can(?:'|’)?t|can\s+not)\s+deepen|"
+                 r"(?:one|a)\s+fixed\s+transparency)")
 _LANE_LIMIT_SENTENCE = re.compile(
     r"(?=.*" + _LANE_DRAWING + r")(?=.*(?:\b(?:can(?:'|’)?t|cannot|can\s+not|isn(?:'|’)?t|aren(?:'|’)?t|"
     r"not\s+(?:something|possible|able|supported|available)|unable|no\s+way|doesn(?:'|’)?t\s+support)\b))", re.I | re.S)
