@@ -1,0 +1,24 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "speed5 (2026-12-07): the short readings UCT holds are the catalogue's answer.",
+ "mutants": [
+  {
+   "id": "SR-1",
+   "mutant": "the model's count is left as written",
+   "file": "api/services/data_catalogue.py",
+   "from": "        text = _SHORT_COUNT.sub(lambda m: f\"{m.group(1)} {right} {m.group(3)}\", text)",
+   "to": "        text = text",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_short_readings_speed5.py",
+   "expectRed": "wrong_count"
+  },
+  {
+   "id": "SR-2",
+   "mutant": "the catalogue line never added",
+   "file": "api/services/data_catalogue.py",
+   "from": "            if line and line not in text:",
+   "to": "            if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_short_readings_speed5.py",
+   "expectRed": "names_too_few"
+  }
+ ]
+}

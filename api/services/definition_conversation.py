@@ -15133,6 +15133,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         if asks_for_strategy(message):
             result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
         result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
+        result = with_short_readings_named(result)                     # ⭐⭐ (speed5) which short readings: the catalogue's
         # ⭐⭐ (2026-12-03, T287) only a text a MODEL wrote this turn is checked: a refusal the door said itself with no
         # call (a publisher's own number, "Composite Rating is IBD's own") is UCT's sentence and lost its opening to
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
@@ -17151,6 +17152,27 @@ def _read_name_index() -> Tuple["re.Pattern[str]", Dict[str, str]]:
     names = {n: next(iter(t)) for n, t in owners.items() if len(t) == 1}
     alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     return re.compile(r"(?<![\w])(?:" + alt + r")(?![\w])"), names
+
+
+def with_short_readings_named(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5) A reply that speaks of short interest says which short readings UCT holds from the data
+    catalogue (`data_catalogue.with_short_readings_said`): a model-written count that disagrees is corrected, and the
+    catalogue's list is added when the reply does not name them all. Any turn, any lane. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if not isinstance(out.get("reply"), str) or not out["reply"].strip():
+            return out
+        said = data_catalogue.with_short_readings_said(out["reply"])
+        if said != out["reply"]:
+            out["reply"] = said
+            envelope = out.get("envelope")
+            if isinstance(envelope, Mapping) and "reply" in envelope:
+                out["envelope"] = {**envelope, "reply": said}
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the short-readings line failed")
+        return dict(result)
+    return out
 
 
 def _said_after(out: Dict[str, Any], reply: str) -> None:
