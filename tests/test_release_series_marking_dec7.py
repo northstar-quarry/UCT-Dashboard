@@ -64,7 +64,9 @@ def test_CONTROL_a_read_that_steps_every_session_is_not_marked(ticker):
 
 def test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does():
     from api.services.market_indicators import registry as mi
-    reads = {r["ticker"]: r for r in json.loads(uct.PATH.read_text(encoding="utf-8"))["reads"]}
+    reads = {r["ticker"]: r for r in uct.derive()}             # the generator's own marks, not only the committed file
+    assert reads["UCTAAII"].get("release") == uct._WEEKLY_RELEASE, "UCTAAII"
+    assert "release" not in reads["UCTA50"]
     seen = 0
     for s in mi.SERIES.values():
         r = reads.get(s.id)
