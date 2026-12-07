@@ -21,6 +21,7 @@ from api.services.catalyst import cost_guard
 from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services import data_catalogue
+from api.services import output_budget
 from api.services import own_data_units
 
 logger = logging.getLogger(__name__)
@@ -1065,6 +1066,7 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     from api.services import script_conversation as _sc
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+    out[0]["content"] += output_budget.budget_text(message, prior)   # (diag fc76b4b class A) a heavy ask's budget
     if refused:
         words = " ".join(f"({i + 1}) {e}" for i, e in enumerate(refused.get("errors") or []))
         out += [

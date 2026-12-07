@@ -16238,7 +16238,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         # ⭐⭐ (2026-12-01, capability sweep S194 / S195) a measure the formula lane holds a recipe for (a put/call ratio,
         # the market cap, P/S) is built there first, even where the catalogue calls it a method: the script turn could
         # only say UCT has no options data, and it has
-        if ((sc.wants_script(words) or sc.names_a_method(words)) and not door_answers_by_name(words, chart, can_add)
+        # ⭐⭐ (2026-12-06 diag fc76b4b class A) a STATEFUL heavy ask (stages, a state machine, a simulation, a counter of
+        # bars) goes to the script lane FIRST: the formula lane cannot hold running state, and its call on "a multi-stage
+        # breakout setup that counts each stage's bars" thought past the 60 s bound and the member got nothing
+        from api.services import output_budget
+        if ((sc.wants_script(words) or sc.names_a_method(words) or output_budget.needs_state(words))
+                and not door_answers_by_name(words, chart, can_add)
                 and not formula_lane_holds_recipe(words, chart) and not asks_an_event_read(words, chart)):
             # ⭐⭐ (2026-12-04, capability matrix A0766) A UCT SERIES BY NAME IS THE JAVASCRIPT LANE'S FIRST: a Pine script
             # cannot read it (it labelled the chart's own closes under the series' name). The JavaScript build stands;
@@ -17234,6 +17239,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, **reading_notes}
     if picture:
         notes = {**notes, "picture": PICTURE_NOTE}                  # ⭐⭐ G1: every number from it is an assumption
+    # ⭐⭐ (2026-12-06 diag fc76b4b class A) a heavy ask is told its output budget (`output_budget`), in the turn
+    from api.services import output_budget
+    _outs = view.get("outputs") if isinstance(view, Mapping) else None
+    if output_budget.is_heavy(message, None, len(_outs) if isinstance(_outs, (list, dict)) else 0):
+        notes = {**notes, "output_budget": output_budget.budget_note()}
+        trace["output_budget"] = True
     from api.services import worked_examples
     carried = worked_examples.for_turn(message, view, admin=admin, asked=examples)
     content = user_turn(request_text, {**notes, "worked_examples": carried} if carried else notes,
