@@ -1202,6 +1202,11 @@ export function createPrefetch(o = {}) {
     if (ext || !p || p.session != null || p.window || !isIntradayTf(p.tf)) return all
     let n = s.developing && isRthBar(s.developing.t) ? 1 : 0
     for (let i = s.bars.length - 1; i >= 0 && n < upTo; i--) if (isRthBar(s.bars[i].t)) n++
+    // (2026-12-07) A SHORT COPY THAT IS THE WHOLE SERIES COVERS ANY VIEW. A thin or young ticker's device copy holds
+    // every regular-session bar the server can serve of it (the pack says so: persist.deviceRthWhole), so there is
+    // nothing to wait for: it covers whatever was asked (`upTo`). Measured 2026-12-07 on production: every typed
+    // ticker that painted late was such a series (4 to 225 rows at 5m), each waiting 100-700 ms on the network.
+    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true) return upTo } catch { /* the count stands */ } }
     return n
   }
 

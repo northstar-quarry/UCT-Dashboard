@@ -5847,12 +5847,18 @@ def mixed_scale(envelope: Mapping[str, Any]) -> Optional[Tuple[str, float, str, 
     """``(bigger key, its largest size, smaller key, its largest size)`` of a new pane's visible lines on scales at least
     ``MIXED_SCALE_RATIO`` apart on UCT's probe bars, or None."""
     from api.services import ast_interpret                          # noqa: PLC0415
+    # (2026-12-07) only LINES are sized: an output drawn as markers (`set_marker`) or a yes/no condition is no line on
+    # the pane's scale (house-distribution-day-count: a 0..25 count beside its 0/1 marker source read as "mixed")
+    marked = {str(o.get("output")) for o in envelope.get("ops") or []
+              if isinstance(o, Mapping) and o.get("op") == "set_marker" and isinstance(o.get("output"), str)}
     for op in envelope.get("ops") or []:
         if not isinstance(op, Mapping) or op.get("op") != "create" or op.get("placement") in (None, "price"):
             continue
         sizes: List[Tuple[float, str]] = []
         for o in op.get("outputs") or []:
             if not isinstance(o, Mapping) or o.get("hidden") or not _bars_only(o.get("tree")):
+                continue
+            if str(o.get("key")) in marked or _is_condition_tree(o.get("tree")):
                 continue
             try:
                 vals = ast_interpret.interpret(call_expansions.expand_calls(o["tree"]), _scale_probe_bars())
