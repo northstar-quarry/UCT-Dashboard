@@ -56,19 +56,18 @@ def test_THE_WIRE_it_is_sent_back_then_ships_with_the_note(conv, clean_env, mode
 DD = {"type": "op", "name": "&&", "args": [
     {"type": "op", "name": "<=", "args": [S("close"), {"type": "offset", "value": 1, "args": [S("close")]}]},
     {"type": "op", "name": ">", "args": [S("volume"), {"type": "offset", "value": 1, "args": [S("volume")]}]}]}
-COUNT = {"type": "call", "name": "sum", "args": [{"type": "op", "name": "?:", "args": [DD, num(1), num(0)]}, num(25)]}
 ONE_OR_ZERO = {"type": "op", "name": "?:", "args": [DD, num(1), num(0)]}
 
 
 def test_a_marker_source_is_not_a_line():
-    # house-distribution-day-count: the 0..25 count beside the 0/1 output its markers read
-    marked = {"ops": [create(("count", COUNT), ("flag", ONE_OR_ZERO)),
+    # house-distribution-day-count: a 0/1 output its markers read is no line, even beside volume
+    marked = {"ops": [create(("vol", S("volume")), ("flag", ONE_OR_ZERO)),
                       {"op": "set_marker", "output": "flag", "shape": "circle"}]}
     assert dc.mixed_scale(marked) is None
 
 
 def test_a_yes_no_condition_is_not_a_line():
-    assert dc.mixed_scale({"ops": [create(("count", COUNT), ("isDD", DD))]}) is None
+    assert dc.mixed_scale({"ops": [create(("vol", S("volume")), ("isDD", DD))]}) is None
 
 
 def test_CONTROL_the_same_numeric_pair_drawn_as_lines_is_mixed():
