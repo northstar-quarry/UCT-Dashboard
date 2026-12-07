@@ -44,7 +44,8 @@ def flag_on(monkeypatch):
     # 2026-10-19), which the whole catalog is over: only here, the limit is lifted so the behaviour can be
     # tested. The shipped limit itself is held by the tests that use `flag_on_as_shipped`.
     monkeypatch.setenv(turn.NL1_ENV, "1")
-    monkeypatch.setattr(turn, "MAX_CAPABILITIES_NL1", 200)
+    # (12-07, chart.setFund: the golden is 201 actions) lifted to the catalog ceiling, manifest.contract.json catalog.maxRegistered
+    monkeypatch.setattr(turn, "MAX_CAPABILITIES_NL1", 300)
 
 
 @pytest.fixture

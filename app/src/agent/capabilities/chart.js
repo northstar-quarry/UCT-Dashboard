@@ -837,8 +837,12 @@ const CAPABILITIES = [
     // below: the UI's key and fetcher) — never a ticker the model remembers. The chart must already show the stock or one of
     // its funds (the family guard): "NVDA's 2x long" never lands on a chart showing anything else.
     name: 'chart.setFund',
-    summary: 'Switch one chart between a stock and its leveraged / inverse single-stock ETFs (the chart header\'s STOCK | 2X ↑ | 2X ↓ switcher): the most liquid long fund, the most liquid short fund, or back to the common stock. Linked widgets follow, as a manual symbol change does.',
-    hints: 'Use when the member asks for the leveraged / inverse / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such a fund; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its underlying stock); fund = long | short | stock; factor only when a leverage was said (2, 3, 1.5…), else null. The fund is read from UCT, never guessed.',
+    // (12-07, merge onto #4167) words a member does not already share with the registry are written in CAPITALS, which the
+    // typo lexicon skips (nl/lexicon.js) and routing v2's index lowercases: they reach the planner and the index without
+    // turning a member's "funds" / "liquid" / "etfs" into a correction (terminal data waves 3, 6, 13 rails)
+    lexiconScope: 'name',
+    summary: 'Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header\'s STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.',
+    hints: 'Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.',
     args: { type: 'object', properties: { fund: { type: 'string', enum: FUND_SEATS }, of: { type: 'string' }, factor: { type: ['number', 'null'] } }, required: ['fund', 'of', 'factor'], additionalProperties: false },
     async prepare(ops) {
       const syms = [...new Set(ops.map(o => fundKeyOf(o.args?.of)).filter(Boolean))]
@@ -855,7 +859,9 @@ const CAPABILITIES = [
       return pickFund(fam, args.fund, args.factor).why || null
     },
     apply(st, args, env) {
-      const { ticker } = pickFund(env.fundFamilies.get(fundKeyOf(args.of)), args.fund, args.factor)
+      const fam = env?.fundFamilies?.get?.(fundKeyOf(args.of))
+      if (!fam || fam.failed) return st                    // no family read: check refuses; never a guessed write
+      const { ticker } = pickFund(fam, args.fund, args.factor)
       if (!ticker || st.symbol === ticker) return st
       // the same rule a manual symbol change (and chart.setSymbol) applies: a new ticker leaves "Group only"
       return { ...st, cs: withoutGroupOnly(st.cs), symbol: ticker }

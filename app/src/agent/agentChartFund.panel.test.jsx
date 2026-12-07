@@ -184,6 +184,6 @@ describe('chart.setFund is a symbol write to every rail that lists one', () => {
   })
   it('its description says when to use it and when chart.setSymbol is meant', () => {
     const c = getCapability('chart.setFund')
-    expect(c.hints).toMatch(/Use when .*leveraged .*OF a stock.*not when they name the ticker to show \(that is chart\.setSymbol\)/)
+    expect(c.hints).toMatch(/Use when .*leveraged .*OF a stock.*not when they name the ticker to show \(that is chart\.setSymbol\)/i)
   })
 })

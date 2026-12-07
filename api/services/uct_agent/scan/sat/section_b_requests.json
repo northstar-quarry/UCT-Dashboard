@@ -2358,8 +2358,8 @@
     "name": "chart.setFund",
     "domain": "chart",
     "target": "chart",
-    "summary": "Switch one chart between a stock and its leveraged / inverse single-stock ETFs (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the most liquid long fund, the most liquid short fund, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-    "hints": "Use when the member asks for the leveraged / inverse / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such a fund; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its underlying stock); fund = long | short | stock; factor only when a leverage was said (2, 3, 1.5…), else null. The fund is read from UCT, never guessed.",
+    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
+    "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
     "args": {
      "type": "object",
      "properties": {
@@ -5762,8 +5762,8 @@
     "name": "chart.setFund",
     "domain": "chart",
     "target": "chart",
-    "summary": "Switch one chart between a stock and its leveraged / inverse single-stock ETFs (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the most liquid long fund, the most liquid short fund, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-    "hints": "Use when the member asks for the leveraged / inverse / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such a fund; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its underlying stock); fund = long | short | stock; factor only when a leverage was said (2, 3, 1.5…), else null. The fund is read from UCT, never guessed.",
+    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
+    "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
     "args": {
      "type": "object",
      "properties": {
@@ -7339,8 +7339,8 @@
     "name": "chart.setFund",
     "domain": "chart",
     "target": "chart",
-    "summary": "Switch one chart between a stock and its leveraged / inverse single-stock ETFs (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the most liquid long fund, the most liquid short fund, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
-    "hints": "Use when the member asks for the leveraged / inverse / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such a fund; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its underlying stock); fund = long | short | stock; factor only when a leverage was said (2, 3, 1.5…), else null. The fund is read from UCT, never guessed.",
+    "summary": "Switch one chart between a stock and its LEVERAGED / INVERSE single-stock ETF (the chart header's STOCK | 2X ↑ | 2X ↓ switcher): the long ETF with the MOST VOLUME, the short one, or back to the common stock. Linked widgets follow, as a manual symbol change does.",
+    "hints": "Use when the member asks for the LEVERAGED / INVERSE / 2x / 3x / long / short ETF OF a stock, or to go back to the stock from such an ETF; not when they name the ticker to show (that is chart.setSymbol). of = the ticker the chart shows (or its UNDERLYING stock); FUND = long | short | stock; the leverage (2, 3, 1.5…) only when one was said, else null. The ETF is read from UCT, never GUESSED.",
     "args": {
      "type": "object",
      "properties": {
