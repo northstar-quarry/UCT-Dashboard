@@ -11,7 +11,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "AAII:BULLS",
@@ -23,7 +24,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "AAII:NEUTRAL",
@@ -35,7 +37,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "CBOE:RVX",
@@ -137,7 +140,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:A6:LARGE",
@@ -149,7 +153,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:A6:SMALL",
@@ -161,7 +166,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:AL:COMM",
@@ -173,7 +179,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:AL:LARGE",
@@ -185,7 +192,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:AL:SMALL",
@@ -197,7 +205,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:B6:COMM",
@@ -209,7 +218,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:B6:LARGE",
@@ -221,7 +231,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:B6:SMALL",
@@ -233,7 +244,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BJ:COMM",
@@ -245,7 +257,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BJ:LARGE",
@@ -257,7 +270,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BJ:SMALL",
@@ -269,7 +283,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BTC:COMM",
@@ -281,7 +296,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BTC:LARGE",
@@ -293,7 +309,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BTC:SMALL",
@@ -305,7 +322,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BZ:COMM",
@@ -317,7 +335,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BZ:LARGE",
@@ -329,7 +348,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:BZ:SMALL",
@@ -341,7 +361,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CC:COMM",
@@ -353,7 +374,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CC:LARGE",
@@ -365,7 +387,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CC:SMALL",
@@ -377,7 +400,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CL:COMM",
@@ -389,7 +413,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CL:LARGE",
@@ -401,7 +426,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CL:SMALL",
@@ -413,7 +439,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CT:COMM",
@@ -425,7 +452,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CT:LARGE",
@@ -437,7 +465,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:CT:SMALL",
@@ -449,7 +478,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:D6:COMM",
@@ -461,7 +491,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:D6:LARGE",
@@ -473,7 +504,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:D6:SMALL",
@@ -485,7 +517,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DF:COMM",
@@ -497,7 +530,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DF:LARGE",
@@ -509,7 +543,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DF:SMALL",
@@ -521,7 +556,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DX:COMM",
@@ -533,7 +569,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DX:LARGE",
@@ -545,7 +582,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:DX:SMALL",
@@ -557,7 +595,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:E6:COMM",
@@ -569,7 +608,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:E6:LARGE",
@@ -581,7 +621,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:E6:SMALL",
@@ -593,7 +634,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ES:COMM",
@@ -605,7 +647,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ES:LARGE",
@@ -617,7 +660,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ES:SMALL",
@@ -629,7 +673,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ETH:COMM",
@@ -641,7 +686,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ETH:LARGE",
@@ -653,7 +699,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ETH:SMALL",
@@ -665,7 +712,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:EW:COMM",
@@ -677,7 +725,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:EW:LARGE",
@@ -689,7 +738,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:EW:SMALL",
@@ -701,7 +751,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:FL:COMM",
@@ -713,7 +764,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:FL:LARGE",
@@ -725,7 +777,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:FL:SMALL",
@@ -737,7 +790,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GC:COMM",
@@ -749,7 +803,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GC:LARGE",
@@ -761,7 +816,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GC:SMALL",
@@ -773,7 +829,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GF:COMM",
@@ -785,7 +842,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GF:LARGE",
@@ -797,7 +855,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:GF:SMALL",
@@ -809,7 +868,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HE:COMM",
@@ -821,7 +881,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HE:LARGE",
@@ -833,7 +894,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HE:SMALL",
@@ -845,7 +907,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HG:COMM",
@@ -857,7 +920,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HG:LARGE",
@@ -869,7 +933,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HG:SMALL",
@@ -881,7 +946,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HO:COMM",
@@ -893,7 +959,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HO:LARGE",
@@ -905,7 +972,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:HO:SMALL",
@@ -917,7 +985,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:J6:COMM",
@@ -929,7 +998,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:J6:LARGE",
@@ -941,7 +1011,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:J6:SMALL",
@@ -953,7 +1024,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KC:COMM",
@@ -965,7 +1037,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KC:LARGE",
@@ -977,7 +1050,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KC:SMALL",
@@ -989,7 +1063,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KE:COMM",
@@ -1001,7 +1076,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KE:LARGE",
@@ -1013,7 +1089,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:KE:SMALL",
@@ -1025,7 +1102,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:L6:COMM",
@@ -1037,7 +1115,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:L6:LARGE",
@@ -1049,7 +1128,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:L6:SMALL",
@@ -1061,7 +1141,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LB:COMM",
@@ -1073,7 +1154,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LB:LARGE",
@@ -1085,7 +1167,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LB:SMALL",
@@ -1097,7 +1180,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LE:COMM",
@@ -1109,7 +1193,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LE:LARGE",
@@ -1121,7 +1206,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:LE:SMALL",
@@ -1133,7 +1219,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:M6:COMM",
@@ -1145,7 +1232,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:M6:LARGE",
@@ -1157,7 +1245,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:M6:SMALL",
@@ -1169,7 +1258,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:MW:COMM",
@@ -1181,7 +1271,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:MW:LARGE",
@@ -1193,7 +1284,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:MW:SMALL",
@@ -1205,7 +1297,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:N6:COMM",
@@ -1217,7 +1310,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:N6:LARGE",
@@ -1229,7 +1323,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:N6:SMALL",
@@ -1241,7 +1336,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NG:COMM",
@@ -1253,7 +1349,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NG:LARGE",
@@ -1265,7 +1362,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NG:SMALL",
@@ -1277,7 +1375,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NK:COMM",
@@ -1289,7 +1388,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NK:LARGE",
@@ -1301,7 +1401,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NK:SMALL",
@@ -1313,7 +1414,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NQ:COMM",
@@ -1325,7 +1427,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NQ:LARGE",
@@ -1337,7 +1440,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:NQ:SMALL",
@@ -1349,7 +1453,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OA:COMM",
@@ -1361,7 +1466,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OA:LARGE",
@@ -1373,7 +1479,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OA:SMALL",
@@ -1385,7 +1492,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OJ:COMM",
@@ -1397,7 +1505,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OJ:LARGE",
@@ -1409,7 +1518,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:OJ:SMALL",
@@ -1421,7 +1531,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PA:COMM",
@@ -1433,7 +1544,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PA:LARGE",
@@ -1445,7 +1557,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PA:SMALL",
@@ -1457,7 +1570,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PL:COMM",
@@ -1469,7 +1583,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PL:LARGE",
@@ -1481,7 +1596,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:PL:SMALL",
@@ -1493,7 +1609,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:QR:COMM",
@@ -1505,7 +1622,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:QR:LARGE",
@@ -1517,7 +1635,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:QR:SMALL",
@@ -1529,7 +1648,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:RB:COMM",
@@ -1541,7 +1661,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:RB:LARGE",
@@ -1553,7 +1674,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:RB:SMALL",
@@ -1565,7 +1687,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:S6:COMM",
@@ -1577,7 +1700,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:S6:LARGE",
@@ -1589,7 +1713,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:S6:SMALL",
@@ -1601,7 +1726,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SB:COMM",
@@ -1613,7 +1739,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SB:LARGE",
@@ -1625,7 +1752,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SB:SMALL",
@@ -1637,7 +1765,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SI:COMM",
@@ -1649,7 +1778,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SI:LARGE",
@@ -1661,7 +1791,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SI:SMALL",
@@ -1673,7 +1804,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SR3:COMM",
@@ -1685,7 +1817,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SR3:LARGE",
@@ -1697,7 +1830,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:SR3:SMALL",
@@ -1709,7 +1843,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:UD:COMM",
@@ -1721,7 +1856,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:UD:LARGE",
@@ -1733,7 +1869,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:UD:SMALL",
@@ -1745,7 +1882,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:VI:COMM",
@@ -1757,7 +1895,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:VI:LARGE",
@@ -1769,7 +1908,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:VI:SMALL",
@@ -1781,7 +1921,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:YM:COMM",
@@ -1793,7 +1934,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:YM:LARGE",
@@ -1805,7 +1947,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:YM:SMALL",
@@ -1817,7 +1960,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZB:COMM",
@@ -1829,7 +1973,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZB:LARGE",
@@ -1841,7 +1986,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZB:SMALL",
@@ -1853,7 +1999,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZC:COMM",
@@ -1865,7 +2012,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZC:LARGE",
@@ -1877,7 +2025,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZC:SMALL",
@@ -1889,7 +2038,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZF:COMM",
@@ -1901,7 +2051,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZF:LARGE",
@@ -1913,7 +2064,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZF:SMALL",
@@ -1925,7 +2077,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZL:COMM",
@@ -1937,7 +2090,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZL:LARGE",
@@ -1949,7 +2103,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZL:SMALL",
@@ -1961,7 +2116,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZM:COMM",
@@ -1973,7 +2129,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZM:LARGE",
@@ -1985,7 +2142,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZM:SMALL",
@@ -1997,7 +2155,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZN:COMM",
@@ -2009,7 +2168,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZN:LARGE",
@@ -2021,7 +2181,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZN:SMALL",
@@ -2033,7 +2194,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZQ:COMM",
@@ -2045,7 +2207,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZQ:LARGE",
@@ -2057,7 +2220,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZQ:SMALL",
@@ -2069,7 +2233,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZR:COMM",
@@ -2081,7 +2246,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZR:LARGE",
@@ -2093,7 +2259,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZR:SMALL",
@@ -2105,7 +2272,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZS:COMM",
@@ -2117,7 +2285,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZS:LARGE",
@@ -2129,7 +2298,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZS:SMALL",
@@ -2141,7 +2311,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZT:COMM",
@@ -2153,7 +2324,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZT:LARGE",
@@ -2165,7 +2337,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZT:SMALL",
@@ -2177,7 +2350,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZW:COMM",
@@ -2189,7 +2363,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZW:LARGE",
@@ -2201,7 +2376,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "COT:ZW:SMALL",
@@ -2213,7 +2389,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "CRYPTO:BTCUSD",
@@ -5591,7 +5768,8 @@
       "charts": [
         "D",
         "W"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "THEME:A20",
@@ -5723,7 +5901,8 @@
       "words": "AAII Bull-Bear Spread (the AAII survey as UCT records it, each session's value as UCT published it that session, never a reconstructed or rebuilt value)",
       "charts": [
         "D"
-      ]
+      ],
+      "release": "week"
     },
     {
       "ticker": "UCTADL",
