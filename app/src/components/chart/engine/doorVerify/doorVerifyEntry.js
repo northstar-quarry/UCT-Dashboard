@@ -137,5 +137,7 @@ export async function main() {
   for await (const chunk of process.stdin) raw += chunk
   let req = null
   try { req = JSON.parse(raw) } catch { req = null }
-  process.stdout.write(JSON.stringify(req ? answer(req) : { ok: false, skip: 'bad-request' }))
+  // ⛔ EXIT ONCE ANSWERED: modules of the chart's graph keep timers alive (measured: every check took 15.5 s to EXIT,
+  // its answer long written), and the member waits on the process, not on the answer
+  process.stdout.write(JSON.stringify(req ? answer(req) : { ok: false, skip: 'bad-request' }), () => process.exit(0))
 }

@@ -137,14 +137,14 @@ NEVER_PINE = ('//@version=5\nindicator("Never", overlay=true)\n'
 
 
 def _call(name, args):
-    return {"type": "CallExpression", "callee": {"type": "Identifier", "name": name}, "arguments": args}
+    return {"type": "call", "name": name, "args": args}
 
 
 def _lit(v):
-    return {"type": "Literal", "value": v, "raw": str(v)}
+    return {"type": "num", "value": v}
 
 
-CLOSE = {"type": "Identifier", "name": "close"}
+CLOSE = {"type": "series", "name": "close"}
 EMA_PATCH = {"contract": "uct.authoring.patch/1", "baseRevision": 0, "disposition": "change", "assumptions": [],
              "reply": "A 10-bar EMA of the close.",
              "ops": [{"op": "create", "name": "EMA 10", "placement": "price",
