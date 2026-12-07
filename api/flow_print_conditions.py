@@ -38,6 +38,7 @@ doubling it is harmless (contrast the per-process locks CLAUDE.md lists).
 """
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import logging
 import os
@@ -280,3 +281,319 @@ def cluster_is_multi_leg(flow_type: Optional[str]) -> bool:
     returns None.
     """
     return str(flow_type or "").upper().startswith("ML/")
+
+
+# ---------------------------------------------------------------------------
+# Type, side, and the quote that decides it
+# ---------------------------------------------------------------------------
+
+#: How many prints get a quote lookup on one page build. Each side costs ONE
+#: `/v3/quotes` call, so this is a LATENCY budget, not a correctness knob.
+#: Measured on NVDA 150C 2/19/2027, session 2026-12-04 (3,644 prints, $51.35M):
+#: the top 120 by premium carry just over half the premium, and the >=$10K slice
+#: (616 prints) carries 83.7%. Siding every print would be 3,644 vendor calls on
+#: a member's page load, which is why the budget exists and why it is spent on
+#: the biggest prints rather than the first ones.
+SIDE_LOOKUP_CAP = 120
+
+#: Option prices are quoted in cents, so a strict float `==` would read an exact
+#: at-the-ask print as MID the moment the vendor's JSON round-trips 11.45 to
+#: 11.449999999999999.
+_TICK_EPS = 1e-6
+
+_SIDE_POOL_WORKERS = 8
+
+#: (occ, date_iso) -> (fetched_at, cap_used, {ts_ns: (bid, ask)})
+_SIDE_CACHE: dict[tuple[str, str], tuple[float, int, dict]] = {}
+_SIDE_CACHE_LOCK = threading.Lock()
+
+#: The five places a print can land. Ordered worst-bid to best-ask for display.
+SIDE_CODES = ("AA", "A", "MID", "B", "BB")
+
+#: ⛔ The ONLY two that mean a direction. See `classify_side`.
+DIRECTIONAL_SIDES = ("AA", "BB")
+
+
+def classify_side(price, bid, ask) -> Optional[str]:
+    """Where one print hit the quote: AA, A, MID, B, BB, or None.
+
+    ⛔ AA AND BB ARE THE ONLY DIRECTIONAL READS. That is a house rule with a
+    reason, not caution for its own sake: at-the-bid is NOT automatically a
+    sell. A market maker filling at the bid, a leg of a spread, and a seller
+    hitting the bid are the same print from here. So `A` and `B` are REPORTED
+    and never counted as direction, and `MID` is reported as itself rather than
+    forced to the nearer side. Anything that computes a side-accuracy percentage
+    over A and B is measuring noise.
+
+    ⚠️ Returns None when there is no usable two-sided quote. That is a real
+    answer and is NOT the same as MID: an unquoted print is not a mid print, and
+    the caller must keep the two apart.
+    """
+    try:
+        p = float(price)
+        b = float(bid)
+        a = float(ask)
+    except (TypeError, ValueError):
+        return None
+    if not (p > 0 and b > 0 and a > 0) or a < b:
+        return None
+    if p > a + _TICK_EPS:
+        return "AA"
+    if p >= a - _TICK_EPS:
+        return "A"
+    if p < b - _TICK_EPS:
+        return "BB"
+    if p <= b + _TICK_EPS:
+        return "B"
+    return "MID"
+
+
+def print_type(p: dict) -> str:
+    """SWEEP, BLOCK or SPREAD for one already-classified print.
+
+    ⭐ NO VENDOR CALL. Every tag this reads was put on the print by `classify()`
+    when the tape was fetched, so the Type column costs nothing beyond the
+    rendering. It was absent from the receipt for a while because it was assumed
+    to need flow.db; it never did.
+
+    ⛔ SPREAD WINS over SWEEP. A multi-leg print that also carries the ISO marker
+    is a leg of a spread that swept, and handing a reader the word SWEEP for a
+    print that is not a directional bet is exactly the misread the receipt
+    exists to prevent.
+
+    ⚠️ 209 (AUTO) rides on nearly every print and is NOT a sweep tell, which is
+    why the fallback here is BLOCK and is not derived from it.
+    """
+    if p.get("is_multi_leg"):
+        return "SPREAD"
+    if p.get("is_iso"):
+        return "SWEEP"
+    return "BLOCK"
+
+
+def _fetch_quote_at(occ: str, ns: int) -> Optional[tuple]:
+    """The CONSOLIDATED NBBO at or just before `ns`, as (bid, ask), or None.
+
+    ⭐ CONSOLIDATED, and that is the whole point. The live classifier sides
+    prints off the Q-pool's PER-EXCHANGE books, which is the documented reason
+    our side agrees with an external tape only about two thirds of the time: a
+    print one venue sees below its bid can legitimately be at another's ask.
+    This endpoint answers with the consolidated quote, so the receipt sides a
+    print MORE accurately than the alert that linked to it. Same call
+    `backfill_rest._fetch_quote_at` has been making for months.
+    """
+    if not API_KEY or int(ns or 0) <= 0:
+        return None
+    url = (f"{BASE}/v3/quotes/{urllib.parse.quote(occ)}"
+           f"?timestamp.lte={int(ns)}&order=desc&sort=timestamp"
+           f"&limit=1&apiKey={API_KEY}")
+    d = _http_json(url)
+    res = (d or {}).get("results") or []
+    if not res:
+        return None
+    q = res[0]
+    bid, ask = q.get("bid_price"), q.get("ask_price")
+    if bid is None or ask is None:
+        return None
+    return (bid, ask)
+
+
+def annotate(prints: Optional[list[dict]], occ: str, date_iso: str,
+             cap: Optional[int] = None) -> Optional[list[dict]]:
+    """Copy `prints` with `type` on every row and `side` on the biggest `cap`.
+
+    ⛔ THE BIGGEST BY PREMIUM, NOT THE FIRST BY TIME. Spending a bounded budget
+    on the first N would spend all of it on the pre-market one-lots: on the
+    measured NVDA session, 42.5% of the rows are size-1 prints carrying 2.9% of
+    the premium. Ranking by premium is what makes the budget honest.
+
+    ⚠️ A print that was not looked up carries `side: None`, the SAME value as one
+    whose quote could not be read. The renderer must therefore never print a
+    word that means "no side existed"; it shows a dash and says in the footnote
+    how many rows were priced. Two different silences that render identically
+    are how a confident wrong answer gets built.
+
+    ⭐ Never raises. A vendor failure costs the Side column and nothing else.
+    """
+    if prints is None:
+        return None
+    limit = SIDE_LOOKUP_CAP if cap is None else max(0, int(cap))
+
+    out = [dict(p) for p in prints]
+    for row in out:
+        row["type"] = print_type(row)
+        row["side"] = None
+    if not out or limit == 0 or not API_KEY:
+        return out
+
+    ranked = sorted(range(len(out)),
+                    key=lambda i: float(out[i].get("premium") or 0.0),
+                    reverse=True)[:limit]
+
+    # ⭐ A quote is a property of an INSTANT, so two prints at the same ns share
+    # one lookup. The NVDA session has repeated timestamps (two prints at
+    # 07:49:06), and fetching per ROW would pay twice for one answer.
+    want_ns = sorted({int(out[i].get("ts_ns") or 0) for i in ranked})
+
+    today = datetime.now(_ET).date().isoformat()
+    ttl = TTL_TODAY_S if date_iso >= today else TTL_CLOSED_S
+    key = (occ, date_iso)
+    quotes: Optional[dict] = None
+    with _SIDE_CACHE_LOCK:
+        hit = _SIDE_CACHE.get(key)
+        # ⚠️ A cache built with a SMALLER cap is a miss, not a hit. Reusing it
+        # would hand the extra rows `side: None` and call it an answer.
+        if hit and (time.time() - hit[0]) < ttl and hit[1] >= limit:
+            quotes = hit[2]
+
+    if quotes is None:
+        quotes = {}
+        try:
+            with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=_SIDE_POOL_WORKERS) as pool:
+                for ns, q in pool.map(lambda n: (n, _fetch_quote_at(occ, n)), want_ns):
+                    if q is not None:
+                        quotes[ns] = q
+        except Exception:  # noqa: BLE001 - costs the column, never the page
+            logger.warning("side lookup failed for %s %s", occ, date_iso,
+                           exc_info=True)
+            return out
+        with _SIDE_CACHE_LOCK:
+            if len(_SIDE_CACHE) >= _CACHE_MAX:
+                _SIDE_CACHE.clear()  # a cache, not a ledger
+            _SIDE_CACHE[key] = (time.time(), limit, quotes)
+
+    for i in ranked:
+        q = quotes.get(int(out[i].get("ts_ns") or 0))
+        if q is not None:
+            out[i]["side"] = classify_side(out[i].get("price"), q[0], q[1])
+    return out
+
+
+def side_summary(prints: Optional[list[dict]]) -> dict:
+    """Premium by side, over the prints that actually carry one.
+
+    ⛔ `graded_premium` IS AA AND BB ONLY. A, B and MID are reported as their own
+    numbers so a reader can see how much of the money is ambiguous, and they are
+    never folded into a bullish or bearish total. `ambiguous_premium` names that
+    share out loud rather than leaving it to be inferred from a subtraction.
+    """
+    by: dict[str, float] = {c: 0.0 for c in SIDE_CODES}
+    sided_prints = 0
+    sided_premium = 0.0
+    for p in (prints or []):
+        s = p.get("side")
+        if s in by:
+            prem = float(p.get("premium") or 0.0)
+            by[s] += prem
+            sided_prints += 1
+            sided_premium += prem
+    graded = sum(by[c] for c in DIRECTIONAL_SIDES)
+    return {
+        "by_side": by,
+        "sided_prints": sided_prints,
+        "sided_premium": sided_premium,
+        "graded_premium": graded,
+        "ambiguous_premium": sided_premium - graded,
+    }
+
+
+# ── 8. One order, not the shards the tape broke it into ────────────────────
+#
+# ⛔ A FILL IS NOT A PRINT. A single order routed across venues lands as several
+# prints at the same instant: on the measured NVDA 150C session the three rows
+# at 11:22:01 (1,599 + 1,200 + 1,200, all at 9.56) are one $3.8M order, and a
+# table that lists them separately reports the same order three times and ranks
+# each third of it against whole orders elsewhere. The owner's read of the page
+# is "what was the biggest thing that happened", so the row has to be the order.
+
+CLUSTER_WINDOW_NS = 2_000_000_000   # 2s; an order's shards land together
+
+
+def cluster_prints(prints: Optional[list[dict]],
+                   window_ns: int = CLUSTER_WINDOW_NS) -> Optional[list[dict]]:
+    """Group prints that landed together, as one row each.
+
+    Two prints join the same cluster when they share a `type` and the later one
+    is within `window_ns` of the cluster's FIRST print.
+
+    ⛔ THE WINDOW IS MEASURED FROM THE CLUSTER'S FIRST PRINT, NEVER FROM THE
+    PREVIOUS ONE. Chaining off the previous print lets a steady drizzle of fills
+    two seconds apart merge into one cluster spanning the whole session: every
+    gap passes the test, so the cluster never closes. Anchoring on the first
+    bounds every cluster to `window_ns` of real time, which is the only version
+    of "came in together" that stays true on a busy contract.
+
+    ⛔ TYPE AND PRICE SPLIT A CLUSTER, SIDE DOES NOT. A spread leg and an
+    outright block at one instant are two different orders and must not be
+    summed. Price is what keeps `price` an honest number: merging fills at 9.56
+    and 9.65 reports an average nobody traded at. Side is the opposite case:
+    one sweep crosses several venues whose quotes differ, so its shards
+    legitimately classify AA on one and A on another. Splitting on side would
+    shatter exactly the order this function exists to reassemble, so the
+    cluster keeps the full breakdown BY SIZE and names a dominant.
+
+    ⚠️ MEASURED, 2026-12-06, NVDA 150C: an exact same-SECOND rule does NOT do
+    what it sounds like. The three 11:22:01 prints that are visibly one 3,999
+    order carry different nanosecond stamps, so equality leaves them split; a
+    2s window joins them. Price in the key is what then keeps the 1-lot that
+    printed at a different price in the same breath out of the row.
+
+    ⚠️ A sweep that walks the book across three price levels is three rows, by
+    design. That is the cost of an honest `price`, and the count badge plus the
+    adjacent timestamps make the pattern legible anyway.
+
+    ⚠️ `price` is derived from the summed premium rather than copied off the
+    first print, so it stays consistent with `premium` by construction. Because
+    price is in the key the cluster is single-priced anyway, which is what
+    makes the column safe to label Price rather than an average.
+    """
+    if prints is None:
+        return None
+    rows = sorted((p for p in prints if p is not None),
+                  key=lambda p: int(p.get("ts_ns") or 0))
+
+    groups: list[list[dict]] = []
+    open_by_type: dict[tuple, tuple[int, list[dict]]] = {}
+    for p in rows:
+        ts = int(p.get("ts_ns") or 0)
+        ty = p.get("type") or print_type(p)
+        # round: the vendor's float price is not safe as a raw dict key
+        key = (ty, round(float(p.get("price") or 0.0), 4))
+        start_and_group = open_by_type.get(key)
+        if start_and_group is not None and ts - start_and_group[0] <= window_ns:
+            start_and_group[1].append(p)
+            continue
+        group = [p]
+        groups.append(group)
+        open_by_type[key] = (ts, group)
+
+    out = []
+    for g in groups:
+        size = sum(int(p.get("size") or 0) for p in g)
+        premium = sum(float(p.get("premium") or 0.0) for p in g)
+        by_side: dict[str, int] = {}
+        for p in g:
+            sd = p.get("side")
+            if sd:
+                by_side[sd] = by_side.get(sd, 0) + int(p.get("size") or 0)
+        # Dominant by SIZE, and ties break by the ladder's own order so the
+        # answer is stable rather than dict-insertion order.
+        dominant = None
+        if by_side:
+            dominant = max(by_side, key=lambda s: (by_side[s], -SIDE_CODES.index(s)))
+        out.append({
+            "ts_ns": int(g[0].get("ts_ns") or 0),
+            "end_ns": int(g[-1].get("ts_ns") or 0),
+            "type": g[0].get("type") or print_type(g[0]),
+            "size": size,
+            "premium": premium,
+            # size*100 is the contract multiplier the premium was built with
+            "price": (premium / (size * 100.0)) if size > 0 else 0.0,
+            "count": len(g),
+            "side": dominant,
+            "sides": by_side,
+            "mixed": len(by_side) > 1,
+            "is_extended_hours": any(p.get("is_extended_hours") for p in g),
+        })
+    return out

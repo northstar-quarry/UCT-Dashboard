@@ -262,3 +262,315 @@ def test_the_whole_et_day_is_covered_not_just_the_session():
     extended-hours prints this module is partly here to identify."""
     start, end = fpc._et_day_bounds_ns("2026-12-01")
     assert (end - start + 1) == 24 * 3600 * 10**9
+
+
+# ===========================================================================
+# 7. Side and type — the two columns the receipt exists for
+# ===========================================================================
+#
+# ⛔⛔ WHY THIS SECTION EXISTS. The drill-down link was shipped with neither
+# column, on the belief that both needed `flow.db` and therefore the worker's
+# volume. ONE of those was true. `type` was already sitting on every print,
+# put there by `classify()` when the tape was read; and `side` needs a
+# consolidated-NBBO lookup, which any service with the vendor key can make.
+# A feature was deferred for a month on an assumption nobody re-checked, so
+# these rails pin the two facts that made it wrong.
+
+
+def test_side_reads_each_rung_off_the_quote():
+    """⛔ The five rungs, at their exact boundaries."""
+    assert fpc.classify_side(1.10, 1.00, 1.05) == "AA"   # through the ask
+    assert fpc.classify_side(1.05, 1.00, 1.05) == "A"    # exactly the ask
+    assert fpc.classify_side(1.02, 1.00, 1.05) == "MID"  # inside the spread
+    assert fpc.classify_side(1.00, 1.00, 1.05) == "B"    # exactly the bid
+    assert fpc.classify_side(0.90, 1.00, 1.05) == "BB"   # through the bid
+
+
+def test_a_cent_price_that_round_trips_is_still_at_the_ask():
+    """⛔ THE FLOAT TRAP, and it is not hypothetical.
+
+    Option prices are quoted in cents and arrive as JSON floats, so 11.45 can
+    come back as 11.449999999999999. On a strict `==` that print reads MID,
+    and at-the-ask premium silently becomes "between the quotes" -- which is
+    the difference between a reader seeing accumulation and seeing noise.
+    """
+    at_ask, ask = 11.4499995, 11.45
+    at_bid, bid = 11.3000005, 11.30
+    # ⛔⛔ THE CONTROL, and it is the whole test. `11.449999999999999` parses to
+    # the SAME double as `11.45`, so an assertion written with it passes under a
+    # strict `==` and proves nothing. This pins that the two values really are
+    # different doubles, inside the tolerance -- without it the rail silently
+    # degrades to a tautology, which is exactly what the mutation run caught.
+    assert at_ask != ask and abs(ask - at_ask) < fpc._TICK_EPS
+    assert at_bid != bid and abs(at_bid - bid) < fpc._TICK_EPS
+    assert fpc.classify_side(at_ask, bid, ask) == "A"
+    assert fpc.classify_side(at_bid, bid, ask) == "B"
+
+
+def test_an_unquoted_print_is_None_and_NOT_mid():
+    """⛔ None and MID are different claims.
+
+    MID says "we read the book and the print landed between the quotes".
+    None says "there is no usable book here". Collapsing them would let the
+    ladder count unpriced premium as genuinely ambiguous.
+    """
+    assert fpc.classify_side(1.02, 0, 1.05) is None       # no bid
+    assert fpc.classify_side(1.02, 1.00, 0) is None       # no ask
+    assert fpc.classify_side(1.02, 1.10, 1.05) is None    # crossed book
+    assert fpc.classify_side(None, 1.00, 1.05) is None
+    assert fpc.classify_side(1.02, "x", 1.05) is None
+    # ...and the control: a sound book on the same inputs DOES answer.
+    assert fpc.classify_side(1.02, 1.00, 1.05) == "MID"
+
+
+def test_a_spread_leg_that_swept_is_a_SPREAD_not_a_SWEEP():
+    """⛔ SPREAD WINS, and this is the misread the receipt exists to stop.
+
+    A multi-leg print can carry the ISO marker too. Calling it a SWEEP hands
+    the reader a directional word for a print that is not a directional bet.
+    """
+    both = {"is_multi_leg": True, "is_iso": True}
+    assert fpc.print_type(both) == "SPREAD"
+    # The control: drop the multi-leg tag and the SAME print is a sweep.
+    assert fpc.print_type({"is_multi_leg": False, "is_iso": True}) == "SWEEP"
+    assert fpc.print_type({"is_multi_leg": False, "is_iso": False}) == "BLOCK"
+
+
+def test_type_needs_no_vendor_call_at_all(monkeypatch):
+    """⭐ The fact that made the deferral wrong: type is already on the print."""
+    def explode(*a, **k):  # pragma: no cover - the point is it is never hit
+        raise AssertionError("print_type must not reach the vendor")
+    monkeypatch.setattr(fpc, "_http_json", explode)
+    assert fpc.print_type({"is_iso": True}) == "SWEEP"
+
+
+def _p(ns, price, size, **tags):
+    row = {"ts_ns": ns, "price": price, "size": size,
+           "premium": size * price * 100.0,
+           "is_multi_leg": False, "is_iso": False, "is_single_leg": True,
+           "is_extended_hours": False}
+    row.update(tags)
+    return row
+
+
+def test_the_lookup_budget_is_spent_on_the_BIGGEST_prints_not_the_first(monkeypatch):
+    """⛔⛔ THE DEFECT THIS WHOLE CHANGE IS ABOUT.
+
+    On the measured NVDA 150C session (2026-12-04) 42.5% of the 3,644 rows are
+    size-1 prints carrying 2.9% of the premium, and they come FIRST because the
+    vendor returns the tape in time order. A budget spent on the first N is
+    spent entirely on pre-market one-lots, and the prints a member opened the
+    receipt to understand get no side at all.
+    """
+    fpc._SIDE_CACHE.clear()
+    asked = []
+
+    def fake_quote(occ, ns):
+        asked.append(ns)
+        return (1.00, 1.05)
+
+    monkeypatch.setattr(fpc, "_fetch_quote_at", fake_quote)
+    monkeypatch.setattr(fpc, "API_KEY", "test-key")
+
+    early_small = [_p(1_000 + i, 0.01, 1) for i in range(10)]
+    late_big = [_p(9_000 + i, 2.00, 500) for i in range(2)]
+    out = fpc.annotate(early_small + late_big, "O:X", "2026-12-04", cap=2)
+
+    assert sorted(asked) == [9_000, 9_001], (
+        "the budget went to the first prints by time, not the biggest by premium")
+    assert [r["side"] for r in out[-2:]] == ["AA", "AA"]
+    assert all(r["side"] is None for r in out[:10])
+
+
+def test_two_prints_at_one_instant_share_one_quote_lookup(monkeypatch):
+    """⭐ A quote is a property of an INSTANT, so the fetch keys on ns.
+
+    The real session has repeated timestamps (three prints at 11:22:01). Paying
+    per ROW would buy the same answer three times.
+    ⛔ But they must still be sided INDIVIDUALLY: same book, different prices.
+    """
+    fpc._SIDE_CACHE.clear()
+    calls = []
+    monkeypatch.setattr(fpc, "_fetch_quote_at",
+                        lambda occ, ns: (calls.append(ns), (1.00, 1.05))[1])
+    monkeypatch.setattr(fpc, "API_KEY", "test-key")
+
+    rows = [_p(7_777, 1.10, 100), _p(7_777, 0.90, 100)]
+    out = fpc.annotate(rows, "O:X", "2026-12-04", cap=10)
+
+    assert calls == [7_777], "one instant must cost one lookup"
+    assert [r["side"] for r in out] == ["AA", "BB"], (
+        "prints sharing a timestamp must still be priced on their own price")
+
+
+def test_a_cache_built_with_a_smaller_budget_is_a_MISS(monkeypatch):
+    """⚠️ Reusing it would hand the extra rows `side: None` and call it an answer."""
+    fpc._SIDE_CACHE.clear()
+    n = {"calls": 0}
+
+    def fake_quote(occ, ns):
+        n["calls"] += 1
+        return (1.00, 1.05)
+
+    monkeypatch.setattr(fpc, "_fetch_quote_at", fake_quote)
+    monkeypatch.setattr(fpc, "API_KEY", "test-key")
+    rows = [_p(100 + i, 1.00, 10 + i) for i in range(6)]
+
+    fpc.annotate(rows, "O:X", "2026-12-04", cap=2)
+    first = n["calls"]
+    fpc.annotate(rows, "O:X", "2026-12-04", cap=2)
+    assert n["calls"] == first, "the same budget must hit the cache"
+    fpc.annotate(rows, "O:X", "2026-12-04", cap=5)
+    assert n["calls"] > first, "a LARGER budget must re-read, not reuse a short cache"
+
+
+def test_a_vendor_failure_costs_the_column_and_never_the_page(monkeypatch):
+    """⭐ Fails soft. The receipt is still a receipt without a Side column."""
+    fpc._SIDE_CACHE.clear()
+
+    def boom(occ, ns):
+        raise RuntimeError("vendor down")
+
+    monkeypatch.setattr(fpc, "_fetch_quote_at", boom)
+    monkeypatch.setattr(fpc, "API_KEY", "test-key")
+    out = fpc.annotate([_p(1, 1.0, 10)], "O:X", "2026-12-04", cap=5)
+    assert out is not None and len(out) == 1
+    assert out[0]["side"] is None
+    assert out[0]["type"] == "BLOCK", "type survives a vendor outage: it needs no vendor"
+
+
+def test_only_AA_and_BB_are_graded_as_direction():
+    """⛔⛔ THE HOUSE RULE, pinned.
+
+    At-the-bid is not automatically a sell and at-the-ask is not automatically a
+    buy. On the measured session 43% of the priced premium went off AT the ask
+    and 38% between the quotes: a page that folded `A` into "bullish" would
+    report roughly four times the conviction the tape supports.
+    """
+    rows = [
+        dict(side="AA", premium=100.0), dict(side="A", premium=1000.0),
+        dict(side="MID", premium=1000.0), dict(side="B", premium=500.0),
+        dict(side="BB", premium=50.0), dict(side=None, premium=9_999.0),
+    ]
+    sm = fpc.side_summary(rows)
+    assert sm["graded_premium"] == 150.0, "graded must be AA + BB and nothing else"
+    assert sm["ambiguous_premium"] == 2500.0
+    assert sm["sided_prints"] == 5, "a print with no side is not a sided print"
+    assert sm["sided_premium"] == 2650.0, "an unsided print contributes no premium"
+
+
+# ── 8. A fill is not a print: clustering ───────────────────────────────────
+
+
+def _ns(sec: float) -> int:
+    return int(sec * 1_000_000_000)
+
+
+def test_one_order_split_across_venues_is_ONE_row():
+    """⛔⛔ THE DEFECT THIS SECTION IS ABOUT.
+
+    The three 11:22:01 prints on the measured NVDA 150C session are visibly one
+    3,999-lot order at 9.56. Listed separately they report the same order three
+    times and each third of it competes with whole orders elsewhere in the
+    ranking.
+    """
+    cl = fpc.cluster_prints([_p(_ns(100.000), 9.56, 1599),
+                             _p(_ns(100.004), 9.56, 1200),
+                             _p(_ns(100.009), 9.56, 1200)])
+    assert len(cl) == 1
+    assert cl[0]["size"] == 3999
+    assert cl[0]["count"] == 3
+
+
+def test_the_SAME_SECOND_is_not_the_rule_and_would_miss_that_order():
+    """⚠️ Measured: those three prints carry different nanosecond stamps.
+
+    A reader asking for "the same second" means this group; an implementation
+    that compares stamps for equality does not produce it. The control is the
+    point of the test: the stamps really are distinct.
+    """
+    rows = [_p(_ns(100.000), 9.56, 1599),
+            _p(_ns(100.004), 9.56, 1200)]
+    assert rows[0]["ts_ns"] != rows[1]["ts_ns"]      # control
+    assert len(fpc.cluster_prints(rows)) == 1
+
+
+def test_the_window_runs_from_the_FIRST_print_so_a_drizzle_cannot_chain():
+    """⛔ Chaining off the PREVIOUS print never closes the cluster.
+
+    Four prints 1.5s apart each sit inside a 2s window of their predecessor, so
+    a previous-anchored implementation merges all four into one cluster
+    spanning 4.5 seconds and would keep going all session.
+    """
+    rows = [_p(_ns(t), 9.50, 10) for t in (0, 1.5, 3.0, 4.5)]
+    cl = fpc.cluster_prints(rows)
+    assert len(cl) > 1, "a 4.5s span collapsed into one cluster: chaining"
+    assert all(c["end_ns"] - c["ts_ns"] <= fpc.CLUSTER_WINDOW_NS for c in cl)
+
+
+def test_a_different_PRICE_in_the_same_breath_is_a_different_row():
+    """⛔ Otherwise `price` is an average nobody traded at."""
+    cl = fpc.cluster_prints([_p(_ns(10.0), 9.56, 100),
+                             _p(_ns(10.001), 9.65, 100)])
+    assert len(cl) == 2
+
+
+def test_a_SPREAD_leg_never_merges_into_an_outright_BLOCK():
+    cl = fpc.cluster_prints([
+        _p(_ns(10.0), 9.56, 100),
+        _p(_ns(10.001), 9.56, 100, is_multi_leg=True, is_single_leg=False)])
+    assert len(cl) == 2
+    assert {c["type"] for c in cl} == {"BLOCK", "SPREAD"}
+
+
+def test_SIDE_does_not_split_a_cluster_and_the_split_is_reported():
+    """⛔ One sweep crosses venues whose quotes differ, so its own shards
+    classify AA on one and A on another. Splitting on side would shatter the
+    order this function exists to reassemble."""
+    cl = fpc.cluster_prints([_p(_ns(10.0), 9.50, 1296, side="AA"),
+                             _p(_ns(10.001), 9.50, 500, side="A")])
+    assert len(cl) == 1
+    assert cl[0]["mixed"] is True
+    assert cl[0]["sides"] == {"AA": 1296, "A": 500}
+    assert cl[0]["side"] == "AA", "dominant is by SIZE"
+
+
+def test_the_dominant_side_is_by_SIZE_not_by_how_many_prints():
+    """One 1,000-lot at the ask outweighs nine 1-lots at the bid."""
+    rows = [_p(_ns(10.0), 9.50, 1000, side="A")]
+    rows += [_p(_ns(10.0 + i / 1000), 9.50, 1, side="B") for i in range(1, 10)]
+    cl = fpc.cluster_prints(rows)
+    assert len(cl) == 1
+    assert cl[0]["side"] == "A"
+
+
+def test_clustering_invents_no_premium_and_loses_none():
+    """⛔ The rollup is a regrouping, not a recalculation."""
+    rows = [_p(_ns(i / 10), 9.50 + (i % 3) / 100, 10 + i) for i in range(60)]
+    cl = fpc.cluster_prints(rows)
+    assert sum(c["size"] for c in cl) == sum(r["size"] for r in rows)
+    assert round(sum(c["premium"] for c in cl), 6) == round(
+        sum(r["premium"] for r in rows), 6)
+
+
+def test_every_cluster_is_SINGLE_PRICED_so_its_price_is_not_an_average():
+    """⛔ The invariant that makes the Price column honest.
+
+    Price is part of the grouping key, so a cluster cannot span two prices and
+    the column never shows a number nobody traded at. This is the rail that
+    fails if price is ever dropped from the key for a tidier rollup.
+    """
+    rows = [_p(_ns(10.0), 9.50, 100), _p(_ns(10.0005), 9.65, 100),
+            _p(_ns(10.001), 9.50, 100)]
+    cl = fpc.cluster_prints(rows)
+    for c in cl:
+        prices = {round(float(r["price"]), 4) for r in rows
+                  if abs(float(r["price"]) - c["price"]) < 1e-6}
+        assert len(prices) == 1
+    assert {round(c["price"], 2) for c in cl} == {9.50, 9.65}
+    assert sum(c["size"] for c in cl) == 300
+
+
+def test_an_empty_tape_clusters_to_nothing_and_None_stays_None():
+    assert fpc.cluster_prints([]) == []
+    assert fpc.cluster_prints(None) is None

@@ -118,6 +118,19 @@ export function breadthRecord(sym) {
 }
 
 /**
+ * ⛔⛔ (2026-12-06, owner: "USAD / NSAD never load") THE ID A CHART FETCHES IS THE CANONICAL ONE.
+ * `rec` is what the registry holds for `sym` (an alias entry shares its canonical record). A conventional A/D ticker
+ * (`USAD`, `NSAD`, `NYAD`, `$USAD`) is a bare word: the edge router sends a bare word to the stock-bars tier, which has
+ * no breadth and answers `bars: []` (a valid, cacheable 200, so the chart paints blank). `UCTAD` only worked because it
+ * starts with `UCT`. The canonical id (`US:NA`) carries the colon the edge routes to the breadth pod. Anything the
+ * registry does not know (a stock, a registry not loaded yet) is returned unchanged.
+ */
+export function canonicalBreadthSymbol(sym, rec) {
+  if (!sym || !rec || !rec.symbol) return sym
+  return String(rec.symbol).toUpperCase() === String(sym).toUpperCase() ? sym : String(rec.symbol)
+}
+
+/**
  * The LIBRARY row for a symbol (`unit`, `domain`, `presentation`, `description`…), or null.
  * ⭐ The `symbols` map answers identity; the library block (same payload) answers what the
  * number IS. Indexed once per payload.

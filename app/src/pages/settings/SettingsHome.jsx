@@ -14,7 +14,7 @@ function initials(name) {
   return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || '?'
 }
 
-export default function SettingsHome({ sections, status, needs, user, planLine, onGo }) {
+export default function SettingsHome({ sections, status, needs, user, planLine, onGo, changed = [], onReset = null }) {
   const name = user?.display_name || user?.full_name || 'Your account'
   return (
     <div className={styles.home}>
@@ -71,6 +71,26 @@ export default function SettingsHome({ sections, status, needs, user, planLine, 
           </section>
         )
       })}
+
+      {changed.length > 0 && (
+        <section className={styles.group} aria-labelledby="settings-group-changed">
+          <h2 id="settings-group-changed" className={styles.cap}>Changed from default</h2>
+          <div className={`${styles.card} ${styles.changed}`}>
+            {changed.map((c) => (
+              <div key={c.key} className={styles.need}>
+                <div className={styles.needText}>
+                  <div>{c.label}</div>
+                  <div className={styles.dim}>{c.now}</div>
+                </div>
+                <button type="button" className={styles.btn} onClick={() => onGo(c.section, c.card)}>Open</button>
+                {onReset && c.reset != null && (
+                  <button type="button" className={styles.btn} aria-label={`Reset ${c.label}`} onClick={() => onReset(c.key, c.reset)}>Reset</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

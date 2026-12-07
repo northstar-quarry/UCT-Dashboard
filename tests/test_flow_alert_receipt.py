@@ -285,7 +285,12 @@ def test_the_page_renders_the_TABLE_for_a_paid_caller(client, tape, monkeypatch)
     _paid(monkeypatch, True)
     body = client.get("/flow/alert", params=_qs()).text
     assert "<table" in body
-    assert "SPREAD LEG" in body and "ISO" in body
+    # ⚰️ This read `"SPREAD LEG" in body and "ISO" in body` until the Type
+    # column landed. The SAME two facts are still on the row, in the member
+    # vocabulary the rest of the product uses: 219 is a SWEEP and a multi-leg
+    # print is a SPREAD. The rename is the point, so the rail follows it rather
+    # than pinning wording the page no longer uses.
+    assert "SPREAD" in body and "SWEEP" in body
     assert "Sign in" not in body
 
 
@@ -417,3 +422,237 @@ def test_the_handlers_really_CALL_the_marker_so_the_audit_is_not_vacuous():
     import inspect
     for fn in (far.alert_receipt, far.alert_receipt_page):
         assert "verify_scope_token(" in inspect.getsource(fn)
+
+
+# ===========================================================================
+# 7. Side, type, and the order the prints arrive in
+# ===========================================================================
+#
+# ⛔⛔ The receipt shipped WITHOUT the two columns it exists for, because both
+# were believed to need flow.db. Only one ever did, and neither does now. These
+# rails hold the three decisions that make the columns honest: the sort order,
+# the dash that is not a word, and the fact that a view preference can never
+# become part of the signed scope.
+
+
+def _sided(ns, price, size, side=None, **tags):
+    row = {"ts_ns": ns, "price": price, "size": size,
+           "premium": size * price * 100.0, "side": side, "type": "BLOCK",
+           "is_multi_leg": False, "is_iso": False, "is_single_leg": True,
+           "is_extended_hours": False}
+    row.update(tags)
+    return row
+
+
+def test_the_default_order_is_biggest_first_not_oldest_first():
+    """⛔⛔ THE DEFECT THE COLUMNS WERE ADDED TO FIX.
+
+    The vendor returns the tape in time order, so the receipt used to open on
+    the 07:30 pre-market one-lots. On the measured NVDA 150C session that is
+    42.5% of the rows carrying 2.9% of the premium, and the member had tapped an
+    alert about $30M. The first screen has to answer the question the alert
+    provoked.
+    """
+    rows = [_sided(1_000, 0.01, 1), _sided(2_000, 9.00, 1_500),
+            _sided(3_000, 0.02, 2)]
+    big_first = far._order_prints(rows, "premium")
+    # 2_000 carries $1.35M, 3_000 carries $4, 1_000 carries $1.
+    assert [r["ts_ns"] for r in big_first] == [2_000, 3_000, 1_000]
+    # ⚠️ And time order is KEPT, not thrown away: clustering and pacing are real
+    # reads that premium order destroys.
+    assert [r["ts_ns"] for r in far._order_prints(rows, "time")] == [1_000, 2_000, 3_000]
+
+
+def test_an_unpriced_print_renders_a_DASH_and_never_a_word():
+    """⛔ `side is None` means two different things and must stay unreadable.
+
+    A print we did not spend a lookup on, and one whose quote could not be read,
+    both arrive as None. Any word here -- "none", "n/a", "mid", "unknown" --
+    would tell a reader those two silences apart when they are not. How many
+    rows were priced is stated ONCE, in the footnote, where it is true.
+    """
+    html = far._render_prints([_sided(1_000, 1.0, 10, side=None)])
+    assert "s-none" in html and ">-<" in html
+    for word in ("None", "n/a", "N/A", "unknown", "MID"):
+        assert word not in html
+    # The control: a print that DOES carry a side renders the code itself.
+    assert "AA" in far._render_prints([_sided(1_000, 1.0, 10, side="AA")])
+
+
+def test_the_sort_order_is_NOT_part_of_the_signed_scope(client, tape, monkeypatch):
+    """⛔⛔ A VIEW PREFERENCE MUST NEVER INVALIDATE A MEMBER'S LINK.
+
+    The token signs the contract and the session. If `o` were folded into the
+    scope, tapping "show oldest first" would break the very link the member is
+    holding -- and worse, it would make the sort order forgeable-looking by
+    putting it inside a signature that does not actually cover it.
+    """
+    _paid(monkeypatch, True)
+    q = _qs()
+    plain = client.get("/flow/alert", params=q)
+    assert plain.status_code == 200
+    for order in ("time", "premium", "../../etc/passwd", "<script>"):
+        r = client.get("/flow/alert", params={**q, "o": order})
+        assert r.status_code == 200, f"o={order!r} must not break the token"
+    # An unknown value falls back to the default rather than erroring.
+    odd = client.get("/flow/alert", params={**q, "o": "banana"})
+    # ⚰️ This read "Sorted by premium" until 2026-12-06, when the table became
+    # one row per ORDER and the footnote was rewritten. The rail is unchanged
+    # and is now stated both ways: an unknown `o` lands on the default ranking,
+    # and specifically NOT on time order.
+    assert "Show oldest first" in odd.text, "unknown o did not fall back to the default"
+    assert "Show biggest first" not in odd.text, "unknown o was treated as time order"
+
+
+def test_the_unpaid_tier_spends_no_vendor_quote_calls(client, tape, monkeypatch):
+    """⛔ The paywall is also the budget.
+
+    Side costs one consolidated-NBBO call per distinct timestamp. An anonymous
+    caller gets the summary, so it must not be able to make the service spend
+    those calls at all.
+    """
+    def explode(*a, **k):  # pragma: no cover - the point is it is never hit
+        raise AssertionError("the summary tier must not price prints")
+
+    monkeypatch.setattr(fpc, "_fetch_quote_at", explode)
+    _paid(monkeypatch, False)
+    r = client.get("/flow/alert", params=_qs())
+    assert r.status_code == 200
+    assert "Where the premium hit the quote" not in r.text
+
+
+# ── 8. Ten orders, not three thousand prints ───────────────────────────────
+
+
+def _many(n_orders=40, per_order=3):
+    """A tape of `n_orders` distinct orders, each split into `per_order` fills.
+
+    Order i is 10s apart from its neighbours (so it cannot cluster with them),
+    priced uniquely (so price cannot merge them) and sized so that bigger
+    orders come LATER in tape order -- which is what makes a time-ordered
+    table and a size-ordered one visibly different.
+    """
+    rows = []
+    for i in range(n_orders):
+        size = 10 * (i + 1)
+        price = 1.0 + i          # unique per order
+        for j in range(per_order):
+            rows.append({
+                "ts_ns": 1_764_700_000_000_000_000 + i * 10_000_000_000 + j * 1_000_000,
+                "price": price, "size": size, "premium": size * price * 100.0,
+                "exchange": 1, "conditions": [227],
+                "is_cancel": False, "is_multi_leg": False,
+                "is_single_leg": True, "is_iso": False,
+                "is_extended_hours": False})
+    return rows
+
+
+def test_the_table_shows_TEN_orders_not_every_print(client, tape, monkeypatch):
+    """⛔⛔ THE DEFECT THIS SECTION IS ABOUT.
+
+    The measured NVDA session is 3,644 prints. A member on a phone opening an
+    alert about $51M cannot be handed every one of them, and the ones at the
+    top were the 07:30 one-lots.
+    """
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert html.count("<tr>") == far.DEFAULT_ROWS + 1, "header row plus ten orders"
+
+
+def test_the_page_SAYS_how_many_orders_it_is_hiding(client, tape, monkeypatch):
+    """⛔ Otherwise the tenth row reads as the smallest order of the session."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "Showing the 10 biggest of 40 orders" in html
+    assert "grouped from 120 tape prints" in html
+    assert "Show every order" in html
+
+
+def test_show_every_order_actually_shows_every_order(client, tape, monkeypatch):
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs(n="all")).text
+    assert html.count("<tr>") == 40 + 1
+    assert "Showing all 40 orders" in html
+
+
+def test_the_default_ranking_is_by_SIZE_and_not_the_tape_order(client, tape,
+                                                               monkeypatch):
+    """The biggest order is LAST on the tape, so tape order cannot produce it."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    html = client.get("/flow/alert", params=_qs()).text
+    body = html[html.index("<tbody>"):]
+    cells = body.split("<td>")
+    first_size = cells[4]                        # row 1, Size column
+    # order 39 is 3 fills of 400 = 1,200 contracts, and it is LAST on the tape
+    assert "1,200" in first_size, f"top row was not the biggest order: {first_size!r}"
+    sizes = [int(cells[4 + 6 * i].split("<")[0].replace(",", ""))
+             for i in range(far.DEFAULT_ROWS)]
+    assert sizes == sorted(sizes, reverse=True), f"rows are not size-ordered: {sizes}"
+    assert sizes[-1] < sizes[0]
+
+
+def test_an_unparsable_row_count_shows_the_default_not_everything(client, tape,
+                                                                  monkeypatch):
+    """⚠️ A mangled link must not hand a phone every row of the session."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(40, 3)
+    for bad in ("banana", "", "-1", "999999", "all; drop", "1e9"):
+        html = client.get("/flow/alert", params=_qs(n=bad)).text
+        assert html.count("<tr>") == far.DEFAULT_ROWS + 1, f"n={bad!r} escaped the cap"
+
+
+def test_the_row_count_is_NOT_part_of_the_signed_scope(client, tape, monkeypatch):
+    """⛔ Same rail as `o`: a view preference cannot invalidate a live link."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(12, 2)
+    for n in ("all", "5", "banana", "<script>", "../../etc/passwd"):
+        r = client.get("/flow/alert", params=_qs(n=n))
+        assert r.status_code == 200, f"n={n!r} broke the token"
+
+
+def test_a_rolled_up_row_admits_it_is_a_rollup(client, tape, monkeypatch):
+    """⛔ 3,999 as one print and 3,999 as three fills are different facts."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(3, 4)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "x4" in html, "a four-fill order did not carry its count badge"
+
+
+def test_a_single_print_order_carries_NO_count_badge(client, tape, monkeypatch):
+    """The control for the badge: it must mean something."""
+    _paid(monkeypatch, True)
+    tape["prints"] = _many(3, 1)
+    html = client.get("/flow/alert", params=_qs()).text
+    assert "x1" not in html
+
+
+def test_ranking_is_by_CONTRACTS_and_premium_order_would_differ(client, tape,
+                                                                monkeypatch):
+    """⛔ The owner asked for size, and on this tape the two disagree.
+
+    A 5,000-lot at $0.10 is 5,000 contracts and $50,000; a 100-lot at $40.00 is
+    100 contracts and $400,000. Ranking by premium puts the small one first, so
+    this fixture can tell the two implementations apart -- which the ordinary
+    fixture cannot, because there size and premium rise together.
+    """
+    _paid(monkeypatch, True)
+    base = 1_764_700_000_000_000_000
+    tape["prints"] = [
+        {"ts_ns": base, "price": 0.10, "size": 5000, "premium": 50_000.0,
+         "exchange": 1, "conditions": [227], "is_cancel": False,
+         "is_multi_leg": False, "is_single_leg": True, "is_iso": False,
+         "is_extended_hours": False},
+        {"ts_ns": base + 60_000_000_000, "price": 40.00, "size": 100,
+         "premium": 400_000.0, "exchange": 1, "conditions": [227],
+         "is_cancel": False, "is_multi_leg": False, "is_single_leg": True,
+         "is_iso": False, "is_extended_hours": False},
+    ]
+    html = client.get("/flow/alert", params=_qs()).text
+    body = html[html.index("<tbody>"):]
+    cells = body.split("<td>")
+    assert "5,000" in cells[4], "the 5,000-lot is not first: ranked by premium"
+    assert "100" in cells[10], "the 100-lot is not second"
