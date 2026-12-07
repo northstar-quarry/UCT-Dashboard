@@ -128,7 +128,13 @@ SEALED_SETS = {"d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016
                "458e3d11ec491483a76453d65765972d916b3dec0a8f83ce97d1c82cddb9e6f7": "aud2-nl-1207",
                # AUDIT-1's NL set in agent-bench/2, C:/w/aud-probes/sealed/sealed-nl-1207-ab2.json, 16 items (root aud-probes).
                # Its superseded pre-conversion file (34a8cca5…, not agent-bench/2) is deliberately NOT registered.
-               "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "sealed-nl-1207-ab2"}
+               "4457e83b6a8fb70a9ba930a383d2e38ff08c5ee5fe876f8d13825d153a35049b": "sealed-nl-1207-ab2",
+               # ── SLOT (follow-on batch; NOT registered yet): a new AUDIT-2 sealed file under C:/w/aud2-sealed — path and
+               #    sha256 to be provided by AUDIT-2; registered here by full sha only, root aud2-sealed (the default) ──
+               }
+# ── SLOT (follow-on batch; NOT registered yet): the PUBLIC set C:/w/AGENT-BENCH-PUBLIC/routing59-v1.json. A public set
+#    is pinned by --set-sha256 on the command line, not here; its FINAL sha256 follows from a5c1e (the interim b4a35be6…
+#    is deliberately not recorded as final). It must never appear in SEALED_SETS. ──
 # batch 8k: TWO sealed roots, one per AUDIT. A sealed set's raw run output is written ONLY under its OWN root, and nothing
 # of one root (a set file or a run's raw output) is ever written into the other. Every set above is AUDIT-2's
 # (aud2-sealed) unless SEALED_SET_ROOT names another root.
