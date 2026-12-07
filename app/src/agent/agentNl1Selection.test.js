@@ -90,9 +90,9 @@ describe('the core', () => {
 })
 
 describe('the actions NL-1 keeps out of the core', () => {
-  it('are exactly the chart tabs, moved for NL-1 only: every other router still reads them as charts', () => {
-    expect(Object.keys(NL1_MOVED_FROM_CORE).sort()).toEqual(['chart.addTab', 'chart.closeTab', 'chart.linkTab', 'chart.renameTab', 'chart.selectTab'])
-    for (const n of Object.keys(NL1_MOVED_FROM_CORE)) { expect(legacyGroupOf(n)).toBe('charts'); expect(groupOfAction(n)).toBe('workspace') }
+  it('are exactly the chart tabs (to workspace) and chart.setHeaderStatLook (to chartSetup), moved for NL-1 only: every other router still reads them as charts', () => {
+    expect(Object.keys(NL1_MOVED_FROM_CORE).sort()).toEqual(['chart.addTab', 'chart.closeTab', 'chart.linkTab', 'chart.renameTab', 'chart.selectTab', 'chart.setHeaderStatLook'])
+    for (const n of Object.keys(NL1_MOVED_FROM_CORE)) { expect(legacyGroupOf(n)).toBe('charts'); expect(groupOfAction(n)).toBe(n === 'chart.setHeaderStatLook' ? 'chartSetup' : 'workspace') }
   })
   it('leave room: the core with lists fits the budget, and with lists and alerts the limit', () => {
     const f = full(), size = (ids) => f.filter(c => ids.includes(groupOfAction(c.name))).length
