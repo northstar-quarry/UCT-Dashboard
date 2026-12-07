@@ -38,7 +38,7 @@ import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +148,21 @@ CREATE TABLE IF NOT EXISTS trouble_events (
   prompt_sha TEXT
 );
 CREATE INDEX IF NOT EXISTS trouble_events_day ON trouble_events(day);
+CREATE TABLE IF NOT EXISTS edit_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  day TEXT NOT NULL,
+  member_key TEXT NOT NULL,
+  conversation_key TEXT,
+  subject TEXT,
+  setting TEXT NOT NULL,
+  from_value TEXT,
+  to_value TEXT NOT NULL,
+  lane TEXT,
+  build TEXT
+);
+CREATE INDEX IF NOT EXISTS edit_events_day ON edit_events(day);
+CREATE INDEX IF NOT EXISTS edit_events_member ON edit_events(member_key, setting);
 CREATE TABLE IF NOT EXISTS resolutions (
   cluster_key TEXT PRIMARY KEY,
   gate TEXT,
@@ -373,6 +388,7 @@ def prune(keep_days: Optional[int] = None, *, now: Optional[datetime] = None) ->
         n = c.execute("DELETE FROM demand_rows WHERE day < ?", (cutoff,)).rowcount
         trouble_cut = ((now or _now()).date() - timedelta(days=trouble_retention_days())).isoformat()
         c.execute("DELETE FROM trouble_events WHERE day < ?", (trouble_cut,))
+        c.execute("DELETE FROM edit_events WHERE day < ?", (trouble_cut,))
         c.execute("DELETE FROM digests WHERE generated_at < ?", (cutoff,))
         c.commit()
     return n
@@ -834,7 +850,8 @@ def _remember_turn(mk: str, ck: Optional[str], *, built: bool, request: str, lan
 
 
 def record_trouble_turn(user: Any, message: Any, result: Any, *, latency_ms: Any = None, conversation_id: Any = None,
-                        browser_refusal: Any = None, script_refusal: Any = None) -> List[str]:
+                        browser_refusal: Any = None, script_refusal: Any = None, view: Any = None,
+                        memory: Any = None) -> List[str]:
     """Log one /converse turn's trouble events. NEVER RAISES. Returns the kinds written."""
     try:
         if not trouble_capture_on() or not isinstance(result, Mapping) or not isinstance(message, str):
@@ -843,6 +860,8 @@ def record_trouble_turn(user: Any, message: Any, result: Any, *, latency_ms: Any
         mk, ck = member_key(uid), conversation_key_of(conversation_id)
         lane, request = trouble_lane(result), scrub(message)
         since = _remember_turn(mk, ck, built=_built(result), request=request, lane=lane)
+        if view is not None:                       # ⭐ PHASE 2: the edit DIFF of a build right after a build
+            learn_from_edit(mk, ck, result, view, since=since, lane=lane, memory=memory)
         kinds = trouble_kinds(result, message, latency_ms=latency_ms,
                               browser_refused=bool(browser_refusal) or bool(script_refusal), turns_since_build=since)
         if not kinds:
@@ -934,4 +953,232 @@ def cluster_trouble(rs: Iterable[Mapping[str, Any]], *, examples: int = 3) -> Li
     out.sort(key=lambda g: (-g["members"], -g["rows"], g["kind"], g["gate"], g["lane"]))
     for i, g in enumerate(out, 1):
         g["rank"] = i
+    return out
+
+
+# ── ⭐ THE LEARNING LOOP, PHASE 2: LEARN FROM EDITS (2026-12-07) ────────────────
+#
+# A build right after a build ("make it thicker", "use EMA instead", "change to 21") is a PREFERENCE signal. What is
+# kept is the DIFF, in closed values only: which setting moved, from what (the view the member was looking at) to what
+# (the op the door applied). Never a word the member typed, never their indicator's name: the subject is the output's
+# top function name, a closed vocabulary. Same store, hash keys, retention and kill switch as the trouble events.
+#
+# It feeds two things:
+#   1. THIS member's preference (`indicator_memory`, their own account row): written only when they make the SAME
+#      change (setting, from -> to) ``PREFERENCE_REPEATS`` times or more, and only for a setting the door has a path
+#      to APPLY (a registry question: the existing remembered-default path then uses it and says so). The turn that
+#      writes it says so too (``learned`` + one sentence on the reply).
+#   2. a nightly AGGREGATE of default-change suggestions (`aggregate_edits`, `tools/door_edit_suggestions.py`), for an
+#      admin to approve. ⛔ NOTHING HERE EVER CHANGES A GLOBAL DEFAULT.
+
+PREFERENCE_REPEATS = 2
+#: The moving-average functions whose swap is an ``average_kind`` edit (values of the registry's own question).
+AVERAGE_CALLS = frozenset({"sma", "ema", "wma", "hma", "vwma", "kama"})
+_STYLE_FIELDS = (("color", "colour"), ("width", "width"), ("style", "style"), ("lineStyle", "line_style"))
+_COLOUR = re.compile(r"^(#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\))$")
+_WORD = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
+#: setting -> (registry question, how a value is stored there). Only these become a member preference.
+PREFERENCE_QUESTIONS = {"average_kind": "average_kind", "length": "average_length"}
+LEARNED_SAID = {
+    "average_kind": "I'll use {label} for a moving average from now on, since you changed it to that {n} times. "
+                    "Say otherwise to change it, or forget it in Settings.",
+    "average_length": "I'll offer {label} first for an average's length from now on, since you changed it to that "
+                      "{n} times. Forget it in Settings any time.",
+}
+
+
+def _closed(setting: str, value: Any) -> Optional[str]:
+    """A diff value as stored text, or None when it is not a closed value (then the diff is not kept)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() else f"{float(value):g}"
+    if not isinstance(value, str):
+        return None
+    if setting == "colour":
+        return value.lower() if _COLOUR.match(value.strip()) else None
+    return value if _WORD.match(value) else None
+
+
+def _top_call(tree: Any) -> Optional[str]:
+    if isinstance(tree, Mapping) and tree.get("type") == "call" and isinstance(tree.get("name"), str) \
+            and _WORD.match(tree["name"]):
+        return tree["name"].lower()
+    return None
+
+
+def edit_diff(view: Any, envelope: Any) -> List[Dict[str, Any]]:
+    """⭐ The CLOSED diffs a change makes to the indicator already on the chart: ``[{subject, setting, from, to}]``.
+    ``view`` is what the member was looking at (its ``definition.outputs``), ``envelope`` the change applied. A shape
+    not read here is skipped (an under-count, never a false row). Pure."""
+    if not isinstance(view, Mapping) or not isinstance(envelope, Mapping):
+        return []
+    definition = view.get("definition") if isinstance(view.get("definition"), Mapping) else None
+    if definition is None:
+        return []
+    outputs = {o.get("key"): o for o in definition.get("outputs") or [] if isinstance(o, Mapping)}
+    out: List[Dict[str, Any]] = []
+
+    def add(subject: Optional[str], setting: str, before: Any, after: Any) -> None:
+        to = _closed(setting, after)
+        if to is None:
+            return
+        frm = _closed(setting, before) if before is not None else None
+        if frm == to:
+            return
+        out.append({"subject": subject or "-", "setting": setting, "from": frm, "to": to})
+
+    for op in envelope.get("ops") or []:
+        if not isinstance(op, Mapping):
+            continue
+        kind = op.get("op")
+        if kind == "set_style":
+            o = outputs.get(op.get("output"))
+            if o is None:
+                continue
+            pres = o.get("presentation") if isinstance(o.get("presentation"), Mapping) else {}
+            for field, setting in _STYLE_FIELDS:
+                if field in op:
+                    add(_top_call(o.get("tree")), setting, pres.get(field), op[field])
+        elif kind == "set_slot":
+            slot_id = op.get("slot")
+            o = outputs.get(slot_id.split("#", 1)[0]) if isinstance(slot_id, str) else None
+            if o is None:
+                continue
+            slot = next((s for s in o.get("slots") or [] if isinstance(s, Mapping) and s.get("id") == slot_id), None)
+            if slot is None:
+                continue
+            subject = _top_call(o.get("tree"))
+            if "value" in op:
+                add(subject, "length" if subject in AVERAGE_CALLS else "number", slot.get("value"), op["value"])
+            elif "series" in op:
+                add(subject, "source", slot.get("value"), op["series"])
+        elif kind == "set_output_tree":
+            o = outputs.get(op.get("output"))
+            before, after = _top_call((o or {}).get("tree")), _top_call(op.get("tree"))
+            if before in AVERAGE_CALLS and after in AVERAGE_CALLS:
+                add(before, "average_kind", before, after)
+    return out
+
+
+def _write_edits(rows: List[Mapping[str, Any]]) -> int:
+    try:
+        with contextlib.closing(connect()) as c:
+            c.executemany("INSERT INTO edit_events (at, day, member_key, conversation_key, subject, setting, from_value,"
+                          " to_value, lane, build) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                          [(r["at"], r["day"], r["member_key"], r.get("conversation_key"), r.get("subject"),
+                            r["setting"], r.get("from"), r["to"], r.get("lane"), r.get("build")) for r in rows])
+            c.commit()
+        return len(rows)
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-edits] write failed")
+        return 0
+
+
+def member_repeats(mk: str, setting: str, to_value: str) -> int:
+    """How many times this member changed ``setting`` TO ``to_value`` (within retention)."""
+    with contextlib.closing(connect()) as c:
+        return int(c.execute("SELECT COUNT(*) FROM edit_events WHERE member_key = ? AND setting = ? AND to_value = ?",
+                             (mk, setting, to_value)).fetchone()[0])
+
+
+def _preference_label(question_id: str, value: str) -> Optional[Tuple[Any, str]]:
+    """(the registry question's own closed value, its label), or None when the value is not one it can hold."""
+    try:
+        from api.services import definition_conversation as conv
+        question = conv.clarify_registry()[question_id]
+    except Exception:                              # noqa: BLE001
+        return None
+    if question.get("number"):
+        if not value.isdigit() or not (1 <= int(value) <= 960):
+            return None
+        n = int(value)
+        label = next((c for c in question.get("choices") or [] if re.match(rf"{n}\b", c)), str(n))
+        return n, label
+    label = next((lab for lab, v in (question.get("values") or {}).items() if v == value), None)
+    return (value, label) if label else None
+
+
+def learn_from_edit(mk: str, ck: Optional[str], result: Any, view: Any, *, since: Optional[int], lane: str,
+                    memory: Any = None) -> List[Dict[str, Any]]:
+    """Record the diffs of a build made within ``REEDIT_WINDOW_TURNS`` turns of the last build, and write a member
+    preference for a change they have now made ``PREFERENCE_REPEATS`` times. What was learned is put on ``result``
+    (``learned`` and one sentence on the reply). NEVER RAISES. Returns what was learned."""
+    learned: List[Dict[str, Any]] = []
+    try:
+        if not isinstance(result, dict) or since is None or since > REEDIT_WINDOW_TURNS or not _built(result):
+            return learned
+        diffs = edit_diff(view, result.get("envelope"))
+        if not diffs:
+            return learned
+        now = _now()
+        base = {"at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(), "member_key": mk,
+                "conversation_key": ck, "lane": lane, "build": build_stamp()}
+        if not _write_edits([{**base, **d} for d in diffs]) or memory is None:
+            return learned
+        for d in diffs:
+            qid = PREFERENCE_QUESTIONS.get(d["setting"])
+            if qid is None or (d["setting"] == "length" and d["subject"] not in AVERAGE_CALLS):
+                continue
+            n = member_repeats(mk, d["setting"], d["to"])
+            if n < PREFERENCE_REPEATS:
+                continue
+            value_label = _preference_label(qid, d["to"])
+            if value_label is None:
+                continue
+            kept = memory.choice(qid)
+            if kept and kept.get("value") == value_label[0]:
+                continue                           # already their preference: said once, not every turn
+            if memory.remember(qid, value_label[0], value_label[1], source="edits"):
+                learned.append({"question": qid, "value": value_label[0], "label": value_label[1], "times": n})
+        if learned:
+            said = " ".join(LEARNED_SAID[x["question"]].format(label=x["label"], n=x["times"]) for x in learned)
+            result["learned"] = learned
+            result["reply"] = f"{str(result.get('reply') or '').strip()} {said}".strip()
+        return learned
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-edits] learn_from_edit failed")
+        return learned
+
+
+def edit_rows(days: int = 1, *, now: Optional[datetime] = None, day: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The edit diffs of the last ``days`` days (or of one ``day``), newest first."""
+    with contextlib.closing(connect()) as c:
+        if day:
+            cur = c.execute("SELECT * FROM edit_events WHERE day = ? ORDER BY id DESC", (day,))
+        else:
+            since = ((now or _now()).date() - timedelta(days=max(1, int(days)))).isoformat()
+            cur = c.execute("SELECT * FROM edit_events WHERE day >= ? ORDER BY id DESC", (since,))
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+#: A suggestion needs at least this many distinct members making the change, and this share of the members who
+#: edited that setting of that subject at all.
+SUGGEST_MIN_MEMBERS = 3
+SUGGEST_MIN_SHARE = 0.5
+
+
+def aggregate_edits(rs: Iterable[Mapping[str, Any]], *, min_members: int = SUGGEST_MIN_MEMBERS,
+                    min_share: float = SUGGEST_MIN_SHARE) -> List[Dict[str, Any]]:
+    """⭐ THE NIGHTLY DEFAULT-CHANGE SUGGESTIONS: for each (subject, setting), the most common (from -> to) change by
+    distinct members, kept when enough members make it. Each is ``status: proposed``: an admin decides; nothing is
+    applied. Deterministic."""
+    by_setting: Dict[tuple, set] = {}
+    by_change: Dict[tuple, set] = {}
+    for r in rs:
+        key = (r.get("subject") or "-", r.get("setting") or "-")
+        by_setting.setdefault(key, set()).add(r.get("member_key"))
+        by_change.setdefault(key + (r.get("from_value") or "-", r.get("to_value") or "-"), set()).add(r.get("member_key"))
+    out = []
+    for (subject, setting, frm, to), members in by_change.items():
+        editors = len(by_setting[(subject, setting)])
+        share = len(members) / editors if editors else 0.0
+        if len(members) < min_members or share < min_share:
+            continue
+        out.append({"subject": subject, "setting": setting, "from": frm, "to": to, "members": len(members),
+                    "editors": editors, "share": round(share, 3), "status": "proposed",
+                    "says": f"{round(share * 100)}% of members who changed the {subject.upper()} {setting.replace('_', ' ')}"
+                            f" changed it from {frm} to {to} ({len(members)} of {editors})"})
+    out.sort(key=lambda s: (-s["members"], -s["share"], s["subject"], s["setting"], s["to"]))
     return out
