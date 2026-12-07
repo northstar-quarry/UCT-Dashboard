@@ -322,6 +322,12 @@ HOW TO WORK
 - Finish with ONE short reply for the member: what was done comes from UCT's receipts, so keep the reply to what they still need to know (a question, a caveat, an answer). Nothing in it may claim a step that was not done."""
 
 
+# REFERENT PROMPT (turn.py REFERENT_PROMPT_ENV, default off): the same ONE precedence as v1, and what the memory field is.
+V2_REFERENT_RULE = (t1.REFERENT_PRECEDENCE
+                    + "`conversation_memory.last_change_charts` in <workspace_context>, when present, are the chart refs your "
+                    "previous change acted on (UCT sends them only while that change applied, it was the previous message "
+                    "and the board is unchanged); `subject_chart` never picks a target on its own.")
+
 # ── block plumbing (SDK objects and test stand-ins alike) ────────────────────────────────────
 def _block_param(b: Any) -> dict:
     if isinstance(b, dict):
@@ -524,6 +530,7 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
         a["query"] = r.get("query") is True
         a["isolated"] = r.get("isolated") is True or r.get("localOnly") is True
     caps = knowledge_gate(caps)
+    context = t1.referent_context(context)        # REFERENT PROMPT: flag off, the same object
     research = meter is not None
     mode = tools_mode()
     if mode == "index":
@@ -533,6 +540,8 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     else:
         tools = build_tools(caps, research)
         parts = [V2_SYSTEM]
+    if t1.referent_prompt():
+        parts.append(V2_REFERENT_RULE)                # REFERENT PROMPT (default off): v2 had no chart-reference rule
     if any(a["name"] == "breadth.show" for a in caps):
         parts.append(t1.BREADTH_RULE)
     if UNDO_ACTION in {a["name"] for a in caps}:

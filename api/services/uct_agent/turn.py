@@ -1060,9 +1060,9 @@ def system_parts(capabilities: list[dict], unselected: list[dict] | None = None,
     Otherwise one block."""
     if not constant_schema():
         return [system_prompt(capabilities, unselected, compact)]
-    head, heading, _ = _SYSTEM_HEAD.partition(_ACTIONS_HEADING)
+    head, heading, _ = _head().partition(_ACTIONS_HEADING)
     catalog = "\n".join(_catalog_lines(capabilities)) if capabilities else "(none available here -- answer, clarify or say unsupported)"
-    rules = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n"
+    rules = head + _tail().lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n"
     actions = heading + catalog + "\n"
     note = _routing_note(unselected)
     lead, rest = _split_actions(rules, actions)
@@ -1114,12 +1114,12 @@ def nl1_system_texts(capabilities: list[dict], unselected: list[dict] | None = N
     Both parts are AVAILABLE ACTIONS alike: the split changes where an action is written, never whether it may run."""
     lean = nl1_catalog_variant() == "lean"
     if not unselected:
-        return [_system_prompt_core(capabilities, True, lean=lean) + NL1_RULES + _glossary_text()]
+        return [_system_prompt_core(capabilities, True, lean=lean) + _nl1_rules() + _glossary()]
     core = [c for c in capabilities if c["name"] in (stable or set())]
     more = [c for c in capabilities if c["name"] not in (stable or set())]
-    first = (_SYSTEM_HEAD + "\n".join(_catalog_lines(core, lean)) + "\n" + _COMPACT_OPS_RULE + "\n"
+    first = (_head() + "\n".join(_catalog_lines(core, lean)) + "\n" + _COMPACT_OPS_RULE + "\n"
              + "(More actions for this request follow later, under MORE AVAILABLE ACTIONS.)\n"
-             + _SYSTEM_TAIL + NL1_ROUTED_RULES + _glossary_text())
+             + _tail() + _nl1_rules(routed=True) + _glossary())
     second = ("MORE AVAILABLE ACTIONS for this request (the same format; valid ops[].action values like those above)\n"
               + "\n".join(_catalog_lines(more, lean)) + "\n" + _routing_note(unselected, nl1=True))
     return [first, second]
@@ -1193,6 +1193,103 @@ _NL1_ROUTED_CATALOG = (
 NL1_ROUTED_RULES = NL1_RULES.replace(_NL1_WHOLE_CATALOG, _NL1_ROUTED_CATALOG)
 
 
+# ⭐ REFERENT PROMPT (needless-ask fix #2, C:/w/INVESTIGATION-NEEDLESS-ASK-ROOT-1207.md track A; S1 order C:/w/S1-RESOLVER-API-1207.md).
+# Master's rules disagree about a follow-up's chart: TARGETING says clarify unless the member identified it, "this chart"
+# says clarify with none selected, and FOLLOW-UPS lets `subject_chart` answer only "it". ONE precedence replaces them, the
+# browser resolver's own order: the words -> the click -> the chart(s) the previous change acted on -> clarify. The model
+# is given that set as `conversation_memory.last_change_charts`: the browser's `subject_charts` (sent only while that change
+# is a valid referent: it applied, it was the previous message, the board is unchanged), checked against the context's refs.
+# DEFAULT OFF (UCT_AGENT_REFERENT_PROMPT=1 turns it on, for an A/B with the real model): off, every prompt text and the
+# context the model reads are master's byte for byte. The browser rails stay the authority either way.
+REFERENT_PROMPT_ENV = "UCT_AGENT_REFERENT_PROMPT"
+
+
+def referent_prompt() -> bool:
+    return os.environ.get(REFERENT_PROMPT_ENV, "").strip().lower() in ("1", "true", "on", "yes")
+
+
+REFERENT_PRECEDENCE = (
+    "WHICH CHART a change is for (and which chart a question about \"this stock\" or \"this chart\" means), first match "
+    "wins: 1. the member's words name or place charts (a symbol, a label, a position such as left / top-right, \"all of "
+    "them\") -> those charts; 2. otherwise the chart marked `selected: true` in <workspace_context> (the one the member last "
+    "clicked) -> that chart, and the same chart in the other chart-based entries (match by its label); 3. otherwise "
+    "`conversation_memory.last_change_charts`, when it is present -> exactly those charts (the chart or charts your previous "
+    "change acted on): all of them and no others, unless the words give a number of charts that differs from the list; "
+    "4. otherwise, with several charts, clarify. A word that points at a chart without naming it (\"this\", \"it\", "
+    "\"that one\", or none at all) is resolved by this order too.\n")
+
+_P1_OLD = ('To CHANGE, delete or overwrite one of several that the member did not identify (by name, symbol, position such as '
+           'left / top-right, or "all of them"), use clarify — never guess which one to change.')
+_P1_NEW = 'To CHANGE, delete or overwrite one of several, WHICH CHART below decides which (for charts); never guess which one to change.'
+_P2_OLD = ('"This chart", "this stock", "here" and "it" (for a chart) mean the chart marked `selected: true` in <workspace_context> '
+           '(the one the member last clicked), and the same chart in the other chart-based entries (match by its label); with '
+           'several charts and none selected, clarify — for a question about "this stock" too.\n')
+_P3_OLD = '`subject_chart` is the chart ref this chat last changed — "it" for a chart when none is `selected`;'
+_P3_NEW = ('`last_change_charts` are the chart refs your previous change acted on, sent only while that change applied, it was '
+           'the previous message and the board is unchanged (step 3 of WHICH CHART); `subject_chart` is the chart ref this chat '
+           'last changed, for reference only: it never picks a target on its own;')
+_P4_OLD = 'and from conversation_memory (subject_chart, last_change_detail, recent_results).'
+_P4_NEW = ('and from conversation_memory (last_change_charts, last_change_detail, recent_results); a chart in the WHICH CHART '
+           'order (the words, then the click, then last_change_charts, else clarify).')
+_G_OLD = "the chart marked selected; with none selected, conversation_memory.subject_chart; otherwise ask which"
+_G_NEW = ("the WHICH CHART order: the chart the words name, else the chart marked selected, else "
+          "conversation_memory.last_change_charts; otherwise ask which")
+
+
+def _swap(text: str, pairs: list[tuple[str, str]]) -> str:
+    """Each old text exactly once (asserted at import, so a drifted master fails loudly, never half-applied)."""
+    for old, new in pairs:
+        assert text.count(old) == 1, ("REFERENT PROMPT anchor not found exactly once", old[:60])
+        text = text.replace(old, new)
+    return text
+
+
+_SYSTEM_HEAD_REFERENT = _swap(_SYSTEM_HEAD, [(_P1_OLD, _P1_NEW), (_P2_OLD, REFERENT_PRECEDENCE)])
+_SYSTEM_TAIL_REFERENT = _swap(_SYSTEM_TAIL, [(_P3_OLD, _P3_NEW)])
+_NL1_RULES_REFERENT = _swap(NL1_RULES, [(_P4_OLD, _P4_NEW)])
+_NL1_ROUTED_RULES_REFERENT = _swap(NL1_ROUTED_RULES, [(_P4_OLD, _P4_NEW)])
+
+
+def _head() -> str:
+    return _SYSTEM_HEAD_REFERENT if referent_prompt() else _SYSTEM_HEAD
+
+
+def _tail() -> str:
+    return _SYSTEM_TAIL_REFERENT if referent_prompt() else _SYSTEM_TAIL
+
+
+def _nl1_rules(routed: bool = False) -> str:
+    if referent_prompt():
+        return _NL1_ROUTED_RULES_REFERENT if routed else _NL1_RULES_REFERENT
+    return NL1_ROUTED_RULES if routed else NL1_RULES
+
+
+def _glossary() -> str:
+    g = _glossary_text()
+    return g.replace(_G_OLD, _G_NEW, 1) if referent_prompt() else g
+
+
+def referent_context(context: dict) -> dict:
+    """The context the model reads. Flag off: `context` itself, untouched. Flag on: `conversation_memory.subject_charts`
+    (the browser's valid previous-change set) is given to the model as `last_change_charts` — only refs this context
+    publishes, in order, no duplicates; absent when none is left. Never adds a chart the browser did not send."""
+    if not referent_prompt() or not isinstance(context, dict):
+        return context
+    mem = context.get("conversation_memory")
+    if not isinstance(mem, dict) or "subject_charts" not in mem:
+        return context
+    refs = _context_refs(context)
+    raw = mem.get("subject_charts")
+    charts: list[str] = []
+    for r in raw if isinstance(raw, list) else []:
+        if isinstance(r, str) and r in refs and r not in charts:
+            charts.append(r)
+    out = {k: v for k, v in mem.items() if k != "subject_charts"}
+    if charts:
+        out["last_change_charts"] = charts
+    return {**context, "conversation_memory": out}
+
+
 NL1_CATALOG_ENV = "UCT_AGENT_NL1_CATALOG"      # "full" (default) | "lean": an EVAL knob, measured before any use
 
 
@@ -1206,11 +1303,11 @@ _COMPACT_OPS_RULE = ('Each op is {"action", "target", "args_json"}: args_json is
 
 def _system_prompt_core(capabilities: list[dict], compact: bool | None = None, lean: bool = False) -> str:
     if not capabilities:
-        return _SYSTEM_HEAD + "(none available here -- answer, clarify or say unsupported)\n" + _SYSTEM_TAIL
+        return _head() + "(none available here -- answer, clarify or say unsupported)\n" + _tail()
     lines = _catalog_lines(capabilities, lean)
     if compact_ops(capabilities, force=bool(compact)):
         lines.append(_COMPACT_OPS_RULE)
-    return _SYSTEM_HEAD + "\n".join(lines) + "\n" + _SYSTEM_TAIL
+    return _head() + "\n".join(lines) + "\n" + _tail()
 
 
 def _catalog_lines(capabilities: list[dict], lean: bool = False) -> list[str]:
@@ -2917,6 +3014,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     ctx_json = json.dumps(context or {}, separators=(",", ":"), ensure_ascii=False)
     if len(ctx_json) > MAX_CONTEXT_BYTES:
         raise TurnError("Your workspace is too large for me to read at once.")
+    context = referent_context(context)          # REFERENT PROMPT: flag off, the same object
     valid_refs = _context_refs(context)
     nl1 = interpreter == "nl1" and nl1_enabled()
     if interpreter == "nl1" and not nl1:
