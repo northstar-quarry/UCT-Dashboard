@@ -133,6 +133,9 @@ NL1_ENV = "UCT_AGENT_NL1"
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
 PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
+# RESEARCH BOUNDS (12-07, DESIGN-RESEARCH-FIX-1207.md; OFF unless UCT_AGENT_RESEARCH_BOUNDS=1): the study.run date-bound check
+# (12-03, "since 2015" ignored) for EVERY research op whose own args carry a date window (date_bounds.op_window_problem).
+RESEARCH_BOUNDS_ENV = "UCT_AGENT_RESEARCH_BOUNDS"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -2784,6 +2787,34 @@ def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = No
     return envelope
 
 
+def research_bounds_enabled() -> bool:
+    """The research-op date-window check: served only when the server's own flag is exactly "1"."""
+    return os.environ.get(RESEARCH_BOUNDS_ENV, "").strip() == "1"
+
+
+def research_bounds_problem(env: Any, capabilities: list[dict], msg: str | None) -> str | None:
+    """Why a planned research op whose args carry a date window (since / start / from, end / until: read from the
+    capability's own args schema) does not carry the time bound the member's words state, else None. study.run keeps its
+    own plan-level check (study_dates_problem). A CHECK on the planned op, never a router; no value is read or named."""
+    if not isinstance(env, dict):
+        return None
+    from api.services.uct_agent import date_bounds as bounds
+    by_name = {c["name"]: c for c in capabilities or [] if isinstance(c, dict) and c.get("name")}
+    for o in env.get("ops") or []:
+        if not isinstance(o, dict) or o.get("action") == "study.run" or o.get("action") not in by_name:
+            continue
+        args = o.get("args") if isinstance(o.get("args"), dict) else None
+        if args is None and isinstance(o.get("args_json"), str):
+            try:
+                args = json.loads(o["args_json"])
+            except (TypeError, ValueError):
+                args = None
+        why = bounds.op_window_problem(o["action"], (by_name[o["action"]].get("args") or {}).get("properties"), args, msg)
+        if why:
+            return why
+    return None
+
+
 def study_dates_problem(env: Any, msg: str | None) -> str | None:
     """Why a study.run op's plan does not carry the time bound the member's words state (study/bounds.plan_problem: a
     sentence the model can act on), else None. A CHECK on the planned op, never a router."""
@@ -3236,6 +3267,24 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                     continue
             if dates_why:
                 usage["study_dates"] = "unbounded"          # said in UCT's fixed words (STUDY_DATES_NOT_DONE) below
+        # RESEARCH BOUNDS (flag on): the same check for every other research op whose own args carry a date window, in the
+        # SAME shared round (`repaired`), first reply only, inside the call ceiling and the turn cap
+        if research_bounds_enabled() and not asks_groups and isinstance(env, dict) and round_ == 0:
+            rb_why = research_bounds_problem(env, caps, msg)
+            if rb_why:
+                usage["research_bounds"] = "unbounded"
+                if not repaired and (meter is None or meter.calls_left() >= 1):
+                    extra = [{"role": "assistant", "content": text},
+                             {"role": "user", "content": _block("validation_error", {"errors": [rb_why]})}]
+                    if _affords_next(meter, call_kw, extra):
+                        repaired = True
+                        usage["repaired"] = "server"
+                        usage["research_bounds"] = "repaired"
+                        messages = messages + extra
+                        continue
+                    usage["repair_skipped"] = "turn_cap"
+                elif not repaired:
+                    usage["repair_skipped"] = "no_call"
         if nl1 and round_ == 0 and not repaired and not asks_groups:
             problems = nl1_plan_problems(env, caps, valid_refs)
             extra = [{"role": "assistant", "content": text},

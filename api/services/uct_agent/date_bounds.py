@@ -370,3 +370,70 @@ def plan_of_op(op: Any) -> Optional[dict]:
     except (TypeError, ValueError):
         return None
     return p if isinstance(p, dict) else None
+
+
+# ── a research op's own date-window ARGS (DESIGN-RESEARCH-FIX-1207.md; served only behind UCT_AGENT_RESEARCH_BOUNDS) ────
+#: the arg names that carry a window's edges, read STRUCTURALLY from a capability's own args schema (a closed list of
+#: ARGUMENT names, never member words): the first present lower / upper name is the edge. A capability with neither is
+#: never checked.
+LO_ARG_NAMES, HI_ARG_NAMES = ("since", "start", "from"), ("end", "until")
+
+
+def window_args(props: Any) -> tuple:
+    """(lo arg name or None, hi arg name or None) for a capability's args `properties`, string-typed only."""
+    def ok(k):
+        t = (props or {}).get(k, {}).get("type") if isinstance(props, dict) and isinstance(props.get(k), dict) else None
+        return t == "string" or (isinstance(t, list) and "string" in t)
+    lo = next((k for k in LO_ARG_NAMES if ok(k)), None)
+    hi = next((k for k in HI_ARG_NAMES if ok(k)), None)
+    return lo, hi
+
+
+def _edge(v: Any, side: str) -> Optional[str]:
+    """An arg value read as a resolved edge (YYYY, YYYY-MM or YYYY-MM-DD -> the first / last day), else None."""
+    m = ABS_RE.match(v.strip()) if isinstance(v, str) else None
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2)) if m.group(2) else None, int(m.group(3)) if m.group(3) else None
+    try:
+        return (first_day(y, mo, d) if side == "lo" else last_day(y, mo, d)).isoformat()
+    except ValueError:
+        return None
+
+
+def op_window_problem(action: str, props: Any, args: Any, text: Any) -> Optional[str]:
+    """Why a research op whose args carry a date window does not carry the bound the member stated, else None (a sentence
+    the model can act on; it quotes only the member's date phrase and the expected ISO dates, never a market value).
+    Exactly plan_problem's comparison (each stated date against the op's resolved edge, in its own direction); a RELATIVE
+    phrase needs no particular date; an EVENT-anchored phrase ("since the March 2020 low") is never forced onto a plain
+    date arg (UCT resolves anchors, a guessed date would be worse), so the op is then not checked at all."""
+    lo_k, hi_k = window_args(props)
+    if not (lo_k or hi_k) or not isinstance(args, dict):
+        return None
+    found = _found(text)
+    if not found or any(k in ("anchor", "correction") for _p, k, _m in found):
+        return None
+    have = {"lo": _edge(args.get(lo_k), "lo") if lo_k else None, "hi": _edge(args.get(hi_k), "hi") if hi_k else None}
+    key = {"lo": lo_k, "hi": hi_k}
+    checks, periods = [], []
+    for p, kind, m in found:
+        exp = _expect(kind, m) or []
+        if kind in ("pair", "decade") or (len(exp) == 2 and kind == "prep"):
+            periods.append((p, exp))
+        else:
+            checks += [(p, side, ok) for side, ok in exp]
+    if len(periods) >= 2:
+        los = [next(iter(ok)) for _p, e in periods for side, ok in e if side == "lo"]
+        his = [next(iter(ok)) for _p, e in periods for side, ok in e if side == "hi"]
+        span = ", ".join(p for p, _e in periods)
+        checks += [(span, "lo", {min(los)}), (span, "hi", {max(his)})]
+    else:
+        checks += [(p, side, ok) for p, e in periods for side, ok in e]
+    for p, side, ok in checks:
+        if not key[side]:
+            continue                                  # this tool has no such edge: nothing to carry it in
+        if have[side] not in ok:
+            return (f"The member's request limits the dates (\"{p}\"): {action}'s {key[side]} must be "
+                    f"{' or '.join(sorted(ok))} (YYYY-MM-DD), but it is {have[side] or 'not set'}. "
+                    "Write the date the member named, exactly; never a guessed or relative date.")
+    return None
