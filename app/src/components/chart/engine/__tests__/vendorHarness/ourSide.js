@@ -1452,7 +1452,7 @@ function runtimeObjectsReport(def, bars, ctx, cols) {
 /** Counts, texts and held objects off a LIVE set and its render state. */
 function heldReport(live, state, pineVersion) {
   const cells = state.tables.flatMap((t) => t.cells || [])
-  const held = { line: 0, label: 0, box: 0 }
+  const held = { line: 0, label: 0, box: 0, polyline: 0 }
   const heldTexts = { label: [], box: [] }
   for (const o of live || []) {
     if (!o || !Object.prototype.hasOwnProperty.call(held, o.family)) continue
@@ -1465,8 +1465,12 @@ function heldReport(live, state, pineVersion) {
   return {
     drawsObjects: true,
     ok: true,
-    counts: { lines: held.line, labels: held.label, boxes: held.box, tables: state.tables.length, tableCells: cells.length },
-    drawn: { lines: state.lines.length, labels: state.labels.length, boxes: state.boxes.length },
+    // ⭐⭐ ENGINE 102 — the run's polylines, counted as held (the capture's `counts.polylines`); the host lane draws
+    // none and carries no count, so `compare.mjs::polylineGap` still names TradingView's there
+    counts: { lines: held.line, labels: held.label, boxes: held.box, tables: state.tables.length, tableCells: cells.length,
+      polylines: held.polyline },
+    drawn: { lines: state.lines.length, labels: state.labels.length, boxes: state.boxes.length,
+      polylines: (state.polylines || []).length },
     texts: { labels: heldTexts.label, boxes: heldTexts.box, tableCells: cells.map((c) => c.text) },
     dropped: state.dropped || null,
     held: live || [],
