@@ -188,3 +188,20 @@ describe('a pronoun the instant path BOUND keeps the thread live even when its t
     expect(askedSince(n0)).toBe(false)
   }, 40000)
 })
+
+describe('a "them" the instant path BOUND keeps the thread live even when its turn commits nothing (R7 / R8: pluralTarget → noteEngaged)', () => {
+  it('2+ touched charts: "make them weekly" (already weekly, a no-op) → "make them log scale" binds both, no question', async () => {
+    const { b, n0 } = await run([['Set NVDA and TSLA to weekly', [TF('NVDA', 'W'), TF('TSLA', 'W')]], ['make them weekly', null]], 'make them log scale')
+    expect(recs.some(r => r?.outcomeData?.kind === 'noop')).toBe(true)
+    expect(isLog(b, 'NVDA') && isLog(b, 'TSLA')).toBe(true)
+    expect(isLog(b, 'SPY') || isLog(b, 'QQQ')).toBe(false)
+    expect(askedSince(n0)).toBe(false)
+  }, 40000)
+  it('ONE touched chart on a board of 4: "make them weekly" (a no-op) → "make them log scale" binds that chart, no question', async () => {
+    const { b, n0 } = await run([NVDA_W, ['make them weekly', null]], 'make them log scale')
+    expect(recs.some(r => r?.outcomeData?.kind === 'noop')).toBe(true)
+    expect(isLog(b, 'NVDA')).toBe(true)
+    expect(isLog(b, 'SPY') || isLog(b, 'QQQ') || isLog(b, 'TSLA')).toBe(false)
+    expect(askedSince(n0)).toBe(false)
+  }, 40000)
+})
