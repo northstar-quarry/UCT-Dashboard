@@ -59,12 +59,6 @@ def vwma(bars, length=20):
     return _zip(lambda a, b: a / b, _sum(pv, length), _sum(col(bars, "v"), length))
 
 
-def _ribbon(key, default):
-    def ref(bars, **kw):
-        return sma(col(bars, "c"), kw.get(key, default))
-    return ref
-
-
 # ── median with ATR bands ────────────────────────────────────────────────────
 
 def _nearest_rank_median(xs, n):
@@ -112,7 +106,7 @@ def bbtrend(bars, short=20, long=50, multiplier=2):
 
 def _klinger_sv(bars):
     tp = [(b["h"] + b["l"] + b["c"]) / 3 for b in bars]
-    return [NAN if i == 0 else (b["v"] if tp[i] >= tp[i - 1] else -b["v"]) for i, b in enumerate(bars)]
+    return [-b["v"] if i == 0 else (b["v"] if tp[i] >= tp[i - 1] else -b["v"]) for i, b in enumerate(bars)]  # bar 0: no rise
 
 
 def klinger(bars, fast=34, slow=55):
@@ -181,22 +175,6 @@ def smi_ergodic_oscillator(bars, long=20, short=5, signal=5):
     return _zip(lambda a, b: a - b, smi_ergodic(bars, long, short), smi_ergodic_signal(bars, long, short, signal))
 
 
-def trend_strength(bars, length=14):
-    """The Pearson correlation of the close with the bar's index over n bars."""
-    xs = col(bars, "c")
-    out = []
-    for t in range(len(xs)):
-        if t < length - 1:
-            out.append(NAN)
-            continue
-        ys, ks = xs[t - length + 1:t + 1], list(range(t - length + 1, t + 1))
-        my, mk = sum(ys) / length, sum(ks) / length
-        cov = sum((y - my) * (k - mk) for y, k in zip(ys, ks))
-        vy, vk = sum((y - my) ** 2 for y in ys), sum((k - mk) ** 2 for k in ks)
-        out.append(cov / math.sqrt(vy * vk))
-    return out
-
-
 def _cci(bars, n):
     """(typical - sma(typical, n)) / (0.015 x mean |typical - sma|), typical = (H + L + C) / 3."""
     tp = [(b["h"] + b["l"] + b["c"]) / 3 for b in bars]
@@ -223,18 +201,14 @@ REFERENCES_BUILTIN_GAPS = {
     "hull_moving_average": {"hma": hma},
     "smoothed_moving_average": {"smma": smma},
     "volume_weighted_moving_average": {"vwma": vwma},
-    "moving_average_ribbon": {"ma1": _ribbon("length1", 20), "ma2": _ribbon("length2", 50),
-                              "ma3": _ribbon("length3", 100), "ma4": _ribbon("length4", 200)},
     "median_atr_bands": {"median": median_line, "median_ema": median_ema,
                          "upper": _median_band(1), "lower": _median_band(-1)},
     "bbtrend": {"bbtrend": bbtrend},
     "klinger_oscillator": {"kvo": klinger, "signal": klinger_signal},
     "percentage_volume_oscillator": {"pvo": pvo, "signal": pvo_signal, "histogram": pvo_histogram},
     "rank_correlation_index": {"rci": _rci_of("length", 10)},
-    "rci_ribbon": {"short": _rci_of("short", 10), "middle": _rci_of("middle", 30), "long": _rci_of("long", 50)},
     "smi_ergodic_indicator": {"smi": smi_ergodic, "signal": smi_ergodic_signal},
     "smi_ergodic_oscillator": {"oscillator": smi_ergodic_oscillator},
-    "trend_strength_index": {"tsi": trend_strength},
     "woodies_cci": {"cci": _cci_of("length", 14), "turbo": _cci_of("turbo_length", 6)},
 }
 
@@ -243,15 +217,12 @@ OTHER_BUILTIN_GAPS = {
     "hull_moving_average": {"length": 16},
     "smoothed_moving_average": {"length": 12},
     "volume_weighted_moving_average": {"length": 14},
-    "moving_average_ribbon": {"length1": 10, "length2": 30, "length3": 60, "length4": 120},
     "median_atr_bands": {"length": 5, "atr_length": 10, "multiplier": 1.5},
     "bbtrend": {"short": 15, "long": 40, "multiplier": 1.5},
     "klinger_oscillator": {"fast": 20, "slow": 40, "signal": 9},
     "percentage_volume_oscillator": {"fast": 8, "slow": 20, "signal": 6},
     "rank_correlation_index": {"length": 14},
-    "rci_ribbon": {"short": 9, "middle": 26, "long": 52},
     "smi_ergodic_indicator": {"long": 25, "short": 8, "signal": 7},
     "smi_ergodic_oscillator": {"long": 25, "short": 8, "signal": 7},
-    "trend_strength_index": {"length": 20},
     "woodies_cci": {"length": 20, "turbo_length": 8},
 }

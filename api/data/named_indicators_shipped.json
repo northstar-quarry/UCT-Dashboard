@@ -7,6 +7,9 @@
   "accumulation_distribution_line": {
    "1": "sha256:03e85afb061af5bf7eaa9a26dea468b33df4b766f7c44b4085b6c1c4f9d04625"
   },
+  "arnaud_legoux_moving_average": {
+   "1": "sha256:c5279eefcd4de2ac9771ed8faafc424eb09cd438cd862229a8e15017b32aec3c"
+  },
   "aroon": {
    "1": "sha256:af6aecd607bbcb2af334e64d97864ea79a2aa5f0c00b9529a63e6f6ca68feec2"
   },
@@ -15,6 +18,9 @@
   },
   "awesome_oscillator": {
    "1": "sha256:d3a7d34f7f6af22a37b9a5ced32cad2821a39c200724441650ed80636c57b15a"
+  },
+  "bbtrend": {
+   "1": "sha256:0f9ab289d55c6b9e9847fd6a6376e4e5ca53e17750492217abf336136ee832b9"
   },
   "camarilla_pivot_points": {
    "1": "sha256:9731274bfe01b74fb1e0ba801e6218eae9d678d26bb0b6c013bd1327aa644004"
@@ -109,6 +115,9 @@
   "holy_grail_setup": {
    "1": "sha256:23ecb5ec0807acbfe23912c62092935af8d7bbca195fcd220e5d6868ecce7df2"
   },
+  "hull_moving_average": {
+   "1": "sha256:3b170cd662ec5b587ab96494f4b661b0c8a61ba57d031e6b5f10e7b0344985f8"
+  },
   "ichimoku_cloud": {
    "1": "sha256:22559c8e951c703fc0117057d4c594bdbdaf507f746540e6dc3ad648a4416806"
   },
@@ -126,6 +135,9 @@
   },
   "kaufman_adaptive_moving_average": {
    "1": "sha256:3438275e44468d8e2a2cca9417be7459712f1bd686eeaf4f27ce56c7a373e426"
+  },
+  "klinger_oscillator": {
+   "1": "sha256:ffacbaa0c0c4d250c0a0b04ca77b624ec5236bc403ea051de30b34d066de3540"
   },
   "know_sure_thing": {
    "1": "sha256:369ce2136a66978afa1e88dc9f46c36ca58b9f644f4edab6094341f791a8af8b"
@@ -154,6 +166,9 @@
   "mcginley_dynamic": {
    "1": "sha256:4cfd4bbb645851d7cd5999b0aa9713b398cd63e52924f473a3c5dd1a485d3ff1"
   },
+  "median_atr_bands": {
+   "1": "sha256:054c95c6086666a74db50883e2c44583d5388a5062e6403af66fe1343e6d8447"
+  },
   "negative_volume_index": {
    "1": "sha256:c01e1334aefef55b9918d791f833678b196d08b3ae5aa47c2f533705c26a59b5",
    "2": "sha256:a6387ead8c6eb3abacd5178ad92735344f84b641327ceb49be628f34fb763750"
@@ -163,6 +178,9 @@
   },
   "percentage_price_oscillator": {
    "1": "sha256:7b618c26461616ed8f5bfb976bfcb2254b8f2d57fa2e5029aabd0f6fe67ce31f"
+  },
+  "percentage_volume_oscillator": {
+   "1": "sha256:95957e8e567a0ee4f44ca61619050759fbd322f9b59ab3036912d6a36a7bbfab"
   },
   "pocket_pivot": {
    "1": "sha256:2e45632a4bf1b0e3660dabf6b61af09a146ccdb18c3c2a9f2e536bab23aec045"
@@ -176,6 +194,9 @@
   "qstick": {
    "1": "sha256:6c3d23967660bf833971580ffe505e9be3d52e0062db30e95f81f07ce3cbc8f6"
   },
+  "rank_correlation_index": {
+   "1": "sha256:0f2d967da64b354f099cd6ea98ad25f0ff386838a71f97e5e1c3efe586ea3203"
+  },
   "relative_vigor_index": {
    "1": "sha256:5ee53682c0ef9a0223a62ceb781931da78cd911a0d9a4363bb1bed633d66782c"
   },
@@ -187,6 +208,15 @@
   },
   "smash_day_reversal": {
    "1": "sha256:7ea7cdce8aff789497302a2e1d246c6675becb1eee052f506fd3f50ca9b6c09e"
+  },
+  "smi_ergodic_indicator": {
+   "1": "sha256:d3290d0a2ebbab7f72617c80d717403b6e6355c5aa77a74d7dba00a860c8372c"
+  },
+  "smi_ergodic_oscillator": {
+   "1": "sha256:aa4d5b8ff8174fd4df9878d0c56305f23e74852cbce12a2363d0213544f50f5e"
+  },
+  "smoothed_moving_average": {
+   "1": "sha256:202d4523d5acfc4bba598d4207d6d3a4408fd8c4756f072946b6f13cc00c0f3b"
   },
   "squeeze_momentum": {
    "1": "sha256:bcbe0ed27cb47a7a75aac0ce6b172e1e158dc8bdc1a6619db3780edde9e7f911"
@@ -237,6 +267,9 @@
   "volume_price_confirmation_indicator": {
    "1": "sha256:ff71669381a065a47929b157cc05d5d1e2c8210b4da15252b9659f18ed4a9741"
   },
+  "volume_weighted_moving_average": {
+   "1": "sha256:ac71cdd7c97dded1e419fa6b0cfbb1777f08a99f9fe484978edd39bd005ea121"
+  },
   "vortex_indicator": {
    "1": "sha256:c0b7229f3ed3f9b37a55ef9d0b9506c64817bb1e8b8fa0ce148a77244d7225de"
   },
@@ -254,6 +287,9 @@
   },
   "woodie_pivot_points": {
    "1": "sha256:5edd92bc710fdcfe3ede94101ce55c3adb320b6388d79a26921b8f88cfe3ce2b"
+  },
+  "woodies_cci": {
+   "1": "sha256:906e3a778c45f303d81375fb5cb1a4dda0523a035aa8eeb8c792494c1dd4520e"
   },
   "zero_lag_exponential_moving_average": {
    "1": "sha256:9306d038a03ef28db8e5a0c987e79967980f3cbd2a7808be21e24c6b30f6ff33",

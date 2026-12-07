@@ -180,9 +180,9 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
 #: (2026-12-07 built-in parity) TradingView built-ins added from the parity inventory: reference-checked, capture pending.
 #: Each claims nothing about TradingView until its capture (BUILTIN-CAPTURES-NEEDED.md) grades it.
 BUILTIN_GAPS_UNGRADED = ("arnaud_legoux_moving_average", "hull_moving_average", "smoothed_moving_average",
-                         "volume_weighted_moving_average", "moving_average_ribbon", "median_atr_bands", "bbtrend",
-                         "klinger_oscillator", "percentage_volume_oscillator", "rank_correlation_index", "rci_ribbon",
-                         "smi_ergodic_indicator", "smi_ergodic_oscillator", "trend_strength_index", "woodies_cci")
+                         "volume_weighted_moving_average", "median_atr_bands", "bbtrend", "klinger_oscillator",
+                         "percentage_volume_oscillator", "rank_correlation_index", "smi_ergodic_indicator",
+                         "smi_ergodic_oscillator", "woodies_cci")
 
 
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
@@ -259,13 +259,14 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     for none in L1_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
     # (2026-12-02 sweep, T028) the Cyber Cycle: TradingView has no built-in of it, no capture; it claims nothing about it
-    SWEEP_UNGRADED = ("ehlers_cyber_cycle",
-                      # (2026-12-07 built-in parity) TradingView built-ins, reference-checked, capture pending
-                      *BUILTIN_GAPS_UNGRADED)
+    SWEEP_UNGRADED = ("ehlers_cyber_cycle",)
     for none in SWEEP_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
-    assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
-    assert len(grade) == 43 + len(BUILTIN4) + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
+    # (2026-12-07 built-in parity) read from TradingView's help centre, not yet captured: no claim of equality with it
+    for none in BUILTIN_GAPS_UNGRADED:
+        assert grade[none] is None and "equal to TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
+    assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) + len(SWEEP_UNGRADED) + len(BUILTIN_GAPS_UNGRADED)
+    assert len(grade) == 43 + len(BUILTIN4) + len(L1_UNGRADED) + len(SWEEP_UNGRADED) + len(BUILTIN_GAPS_UNGRADED)
     assert not ni.tiers(ENTRIES["mcginley_dynamic"])[2] and "TradingView" not in ni.member_sentence(ENTRIES["mcginley_dynamic"], {})
     assert ni.tiers(ENTRIES["connors_rsi"])[2] and ni.tiers(ENTRIES["vortex_indicator"])[2]
 
@@ -773,6 +774,9 @@ def test_a_parameters_range_is_its_validity_range_and_nothing_tighter():
                       ("laguerre_filter", "gamma"): (0.01, 0.95), ("laguerre_rsi", "gamma"): (0.01, 0.95),
                       # lane L1: two multipliers
                       ("chande_kroll_stop", "multiplier"): (0.001, 1000), ("elder_safezone_stop", "multiplier"): (0.001, 1000),
+                      # (2026-12-07 built-in parity) ALMA's offset is a share of the window; the rest only positive
+                      ("arnaud_legoux_moving_average", "offset"): (0, 1), ("arnaud_legoux_moving_average", "sigma"): (0.001, 1000),
+                      ("median_atr_bands", "multiplier"): (0.001, 1000), ("bbtrend", "multiplier"): (0.001, 50),
                       # (sweep lane "patterns") an ADX level lives on 0..100; the Kalman filter's Q / R is kept where its
                       # slowest gain still forgets its start within the 300-bar restart (the Laguerre gammas' rule)
                       ("holy_grail_setup", "level"): (0.001, 100),

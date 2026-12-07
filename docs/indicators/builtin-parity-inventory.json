@@ -28,10 +28,10 @@
   },
   {
    "slug": "arnaud-legoux-moving-average",
-   "status": "formula-gap",
-   "defaults": "ALMA 9, offset 0.85, sigma 6, close; overlay",
-   "formula": "alma(close, 9, 0.85, 6)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Arnaud Legoux Moving Average",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "aroon",
@@ -39,10 +39,10 @@
   },
   {
    "slug": "aroon-oscillator",
-   "status": "formula-gap",
-   "defaults": "length 14; pane",
-   "formula": "aroonUp(14) - aroonDown(14)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "aroon oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "auto-fib-extension",
@@ -83,10 +83,10 @@
   },
   {
    "slug": "bbtrend",
-   "status": "formula-gap",
-   "defaults": "short 20, long 50, stdDev 2; histogram",
-   "formula": "(|bbLower20 - bbLower50| - |bbUpper20 - bbUpper50|) / bbMiddle20 * 100",
-   "capture": "needed"
+   "status": "covered",
+   "as": "BBTrend",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "bollinger-bands",
@@ -174,7 +174,8 @@
    "status": "formula-gap",
    "defaults": "symbol GOOG, close, length 20; pane",
    "formula": "correlation(close, sym(\"GOOG\", close), 20)",
-   "capture": "needed"
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: its default reads a second symbol (GOOG); the named library's value rail runs on one symbol's bars"
   },
   {
    "slug": "cumulative-volume-delta",
@@ -239,10 +240,10 @@
   },
   {
    "slug": "hull-moving-average",
-   "status": "formula-gap",
-   "defaults": "HMA 9, close; overlay",
-   "formula": "hma(close, 9)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Hull Moving Average",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "ichimoku-cloud",
@@ -266,10 +267,10 @@
   },
   {
    "slug": "klinger-oscillator",
-   "status": "formula-gap",
-   "defaults": "fast 34, slow 55, signal 13; pane",
-   "formula": "ema(vf, 34) - ema(vf, 55), signal ema 13",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Klinger Oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "know-sure-thing",
@@ -299,10 +300,10 @@
   },
   {
    "slug": "median",
-   "status": "formula-gap",
-   "defaults": "hl2, length 3, ATR 14 x 2 bands; overlay",
-   "formula": "median(hl2, 3) \u00b1 2 * atrPine(high, low, close, 14)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Median ATR Bands",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "momentum",
@@ -334,7 +335,8 @@
    "status": "formula-gap",
    "defaults": "SMA 20/50/100/200, close; overlay",
    "formula": "sma(close, 20|50|100|200)",
-   "capture": "needed"
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: each of its lines is a formula another entry already owns (the library holds a formula once: checkedLibrary.test.js)"
   },
   {
    "slug": "multi-time-period-charts",
@@ -372,10 +374,10 @@
   },
   {
    "slug": "percentage-volume-oscillator",
-   "status": "formula-gap",
-   "defaults": "fast 12, slow 26, signal 9 on volume; pane",
-   "formula": "(ema(volume,12) - ema(volume,26)) / ema(volume,26) * 100",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Percentage Volume Oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "performance",
@@ -433,14 +435,15 @@
    "status": "formula-gap",
    "defaults": "ROC 10..530 weighted SMAs, signal SMA 100; pane",
    "formula": "sum of weighted sma(roc(close, n), m)",
-   "capture": "needed"
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: its longest term needs over 725 bars, beyond the named library's 620-bar value rail"
   },
   {
    "slug": "rank-correlation-index",
-   "status": "formula-gap",
-   "defaults": "length 10, close; pane",
-   "formula": "rci(close, 10)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Rank Correlation Index",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "rate-of-change",
@@ -451,7 +454,8 @@
    "status": "formula-gap",
    "defaults": "lengths 10, 30, 50; pane",
    "formula": "rci(close, 10), rci(close, 30), rci(close, 50)",
-   "capture": "needed"
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: its lines are the Rank Correlation Index entry's formula at three lengths (the library holds a formula once)"
   },
   {
    "slug": "relative-strength-index",
@@ -505,24 +509,24 @@
   },
   {
    "slug": "smi-ergodic-indicator",
-   "status": "formula-gap",
-   "defaults": "long 20, short 5, signal 5; pane",
-   "formula": "tsi(close, 5, 20) and ema(tsi, 5)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "SMI Ergodic Indicator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "smi-ergodic-oscillator",
-   "status": "formula-gap",
-   "defaults": "long 20, short 5, signal 5; histogram",
-   "formula": "tsi - ema(tsi, 5)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "SMI Ergodic Oscillator",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "smoothed-moving-average",
-   "status": "formula-gap",
-   "defaults": "SMMA 7, close; overlay (Wilder/RMA)",
-   "formula": "rma(close, 7)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Smoothed Moving Average",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "stochastic",
@@ -573,7 +577,8 @@
    "status": "formula-gap",
    "defaults": "length 14; pane",
    "formula": "correlation of close with the bar index over 14",
-   "capture": "needed"
+   "capture": "needed",
+   "blocked": "not added 2026-12-07: correlation(close, barindex, n) sits inside the Linear Regression R-Squared entry's formula (test_every_entry_holds_itself_and_no_other_entry)"
   },
   {
    "slug": "triple-exponential-moving-average",
@@ -630,10 +635,10 @@
   },
   {
    "slug": "volume-weighted-moving-average",
-   "status": "formula-gap",
-   "defaults": "VWMA 20, close; overlay",
-   "formula": "vwma(close, 20)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Volume Weighted Moving Average",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "vortex-indicator",
@@ -659,10 +664,10 @@
   },
   {
    "slug": "woodies-cci",
-   "status": "formula-gap",
-   "defaults": "CCI 14 and turbo CCI 6 on hlc3; pane",
-   "formula": "cci(14), cci(6)",
-   "capture": "needed"
+   "status": "covered",
+   "as": "Woodies CCI",
+   "capture": "needed",
+   "note": "reference-checked, capture pending (2026-12-07)"
   },
   {
    "slug": "zigzag",
