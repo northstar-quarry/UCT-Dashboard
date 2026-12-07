@@ -8255,6 +8255,37 @@ DAYS_CHART_NOTE = ("Built for this chart, whose bars are days: the previous day 
                    "on that chart.")
 
 
+#: ⭐ (2026-12-06, diag fc76b4b class X) what the member is told when a read that exists only once a day was built on a
+#: chart below a day: it was built with no word of it, and the intraday line looked flat or broken
+DAILY_ONLY_READ_NOTE = ("{name} exists only as a daily value: it updates once per day and holds the same value across "
+                        "the intraday bars of each session (each bar shows the last finished day).")
+DAILY_ONLY_NOTES_MAX = 3
+
+
+def daily_only_read_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
+    """(class X) One note per data read of the vocabulary built on a chart below a day, when the catalogue serves it on no
+    chart below a day (its `charts` are daily, weekly or monthly only). Deterministic: the catalogue's own words."""
+    if envelope.get("disposition") != "change" or not isinstance(chart, Mapping):
+        return []
+    if not ast_interpret.is_below_a_day(chart.get("tf")):
+        return []
+    data = formula_data_reads()
+    out: List[Dict[str, Any]] = []
+    seen: set = set()
+    for _where, tree in _trees_of(envelope):
+        for node in _walk(tree):
+            value = node.get("value") if node.get("type") == "sym" else None
+            entry = data.get(value) if isinstance(value, str) else None
+            if entry is None or value in seen:
+                continue
+            if set(entry.get("charts") or ()) - {"D", "W", "M"}:
+                continue                                   # served on an intraday chart too: no such note
+            seen.add(value)
+            name = str(entry.get("words") or value).split(" (")[0].strip() or value
+            out.append({"text": DAILY_ONLY_READ_NOTE.format(name=name)})
+    return out[:DAILY_ONLY_NOTES_MAX]
+
+
 def days_chart_notes(envelope: Mapping[str, Any], message: Any, chart: Any, unwrapped: bool) -> List[Dict[str, Any]]:
     """(S257) The member's words name a chart below a day and the chart they asked on is daily, and the door built the
     daily chart's read: said, once, so the reply's "every 5-minute bar" is never the only sentence they read."""
@@ -17607,6 +17638,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = _with_door_notes(envelope, built_in_read_notes(envelope, built_in_reads))
             envelope = _with_door_notes(envelope, withheld_notes(envelope, withheld))
             envelope = _with_door_notes(envelope, days_chart_notes(envelope, message, chart, unwrapped_daily))
+            envelope = _with_door_notes(envelope, daily_only_read_notes(envelope, chart))   # once a day, held intraday (X)
             envelope = _with_door_notes(envelope, current_read_notes(envelope))    # a current-only read shades no past (S184)
             envelope = _with_door_notes(envelope, stop_event_notes(envelope, message, chart))   # an unheld bar; the own stop (N3/B4)
             envelope = _with_door_notes(envelope, door_shape_gates.notes(envelope, chart)   # DTWEXBGS is not DXY; daily vwap() (T273/T128)

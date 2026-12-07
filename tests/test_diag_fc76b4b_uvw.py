@@ -103,3 +103,33 @@ def test_V_a_second_indicator_is_marked_a_companion():
     got = dc.as_companion({"ok": True, "turn": "js", "script": {"source": "x", "name": "y"}})
     assert got["script"]["companion"] is True
     assert dc.as_companion({"ok": False, "gate": "g"}) == {"ok": False, "gate": "g"}
+
+
+# ── X ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+DAILY_SYM = {"type": "sym", "value": "ADD", "of": {"type": "series", "name": "close"}}
+X_ENV = {"disposition": "change", "ops": [{"op": "create", "name": "Breadth", "outputs": [
+    {"key": "a", "tree": {"type": "call", "name": "tf", "args": [DAILY_SYM, {"type": "string", "value": "D"}]}}]}]}
+
+
+@pytest.mark.parametrize("tf", ["5", "15", "60", "1"])
+def test_X_a_daily_only_read_on_an_intraday_chart_is_said(tf):
+    notes = dc.daily_only_read_notes(X_ENV, {"sym": "AAPL", "tf": tf})
+    assert len(notes) == 1 and "updates once per day" in notes[0]["text"] and "intraday bars" in notes[0]["text"]
+
+
+@pytest.mark.parametrize("tf", ["D", "W", "M"])
+def test_X_CONTROL_no_note_on_a_daily_or_longer_chart(tf):
+    assert dc.daily_only_read_notes(X_ENV, {"sym": "AAPL", "tf": tf}) == []
+
+
+def test_X_the_note_reaches_the_built_reply(monkeypatch):
+    assert dc.daily_only_read_notes({**X_ENV, "disposition": "answer"}, {"tf": "5"}) == []
+    src = open(dc.__file__, encoding="utf-8").read()
+    assert "_with_door_notes(envelope, daily_only_read_notes(envelope, chart))" in src
+
+
+def test_X_MUTANT_a_catalogue_that_says_intraday_suppresses_it(monkeypatch):
+    reads = dict(dc.formula_data_reads())
+    reads["ADD"] = {**reads["ADD"], "charts": ["5", "D"]}
+    monkeypatch.setattr(dc, "formula_data_reads", lambda: reads)
+    assert dc.daily_only_read_notes(X_ENV, {"sym": "AAPL", "tf": "5"}) == []
