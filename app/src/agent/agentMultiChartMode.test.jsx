@@ -52,7 +52,7 @@ import AgentPanel from './AgentPanel'
 import useMultiChartState from '../pages/charts/grid/useMultiChartState'
 import MultiChartGrid from '../pages/charts/grid/MultiChartGrid'
 import { buildWorkspaceHost, buildCellSync, gridPositionWord, scopeHostToGrid } from './host'
-import { watchGridSync, screenGridOps, GRID_BOARD_REFUSAL, GRID_HIDDEN_REFUSAL } from './gridMode'
+import { watchGridSync, screenGridOps, GRID_BOARD_REFUSAL, GRID_HIDDEN_REFUSAL, GRID_HEADER_COLOR_REFUSAL } from './gridMode'
 import { cellPatch, cellStored, gridCellKey } from '../pages/charts/grid/gridAgentAdapter'
 import { peekDrawings, removeDrawing } from '../components/chart/drawingsStore'
 import { guideState, endGuide } from './guide/guideStore'
@@ -504,6 +504,23 @@ describe('Multi Chart: what does not carry over', () => {
     expect(H.api.current.get(gridCellKey('c0')).agent.commit({ symbol: 'MSFT' })).toBe(false)
     expect(at('c0').sym).toBe('NVDA')
   })
+  // C1-067 (#4170, blind-review NO-GO): EACH of the three header colours is refused on a cell — a cell draws no title / day-change
+  // ink, so a receipt would tell the member it changed while nothing visible does. Through the real panel: the refusal's own
+  // words, no receipt, nothing written to the main chart or the board (a title-only screen leaves dayChangeUp / Down written).
+  it.each([
+    ['header.colors.title', '#d4a017'],
+    ['header.colors.dayChangeUp', '#2962ff'],
+    ['header.colors.dayChangeDown', '#ec4899'],
+  ])('Multi Chart: %s on a cell is refused (GRID_HEADER_COLOR_REFUSAL), no receipt, nothing written', async (setting, value) => {
+    const { say } = mount()
+    envelopes.push(plan('chart.setSetting', { setting, value }, 0))
+    await say('change that header colour on the top-left chart for me please')
+    await waitFor(() => expect(transcript()).toContain(GRID_HEADER_COLOR_REFUSAL))
+    expect(receipts()).toHaveLength(0)
+    expect(H.main?.header?.colors ?? null).toBe(null)
+    expect(at('c0').settings).toBeUndefined()
+    expect(H.setPref.mock.calls.some(([k]) => k === 'charts_workspace_layout' || k === 'chart_settings')).toBe(false)
+  }, 30000)
   it('the watermark setting is refused: a cell draws none', () => {
     const out = screenGridOps([{ action: 'chart.setSetting', target: 'c0', args: { setting: 'watermark.visible', value: true } }], { charts: { grid: () => null } })
     expect(out.refuse).toMatch(/watermark/)
