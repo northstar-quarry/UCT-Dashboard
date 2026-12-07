@@ -27250,6 +27250,1077 @@
      "why": "first entry (checked smoothing recipes: a catalogue-only name built from memory, with no check)"
     }
    ]
+  },
+  {
+   "id": "arnaud_legoux_moving_average",
+   "name": "Arnaud Legoux Moving Average",
+   "aliases": [
+    "arnaud legoux moving average",
+    "alma moving average",
+    "arnaud legoux ma"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Window",
+     "default": 9,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "offset",
+     "label": "Offset",
+     "default": 0.85,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "key": "sigma",
+     "label": "Sigma",
+     "default": 6,
+     "min": 0.1,
+     "max": 100
+    }
+   ],
+   "outputs": [
+    {
+     "key": "alma",
+     "label": "ALMA",
+     "type": "value",
+     "formula": "alma(close, {length}, {offset}, {sigma})",
+     "says": "a Gaussian-weighted average of the close, its peak set by the offset"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::arnaud_legoux_moving_average",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000594683-arnaud-legoux-moving-average",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Arnaud Legoux Moving Average",
+       "url": "https://www.tradingview.com/support/solutions/43000594683-arnaud-legoux-moving-average",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "A Gaussian-weighted sum of the window's prices divided by the sum of the weights; window 9, offset 0.85, sigma 6.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. The page gives the weights in words; this is Pine's ta.alma (m = offset x (n - 1), s = n / sigma). Drawn on the price chart, one line."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "hull_moving_average",
+   "name": "Hull Moving Average",
+   "aliases": [
+    "hull moving average",
+    "hull ma",
+    "hull average"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 9,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "hma",
+     "label": "HMA",
+     "type": "value",
+     "formula": "hma(close, {length})",
+     "says": "a weighted average of the close with most of its lag taken out"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::hull_moving_average",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000589149-hull-moving-average",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Hull Moving Average",
+       "url": "https://www.tradingview.com/support/solutions/43000589149-hull-moving-average",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "HMA = WMA(2 x WMA(n / 2) - WMA(n), sqrt(n)).",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Length 9 on close is TradingView's default (not on the page). The halves are floored, as Pine's ta.hma floors them. Drawn on the price chart."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "smoothed_moving_average",
+   "name": "Smoothed Moving Average",
+   "aliases": [
+    "smoothed moving average",
+    "smma",
+    "smoothed ma"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 7,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "smma",
+     "label": "SMMA",
+     "type": "value",
+     "formula": "rma(close, {length})",
+     "says": "Wilder's running average of the close, started from a simple average"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::smoothed_moving_average",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000591343-smoothed-moving-average",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Smoothed Moving Average",
+       "url": "https://www.tradingview.com/support/solutions/43000591343-smoothed-moving-average",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "SMMA = (previous SMMA x (n - 1) + price) / n, the first value the simple average of the first n prices.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. The page's example uses 9; TradingView's built-in defaults to length 7 on close (the parity inventory). Drawn on the price chart."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "volume_weighted_moving_average",
+   "name": "Volume Weighted Moving Average",
+   "aliases": [
+    "volume weighted moving average",
+    "volume-weighted moving average",
+    "vwma"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "vwma",
+     "label": "VWMA",
+     "type": "value",
+     "formula": "sum(close * volume, {length}) / sum(volume, {length})",
+     "says": "the average close over the window, each bar weighted by its volume"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::volume_weighted_moving_average",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000592293-volume-weighted-moving-average-vwma",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Volume-Weighted Moving Average (VWMA)",
+       "url": "https://www.tradingview.com/support/solutions/43000592293-volume-weighted-moving-average-vwma",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "VWMA = sum(close x volume, n) / sum(volume, n).",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. The page's formula is an image; this is Pine's ta.vwma. Length 20 on close is TradingView's default (the parity inventory). Drawn on the price chart."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "moving_average_ribbon",
+   "name": "Moving Average Ribbon",
+   "aliases": [
+    "moving average ribbon",
+    "ma ribbon",
+    "moving average ribbon indicator"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length1",
+     "label": "MA #1 length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "length2",
+     "label": "MA #2 length",
+     "default": 50,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "length3",
+     "label": "MA #3 length",
+     "default": 100,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "length4",
+     "label": "MA #4 length",
+     "default": 200,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "ma1",
+     "label": "MA #1",
+     "type": "value",
+     "formula": "sma(close, {length1})",
+     "says": "the simple average of the close, ribbon line 1"
+    },
+    {
+     "key": "ma2",
+     "label": "MA #2",
+     "type": "value",
+     "formula": "sma(close, {length2})",
+     "says": "the simple average of the close, ribbon line 2"
+    },
+    {
+     "key": "ma3",
+     "label": "MA #3",
+     "type": "value",
+     "formula": "sma(close, {length3})",
+     "says": "the simple average of the close, ribbon line 3"
+    },
+    {
+     "key": "ma4",
+     "label": "MA #4",
+     "type": "value",
+     "formula": "sma(close, {length4})",
+     "says": "the simple average of the close, ribbon line 4"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::moving_average_ribbon",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000644913-moving-average-ribbon",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Moving Average Ribbon",
+       "url": "https://www.tradingview.com/support/solutions/43000644913-moving-average-ribbon",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "Up to four moving averages, each with its own type (SMA, EMA, SMMA, WMA, VWMA), source and length.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. TradingView's defaults (the parity inventory): four SMAs of the close, 20, 50, 100 and 200. Only the SMA type is built here. Drawn on the price chart."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "median_atr_bands",
+   "name": "Median",
+   "aliases": [
+    "median indicator",
+    "median atr bands",
+    "median with atr bands",
+    "median channel"
+   ],
+   "placement": "overlay",
+   "params": [
+    {
+     "key": "length",
+     "label": "Median length",
+     "default": 3,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "atr_length",
+     "label": "ATR length",
+     "default": 14,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "multiplier",
+     "label": "ATR multiplier",
+     "default": 2,
+     "min": 0.1,
+     "max": 100
+    }
+   ],
+   "outputs": [
+    {
+     "key": "median",
+     "label": "Median",
+     "type": "value",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50)",
+     "says": "the median of (high + low) / 2 over the window"
+    },
+    {
+     "key": "median_ema",
+     "label": "Median EMA",
+     "type": "value",
+     "formula": "ema(percentileNearestRank((high + low) / 2, {length}, 50), {length})",
+     "says": "an exponential average of the median, the other edge of its cloud"
+    },
+    {
+     "key": "upper",
+     "label": "Upper band",
+     "type": "value",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) + {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
+     "says": "the median plus a multiple of the average true range"
+    },
+    {
+     "key": "lower",
+     "label": "Lower band",
+     "type": "value",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) - {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
+     "says": "the median minus a multiple of the average true range"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::median_atr_bands",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000644897-median",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Median",
+       "url": "https://www.tradingview.com/support/solutions/43000644897-median",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "The median of (high + low) / 2 over Median Length, compared with its EMA of the same length (a cloud); bands = median +/- ATR x multiplier.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults hl2, 3, ATR 14 x 2 are TradingView's (the parity inventory, not on the page). The median is Pine's nearest-rank 50th percentile; the ATR is Pine's (Wilder's RMA of the true range). On the price chart."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "bbtrend",
+   "name": "BBTrend",
+   "aliases": [
+    "bbtrend",
+    "bb trend",
+    "bollinger bands trend"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "short",
+     "label": "Short BB length",
+     "default": 20,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long",
+     "label": "Long BB length",
+     "default": 50,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "multiplier",
+     "label": "StdDev",
+     "default": 2,
+     "min": 0.1,
+     "max": 50
+    }
+   ],
+   "outputs": [
+    {
+     "key": "bbtrend",
+     "label": "BBTrend",
+     "type": "value",
+     "formula": "(abs(bbLower(close, {short}, {multiplier}) - bbLower(close, {long}, {multiplier})) - abs(bbUpper(close, {short}, {multiplier}) - bbUpper(close, {long}, {multiplier}))) / bbMiddle(close, {short}) * 100",
+     "says": "how far the short Bollinger Bands' edges sit from the long ones', as a percent of the short middle band"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::bbtrend",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000726749-bbtrend",
+     "sources": [
+      {
+       "title": "TradingView Help Center: BBTrend",
+       "url": "https://www.tradingview.com/support/solutions/43000726749-bbtrend",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "BBTrend = (abs(shortLower - longLower) - abs(shortUpper - longUpper)) / shortMiddle x 100.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 50, StdDev 2 are TradingView's (the parity inventory, not on the page). TradingView draws it as a histogram around zero, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "klinger_oscillator",
+   "name": "Klinger Oscillator",
+   "aliases": [
+    "klinger oscillator",
+    "klinger volume oscillator",
+    "klinger"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "fast",
+     "label": "Fast length",
+     "default": 34,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "slow",
+     "label": "Slow length",
+     "default": 55,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 13,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "kvo",
+     "label": "Klinger",
+     "type": "value",
+     "formula": "ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {fast}) - ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {slow})",
+     "says": "the fast minus the slow average of volume signed by whether the typical price rose"
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema(ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {fast}) - ema((high + low + close) / 3 >= (high[1] + low[1] + close[1]) / 3 ? volume : 0 - volume, {slow}), {signal})",
+     "says": "an exponential average of the Klinger line"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::klinger_oscillator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000589157-klinger-oscillator",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Klinger Oscillator",
+       "url": "https://www.tradingview.com/support/solutions/43000589157-klinger-oscillator",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "KO = EMA34(VF) - EMA55(VF), the trend T set by (H + L + C) against the bar before; a 13-period signal line.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. The page's VF also scales volume by a running range term (dm / cm); TradingView's built-in script signs volume by the typical price's change only, which is what is built here. The capture decides which TradingView draws. In its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "percentage_volume_oscillator",
+   "name": "Percentage Volume Oscillator",
+   "aliases": [
+    "percentage volume oscillator",
+    "percent volume oscillator",
+    "volume ppo"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "fast",
+     "label": "Fast length",
+     "default": 12,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "slow",
+     "label": "Slow length",
+     "default": 26,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 9,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "pvo",
+     "label": "PVO",
+     "type": "value",
+     "formula": "(ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100",
+     "says": "the fast volume average's distance from the slow one, in percent"
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema((ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100, {signal})",
+     "says": "an exponential average of the PVO"
+    },
+    {
+     "key": "histogram",
+     "label": "Histogram",
+     "type": "value",
+     "formula": "(ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100 - ema((ema(volume, {fast}) - ema(volume, {slow})) / ema(volume, {slow}) * 100, {signal})",
+     "says": "the PVO minus its signal line"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::percentage_volume_oscillator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000591350-percentage-volume-oscillator-pvo",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Percentage Volume Oscillator (PVO)",
+       "url": "https://www.tradingview.com/support/solutions/43000591350-percentage-volume-oscillator-pvo",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "PVO = (Fast Volume MA - Slow Volume MA) / Slow Volume MA x 100; Signal = MA of PVO; Histogram = PVO - Signal.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 12, 26, 9 with EMAs are TradingView's (the parity inventory, not on the page). Lines plus a histogram, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "rank_correlation_index",
+   "name": "Rank Correlation Index",
+   "aliases": [
+    "rank correlation index",
+    "spearman rank correlation index"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "length",
+     "label": "RCI length",
+     "default": 10,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "rci",
+     "label": "RCI",
+     "type": "value",
+     "formula": "rci(close, {length})",
+     "says": "how closely the order of the closes follows the order of time, from -100 to 100"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::rank_correlation_index",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000765570-rank-correlation-index-rci",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Rank Correlation Index (RCI)",
+       "url": "https://www.tradingview.com/support/solutions/43000765570-rank-correlation-index-rci",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "The Spearman rank correlation of prices with bar order over the length, x 100; ties take average ranks.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Length 10 on close is TradingView's default (the parity inventory). Levels -80, 0, 80; in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "rci_ribbon",
+   "name": "RCI Ribbon",
+   "aliases": [
+    "rci ribbon",
+    "rank correlation index ribbon"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "short",
+     "label": "Short RCI length",
+     "default": 10,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "middle",
+     "label": "Middle RCI length",
+     "default": 30,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "long",
+     "label": "Long RCI length",
+     "default": 50,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "short",
+     "label": "Short RCI",
+     "type": "value",
+     "formula": "rci(close, {short})",
+     "says": "the short rank correlation index of the close"
+    },
+    {
+     "key": "middle",
+     "label": "Middle RCI",
+     "type": "value",
+     "formula": "rci(close, {middle})",
+     "says": "the middle rank correlation index of the close"
+    },
+    {
+     "key": "long",
+     "label": "Long RCI",
+     "type": "value",
+     "formula": "rci(close, {long})",
+     "says": "the long rank correlation index of the close"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::rci_ribbon",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000765571-rci-ribbon",
+     "sources": [
+      {
+       "title": "TradingView Help Center: RCI Ribbon",
+       "url": "https://www.tradingview.com/support/solutions/43000765571-rci-ribbon",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "Three Rank Correlation Index lines (short, middle, long), each the Spearman rank correlation of prices with bar order x 100.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Lengths 10, 30, 50 are TradingView's defaults (the parity inventory). Levels -80, 0, 80; in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "smi_ergodic_indicator",
+   "name": "SMI Ergodic Indicator",
+   "aliases": [
+    "smi ergodic indicator",
+    "smi ergodic",
+    "ergodic smi",
+    "stochastic momentum index ergodic"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "long",
+     "label": "Long length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short",
+     "label": "Short length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "smi",
+     "label": "SMI",
+     "type": "value",
+     "formula": "ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short})",
+     "says": "the doubly smoothed change of the close over the doubly smoothed size of that change"
+    },
+    {
+     "key": "signal",
+     "label": "Signal",
+     "type": "value",
+     "formula": "ema(ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}), {signal})",
+     "says": "an exponential average of the SMI line"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::smi_ergodic_indicator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000594669-smi-ergodic-indicator",
+     "sources": [
+      {
+       "title": "TradingView Help Center: SMI Ergodic Indicator",
+       "url": "https://www.tradingview.com/support/solutions/43000594669-smi-ergodic-indicator",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "SMI = the change double-smoothed over the slow then fast period, divided by the absolute change smoothed the same way; SIGNAL = EMA of SMI.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 5, 5 are TradingView's (the parity inventory). It is Pine's ta.tsi, which is NOT multiplied by 100 (the True Strength Index entry is). In its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "smi_ergodic_oscillator",
+   "name": "SMI Ergodic Oscillator",
+   "aliases": [
+    "smi ergodic oscillator",
+    "ergodic oscillator",
+    "smi ergodic histogram"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "long",
+     "label": "Long length",
+     "default": 20,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "short",
+     "label": "Short length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "signal",
+     "label": "Signal length",
+     "default": 5,
+     "min": 1,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "oscillator",
+     "label": "SMIEO",
+     "type": "value",
+     "formula": "ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}) - ema(ema(ema(close - close[1], {long}), {short}) / ema(ema(abs(close - close[1]), {long}), {short}), {signal})",
+     "says": "the SMI Ergodic line minus its signal line"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::smi_ergodic_oscillator",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000594671-smi-ergodic-oscillator",
+     "sources": [
+      {
+       "title": "TradingView Help Center: SMI Ergodic Oscillator",
+       "url": "https://www.tradingview.com/support/solutions/43000594671-smi-ergodic-oscillator",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "SMIEO = SMI - SIGNAL, the same SMI and SIGNAL as the SMI Ergodic Indicator.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 5, 5 are TradingView's (the parity inventory). TradingView draws it as a histogram, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "trend_strength_index",
+   "name": "Trend Strength Index",
+   "aliases": [
+    "trend strength index",
+    "trend strength indicator"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "length",
+     "label": "Length",
+     "default": 14,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "tsi",
+     "label": "Trend Strength",
+     "type": "value",
+     "formula": "correlation(close, barindex, {length})",
+     "says": "how straight a line the closes make over the window, from -1 to 1"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::trend_strength_index",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000730926-trend-strength-index",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Trend Strength Index",
+       "url": "https://www.tradingview.com/support/solutions/43000730926-trend-strength-index",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "The Pearson correlation between the close and the bar index over the length, from -1 to +1.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Length 14 is TradingView's default (the parity inventory). Drawn with a fill to zero, in its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
+  },
+  {
+   "id": "woodies_cci",
+   "name": "Woodies CCI",
+   "aliases": [
+    "woodies cci",
+    "woodie cci",
+    "woodies commodity channel index"
+   ],
+   "placement": "pane",
+   "params": [
+    {
+     "key": "length",
+     "label": "CCI length",
+     "default": 14,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    },
+    {
+     "key": "turbo_length",
+     "label": "Turbo CCI length",
+     "default": 6,
+     "min": 2,
+     "max": 5000,
+     "integer": true
+    }
+   ],
+   "outputs": [
+    {
+     "key": "cci",
+     "label": "CCI",
+     "type": "value",
+     "formula": "cci(high, low, close, {length})",
+     "says": "the commodity channel index of the typical price"
+    },
+    {
+     "key": "turbo",
+     "label": "Turbo CCI",
+     "type": "value",
+     "formula": "cci(high, low, close, {turbo_length})",
+     "says": "the fast commodity channel index of the typical price"
+    }
+   ],
+   "evidence": {
+    "value_check": "tests/test_named_indicators_values.py::woodies_cci",
+    "published": {
+     "by": "TradingView",
+     "url": "https://www.tradingview.com/support/solutions/43000594673-woodies-cci",
+     "sources": [
+      {
+       "title": "TradingView Help Center: Woodies CCI",
+       "url": "https://www.tradingview.com/support/solutions/43000594673-woodies-cci",
+       "kind": "vendor documentation"
+      }
+     ],
+     "read": "2026-12-07",
+     "says": "price = close + low + high; CCI = (price - Average(price, length)) / linDev / 0.015 (0 when linDev is 0); a slow CCI and a fast (turbo) CCI.",
+     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Lengths 14 and 6 are TradingView's defaults (the parity inventory). TradingView also colours a histogram of the slow CCI by its zero-line run; that colouring is not built here. In its own pane."
+    },
+    "capture": null
+   },
+   "versions": [
+    {
+     "version": 1,
+     "maths": "",
+     "since": "2026-12-07",
+     "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    }
+   ]
   }
  ],
  "held": [

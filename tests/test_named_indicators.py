@@ -177,6 +177,14 @@ L1_UNGRADED = ("variable_index_dynamic_average", "chande_kroll_stop", "volume_pr
                "market_facilitation_index")
 
 
+#: (2026-12-07 built-in parity) TradingView built-ins added from the parity inventory: reference-checked, capture pending.
+#: Each claims nothing about TradingView until its capture (BUILTIN-CAPTURES-NEEDED.md) grades it.
+BUILTIN_GAPS_UNGRADED = ("arnaud_legoux_moving_average", "hull_moving_average", "smoothed_moving_average",
+                         "volume_weighted_moving_average", "moving_average_ribbon", "median_atr_bands", "bbtrend",
+                         "klinger_oscillator", "percentage_volume_oscillator", "rank_correlation_index", "rci_ribbon",
+                         "smi_ergodic_indicator", "smi_ergodic_oscillator", "trend_strength_index", "woodies_cci")
+
+
 def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     """Thirty-one entries are TradingView built-ins and were graded against them in four batches
     (2026-11-18; the method and grades are in docs/indicators/evidence/2026-11-18-named-library/).
@@ -251,7 +259,9 @@ def test_what_the_library_claims_about_tradingview_is_what_was_graded():
     for none in L1_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
     # (2026-12-02 sweep, T028) the Cyber Cycle: TradingView has no built-in of it, no capture; it claims nothing about it
-    SWEEP_UNGRADED = ("ehlers_cyber_cycle",)
+    SWEEP_UNGRADED = ("ehlers_cyber_cycle",
+                      # (2026-12-07 built-in parity) TradingView built-ins, reference-checked, capture pending
+                      *BUILTIN_GAPS_UNGRADED)
     for none in SWEEP_UNGRADED:
         assert grade[none] is None and "TradingView" not in ni.member_sentence(ENTRIES[none], ni.defaults(ENTRIES[none])), none
     assert sum(1 for g in grade.values() if g is None) == 12 + len(L1_UNGRADED) + len(SWEEP_UNGRADED)
