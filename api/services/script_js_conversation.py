@@ -1221,6 +1221,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             """The program the member is answered with (a new one, or the changed working program)."""
             name = answer.get("name")
             name = re.sub(r"\s+", " ", name).strip()[:NAME_MAX_CHARS] if isinstance(name, str) else ""
+            # ⭐⭐ (2026-12-06, Deepvue h2h item 6) the title follows the edit: a moved setting, or a changed set of lines
+            from api.services import reply_claims
+            if prior:
+                source, name = reply_claims.synced_title_js(prior.get("source"), prior.get("name"), source, name)
+                name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             said = reply or door_reply(source)
@@ -1250,6 +1255,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
             said = _sc.with_kept_line(said, prior, source)
+            steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
+            if steps and steps not in said:
+                trace["js"]["step_estimate"] = reply_claims.js_loop_iterations(source)
+                said = f"{said} {steps}".strip()
             trace["js"]["chars"] = len(source)
             return {"ok": True, "disposition": "answer", "turn": "js", "reply": said,
                     "script": {"name": name, "source": source, "data": declared_data(source), "round": rnd},

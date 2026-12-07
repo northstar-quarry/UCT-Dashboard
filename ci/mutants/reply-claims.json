@@ -69,8 +69,8 @@
       "id": "RC-8",
       "mutant": "the title keeps the old number",
       "file": "api/services/reply_claims.py",
-      "from": "            text = re.sub(r\"(?<![\\d.])\" + re.escape(o) + r\"(?![\\d])\", n, text)",
-      "to": "            pass",
+      "from": "             and list(changed).count(o) == 1}\n\n    def move(text: str) -> str:\n        for o, n in moves.items():\n            text = re.sub(r\"(?<![\\d.])\" + re.escape(o) + r\"(?![\\d])\", n, text)",
+      "to": "             and list(changed).count(o) == 1}\n\n    def move(text: str) -> str:\n        for o, n in moves.items():\n            pass",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_reply_claims.py",
       "expectRed": "title_follows"
     },

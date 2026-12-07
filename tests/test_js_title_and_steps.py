@@ -1,0 +1,90 @@
+"""(2026-12-06, Deepvue h2h item 6 follow-ups) The JS lane's title follows the edit, and its loops are estimated against
+the sandbox's run (`reply_claims.synced_title_js`, `reply_claims.js_step_line`). Deepvue IM118: the card still read
+"10 EMA" after a 50 SMA and a fill were added."""
+from api.services import reply_claims as rc
+
+EMA = """indicator({
+  name: '21 EMA',
+  pane: 'price',
+  inputs: { len: { type: 'int', default: 21, label: 'Length' } },
+  outputs: { ema: { type: 'line', label: 'EMA' } },
+  compute(bar) { return { ema: bar.ta.ema(bar.close, bar.input.len) } },
+})"""
+EMA10 = EMA.replace("default: 21", "default: 10")
+EMA10_SMA = EMA10.replace("outputs: { ema: { type: 'line', label: 'EMA' } }",
+                          "outputs: { ema: { type: 'line', label: '10 EMA' }, sma: { type: 'line', label: '50 SMA' } }")
+
+
+def test_a_moved_setting_moves_the_title_and_the_name():
+    src, name = rc.synced_title_js(EMA, "21 EMA", EMA10, "21 EMA")
+    assert name == "10 EMA" and "name: '10 EMA'" in src
+
+
+def test_new_lines_under_the_old_name_rename_it_to_what_is_drawn():
+    src, name = rc.synced_title_js(EMA10, "10 EMA", EMA10_SMA, "10 EMA")
+    assert name == "10 EMA + 50 SMA" and "name: '10 EMA + 50 SMA'" in src
+
+
+def test_a_name_the_model_already_changed_is_kept():
+    assert rc.synced_title_js(EMA10, "10 EMA", EMA10_SMA, "EMA and SMA")[1] == "EMA and SMA"
+    assert rc.synced_title_js(EMA, "21 EMA", EMA, "21 EMA") == (EMA, "21 EMA")
+
+
+LOOPS = """indicator({
+  name: 'Volume profile',
+  inputs: { lookback: { type: 'int', default: 500 }, rows: { type: 'int', default: 24 } },
+  outputs: { poc: { type: 'line' } },
+  compute(bar) {
+    for (let i = 0; i < bar.input.lookback; i++) {
+      for (let r = 0; r < bar.input.rows; r++) { }
+    }
+    return { poc: null }
+  },
+})"""
+
+
+def test_nested_loops_are_estimated_from_the_defaults_and_said():
+    assert rc.js_loop_iterations(LOOPS) == 500 * 24
+    line = rc.js_step_line(LOOPS)
+    assert "12,000 steps on every bar" in line and "60,000,000" in line
+
+
+def test_a_short_loop_or_none_says_nothing():
+    assert rc.js_step_line(LOOPS.replace("default: 500", "default: 10")) == ""
+    assert rc.js_loop_iterations(EMA) == 0 and rc.js_step_line(EMA) == ""
+
+
+def test_sibling_loops_do_not_multiply():
+    sib = LOOPS.replace("for (let r = 0; r < bar.input.rows; r++) { }\n    }", "}\n    for (let r = 0; r < bar.input.rows; r++) { }")
+    assert rc.js_loop_iterations(sib) == 500
+
+
+# ── wired into the JS lane's answer (`script_js_conversation.js_turn` -> `ship`) ─────────────────────────────────────
+from tests.test_ai_edit_script_indicators import (ACCEPTS_JS, RANGE_JS, SNIPPETS, ask, lane,  # noqa: E402,F401
+                                                  writes_js)
+from tests.test_p2_truth_server import conv, model  # noqa: E402,F401 -- fixtures by name
+from tests.test_p2x_truth_converse import clean_env  # noqa: E402,F401 -- fixture by name
+
+RANGE_14 = RANGE_JS.replace("name: 'Range %'", "name: 'Range 14'")
+RANGE_LOOPS = RANGE_JS.replace(
+    "inputs: { len: { type: 'int', default: 14, label: 'Length' } },",
+    "inputs: { len: { type: 'int', default: 50, label: 'Length' }, rows: { type: 'int', default: 12, label: 'Rows' } },"
+).replace("    return { r:", "    let s = 0\n    for (let i = 0; i < bar.input.len; i++) {\n"
+          "      for (let k = 0; k < bar.input.rows; k++) { s += 1 }\n    }\n    return { r:")
+
+
+def test_THE_WIRE_an_edited_programs_title_follows_its_setting(conv, clean_env, model, lane):
+    model([writes_js(RANGE_14.replace("default: 14", "default: 20"), name="Range 14")])
+    r = ask(conv, "use 20 bars", accepts=ACCEPTS_JS, script={"lane": "js", "source": RANGE_14, "name": "Range 14"},
+            snippets=SNIPPETS)
+    assert r["ok"] is True and r["script"]["name"] == "Range 20" and "name: 'Range 20'" in r["script"]["source"]
+
+
+def test_THE_WIRE_loops_near_the_run_deadline_are_said(conv, clean_env, model, lane):
+    from api.services import definition_conversation as dc
+    from api.services import script_js_conversation as sjs
+    model([writes_js(RANGE_LOOPS, reply="Draws the range.", name="Range %")])
+    r = sjs.js_turn("draw the range with a heavy loop", user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=5.0,
+                    calls=[], revision=0, contract_id=dc.PATCH_CONTRACT)
+    assert r["ok"] is True, (r.get("gate"), r.get("reason"))
+    assert "600 steps on every bar" in r["reply"]
