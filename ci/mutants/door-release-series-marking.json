@@ -36,7 +36,7 @@
       "from": "_RELEASE_METRICS = {\"aaii_spread\": _WEEKLY_RELEASE}",
       "to": "_RELEASE_METRICS = {}",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_release_series_marking_dec7.py",
-      "expectRed": "UCTAAII"
+      "expectRed": "test_every_weekly_market_indicator_says_its_cadence_and_no_daily_one_does"
     },
     {
       "id": "RS-5",
