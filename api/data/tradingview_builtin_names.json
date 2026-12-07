@@ -1,0 +1,513 @@
+{
+ "_": "TradingView built-in indicator names (docs/indicators/builtin-parity-inventory.json: every census slug whose status is not needs-data). The chart door never refuses one of these as an unknown NAME before the model is asked (definition_concierge._tradingview_builtin). tests/test_tradingview_builtin_names.py keeps this file equal to the inventory.",
+ "names": [
+  {
+   "slug": "accumulationdistribution",
+   "name": "Accumulationdistribution"
+  },
+  {
+   "slug": "arnaud-legoux-moving-average",
+   "name": "Arnaud Legoux Moving Average"
+  },
+  {
+   "slug": "aroon",
+   "name": "Aroon"
+  },
+  {
+   "slug": "aroon-oscillator",
+   "name": "Aroon Oscillator"
+  },
+  {
+   "slug": "auto-fib-extension",
+   "name": "Auto Fib Extension"
+  },
+  {
+   "slug": "auto-fib-retracement",
+   "name": "Auto Fib Retracement"
+  },
+  {
+   "slug": "auto-pitchfork",
+   "name": "Auto Pitchfork"
+  },
+  {
+   "slug": "average-daily-range",
+   "name": "Average Daily Range"
+  },
+  {
+   "slug": "average-directional-index",
+   "name": "Average Directional Index"
+  },
+  {
+   "slug": "average-true-range",
+   "name": "Average True Range"
+  },
+  {
+   "slug": "awesome-oscillator",
+   "name": "Awesome Oscillator"
+  },
+  {
+   "slug": "balance-of-power",
+   "name": "Balance Of Power"
+  },
+  {
+   "slug": "bar-updown-strategy",
+   "name": "Bar Updown Strategy"
+  },
+  {
+   "slug": "bbtrend",
+   "name": "Bbtrend"
+  },
+  {
+   "slug": "bollinger-bands",
+   "name": "Bollinger Bands"
+  },
+  {
+   "slug": "bollinger-bands-b",
+   "name": "Bollinger Bands B"
+  },
+  {
+   "slug": "bollinger-bands-strategy",
+   "name": "Bollinger Bands Strategy"
+  },
+  {
+   "slug": "bollinger-bands-strategy-directed",
+   "name": "Bollinger Bands Strategy Directed"
+  },
+  {
+   "slug": "bollinger-bandwidth",
+   "name": "Bollinger Bandwidth"
+  },
+  {
+   "slug": "bollinger-bars",
+   "name": "Bollinger Bars"
+  },
+  {
+   "slug": "bull-bear-power",
+   "name": "Bull Bear Power"
+  },
+  {
+   "slug": "chaikin-money-flow",
+   "name": "Chaikin Money Flow"
+  },
+  {
+   "slug": "chaikin-oscillator",
+   "name": "Chaikin Oscillator"
+  },
+  {
+   "slug": "chande-kroll-stop",
+   "name": "Chande Kroll Stop"
+  },
+  {
+   "slug": "chande-momentum-oscillator",
+   "name": "Chande Momentum Oscillator"
+  },
+  {
+   "slug": "chandelier-exit",
+   "name": "Chandelier Exit"
+  },
+  {
+   "slug": "channel-breakout-strategy",
+   "name": "Channel Breakout Strategy"
+  },
+  {
+   "slug": "chop-zone",
+   "name": "Chop Zone"
+  },
+  {
+   "slug": "choppiness-index",
+   "name": "Choppiness Index"
+  },
+  {
+   "slug": "commodity-channel-index",
+   "name": "Commodity Channel Index"
+  },
+  {
+   "slug": "connors-rsi",
+   "name": "Connors Rsi"
+  },
+  {
+   "slug": "consecutive-updown-strategy",
+   "name": "Consecutive Updown Strategy"
+  },
+  {
+   "slug": "coppock-curve",
+   "name": "Coppock Curve"
+  },
+  {
+   "slug": "correlation-coefficient",
+   "name": "Correlation Coefficient"
+  },
+  {
+   "slug": "detrended-price-oscillator",
+   "name": "Detrended Price Oscillator"
+  },
+  {
+   "slug": "directional-movement-index",
+   "name": "Directional Movement Index"
+  },
+  {
+   "slug": "donchian-channels",
+   "name": "Donchian Channels"
+  },
+  {
+   "slug": "double-exponential-moving-average",
+   "name": "Double Exponential Moving Average"
+  },
+  {
+   "slug": "ease-of-movement",
+   "name": "Ease Of Movement"
+  },
+  {
+   "slug": "elder039s-force-index",
+   "name": "Elder's Force Index"
+  },
+  {
+   "slug": "envelope",
+   "name": "Envelope"
+  },
+  {
+   "slug": "exponential-moving-average",
+   "name": "Exponential Moving Average"
+  },
+  {
+   "slug": "fisher-transform",
+   "name": "Fisher Transform"
+  },
+  {
+   "slug": "gaps",
+   "name": "Gaps"
+  },
+  {
+   "slug": "greedy-strategy",
+   "name": "Greedy Strategy"
+  },
+  {
+   "slug": "historical-volatility",
+   "name": "Historical Volatility"
+  },
+  {
+   "slug": "hull-moving-average",
+   "name": "Hull Moving Average"
+  },
+  {
+   "slug": "ichimoku-cloud",
+   "name": "Ichimoku Cloud"
+  },
+  {
+   "slug": "inside-bar-strategy",
+   "name": "Inside Bar Strategy"
+  },
+  {
+   "slug": "kaufman039s-adaptive-moving-average",
+   "name": "Kaufman's Adaptive Moving Average"
+  },
+  {
+   "slug": "keltner-channels",
+   "name": "Keltner Channels"
+  },
+  {
+   "slug": "keltner-channels-strategy",
+   "name": "Keltner Channels Strategy"
+  },
+  {
+   "slug": "klinger-oscillator",
+   "name": "Klinger Oscillator"
+  },
+  {
+   "slug": "know-sure-thing",
+   "name": "Know Sure Thing"
+  },
+  {
+   "slug": "least-squares-moving-average",
+   "name": "Least Squares Moving Average"
+  },
+  {
+   "slug": "linear-regression-channel",
+   "name": "Linear Regression Channel"
+  },
+  {
+   "slug": "macd-strategy",
+   "name": "Macd Strategy"
+  },
+  {
+   "slug": "mass-index",
+   "name": "Mass Index"
+  },
+  {
+   "slug": "mcginley-dynamic",
+   "name": "Mcginley Dynamic"
+  },
+  {
+   "slug": "median",
+   "name": "Median"
+  },
+  {
+   "slug": "momentum",
+   "name": "Momentum"
+  },
+  {
+   "slug": "momentum-strategy",
+   "name": "Momentum Strategy"
+  },
+  {
+   "slug": "money-flow-index",
+   "name": "Money Flow Index"
+  },
+  {
+   "slug": "moon-phases",
+   "name": "Moon Phases"
+  },
+  {
+   "slug": "moving-average-convergence-divergence",
+   "name": "Moving Average Convergence Divergence"
+  },
+  {
+   "slug": "moving-average-crossover",
+   "name": "Moving Average Crossover"
+  },
+  {
+   "slug": "moving-average-ribbon",
+   "name": "Moving Average Ribbon"
+  },
+  {
+   "slug": "multi-time-period-charts",
+   "name": "Multi Time Period Charts"
+  },
+  {
+   "slug": "negative-volume-index",
+   "name": "Negative Volume Index"
+  },
+  {
+   "slug": "on-balance-volume",
+   "name": "On Balance Volume"
+  },
+  {
+   "slug": "outside-bar-strategy",
+   "name": "Outside Bar Strategy"
+  },
+  {
+   "slug": "parabolic-sar",
+   "name": "Parabolic Sar"
+  },
+  {
+   "slug": "parabolic-sar-strategy",
+   "name": "Parabolic Sar Strategy"
+  },
+  {
+   "slug": "percentage-volume-oscillator",
+   "name": "Percentage Volume Oscillator"
+  },
+  {
+   "slug": "pivot-extension-strategy",
+   "name": "Pivot Extension Strategy"
+  },
+  {
+   "slug": "pivot-points-high-low",
+   "name": "Pivot Points High Low"
+  },
+  {
+   "slug": "pivot-points-standard",
+   "name": "Pivot Points Standard"
+  },
+  {
+   "slug": "pivot-reversal-strategy",
+   "name": "Pivot Reversal Strategy"
+  },
+  {
+   "slug": "positive-volume-index",
+   "name": "Positive Volume Index"
+  },
+  {
+   "slug": "price-channel-strategy",
+   "name": "Price Channel Strategy"
+  },
+  {
+   "slug": "price-momentum-oscillator",
+   "name": "Price Momentum Oscillator"
+  },
+  {
+   "slug": "price-oscillator",
+   "name": "Price Oscillator"
+  },
+  {
+   "slug": "price-volume-trend",
+   "name": "Price Volume Trend"
+  },
+  {
+   "slug": "pring039s-special-k",
+   "name": "Pring's Special K"
+  },
+  {
+   "slug": "rank-correlation-index",
+   "name": "Rank Correlation Index"
+  },
+  {
+   "slug": "rate-of-change",
+   "name": "Rate Of Change"
+  },
+  {
+   "slug": "rci-ribbon",
+   "name": "Rci Ribbon"
+  },
+  {
+   "slug": "relative-strength-index",
+   "name": "Relative Strength Index"
+  },
+  {
+   "slug": "relative-vigor-index",
+   "name": "Relative Vigor Index"
+  },
+  {
+   "slug": "relative-volatility-index",
+   "name": "Relative Volatility Index"
+  },
+  {
+   "slug": "relative-volume-at-time",
+   "name": "Relative Volume At Time"
+  },
+  {
+   "slug": "rob-booker-adx-breakout",
+   "name": "Rob Booker Adx Breakout"
+  },
+  {
+   "slug": "rob-booker-ziv-ghost-pivots",
+   "name": "Rob Booker Ziv Ghost Pivots"
+  },
+  {
+   "slug": "rsi-divergence-indicator",
+   "name": "Rsi Divergence Indicator"
+  },
+  {
+   "slug": "rsi-strategy",
+   "name": "Rsi Strategy"
+  },
+  {
+   "slug": "simple-moving-average",
+   "name": "Simple Moving Average"
+  },
+  {
+   "slug": "smi-ergodic-indicator",
+   "name": "Smi Ergodic Indicator"
+  },
+  {
+   "slug": "smi-ergodic-oscillator",
+   "name": "Smi Ergodic Oscillator"
+  },
+  {
+   "slug": "smoothed-moving-average",
+   "name": "Smoothed Moving Average"
+  },
+  {
+   "slug": "stochastic",
+   "name": "Stochastic"
+  },
+  {
+   "slug": "stochastic-momentum-index",
+   "name": "Stochastic Momentum Index"
+  },
+  {
+   "slug": "stochastic-rsi",
+   "name": "Stochastic Rsi"
+  },
+  {
+   "slug": "stochastic-slow-strategy",
+   "name": "Stochastic Slow Strategy"
+  },
+  {
+   "slug": "supertrend",
+   "name": "Supertrend"
+  },
+  {
+   "slug": "supertrend-strategy",
+   "name": "Supertrend Strategy"
+  },
+  {
+   "slug": "technical-ratings-strategy",
+   "name": "Technical Ratings Strategy"
+  },
+  {
+   "slug": "time-weighted-average-price",
+   "name": "Time Weighted Average Price"
+  },
+  {
+   "slug": "trading-sessions",
+   "name": "Trading Sessions"
+  },
+  {
+   "slug": "trend-strength-index",
+   "name": "Trend Strength Index"
+  },
+  {
+   "slug": "triple-exponential-moving-average",
+   "name": "Triple Exponential Moving Average"
+  },
+  {
+   "slug": "trix",
+   "name": "Trix"
+  },
+  {
+   "slug": "true-strength-index",
+   "name": "True Strength Index"
+  },
+  {
+   "slug": "two-moving-averages-crossover",
+   "name": "Two Moving Averages Crossover"
+  },
+  {
+   "slug": "ulcer-index",
+   "name": "Ulcer Index"
+  },
+  {
+   "slug": "ultimate-oscillator",
+   "name": "Ultimate Oscillator"
+  },
+  {
+   "slug": "visible-average-price",
+   "name": "Visible Average Price"
+  },
+  {
+   "slug": "volatility-expansion-close-strategy",
+   "name": "Volatility Expansion Close Strategy"
+  },
+  {
+   "slug": "volatility-stop",
+   "name": "Volatility Stop"
+  },
+  {
+   "slug": "volume-weighted-average-price",
+   "name": "Volume Weighted Average Price"
+  },
+  {
+   "slug": "volume-weighted-moving-average",
+   "name": "Volume Weighted Moving Average"
+  },
+  {
+   "slug": "vortex-indicator",
+   "name": "Vortex Indicator"
+  },
+  {
+   "slug": "weighted-moving-average",
+   "name": "Weighted Moving Average"
+  },
+  {
+   "slug": "williams-alligator",
+   "name": "Williams Alligator"
+  },
+  {
+   "slug": "williams-fractal",
+   "name": "Williams Fractal"
+  },
+  {
+   "slug": "williams-percent-range",
+   "name": "Williams Percent Range"
+  },
+  {
+   "slug": "woodies-cci",
+   "name": "Woodies Cci"
+  },
+  {
+   "slug": "zigzag",
+   "name": "Zigzag"
+  }
+ ]
+}
