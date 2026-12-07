@@ -129,6 +129,25 @@ CREATE TABLE IF NOT EXISTS digests (
   body TEXT NOT NULL,
   markdown TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trouble_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  day TEXT NOT NULL,
+  member_key TEXT NOT NULL,
+  conversation_key TEXT,
+  kind TEXT NOT NULL,
+  gate TEXT,
+  reason_codes TEXT,
+  lane TEXT,
+  request TEXT,
+  latency_ms INTEGER,
+  calls INTEGER,
+  output_tokens INTEGER,
+  turns_since_build INTEGER,
+  build TEXT,
+  prompt_sha TEXT
+);
+CREATE INDEX IF NOT EXISTS trouble_events_day ON trouble_events(day);
 CREATE TABLE IF NOT EXISTS resolutions (
   cluster_key TEXT PRIMARY KEY,
   gate TEXT,
@@ -352,6 +371,8 @@ def prune(keep_days: Optional[int] = None, *, now: Optional[datetime] = None) ->
     cutoff = ((now or _now()).date() - timedelta(days=days)).isoformat()
     with contextlib.closing(connect()) as c:
         n = c.execute("DELETE FROM demand_rows WHERE day < ?", (cutoff,)).rowcount
+        trouble_cut = ((now or _now()).date() - timedelta(days=trouble_retention_days())).isoformat()
+        c.execute("DELETE FROM trouble_events WHERE day < ?", (trouble_cut,))
         c.execute("DELETE FROM digests WHERE generated_at < ?", (cutoff,))
         c.commit()
     return n
@@ -636,3 +657,281 @@ def latest_digest() -> Optional[Dict[str, Any]]:
     body = json.loads(r[0])
     body["markdown"] = r[1]
     return body
+
+
+# ── ⭐ THE LEARNING LOOP, PHASE 1: TROUBLE EVENTS (2026-12-07) ─────────────────
+#
+# A wider net than ``demand_rows``: every turn where the door gave the member TROUBLE, whatever its outcome, as one row
+# per (turn, kind). The kinds:
+#
+#   refusal            the turn was refused (any non-operational gate, or the model's "unsupported")
+#   transport          the provider or the turn's own clock failed it (model:transport / model:unavailable / timeout)
+#   empty_build        an answer that said it changed something and carried nothing to apply
+#   browser_refused    this turn carries the browser's refusal of the LAST turn's change (``browser_refusal`` /
+#                      ``script_refusal``): the browser would not draw what the door built
+#   undo_after_build   the member pressed (or typed) Undo within ``REEDIT_WINDOW_TURNS`` turns of a build
+#   reedit_after_build a new change asked within ``REEDIT_WINDOW_TURNS`` turns of a build, worded as a correction
+#   negative_followup  the member said the last answer was wrong ("that's wrong", "not what I asked", "no, ...")
+#   reading_flip       the member pressed a "how I read your ask" chip to a different reading
+#   slow_turn          the turn took longer than ``SLOW_TURN_MS``
+#
+# Same privacy rules as the demand log (one module, one rule set): the ask is ``scrub``-bed, the member is the keyed
+# hash ``member_key`` (never the id or e-mail), the conversation id is hashed the same way, and rows live
+# ``INDICATOR_TROUBLE_RETENTION_DAYS`` (default 90). Read only through the admin door. Every writer NEVER RAISES.
+# ``INDICATOR_TROUBLE_CAPTURE_ON=0`` stops the writes (a kill switch: it never deletes what is stored).
+
+TROUBLE_KINDS = ("refusal", "transport", "empty_build", "browser_refused", "undo_after_build",
+                 "reedit_after_build", "negative_followup", "reading_flip", "slow_turn")
+SLOW_TURN_MS = 45_000
+REEDIT_WINDOW_TURNS = 2
+TRACKED_CONVERSATIONS = 2000
+_TRANSPORT_GATES = ("model:transport", "model:unavailable", "internal:timeout")
+_NEGATIVE = re.compile(
+    r"^\s*(no|nope|wrong)\b[\s,.!]|"
+    r"\b(that'?s|that is|this is|it'?s|its) (wrong|not right|incorrect|not it|broken)\b|"
+    r"\bnot what i (asked|wanted|meant|said)\b|\bthat'?s not\b|\bdoesn'?t (work|look right)\b|"
+    r"\bwrong (indicator|line|one|thing|answer)\b|\byou (got it wrong|misunderstood|ignored)\b", re.I)
+_REEDIT = re.compile(r"\b(actually|instead|change it|make it|switch (it|to)|rather|try again|redo|fix it|"
+                     r"go back|revert|put it back)\b", re.I)
+_CONV_LOCK = threading.Lock()
+#: (member_key, conversation_key) -> {turn, last_build_turn, request, lane}. In memory, bounded: a restart forgets
+#: which turn built, so a re-edit right after a deploy is not counted (an under-count, never a false row).
+_CONVERSATION_STATE: "dict" = {}
+
+
+def trouble_retention_days() -> int:
+    try:
+        return max(1, int(os.environ.get("INDICATOR_TROUBLE_RETENTION_DAYS", "90")))
+    except ValueError:
+        return 90
+
+
+def trouble_capture_on() -> bool:
+    return (os.environ.get("INDICATOR_TROUBLE_CAPTURE_ON") or "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def conversation_key_of(conversation_id: Any) -> Optional[str]:
+    """The conversation id hashed under the same secret as the member key (the raw id never reaches a row)."""
+    if not isinstance(conversation_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", conversation_id):
+        return None
+    return member_key(f"conv|{conversation_id}")
+
+
+def is_negative(message: Any) -> bool:
+    return bool(_NEGATIVE.search(str(message or "")))
+
+
+def trouble_lane(result: Mapping[str, Any]) -> str:
+    """formula / pine / js / door: which lane answered (``door`` = refused before any model call)."""
+    turn = result.get("turn")
+    if turn == "js" or (isinstance(result.get("script"), Mapping) and "source" in result["script"]):
+        return "js"
+    if turn == "script" or str(result.get("gate") or "").startswith("script:"):
+        return "pine"
+    return lane_of(result)
+
+
+def _built(result: Mapping[str, Any]) -> bool:
+    if result.get("ok") is not True:
+        return False
+    if result.get("turn") in ("script", "js"):
+        return isinstance(result.get("script"), Mapping)
+    env = result.get("envelope") if isinstance(result.get("envelope"), Mapping) else {}
+    return result.get("disposition") == "change" and bool(env.get("ops"))
+
+
+def _empty_build(result: Mapping[str, Any]) -> bool:
+    if result.get("ok") is not True:
+        return False
+    if result.get("turn") in ("script", "js"):
+        sc = result.get("script") if isinstance(result.get("script"), Mapping) else {}
+        return not (sc.get("pine") or sc.get("source"))
+    env = result.get("envelope") if isinstance(result.get("envelope"), Mapping) else {}
+    return result.get("disposition") == "change" and not env.get("ops")
+
+
+def trouble_kinds(result: Mapping[str, Any], message: Any, *, latency_ms: Any = None, browser_refused: bool = False,
+                  turns_since_build: Optional[int] = None) -> List[str]:
+    """The trouble kinds one /converse turn carries (none for a turn that went well). Pure."""
+    kinds: List[str] = []
+    if not isinstance(result, Mapping):
+        return kinds
+    gate = str(result.get("gate") or "") if result.get("ok") is not True else ""
+    if gate and _starts(gate, _TRANSPORT_GATES):
+        kinds.append("transport")
+    elif gate and not is_operational(gate):
+        kinds.append("refusal")
+    elif result.get("ok") is True and result.get("disposition") == "unsupported":
+        kinds.append("refusal")
+    if _empty_build(result):
+        kinds.append("empty_build")
+    if browser_refused:
+        kinds.append("browser_refused")
+    if is_negative(message):
+        kinds.append("negative_followup")
+    if (turns_since_build is not None and turns_since_build <= REEDIT_WINDOW_TURNS and _built(result)
+            and _REEDIT.search(str(message or "")) and "negative_followup" not in kinds):
+        kinds.append("reedit_after_build")
+    if isinstance(latency_ms, (int, float)) and latency_ms > SLOW_TURN_MS:
+        kinds.append("slow_turn")
+    return kinds
+
+
+def _reason_codes(result: Mapping[str, Any]) -> Optional[str]:
+    codes = []
+    for a in result.get("refused_attempts") or []:
+        g = a.get("gate") if isinstance(a, Mapping) else a
+        if isinstance(g, str) and _GATE_RX.fullmatch(g) and g not in codes:
+            codes.append(g)
+    return ",".join(codes[:6]) or None
+
+
+def _prompt_sha() -> Optional[str]:
+    try:
+        from api.services import definition_conversation
+        return definition_conversation.prompt_sha()
+    except Exception:                              # noqa: BLE001
+        return None
+
+
+def _write_trouble(row: Mapping[str, Any]) -> bool:
+    try:
+        with contextlib.closing(connect()) as c:
+            c.execute("INSERT INTO trouble_events (at, day, member_key, conversation_key, kind, gate, reason_codes, lane,"
+                      " request, latency_ms, calls, output_tokens, turns_since_build, build, prompt_sha)"
+                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (row["at"], row["day"], row["member_key"], row.get("conversation_key"), row["kind"],
+                       row.get("gate"), row.get("reason_codes"), row.get("lane"), row.get("request"),
+                       row.get("latency_ms"), row.get("calls"), row.get("output_tokens"),
+                       row.get("turns_since_build"), row.get("build"), row.get("prompt_sha")))
+            c.commit()
+        _maybe_prune()
+        return True
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-trouble] write failed")
+        return False
+
+
+def _int_or_none(v: Any) -> Optional[int]:
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _remember_turn(mk: str, ck: Optional[str], *, built: bool, request: str, lane: str) -> Optional[int]:
+    """Advance this conversation's turn count; the number of turns since its last build BEFORE this one, or None."""
+    if ck is None:
+        return None
+    with _CONV_LOCK:
+        st = _CONVERSATION_STATE.pop((mk, ck), None) or {"turn": 0, "last_build_turn": None}
+        st["turn"] += 1
+        since = st["turn"] - st["last_build_turn"] if st.get("last_build_turn") is not None else None
+        if built:
+            st["last_build_turn"] = st["turn"]
+        st["request"], st["lane"] = request, lane
+        _CONVERSATION_STATE[(mk, ck)] = st
+        while len(_CONVERSATION_STATE) > TRACKED_CONVERSATIONS:
+            _CONVERSATION_STATE.pop(next(iter(_CONVERSATION_STATE)))
+    return since
+
+
+def record_trouble_turn(user: Any, message: Any, result: Any, *, latency_ms: Any = None, conversation_id: Any = None,
+                        browser_refusal: Any = None, script_refusal: Any = None) -> List[str]:
+    """Log one /converse turn's trouble events. NEVER RAISES. Returns the kinds written."""
+    try:
+        if not trouble_capture_on() or not isinstance(result, Mapping) or not isinstance(message, str):
+            return []
+        uid = user.get("id") if isinstance(user, Mapping) else user
+        mk, ck = member_key(uid), conversation_key_of(conversation_id)
+        lane, request = trouble_lane(result), scrub(message)
+        since = _remember_turn(mk, ck, built=_built(result), request=request, lane=lane)
+        kinds = trouble_kinds(result, message, latency_ms=latency_ms,
+                              browser_refused=bool(browser_refusal) or bool(script_refusal), turns_since_build=since)
+        if not kinds:
+            return []
+        usage = result.get("usage") if isinstance(result.get("usage"), Mapping) else {}
+        gate = result.get("gate") if result.get("ok") is not True and isinstance(result.get("gate"), str) else None
+        now = _now()
+        base = {"at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(), "member_key": mk,
+                "conversation_key": ck, "gate": gate, "reason_codes": _reason_codes(result), "lane": lane,
+                "request": request, "latency_ms": _int_or_none(latency_ms), "calls": _int_or_none(usage.get("calls")),
+                "output_tokens": _int_or_none(usage.get("output_tokens")), "turns_since_build": since,
+                "build": build_stamp(), "prompt_sha": _prompt_sha()}
+        return [k for k in kinds if _write_trouble({**base, "kind": k})]
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-trouble] record_trouble_turn failed")
+        return []
+
+
+def record_trouble_signal(user: Any, conversation_id: Any, signal: str) -> Optional[str]:
+    """A browser signal about the conversation (``undone`` / ``reading_flip``), joined to its last ask. NEVER RAISES.
+    An undo counts only within ``REEDIT_WINDOW_TURNS`` turns of a build. Returns the kind written, or None."""
+    try:
+        if not trouble_capture_on() or signal not in ("undone", "reading_flip"):
+            return None
+        uid = user.get("id") if isinstance(user, Mapping) else user
+        mk, ck = member_key(uid), conversation_key_of(conversation_id)
+        if ck is None:
+            return None
+        with _CONV_LOCK:
+            st = dict(_CONVERSATION_STATE.get((mk, ck)) or {})
+        since = st["turn"] - st["last_build_turn"] if st.get("last_build_turn") is not None else None
+        if signal == "undone":
+            if since is None or since > REEDIT_WINDOW_TURNS:
+                return None
+            kind = "undo_after_build"
+        else:
+            kind = "reading_flip"
+        now = _now()
+        ok = _write_trouble({"at": now.isoformat(timespec="seconds"), "day": now.date().isoformat(), "member_key": mk,
+                             "conversation_key": ck, "kind": kind, "lane": st.get("lane"),
+                             "request": st.get("request"), "turns_since_build": since, "build": build_stamp(),
+                             "prompt_sha": _prompt_sha()})
+        return kind if ok else None
+    except Exception:                              # noqa: BLE001
+        log.exception("[indicator-trouble] record_trouble_signal failed")
+        return None
+
+
+def trouble_rows(days: int = 1, *, kind: Optional[str] = None, now: Optional[datetime] = None,
+                 day: Optional[str] = None) -> List[Dict[str, Any]]:
+    """The newest trouble rows of the last ``days`` days (or of one ``day``), optionally of one kind."""
+    with contextlib.closing(connect()) as c:
+        if day:
+            q, args = "SELECT * FROM trouble_events WHERE day = ?", [day]
+        else:
+            q = "SELECT * FROM trouble_events WHERE day >= ?"
+            args = [((now or _now()).date() - timedelta(days=max(1, int(days)))).isoformat()]
+        if kind:
+            q += " AND kind = ?"
+            args.append(kind)
+        cur = c.execute(q + " ORDER BY id DESC", args)
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def cluster_trouble(rs: Iterable[Mapping[str, Any]], *, examples: int = 3) -> List[Dict[str, Any]]:
+    """⭐ THE NIGHTLY CLUSTER STUB: trouble rows grouped by (kind, gate, lane), ranked by distinct members, then rows,
+    then key. Each group carries its reason codes and up to ``examples`` distinct asks. Deterministic."""
+    groups: Dict[tuple, Dict[str, Any]] = {}
+    for r in sorted(rs, key=lambda r: (r.get("at") or "", r.get("id") or 0)):
+        key = (r.get("kind") or "-", r.get("gate") or "-", r.get("lane") or "-")
+        g = groups.setdefault(key, {"kind": key[0], "gate": key[1], "lane": key[2], "rows": 0, "_members": set(),
+                                    "reason_codes": {}, "examples": [], "latency_ms": []})
+        g["rows"] += 1
+        g["_members"].add(r.get("member_key"))
+        for code in (r.get("reason_codes") or "").split(","):
+            if code:
+                g["reason_codes"][code] = g["reason_codes"].get(code, 0) + 1
+        if r.get("request") and r["request"] not in g["examples"] and len(g["examples"]) < examples:
+            g["examples"].append(r["request"])
+        if isinstance(r.get("latency_ms"), int):
+            g["latency_ms"].append(r["latency_ms"])
+    out = []
+    for g in groups.values():
+        lat = sorted(g.pop("latency_ms"))
+        g["members"] = len(g.pop("_members"))
+        g["p50_ms"] = lat[len(lat) // 2] if lat else None
+        out.append(g)
+    out.sort(key=lambda g: (-g["members"], -g["rows"], g["kind"], g["gate"], g["lane"]))
+    for i, g in enumerate(out, 1):
+        g["rank"] = i
+    return out
