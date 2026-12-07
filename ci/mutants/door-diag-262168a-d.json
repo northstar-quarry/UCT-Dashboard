@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Diag 262168a class D: a formula-lane reply claiming a gradient fill or a per-event date label cannot be drawn hands the turn to the script lanes (the JS lane returns a per-bar fill colour and writes text labels). Broken once, the rail must turn red.",
+  "mutants": [
+    {
+      "id": "D2-1",
+      "mutant": "gradient and per-event date label claims are not read as lane limits",
+      "file": "api/services/definition_conversation.py",
+      "from": "                 r\"gradients?|deepens?\\s+smoothly|date\\s+labels?|per[-\\s]+\\w+\\s+(?:date|text)\\s+labels?)\")",
+      "to": "                 r\"(?!x)x)\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_262168a_d.py",
+      "expectRed": "gradient_limit_reroutes_to_the_script_lane"
+    }
+  ]
+}
