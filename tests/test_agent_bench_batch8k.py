@@ -41,6 +41,14 @@ def test_the_two_8k_sets_are_registered_by_full_sha_each_on_its_own_root():
     assert ab.SEALED_SET_PATHS[AUD1_NL] == "C:/w/aud-probes/sealed/sealed-nl-1207-ab2.json"
 
 
+def test_audit2s_r59_set_is_registered_on_aud2_and_the_public_routing59_set_is_not():
+    r59 = "f30ba32be512c207a642386c44a3675fa69ea651208abd7192ba2cadaf8ebadf"
+    assert ab.SEALED_SETS[r59] == "aud2-r59-1207" and ab.sealed_root_of(r59) == "aud2-sealed"
+    assert ab.SEALED_SET_PATHS[r59] == "C:/w/aud2-sealed/heldout/aud2-r59-1207.json"
+    assert not any(k.startswith("b4a35be6") for k in ab.SEALED_SETS)          # the PUBLIC routing59 interim: never sealed
+    assert "routing59" not in json.dumps(ab.SEALED_SETS)
+
+
 def test_the_superseded_audit1_file_is_not_registered_and_old_sets_stay_on_aud2():
     assert not any(k.startswith(SUPERSEDED_PREFIX) for k in ab.SEALED_SETS)
     assert set(ab.SEALED_SET_ROOT) == {AUD1_NL}                          # every other set stays AUDIT-2's
