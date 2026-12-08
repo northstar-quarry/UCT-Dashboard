@@ -49,7 +49,7 @@ import { registerCapability, registerTargetKind, registerContextProvider, regist
 import { encodeSpec } from '../../pages/screener/shell/specUrl'
 import { offeredStarters } from '../../pages/screener/focus/screenGroups'
 import { matchName } from '../nl/match'
-import { serverServesScan, serverDataKinds, activeConversationId } from '../agentClient'
+import { serverServesScan, serverDataKinds, activeConversationId, serverProprietaryMention } from '../agentClient'
 import { readData } from '../marketdata/client'
 import { currentTurnId } from '../trace'
 import { WIDGET_REGISTRY } from '../../widgets/registry'
@@ -1436,7 +1436,8 @@ export function registerScreenerCapabilities() {
       // saved screen by its own name; the planner / its fast path keep it)
       const hp = hiddenPhraseIn(lower)
       const flowHere = !!hp && namesFlowWidgetHere(lower, hp.phrase, hp.key, host)
-      if (hp && hiddenScreenRequest(lower) && !namesSavedScreen(lower) && !(flowHere && asksAFlowChip(typed))) {
+      // (PROPRIETARY MENTION, owner 12-09, flag on: a mention is not claimed — the planner plans; an actual use is refused by buildSpec)
+      if (hp && hiddenScreenRequest(lower) && !namesSavedScreen(lower) && !(flowHere && asksAFlowChip(typed)) && !serverProprietaryMention()) {
         return { filters: [{ field: hp.key, op: 'gte', value: 0, max: null, values: null }], sort_field: null, sort_dir: null, mode: 'new', show: null, as: null, within: null }
       }
       if (!cache.meta) return null
