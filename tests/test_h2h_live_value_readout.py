@@ -39,6 +39,8 @@ def test_a_question_about_a_value_now_is_a_live_value_ask(ask):
     "plot the RSI now",                             # a build ask
     "show me when it's extended",                   # a build ask
     "mark when the RSI is above 70 today",          # a build ask
+    "what's the RSI right now, and plot it",        # a question that also asks for a build
+    "what does the current RSI reading mean",       # explains a thing, with a now word
     "",
 ])
 def test_control_an_explanation_or_a_build_ask_is_not(ask):

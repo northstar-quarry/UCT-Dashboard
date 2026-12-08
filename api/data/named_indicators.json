@@ -27410,7 +27410,7 @@
      "key": "upper",
      "label": "Upper band",
      "type": "value",
-     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) + {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) + {multiplier} * rma(max(high - low, max(abs(high - nz(close[1], high)), abs(low - nz(close[1], low)))), {atr_length})",
      "says": "the median plus a multiple of the average true range",
      "tree": {
       "type": "op",
@@ -27501,12 +27501,22 @@
                     "name": "high"
                    },
                    {
-                    "type": "offset",
-                    "value": 1,
+                    "type": "call",
+                    "name": "nz",
                     "args": [
                      {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
                       "type": "series",
-                      "name": "close"
+                      "name": "high"
                      }
                     ]
                    }
@@ -27527,12 +27537,22 @@
                     "name": "low"
                    },
                    {
-                    "type": "offset",
-                    "value": 1,
+                    "type": "call",
+                    "name": "nz",
                     "args": [
                      {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
                       "type": "series",
-                      "name": "close"
+                      "name": "low"
                      }
                     ]
                    }
@@ -27580,7 +27600,7 @@
      "key": "lower",
      "label": "Lower band",
      "type": "value",
-     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) - {multiplier} * rma(max(high - low, max(abs(high - close[1]), abs(low - close[1]))), {atr_length})",
+     "formula": "percentileNearestRank((high + low) / 2, {length}, 50) - {multiplier} * rma(max(high - low, max(abs(high - nz(close[1], high)), abs(low - nz(close[1], low)))), {atr_length})",
      "says": "the median minus a multiple of the average true range",
      "tree": {
       "type": "op",
@@ -27671,12 +27691,22 @@
                     "name": "high"
                    },
                    {
-                    "type": "offset",
-                    "value": 1,
+                    "type": "call",
+                    "name": "nz",
                     "args": [
                      {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
                       "type": "series",
-                      "name": "close"
+                      "name": "high"
                      }
                     ]
                    }
@@ -27697,12 +27727,22 @@
                     "name": "low"
                    },
                    {
-                    "type": "offset",
-                    "value": 1,
+                    "type": "call",
+                    "name": "nz",
                     "args": [
                      {
+                      "type": "offset",
+                      "value": 1,
+                      "args": [
+                       {
+                        "type": "series",
+                        "name": "close"
+                       }
+                      ]
+                     },
+                     {
                       "type": "series",
-                      "name": "close"
+                      "name": "low"
                      }
                     ]
                    }
@@ -27761,9 +27801,18 @@
      ],
      "read": "2026-12-07",
      "says": "The median of (high + low) / 2 over Median Length, compared with its EMA of the same length (a cloud); bands = median +/- ATR x multiplier.",
-     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults hl2, 3, ATR 14 x 2 are TradingView's (the parity inventory, not on the page). The median is Pine's nearest-rank 50th percentile; the ATR is Pine's (Wilder's RMA of the true range). On the price chart."
+     "note": "Graded EQUAL against TradingView's built-in on 2026-12-08 (capture builtin5-2026-12-08); every input read back at TradingView's default, equal to this entry's defaults. Defaults hl2, 3, ATR 14 x 2 are TradingView's (the parity inventory, not on the page). The median is Pine's nearest-rank 50th percentile; the ATR is Pine's (Wilder's RMA of the true range). On the price chart."
     },
-    "capture": null
+    "capture": {
+     "id": "builtin5-2026-12-08",
+     "against": "TradingView's built-in Median, at its default inputs",
+     "charts": [
+      "AMEX:SPY 1D, 8,523 bars",
+      "NYSE:RDDT 1D, 682 bars"
+     ],
+     "grade": "EQUAL",
+     "detail": "Equal on every bar both charts have a value for: the median 8,520, both bands 8,509 and the median EMA 8,518 on SPY; 679, 668, 668 and 677 on RDDT (version 2: version 1's bands differed for about 200 bars, its first true range was empty)."
+    }
    },
    "versions": [
     {
@@ -27771,6 +27820,12 @@
      "maths": "sha256:054c95c6086666a74db50883e2c44583d5388a5062e6403af66fe1343e6d8447",
      "since": "2026-12-07",
      "why": "first entry (built-in parity: a TradingView built-in UCT had no entry for)"
+    },
+    {
+     "version": 2,
+     "maths": "sha256:e8b929e1ff5ff5f9c44b23cae03645deaadafc2f7dddd81bb0673d67e3f6f4c7",
+     "since": "2026-12-08",
+     "why": "the bands' true range on the first bar is high - low (TradingView's ta.atr = rma(ta.tr(true))): version 1 left it empty, so its ATR seeded one bar later and the bands differed from TradingView's for about 200 bars (capture builtin5-2026-12-08)"
     }
    ]
   },
@@ -28041,9 +28096,18 @@
      ],
      "read": "2026-12-07",
      "says": "BBTrend = (abs(shortLower - longLower) - abs(shortUpper - longUpper)) / shortMiddle x 100.",
-     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 50, StdDev 2 are TradingView's (the parity inventory, not on the page). TradingView draws it as a histogram around zero, in its own pane."
+     "note": "Graded EQUAL against TradingView's built-in on 2026-12-08 (capture builtin5-2026-12-08); every input read back at TradingView's default, equal to this entry's defaults. Defaults 20, 50, StdDev 2 are TradingView's (the parity inventory, not on the page). TradingView draws it as a histogram around zero, in its own pane."
     },
-    "capture": null
+    "capture": {
+     "id": "builtin5-2026-12-08",
+     "against": "TradingView's built-in BBTrend, at its default inputs",
+     "charts": [
+      "AMEX:SPY 1D, 8,523 bars",
+      "NYSE:RDDT 1D, 682 bars"
+     ],
+     "grade": "EQUAL",
+     "detail": "Equal on every bar both charts have a value for: 8,473 on SPY, 632 on RDDT."
+    }
    },
    "versions": [
     {
@@ -28600,9 +28664,18 @@
      ],
      "read": "2026-12-07",
      "says": "KO = EMA34(VF) - EMA55(VF), the trend T set by (H + L + C) against the bar before; a 13-period signal line.",
-     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. The page's VF also scales volume by a running range term (dm / cm); TradingView's built-in script signs volume by the typical price's change only, which is what is built here. The capture decides which TradingView draws. In its own pane."
+     "note": "Graded EQUAL against TradingView's built-in on 2026-12-08 (capture builtin5-2026-12-08); every input read back at TradingView's default, equal to this entry's defaults. The page's VF also scales volume by a running range term (dm / cm); TradingView's built-in script signs volume by the typical price's change only, which is what is built here. The capture decides which TradingView draws. In its own pane."
     },
-    "capture": null
+    "capture": {
+     "id": "builtin5-2026-12-08",
+     "against": "TradingView's built-in Klinger oscillator, at its default inputs",
+     "charts": [
+      "AMEX:SPY 1D, 8,523 bars",
+      "NYSE:RDDT 1D, 682 bars"
+     ],
+     "grade": "EQUAL",
+     "detail": "Equal on every bar both charts have a value for: the oscillator 8,468 and its signal 8,456 on SPY; 627 and 615 on RDDT."
+    }
    },
    "versions": [
     {
@@ -29076,9 +29149,18 @@
      ],
      "read": "2026-12-07",
      "says": "PVO = (Fast Volume MA - Slow Volume MA) / Slow Volume MA x 100; Signal = MA of PVO; Histogram = PVO - Signal.",
-     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 12, 26, 9 with EMAs are TradingView's (the parity inventory, not on the page). Lines plus a histogram, in its own pane."
+     "note": "Graded EQUAL against TradingView's built-in on 2026-12-08 (capture builtin5-2026-12-08); every input read back at TradingView's default, equal to this entry's defaults. Defaults 12, 26, 9 with EMAs are TradingView's (the parity inventory, not on the page). Lines plus a histogram, in its own pane."
     },
-    "capture": null
+    "capture": {
+     "id": "builtin5-2026-12-08",
+     "against": "TradingView's built-in Percentage volume oscillator, at its default inputs",
+     "charts": [
+      "AMEX:SPY 1D, 8,523 bars",
+      "NYSE:RDDT 1D, 682 bars"
+     ],
+     "grade": "EQUAL",
+     "detail": "Equal on every bar both charts have a value for: the PVO 8,497, its signal and histogram 8,489 each on SPY; 656, 648 and 648 on RDDT."
+    }
    },
    "versions": [
     {
@@ -29406,9 +29488,18 @@
      ],
      "read": "2026-12-07",
      "says": "SMI = the change double-smoothed over the slow then fast period, divided by the absolute change smoothed the same way; SIGNAL = EMA of SMI.",
-     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 5, 5 are TradingView's (the parity inventory). It is Pine's ta.tsi, which is NOT multiplied by 100 (the True Strength Index entry is). In its own pane."
+     "note": "Graded EQUAL against TradingView's built-in on 2026-12-08 (capture builtin5-2026-12-08); every input read back at TradingView's default, equal to this entry's defaults. Defaults 20, 5, 5 are TradingView's (the parity inventory). It is Pine's ta.tsi, which is NOT multiplied by 100 (the True Strength Index entry is). In its own pane."
     },
-    "capture": null
+    "capture": {
+     "id": "builtin5-2026-12-08",
+     "against": "TradingView's built-in SMI ergodic indicator, at its default inputs",
+     "charts": [
+      "AMEX:SPY 1D, 8,523 bars",
+      "NYSE:RDDT 1D, 682 bars"
+     ],
+     "grade": "EQUAL",
+     "detail": "Equal on every bar both charts have a value for: the SMI 8,498 and its signal 8,494 on SPY; 657 and 653 on RDDT."
+    }
    },
    "versions": [
     {
@@ -29737,9 +29828,18 @@
      ],
      "read": "2026-12-07",
      "says": "SMIEO = SMI - SIGNAL, the same SMI and SIGNAL as the SMI Ergodic Indicator.",
-     "note": "Reference-checked, capture pending: no TradingView capture yet (BUILTIN-CAPTURES-NEEDED.md), so it claims nothing about TradingView. Defaults 20, 5, 5 are TradingView's (the parity inventory). TradingView draws it as a histogram, in its own pane."
+     "note": "Graded EQUAL against TradingView's built-in on 2026-12-08 (capture builtin5-2026-12-08); every input read back at TradingView's default, equal to this entry's defaults. Defaults 20, 5, 5 are TradingView's (the parity inventory). TradingView draws it as a histogram, in its own pane."
     },
-    "capture": null
+    "capture": {
+     "id": "builtin5-2026-12-08",
+     "against": "TradingView's built-in SMI ergodic oscillator, at its default inputs",
+     "charts": [
+      "AMEX:SPY 1D, 8,523 bars",
+      "NYSE:RDDT 1D, 682 bars"
+     ],
+     "grade": "EQUAL",
+     "detail": "Equal on every bar both charts have a value for: 8,494 on SPY, 653 on RDDT."
+    }
    },
    "versions": [
     {

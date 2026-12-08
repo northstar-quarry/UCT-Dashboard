@@ -319,9 +319,9 @@ def test_boot_schedules_the_warm_after_the_reconnect_burst():
     table = re.search(r"_BOOT_QUIET_S = \{(.*?)\}", main, re.S).group(1)
     secs = dict(re.findall(r'"(\w+)":\s*(\d+)', table))
     assert 60 <= int(secs.get("screener_deal_gate_warm", 0)) <= 300
-    call = 'threading.Timer(_BOOT_QUIET_S["screener_deal_gate_warm"], _scr_query.warm_deal_gate)'
+    call = 'threading.Timer(_BOOT_QUIET_S["screener_deal_gate_warm"], _quiet("deal-gate", _scr_query.warm_deal_gate))'
     assert main.count(call) == 1
     site = main[main.index(call) - 400:main.index(call)]
     assert "from api.services.screener import query as _scr_query" in site
-    after = main[main.index(call):main.index(call) + 200]
+    after = main[main.index(call):main.index(call) + 240]
     assert "_dg.start()" in after, "the warm Timer is built but never started"

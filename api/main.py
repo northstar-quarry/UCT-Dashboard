@@ -85,6 +85,14 @@ _BOOT_QUIET_S = {
 }
 
 
+def _quiet(name: str, fn):
+    """A boot Timer's target that first waits for a quiet event loop (`boot_pace.wait_quiet`, 2026-12-08): the
+    timers above fire on the clock whatever the load, five of them at +300 s, into the minutes the leader's loop
+    stalled 1.0/0.3/2.4/0.7/7.4 s (worst per minute after a restart). A member's request never waits on it."""
+    from api.services import boot_pace
+    return boot_pace.after_quiet(name, fn)
+
+
 def _assistant_model_setting() -> dict:
     """{"assistant_model": "incompatible"} when an assistant is configured with a model that rejects the forced tool
     call it makes (`api.services.forced_tool_choice`), else {}. It says only that: never the model or a variable."""
@@ -1322,6 +1330,8 @@ def _start_hot_tier_warm_background(delay_seconds: int = 45) -> None:
         time.sleep(delay_seconds)
         # readiness gate: charts are cold until this finishes (see readiness.py)
         with readiness.gate("hot_tier"):
+            from api.services import boot_pace
+            boot_pace.wait_quiet("hot-tier", 30)   # start into a quiet event loop (2026-12-08)
             _warm_hot_tier_now()   # NOT paced: the charts' readiness gate goes first (review of #3478)
     threading.Thread(target=_delayed, daemon=True, name="hot-tier-warmer").start()
 
@@ -1357,6 +1367,8 @@ def _start_breadth_series_warm_background(delay_seconds: int = 5) -> None:
         time.sleep(delay_seconds)
         log = logging.getLogger(__name__)
         try:
+            from api.services import boot_pace
+            boot_pace.wait_quiet("breadth-series", 15)   # start into a quiet event loop (2026-12-08)
             from api.routers.breadth_monitor import warm_series_deep
             log.info("[breadth-series-warm] %s", warm_series_deep())
         except Exception:
@@ -1398,6 +1410,8 @@ def _start_research_panel_warm_background(delay_seconds: int = RESEARCH_WARM_DEL
         time.sleep(delay_seconds)
         log = logging.getLogger(__name__)
         try:
+            from api.services import boot_pace
+            boot_pace.wait_quiet("research-panels")   # start into a quiet event loop (2026-12-08)
             from api.services.research_panel_warm import warm_research_panels
             log.info("[research-warm] %s", warm_research_panels())
         except Exception:
@@ -1442,6 +1456,24 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
         def _themes():
             from api.routers.theme_performance import get_theme_performance
             get_theme_performance()
+
+        # The dashboard tiles' other caches: until 2026-12-08 a separate, UNPACED +8 s thread
+        # (`_warm_dashboard_caches`, which also repeated movers/news/theme-performance from this chain).
+        def _snapshot():
+            from api.services.massive import get_snapshot
+            get_snapshot()
+
+        def _leadership():
+            from api.services.engine import get_leadership
+            get_leadership()
+
+        def _wire_breadth():
+            from api.services.engine import get_breadth
+            get_breadth()
+
+        def _earnings():
+            from api.services.engine import get_earnings
+            get_earnings()
 
         def _news():
             from api.services.engine import get_news
@@ -1600,6 +1632,10 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
             _warm("movers", _movers)
             _warm("themes", _themes)
             _warm("news", _news)
+            _warm("snapshot", _snapshot)
+            _warm("leadership", _leadership)
+            _warm("wire-breadth", _wire_breadth)
+            _warm("earnings", _earnings)
             _warm("breadth", _breadth)
             _warm("breadth-live", _breadth_live)
             _warm("his-wire-archive", _his_wire_archive)
@@ -1766,7 +1802,8 @@ def _start_rs_rankings_warm_background(delay_seconds: int = 120) -> None:
         while True:
             ok = False
             try:
-                from api.services import rs_ranking
+                from api.services import rs_ranking, boot_pace
+                boot_pace.wait_quiet("rs-rankings")   # start into a quiet event loop (2026-12-08)
                 # NOT paced: a multi-minute compute would hold the boot slot past the window (review of #3478)
                 rankings = rs_ranking.compute_rs_scores(force=not first)
                 logging.getLogger(__name__).info(
@@ -2602,6 +2639,8 @@ def _run_rs_history_catchup(source: str = "catchup") -> None:
         target, latest = behind
         print(f"[scheduler] rs history catch-up ({source}): store at {latest}, "
               f"expected {target}; running")
+        from api.services import boot_pace
+        boot_pace.wait_quiet("rs-history-catchup")   # the boot run starts into a quiet event loop (2026-12-08)
         receipt = _rs_history_guarded(source, session=target)
         if receipt is None:
             return
@@ -3436,7 +3475,7 @@ def register_screener_jobs(scheduler):
         # deadline (`scan_evaluator.sweep_catch_up`, artifact-first like #1281).
         from datetime import timedelta as _td
         scheduler.add_job(
-            _run_scan_sweep_catchup, trigger="date",
+            _quiet("scan-sweep-catchup", _run_scan_sweep_catchup), trigger="date",
             run_date=datetime.now(_ET) + _td(seconds=scan_evaluator.SWEEP_CATCHUP_BOOT_DELAY_S),
             id="screener_scan_sweep_catchup_boot", max_instances=1, replace_existing=True,
             misfire_grace_time=3600)
@@ -3824,13 +3863,13 @@ def register_company_news_jobs(scheduler):
     from apscheduler.triggers.interval import IntervalTrigger
 
     def _poll():
-        try:
-            from api.services.news import ingest
-            res = ingest.run_fmp_cycle()
-            print(f"[news] fmp cycle mode={res.get('mode')} "
-                  f"items={res.get('items')} req={res.get('requests')}")
-        except Exception as e:
-            print(f"[news] fmp cycle error: {e}")
+        """The FMP poll: ONE body, `ingest.fmp_poll`. The leader asks at RUN time where it runs and skips while the
+        jobs process holds it (jobs_split.MOVED_BY_DEFAULT, 2026-12-08)."""
+        from api.services import jobs_split
+        from api.services.news import ingest
+        if not jobs_split.leader_runs(ingest.FMP_JOB):
+            return
+        ingest.fmp_poll()
 
     def _per_company():
         """SEC + the local tweet store, ROTATING across the whole universe: ONE body,
@@ -6040,7 +6079,7 @@ async def lifespan(app: FastAPI):
             # (boot-probe pool-work: theme_index._holding_daily_bars x6) starting inside the
             # reconnect burst (boot+46 s: 45/64 anyio tokens, 362 ms loop lag). A cold $IDX
             # chart in the first 150 s computes its own theme on request, as before.
-            _t = threading.Timer(_BOOT_QUIET_S["theme_index_prewarm"], _theme_index_prewarm)
+            _t = threading.Timer(_BOOT_QUIET_S["theme_index_prewarm"], _quiet("theme-index", _theme_index_prewarm))
             _t.daemon = True
             _t.start()
         except Exception:
@@ -6052,7 +6091,7 @@ async def lifespan(app: FastAPI):
     # after the reconnect burst (it reads every deal headline and scans daily bars for pins).
     try:
         from api.services.screener import query as _scr_query
-        _dg = threading.Timer(_BOOT_QUIET_S["screener_deal_gate_warm"], _scr_query.warm_deal_gate)
+        _dg = threading.Timer(_BOOT_QUIET_S["screener_deal_gate_warm"], _quiet("deal-gate", _scr_query.warm_deal_gate))
         _dg.daemon = True
         if not _light_skip("screener-deal-gate-warm"):
             _dg.start()
@@ -6063,7 +6102,7 @@ async def lifespan(app: FastAPI):
     # the follower return). The thread checks CRYPTO_BARS_ENABLED itself on every turn (off: it sleeps).
     try:
         from api.services import crypto_preload as _crypto_preload
-        _cp = threading.Timer(_BOOT_QUIET_S["crypto_preload"], _crypto_preload.start)
+        _cp = threading.Timer(_BOOT_QUIET_S["crypto_preload"], _quiet("crypto-preload", _crypto_preload.start))
         _cp.daemon = True
         _cp.name = "crypto-preload-delay"
         if not _light_skip("crypto-preload"):
@@ -6137,7 +6176,7 @@ async def lifespan(app: FastAPI):
         # deploy (boot-probe `hot=`). Same watchdog, first sweep 5 minutes later.
         def _start_bars_continuous_audit():
             bars_continuous_audit.start()
-        _bca_timer = threading.Timer(_BOOT_QUIET_S["bars_continuous_audit"], _start_bars_continuous_audit)
+        _bca_timer = threading.Timer(_BOOT_QUIET_S["bars_continuous_audit"], _quiet("bars-audit", _start_bars_continuous_audit))
         _bca_timer.daemon = True
         _bca_timer.name = "bars-continuous-audit-delay"
         if not _light_skip("bars-continuous-audit"):
@@ -7354,6 +7393,8 @@ async def lifespan(app: FastAPI):
                 from api.services.market_indicators import series as _ms0
                 _r0 = _ms0.restore_availability()
                 time.sleep(_ms0.boot_delay_s(_r0))
+                from api.services import boot_pace as _bp0
+                _bp0.wait_quiet("market-indicators")   # start into a quiet event loop (2026-12-08)
             except Exception:
                 pass
             while True:
@@ -7556,39 +7597,9 @@ async def lifespan(app: FastAPI):
     from api.services.theme_performance import load_persisted_on_startup
     load_persisted_on_startup()
 
-    # ── Warm dashboard caches after a deploy ────────────────────────────────
-    # Every Railway deploy spins up a fresh container with an empty in-memory
-    # TTLCache, so the FIRST user to hit /dashboard would otherwise pay the
-    # full cold-compute cost on every tile at once (news ~3-4s, theme-perf
-    # rebuild, snapshot/movers fetches, leadership). This pre-populates those
-    # caches in the background so that first post-deploy load is warm. Fully
-    # best-effort — any failure is swallowed and the endpoints just compute
-    # lazily as before.
-    def _warm_dashboard_caches():
-        import time as _wt
-        _wt.sleep(8)  # let the rest of startup settle first
-        from api.services import engine as _eng
-        from api.services import theme_performance as _tp
-        from api.services import massive as _mv
-        warmers = [
-            ("snapshot", _mv.get_snapshot),
-            ("movers", _mv.get_movers),
-            ("news", _eng.get_news),
-            ("theme-performance", _tp.get_theme_performance),
-            ("leadership", _eng.get_leadership),
-            ("breadth", _eng.get_breadth),
-            ("earnings", _eng.get_earnings),
-        ]
-        for name, fn in warmers:
-            try:
-                fn()
-                print(f"[warm] dashboard cache warmed: {name}")
-            except Exception as e:
-                print(f"[warm] {name} warm failed (non-fatal): {e}")
-
-    if not _light_skip("dashboard-cache-warm"):
-        threading.Thread(target=_warm_dashboard_caches, daemon=True,
-                         name="dashboard-cache-warm").start()
+    # ⚰️ `_warm_dashboard_caches` (an UNPACED +8 s thread) was deleted 2026-12-08: movers, news and
+    # theme-performance repeated the paced dashboard chain (`_start_dashboard_warm_background`, same functions,
+    # same cache keys); its other steps (snapshot, leadership, the wire's breadth, earnings) moved into that chain.
 
     try:
         from api.services.voice_kb_service import seed_on_startup as _kb_seed
@@ -11750,12 +11761,17 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
             _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
             _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            _js.on_handback(_js_news.FMP_JOB, _js_news.start_fmp_on_leader)
             from api.services import bars_m1_seed_push as _js_m1s
             _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
             from api.services import member_list as _js_ml2
             _js.on_handback("member_list_publish", _js_ml2.start_publisher)
             from api.services import calendar_enrichment_warm as _js_cew
             _js.on_handback(_js_cew.JOB_NAME, _js_cew.start_after_handback)
+            from api.services.options_analytics import market_tide as _js_mt
+            _js.on_handback(_js_mt.JOB_NAME, _js_mt.start_after_handback)
+            from api.services import theme_index as _js_ti
+            _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001
