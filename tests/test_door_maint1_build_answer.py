@@ -29,5 +29,13 @@ def test_control_a_question_about_a_thing_or_no_object_is_not(ask):
 
 def test_the_turn_sends_a_words_only_answer_back_as_a_build():
     src = inspect.getsource(dc._converse_turn)
-    assert 'envelope.get("disposition") == "answer" and not soft_final and build_ask(message)' in src
+    assert 'envelope.get("disposition") == "answer" and not soft_final and not picture' in src
     assert dc.BUILD_ANSWERED_GATE in dc.GUARD_REFUSALS
+
+
+def test_a_picture_turn_is_never_asked_again(monkeypatch):
+    """A build ask WITH a picture answers in one call (the picture turn); the gate must not re-ask it."""
+    src = inspect.getsource(dc._converse_turn)
+    gate = src[src.index("BUILD_ANSWERED_GATE,") - 400:src.index("BUILD_ANSWERED_GATE,")]
+    assert "not picture" in gate
+    assert dc.build_ask("build a new indicator from this picture") is True   # the ask alone WOULD fire

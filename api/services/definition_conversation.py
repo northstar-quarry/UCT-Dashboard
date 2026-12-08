@@ -18518,7 +18518,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                f"this is the patch the app already refused ({replayed[1]}); change it")
             # ⭐⭐ (2026-12-08 maint1, 9) a build ask (a build verb AND an indicator object) answered in words only is
             # asked again as a build, whatever the ask's shape; the last attempt ships as it is (`build_ask`)
-            if envelope.get("disposition") == "answer" and not soft_final and build_ask(message):
+            # never on a picture turn: a picture's answer is the picture turn's own one-call reply (G1)
+            if (envelope.get("disposition") == "answer" and not soft_final and not picture
+                    and build_ask(message)):
                 raise _Refused(BUILD_ANSWERED_GATE,
                                "the member asked for something to be BUILT (a build verb and an indicator object) and "
                                "this answer builds nothing. " + BUILD_QUESTION_RULE)
