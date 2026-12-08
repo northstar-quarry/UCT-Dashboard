@@ -82,6 +82,16 @@ class TTLCache:
             self._store.move_to_end(key)
             return value
 
+    def entry(self, key: str) -> tuple[Any, float] | None:
+        """`(value, expires_at)` of `key`'s live entry, read together, or None (absent or expired). `expires_at` is
+        the ABSOLUTE instant `get()` stops answering it: a copy kept elsewhere for exactly as long
+        (api/services/research_answers.py) reads it here, never recomputes it from its own clock."""
+        with self._lock:
+            hit = self._store.get(key)
+            if hit is None or time.time() > hit[1]:
+                return None
+            return hit
+
     def set(self, key: str, value: Any, ttl: float) -> None:
         with self._lock:
             if key in self._store:

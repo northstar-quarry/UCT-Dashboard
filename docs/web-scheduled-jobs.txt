@@ -199,7 +199,7 @@ api/main.py::logo_miss_retry | leader | registered in web's lifespan (api/main.p
 api/main.py::malloc_trim | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::market_tide_history_capture | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::market_tide_history_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::market_tide_rth_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::market_tide_rth_warm | jobs | jobs_split.MOVABLE: the jobs process rebuilds the tide and persists it (<DATA_DIR>/market_tide/); the leader's cron steps aside (warm_rth asks produces_here)
 api/main.py::mrr_snapshot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::nightly_side_heal | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::note_sync_due | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
@@ -269,7 +269,7 @@ api/main.py::substack_poll_hourly | leader | registered in web's lifespan (api/m
 api/main.py::substack_poll_sunday_burst | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_engine_improve | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::theme_engine_orphans | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::theme_index_prewarm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::theme_index_prewarm | jobs | jobs_split.MOVABLE: the jobs process builds every theme's base and persists it (<DATA_DIR>/theme_index/); the leader's job steps aside (prewarm_all asks produces_here)
 api/main.py::ticker_types_daily_sync | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::transcript_index_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::transcript_keyword_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
