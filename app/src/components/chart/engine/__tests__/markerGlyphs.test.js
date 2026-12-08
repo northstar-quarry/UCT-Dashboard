@@ -42,7 +42,7 @@ describe('3c: the layer splits a list by shape', () => {
     const setMarkers = vi.fn()
     const create = vi.fn(() => ({ setMarkers }))
     const attachPrimitive = vi.fn()
-    const layer = createMarkerLayer(create, { attachPrimitive })
+    const layer = createMarkerLayer(create, {}, attachPrimitive)
     layer.set([
       { time: 1, shape: 'arrowUp', position: 'belowBar', color: '#0f0' },
       { time: 2, shape: 'triangleUp', position: 'belowBar', color: '#0f0' },
@@ -59,7 +59,7 @@ describe('3c: the layer splits a list by shape', () => {
   })
   it('a list of LWC shapes alone attaches no primitive', () => {
     const attachPrimitive = vi.fn()
-    createMarkerLayer(vi.fn(() => ({ setMarkers: vi.fn() })), { attachPrimitive })
+    createMarkerLayer(vi.fn(() => ({ setMarkers: vi.fn() })), {}, attachPrimitive)
       .set([{ time: 1, shape: 'circle', position: 'inBar', color: '#f00' }])
     expect(attachPrimitive).not.toHaveBeenCalled()
   })

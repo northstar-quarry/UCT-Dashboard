@@ -82,8 +82,8 @@ describe('C3A.4 — the translator claims the glyph', () => {
     const buy = outs.find((o) => o.title === 'Buy')
     const sell = outs.find((o) => o.title === 'Sell')
     expect(buy.presentation.marker).toMatchObject({
-      shape: 'arrowUp', position: 'belowBar', text: 'BUY', size: 0.8,
-      pineShape: 'shape.triangleup', shapeApprox: true,
+      shape: 'triangleUp', position: 'belowBar', text: 'BUY', size: 0.8,
+      pineShape: 'shape.triangleup',
     })
     expect(sell.presentation.marker).toMatchObject({
       shape: 'arrowDown', position: 'aboveBar', text: 'SELL',
@@ -102,12 +102,12 @@ describe('C3A.4 — the translator claims the glyph', () => {
     for (const o of outs) expect(o.presentation.styleUncarried).toBeUndefined()
   })
 
-  it('⛔ AN APPROXIMATION IS RECORDED, NOT HIDDEN', () => {
-    // LWC draws four shapes; Pine names twelve. A triangle drawn as an arrow at
-    // the right bar is the author's signal — a triangle silently called a
-    // triangle is a claim the chart does not honour.
+  it('⭐ 3c: A TRIANGLE IS DRAWN AS A TRIANGLE, so no approximation is recorded', () => {
+    // (2026-12-08, visual step 3c) the glyph primitive draws all twelve Pine shapes; before it, LWC's four shapes
+    // drew a triangle as an arrow and the row said `shapeApprox`. The flag is only true of an approximation.
     const { outs } = documentFor(SCRIPT)
-    expect(outs.find((o) => o.title === 'Buy').presentation.marker.shapeApprox).toBe(true)
+    expect(outs.find((o) => o.title === 'Buy').presentation.marker.shape).toBe('triangleUp')
+    expect(outs.find((o) => o.title === 'Buy').presentation.marker.shapeApprox).toBeUndefined()
     const circle = documentFor(SCRIPT.replace('shape.triangleup', 'shape.circle'))
     expect(circle.outs.find((o) => o.title === 'Buy').presentation.marker.shapeApprox)
       .toBeUndefined()
@@ -138,7 +138,7 @@ describe('C3A.9 — the document carries it, and the save gate accepts it', () =
   it('⛔ THE CONTROL: the gate REFUSES a shape the renderer cannot draw', () => {
     const { doc } = documentFor(SCRIPT)
     const bad = JSON.parse(JSON.stringify(doc))
-    bad.plots[bad.plots.findIndex((p) => p.marker)].marker.shape = 'triangleUp'
+    bad.plots[bad.plots.findIndex((p) => p.marker)].marker.shape = 'star'   // Pine has no star shape; still undrawable
     const v = validateDefinition(bad)
     expect(v.ok).toBe(false)
     expect(v.errors.join(' ')).toMatch(/marker\.shape/)
@@ -148,7 +148,7 @@ describe('C3A.9 — the document carries it, and the save gate accepts it', () =
     const { doc } = documentFor(SCRIPT)
     const back = JSON.parse(JSON.stringify(doc))
     expect(back.plots.filter((p) => p.marker)).toHaveLength(2)
-    expect(back.plots.find((p) => p.marker).marker.shape).toBe('arrowUp')
+    expect(back.plots.find((p) => p.marker).marker.shape).toBe('triangleUp')
   })
 })
 
@@ -171,7 +171,7 @@ describe('C3A.4 — and glyphs actually land on the right bars', () => {
     expect(out.length).toBeGreaterThan(2)
     expect(out.length).toBeLessThan(B.length / 3)
     for (const m of out) {
-      expect(m.shape).toBe('arrowUp')
+      expect(m.shape).toBe('triangleUp')
       expect(m.position).toBe('belowBar')
       expect(m.text).toBe('BUY')
     }
