@@ -386,17 +386,53 @@ def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, c
     if first is None:
         return []
     out: list = []
+    _timing().clear()
     for s, e in _windows(first, len(sessions), chunk):
         b = _cube_block(rule, cube, s, e, meta)
         if b is None:
             continue
-        vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"])
+        with _timed("math"):
+            vals = bcd.values(rule, b["fr"], b["lv"], b["vocab"])
         rows = [(d, val) for d, val, k in zip(b["target"], vals, b["known"]) if k and val is not None]
         out += rows
         if on_chunk:
-            on_chunk(rows)
+            with _timed("send"):
+                on_chunk(rows)
     out.sort()
     return out
+
+
+#: (owner 2026-12-08, "do 2 and 3") where a history's time goes, per phase, for the log line after each one. "math"
+#: is timed around the engine, which reads o / h / l / v lazily; those reads are also counted under "lazy" and
+#: `timing_line` takes them back out, so the phases add up.
+_TL = threading.local()
+
+
+def _timing() -> dict:
+    """This thread's phase times (the day-list thread builds blocks too: its times never mix in)."""
+    if not hasattr(_TL, "t"):
+        _TL.t = {}
+    return _TL.t
+
+
+class _timed:
+    def __init__(self, phase: str):
+        self.phase = phase
+
+    def __enter__(self):
+        self.t0 = time.perf_counter()
+
+    def __exit__(self, *exc):
+        t = _timing()
+        t[self.phase] = t.get(self.phase, 0.0) + time.perf_counter() - self.t0
+
+
+def timing_line() -> str:
+    t = dict(_timing())
+    lazy = t.pop("lazy", 0.0)
+    if "math" in t:
+        t["math"] = max(0.0, t["math"] - lazy)
+    return ", ".join(f"{k} {v:.1f}s" for k, v in sorted(t.items(), key=lambda kv: -kv[1]))
 
 
 def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None) -> Optional[dict]:
@@ -409,17 +445,29 @@ def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None) -
     lo_i = max(0, s - bcd.WARMUP)
     days = sessions[lo_i:e]
     target = sessions[s:e]
-    names, mask_t, known = cube.members(u, s, e, getattr(src, "_collector", None))
+    with _timed("members"):
+        names, mask_t, known = cube.members(u, s, e, getattr(src, "_collector", None))
     if not names:
         return None
     pos = {t: i for i, t in enumerate(names)}
     mask = np.zeros((len(names), len(days)), dtype=bool)
     mask[:, s - lo_i:] = mask_t
 
-    def load(f):
-        return lambda: _adjust(src, days, pos, f, cube.field(f, names, lo_i, e))
-    vocab, meta_rows = _meta_rows(meta, pos, len(names))
-    c = load("c")()
+    def load(f, lazy=True):
+        def go():
+            t0 = time.perf_counter()
+            with _timed("read"):
+                a = cube.field(f, names, lo_i, e)
+            with _timed("adjust"):
+                a = _adjust(src, days, pos, f, a)
+            if lazy:                                  # read inside the engine's "math": counted once, here
+                t = _timing()
+                t["lazy"] = t.get("lazy", 0.0) + time.perf_counter() - t0
+            return a
+        return go
+    with _timed("meta"):
+        vocab, meta_rows = _meta_rows(meta, pos, len(names))
+    c = load("c", lazy=False)()
     fr, lv = bcd.block(load("o"), load("h"), load("l"), c, load("v"), len(days) - len(target), {u: mask},
                        meta_rows)
     return {"target": target, "known": known, "names": names, "fr": fr, "lv": lv, "vocab": vocab}
@@ -557,8 +605,13 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
     if not queued:
         return 0
     explicit = src is not None
+    t_src = time.time()
     src = src or _source()
+    t_cube = time.time()
     cube = _cube(src) if not explicit else None
+    if not explicit and time.time() - t_src > 2:   # (owner 2026-12-08) the wait before a column even starts
+        print(f"[custom-backfill] ready to start in {time.time() - t_src:.1f}s (membership lists "
+              f"{t_cube - t_src:.1f}s, cube refresh {time.time() - t_cube:.1f}s)", flush=True)
     meta = q.get("meta") or {}
     finished = 0
     for item in queued:
@@ -592,7 +645,7 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
             except Exception:                      # noqa: BLE001 - only a cache
                 pass
             print(f"[custom-backfill] {key}: {n[0]} sessions in {time.time() - t0:.1f}s "
-                  f"({'cube' if cube is not None else 'day files'})", flush=True)
+                  f"({'cube' if cube is not None else 'day files'}; {timing_line()})", flush=True)
         except Exception as e:                     # noqa: BLE001 - one metric never stops the rest
             _STATUS["failed"] += 1
             print(f"[custom-backfill] {key} failed: {type(e).__name__}: {e}", flush=True)
