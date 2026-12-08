@@ -190,6 +190,7 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
   for (const s of plan.steps) if (!s.alias && s.chart && plan.steps.some(x => x.alias === s.chart)) s.chartRef = plan.steps.find(x => x.alias === s.chart).aliasRef
   const realChart = (s) => (s.alias ? s.aliasRef : (s.chartRef || (plan.steps.some(x => x.alias === s.target) ? plan.steps.find(x => x.alias === s.target).aliasRef : (s.chart || chartOfIndicatorEdits(s.target) || s.target))))
   const missing = []
+  const missed = []                                // the same misses, structured: { index, action, title } (planner v2's not_done)
   let checked = 0
   let ok = 0
   const touched = new Set()
@@ -214,7 +215,10 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
     } catch { verdict = false }
     if (verdict == null) return
     checked++
-    if (verdict) { ok++; if (ref) touched.add(String(ref).split('~')[0]) } else missing.push(`step ${n} (${getCapability(s.action)?.title || s.action})`)
+    if (verdict) { ok++; if (ref) touched.add(String(ref).split('~')[0]) } else {
+      missing.push(`step ${n} (${getCapability(s.action)?.title || s.action})`)
+      missed.push({ index: n - 1, action: s.action, title: getCapability(s.action)?.title || s.action })
+    }
   })
   const notSaved = []
   if (typeof host?.widgetInSync === 'function') {
@@ -234,5 +238,5 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
     .map(s => `step ${s.index + 1} (${getCapability(s.action)?.title || s.action})`)
   if (notRun.length) lines.push(`I didn't run ${notRun.join(', ')}: ${notRun.length > 1 ? 'they change' : 'it changes'} what an earlier step adds, and that step did not take effect.`)
   if (notSaved.length) lines.push(`On your screen but not saved yet: ${notSaved.join(', ')}.`)
-  return { lines, inPlace: ok, total: checked, notSaved, notRun }
+  return { lines, inPlace: ok, total: checked, notSaved, notRun, missed }
 }

@@ -12,6 +12,12 @@ import { installStepServer } from './testing/stepServer'
 import { _resetAgentConfig } from './agentClient'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// the transcript as it was when the board was read back (VERIFIED COMPLETION: the read-back runs BEFORE the reply is shown)
+const atReadBack = vi.hoisted(() => [])
+vi.mock('./nlm1/stepPlans', async (orig) => {
+  const real = await orig()
+  return { ...real, readBackStepPlan: async (...a) => { atReadBack.push(document.querySelector('[data-testid="agent-transcript"]')?.textContent || ''); return real.readBackStepPlan(...a) } }
+})
 registerBuiltins()
 
 let p, srv, recs, unwrap
@@ -103,5 +109,36 @@ describe('planner v2: honest completion and continuity', () => {
     await settled()
     expect(out3).toContain('Cadence notes stay in UCT.')
     expect(out3).not.toMatch(EMAIL)
+  }, 30000)
+
+  it('VERIFIED COMPLETION: a step reported done whose change the board does not show gets a Not-done line before the turn ends', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 0), args: { timeframe: 'W' } }),
+      (c) => {
+        // the change did not stick (the chart reverted after its receipt): the board no longer shows what the step claimed
+        c.board.state.widgets.find(w => w.id === 'cl').opts.tf = 'D'
+        return { reply: 'The left panel is weekly now.' }
+      },
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'W' } }),
+      { reply: 'The right panel is weekly now.' },
+    ])
+    captureRecords()
+    const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+    srv.board = board
+    const out = await say('tune the cadence on the left panel for me')
+    await settled()
+    expect(srv.results.map(r => r.status)).toEqual(['done'])
+    expect(out).toContain('The left panel is weekly now.')
+    expect(atReadBack.length).toBeGreaterThan(0)
+    expect(atReadBack[atReadBack.length - 1]).not.toContain('The left panel is weekly now.')   // read back before the reply
+    const miss = /Not done: .+ — the board doesn.t show it\./
+    expect(out).toMatch(miss)
+    expect(out.search(miss)).toBeGreaterThan(out.indexOf('The left panel is weekly now.'))
+    expect(recs.filter(r => r.outcomeData?.kind === 'not-done').map(r => r.outcome).join(' ')).toMatch(miss)
+    // a step whose change IS on the board: no line
+    const out2 = await say('give the other panel that same cadence')
+    await settled()
+    expect(out2).toContain('The right panel is weekly now.')
+    expect(out2).not.toMatch(/Not done:/)
   }, 30000)
 })

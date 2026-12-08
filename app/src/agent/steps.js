@@ -327,7 +327,7 @@ export function createStepRunner() {
       if (!argProblem && active.stepRefs) { const b = bindInstanceRef(op, active.refMap); if (b.refusal) argProblem = b.refusal; else op = b.op }
       if (argProblem) {
         out.set(ev.id, { status: 'refused', refusal: argProblem })
-        if (active.stepRefs && !getCapability(ev.action)?.query) active.stepLog.push({ action: op.action, target: op.target, args: op.args || {}, refused: true })
+        if (active.stepLog && !getCapability(ev.action)?.query) active.stepLog.push({ action: op.action, target: op.target, args: op.args || {}, refused: true })
       } else run.push({ ev, op, al: aliasOf(op) })
     }
     if (run.length) {
@@ -385,7 +385,7 @@ export function createStepRunner() {
         tapRef.current = []
       }
       const each = groupOutcomes(bodies, ops, res)
-      if (active.stepRefs) {
+      if (active.stepLog) {
         // each step from its OWN result (never the group's): ran = its own status is done; an explicit no-op is known only
         // for a step that was its group alone (a group's records do not say which op found nothing to do)
         const lastKind = String((bodies || []).filter(b => b?.outcomeData?.kind).pop()?.outcomeData?.kind || '')
@@ -438,12 +438,20 @@ export function createStepRunner() {
     if (env.paused === true) return                      // the card above waits; afterCard continues this turn
     const turn = active
     active = null
+    // ⭐ VERIFIED COMPLETION (V2-FUNDAMENTALS-1208 gap 6): every step that ran is read back from the board (v1's NLM-1
+    // read-back, readBackStepPlan) BEFORE the reply is shown; a step whose change the board does not show is a Not-done line
+    let early = null
+    if (turn?.stepLog?.some(x => !x.refused)) {
+      try {
+        early = await readBackStepPlan({ steps: turn.stepLog.map((x, i) => ({ ...x, index: i, id: null, alias: null, chart: null })), before: turn.before }, deps.host, { reached: true })
+      } catch { early = null }                           // a read-back never breaks the panel; nothing is claimed either way
+    }
     const reply = String(env.reply || '').trim()
     if (reply && !BARE_ACK.test(reply)) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
     // NLM-1: a turn of several changes is read back from the board (what is in place, what is not, what is not saved)
     if (turn?.stepRefs && turn.stepLog.length >= 2) {
       try {
-        const rb = await readBackStepPlan({ steps: turn.stepLog.map((x, i) => ({ ...x, index: i, id: null, alias: null, chart: null })), before: turn.before }, deps.host, { reached: true })
+        const rb = early || await readBackStepPlan({ steps: turn.stepLog.map((x, i) => ({ ...x, index: i, id: null, alias: null, chart: null })), before: turn.before }, deps.host, { reached: true })
         // (a turn whose steps all failed has nothing to read back: each refusal was said where it happened)
         for (const line of rb.lines) push({ role: 'outcome', text: line })
       } catch { /* a read-back never breaks the panel; nothing is claimed */ }
@@ -453,6 +461,7 @@ export function createStepRunner() {
     // notDoneLines for the parts of the member's words no action covers (email, SMS, trading, printing, exporting)
     const notDone = [...(Array.isArray(env.not_done) ? env.not_done.filter(t => typeof t === 'string' && t) : []),
       // (as v1: only for a turn that planned something — an answer-only turn's reply speaks for itself)
+      ...(early?.missed || []).map(m => `Not done: ${m.title} — the board doesn't show it.`),
       ...((env.steps || []).length ? notDoneLines(turn?.text || '', { actions: env.steps.map(s => s?.action) }) : [])]
     for (const t of notDone) push({ role: 'refusal', text: t })
     if (notDone.length) deps.record?.({ member: null, outcome: notDone.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice: !!turn?.voice } })
@@ -484,7 +493,11 @@ export function createStepRunner() {
       }
       active = { turnId: null, refMap, sources: {}, voice, text, chain: Promise.resolve(), changeSteps: 0,
         undoBefore: (deps.undoRef?.current || []).map(e => e.id) }
-      if (routingV2Active()) { active.stepRefs = true; active.stepLog = []; active.before = snapshotInstances(host) }
+      // VERIFIED COMPLETION: every v2 turn logs its steps and the board's indicators before it, so what ran is read back;
+      // NLM-1 step refs (indicator instances as refs) stay behind their own switch
+      active.stepLog = []
+      active.before = snapshotInstances(host)
+      if (routingV2Active()) active.stepRefs = true
       mark?.('turn:sent')
       const res = await agentTurnV2(body, onEvent(deps))
       mark?.('turn:received', res.ok ? 'ok' : res.status || 'error')
