@@ -294,3 +294,25 @@ def test_a_failed_poll_says_which_status_and_what_the_website_answered():
     e = urllib.error.HTTPError("https://x/api", 502, "Bad Gateway", {}, io.BytesIO(b'{"detail":"upstream"}'))
     assert cbf._why(e) == 'HTTP 502 Bad Gateway {"detail":"upstream"}'
     assert cbf._why(TimeoutError("timed out")) == "TimeoutError: timed out"
+
+
+@pytest.mark.parametrize("raw", [r for r in PARITY_RULES if r.get("when") and r["measure"] not in ("median", "mean")][:4])
+def test_a_days_stock_list_matches_that_days_number(root, raw):
+    """(owner 2026-12-08: a custom column's cell opens the stocks meeting it that day) the list comes from the same
+    block and masks as the history, so its size is the day's count."""
+    path, days, *_ = root
+    rule = bc.validate(raw)
+    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    cube.refresh()
+    hist = dict(cbf.history_cube(rule, cube, chunk=cbf.CHUNK))
+    for d in (days[-1], days[-40], days[702]):
+        if d not in hist:
+            continue
+        got = cbf.drill_day(rule, cube, d)
+        if rule["measure"] == "count":
+            assert got["total"] == hist[d]
+        assert len(got["items"]) == min(got["total"], cbf.DRILL_MAX)
+        vols = [it["v"] for it in got["items"]]
+        assert vols == sorted(vols, reverse=True)                       # biggest volume first
+        assert all(set(it) == {"t", "c", "pct", "v"} for it in got["items"])
+    assert cbf.drill_day(rule, cube, "1999-01-04")["items"] == []         # before the history
