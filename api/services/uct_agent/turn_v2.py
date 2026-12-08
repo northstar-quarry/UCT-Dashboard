@@ -464,28 +464,35 @@ def _note_refused(state: dict, cap: dict, target: Any, why: str) -> None:
 
 
 def not_done_lines(state: dict) -> list[str]:
-    """HONEST COMPLETION: one fixed sentence per (action, target) that did not happen this turn — a step refused, failed or
-    timed out (or never reported back), or a capability call the server refused — unless a LATER step of the same action
-    completed on the same target (or the refused target was no ref at all: the model's corrected retry). A card the member
-    declined is their own choice, already on screen: never listed. Never the model's words."""
+    """HONEST COMPLETION: ONE fixed sentence per thing the member asked for that did not happen — per (action, target) —
+    carrying the FINAL reason (AUDIT-2 12-08). The rule, over every attempt of the turn in the order it happened (each step,
+    and each capability call the server refused):
+      * the LATEST attempt on an (action, target) decides: done / query / a card still waiting or declined by the member
+        → no line; refused / failed / timed out / never reported back → a line with ITS reason;
+      * an attempt whose target was no ref at all (the server refused it as an unknown target) is the model correcting
+        itself: ANY later attempt of the same action supersedes it, and that attempt's own outcome is what counts.
+    Never the model's words."""
     steps = state.get("steps") or []
     valid = set(state.get("valid_refs") or ()) | set(state.get("aliases") or ())
-    misses = [{"at": i + 1, "action": s["action"], "target": s.get("target"), "why": s.get("why") or NOT_DONE_TIMEOUT}
-              for i, s in enumerate(steps)
-              if s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined")]
-    misses += list(state.get("server_refused") or [])
-    out, seen = [], set()
-    for m in sorted(misses, key=lambda m: m["at"]):
-        later = [s for s in steps[m["at"]:] if s["action"] == m["action"] and s.get("status") in ("done", "query")]
-        if any(s.get("target") == m["target"] or m["target"] not in valid for s in later):
+    attempts = []                                   # (order, action, target, why | None)
+    for i, s in enumerate(steps):
+        missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined")
+        attempts.append(((i, 1), s["action"], s.get("target"), (s.get("why") or NOT_DONE_TIMEOUT) if missed else None))
+    for r in state.get("server_refused") or []:    # refused before the step it would have been (`at` steps existed then)
+        attempts.append(((r["at"], 0), r["action"], r["target"], r["why"]))
+    attempts.sort(key=lambda a: a[0])
+    final: dict = {}
+    for k, (_, action, target, why) in enumerate(attempts):
+        if why is not None and target not in valid and any(a[1] == action for a in attempts[k + 1:]):
+            why = None                              # a no-ref attempt, superseded by the model's retry of the same action
+        final[(action, target)] = why               # the latest attempt on this (action, target) decides (first-seen order kept)
+    out = []
+    for (action, _target), why in final.items():
+        if why is None:
             continue
-        key = (m["action"], m["target"])
-        if key in seen:
-            continue
-        seen.add(key)
-        cap = (state.get("caps") or {}).get(m["action"]) or {}
-        what = _clean(cap.get("summary") or m["action"], 120).rstrip(" .")
-        out.append(f"Not done: {what} — {_clean(m['why'], 240).rstrip(' .')}.")
+        cap = (state.get("caps") or {}).get(action) or {}
+        what = _clean(cap.get("summary") or action, 120).rstrip(" .")
+        out.append(f"Not done: {what} — {_clean(why, 240).rstrip(' .')}.")
     return out[:MAX_NOT_DONE]
 
 

@@ -240,6 +240,7 @@ def test_the_same_action_and_target_is_said_ONCE_and_at_most_six_lines():
     for i in range(3):
         v2._note_refused(st, st["caps"]["chart.setType"], "c1", v2.NOT_DONE_ARGS)
     assert v2.not_done_lines(st) == [f"Not done: Change the chart type — {v2.NOT_DONE_ARGS}."]
+    st["valid_refs"] |= {f"x{i}" for i in range(10)}      # ten REAL targets (a no-ref one would be superseded by the next try)
     for i in range(10):
         v2._note_refused(st, st["caps"]["chart.setType"], f"x{i}", v2.NOT_DONE_TARGET)
     assert len(v2.not_done_lines(st)) == v2.MAX_NOT_DONE
@@ -318,3 +319,51 @@ def test_CONTINUITY_every_v2_step_event_names_the_turns_chat_and_only_step_event
     rx._with_conversation(seen.append, "ac_9")({"t": "paused", "id": "s1"})
     rx._with_conversation(seen.append, "ac_9")({"t": "step", "id": "s1"})
     assert seen == [{"t": "paused", "id": "s1"}, {"t": "step", "id": "s1", "conversationId": "ac_9"}]
+
+
+# ── AUDIT-2 HOLD 12-08 (H12 / H17 / H18 / H23) ────────────────────────────────────────────────
+def test_H12_ONE_line_per_thing_asked_with_the_FINAL_reason_a_no_ref_attempt_is_superseded_by_the_retry():
+    # the model named no real ref (server refusal), then retried on a real chart, which the browser refused: the member
+    # sees ONE line, the browser's reason for the retry
+    c = model(load("indicator__add"), R(step("indicator__add", "c7", {"defId": "sma"}, 1)),
+              R(step("indicator__add", "c1", {"defId": "sma"}, 2)), R(tx("ok")))
+    out = run(c, waiter({"status": "refused", "refusal": "that chart cannot take indicators"}))
+    assert out["envelope"]["not_done"] == ["Not done: Add an indicator — that chart cannot take indicators."]
+
+
+def test_H12_reverse_two_refusals_on_two_DIFFERENT_valid_targets_stay_TWO_lines():
+    c = model(load("chart__setTimeframe"), R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 1)),
+              R(step("chart__setTimeframe", "c2", {"timeframe": "W"}, 2)), R(tx("ok")))
+    out = run(c, waiter({"status": "refused", "refusal": "the left chart is locked"}, {"status": "refused", "refusal": "the right chart is locked"}))
+    assert out["envelope"]["not_done"] == ["Not done: Change the timeframe — the left chart is locked.",
+                                           "Not done: Change the timeframe — the right chart is locked."]
+
+
+def test_H12_the_same_target_refused_twice_is_ONE_line_with_the_LATEST_reason():
+    c = model(load("chart__setTimeframe"), R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 1)),
+              R(step("chart__setTimeframe", "c1", {"timeframe": "M"}, 2)), R(tx("ok")))
+    out = run(c, waiter({"status": "refused", "refusal": "no weekly data"}, {"status": "refused", "refusal": "no monthly data"}))
+    assert out["envelope"]["not_done"] == ["Not done: Change the timeframe — no monthly data."]
+
+
+def test_H17_a_DECLINED_card_of_SEVERAL_steps_lists_none_of_them():
+    c = model(load("chart__setTimeframe"),
+              R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 1), step("chart__setTimeframe", "c2", {"timeframe": "W"}, 2)), R(tx("Okay.")))
+    out = run(c, waiter({"status": "proposed"}), groups=True)
+    assert out["paused"] is True and len(out["state"]["awaiting"]["others"]) == 1
+    fin = v2.run_turn_v2(message="", context={}, history=[], caller=c, resume=out["state"],
+                         resume_result={"status": "refused", "refusal": "the member dismissed the card"})
+    assert [s["status"] for s in fin["envelope"]["steps"]] == ["refused", "refused"] and "not_done" not in fin["envelope"]
+
+
+def test_H18_a_round_cap_on_a_MIXED_last_round_is_the_plain_round_limit():
+    mixed = [R(step("chart__setType", "c1", {"type": "bogus"}, i), step("chart__setTimeframe", "c1", {"timeframe": "W"}, 100 + i)) for i in range(1, 8)]
+    out = run(model(load("chart__setType", "chart__setTimeframe"), *mixed), waiter(DONE))
+    assert out["usage"]["stopped"] == "round_limit" and out["envelope"]["reply"] == v2.ROUND_LIMIT
+
+
+def test_H23_a_group_timeout_keeps_a_PROPOSED_member_proposed_and_never_lists_it():
+    out = run(_three(), waiter({"status": "proposed"}, None), groups=True)
+    assert statuses(out) == [("chart.setTimeframe", "c1", "proposed"), ("chart.setType", "c1", "timeout"), ("chart.setTimeframe", "c2", "sent")]
+    assert out["envelope"]["not_done"] == [f"Not done: Change the chart type — {v2.NOT_DONE_TIMEOUT}.",
+                                           f"Not done: Change the timeframe — {v2.NOT_DONE_TIMEOUT}."]
