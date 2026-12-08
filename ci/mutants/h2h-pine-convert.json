@@ -1,0 +1,54 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "h2h 2026-12-08 H07: a Pine paste whose member's own words ask for a conversion is rebuilt by the JavaScript lane as a native indicator, the script carried as data, every Pine call it rebuilt named by the door; any other paste is opened as written with the conversion offered. Each break must turn tests/test_h2h_pine_convert.py red.",
+ "mutants": [
+  {
+   "id": "PC1",
+   "mutant": "a convert ask is never routed to the JavaScript lane",
+   "file": "api/services/definition_conversation.py",
+   "from": "        if js_open and (code_paste.asks_to_convert(words) or not_admitted) and another_call_fits() and not (",
+   "to": "        if False and (code_paste.asks_to_convert(words) or not_admitted) and another_call_fits() and not (",
+   "rail": "python -m pytest tests/test_h2h_pine_convert.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "PC2",
+   "mutant": "the converted reply does not name the Pine calls",
+   "file": "api/services/definition_conversation.py",
+   "from": "                said = sc.said_with_line(converted.get(\"reply\"), code_paste.converted_line(words), sjs.REPLY_MAX_CHARS)",
+   "to": "                said = str(converted.get(\"reply\") or \"\")",
+   "rail": "python -m pytest tests/test_h2h_pine_convert.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "PC3",
+   "mutant": "the paste opened as written is not offered the conversion",
+   "file": "api/services/definition_conversation.py",
+   "from": "                said = sc.said_with_line(answer.get(\"reply\"), code_paste.CONVERT_OFFER)",
+   "to": "                said = answer.get(\"reply\")",
+   "rail": "python -m pytest tests/test_h2h_pine_convert.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "PC4",
+   "mutant": "the JavaScript lane is handed the member's words, not the script as data with the convert task",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    if code_paste.kind_of(message) == code_paste.PINE:",
+   "to": "    if False:",
+   "rail": "python -m pytest tests/test_h2h_pine_convert.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "PC5",
+   "mutant": "a convert word inside the script counts as the member's ask",
+   "file": "api/services/code_paste.py",
+   "from": "    said = message[:m.start()] if m else \"\"",
+   "to": "    said = message",
+   "rail": "python -m pytest tests/test_h2h_pine_convert.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "PC6",
+   "mutant": "the call list keeps only the first call",
+   "file": "api/services/code_paste.py",
+   "from": "        if name not in seen:\n            seen.append(name)",
+   "to": "        if not seen:\n            seen.append(name)",
+   "rail": "python -m pytest tests/test_h2h_pine_convert.py -q -p no:cacheprovider"
+  }
+ ]
+}

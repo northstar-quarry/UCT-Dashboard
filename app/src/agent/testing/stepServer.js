@@ -32,6 +32,13 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
     const raw = script[srv.idx++]
     const item = typeof raw === 'function' ? raw(ctx()) : raw
     if (!item) { srv.stream?.close(); return }
+    // V2 STRUCTURED ASK: `{ ask: { text, choices } }` — the server's `clarify` final (turn_v2._final_ask)
+    if (item.ask !== undefined) {
+      srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: 70 + srv.idx, usage: { citations: [] },
+        envelope: { disposition: 'clarify', reply: '', question: item.ask, ops: [], unsupported_category: null, planner: 'v2', steps: [] } })
+      srv.stream.close()
+      return
+    }
     if (item.reply !== undefined) {
       srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: 70 + srv.idx, usage: { citations: item.sources || [] },
         envelope: { disposition: 'answer', reply: item.reply, question: null, ops: [], unsupported_category: null, planner: 'v2', steps: [] } })

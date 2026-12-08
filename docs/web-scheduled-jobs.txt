@@ -1,0 +1,319 @@
+# Every scheduled job the backend registers, and where it runs. Read tools/web_jobs_census.py first.
+# <file>::<job id or function name> | leader | jobs | other | why
+# `leader` = beside member requests. That count only goes down (tests/test_web_jobs_census.py LEADER_CEILING).
+api/flow_backup.py::flow_db_backup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/flow_gap_autofill.py::flow_gap_autofill_walkback | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/flow_gap_autofill.py::flow_gap_autofill_walkback_sat | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/flow_gap_autofill.py::run_fill | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/flow_tape_spool.py::tape_spool_sweep | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/flow_tape_spool.py::tape_spool_sweep_close | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/flow_worker_main.py::alpha_gold_eod_summary | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::auto_push_scan_accum | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::auto_push_scan_single | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::cream_eod | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::cream_eod_catchup | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_db_wal_tripwire | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_exposure_history | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_integrity_canary | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_integrity_canary_full | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_nightly_backup | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_nightly_prune | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::flow_opt_aggregate | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::oi_massive_capture | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::oi_morning_catchup | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::oi_morning_push | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::oi_snapshot_daily | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/flow_worker_main.py::weekly_flow_push | other | registered by flow_worker_main.py's own scheduler: flow-worker serves no member request
+api/j2_attachments_backup.py::j2_attachments_backup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/main.py::<dynamic@7877> | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::_buzz_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::_run_index_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::_run_list_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::_run_prewarm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::_run_warm_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::activity_log_retention | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::agent_ledger_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ai_search_briefings_postmarket | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ai_search_briefings_premarket | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ai_search_weekly_deep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_bars_freshness | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_lifecycle_expire | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_rating_change_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_remind | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_catalyst_match_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_document_arrival | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_event_proximity_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_indicator_condition_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_position_risk_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_price_level_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_rating_change_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_regime_change_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_taxonomy_scan_membership_dark | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::alert_webhooks_drain | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::bars_nightly_refresh | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::bars_split_repair_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_brief_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_dividends_refresh | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_eod_row_check | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_eod_row_check_morning | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_external_capture | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_external_report | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_forward_seal_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_history_backfill_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_live_intraday_sample | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_live_preopen_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_live_tip | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_live_universes_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_nhnl_extend | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_nhnl_extend_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_ohlc_intraday_agg | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_putcall_fill | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_putcall_fill_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_universe_monitor_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::breadth_universe_monitor_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_bias_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_canary_sync | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_fidelity_audit | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_fleet_monitor | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_live_sentinel | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_live_sentinel_daily_pulse | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_live_sentinel_drill | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_live_sentinel_weekly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_recent_orders_poll | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_sync_due | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_sync_nightly_reconcile | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::broker_sync_warming | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::buzz_poll | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cache_snapshot_save | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::calendar_alerts_evening | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::calendar_alerts_morning | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::calendar_week_post | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::call_recap_batch_reap | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::call_recap_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_amc_burst | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_amc_burst_hunt | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_autotune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_coverage_audit | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_eod_final_hunt | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_morning_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_premarket | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_premarket_health | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_premarket_hunt | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_premarket_late | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_preopen | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::catalyst_rule_learner | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::chart_iq_pack_behind_evening | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::chart_iq_pack_behind_morning | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::chart_iq_pack_evening | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::chart_iq_pack_morning | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::chart_iq_pack_sync | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::churn_risk_check | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::company_news_fmp | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::company_news_percompany | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::company_news_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::compass_health_email | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::confluence_refresh | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_daily_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_finer_reports | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_legacy_backfill | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_narrative_prewarm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_narrative_prewarm_retry | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_weekly_refresh | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_weekly_retry_1 | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::cot_weekly_retry_2 | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::d2_dual_compute_warm_reader | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_eod | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_eow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_flatfile_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_intraday_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_intraday_roll | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_intraday_scanner | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_intraday_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::darkpool_massive_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desk_article_audit | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desk_cover_retry | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desk_daily_session_process | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desk_daily_session_safety | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desk_session_audit | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desk_session_insights | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::desktop_events_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::discord_chart_hot_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::discord_flow_daily_stats | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::discord_flow_hot_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::discord_index_close | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::discord_index_close_retry | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::discord_render_smoke | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::dividends_market_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::earnings_analysis_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::earnings_calendar_audit | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::earnings_calendar_snapshot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::earnings_preview_batch_reap | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::earnings_preview_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::earnings_source_health | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::estimate_history_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::estimate_history_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::estimate_history_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::exposure_gate_watch | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::fed_watch_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::filing_search_reindex | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::filing_search_reindex_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::filing_search_reindex_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::filings_feed_poll | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::floor_daily_heartbeat | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::floor_premarket_brief | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::floor_signal_cycle | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::flow_nightly_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ftd_ingest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ftd_ingest_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ftd_ingest_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ftd_market_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::fund_holders_nport_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::fund_holders_nport_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::fund_holders_nport_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::fundamentals_reporters_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::fundamentals_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::group_stats_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::group_stats_evening | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::implied_backfill_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::implied_move_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::indicator_alert_shadow_cycle | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::indicator_alert_silence_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::indicator_find_more | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::indicator_recheck | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::indicator_support_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::insider_clusters_sec_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::insider_clusters_sec_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::insider_clusters_sec_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::insider_market_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ipo_maintenance_weekly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::iv_history_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::iv_rank_leaders_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::iv_rank_leaders_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::iv_rank_leaders_evening | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::j2_doc_pending_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::j2_ocr_recovery_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::level_history_daily_record | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::llm_budget_watch | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::llm_spend_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::logo_miss_retry | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::malloc_trim | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::market_tide_history_capture | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::market_tide_history_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::market_tide_rth_warm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::mrr_snapshot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::nightly_side_heal | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::note_sync_due | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::note_sync_follow_up | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::note_sync_full_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::notebook_passed_setups_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::notebook_semantic_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::notebook_slo_check | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::notebook_slo_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::notebook_tweet_capture_confirm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::notebook_tweet_capture_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::oi_market_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::oi_snapshot_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::optionsflow_etf_replica_reconcile | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::panel_prewarm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::pattern_vision_batch_reap | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::pattern_vision_judge | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::patterns_leaders_scan | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::patterns_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::patterns_recompute_stats | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::patterns_track_outcomes | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::patterns_universe_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::patterns_universe_scan | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::prebuilt_watchlists_refresh | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ratings_percentile_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::records_prewarm_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::records_prewarm_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::records_prewarm_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_discord_post | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_discord_post_retry | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_evidence_pull | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_history_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_history_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_history_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_history_stale_watchdog | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_lists_catchup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_lists_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_lists_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::rs_rankings_body_warm_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_analyst_pass | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_earnings_dates | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_finviz_universe | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_fund_trends_evening | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_insider_capture | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_live_tier | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_nightly_watchdog | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_opt_flow_pull | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_premarket_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_scan_hits_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_scan_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_scan_sweep_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_scan_sweep_live | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_screen_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_side_pulls_catchup_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_snapshot_nightly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_snapshot_resume | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::screener_spec_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::sec_13f_list_refresh | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::session_cleanup | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::setup_grade_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::signature_sweep | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ssetf_nightly_rebuild | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::study_gen_detections | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::study_reminders | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::study_weekly_close | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::substack_poll_hourly | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::substack_poll_sunday_burst | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::theme_engine_improve | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::theme_engine_orphans | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::theme_index_prewarm | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::ticker_types_daily_sync | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::transcript_index_boot | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::transcript_keyword_alerts | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tsdr_lessons_tick | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_cleanup_daily | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_burst_amc | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_burst_close | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_burst_premarket | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_regular_midday | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::tweet_poll_slow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::voice_audio_cache_purge | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::watchlist_daily_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::watchlist_weekly_digest | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::wire_coverage_monitor | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::wire_detector | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::wire_detector_slow | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::wire_freshness_watchdog | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/massive_flatfiles_worker.py::_wrapped | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/authdb_backup.py::authdb_backup_6h | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/authdb_backup.py::authdb_backup_catchup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/authdb_backup.py::authdb_backup_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/chart_monitor/deadman.py::_job | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/fundamentals_pit/schedule.py::<dynamic@55> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/fundamentals_pit/schedule.py::<dynamic@57> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/fundamentals_pit/schedule.py::<dynamic@59> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/attachment_gc.py::j2_attachment_gc | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/books_audit.py::j2_books_audit_weekly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/earnings_followup.py::<dynamic@511> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/earnings_followup.py::notebook_earnings_followup_catch_up | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/entry_context.py::run_after_broker_sync_blocking | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/entry_context.py::run_sweep_blocking | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/excursion_jobs.py::j2_excursion_backfill | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/note_tasks.py::<dynamic@582> | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/note_tasks.py::notebook_task_reminders_catch_up | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/notes.py::j2_trash_purge | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/routine_reminders.py::body | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/journal_two/similar_matches.py::run_nightly_blocking | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/marketcap/schedule.py::_job | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/measurement_window.py::measurement_window_bars_gate | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/measurement_window.py::measurement_window_finalize | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/measurement_window.py::measurement_window_sample | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/measurement_window.py::measurement_window_sample_close | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/related_peers.py::related_peers_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/store_backup.py::store_backup_catchup | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/store_backup.py::store_backup_nightly | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/tombstone_sweep.py::account_tombstone_sweep | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
+api/services/wisdom/registry.py::run_job | leader | registered from a service module; which process starts it is not yet reviewed, so it is counted on the leader
