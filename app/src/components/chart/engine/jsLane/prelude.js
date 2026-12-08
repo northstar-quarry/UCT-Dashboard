@@ -48,7 +48,7 @@ function __pack(hex) {
   return tb * 16777216 + b * 65536 + g * 256 + r;
 }
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
-var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline"];
+var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
 function __checkOutputs(outs) {
   var keys = Object.keys(outs);
@@ -67,8 +67,8 @@ function __checkOutputs(outs) {
       if (!Array.isArray(bt) || bt.length !== 2 || bt[0] === bt[1]) __refuse("script:output", who + ": a fill needs between: [<edge>, <edge>], two different outputs or built-in series");
       for (var e = 0; e < 2; e++) {
         var edge = bt[e], eo = outs[edge];
-        var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
-        if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram or value output nor one of " + __BUILTIN.join(", "));
+        var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value", "area", "step"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
+        if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram, area, step or value output nor one of " + __BUILTIN.join(", "));
       }
     }
   }
@@ -546,8 +546,8 @@ function __run(IN) {
     // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
     var ls3 = od.style !== undefined ? od.style : od.lineStyle;
     // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
-    if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "hline")) m3.lineStyle = String(ls3);
-    if ((t3 === "line" || t3 === "histogram") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
+    if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "step" || t3 === "hline")) m3.lineStyle = String(ls3);
+    if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");

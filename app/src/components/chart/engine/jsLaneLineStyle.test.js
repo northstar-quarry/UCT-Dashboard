@@ -58,3 +58,17 @@ describe('a JavaScript line draws its declared style and width', () => {
     expect(plot(defOf("r: { type: 'line', width: 99 }").def, 'r').width).toBe(2)
   })
 })
+
+describe('a JavaScript area and step draw as the formula lane draws them', () => {
+  it('area is an area plot, step a stepline that keeps its dash style and width', () => {
+    const { def } = defOf("r: { type: 'area', color: '#2962ff' }, h: { type: 'step', style: 'dotted', width: 3 }")
+    expect(plot(def, 'r')).toMatchObject({ style: 'area' })
+    expect(plot(def, 'h')).toMatchObject({ style: 'stepline', lineStyle: 'dotted', width: 3 })
+    expect(validateDefinition(def).errors || []).toEqual([])
+  })
+
+  it('an area or a step can be a fill edge', () => {
+    const { def } = defOf("r: { type: 'area' }, h: { type: 'step' }, band: { type: 'fill', between: ['r', 'h'], color: '#26a69a33' }")
+    expect(def.plots.find((p) => p.fill)).toBeTruthy()
+  })
+})
