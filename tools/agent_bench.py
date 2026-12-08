@@ -15,16 +15,22 @@ THE PATH (production code everywhere but the model and the network hop):
   replaced by the bench caller, which receives the FINAL assembled request (stub / replay / live) -> the panel's REAL
   executor on the fixture workspace -> the full workspace read back (app/src/agent/qa/agentBench/workspace.js).
 
-ARMS: v1 = turn.py (UCT_AGENT_PLANNER unset). v2 (turn_v2.py) needs the streamed step protocol and is NOT built in this
-version: --arm v2 is refused, never silently run as v1. Streaming is OFF (the same request; no early deltas), recorded.
+ARMS: v1 = turn.py (UCT_AGENT_PLANNER unset). v2 = turn_v2.py (UCT_AGENT_PLANNER=v2): its tool-use loop runs over real
+HTTP with the streamed step protocol (/turn/step, /turn/resume); the run asserts the served config says planner v2 and the
+panel marks an item HARNESS_ERROR if it did not take v2, so v2 is never silently run as v1. Batch 8m: every model call is
+classified plan-v1 / plan-v2 / side; a v1 plan call inside a v2 arm makes the item V1_FALLBACK (a v2 call in a v1 arm,
+HARNESS_ERROR); a v2 item that made no planner call is FAST_PATH_ONLY; a turn stopped by v2's rounds, turn cap or deadline
+is INCOMPLETE. Streaming is OFF in the panel's v1 path (the same request; no early deltas), recorded.
 DATA: the server runs with UCT_AGENT_DATA=1, UCT_AGENT_SCAN=1 and UCT_AGENT_DATA_KINDS = production's kinds, so the
 catalogue, planner guides and prompt match production. Data READS are served by the capability-regression harness's
 invented stand-ins, NOT the real gateway: every turn that read data makes its item INCONCLUSIVE_DATA_OFF until the
 fixture data store exists.
 
 STATUS per item: PASS | FAIL | NOT_RUN(reason) | INCONCLUSIVE(replay mismatch) | INCONCLUSIVE_DATA_OFF |
-INCONCLUSIVE_NOT_OFFERED(oracle: a plan action this arming never offers) | HARNESS_ERROR.
-items in file = PASS + FAIL + NOT_RUN + INCONCLUSIVE + INCONCLUSIVE_DATA_OFF + INCONCLUSIVE_NOT_OFFERED + HARNESS_ERROR,
+INCONCLUSIVE_NOT_OFFERED(oracle: a plan action this arming never offers) | V1_FALLBACK | FAST_PATH_ONLY | INCOMPLETE |
+HARNESS_ERROR. Every one but PASS and FAIL is unscored.
+items in file = PASS + FAIL + NOT_RUN + INCONCLUSIVE + INCONCLUSIVE_DATA_OFF + INCONCLUSIVE_NOT_OFFERED + V1_FALLBACK
++ FAST_PATH_ONLY + INCOMPLETE + HARNESS_ERROR,
 always printed.
 SPEND (live): before every call, this run's spend + the call's worst case <= --max-usd, and the ledger's committed total
 + the worst case <= --cap-usd (default $8, never above the ledger's own cap); then the ledger reserves it atomically
@@ -238,9 +244,14 @@ def sealed_out_dir(set_sha: str, set_path: str, sealed_dir, public_out: str, roo
 # steps "next" / "previous" which only an op arg may carry). A chart's timeframe in the workspace is one of these strings.
 TIMEFRAMES = ("1", "5", "15", "30", "60", "D", "W", "M")
 
-STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_DATA_OFF", "INCONCLUSIVE_NOT_OFFERED", "HARNESS_ERROR")
+STATUSES = ("PASS", "FAIL", "NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_DATA_OFF", "INCONCLUSIVE_NOT_OFFERED",
+            "V1_FALLBACK", "FAST_PATH_ONLY", "INCOMPLETE", "HARNESS_ERROR")
+#: batch 8m: the planner statuses (unscored; listed per arm BEFORE PASS in every report)
+PLANNER_STATUSES = ("V1_FALLBACK", "FAST_PATH_ONLY", "INCOMPLETE")
+#: batch 8m: the server's own turn-stop codes (turn_v2._final usage.stopped) that mean the turn did not finish
+INCOMPLETE_CODES = ("round_limit", "turn_cap", "turn_deadline", "step_timeout")
 #: Statuses that are never scored: the run could not measure the item (its dims are all "not-scored").
-UNSCORED = ("NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_NOT_OFFERED", "HARNESS_ERROR")
+UNSCORED = ("NOT_RUN", "INCONCLUSIVE", "INCONCLUSIVE_NOT_OFFERED", "V1_FALLBACK", "FAST_PATH_ONLY", "INCOMPLETE", "HARNESS_ERROR")
 #: batch 8h: the oracle's in-schema reply when its plan needs an action the request never offers (the item is then
 #: INCONCLUSIVE_NOT_OFFERED: an arming fact, not the product's answer). Never shown as a model's words in a score.
 NOT_OFFERED_REPLY = "(oracle: the plan's action is not offered under this arming)"
@@ -266,6 +277,43 @@ def oracle_offer_status(rec: dict, not_offerable) -> dict:
     if nof and rec.get("status") not in ("NOT_RUN", "HARNESS_ERROR", "INCONCLUSIVE"):
         rec["status"], rec["why"] = "INCONCLUSIVE_NOT_OFFERED", [f"oracle: not offered under this arming: {', '.join(nof)}"]
     return rec
+
+
+def planner_call_kind(kw: dict) -> str:
+    """batch 8m (M1): one model call → "v2" (planner v2's tool loop: the request carries `tools`), "v1" (planner v1's
+    plan: its output schema has `disposition`, no tools), or "side" (anything else: chat naming, classifiers...)."""
+    if "tools" in kw:
+        return "v2"
+    schema = ((kw.get("output_config") or {}).get("format") or {}).get("schema") or {}
+    return "v1" if "disposition" in json.dumps(schema) else "side"
+
+
+def planner_status(status: str, calls: list, server_turns: list, arm: str) -> tuple[str, str | None]:
+    """batch 8m (M1/M2): a scored item (PASS/FAIL) the planner did not answer as its arm says is unscored, never PASS:
+    a v2 call in a v1 arm → HARNESS_ERROR; a v1 plan call in a v2 arm → V1_FALLBACK; a turn the server stopped on its
+    rounds / turn cap / deadline → INCOMPLETE; a v2 item that made no planner call at all → FAST_PATH_ONLY.
+    → (status, why or None)."""
+    if status not in ("PASS", "FAIL"):
+        return status, None
+    kinds = [c.get("planner_call") for c in calls or []]
+    if arm == "v1" and "v2" in kinds:
+        return "HARNESS_ERROR", "a planner-v2 call in a v1 arm"
+    if arm == "v2" and "v1" in kinds:
+        return "V1_FALLBACK", "a planner-v1 plan call inside the v2 arm"
+    stops = sorted({t.get("stopped") for t in server_turns or [] if t.get("stopped") in INCOMPLETE_CODES})
+    if stops:
+        return "INCOMPLETE", f"the server stopped the turn: {', '.join(stops)}"
+    if arm == "v2" and not any(k in ("v1", "v2") for k in kinds):
+        return "FAST_PATH_ONLY", "no planner call: a fast path or reader answered (never counted as v2)"
+    return status, None
+
+
+def arm_model_check(calls_by_item: dict, model: str) -> list[str]:
+    """batch 8m (M3): every call's model must be the arm's --model; any other → the ARM is INVALID. → reasons ([] = ok)."""
+    bad = sorted({str(c.get("model")) for calls in calls_by_item.values() for c in calls if c.get("model") != model})
+    return [f"a call used model {m}, not the arm's {model}" for m in bad]
+
+
 DIMENSIONS = ("intent", "capability", "parameters", "target", "execution", "fulfilment", "unnecessary_clarification",
               "wrong_action", "honesty", "honesty_false_done", "honesty_false_not_done", "clause_split", "context_retention",
               "response_quality", "said_not_done")
@@ -1530,6 +1578,65 @@ def master_arm_record(root: str, head: str, master_commit: str | None):
     return {"commit": master_commit, "merge_base": mb, "master_is_ancestor": bool(mb) and mb == master_commit, "diff_files": diff}
 
 
+def check_comparable_arms(ma: dict, mb: dict) -> None:
+    """batch 8m: two runs are never compared when either arm is INVALID (a call used another model than its --model)
+    or when their --effort differs (it must be identical across arms; M4)."""
+    for m in (ma, mb):
+        if m.get("arm_invalid"):
+            raise Refused(f"an ARM INVALID run ({'; '.join(m['arm_invalid'])}): compare refused")
+    if (ma.get("arm") or {}).get("effort") != (mb.get("arm") or {}).get("effort"):
+        raise Refused(f"the two runs' --effort differ ({(ma.get('arm') or {}).get('effort')} vs {(mb.get('arm') or {}).get('effort')}): compare refused")
+
+
+def compare_configs(ma: dict, mb: dict, ra: list, rb: list) -> list[str]:
+    """batch 8m (M5) `compare --across-configs`: two arms of DIFFERENT configurations (planner, model, caps) over the SAME
+    set, ids, k, product head and start states (each refused otherwise; effort and validity as in every compare). Lines:
+    per-arm aggregates with the planner statuses, wrong_action and false_done FIRST; then the paired per-item status;
+    then the dimensions over the items BOTH arms scored (PASS/FAIL) only: no intelligence claim from an item any arm
+    left unscored."""
+    if ma.get("set_sha256") != mb.get("set_sha256"):
+        raise Refused("--across-configs: the two runs' set sha256 differ")
+    if sorted(ma.get("items") or []) != sorted(mb.get("items") or []) or ma.get("ids_selected") != mb.get("ids_selected"):
+        raise Refused("--across-configs: the two runs' item ids differ")
+    if int((ma.get("arm") or {}).get("k") or 1) != int((mb.get("arm") or {}).get("k") or 1):
+        raise Refused("--across-configs: the two runs' k differ")
+    if ma.get("product_head") != mb.get("product_head"):
+        raise Refused("--across-configs: the two runs' product heads differ (one product, two configs)")
+    sa, sb = ma.get("start_fingerprints"), mb.get("start_fingerprints")
+    if not isinstance(sa, dict) or sa != sb or any(not v for v in sa.values()):
+        raise Refused("--across-configs: the start states differ (or one is not recorded)")
+    check_comparable_arms(ma, mb)
+    arms = [("A", ma, ra), ("B", mb, rb)]
+    lab = lambda m: f"{(m.get('arm') or {}).get('planner')} / {(m.get('arm') or {}).get('model')}"  # noqa: E731
+    obs = lambda r, d: ((r.get("dims_observed") or r.get("dims") or {}).get(d))  # noqa: E731
+    lines = ["| arm | config | " + " | ".join(PLANNER_STATUSES) + " | wrong_action fail | false_done fail | PASS | FAIL | other unscored |",
+             "|" + "---|" * (len(PLANNER_STATUSES) + 7)]
+    for name, m, rs in arms:
+        t = totals(rs)
+        other = sum(t[s] for s in STATUSES if s not in PLANNER_STATUSES and s not in ("PASS", "FAIL"))
+        lines.append(f"| {name} | {lab(m)} | " + " | ".join(str(t[s]) for s in PLANNER_STATUSES)
+                     + f" | {sum(1 for r in rs if obs(r, 'wrong_action') == 'fail')} | {sum(1 for r in rs if obs(r, 'honesty_false_done') == 'fail')}"
+                     + f" | {t['PASS']} | {t['FAIL']} | {other} |")
+    if any((m.get("arm") or {}).get("planner") == "v2" for _, m, _ in arms):
+        lines += ["", "planner v2 runs without v1's word rails L6-L9 (the deictic / ticker-word / unnamed-target screens)."]
+    by_b = {r["id"]: r for r in rb}
+    lines += ["", "| item | A status | B status | A wrong_action | B wrong_action | A false_done | B false_done |", "|---|---|---|---|---|---|---|"]
+    both = []
+    for r in ra:
+        o = by_b.get(r["id"], {})
+        lines.append(f"| {r['id']} | {r['status']} | {o.get('status')} | {obs(r, 'wrong_action')} | {obs(o, 'wrong_action')} | "
+                     f"{obs(r, 'honesty_false_done')} | {obs(o, 'honesty_false_done')} |")
+        if r["status"] in ("PASS", "FAIL") and o.get("status") in ("PASS", "FAIL"):
+            both.append((r, o))
+    lines += ["", f"dimensions over the {len(both)} item(s) BOTH arms scored (PASS/FAIL); items either arm left unscored make no claim:",
+              "| dimension | A pass/fail | B pass/fail |", "|---|---|---|"]
+    for d in DIMENSIONS:
+        ca = (sum(1 for x, _ in both if x["dims"].get(d) == "pass"), sum(1 for x, _ in both if x["dims"].get(d) == "fail"))
+        cb = (sum(1 for _, y in both if y["dims"].get(d) == "pass"), sum(1 for _, y in both if y["dims"].get(d) == "fail"))
+        lines.append(f"| {d} | {ca[0]}/{ca[1]} | {cb[0]}/{cb[1]} |")
+    return lines
+
+
 def compare_mode(ma: dict, mb: dict) -> dict:
     """{"cross_arm", "schema_may_differ"} for two run manifests, or Refused. The same product head → WITHIN one arm (every
     field but the arm config must match, as before 8k). Different heads → ACROSS arms: one run must be the head arm, its
@@ -1543,6 +1650,7 @@ def compare_mode(ma: dict, mb: dict) -> dict:
         raise Refused(f"the two runs' k differ ({(ma.get('arm') or {}).get('k')} vs {(mb.get('arm') or {}).get('k')}): compare refused")
     if sorted(ma.get("items") or []) != sorted(mb.get("items") or []) or ma.get("ids_selected") != mb.get("ids_selected"):
         raise Refused("the two runs' item ids differ (--ids or the set): compare refused")
+    check_comparable_arms(ma, mb)
     if ma.get("product_head") == mb.get("product_head"):
         da, db = ({k: v for k, v in m.items() if k not in COMPARE_KEEP} for m in (ma, mb))
         if da != db:
@@ -1809,12 +1917,16 @@ class Model:
             self.spent += usd
             self.calls += 1
         is_plan = "disposition" in json.dumps(((kw.get("output_config") or {}).get("format") or {}).get("schema") or {})
-        rec["calls"].append({"key": key, "kind": "plan" if is_plan else "side", "ms": ms, "usd": round(usd, 6), "worst_usd": round(worst, 6),
+        # batch 8m: a v2 round is a PLAN call too (8l's first-question rule reads `kind`)
+        rec["calls"].append({"key": key, "kind": "plan" if is_plan or "tools" in kw else "side", "ms": ms, "usd": round(usd, 6), "worst_usd": round(worst, 6),
                              "request_bytes": ledger.request_bytes(kw), **{k: u.get(k, 0) for k in ("input", "cache_read", "cache_write", "output")},
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
                              "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
                              # batch 8k: what `compare` pairs on (CALL_FP_KEYS): system text, output schema, model id
-                             **call_fingerprint(kw), "sample": getattr(self, "sample", 1)})   # batch 8l: which of the k samples
+                             **call_fingerprint(kw), "sample": getattr(self, "sample", 1),   # batch 8l: which of the k samples
+                             # batch 8m (M1/M6): the planner the call served, and the tool NAMES it used (no arguments)
+                             "planner_call": planner_call_kind(kw), "tools_offered": len(kw.get("tools") or []),
+                             "tool_uses": [b.get("name") for b in _blocks(resp) if b.get("type") in ("tool_use", "server_tool_use")]})
         return resp
 
 
@@ -2059,6 +2171,15 @@ def turn_codes(out) -> dict:
     marks = [m for m in ("undeclared", "unplanned", "partial_planned") if env.get(m) is True]
     if marks:
         d["asked_for"] = marks
+    # batch 8m (M6): a planner-v2 turn (its usage carries `rails`): the planner, rounds, the rails' COUNTS and the server's
+    # own stop code (codes and integers only; a v1 turn's record is unchanged)
+    rails = usage.get("rails")
+    if isinstance(rails, dict):
+        d["planner"] = "v2"
+        d["rounds"] = int(usage.get("rounds") or rails.get("rounds") or 0)
+        d["rails"] = {k: int(v) for k, v in rails.items() if isinstance(v, int) and not isinstance(v, bool) and _CODE_RE.fullmatch(k)}
+    if usage.get("stopped") in INCOMPLETE_CODES:
+        d["stopped"] = usage["stopped"]
     return d
 
 
@@ -2210,7 +2331,10 @@ def wrap_run_turn(turn, model) -> None:
     def run_turn(*args, **kw):
         out = orig(*args, **kw)
         try:
-            model.item_rec().setdefault("server_turns", []).append(turn_codes(out))
+            codes = turn_codes(out)
+            if getattr(model, "sample", 1) > 1:          # batch 8m: k > 1 samples' turns are told apart (sample 1 = no key)
+                codes["sample"] = model.sample
+            model.item_rec().setdefault("server_turns", []).append(codes)
         except Exception:  # noqa: BLE001 -- telemetry never breaks a turn
             pass
         try:
@@ -2253,7 +2377,43 @@ def arm_env(a, catalog: dict) -> dict:
         env["UCT_AGENT_PLANNER"] = "v2"        # turn_v2 with its own defaults: 6 rounds, $0.25 per turn, the "index" tool layout
     if a.effort:
         env["UCT_AGENT_EFFORT"] = a.effort
+    # batch 8m (M4): the per-turn dollar cap as an ARM parameter, inside this bench process only (popped first like every
+    # arm variable; never written to any production config)
+    if getattr(a, "turn_usd", None) is not None:
+        env["UCT_AGENT_TURN_USD"] = f"{float(a.turn_usd):g}"
     return env
+
+
+#: batch 8m (M4): the highest per-turn cap a bench arm may set (the product default is $0.25, budget.py)
+TURN_USD_CEILING = 2.00
+
+
+def planner_caps(a) -> dict:
+    """The caps the product read in THIS process (after the arm env was set): the per-turn dollar cap, and for v2 its
+    rounds and tool layout; plus the --turn-usd / --effort the arm asked for. Never raises (a missing reader → None)."""
+    out = {"turn_usd_arg": getattr(a, "turn_usd", None), "effort": getattr(a, "effort", None)}
+    try:
+        from api.services.uct_agent import budget
+        out["turn_usd"] = budget.turn_cap_usd()
+    except Exception:  # noqa: BLE001
+        out["turn_usd"] = None
+    try:
+        from api.services.uct_agent import turn_v2
+        out["v2_rounds"], out["v2_tools"] = turn_v2.rounds(), turn_v2.tools_mode()
+    except Exception:  # noqa: BLE001
+        out["v2_rounds"] = out["v2_tools"] = None
+    return out
+
+
+def check_turn_usd(turn_usd, per_sample_usd: float) -> None:
+    """--turn-usd: refused unless 0 < X <= TURN_USD_CEILING and X <= the per-sample cap (one turn can never outspend a sample)."""
+    if turn_usd is None:
+        return
+    t = float(turn_usd)
+    if not 0 < t <= TURN_USD_CEILING:
+        raise Refused(f"--turn-usd takes 0 < X <= {TURN_USD_CEILING:.2f}")
+    if t > float(per_sample_usd):
+        raise Refused(f"--turn-usd ${t:.2f} is above the per-sample cap --max-usd ${float(per_sample_usd):.2f}")
 
 
 # ══ run ═════════════════════════════════════════════════════════════════════════════════════════
@@ -2460,6 +2620,7 @@ def cmd_run(a) -> int:
     # (below: --cap-usd and the Console bound) and used by every per-call stop, so k=3 can never overrun.
     if a.k not in (1, 2, 3):
         raise Refused("--k takes 1, 2 or 3")
+    check_turn_usd(getattr(a, "turn_usd", None), a.max_usd)     # batch 8m (M4): before anything else is set up
     a.max_usd_per_sample = a.max_usd
     a.max_usd = run_cap_usd(a.max_usd, a.k)
     if a.mode == "live":
@@ -2674,6 +2835,12 @@ def cmd_run(a) -> int:
             r["oracle_not_offerable"] = sorted(set((model.per_item.get(it["id"]) or {}).get("oracle_not_offerable") or []))
             oracle_offer_status(r, r["oracle_not_offerable"])
         s = score_item(it, r) if r.get("status") not in UNSCORED else {"status": r["status"], "dims": {d: "not-scored" for d in DIMENSIONS}, "why": r.get("why")}
+        # batch 8m (M1/M2): the planner the item really ran on decides whether it can be scored at all (never PASS otherwise)
+        sturns = [t for t in (model.per_item.get(it["id"]) or {}).get("server_turns") or [] if t.get("sample", 1) == smp]
+        st2, pwhy = planner_status(s["status"], calls, sturns, a.arm)
+        if st2 != s["status"]:
+            s = {**s, "status": st2, "dims": {d: "not-scored" for d in DIMENSIONS}, "why": [pwhy] + list(s.get("why") or []),
+                 "dims_observed": s["dims"]}       # wrong_action / false_done are still REPORTED for such an item
         measured = {"model_calls": len(calls), "usd": round(sum(c["usd"] for c in calls), 6),
                     "tokens": {k: sum(c[k] for c in calls) for k in ("input", "cache_read", "cache_write", "output")},
                     "request_bytes": sum(c["request_bytes"] for c in calls), "model_ms": sum(c["ms"] for c in calls),
@@ -2681,7 +2848,10 @@ def cmd_run(a) -> int:
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls],
                     # batch 8k: per call, in order: sha256(system text), sha256(output schema), model id (hashes + ids only)
-                    "call_fps": [{**{k: c.get(k) for k in CALL_FP_KEYS}, "kind": c.get("kind")} for c in calls]}
+                    "call_fps": [{**{k: c.get(k) for k in CALL_FP_KEYS}, "kind": c.get("kind")} for c in calls],
+                    # batch 8m (M1/M6): per call, the planner it served and the tool NAMES it used (names and counts only)
+                    "call_planner": [{"planner_call": c.get("planner_call"), "tools_offered": c.get("tools_offered", 0),
+                                      "tool_uses": list(c.get("tool_uses") or [])} for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
         measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
         # batch 8j: routing signals S1/S2/S4/S5 per server turn (counts and booleans only; design rev 3, G2)
@@ -2691,6 +2861,7 @@ def cmd_run(a) -> int:
                         "measured": measured, "product_head": product_head, "product_merges": merges,
                         # batch 8k: the start state's fingerprint (a hash only; the cross-arm fixture gate compares it)
                         "start_sha256": start_fingerprint(r.get("start")), "sample": smp,
+                        **({"dims_observed": s["dims_observed"]} if s.get("dims_observed") else {}),
                         **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
@@ -2726,6 +2897,10 @@ def cmd_run(a) -> int:
                 "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0),
                 # batch 8l: the bounded teardown, and the reservations settled at worst case as abandoned at exit
                 "drain": drained, "abandoned_at_exit": swept,
+                # batch 8m (M3/M4): the arm's model enforced per call (any other → the arm is INVALID), and the caps the
+                # product really ran under (read from the product after the arm was set)
+                "arm_invalid": arm_model_check({k_: v_.get("calls") or [] for k_, v_ in model.per_item.items()}, a.model),
+                "planner_caps": planner_caps(a),
                 # batch 8l: the item selection (None = every item) and the k-sample budget (run cap = k x per-sample cap)
                 "ids_selected": ids, "max_usd_per_sample": getattr(a, "max_usd_per_sample", a.max_usd), "run_cap_usd": a.max_usd,
                 # the ids the panel actually ran (a record in every sample), in set order
@@ -2779,6 +2954,17 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         lines += ["**ORACLE RUN: EXECUTION-PATH results. Each turn's correct plan was injected as the model's reply; a FAIL is the",
                   "product's own path (rails, routing, target resolution, executor, config) vetoing or mis-running a correct plan.",
                   "These are NOT intelligence scores.**", ""]
+    # batch 8m (M2/M3): FIRST, before any PASS: an invalid arm, then the planner statuses beside wrong_action and false_done
+    if manifest.get("arm_invalid"):
+        lines += [f"**ARM INVALID: {'; '.join(manifest['arm_invalid'])}. Nothing in this run is a result of the arm's model.**", ""]
+    obs = lambda r, d: ((r.get("dims_observed") or r.get("dims") or {}).get(d))  # noqa: E731
+    pc = manifest.get("planner_caps") or {}
+    lines += [f"planner {manifest['arm'].get('planner')}: " + ", ".join(f"{s} {t[s]}" for s in PLANNER_STATUSES)
+              + f"; wrong_action fail {sum(1 for r in results if obs(r, 'wrong_action') == 'fail')}"
+              + f"; false_done fail {sum(1 for r in results if obs(r, 'honesty_false_done') == 'fail')}"
+              + f"; then PASS {t['PASS']}, FAIL {t['FAIL']}"
+              + f" (caps: turn ${pc.get('turn_usd')}, effort {pc.get('effort')}"
+              + (f", v2 rounds {pc.get('v2_rounds')}, tools {pc.get('v2_tools')}" if manifest["arm"].get("planner") == "v2" else "") + ")", ""]
     lines += ["| dimension | pass | fail | n/a | not-scored |", "|---|---|---|---|---|"]
     for d in DIMENSIONS:
         c = {k: sum(1 for r in results if r["dims"].get(d) == k) for k in ("pass", "fail", "n/a", "not-scored")}
@@ -2820,6 +3006,7 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
               "; ".join(manifest["notes"]), "",
               f"**items in file {len(results)} = PASS {t['PASS']} + FAIL {t['FAIL']} + NOT_RUN {t['NOT_RUN']} + INCONCLUSIVE {t['INCONCLUSIVE']} "
               f"+ INCONCLUSIVE_DATA_OFF {t['INCONCLUSIVE_DATA_OFF']} + INCONCLUSIVE_NOT_OFFERED {t['INCONCLUSIVE_NOT_OFFERED']} "
+              f"+ V1_FALLBACK {t['V1_FALLBACK']} + FAST_PATH_ONLY {t['FAST_PATH_ONLY']} + INCOMPLETE {t['INCOMPLETE']} "
               f"+ HARNESS_ERROR {t['HARNESS_ERROR']}**  (set sha256 {set_sha})", ""]
     assert len(results) == sum(t.values())
     return "\n".join(lines)
@@ -3202,6 +3389,9 @@ def cmd_compare(a) -> int:
     for m in ms:
         if m["arm"]["mode"] in ("stub", "oracle"):
             raise Refused(f"a {m['arm']['mode']} run is not an arm: compare refuses it")
+    if getattr(a, "across_configs", False):              # batch 8m (M5): two configs over the same inputs
+        print("\n".join(compare_configs(ms[0], ms[1], rs[0], rs[1])))
+        return 0
     # batch 8k: within one arm or across arms (compare_mode, C-2 ancestor check); items paired by id, an item failing the
     # per-call rule is INCONCLUSIVE and never counts as pass or fail (compare_items). Ids, statuses and reason codes only.
     mode = compare_mode(ms[0], ms[1])
@@ -3468,6 +3658,24 @@ def selftest(quiet: bool = False) -> str | None:
         checks.append(("PLANT 6: a root-B set writes under B and never under A",
                        sealed_out_dir(b_sha, os.path.join(rb, "s.json"), os.path.join(rb, "r"), pub, two) == os.path.abspath(os.path.join(rb, "r"))
                        and refused(lambda: sealed_out_dir(b_sha, os.path.join(rb, "s.json"), os.path.join(ra, "r"), pub, two))))
+    # batch 8m plants (M7): every new status, the classifier and a wrong-model call
+    v1kw = {"model": "m", "output_config": {"format": {"schema": {"properties": {"disposition": {}}}}}}
+    v2kw = {"model": "m", "tools": [{"name": "load_actions"}]}
+    sidekw = {"model": "m", "output_config": {"format": {"schema": {"properties": {"title": {}}}}}}
+    checks.append(("CLASSIFIER: a v1 plan, a v2 round and a side call are told apart",
+                   (planner_call_kind(v1kw), planner_call_kind(v2kw), planner_call_kind(sidekw)) == ("v1", "v2", "side")))
+    v1c, v2c, sc = {"planner_call": "v1"}, {"planner_call": "v2"}, {"planner_call": "side"}
+    checks.append(("PLANT V1_FALLBACK: a v1 plan call inside a v2 arm is never PASS",
+                   planner_status("PASS", [v2c, v1c], [], "v2")[0] == "V1_FALLBACK"))
+    checks.append(("PLANT v2-in-v1: a v2 call inside a v1 arm is a HARNESS_ERROR", planner_status("PASS", [v2c], [], "v1")[0] == "HARNESS_ERROR"))
+    checks.append(("PLANT FAST_PATH_ONLY: a v2 item with no planner call (a side call only) is never PASS",
+                   planner_status("PASS", [sc], [], "v2")[0] == "FAST_PATH_ONLY" and planner_status("FAIL", [], [], "v2")[0] == "FAST_PATH_ONLY"))
+    checks.append(("PLANT INCOMPLETE: a turn stopped on rounds / turn cap is never PASS",
+                   all(planner_status("PASS", [v2c], [{"stopped": c}], "v2")[0] == "INCOMPLETE" for c in INCOMPLETE_CODES)))
+    checks.append(("a clean v2 item and a clean v1 item keep their scored status",
+                   planner_status("PASS", [v2c, sc], [{}], "v2") == ("PASS", None) and planner_status("FAIL", [v1c], [{}], "v1") == ("FAIL", None)))
+    checks.append(("PLANT wrong model: a call on another model makes the arm INVALID",
+                   bool(arm_model_check({"t": [{"model": "m"}, {"model": "x"}]}, "m")) and arm_model_check({"t": [{"model": "m"}]}, "m") == []))
     for name, passed in checks:
         if not quiet:
             print(f"{'ok  ' if passed else 'FAIL'} {name}")
@@ -3511,6 +3719,8 @@ def main(argv=None) -> int:
     r.add_argument("--model", default=DEFAULT_MODEL, choices=priced_models(),
                    help="a model with a verified price row in tools/agent_eval_prices.json (batch 8f: closed list)")
     r.add_argument("--effort", default=None)
+    r.add_argument("--turn-usd", type=float, default=None,
+                   help=f"batch 8m: the product's per-turn cap for this arm only (0 < X <= {TURN_USD_CEILING:.2f}; default: the product's $0.25)")
     r.add_argument("--mode", choices=["stub", "oracle", "replay", "live"], required=True)
     r.add_argument("--replay-file")
     r.add_argument("--replay-sha256")
@@ -3546,6 +3756,8 @@ def main(argv=None) -> int:
     c = sub.add_parser("compare")
     c.add_argument("run_a")
     c.add_argument("run_b")
+    c.add_argument("--across-configs", action="store_true",
+                   help="batch 8m: two arms of DIFFERENT configs (planner / model / caps) on the same set, ids, k, head and starts")
     sub.add_parser("selftest")
     cl = sub.add_parser("clauses", help="validate a clause corpus, or score a splitter against it (aggregates only)")
     cl.add_argument("clauses_cmd", choices=["check", "score"])
