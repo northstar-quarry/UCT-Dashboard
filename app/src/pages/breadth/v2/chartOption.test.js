@@ -338,14 +338,15 @@ describe('reader choices survive a rebuild', () => {
   })
 })
 
-describe('⚰️ the reconstructed band is drawn once per PANEL, never once per line', () => {
-  it('three lines in one panel carry one band between them, not three stacked', () => {
+describe('⚰️ no reconstructed-history band (owner 2026-12-08: "get rid of that shaded box")', () => {
+  it('reconstructed sessions draw nothing; a span never recorded is still shaded', () => {
     const pcts = ALL_METRICS.filter(m => unitOf(m.key) === UNIT.PCT).slice(0, 3).map(m => m.key)
     const vals = Object.fromEntries(pcts.map(k => [k, [1, 2, 3, 4]]))
-    const coverage = { regions: {}, runs: [{ fromIndex: 0, toIndex: 2 }] }
-    const opt = buildOption(DATES, vals, pcts, { coverage })
-    const withBand = opt.series.filter(s => s.markArea?.data?.length)
-    expect(withBand).toHaveLength(1)
+    const runs = [{ fromIndex: 0, toIndex: 2 }]
+    const opt = buildOption(DATES, vals, pcts, { coverage: { regions: {}, runs } })
+    expect(opt.series.filter(s => s.markArea?.data?.length)).toHaveLength(0)
+    const gap = buildOption(DATES, vals, pcts, { coverage: { regions: { [pcts[0]]: { fromIndex: 0, toIndex: 1 } }, runs } })
+    expect(gap.series.filter(s => s.markArea?.data?.length)).toHaveLength(1)
   })
 })
 
