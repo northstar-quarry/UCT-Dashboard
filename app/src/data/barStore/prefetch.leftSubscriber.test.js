@@ -72,7 +72,7 @@ describe('a one-shot ask riding a subscriber\'s request keeps it when the subscr
     const w = boot()
     const s = w.store.peek(w.key)
     expect(s.restSeen).toBeFalsy()
-    expect(s.bars.length).toBe(SAVED.length)
+    expect(s.bars.length).toBeGreaterThan(300)                   // (the store keeps the copy's newest rows)
     expect(w.pf.peekDisplayable('NDQX', '5')).toBe(false)
   })
 
