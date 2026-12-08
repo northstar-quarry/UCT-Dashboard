@@ -47,6 +47,9 @@ export const TYPED_CANDIDATES_K = 2
  *  for the text it settles on). Below a typist's gap between keys (150-250 ms), so a typed ticker is still asked on its
  *  last key plus this. */
 export const TYPED_CANDIDATES_DEBOUNCE_MS = 70
+// (2026-12-08) the closed search's rows and its first highlight (module constants: one identity for every render)
+const NO_ROWS = []
+const EMPTY_SEL = { list: null, idx: 0 }
 
 function highlighted(text, query, styles) {
   if (!text) return null
@@ -106,11 +109,10 @@ export function resultKeys(rows) {
 const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hideIcon = false, logoSym = null, brandLogo = false, displayLabel = null, fullLabel = false, splitLabel = false, reserveName = false, labelColor = null, boundsRef = null, themeVars = null, economic = false, ariaLabel = null, onTypedIntent = null, onTypedCandidates = null, onTypedLocal = null }, ref) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState(POPULAR_RESULTS)
-  const [activeIdx, setActiveIdx] = useState(0)
-  // the highlighted row, for a server answer that lands after the arrow keys moved it (localSuggestions: kept in place)
-  const activeIdxRef = useRef(0)
-  activeIdxRef.current = activeIdx
+  // the server's answer for the list on screen: { base: the instant rows it answered (see `instant`), rows }
+  const [answer, setAnswer] = useState(null)
+  // the highlighted row, OF ONE LIST: { list: the instant rows it was chosen in, idx }. A new list starts at row 0.
+  const [sel, setSel] = useState(EMPTY_SEL)
   // a search that warms the typed symbol holds the universe (a boolean: a new handler each render re-runs nothing)
   const warmsTyped = !!onTypedIntent
   const [chip, setChip] = useState('all')
@@ -131,6 +133,40 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // dark deploy — `econ` is null and this component is exactly what it was.
   const [econ, setEcon] = useState(null)
   const chips = useMemo(() => (econ ? econ.withEconomicChip(CHIPS) : CHIPS), [econ])
+  // ⚡ (2026-12-08, KEY COST on the owner's board: keydown p50 32 ms, 473 of ~500 keys over a frame) THE ROWS A KEYSTROKE
+  // SHOWS AT ONCE ARE DERIVED IN THE KEYSTROKE'S OWN RENDER. They were set from an effect, so every key rendered and
+  // committed the dialog TWICE in its task: first the new text over the OLD rows (every row's highlight redone and
+  // written to the DOM, then thrown away), then the new rows; and each search opened by a typed letter first mounted the
+  // last session's rows (up to 40 rows and their logos), then swapped them. Same rows, same order, same rules as the
+  // effect had (Indices / Breadth / the economic browse / the empty search's popular list / this browser's universe,
+  // localSuggestions.js, else the instant "Go to {text}"): one render, one commit. The effect below only asks the server.
+  // null while closed. ⛔ Its identity IS the list: a new identity drops the server's answer for the old one and puts
+  // the highlight back on row 0, exactly where the effect used to reset both (same inputs).
+  // (the Breadth chip's catalogue only for the Breadth chip: the catalogue landing while the member types under another chip
+  // is no new list, so it neither drops the server's answer nor asks the server again)
+  const breadthRows = chip === 'breadth' ? breadthAll : null
+  const instant = useMemo(() => {
+    if (!open) return null
+    const q = query.trim()
+    const typeParam = chips.find(c => c.key === chip)?.type || ''
+    if (chip === 'index') return INDICES_PRESET.filter(r => matchQ(r, q))
+    if (chip === 'breadth') return breadthRows.filter(r => matchQ(r, q))
+    if (chip === 'economic' && !q) return econ ? econ.browseEconomicRows() : []
+    if (!q) return typeParam ? POPULAR_RESULTS.filter(r => r.type === typeParam) : POPULAR_RESULTS
+    // Instant lock so "Go to {typed}" + Enter always work with no network wait.
+    // ⭐ (2026-11-28) ...and the tickers the text can become, from this browser's universe, in this same update
+    // (localSuggestions.js): the list is right at the keystroke; the answer below only enriches it, never re-orders
+    // what is under the cursor.
+    // (this browser's copy is adopted synchronously here, before the first read: idempotent, and a fetch at most once a day)
+    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
+    return localSuggestionRows(q, { typeParam, score: historyScore }) || [{ ticker: q.toUpperCase(), name: null, _typed: true }]
+  }, [query, open, chip, breadthRows, econ, chips, warmsTyped])
+  const results = (answer && answer.base === instant ? answer.rows : instant) || NO_ROWS
+  const activeIdx = sel.list === instant ? sel.idx : 0
+  const setActiveIdx = useCallback((v) => setSel((s) => ({ list: instant, idx: typeof v === 'function' ? v(s.list === instant ? s.idx : 0) : v })), [instant])
+  // the highlighted row, for a server answer that lands after the arrow keys moved it (localSuggestions: kept in place)
+  const activeIdxRef = useRef(0)
+  activeIdxRef.current = activeIdx
   const inputRef = useRef(null)
   const wrapRef = useRef(null)
   const listRef = useRef(null)
@@ -247,41 +283,14 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   // client-side (empty-state preload + search both filter the curated/fetched list),
   // so their filter is exact regardless of the backend. Stocks/ETFs/All go to the
   // server; the chip type-filters the response (once the server labels a type).
+  // (2026-12-08) The rows shown at once are `instant` (above, in the keystroke's render); this effect asks the server.
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || !instant) return undefined
     navByKbdRef.current = false   // a fresh query/chip resets keyboard selection
     const q = query.trim()
     const typeParam = chips.find(c => c.key === chip)?.type || ''
-
-    if (chip === 'index') {
-      setResults(INDICES_PRESET.filter(r => matchQ(r, q)))
-      setActiveIdx(0)
-      return undefined
-    }
-    if (chip === 'breadth') {
-      setResults(breadthAll.filter(r => matchQ(r, q)))
-      setActiveIdx(0)
-      return undefined
-    }
-    if (chip === 'economic' && !q) {
-      setResults(econ ? econ.browseEconomicRows() : [])
-      setActiveIdx(0)
-      return undefined
-    }
-    if (!q) {
-      setResults(typeParam ? POPULAR_RESULTS.filter(r => r.type === typeParam) : POPULAR_RESULTS)
-      setActiveIdx(0)
-      return undefined
-    }
-    // Instant lock so "Go to {typed}" + Enter always work with no network wait.
-    // ⭐ (2026-11-28) ...and the tickers the text can become, from this browser's universe, in this same update
-    // (localSuggestions.js): the list is right at the keystroke; the answer below only enriches it, never re-orders
-    // what is under the cursor.
-    // (this browser's copy is adopted synchronously here: the open's own effect below runs after this one)
-    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
-    const local = localSuggestionRows(q, { typeParam, score: historyScore })
-    setResults(local || [{ ticker: q.toUpperCase(), name: null, _typed: true }])
-    setActiveIdx(0)
+    if (chip === 'index' || chip === 'breadth' || (chip === 'economic' && !q) || !q) return undefined
+    const local = hasLocalRows(instant)
     if (abortRef.current) abortRef.current.abort()
     const ctl = new AbortController()
     abortRef.current = ctl
@@ -307,26 +316,29 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
             // the list on screen came from the universe: the answer fills in names and adds what the browser does not
             // hold; the highlighted row (and every row above it) keeps its place
             const keep = navByKbdRef.current ? activeIdxRef.current : 0
-            setResults((prev) => (hasLocalRows(prev) ? mergeServerRows(prev, arr, { keep, typed: q }) : prev))
+            setAnswer((prev) => {
+              const cur = prev && prev.base === instant ? prev.rows : instant
+              return hasLocalRows(cur) ? { base: instant, rows: mergeServerRows(cur, arr, { keep, typed: q }) } : prev
+            })
             return
           }
           // (review of #3159) ROW 0 IS THE TYPED TEXT'S OWN ROW here too (a type chip, no universe held, nothing local
           // starts with it): the highlighted row is what Enter opens. Its exact ticker leads when listed, else "Go to"
           // leads, never a longer ticker (NVD typed, NVDA highlighted, Enter opening NVD)
-          setResults(typedFirst(arr, q))
-          setActiveIdx(0)
+          setAnswer({ base: instant, rows: typedFirst(arr, q) })
+          setSel({ list: instant, idx: 0 })
         })
         .catch(() => {
           // ...and its AbortError is not a failure: written, it rendered the search again right after Enter's switch,
           // and while typing it put "Go to {earlier text}" back under the newer text. A real failure still clears.
           if (ctl.signal.aborted) return
           if (local) return   // the universe's rows stay: a failed enrichment takes nothing off the screen
-          setResults(typeParam ? [] : [{ ticker: q.toUpperCase(), name: null, _typed: true }])
-          setActiveIdx(0)
+          setAnswer({ base: instant, rows: typeParam ? [] : [{ ticker: q.toUpperCase(), name: null, _typed: true }] })
+          setSel({ list: instant, idx: 0 })
         })
     }, 150)
     return () => { clearTimeout(t); ctl.abort() }
-  }, [query, open, chip, breadthAll, econ, chips, warmsTyped])
+  }, [instant, query, open, chip, econ, chips])
 
   // ⭐ TYPE-TO-SEARCH WARM (2026-11-11): tell the host what is being typed, so the chart can
   // start fetching that symbol BEFORE Enter (see `warmTypedSymbol`), once the text has held
@@ -509,7 +521,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
       const n = (i + (e.shiftKey ? -1 : 1) + chips.length) % chips.length
       setChip(chips[n].key)
     }
-  }, [results, activeIdx, submit, query, chip, chips])
+  }, [results, activeIdx, setActiveIdx, submit, query, chip, chips])
 
   if (!onSymbolChange) {
     // Read-only mode — just show symbol, not clickable
