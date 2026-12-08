@@ -155,8 +155,8 @@ def _am(m, c=10.0, v=100.0):
     return {"t": m * 60000, "o": c, "h": c + 0.05, "l": c - 0.05, "c": c, "v": v}
 
 
-def _run_to(pub, clock, s):
-    clock["ms"] = s * 1000
+def _run_to(pub, clock, s, ms=False):
+    clock["ms"] = s if ms else s * 1000
     d = pub.day_needed()
     if d is not None:
         pub.start_day(pub.load_day(d))
@@ -283,6 +283,62 @@ def test_bars_outside_the_0400_2000_session_are_counted_not_published():
     pub.on_am("AAPL", _am(m))
     _run_to(pub, clock, (m + 1) * 60 + 5)
     assert r2.order == [] and pub.stats["outside_session"] == 1
+
+
+def test_the_loop_wakes_when_the_next_frame_is_due_not_on_a_one_second_beat():
+    """(2026-12-08, perf/minute-frame-lag) A frame is built AT its minute's end + the grace: the loop sleeps until
+    then (never more than a second, never less than 20 ms), instead of up to a whole extra beat after it."""
+    import inspect
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock)
+    end = (m0 + 1) * 60000                                   # 10:00's end; due at end + 5 s
+    assert pub.next_wait_s(end + 4300) == pytest.approx(0.705)
+    assert pub.next_wait_s(end + 4990) == pytest.approx(0.02)
+    assert pub.next_wait_s(end + 5000) == 1.0                # just built: the next one is a minute away
+    assert pub.next_wait_s(end + 1000) == 1.0                # far from due: the 1 s beat still runs
+    clock["ms"] = end
+    pub.on_am("AAPL", _am(m0))
+    t = end + 4300
+    built = _run_to(pub, clock, t, ms=True)
+    assert built == []
+    t += round(pub.next_wait_s(t) * 1000)                    # one sleep later: built, not up to a second later
+    built = _run_to(pub, clock, t, ms=True)
+    assert [f["minute"] for f in built] == [m0] and t - end - 5000 <= 10
+    assert "asyncio.sleep(p.next_wait_s())" in inspect.getsource(mfp._run)
+
+
+def test_head_names_the_grace_the_browser_times_its_read_from():
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = mfp.Publisher(put=r2.put, get=r2.get, live=lambda: True, grace_s=1.5, roll_every=5, epoch=42,
+                        now_ms=lambda: clock["ms"], prefix="live1m/", with_av=False)
+    clock["ms"] = (m0 + 1) * 60000
+    pub.on_am("AAPL", _am(m0))
+    assert _run_to(pub, clock, (m0 + 1) * 60000 + 1400, ms=True) == []
+    assert len(_run_to(pub, clock, (m0 + 1) * 60000 + 1500, ms=True)) == 1
+    assert json.loads(r2.objects[f"live1m/{DAY}/head.json"])["grace_ms"] == 1500
+
+
+def test_status_counts_each_first_am_bar_by_how_late_it_arrived():
+    """The measurement a lower grace needs (see the module header): FIRST bars only, on time or late; a repeat or a
+    rebroadcast correction is not a first bar."""
+    r2, clock = R2(), {"ms": 0}
+    m0 = fx._unix(DAY, 10, 0) // 60
+    pub = _pub(r2, clock)
+    end = (m0 + 1) * 60000
+    clock["ms"] = end + 800
+    pub.on_am("AAPL", _am(m0, 10.0))                         # 0.8 s after the minute's end
+    pub.on_am("AAPL", _am(m0, 10.0))                         # the same bar again: not a first bar
+    clock["ms"] = end + 3500
+    pub.on_am("NVDA", _am(m0, 100.0))                        # 3.5 s
+    _run_to(pub, clock, (m0 + 1) * 60 + 5)
+    clock["ms"] = end + 7000
+    pub.on_am("MSFT", _am(m0, 400.0))                        # 7 s: after the frame, rides as LATE
+    pub.on_am("AAPL", _am(m0, 10.01))                        # a correction (REPLACE): not a first bar
+    lag = pub.status()["am_first_lag_ms"]
+    assert {k: v for k, v in lag.items() if v} == {"<=1000": 1, "<=4000": 1, "<=10000": 1}
+    assert pub.stats["late"] == 1 and pub.stats["replaced"] == 1
 
 
 def test_the_reader_loop_never_runs_the_r2_read_or_the_encode():

@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 import { crc32, hhmmOfSeq, decodeFrame, FLAG_INCOMPLETE } from './codec'
-import { createMinuteFrameConsumer, DEFAULT_BASE } from './consumer'
+import { createMinuteFrameConsumer, DEFAULT_BASE, PUBLISH_MARGIN_MS, TIMED_JITTER_MS, FIRST_RETRY_MS } from './consumer'
 import { createMemorySink } from './memorySink'
 
 const DAY = '2026-11-18'
@@ -267,6 +267,76 @@ describe('scheduling', () => {
     await fire()                                  // 21:30: after the session
     expect(wait).toBe(3_600_000 + 7000)           // re-checked hourly, never every minute all night
     n2.stop()
+  })
+})
+
+// (2026-12-08, perf/minute-frame-lag) A head that names the publisher's grace times the reads: the grace plus
+// PUBLISH_MARGIN_MS plus up to TIMED_JITTER_MS after each minute's end, instead of 7 s plus up to 3 s; one quick ask
+// again for a file not there yet, then the usual retryMs. No grace in the head, or a caller's own delay: as before.
+describe('the read is timed by the grace the head names', () => {
+  /** A device whose edge serves the day through `state.through`, with head.json carrying `head` on top. */
+  function timedDevice(head, extra = {}) {
+    const state = { through: 599 }
+    const base = (through) => edge({ through, rolled: 594 }).fetchImpl
+    const fetchImpl = async (url) => {
+      if (url.endsWith('/head.json')) {
+        return new Response(JSON.stringify({ day: 20261118, seq: state.through, today_seq: 594, ...head }))
+      }
+      return base(state.through)(url)
+    }
+    const t = { fire: null, delays: [] }
+    const clock = { ms: at(14, 0, 8) }
+    const c = createMinuteFrameConsumer({
+      sink: createMemorySink(), fetchImpl, now: () => clock.ms, isVisible: () => true,
+      setTimer: (fn, ms) => { t.fire = fn; t.delays.push(ms); return 1 }, clearTimer: () => {}, random: () => 0, ...extra,
+    })
+    return { c, clock, state, t }
+  }
+
+  it('grace_ms 5000: the next read is 5.7 s after the minute, not 7 s', async () => {
+    const d = timedDevice({ grace_ms: 5000 })
+    d.c.start()
+    await d.t.fire()                                            // 14:00:08: the catch-up reads head.json
+    expect(d.c.status().lastSeq).toBe(599)
+    expect(d.t.delays.at(-1)).toBe(52_000 + 5_000 + PUBLISH_MARGIN_MS)
+    expect(d.c.status()).toMatchObject({ timed: true, pollDelayMs: 5_700, jitterMs: TIMED_JITTER_MS })
+    d.c.stop()
+  })
+
+  it('a file not there yet is asked again once after FIRST_RETRY_MS, then every retryMs; found, the next minute', async () => {
+    const d = timedDevice({ grace_ms: 5000 })
+    d.c.start()
+    await d.t.fire()
+    d.clock.ms = at(14, 1, 5) + 700                              // 14:01:05.7: 14:00's file is due, not out yet
+    await d.t.fire()
+    expect(d.t.delays.at(-1)).toBe(FIRST_RETRY_MS)
+    d.clock.ms += 1000
+    await d.t.fire()
+    expect(d.t.delays.at(-1)).toBe(2000)
+    d.state.through = 600
+    d.clock.ms += 2000                                          // 14:01:08.7
+    await d.t.fire()
+    expect(d.c.status().lastSeq).toBe(600)
+    expect(d.t.delays.at(-1)).toBe(51_300 + 5_700)                // 14:02:05.7
+    d.clock.ms = at(14, 2, 5) + 700
+    await d.t.fire()                                            // not out again: the quick ask again comes back
+    expect(d.t.delays.at(-1)).toBe(FIRST_RETRY_MS)
+    d.c.stop()
+  })
+
+  it("no grace in the head, a grace out of range, or a caller's own delay: the fixed 7 s timing", async () => {
+    for (const [head, extra] of [[{}, {}], [{ grace_ms: 'x' }, {}], [{ grace_ms: 60_000 }, {}], [{ grace_ms: -1 }, {}],
+      [{ grace_ms: 5000 }, { pollDelayMs: 7000 }]]) {
+      const d = timedDevice(head, extra)
+      d.c.start()
+      await d.t.fire()
+      expect(d.t.delays.at(-1)).toBe(52_000 + 7_000)
+      expect(d.c.status().timed).toBe(false)
+      d.clock.ms = at(14, 1, 7) + 100                            // due, not out: the fixed retry, every time
+      await d.t.fire()
+      expect(d.t.delays.at(-1)).toBe(2000)
+      d.c.stop()
+    }
   })
 })
 
