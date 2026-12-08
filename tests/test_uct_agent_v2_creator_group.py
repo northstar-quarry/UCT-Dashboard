@@ -92,3 +92,8 @@ def test_CREATOR_a_browser_without_step_groups_gets_one_step_at_a_time():
     out = go(c, w, ev, step_groups=False)
     steps = [e for e in ev if e["t"] == "step"]
     assert len(steps) == 1 and "group" not in steps[0] and w.seen == ["s1"] and out["paused"] is True
+
+
+def test_CREATOR_the_index_prompt_tells_the_model_a_creator_and_the_changes_into_its_name_are_one_response():
+    system = v2._start("x", CTX_G, [], CAPS_G, None, None, None, None, None)["system"][0]["text"]
+    assert "CREATES something under an `as` name" in system and "ONE approval card" in system
