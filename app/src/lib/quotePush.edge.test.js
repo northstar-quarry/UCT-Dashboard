@@ -8,6 +8,7 @@ import path from 'node:path'
 import * as qp from './quotePush'
 import * as edge from './edgeEntitlement'
 import * as bars from './barsStreamManager'
+import { setDeskHidden } from './deskVisibility'
 
 class FakeEventSource {
   static instances = []
@@ -50,6 +51,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  setDeskHidden(false)
   qp._resetForTests()
   bars._resetForTests()
   edge._resetEdgeEntitlementForTests()
@@ -125,6 +127,22 @@ describe('a reopen after the hidden-tab close re-mints first', () => {
     await flush()
     expect(open()).toHaveLength(1)
     expect(open()[0].url).toBe('/api/stream/quotes?tickers=AAPL&v=2')
+  })
+
+  it('the DESKTOP desk hidden (a minimised app: document.hidden stays false) closes it too, and reopens on return', async () => {
+    qp.setTickers('rest', ['AAPL'])
+    settle()
+    expect(open()).toHaveLength(1)
+    setDeskHidden(true)
+    vi.advanceTimersByTime(qp.HIDDEN_CLOSE_MS)
+    expect(open(), 'a minimised desktop kept its quote stream').toHaveLength(0)
+    vi.advanceTimersByTime(edge.EDGE_REFRESH_MS * 2)
+    expect(meCalls(), 'a minimised desktop kept re-minting').toBe(0)
+    setDeskHidden(false)
+    expect(meCalls()).toBe(1)
+    answerMe()
+    await flush()
+    expect(open()).toHaveLength(1)
   })
 
   it('a re-mint that never answers holds the reopen at most EDGE_REMINT_WAIT_MS', async () => {

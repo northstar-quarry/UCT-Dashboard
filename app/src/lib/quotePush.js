@@ -43,6 +43,7 @@ import { quotePushFlagOn, __resetQuotePushFlagForTest } from './quotePushGate'
 import { openQuotesEventSource } from './priceStreamManager'
 import { isPageUnloading, notifySoon } from './pageUnloading'
 import { holdEdgeFresh, remintEdge } from './edgeEntitlement'
+import { isDeskHidden, onDeskHiddenChange } from './deskVisibility'
 
 export const QUOTE_PUSH_PATH = '/api/stream/quotes'
 export const MAX_QUOTE_SYMBOLS = 250            // mirror of api/routers/quote_stream.py MAX_QUOTE_SYMBOLS
@@ -495,33 +496,43 @@ if (typeof window !== 'undefined') {
 }
 
 // ── hidden tabs: close after a grace, reopen on return ─────────────────────
-
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (_hiddenTimer == null && _buckets.length) {
-        _hiddenTimer = setTimeout(() => {
-          _hiddenTimer = null
-          _closedForHidden = true
-          _rebuild()
-        }, HIDDEN_CLOSE_MS)
-      }
-    } else {
-      if (_hiddenTimer != null) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
-      // The keeper let go while the push was closed (no bucket held it), so the cookie may have expired: re-mint first,
-      // then reopen (the REST poll covers the wait).
-      if (_closedForHidden && !_reopening) {
-        _reopening = true
-        remintEdge().then(() => {
-          _reopening = false
-          if (!_closedForHidden || document.hidden) return
-          _closedForHidden = false
-          _rebuild()
-        })
-      }
-    }
-  })
+//
+// HIDDEN = the tab is hidden OR the desktop app's whole desk is (lib/deskVisibility.js). The desktop shell turns off
+// background throttling, so a minimised app still reports `document.hidden === false` (uct-desktop desk-visibility.ts);
+// without the desk signal a minimised desktop held its quote stream (one of stream-edge's QUOTE_STREAM_MAX_SUBSCRIBERS
+// places) and its /me re-mint for as long as it stayed minimised (desktop-parity audit, 2026-12-08).
+function _appHidden() {
+  if (isDeskHidden()) return true
+  return typeof document !== 'undefined' && !!document.hidden
 }
+
+function _onHiddenChange() {
+  if (_appHidden()) {
+    if (_hiddenTimer == null && _buckets.length) {
+      _hiddenTimer = setTimeout(() => {
+        _hiddenTimer = null
+        _closedForHidden = true
+        _rebuild()
+      }, HIDDEN_CLOSE_MS)
+    }
+  } else {
+    if (_hiddenTimer != null) { clearTimeout(_hiddenTimer); _hiddenTimer = null }
+    // The keeper let go while the push was closed (no bucket held it), so the cookie may have expired: re-mint first,
+    // then reopen (the REST poll covers the wait).
+    if (_closedForHidden && !_reopening) {
+      _reopening = true
+      remintEdge().then(() => {
+        _reopening = false
+        if (!_closedForHidden || _appHidden()) return
+        _closedForHidden = false
+        _rebuild()
+      })
+    }
+  }
+}
+
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', _onHiddenChange)
+onDeskHiddenChange(_onHiddenChange)
 
 // ── test hooks ──────────────────────────────────────────────────────────────
 
