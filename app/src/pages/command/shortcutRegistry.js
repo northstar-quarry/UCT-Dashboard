@@ -210,6 +210,14 @@ export const SHORTCUTS = Object.freeze([
       + 'held keys do not toggle ~30x/sec.',
   }),
   decl({
+    // Chart IQ (#4239) added this raw on window; migrated as a surface Escape (SURFACE_ESCAPES)
+    id: 'chartIq.panelEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the open Chart IQ panel. Bound only while it is open. Window capture; it acts only with no '
+      + 'modal layer above the chart, and stops propagation when it acts.',
+  }),
+  decl({
     id: 'palette.close',
     chord: { keys: ['Escape'] },
     target: 'document', capture: true, inEditable: true, repeat: true,
@@ -625,7 +633,8 @@ export const shortcutById = (id) => BY_ID.get(id) || null
 const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
-const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys']
+const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
+  'chartIq.panelEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -639,6 +648,7 @@ const SURFACE_WHAT = {
   'studyReview.card': 'The study review card leaves its fix or reject mode on it.',
   'breadth.popoverEscape': 'The open Breadth popover or menu closes on it.',
   'breadth.chartsMeasureKeys': 'The Breadth Charts measure selection clears on it.',
+  'chartIq.panelEscape': 'The open Chart IQ panel closes on it.',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
@@ -738,6 +748,13 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     ack(['breadth.chartsMeasureKeys', other], 'surface', 'Escape matches both. The Breadth Charts tab mounts none of the '
       + 'archive lightbox, the screener layout menu or the study review card, so the two are never live together.'),
   ]),
+  // Chart IQ sits on a chart, and a chart can be on the same page as any other surface Escape (a Breadth drill window,
+  // the screener's Charts view): both are surface Escapes in window capture, so the one bound first answers and stops
+  // propagation, and one press closes one thing; the next press closes the other.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
+    'breadth.chartsMeasureKeys'].map((other) => ack([other, 'chartIq.panelEscape'], 'layer',
+    'Escape matches both. Each is a surface Escape in the window capture phase that acts only with no modal layer above '
+      + 'it and stops propagation when it acts, so one press is answered by one of them; the next press by the other.')),
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),
