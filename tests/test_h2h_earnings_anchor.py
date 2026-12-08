@@ -90,6 +90,9 @@ def test_the_last_earnings_ask_is_handed_one_anchor_and_a_show_setting_per_band_
     assert found and found[0]["id"] == "anchored_vwap"
     text = cookbook.text(found, "formula")
     assert "EV-FRL-D0" in text and "ONE anchor" in text
+    # the formula itself: anchored on the latest read's FIRST value (a few days at most), never on each report's fall
+    assert ("latest earnings: vwapAnchor(hlc3, !na(sym('EV-FRL-D0', close)) && na(sym('EV-FRL-D0', close)[1]) && "
+            "sym('EV-FRL-D0', close) <= 4, volume)") in text
     assert "ALWAYS one 0/1 show setting per band pair" in text
     assert "a before-the-open report on its own session" in text
     assert cookbook.blocks_for("earnings vwap")[0]["id"] == "anchored_vwap"
