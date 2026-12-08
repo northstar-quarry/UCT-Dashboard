@@ -62,6 +62,14 @@ def test_a_words_only_answer_is_sent_back_once_as_a_readout(conv, clean_env, mod
     assert dc.LIVE_VALUE_GATE.split(":", 1)[1] in _sent(client, 1) or "value is NOW" in _sent(client, 1)
 
 
+def test_a_decline_as_unsupported_is_sent_back_once_as_a_readout(conv, clean_env, model):
+    words = env(0, disposition="unsupported", reply="I can't read the live number off your chart.")
+    client = model([dc_emit(words), dc_emit(words), dc_emit(words), dc_emit(words)])
+    conv.converse("what's the current RSI 2 reading?", user_id="u1", view=empty_view(0), chart=CHART, admin=True)
+    assert len(client.calls) >= 2
+    assert "value is NOW" in _sent(client, 1)
+
+
 def test_control_an_explanation_is_answered_in_one_call(conv, clean_env, model):
     words = env(0, disposition="answer", reply="RSI measures momentum.")
     client = model([dc_emit(words), dc_emit(words)])

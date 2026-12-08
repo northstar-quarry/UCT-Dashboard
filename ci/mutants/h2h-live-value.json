@@ -46,8 +46,16 @@
    "id": "LV6",
    "mutant": "the re-ask fires on the last attempt too",
    "file": "api/services/definition_conversation.py",
-   "from": "            if (envelope.get(\"disposition\") == \"answer\" and not picture and not soft_final\n                    and live_value_ask(message)):",
-   "to": "            if (envelope.get(\"disposition\") == \"answer\" and not picture\n                    and live_value_ask(message)):",
+   "from": "            if (envelope.get(\"disposition\") in (\"answer\", \"unsupported\") and not picture and not soft_final\n                    and live_value_ask(message)):",
+   "to": "            if (envelope.get(\"disposition\") in (\"answer\", \"unsupported\") and not picture\n                    and live_value_ask(message)):",
+   "rail": "python -m pytest tests/test_h2h_live_value_readout.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "LV7",
+   "mutant": "a value-now question declined as unsupported ships at once",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (envelope.get(\"disposition\") in (\"answer\", \"unsupported\") and not picture and not soft_final",
+   "to": "            if (envelope.get(\"disposition\") == \"answer\" and not picture and not soft_final",
    "rail": "python -m pytest tests/test_h2h_live_value_readout.py -q -p no:cacheprovider"
   }
  ]
