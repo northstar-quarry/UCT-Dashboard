@@ -132,8 +132,8 @@
    "id": "SW8",
    "mutant": "the house-extra gate is not run at the door (H40)",
    "file": "api/services/definition_conversation.py",
-   "from": "              (check_stop_side, message), (check_house_extras, message, chart),",
-   "to": "              (check_stop_side, message),",
+   "from": "              (check_stop_side, message), (check_one_sided_distance, message), (check_house_extras, message, chart),",
+   "to": "              (check_stop_side, message), (check_one_sided_distance, message),",
    "rail": "python -m pytest tests/test_door_member_spec_wins.py -q -p no:cacheprovider",
    "expectRed": "AT_THE_DOOR_H40"
   },

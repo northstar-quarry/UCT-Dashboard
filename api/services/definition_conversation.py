@@ -17140,7 +17140,9 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
 #: answered with the build, never words only. A question about what a thing MEANS or how it works stays a question.
 _BUILD_WORDS = re.compile(r"\b(?:show|plot|draw|chart|mark|highlight|overlay|lines?|indicators?|histogram|look\s+like)\b",
                           re.I)
-_EXPLAIN_ONLY = re.compile(r"\b(?:mean|means|meaning|work|works|calculated|calculate|explain|why|difference|better|best|"
+_BUILD_VERBS = re.compile(r"\b(?:show|plot|draw|chart|mark|highlight|overlay|look\s+like)\b", re.I)
+_WHAT_IS_OPENER = re.compile(r"\s*(?:what\s+(?:is|are|was)|what'?s|which)\b", re.I)
+_EXPLAIN_ONLY =re.compile(r"\b(?:mean|means|meaning|work|works|calculated|calculate|explain|why|difference|better|best|"
                            r"should\s+i|recommend|good\s+for|used\s+for|stand\s+for)\b", re.I)
 BUILD_QUESTION_RULE = (
     "the member's question asks to SEE something built (a build verb or object: show, plot, draw, a line, an indicator). "
@@ -17151,8 +17153,13 @@ BUILD_QUESTION_RULE = (
 def build_question(message: Any) -> bool:
     """Is this a QUESTION (by shape) that asks for something to be built (`_BUILD_WORDS`, not `_EXPLAIN_ONLY`)?"""
     words = str(message or "")
-    return (conversation_preflight.shape(words) == "question" and bool(_BUILD_WORDS.search(words))
-            and not _EXPLAIN_ONLY.search(words))
+    if conversation_preflight.shape(words) != "question" or _EXPLAIN_ONLY.search(words):
+        return False
+    # (S101 control) "what is the rs line compared with the market?" names a line, it does not ask for one: an object
+    # word alone (a line, an indicator) after "what is / which" is a question about the thing; a build VERB still builds
+    if _WHAT_IS_OPENER.match(words) and not _BUILD_VERBS.search(words):
+        return False
+    return bool(_BUILD_WORDS.search(words))
 
 
 #: What the formula turn is told when the member asks about their own trades: the journal series ARE readable here.
