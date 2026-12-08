@@ -442,7 +442,8 @@ export function createStepRunner() {
     // answer, exactly as v1's model clarify (useAgent): askedFor, askedAt, the turn context's `ask`
     const q = env.disposition === 'clarify' && env.question && typeof env.question.text === 'string' ? env.question : null
     if (q && q.text.trim()) {
-      if (deps.askedForRef) deps.askedForRef.current = turn?.text || null
+      // as v1 (useAgent: [askedFor, text]): a question asked while answering an earlier one keeps that request's words too
+      if (deps.askedForRef) deps.askedForRef.current = [deps.carriedWordsRef?.current, turn?.text].filter(Boolean).join(' ') || null
       if (deps.askedAtRef) deps.askedAtRef.current = Date.now()
       try { turnContext({ ask: 'model' }) } catch { /* observability only */ }
       push({ role: 'question', text: q.text.trim(), choices: clarifyChoices(q.choices).map(c => ({ label: c.label })) })

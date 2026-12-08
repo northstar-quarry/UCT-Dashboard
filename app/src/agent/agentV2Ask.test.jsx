@@ -9,6 +9,7 @@ import { setupPanel, TWO } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import * as agentClient from './agentClient'
 import { createStepRunner } from './steps'
+import { lastTurns, _resetTurns } from './trace'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
@@ -90,4 +91,35 @@ describe('planner v2: a clarify final is a question with choices', () => {
     expect(b.deps.askedAtRef.current).toBe(0)
     srv.uninstall?.()
   }, 30000)
+
+  // review J5 / J6: through useAgent's own v2 deps (not hand-built ones): the question marks the turn (`ask: 'model'`) and keeps the
+  // member's words (askedFor + askedAt) — so a reply that could be a new board task is ASKED about, naming the original request;
+  // a question asked while answering an earlier one keeps that request's words too (v1: [askedFor, text])
+  it('through useAgent: the turn is marked, and a later reply is read against the ORIGINAL request words', async () => {
+    agentClient._resetAgentConfig()
+    _resetTurns()
+    const p = setupPanel()
+    const srv = installStepServer(p, [
+      { ask: { text: 'Should I keep your current layout?', choices: ['Yes', 'No'] } },
+      { ask: { text: 'Should the new charts be daily?', choices: ['Daily', 'Weekly'] } },
+      { reply: 'ok' },
+    ])
+    const { say } = p.mount(...TWO())
+    await say('rearrange my workspace the way it was last week')
+    await idle(srv)
+    expect(lastTurns().some(t => t.ctx?.ask === 'model')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+    await waitFor(() => { if (srv.bodies.length < 2) throw new Error('no second request') }, { timeout: 10000 })
+    await idle(srv)
+    expect(srv.bodies[1].message).toBe('Yes')
+    expect(screen.getAllByTestId('agent-question')).toHaveLength(2)
+    const before = srv.bodies.length
+    await say('Add AAPL and MSFT')
+    const qs = screen.getAllByTestId('agent-question')
+    const last = qs[qs.length - 1].textContent
+    expect(last).toContain('Is that your answer to my question about')
+    expect(last).toContain('rearrange my workspace the way it was last week')
+    expect(srv.bodies.length).toBe(before)                            // held: nothing was sent before the member picks
+    srv.uninstall?.()
+  }, 40000)
 })

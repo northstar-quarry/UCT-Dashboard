@@ -172,3 +172,42 @@ def test_the_stored_v2_turn_keeps_the_question_text_for_the_next_turns_history(m
     # an answer stores its reply, as before
     rx._v2_finish("u", "c", {"envelope": {"disposition": "answer", "reply": "Weekly it is.", "question": None, "ops": []}, "usage": {}}, False, bg)
     assert rows[-1][1] == "Weekly it is."
+
+
+# ── review (blind) P5 / P15 / R2-R3 ───────────────────────────────────────────────────────────────
+def test_an_ask_FIRST_beside_a_step_is_a_tool_error_and_the_step_runs(monkeypatch):
+    _on(monkeypatch)
+    c = scripted(resp(tool_use("load_actions", {"names": ["chart__setTimeframe"]}, "t0")),
+                 resp(_ask("Which?", ["A"], "t1"), tool_use("chart__setTimeframe", {"target": "c1", "args": {"timeframe": "W"}}, "t2")),
+                 resp(text("Done.")))
+    out = run(c, wait_step=waiter({"status": "done", "receipt": "ok"}))
+    env = out["envelope"]
+    assert env["disposition"] == "answer" and env["question"] is None
+    assert [s["status"] for s in env["steps"]] == ["done"]
+    err = [r for r in c.calls[2]["messages"][-1]["content"] if r.get("tool_use_id") == "t1"]
+    assert err and err[0]["is_error"] is True and v2.ASK_NOT_ALONE in json.dumps(err[0])
+    assert out["usage"]["rails"]["asks_refused"] == 1 and "asks" not in out["usage"]["rails"]
+
+
+def test_after_a_query_only_step_a_claiming_question_still_follows_the_claim_rule(monkeypatch):
+    _on(monkeypatch)
+    claim = "I changed the screen to weekly. Which list should I save it to?"
+    c = scripted(resp(tool_use("load_actions", {"names": ["screener__run"]}, "t0")),
+                 resp(tool_use("screener__run", {"target": "sc", "args": {"show": None}}, "t1")),
+                 resp(_ask(claim, [], "t2")))
+    out = run(c, wait_step=waiter({"status": "query", "result": "3 rows"}), message="run my screen")
+    env = out["envelope"]
+    assert [s["status"] for s in env["steps"]] == ["query"]
+    assert env["question"]["text"] == turn._honest_question(claim) != claim
+
+
+def test_the_v2_telemetry_says_clarify_and_clarified_only_for_a_clarify(monkeypatch):
+    monkeypatch.setattr(store, "add_turn", lambda *a, **k: "t1")
+    tasks = []
+    bg = types.SimpleNamespace(add_task=lambda fn, *a, **k: tasks.append(a))
+    q = {"text": "Which chart?", "choices": []}
+    rx._v2_finish("u", "c", {"envelope": {"disposition": "clarify", "reply": "", "question": q, "ops": [], "steps": []}, "usage": {}}, False, bg)
+    rx._v2_finish("u", "c", {"envelope": {"disposition": "answer", "reply": "ok", "question": None, "ops": [], "steps": []}, "usage": {}}, False, bg)
+    t_clarify, t_answer = tasks[0][2], tasks[1][2]
+    assert (t_clarify["disposition"], t_clarify["clarified"]) == ("clarify", True)
+    assert (t_answer["disposition"], t_answer["clarified"]) == ("answer", False)
