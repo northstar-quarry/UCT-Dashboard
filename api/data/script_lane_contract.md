@@ -119,6 +119,8 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.past(source, k = 1)`: the value of a series `k` bars ago, or `null` before the history starts.
 - `bar.set(name, value)`: records `value` as this bar's value of a series called `name` (letters, digits, `_`), so the
   helpers and `bar.past` can read its history. Set it on every bar you read it on, BEFORE reading it on that bar.
+  Set before reading past values: call `bar.set(name, ...)` on a bar before `bar.past(name, k)` on that bar (a
+  `bar.past` of a name not set yet reads `null`; a name never set anywhere is an error).
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
   bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.

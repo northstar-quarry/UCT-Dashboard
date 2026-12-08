@@ -51,8 +51,8 @@
       "id": "A6",
       "mutant": "an if whose block draws is not preferred",
       "file": "api/services/script_conversation.py",
-      "from": "            found.sort(key=lambda m: 0 if _DRAWS.search(_if_block(text, m)) else 1)",
-      "to": "            pass",
+      "from": "            if i in _IF_SITES and not _DRAWS.search(_if_block(text, m)):",
+      "to": "            if False:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_a8476a4.py",
       "expectRed": "block_draws_is_preferred"
     }

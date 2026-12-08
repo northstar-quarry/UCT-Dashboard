@@ -95,6 +95,7 @@ function indicator(def) {
 // time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (__src).
 var __dataSeries = null;
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
+var __running = false, __pending = Object.create(null);
 var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
 var __i = 0;
 var __n = 0;
@@ -102,6 +103,10 @@ function __num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
 function __src(src) {
   if (typeof src === "number") return null;
   var a = __S[src] || (__dataSeries && __dataSeries[src]);
+  // ⭐⭐ (2026-12-08 exam) A NAME SET LATER ON THIS BAR IS NOT UNKNOWN: bar.past('x', 1) before bar.set('x', ...) threw on
+  // the first bar. While compute runs, a plain name not yet set reads as no value; the run's end throws for any such
+  // name that bar.set never wrote (__pending), so a misspelled name still fails.
+  if (!a && __running && typeof src === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(src)) { __pending[src] = true; return []; }
   if (!a) throw new Error("unknown series '" + src + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set before this line");
   return a;
 }
@@ -426,6 +431,7 @@ function __run(IN) {
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
   var userSet = Object.create(null);
+  __pending = Object.create(null); __running = false;
   __dataSeries = Object.create(null);
   var __tails = Object.create(null);
   for (var dq = 0; dq < declaredData.length; dq++) {
@@ -494,12 +500,15 @@ function __run(IN) {
       return __readAt("", f, src);
     }
   };
+  __running = true;
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
     for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
     for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
   }
+  __running = false;
+  for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
   function __put(key, val, late) {
     var od = __def.outputs[key] || {}, t = typeOf[key], who = "outputs." + key;

@@ -8540,28 +8540,54 @@ DAILY_ONLY_READ_NOTE = ("{name} exists only as a daily value: it updates once pe
 DAILY_ONLY_NOTES_MAX = 3
 
 
-def daily_only_read_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
-    """(class X) One note per data read of the vocabulary built on a chart below a day, when the catalogue serves it on no
-    chart below a day (its `charts` are daily, weekly or monthly only). Deterministic: the catalogue's own words."""
-    if envelope.get("disposition") != "change" or not isinstance(chart, Mapping):
+def daily_only_names(tickers: Any, chart: Any) -> List[str]:
+    """(class X) The member-facing names of the reads in ``tickers`` the catalogue serves on no chart below a day, when
+    ``chart`` is below a day; at most `DAILY_ONLY_NOTES_MAX`. Every lane asks this one question (2026-12-08 exam: a
+    patch-lane build said nothing). Never raises."""
+    try:
+        if not isinstance(chart, Mapping) or not ast_interpret.is_below_a_day(chart.get("tf")):
+            return []
+        data = formula_data_reads()
+        out: List[str] = []
+        for value in tickers or ():
+            entry = data.get(value) if isinstance(value, str) else None
+            if entry is None or set(entry.get("charts") or ()) - {"D", "W", "M"}:
+                continue                                   # served on an intraday chart too: no such note
+            name = str(entry.get("words") or value).split(" (")[0].strip() or value
+            if name not in out:
+                out.append(name)
+        return out[:DAILY_ONLY_NOTES_MAX]
+    except Exception:                                      # noqa: BLE001
         return []
-    if not ast_interpret.is_below_a_day(chart.get("tf")):
-        return []
-    data = formula_data_reads()
-    out: List[Dict[str, Any]] = []
-    seen: set = set()
+
+
+def _envelope_syms(envelope: Mapping[str, Any]) -> List[str]:
+    out: List[str] = []
     for _where, tree in _trees_of(envelope):
         for node in _walk(tree):
             value = node.get("value") if node.get("type") == "sym" else None
-            entry = data.get(value) if isinstance(value, str) else None
-            if entry is None or value in seen:
-                continue
-            if set(entry.get("charts") or ()) - {"D", "W", "M"}:
-                continue                                   # served on an intraday chart too: no such note
-            seen.add(value)
-            name = str(entry.get("words") or value).split(" (")[0].strip() or value
-            out.append({"text": DAILY_ONLY_READ_NOTE.format(name=name)})
-    return out[:DAILY_ONLY_NOTES_MAX]
+            if isinstance(value, str) and value not in out:
+                out.append(value)
+    return out
+
+
+def daily_only_read_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
+    """(class X) One note per data read of the vocabulary built on a chart below a day, when the catalogue serves it on no
+    chart below a day (its `charts` are daily, weekly or monthly only). Deterministic: the catalogue's own words."""
+    if envelope.get("disposition") != "change":
+        return []
+    return [{"text": DAILY_ONLY_READ_NOTE.format(name=n)} for n in daily_only_names(_envelope_syms(envelope), chart)]
+
+
+def with_daily_only_note(reply: Any, tickers: Any, chart: Any) -> str:
+    """⭐⭐ (2026-12-08 exam) THE ONCE-A-DAY SENTENCE IS IN THE REPLY ON EVERY LANE (patch, script, js): a note among the
+    assumptions can be cut by the assumption limit, and the script lanes had none. Not repeated when already said."""
+    text = str(reply or "")
+    for name in daily_only_names(tickers, chart):
+        line = DAILY_ONLY_READ_NOTE.format(name=name)
+        if line not in text:
+            text = f"{text.rstrip()} {line}".strip()
+    return text
 
 
 def days_chart_notes(envelope: Mapping[str, Any], message: Any, chart: Any, unwrapped: bool) -> List[Dict[str, Any]]:
@@ -15697,7 +15723,13 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     member_names, unnamed = conversation_preflight.naming_split(message)
     plain = _product_nouns_plain(unnamed if member_names else message)
     # ⭐⭐ (2026-12-02 final sweep, T019, lane L1) A MISSPELT LIBRARY NAME ("demarkr") is read as the name, and said
-    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
+    read, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
+    # ⭐⭐ (2026-12-07 diag a8476a4) a request OPENER is never a misspelling: "I want Stochastic Slow Strategy" was read as
+    # "I fast stochastic Slow Strategy", and "Slow Strategy" was then refused as an unknown name
+    if any(w.lower() in dc._SENTENCE_OPENERS for t in typos for w in str(t.get("wrote") or "").split()):
+        typos = []
+    else:
+        plain = read
     # ⭐ 2026-11-18 -- THE WHOLE-PHRASE RULE, on this door: a short Title-Case name with an unknown word
     # in it is an unknown name even when another of its words is known (`dc._foreign_words`).
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,
@@ -18543,6 +18575,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             bench = chart_is_benchmark_line(relative_symbols(envelope), chart)
             if bench and bench not in reply:
                 reply = f"{reply.strip()} {bench}".strip()
+                envelope = {**envelope, "reply": reply}
+            daily = with_daily_only_note(reply, _envelope_syms(envelope), chart)   # (X) every lane, in the reply
+            if daily != reply:
+                reply = daily
                 envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
