@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
-import WidgetSettingsWindow from './WidgetSettingsWindow'
+import WidgetSettingsWindow, { resetLabelFor, PREVIEW_MAX_SCALE } from './WidgetSettingsWindow'
+import { WidgetDockContext, WidgetIdContext, useDockedPanel } from './widgetDock'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { DEFAULT_DENSITY, resolveWidgetDensity, widgetDensityAttrs } from './boardDensity'
 import { isWidgetCustomized, settingsAreOwn } from './widgetDefaults'
@@ -98,6 +99,25 @@ describe('Widget settings window', () => {
     mount({ page: 'w:b1', widgets: [W('b1', 'breadth')] })
     expect(screen.getByText(/^Shared by every Breadth widget/)).toBeTruthy()
     expect(screen.queryByText(/^This widget only/)).toBeNull()
+  })
+  it('the reset button names the type when its settings are shared, else "this widget"', () => {
+    expect(resetLabelFor('themes', 'Theme Tracker')).toBe('Reset Theme Tracker')
+    expect(resetLabelFor('breadth', 'Breadth')).toBe('Reset Breadth')
+    expect(resetLabelFor('news', 'News')).toBe('Reset this widget')
+    expect(resetLabelFor('indexes', 'Indexes')).toBe('Reset this widget')
+  })
+  it('a docked panel reads its reset label from the dock; off the window it is plain "Reset"', () => {
+    const Probe = () => <span data-testid="rl">{useDockedPanel().resetLabel}</span>
+    const slot = document.createElement('div')
+    const dock = { dockedId: 't1', slotEl: slot, open: vi.fn(), resetLabelOf: (id) => (id === 't1' ? 'Reset Theme Tracker' : 'x') }
+    const { unmount } = render(<WidgetDockContext.Provider value={dock}><WidgetIdContext.Provider value="t1"><Probe /></WidgetIdContext.Provider></WidgetDockContext.Provider>)
+    expect(screen.getByTestId('rl').textContent).toBe('Reset Theme Tracker')
+    unmount()
+    render(<WidgetDockContext.Provider value={dock}><WidgetIdContext.Provider value="other"><Probe /></WidgetIdContext.Provider></WidgetDockContext.Provider>)
+    expect(screen.getByTestId('rl').textContent).toBe('Reset')
+  })
+  it('the live preview may grow past the board size, up to twice it', () => {
+    expect(PREVIEW_MAX_SCALE).toBe(2)
   })
   it('Looks carries the board-wide Match the chart switch', () => {
     const setMatchChart = vi.fn()

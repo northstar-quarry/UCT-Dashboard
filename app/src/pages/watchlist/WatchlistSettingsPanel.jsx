@@ -43,7 +43,7 @@ export default function WatchlistSettingsPanel({
   templates = [], onApplyTemplate, onSaveTemplate, onDeleteTemplate, widgetType = 'watchlist',
 }) {
   const panelRef = useRef(null)
-  const { docked, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
+  const { docked, resetLabel, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)               // settings-menu position (left of the watchlist)
   const [activeTarget, setActiveTarget] = useState(null)  // { target, label } — which color is being edited
   const [colorPos, setColorPos] = useState(null)     // ColorPanel position (right of the menu)
@@ -145,7 +145,7 @@ export default function WatchlistSettingsPanel({
         <div className={styles.head}>
           {!docked && <span className={styles.title}>Watchlist settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore watchlist settings to defaults">{docked ? 'Reset this widget' : 'Reset'}</button>
+            <button className={styles.uReset} onClick={onReset} title="Restore watchlist settings to defaults">{resetLabel}</button>
             {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>

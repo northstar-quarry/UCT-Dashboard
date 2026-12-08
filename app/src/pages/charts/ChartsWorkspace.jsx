@@ -122,7 +122,7 @@ import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
-import WidgetSettingsWindow from './density/WidgetSettingsWindow'
+import WidgetSettingsWindow, { resetLabelFor } from './density/WidgetSettingsWindow'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
@@ -1182,10 +1182,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
   const [wsPage, setWsPage] = useState(null)
   const [wsSlotEl, setWsSlotEl] = useState(null)
+  const wsLayoutRef = useRef(null)   // the board's widgets, for the docked panel's reset label (layout is declared below)
   const widgetDock = useMemo(() => ({
     open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
     dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2) : null,
     slotEl: wsSlotEl,
+    resetLabelOf: (id) => {
+      const t = wsLayoutRef.current?.widgets?.find(w => w.id === id)?.type
+      return t ? resetLabelFor(t, WIDGET_LABELS[t] || t) : 'Reset this widget'
+    },
   }), [wsPage, wsSlotEl])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
@@ -1250,6 +1255,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
 
   // Layout state — seed from prefs or default.
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
+  wsLayoutRef.current = layout
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)

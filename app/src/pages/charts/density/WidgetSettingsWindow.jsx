@@ -37,7 +37,19 @@ const BOARD_PAGES = [
   ['frame', 'Frame', 'sliders'],
 ]
 const SEARCH_FROM = 9   // the widget list gets a search box once it is this long
+/** True when this widget type's settings are one set shared by every widget of the type. */
+export function sharesSettings(type) {
+  return HAS_OWN_SETTINGS.has(type) && !settingsAreOwn(type)
+}
+
+/** The docked panel's reset button: names the type when the reset reaches every widget of it. */
+export function resetLabelFor(type, label) {
+  return sharesSettings(type) ? `Reset ${label}` : 'Reset this widget'
+}
+
 const CATEGORY_OF = Object.fromEntries(WIDGET_CATEGORIES.flatMap(c => c.items.map(id => [id, c.label])))
+
+export const PREVIEW_MAX_SCALE = 2
 
 /** The real widget at its board size, scaled to fit the preview area. */
 function LivePreview({ widget, size, renderPreview, densityDom, theme }) {
@@ -47,9 +59,10 @@ function LivePreview({ widget, size, renderPreview, densityDom, theme }) {
     const el = areaRef.current
     if (!el) return undefined
     const fit = () => {
-      const pad = 40
-      const s = Math.min((el.clientWidth - pad) / size.w, (el.clientHeight - pad) / size.h)
-      const next = Math.max(0.3, Math.min(1.3, s))
+      // Fill the area: 24px each side, 32px above and below (the label sits in the top margin).
+      // Up to twice the board size, so a small widget is big enough to judge text and colours.
+      const s = Math.min((el.clientWidth - 48) / size.w, (el.clientHeight - 64) / size.h)
+      const next = Math.max(0.3, Math.min(PREVIEW_MAX_SCALE, s))
       setScale(prev => (Math.abs(prev - next) < 0.005 ? prev : next))
     }
     fit()
@@ -283,9 +296,9 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
 
   const title = current ? current.label : board ? board[1] : 'Widget settings'
   const sub = current
-    ? (settingsAreOwn(current.w.type) || !HAS_OWN_SETTINGS.has(current.w.type)
-      ? 'This widget only. Changes show here and on your board.'
-      : `Shared by every ${current.label.replace(/ \d+$/, '')} widget you have. Changes show here and on your board.`)
+    ? (sharesSettings(current.w.type)
+      ? `Shared by every ${labelOf(current.w.type)} widget you have. Changes show here and on your board.`
+      : 'This widget only. Changes show here and on your board.')
     : page === 'looks' ? `Every widget on this board · ${lookLabel}` : 'Every widget on this board'
   const winStyle = peek ? undefined : pos ? { position: 'fixed', margin: 0, left: pos.left, top: pos.top } : undefined
 

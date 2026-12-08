@@ -47,5 +47,10 @@ export function useDockedSettingsState() {
  *  (portalled into it, in the flow, no floating position), else portalled to <body> as before. */
 export function useDockedPanel() {
   const slot = useDockSlot()
-  return { docked: !!slot, portalTarget: slot || (typeof document !== 'undefined' ? document.body : null) }
+  const dock = useContext(WidgetDockContext)
+  const id = useContext(WidgetIdContext)
+  // Docked, the reset button names what it resets: "Reset Theme Tracker" when every widget of
+  // the type shares one set of settings, else "Reset this widget".
+  const resetLabel = slot ? (dock.resetLabelOf?.(id) || 'Reset this widget') : 'Reset'
+  return { docked: !!slot, resetLabel, portalTarget: slot || (typeof document !== 'undefined' ? document.body : null) }
 }
