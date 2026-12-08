@@ -772,6 +772,14 @@ function staleReason(state, p, action) {
   return null
 }
 
+/** (2026-12-08, diagnostics only) Why the reducer refuses server answer `p` dispatched as `action` on `state` whole:
+ *  'foreign' (another symbol / timeframe), 'gen', 'history_rev', or null. The tests applyRest starts with. Pure. */
+export function answerRefusal(state, p, action) {
+  if (!state || !p) return null
+  if (isForeign(state, p)) return 'foreign'
+  return staleReason(state, p, action || {})
+}
+
 // ── REST answers ─────────────────────────────────────────────────────────────
 
 const _hasContract = (p) => p && (p.contract != null || 'complete_through' in p || 'developing' in p)
