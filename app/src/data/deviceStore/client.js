@@ -241,7 +241,14 @@ export function createDeviceClient({
       if (tfs && typeof tfs === 'object') {
         for (const tf of Object.keys(tfs)) {
           const a = tfs[tf]
-          if (a && Number.isFinite(a.until) && Array.isArray(a.symbols) && a.symbols.length) next.set(String(tf), { until: a.until, set: new Set(a.symbols) })
+          if (!a || !Number.isFinite(a.until) || !Array.isArray(a.symbols)) continue
+          // (2026-12-08) `reasons` {reason: symbols}: the server's own no-data reason for those (engine.absentFor); a
+          // symbol is one claim, named once (the engine drops one named twice)
+          const why = new Map()
+          if (a.reasons && typeof a.reasons === 'object') {
+            for (const r of Object.keys(a.reasons)) if (Array.isArray(a.reasons[r])) for (const s of a.reasons[r]) if (typeof s === 'string' && s) why.set(s, r)
+          }
+          if (a.symbols.length || why.size) next.set(String(tf), { until: a.until, set: new Set([...a.symbols, ...why.keys()]), why })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
@@ -559,6 +566,12 @@ export function createDeviceClient({
       if (dead || !sym) return false
       const a = absent.get(String(tf))
       return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
+    },
+    /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
+     *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */
+    absentReason(sym, tf) {
+      if (!api.isAbsent(sym, tf)) return null
+      return absent.get(String(tf)).why?.get(String(sym).toUpperCase()) || null
     },
     info() { return _call({ op: 'info' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */

@@ -5058,9 +5058,10 @@ def _get_delisted_bars_response(record: dict, tf: str, bars: int, serve_as: str 
     # shape is the router's `_no_data_response`: 200, an empty list, `no_data`, the reason.
     # Not cached: the registry decides, so a registry correction takes effect at once.
     if not date_tf:
+        from api.services.delisted_registry import NO_DATA_REASON
         _mark_serve("delisted-no-intraday")
         return JSONResponse(content={"ticker": serve_key, "tf": tf, "bars": [],
-                                     "no_data": True, "reason": "delisted"},
+                                     "no_data": True, "reason": NO_DATA_REASON},
                             headers={"Cache-Control": "no-store"})
     _mark_serve("delisted")
 
