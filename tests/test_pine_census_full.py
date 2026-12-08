@@ -259,7 +259,9 @@ def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, c
     monkeypatch.setattr(cm, "script_walls", lambda c, u, src, inv: ("indicator", set(walls[c["key"].split(":")[1]]), []))
     monkeypatch.setattr(cm, "transfers_fully", lambda c, u, src: False)
     cf.main(["clear-summary", "--items", str(tmp_path / "items.json"), "--ref", str(tmp_path / "ref.json"),
-             "--lanes", str(lane)])
+             "--keys-out", str(tmp_path / "sole_keys.json"), "--lanes", str(lane)])
+    assert json.loads((tmp_path / "sole_keys.json").read_text(encoding="utf-8")) == {"prod": {
+        "ecosystem:a": "loop:empty", "ecosystem:b": "fn:mySecretHelper", "ecosystem:c": "update:props"}}
     out = capsys.readouterr().out
     assert "prod: 4 scripts, 4 not clean" in out, out
     assert "`loop:empty` 1" in out and "`update:props` 1" in out and "`other drop reasons` 1" in out, out
@@ -271,5 +273,6 @@ def test_the_clear_summary_runs_before_the_seal_and_its_errors_are_sealed():
     seal = text.index("- name: Seal the rows to the operator's public key")
     step = text[seal:text.index("- uses: actions/upload-artifact@v4", seal)]
     assert step.index("census_full.py clear-summary") < step.index("census_full.py seal"), "computed before sealing"
-    assert '"$W/clear_summary.err"' in step.split("census_full.py seal", 1)[1], "its stderr is sealed, never logged"
+    sealed = step.split("census_full.py seal", 1)[1]
+    assert '"$W/clear_summary.err"' in sealed and '"$W/sole_keys.json"' in sealed, "its stderr and keys are sealed"
     assert 'cat "$W/clear_summary.md" >> "$GITHUB_STEP_SUMMARY"' in step

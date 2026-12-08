@@ -940,7 +940,7 @@ def clear_summary(items, rows, ref):
     not scripts (the map leaves them out too). Only integers and op-key names leave this function."""
     import coverage_map as cm
     inv = cm.Inventory(ref)
-    pairs = []
+    pairs, keys = [], []
     for it in items:
         c = rows.get(it["key"])
         if c is None or it["key"].startswith("example:"):
@@ -949,16 +949,21 @@ def clear_summary(items, rows, ref):
         u = cm.usage_of(src, inv)
         _decl, walls, _detail = cm.script_walls(c, u, src, inv)
         pairs.append((cm.transfers_fully(c, u, src), walls))
+        keys.append(it["key"])
     counts = cm.sole_drop_counts(pairs)
     # ⛔ only the NAMED reasons by name: another drop key can carry a script's own identifier (`fn:<name>`)
     sole = {r: counts.get(r, 0) for r in CLEAR_SUMMARY_REASONS}
     sole["other drop reasons"] = sum(n for r, n in counts.items() if r not in CLEAR_SUMMARY_REASONS)
-    return {"scripts": len(pairs), "notClean": sum(1 for cl, _ in pairs if not cl), "soleDrop": sole}
+    # the keys behind the counts, for the SEALED file only (`--keys-out`): script key -> its sole drop reason
+    sole_keys = {k: next(iter(w))[1] for k, (cl, w) in zip(keys, pairs)
+                 if not cl and len(w) == 1 and next(iter(w))[0] == "drop"}
+    return {"scripts": len(pairs), "notClean": sum(1 for cl, _ in pairs if not cl), "soleDrop": sole,
+            "soleKeys": sole_keys}
 
 
 def cmd_clear_summary(a):
     items = json.load(open(a.items, encoding="utf-8"))
-    out = []
+    out, sealed = [], {}
     for lane_dir in a.lanes:
         rows = {}
         p = os.path.join(lane_dir, "census.jsonl")
@@ -968,9 +973,12 @@ def cmd_clear_summary(a):
                     d = json.loads(l)
                     rows[d["key"]] = d
         s = clear_summary(items, rows, json.load(open(a.ref, encoding="utf-8")))
+        sealed[os.path.basename(os.path.normpath(lane_dir))] = s["soleKeys"]
         out.append("sole drop blockers, %s: %d scripts, %d not clean; %s" % (
             os.path.basename(os.path.normpath(lane_dir)), s["scripts"], s["notClean"],
             ", ".join("`%s` %d" % kv for kv in s["soleDrop"].items())))
+    if a.keys_out:
+        write_json(a.keys_out, sealed)   # identifiers: the workflow seals this file, never prints it
     print("\n\n".join(out))
 
 
@@ -1060,6 +1068,7 @@ def main(argv=None):
     p = sub.add_parser("clear-summary")
     p.add_argument("--items", required=True)
     p.add_argument("--ref", required=True)
+    p.add_argument("--keys-out", default=None, help="script key -> sole drop reason, per lane (seal it)")
     p.add_argument("--lanes", nargs="+", required=True, help="lane directories holding census.jsonl")
     p.set_defaults(fn=cmd_clear_summary)
     a = ap.parse_args(argv)

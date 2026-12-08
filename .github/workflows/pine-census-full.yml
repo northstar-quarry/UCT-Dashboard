@@ -178,7 +178,7 @@ jobs:
           # computed before sealing, so a future run needs no unsealing for them. Its own errors go to a sealed log.
           if [ -n "${CENSUS_REF:-}" ] && [ -f "$W/items.json" ]; then
             python3 tools/pine_coverage/census_full.py clear-summary --items "$W/items.json" --ref "$CENSUS_REF" \
-              --lanes "$W/prod" "$W/rt" > "$W/clear_summary.md" 2> "$W/clear_summary.err" || echo "clear summary failed (sealed log)" > "$W/clear_summary.md"
+              --keys-out "$W/sole_keys.json" --lanes "$W/prod" "$W/rt" > "$W/clear_summary.md" 2> "$W/clear_summary.err" || echo "clear summary failed (sealed log)" > "$W/clear_summary.md"
           else
             echo "clear summary skipped (no reference or no items)" > "$W/clear_summary.md"
           fi
@@ -187,7 +187,7 @@ jobs:
             "$W/prod.log" "$W/rt.log" \
             "$W/prod/census.jsonl" "$W/prod/lane.jsonl" "$W/prod/library_store.json" "$W/prod/watchdog.json" "$W/prod/current.txt" \
             "$W/rt/census.jsonl" "$W/rt/lane.jsonl" "$W/rt/library_store.json" "$W/rt/watchdog.json" "$W/rt/current.txt" \
-            "$W/clear_summary.err"
+            "$W/clear_summary.err" "$W/sole_keys.json"
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           import json, os
           W = os.path.join(os.environ["RUNNER_TEMP"], "census")
