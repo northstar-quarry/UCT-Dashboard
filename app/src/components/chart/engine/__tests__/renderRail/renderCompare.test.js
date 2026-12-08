@@ -13,6 +13,7 @@ import { paintObjects } from '../../objectCanvas'
 import { paintGlyphMarkers, GLYPH_OF } from '../../markerPrimitive'
 import { gradientFillStyle } from '../../fillPrimitive'
 import { HOUSE_SLOTS, houseColourOn } from '../../housePalette'
+import { presetOps } from '../../../builder/authoring/stylePresets'
 import { gradientPointColour } from '../../pool'
 import {
   THEMES, newCanvas, fixtureBars, mappingFor, compareGolden, diffCount, pixelsOf, ALLOWED_DIFF_PX,
@@ -110,10 +111,22 @@ export const SCENES = {
       paintLineSeries(ctx, sma(bars, [10, 20, 40, 80, 120][i]), m, { color, lineWidth: 2 })
     })
   },
+  // ⭐ step 6: a look by name (the same ops `set_style_preset` applies), on three averages
+  'preset.print': (ctx, theme) => paintPreset(ctx, theme, 'print'),
+  'preset.colourblind': (ctx, theme) => paintPreset(ctx, theme, 'colourblind'),
   'series.dotted': (ctx, theme) => {
     paintCandles(ctx, bars, m, theme)
     paintLineSeries(ctx, sma(bars, 20), m, { color: THEMES[theme].line, lineWidth: 2, lineStyle: 1 })
   },
+}
+
+const LWC_STYLE = { solid: 0, dotted: 1, dashed: 2, largeDashed: 3 }
+function paintPreset(ctx, theme, preset) {
+  paintCandles(ctx, bars, m, theme)
+  const periods = [10, 30, 100]
+  presetOps(preset, periods.map((n) => ({ key: `ma${n}` }))).forEach((op, i) => {
+    paintLineSeries(ctx, sma(bars, periods[i]), m, { color: op.color, lineWidth: op.width, lineStyle: LWC_STYLE[op.lineStyle] })
+  })
 }
 
 const draw = (scene, theme, tweak) => {

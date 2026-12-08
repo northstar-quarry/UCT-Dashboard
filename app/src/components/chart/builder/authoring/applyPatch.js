@@ -58,6 +58,7 @@ import { frameRelation } from '../../engine/instanceTimeframe'
 import CROSS from './crossContext.json'
 import { COLOR_HELPER_SUFFIX, FILL_HELPER_SUFFIX, risingTree, aboveTree, sameTree } from './colorRules'
 import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
+import { STYLE_PRESETS, STYLE_PRESET_NAMES, presetOps } from './stylePresets'
 import { tableProgram, tableSpecOf, tableSpecProblem, cellOutputKeys } from './tables'
 import {
   STATES_SUFFIX, PAINT_STATE_KEYS, MAX_COLOR_STATES, RELATIONS, stateIndexTree, decomposeStateTree, rederiveStates,
@@ -795,6 +796,20 @@ const OPS = {
     if (was === op.target) { st.changes.push({ op: i, kind: 'unchanged', what: 'placement' }); return }
     st.model.placement = op.target === 'price' ? { target: 'price' } : null
     st.changes.push({ op: i, kind: 'placement-set', from: was, to: op.target })
+  },
+
+  // ⭐⭐ VISUAL STEP 6 — a named look (`stylePresets.js`), expanded into one `set_style` per visible number line
+  set_style_preset(st, op, i) {
+    const m = st.model
+    if (!m) throw err('definition:none', 'There is no definition yet.')
+    if (!STYLE_PRESETS[op.preset]) throw err('style:preset', `"${op.preset}" is not a look UCT has; the looks are ${STYLE_PRESET_NAMES.join(', ')}.`)
+    const lines = m.rows
+      .filter((r) => isNumberLine(r) && !r.marker && !helperOwner(m, r)
+        && (r.style === undefined || r.style === 'histogram' || LINE_DRAWN_STYLES.includes(r.style)))
+      .map((r) => ({ key: r.key, histogram: r.style === 'histogram' }))
+    if (!lines.length) throw err('style:preset-none', 'This indicator has no visible line for a look to restyle.')
+    for (const sub of presetOps(op.preset, lines)) OPS.set_style(st, sub, i)
+    st.changes.push({ op: i, kind: 'style-preset-set', preset: op.preset, lines: lines.length })
   },
 
   set_style(st, op, i) {
