@@ -210,6 +210,13 @@ export const SHORTCUTS = Object.freeze([
       + 'held keys do not toggle ~30x/sec.',
   }),
   decl({
+    // Chart IQ (#4239) added this raw on window; migrated unchanged (bubble phase, any target, held keys too)
+    id: 'chartIq.panelEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the open Chart IQ panel. Bound only while it is open.',
+  }),
+  decl({
     id: 'palette.close',
     chord: { keys: ['Escape'] },
     target: 'document', capture: true, inEditable: true, repeat: true,
