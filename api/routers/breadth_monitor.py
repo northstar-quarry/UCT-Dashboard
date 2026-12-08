@@ -2719,6 +2719,21 @@ def get_breadth_custom_breakdown(mid: str, user: dict = Depends(require_paid)):
 
 #: how long a click on an older day waits for the runner's answer before asking the member to retry
 DRILL_WAIT_S = 20.0
+#: how often the click (and the runner's held queue request) look again: one indexed sqlite read each
+DRILL_POLL_S = 0.1
+#: the sessions either side of a clicked day that are worked out too (stepping a day is then instant)
+DRILL_NEIGHBOURS = 3
+
+
+def _drill_neighbours(rule: dict, key: str, date: str) -> None:
+    """Queue the sessions around `date` (from the column's own history) that are not answered or asked yet."""
+    from api.services import breadth_custom_daily as bcd
+    days = [d for d, _ in bcd.series(key)]
+    if date not in days:
+        return
+    i = days.index(date)
+    for d in days[max(0, i - DRILL_NEIGHBOURS):i] + days[i + 1:i + 1 + DRILL_NEIGHBOURS]:
+        bcd.drill_request(rule, d)
 
 
 @router.get("/api/breadth-monitor/custom/{mid}/drill/{date}")
@@ -2744,11 +2759,14 @@ async def get_breadth_custom_drill(mid: str, date: str, user: dict = Depends(req
         return {**out, **await asyncio.to_thread(bc.drill_items, rule, date)}
     key = bc.rule_key(rule)
     got = await asyncio.to_thread(bcd.drill_get, key, date)
+    # (owner 2026-12-08, "the faster the better") the sessions either side are asked for too, so stepping to a
+    # neighbouring day is already answered; they go in first, so the clicked day is the newest request (served first)
+    await asyncio.to_thread(_drill_neighbours, rule, key, date)
     if got is None:
         await asyncio.to_thread(bcd.drill_request, rule, date)
         deadline = time.monotonic() + DRILL_WAIT_S
         while got is None and time.monotonic() < deadline:
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(DRILL_POLL_S)
             got = await asyncio.to_thread(bcd.drill_get, key, date)
     if got is None:
         raise HTTPException(status_code=503, detail="The list for that day is still being worked out. Try again.")
@@ -2766,11 +2784,12 @@ async def get_breadth_custom_internal_drill_queue(meta: int = 0, wait: int = Que
     got = await asyncio.to_thread(bcd.drill_queue)
     deadline = time.monotonic() + wait
     while not got and time.monotonic() < deadline:
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(DRILL_POLL_S)
         got = await asyncio.to_thread(bcd.drill_queue)
     await asyncio.to_thread(bcd.drill_mark, [(k, d) for k, d, _ in got], "sent")
     out = {"ok": True, "requests": [{"key": k, "date": d, "rule": r} for k, d, r in got]}
-    if meta and got:
+    # the categories (~70 KB) only for a rule that reads a sector / industry / theme
+    if meta and any(bc.uses_categories(r) for _, _, r in got):
         m = await asyncio.to_thread(bc._static_meta)
         out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
                                                      for t, r in (m["rows"] or {}).items()}}

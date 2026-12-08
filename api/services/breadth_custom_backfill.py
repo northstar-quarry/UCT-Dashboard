@@ -709,12 +709,14 @@ def drill_loop() -> None:
     while True:
         t0 = time.time()
         try:
-            drill_once(wait=WAIT_S)
+            n = drill_once(wait=WAIT_S)
         except Exception as e:                     # noqa: BLE001 - the website may be redeploying
             print(f"[custom-drill] poll failed: {_why(e)}", flush=True)
             time.sleep(10)
             continue
-        if time.time() - t0 < 2:                   # answered at once (an older website, or no cube yet): pace it
+        # (owner 2026-12-08) pace only an empty answer that came back at once (an older website, or no cube yet):
+        # after real work it asks again straight away (the next click, the days either side)
+        if not n and time.time() - t0 < 2:
             time.sleep(5)
 
 

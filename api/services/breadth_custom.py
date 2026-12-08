@@ -1408,6 +1408,21 @@ def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS
     return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
 
 
+_CATEGORY_KEYS = ("is", "group", "for")
+
+
+def uses_categories(rule) -> bool:
+    """True if the rule reads a stock's sector / industry / theme anywhere (an `is`, a `group` statistic, a `for` each
+    category, or a split `by`): only then does the runner need today's categories sent with it."""
+    if isinstance(rule, dict):
+        if rule.get("by") or any(k in rule for k in _CATEGORY_KEYS):
+            return True
+        return any(uses_categories(v) for v in rule.values())
+    if isinstance(rule, list):
+        return any(uses_categories(v) for v in rule)
+    return False
+
+
 def stored_sessions() -> list:
     """The sessions still in the minute store (today and the couple before it), newest first."""
     try:
