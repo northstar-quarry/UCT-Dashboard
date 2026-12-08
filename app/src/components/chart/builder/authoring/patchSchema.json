@@ -270,13 +270,22 @@
     },
     "op_set_color_states": {
       "description": "BATCH 2 — up to FOUR condition-driven colours (counting `otherwise`). Target ONE output's line or histogram (`output`), or the chart's candles / background (`channel`: barcolor / bgcolor; `when` trees only). States are tested in order and the FIRST true one colours the bar; `otherwise` colours bars where none is true (omit it to leave those bars in the output's own colour, normal candles, or no shading). Needs two colours at least (two states, or one state + otherwise). states [] removes them. A bar whose test is unknown takes no state colour. Re-send the WHOLE list to change one state.",
-      "type": "object", "additionalProperties": false, "required": ["op", "states"],
+      "type": "object", "additionalProperties": false, "required": ["op"],
       "properties": {
         "op": { "const": "set_color_states" },
         "output": { "$ref": "#/$defs/outputKey" },
         "channel": { "enum": ["barcolor", "bgcolor"] },
         "states": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/colorState" } },
-        "otherwise": { "$ref": "#/$defs/colour" }
+        "otherwise": { "$ref": "#/$defs/colour" },
+        "ramp": {
+          "description": "VISUAL STEP 4 — instead of states: colour ONE output's line by its own value on a gradient, `from` at the value `low` and `to` at `high`, held at the end colours beyond them (like Pine's color.from_gradient). Output only.",
+          "type": "object", "additionalProperties": false, "required": ["from", "to", "low", "high"],
+          "properties": {
+            "from": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
+            "to": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
+            "low": { "type": "number" }, "high": { "type": "number" }
+          }
+        }
       },
       "oneOf": [ { "required": ["output"] }, { "required": ["channel"] } ]
     },

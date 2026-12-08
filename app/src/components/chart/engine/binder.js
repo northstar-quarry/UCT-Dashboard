@@ -3495,6 +3495,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           fill.setOptions({
             upper: own, lower: other, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: colour.color, opacity: colour.opacity,
+            gradient: (fillSpec && fillSpec.gradient) || null,
             // ⛔ a per-point band colour travels with its edges; the door refuses a
             // band whose two edges are displaced differently (memberPaneDefinition).
             colors: displacedColumn(bandColoursFor(b.plot, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), ownShift),
@@ -3555,6 +3556,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           h.setOptions({
             upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
             color: hc.color, opacity: hc.opacity,
+            gradient: (hp.fill && hp.fill.gradient) || null,
             // ⭐ (j) j.3 — the HOSTED band is Clouds' case: the fill is declared on
             // a `display.none` anchor, so this is the site that colours a cloud.
             colors: displacedColumn(bandColoursFor(hp, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, b.def, b.inst && b.inst.inputs)),
@@ -3882,6 +3884,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         h.setOptions({
           upper, lower, times: nfTimes || bars.map((bar) => adjustTime(bar.t)),
           color: hc.color, opacity: hc.opacity,
+          gradient: (hp.fill && hp.fill.gradient) || null,
           colors: displacedColumn(bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)), drawShiftOf(hp, def, inst.inputs)),
         })
         kept.set(hp.key, h)

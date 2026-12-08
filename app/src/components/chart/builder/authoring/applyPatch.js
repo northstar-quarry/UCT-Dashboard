@@ -61,6 +61,7 @@ import { FILL_DEFAULT_OPACITY } from '../../engine/fillPaint'
 import { tableProgram, tableSpecOf, tableSpecProblem, cellOutputKeys } from './tables'
 import {
   STATES_SUFFIX, PAINT_STATE_KEYS, MAX_COLOR_STATES, RELATIONS, stateIndexTree, decomposeStateTree, rederiveStates,
+  rampTree, decomposeRampTree, rederiveRamp,
 } from './colorStates'
 
 /** The node types a patch tree may use — the concierge's ADVERTISED union plus
@@ -370,6 +371,9 @@ export function helperOwner(m, row) {
     // ⭐ BATCH 2 — a multi-state colour's STATE column
     if (o.colorMode === `column:${row.key}` && row.key === `${o.key}${STATES_SUFFIX}` && Array.isArray(o.colorPalette)
       && decomposeStateTree(row.ast)) return { owner: o, kind: 'states' }
+    // ⭐ visual step 4 — a colour RAMP's position column
+    if (o.colorMode === `column:${row.key}` && row.key === `${o.key}${STATES_SUFFIX}` && o.colorGradient
+      && decomposeRampTree(row.ast, o.ast)) return { owner: o, kind: 'ramp' }
   }
   // ⭐ BATCH 2 — the candles' / background's STATE column
   const channel = Object.keys(PAINT_STATE_KEYS).find((c) => PAINT_STATE_KEYS[c] === row.key)
@@ -395,7 +399,7 @@ function syncHelpers(st, row, before) {
   // follows its maths: EMA 20 → 50 keeps the states about the 50.
   const states = helperRow(m, `${row.key}${STATES_SUFFIX}`)
   if (states && states !== row && row.colorMode === `column:${states.key}`) {
-    const t = rederiveStates(states.ast, before, row.ast)
+    const t = rederiveStates(states.ast, before, row.ast) || rederiveRamp(states.ast, before, row.ast)
     if (t) regate(st, states, t)
   }
   for (const o of m.rows) {
@@ -447,12 +451,51 @@ function putHelper(st, key, tree, owner, i) {
 }
 
 /** The colour rule a row carries, in the conversation's words — or `foreign`. */
+/** ⭐⭐ VISUAL STEP 4 — `set_color_states` with `ramp: {from, to, low, high}`: the output's line coloured by its own
+ *  value on a gradient (`colorStates.rampTree`), blended in OKLab (`colorGradient.space`). An output only. */
+function setColorRamp(st, op, i, owner, channel) {
+  const m = st.model
+  if (channel || !owner) throw err('color:ramp-target', 'A colour ramp colours a line or histogram by its own value; name the output.')
+  const row = owner
+  const { from, to, low, high } = op.ramp || {}
+  if (!(Number.isFinite(low) && Number.isFinite(high)) || low === high) {
+    throw err('color:ramp-range', 'A colour ramp needs two different values: where the first colour sits and where the second does.', { output: row.key })
+  }
+  if (helperOwner(m, row)) throw err('color:helper', `"${row.key}" is a hidden colour column, not a line.`, { output: row.key })
+  if (row.marker) throw err('color:marker', `"${row.key}" is drawn as markers; a colour ramp needs a line or histogram.`, { output: row.key })
+  if (treeOutputType(row.ast).type === OUTPUT_TYPES.CONDITION) {
+    throw err('color:condition-output', `"${row.key}" is a yes/no; a colour ramp colours a number.`, { output: row.key })
+  }
+  const was = colorRuleOf(m, row)
+  if (was.rule === 'foreign') throw err('color:foreign', `"${row.key}" carries an imported colour palette; it is not overwritten here.`, { output: row.key })
+  const key = `${row.key}${STATES_SUFFIX}`
+  const oldKey = was.rule === 'rising' || was.rule === 'condition' ? row.colorMode.slice('column:'.length) : null
+  putHelper(st, key, rampTree(row.ast, low, high), row, i)
+  delete row.colorUp
+  delete row.colorDown
+  delete row.colorPalette
+  row.colorMode = `column:${key}`
+  row.colorGradient = { from, to, space: 'oklab' }
+  if (oldKey && oldKey !== key) dropHelper(st, oldKey, i)
+  st.touched.add(row.key)
+  st.changes.push({ op: i, kind: 'color-ramp-set', output: row.key, from, to, low, high, was: was.rule })
+}
+
 export function colorRuleOf(m, row) {
   if (!row || !row.colorMode) return { rule: 'none' }
   // ⭐ BATCH 2 — this door's own multi-state colour (replaceable by any colour rule)
   if (row.colorMode === `column:${row.key}${STATES_SUFFIX}` && Array.isArray(row.colorPalette)) {
     const h = helperRow(m, `${row.key}${STATES_SUFFIX}`)
     if (h && helperOwner(m, h)) return { rule: 'states' }
+  }
+  // ⭐ visual step 4 — this door's own colour ramp (replaceable by any colour rule)
+  if (row.colorMode === `column:${row.key}${STATES_SUFFIX}` && row.colorGradient) {
+    const h = helperRow(m, `${row.key}${STATES_SUFFIX}`)
+    const owned = h && helperOwner(m, h)
+    if (owned && owned.kind === 'ramp') {
+      const r = decomposeRampTree(h.ast)
+      return { rule: 'ramp', from: row.colorGradient.from, to: row.colorGradient.to, low: r.low, high: r.high }
+    }
   }
   if (row.colorMode === 'sign' && row.colorUp && row.colorDown) return { rule: 'sign', up: row.colorUp, down: row.colorDown }
   if (String(row.colorMode).startsWith('column:') && row.colorUp && row.colorDown
@@ -1061,6 +1104,8 @@ const OPS = {
     const owner = op.output !== undefined ? rowOf(st, op.output) : null
     const channel = op.channel || null
     if (!owner && !channel) throw err('color:target', 'Say which line to colour, or the candles or the background.')
+    if (op.ramp !== undefined) return setColorRamp(st, op, i, owner, channel)
+    if (!Array.isArray(op.states)) throw err('color:states-missing', 'Say the colour states (or [] to remove them), or a ramp.')
     const states = Array.isArray(op.states) ? op.states : []
     const total = states.length + (op.otherwise !== undefined ? 1 : 0)
     if (states.length > MAX_COLOR_STATES || total > MAX_COLOR_STATES) {
@@ -1123,9 +1168,10 @@ const OPS = {
     const key = `${row.key}${STATES_SUFFIX}`
     const oldKey = was.rule === 'rising' || was.rule === 'condition' || was.rule === 'states' ? row.colorMode.slice('column:'.length) : null
     if (!states.length) {
-      if (was.rule !== 'states') throw err('color:none', `"${row.key}" has no colour states to remove.`, { output: row.key })
+      if (was.rule !== 'states' && was.rule !== 'ramp') throw err('color:none', `"${row.key}" has no colour states to remove.`, { output: row.key })
       delete row.colorMode
       delete row.colorPalette
+      delete row.colorGradient
       dropHelper(st, key, i)
       st.touched.add(row.key)
       st.changes.push({ op: i, kind: 'color-states-removed', output: row.key })
@@ -1134,6 +1180,7 @@ const OPS = {
     putHelper(st, key, tree, row, i)
     delete row.colorUp
     delete row.colorDown
+    delete row.colorGradient
     row.colorMode = `column:${key}`
     row.colorPalette = palette
     if (oldKey && oldKey !== key) dropHelper(st, oldKey, i)

@@ -35965,6 +35965,48 @@ function resolvePaints(paints, ctx) {
   return out
 }
 
+/** ⭐⭐ VISUAL STEP 4 (2026-12-08) — A GRADIENT `fill(p1, p2, top_value, bottom_value, top_color, bottom_color)`,
+ *  READ. Pine paints the band with a vertical gradient: `top_color` at the price `top_value`, `bottom_color` at
+ *  `bottom_value`. Carried when both values are numbers this door can fold and both colours are static (a
+ *  `color.new(c, t)` keeps its `t` as the colour's alpha byte); anything else answers null and the band stays flat,
+ *  which the style table says (`style_capabilities._pine`). */
+function fillGradientOf(f, ctx) {
+  const args = f.args || []
+  const positional = args.filter((a) => !a.name)
+  const named = args.some((a) => a.name && FILL_GRADIENT_ARGS.includes(a.name))
+  if (positional.length < 6 && !named) return null
+  const at = (name, i) => {
+    const n = args.find((a) => a.name === name)
+    return n ? n.value : (positional[i] ? positional[i].value : undefined)
+  }
+  const env = f.env || (ctx && ctx.env)
+  const colourOf = (node) => {
+    if (!node) return null
+    if (node.type === 'call' && node.name === 'color.new') {
+      const base = staticColourOf(((node.args || [])[0] || {}).value, env, 0, ctx)
+      const tNode = ((node.args || [])[1] || {}).value
+      // ⛔ LITERAL TRANSPARENCIES ONLY (no `resolver`): a stop's alpha is never folded through the Resolver, whose
+      // walk spends `budgetSteps` and would move every corpus script's budget (pineProbeReplay.test.js)
+      const t = tNode === undefined ? 0 : alphaNumberOf(tNode, env, ctx ? { ...ctx, resolver: null } : null)
+      if (typeof base !== 'string' || !/^#[0-9a-f]{6}$/i.test(base) || !Number.isFinite(t) || t < 0 || t > 100) return null
+      return base.toUpperCase() + Math.round(((100 - t) * 255) / 100).toString(16).padStart(2, '0').toUpperCase()
+    }
+    const c = staticColourOf(node, env, 0, ctx)
+    return typeof c === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c) ? c.toUpperCase() : null
+  }
+  const num = (n) => (n && n.type === 'unary' && n.op === '-'
+    ? (numberValue(n.arg) === null ? null : -numberValue(n.arg)) : numberValue(n))
+  const topValue = num(at('top_value', 2))
+  const bottomValue = num(at('bottom_value', 3))
+  // ⛔ stops that are not numbers end it HERE, before a colour is read: a colour read can walk the Resolver
+  // (budgetSteps), and a band with no stops has no gradient to spend it on (pineProbeReplay.test.js, artemis)
+  if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue) return null
+  const topColor = colourOf(at('top_color', 4))
+  const bottomColor = colourOf(at('bottom_color', 5))
+  if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue || !topColor || !bottomColor) return null
+  return { topValue, bottomValue, topColor, bottomColor }
+}
+
 function resolveFillHandles(fills, outputs, resolved, ctx) {
   if (!fills.length) return []
   const byHandle = new Map()
@@ -36081,9 +36123,12 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
       ? (stated ? { value: null, via: 'none' }
         : (pres.transparency && Number.isFinite(pres.opacity) ? { ...pres.transparency } : null))
       : null
+    let gradient = null
+    try { gradient = fillGradientOf(f, ctx) } catch { gradient = null }
     out.push({
       a: ai,
       b: bi,
+      ...(gradient ? { gradient } : {}),
       ...(pres.color ? { color: pres.color } : {}),
       ...(staticInput ? { colorInput: { ...staticInput } } : {}),
       ...(Number.isFinite(staticOpacity) ? { opacity: staticOpacity } : {}),

@@ -67,12 +67,18 @@ def test_the_pine_reply_is_wired_to_the_table():
     assert 'style_capabilities.undrawn_styles(pine, "pine")' in inspect.getsource(script_conversation)
 
 
-def test_pine_lane_says_a_gradient_fill_and_not_a_flat_one():
+def test_pine_lane_draws_a_fixed_price_gradient_and_says_a_moving_one():
+    # (step 4) a gradient between two fixed prices is drawn; one whose prices move bar by bar is still flat, and said
     grad = 'fill(p1, p2, 70, 30, color.new(color.green, 0), color.new(color.red, 90), title="Zone")'
-    named = 'fill(p1, p2, top_value=70, bottom_value=30, top_color=color.green, bottom_color=color.red)'
-    assert sc.undrawn_styles(grad, "pine") == [
-        "The Zone fill is drawn in one colour, not as a gradient from top to bottom: a gradient fill is not drawn here."]
-    assert len(sc.undrawn_styles(named, "pine")) == 1
+    named = 'fill(p1, p2, top_value=70, bottom_value=-30, top_color=color.green, bottom_color=color.red)'
+    assert sc.undrawn_styles(grad, "pine") == []
+    assert sc.undrawn_styles(named, "pine") == []
+    moving = 'fill(p1, p2, hi, lo, color.green, color.red, title="Zone")'
+    assert sc.undrawn_styles(moving, "pine") == [
+        "The Zone fill is drawn in one colour, not as a gradient from top to bottom: a gradient fill is drawn here only "
+        "between two fixed prices with fixed colours."]
+    assert len(sc.undrawn_styles('fill(p1, p2, top_value=hi, bottom_value=0, top_color=color.green, '
+                                 'bottom_color=color.red)', "pine")) == 1
     assert sc.undrawn_styles('fill(p1, p2, color=color.new(color.blue, 80), title="Band")', "pine") == []
 
 

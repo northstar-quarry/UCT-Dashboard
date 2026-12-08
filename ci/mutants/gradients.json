@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Gradients (2026-12-08 visual plan step 4): the Pine gradient fill is read and drawn as a gradient; a colour ramp blends in OKLab.",
+  "mutants": [
+    {"id": "GR-1", "mutant": "a Pine gradient fill is never read (the band goes back to one flat colour)",
+     "file": "app/src/components/chart/engine/ast/pine.js",
+     "from": "  if (positional.length < 6 && !named) return null\n",
+     "to": "  if (true) return null\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gradients.test.js", "expectRed": "failed"},
+    {"id": "GR-2", "mutant": "the gradient is drawn upside down",
+     "file": "app/src/components/chart/engine/fillPrimitive.js",
+     "from": "  grad.addColorStop(0, g.topColor)\n",
+     "to": "  grad.addColorStop(0, g.bottomColor)\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/gradients.test.js", "expectRed": "failed"},
+    {"id": "GR-3", "mutant": "a colour ramp blends by Pine's curve, not OKLab",
+     "file": "app/src/components/chart/engine/pool.js",
+     "from": "  const hex = gradient.space === 'oklab'\n",
+     "to": "  const hex = gradient.space === 'never'\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/colorRamp.test.js", "expectRed": "failed"},
+    {"id": "GR-4", "mutant": "the Pine lane stops saying a moving-price gradient is drawn flat",
+     "file": "api/services/style_capabilities.py",
+     "from": "                drawn(\"fill.gradient\", \"pine\") and _gradient_prices_fixed(text)):",
+     "to": "                True):",
+     "rail": "python -m pytest tests/test_style_capabilities.py -q -p no:cacheprovider", "expectRed": "failed"}
+  ]
+}

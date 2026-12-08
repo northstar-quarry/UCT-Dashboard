@@ -59,6 +59,28 @@ export const RELATION_WORDS = Object.freeze({
   negative_rising: 'below zero and rising', negative_falling: 'below zero and falling',
 })
 
+/** ⭐⭐ VISUAL STEP 4 (2026-12-08) — A COLOUR RAMP: the value mapped onto a gradient, `low` at `from` and `high` at
+ *  `to`, held at the ends beyond them (`color.from_gradient`'s semantics). The hidden column holds each bar's POSITION
+ *  `(x − low) / (high − low)`; the renderer clamps it to 0..1 and blends in OKLab (`pool.gradientPointColour`). */
+export function rampTree(x, low, high) {
+  return op('/', [op('-', [x, num(low)]), num(high - low)])
+}
+/** `{low, high}` when `tree` is exactly `rampTree(ownerTree, low, high)`, else null. */
+export function decomposeRampTree(tree, ownerTree = null) {
+  if (!tree || tree.type !== 'op' || tree.name !== '/' || !Array.isArray(tree.args) || tree.args.length !== 2) return null
+  const [diff, span] = tree.args
+  if (!diff || diff.type !== 'op' || diff.name !== '-' || !Array.isArray(diff.args) || diff.args.length !== 2) return null
+  const lowNode = diff.args[1]
+  if (!lowNode || lowNode.type !== 'num' || !span || span.type !== 'num' || !(span.value !== 0)) return null
+  if (ownerTree && !sameTree(diff.args[0], ownerTree)) return null
+  return { low: lowNode.value, high: lowNode.value + span.value }
+}
+/** The ramp tree re-derived when its owner's maths moved, or null when it was not a ramp of `before`. */
+export function rederiveRamp(helperTree, before, after) {
+  const r = decomposeRampTree(helperTree, before)
+  return r ? rampTree(after, r.low, r.high) : null
+}
+
 /** `s0 ? 0 : (s1 ? 1 : … : E)` for condition trees `conds` and the else index `E`. */
 export function stateIndexTree(conds, elseIndex) {
   let acc = num(elseIndex)

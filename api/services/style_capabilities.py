@@ -97,6 +97,36 @@ def _top_level_args(text: str) -> int:
     return n
 
 
+_NUMBER = re.compile(r"^-?\s*\d+(?:\.\d+)?$")
+
+
+def _split_top_level(text: str) -> List[str]:
+    parts, depth, cur = [], 0, ""
+    for ch in text:
+        depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur.strip())
+    return parts
+
+
+def _gradient_prices_fixed(text: str) -> bool:
+    """Both `top_value` and `bottom_value` are numbers written in the call (named, or the 3rd and 4th positionals)."""
+    named, positional = {}, []
+    for part in _split_top_level(text):
+        m = re.match(r"^(\w+)\s*=(?!=)\s*(.*)$", part, re.S)
+        if m:
+            named[m.group(1)] = m.group(2).strip()
+        else:
+            positional.append(part)
+    top = named.get("top_value", positional[2] if len(positional) > 2 else "")
+    bottom = named.get("bottom_value", positional[3] if len(positional) > 3 else "")
+    return bool(_NUMBER.match(top) and _NUMBER.match(bottom))
+
+
 def _call_text(source: str, start: int) -> str:
     depth, end = 1, start
     while end < len(source) and depth:
@@ -124,12 +154,14 @@ def _pine(source: str) -> List[str]:
                 if hit and hit["approx"]:
                     out.append(_say("marker.location", name=name, value=tok,
                                     drawn=_POSITION_WORDS[hit["position"]]))
-    if not drawn("fill.gradient", "pine"):
-        for call in _FILL_CALL.finditer(source):
-            text = _call_text(source, call.end())
-            if _GRADIENT_NAMES.search(text) or _top_level_args(text) >= 6:
-                title = _TITLE.search(text)
-                out.append(_say("fill.gradient", name=title.group(1) if title else "gradient"))
+    # (step 4) a gradient between two fixed prices is drawn (`pine.js::fillGradientOf`); one whose prices are not
+    # numbers written in the call (a series, an input) is still drawn flat, and said
+    for call in _FILL_CALL.finditer(source):
+        text = _call_text(source, call.end())
+        if (_GRADIENT_NAMES.search(text) or _top_level_args(text) >= 6) and not (
+                drawn("fill.gradient", "pine") and _gradient_prices_fixed(text)):
+            title = _TITLE.search(text)
+            out.append(_say("fill.gradient", name=title.group(1) if title else "gradient"))
     return list(dict.fromkeys(out))
 
 
