@@ -230,8 +230,14 @@ def test_a_breakout_is_failed_only_within_six_weeks_of_it():
     bars = _bars(fb + _path((110, 8), (110, 45), (84, 12), start=fb[-1])[1:])
     S, ctx, res = _run(bars)
     _valid(S, ctx, res)
-    flat = next(m for m in _hist(res) if m["label"].startswith("Flat base "))
-    assert flat["detail"]["state"] == "open" and flat["status"] != "broken"
+    r = P.read(S, ctx)
+    flat = next(p for p in r["all"] if p.name == "Flat base")
+    # the close sits 16% under its pivot (past FAIL_CUT) but ~60 sessions after the breakout (past FAIL_WINDOW)
+    assert S.c[S.n - 1] < flat.pivot * (1 - P.FAIL_CUT) and S.n - 1 - flat.bk > P.FAIL_WINDOW
+    assert flat.state == "open"
+    # v8 (judge 12/07): the selloff is a downtrend now, so no past base is DRAWN; the bearish bracket is the read
+    assert r["downtrend"] and r["hist"] == [] and _hist(res) == []
+    assert _cur(res)["detail"]["state"] == "broke down"
 
 
 def test_a_tight_range_that_broke_down_is_drawn_as_a_bearish_bracket():
@@ -274,10 +280,16 @@ def test_vcp_counts_its_contractions():
 def test_base_history_is_drawn_as_lines_and_counted():
     S, ctx, res = _run(two_bases())
     _valid(S, ctx, res)
+    # the count runs over every base found: 1, then 2 after a breakout that worked
+    bases = [p for p in P.read(S, ctx)["all"] if p.long]
+    assert [p.stage for p in bases][:2] == [1, 2]
+    # v8 (judge 12/07): only past bases within HIST_FAR of today's close are drawn; base 1 (pivot ~89, close ~140) is
+    # history the price has left, base 2 (pivot ~113) is drawn with its count
+    c = S.c[S.n - 1]
+    assert abs(c / bases[0].pivot - 1) > P.HIST_FAR >= abs(c / bases[1].pivot - 1)
     hist = _hist(res)
-    assert len(hist) >= 2, [m["label"] for m in res["marks"]]
-    counts = sorted(m["detail"]["base_count"] for m in hist if m["detail"]["base_count"])
-    assert counts[:2] == [1, 2]
+    assert len(hist) == 1, [m["label"] for m in res["marks"]]
+    assert hist[0]["detail"]["base_count"] == 2
     for m in hist:
         assert m["status"] in ("confirmed", "broken")
         assert m["detail"]["breakout_d"] is not None
@@ -289,14 +301,20 @@ def test_base_history_is_drawn_as_lines_and_counted():
 
 def test_base_count_resets_when_a_base_undercuts_the_prior_base_low():
     S = C.build(two_bases())
-    a = P.Pattern(name="Flat base", k0=60, k1=90, top=90, pivot=90, pivot_k=60, low=80, low_k=70, bk=91,
-                  state="worked")
-    b = P.Pattern(name="Flat base", k0=120, k1=150, top=110, pivot=110, pivot_k=120, low=95, low_k=130, bk=151,
-                  state="worked")
-    c = P.Pattern(name="Flat base", k0=170, k1=200, top=112, pivot=112, pivot_k=170, low=79, low_k=180)
-    a.stage = None
-    P._stage(S, [a, b, c])
-    assert a.stage == 1 and b.stage == 2 and c.stage == 1
+    o = len(_long(start=55)) - 1          # the fixture's own bars start after PREFIX (the 58% decline: base 1 is a 1)
+
+    def stages(c_low):
+        a = P.Pattern(name="Flat base", k0=o + 60, k1=o + 90, top=90, pivot=90, pivot_k=o + 60, low=80, low_k=o + 70,
+                      bk=o + 91, state="worked")
+        b = P.Pattern(name="Flat base", k0=o + 120, k1=o + 150, top=110, pivot=110, pivot_k=o + 120, low=95,
+                      low_k=o + 130, bk=o + 151, state="worked")
+        c = P.Pattern(name="Flat base", k0=o + 170, k1=o + 190, top=112, pivot=112, pivot_k=o + 170, low=c_low,
+                      low_k=o + 180)
+        P._stage(S, [a, b, c])
+        return a.stage, b.stage, c.stage
+
+    assert stages(79) == (1, 2, 1)            # c undercuts b's low (95) and a's: the count resets
+    assert stages(100) == (1, 2, 2)           # near miss: c holds over b's low, no new +20% advance: the count stays
 
 
 def test_downtrend_draws_no_current_base_and_says_so():
@@ -533,7 +551,10 @@ def test_a_flag_after_a_pole_is_the_current_pattern_drawn_as_two_rails():
     assert top[-1]["p"] < top[0]["p"] and top[-1]["d"] == S.t(S.n - 1)
     for j in range(hk, S.n):                                       # the rails hold every bar of the flag
         assert S.h[j] <= _line_at(top, j, S) + 0.02
-        assert S.l[j] >= _line_at(floor, j, S) - 0.02
+        # v8 _flag_floor: the lower rail runs through two lows with every low over it, a wick of EF_WICK ATR allowed
+        assert S.l[j] >= _line_at(floor, j, S) - P.EF_WICK * S.atr[j] - 0.02
+    touch = [j for j in range(hk, S.n) if abs(S.l[j] - _line_at(floor, j, S)) <= 0.02]
+    assert len(touch) >= 2                                         # ... and it sits ON two of them
     pv = _pivot(res)
     assert pv is not None and abs(pv["price"] - top[-1]["p"]) < 0.02   # the buy point is the upper rail today
 

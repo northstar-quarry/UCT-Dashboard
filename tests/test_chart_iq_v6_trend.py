@@ -452,16 +452,20 @@ def test_a_weak_counter_trend_line_price_has_left_is_not_drawn_alone():
     V = _view(wave()[0])
     c, A = V.c[V.last], V.A
     slope = -0.1 * A                                                # gentle: under COUNTER_SLOPE_ATR
-    # (far = WEAK_DIST_ATR + 1.5 ATR today: the closes rise ~0.2 a bar into the last bar, and the rule reads the last
-    #  DIST_LOOKBACK closes, so + 0.5 would still be in reach two sessions ago)
+    # (far = WEAK_DIST_ATR + 0.9 ATR today: the closes rise ~0.2 a bar into the last bar, and the rule reads the last
+    #  DIST_LOOKBACK closes, so + 0.5 would still be in reach two sessions ago. v7 added FAR_ATR (4.0): any
+    #  counter-trend line farther than that is dropped whatever its touches, so the weak rule is tested UNDER FAR_ATR)
     near = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR - 0.5) * A)
-    far = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 1.5) * A)
+    far = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 0.9) * A)
+    assert T.WEAK_DIST_ATR < T._dist_now(V, far)[0] < T.FAR_ATR      # the weak rule, not FAR_ATR, is what drops it
     assert not far.defines_trend and far.side == "support"
     assert pick(V, [near], []) == [near]            # control: near price it is drawn
     assert pick(V, [far], []) == []
     assert pick(V, [far], [], {T.line_id(V, far)}) == []
-    strong = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 1.5) * A, touches=(20, 60, 100, 140))
-    assert pick(V, [strong], []) == [strong]        # control: a 4-touch line keeps the ATR cap
+    strong = _line_through(V, "support", slope, c - (T.WEAK_DIST_ATR + 0.9) * A, touches=(20, 60, 100, 140))
+    assert pick(V, [strong], []) == [strong]        # control: a 4-touch line at the same distance is not weak
+    beyond = _line_through(V, "support", slope, c - (T.FAR_ATR + 0.5) * A, touches=(20, 60, 100, 140))
+    assert pick(V, [beyond], []) == []              # v7 FAR_ATR: past 4 ATR a counter-trend line says nothing
     up = _line_through(V, "support", -slope, c - (T.WEAK_DIST_ATR + 1.5) * A)
     assert up.defines_trend and pick(V, [up], []) == [up]   # control: an uptrend line is not weak
     ch = T.Channel(far, (T.WEAK_DIST_ATR + 2.0) * A, [50, 110], score=13.0)

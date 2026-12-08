@@ -312,22 +312,30 @@ def test_the_walk_is_causal_cut_at_n_equals_the_full_marks_confirmed_by_n():
 def test_a_printed_mark_never_moves_and_leaves_only_when_a_newer_turn_retires_its_leg():
     """v8: the chart draws the live leg and the one before it, so an old printed stage leaves the drawing once a newer
     turn is printed (it stays in the record: the walk test above). A printed mark never moves, and never leaves on a day
-    no turn was printed."""
+    no turn was printed, except by age: v8 fix 2 (b) draws nothing older than HIST_BARS and a continuation stage only
+    while it is SEC_RECENT sessions old."""
+    aged_out = 0
     for segs in (CYCLE_BXB, UNDERCUT, DOWN_RALLIES, CHOP, LEGTOP, RETAKE):
         b = _bars(segs)
-        prev, prev_turns = None, None
+        prev, prev_turns, prev_meta = None, None, None
         for n in range(Y.MIN_BARS, len(b) + 1):
             S = C.build(b[:n])
             marks = Y.find(S, C.make_ctx(S, "T", window=10 ** 6))["marks"]
             cur = {m["id"]: (m["price"], m["d0"]) for m in marks if m["status"] in ("confirmed", "broken")}
+            meta = {m["id"]: (m["detail"]["phase"], S.idx()[m["d0"]]) for m in marks if m["id"] in cur}
             turns = sum(1 for e in Y.walk(S)["events"] if e.phase in Y.TURNS)
             if prev is not None:
                 for i, v in prev.items():
                     assert cur.get(i, v) == v, (segs, n, i)               # never moves
-                gone = set(prev) - set(cur)
+                k_last = S.n - 1
+                aged = {i for i in set(prev) - set(cur) if prev_meta[i][1] < k_last - Y.HIST_BARS or (
+                    prev_meta[i][0] in Y.SECONDARY and prev_meta[i][1] < k_last - Y.SEC_RECENT)}
+                aged_out += len(aged)
+                gone = set(prev) - set(cur) - aged
                 assert not gone or turns > prev_turns or len(cur) >= Y.SHOW_MAX - Y.FORM_MAX or any(
                     m["detail"]["phase"] in (Y.REV, Y.EXH) for m in marks), (segs, n, gone)
-            prev, prev_turns = cur, turns
+            prev, prev_turns, prev_meta = cur, turns, meta
+    assert aged_out >= 1                                            # the fixtures really exercise the age rule
 
 
 def test_find_is_pure_same_input_same_output():
@@ -485,10 +493,15 @@ def test_now_after_an_undercut_reversal_low_says_so():
 def test_now_names_a_pop_that_failed_in_the_last_sessions():
     S = C.build(_bars(FAILED_POP)[:69])                         # the pop (65) undone at 67: two sessions ago
     r = _read(S)
-    assert r["now"][0] == "Failed pop" and r["now"][2] == "bear"
-    assert C.md(S.t(65)) in r["now"][1] and "no long until" in r["now"][1]
+    # v8 fix 2 (a), judge 12/07: a pop taken back before its phase is real prints the real phase's continuation stage, a
+    # bear crossback at the rally high, and NOW names that stage instead of "Failed pop"
+    assert r["failed"] is not None and r["failed"]["k"] == 65 and r["failed"]["at"] == 67
+    assert r["now"][0] == "Bear crossback" and r["now"][2] == "bear"
+    assert C.md(S.t(65)) in r["now"][1] and C.md(S.t(67)) in r["now"][1] and "failed" in r["now"][1]
+    assert "no long until" in r["now"][1]
     S = _S(FAILED_POP)                                          # long after, the line moves on
-    assert _read(S)["now"][0] != "Failed pop"
+    r = _read(S)
+    assert r["now"][0] not in ("Failed pop", "Bear crossback") and "pop failed" not in r["now"][1]
 
 
 def test_now_after_a_failed_bounce_from_the_reversal_low_is_bearish():

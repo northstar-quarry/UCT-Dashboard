@@ -124,7 +124,9 @@ def test_vocabulary_is_the_closed_list_and_every_word_is_clean():
         assert C.label_ok("candle", label) == [], key
         assert len(label) <= C.LABEL_MAX
         assert C.check(meaning) == [], key                    # no "stop", "target", odds, ... in a hover
-        assert fam in ("rev", "weak", "thrust", "unr", "flush", "vol", "gap", "inside")
+        assert fam in ("rev", "weak", "thrust", "unr", "flush", "vol", "gap", "inside", "watch")
+    # fix round 2 (judge 12/07): the setup-bar reads on the last bar, with the trigger price, are the `watch` family
+    assert {v[0] for v in CA.LIB.values() if v[2] == "watch"} == {"Red day", "Undercut"}
     labels = set(CA.LABEL.values())
     # v8 (candle seat): the team's inside day is read by the candle area on the now bar; the pattern area's setup label
     # of the same word on the same bar wins the text (C5)
@@ -458,9 +460,14 @@ def test_plain_gap_fails_only_past_its_middle():
     k = B.n - 2
     assert CA.gap_mid(B.S, k) == pytest.approx(101.25)
     assert CA.outcome(B, r_of(B, k, "gap_go"), k)[0] == "pending"     # not half filled, < 10 sessions
-    assert CA.outcome(B, r_of(B, k, "bull_kick", 2), k)[0] == "failed"  # a non-plain gap fails on its low
+    assert CA.outcome(B, r_of(B, k, "hammer"), k)[0] == "failed"     # any other candle fails on its low (102.30)
+    # fix round 2 (judge 12/07): a kicker fails only once its gap is filled, a close under the first day's open (100.40)
+    assert CA.outcome(B, r_of(B, k, "bull_kick", 2), k)[0] == "pending"
+    B, _ = chart(P_RED, gap, (103.4, 103.6, 100.1, 100.2))
+    assert CA.outcome(B, r_of(B, B.n - 2, "bull_kick", 2), B.n - 2)[0] == "failed"
     B, _ = chart(P_RED, gap, (103.4, 103.6, 100.8, 101.0))
     assert CA.outcome(B, r_of(B, B.n - 2, "gap_go"), B.n - 2)[0] == "failed"
+    assert CA.outcome(B, r_of(B, B.n - 2, "bull_kick", 2), B.n - 2)[0] == "pending"   # 101.00 is over 100.40
 
 
 def test_a_group_fails_on_its_own_extreme():
@@ -490,11 +497,20 @@ def B100():
     return CA.Chart(C.build(dated(filler(100))))
 
 
+@pytest.fixture
+def no_age(monkeypatch):
+    """The selection rules below (caps, spacing, one turn, plain gaps, the left edge, the prev bonus, majors) are pinned
+    on marks 20-60 sessions old; fix round 2 (judge 12/07) limits history to the last HIST_AGE_MAX = 25 sessions, a rule
+    pinned on its own in test_history_is_the_current_setup_plus_the_hve_landmark. Here the age limit is lifted so each
+    test still isolates its own rule."""
+    monkeypatch.setattr(CA, "HIST_AGE_MAX", 10_000)
+
+
 def _pick(B, cands, prev=()):
     return [(c["k"], c["name"]) for c in CA.select(B, cands, 21, B.S.t(B.n - 1), set(prev))[0]]
 
 
-def test_caps_history_plus_one_now(B100):
+def test_caps_history_plus_one_now(B100, no_age):
     """v8: the team draws few candles; CAP_HISTORY history marks + the now candle. The cap is a ceiling under the
     composer's budget, never a quota."""
     names = ["hammer", "star", "bull_kr", "bear_kr", "oops", "bear_engulf", "bull_engulf", "dark_cloud", "piercing"]
@@ -505,7 +521,7 @@ def test_caps_history_plus_one_now(B100):
     assert len([g for g in got if g[0] != 99]) == CA.CAP_HISTORY
 
 
-def test_one_mark_per_turn_and_spacing(B80):
+def test_one_mark_per_turn_and_spacing(B80, no_age):
     assert _pick(B80, [_cand(B80, 40, "hammer", 8), _cand(B80, 47, "bull_engulf", 7)]) == [(40, "hammer")]
     assert _pick(B80, [_cand(B80, 40, "hammer", 8), _cand(B80, 47, "bear_engulf", 7)]) == [(40, "hammer"),
                                                                                           (47, "bear_engulf")]
@@ -514,7 +530,7 @@ def test_one_mark_per_turn_and_spacing(B80):
     assert _pick(B80, [_cand(B80, 40, "hammer", 8), _cand(B80, 61, "hammer", 7)]) == [(40, "hammer"), (61, "hammer")]
 
 
-def test_a_weak_shape_never_takes_a_turn_from_a_real_event(B80):
+def test_a_weak_shape_never_takes_a_turn_from_a_real_event(B80, no_age):
     """ANF 8/27/26: a Harami beat the +20.6%, 15.5x Gap & go the day before. The weak family ranks at WEAK_RANK."""
     got = _pick(B80, [_cand(B80, 50, "gap_go", 7.0), _cand(B80, 51, "bear_harami", 8.0)])
     assert got == [(50, "gap_go")]
@@ -541,20 +557,20 @@ def test_a_newer_opposite_candle_takes_the_now_slot(B80):
     assert got == [(78, "bull_kick")]                       # same side: the stronger one stays
 
 
-def test_at_most_two_plain_gaps_in_history(B80):
+def test_at_most_two_plain_gaps_in_history(B80, no_age):
     got = _pick(B80, [_cand(B80, 32, "gap_go", 9), _cand(B80, 45, "gap_down", 8.5), _cand(B80, 58, "gap_go", 8.4),
                       _cand(B80, 70, "bull_kick", 8)])
     assert got == [(32, "gap_go"), (45, "gap_down"), (70, "bull_kick")]     # a kicker is not a plain gap
 
 
-def test_left_edge_rule(B80):
+def test_left_edge_rule(B80, no_age):
     assert _pick(B80, [_cand(B80, 21 + CA.SWING - 1, "hammer", 9)]) == []
     assert _pick(B80, [_cand(B80, 21 + CA.SWING, "hammer", 9)]) == [(21 + CA.SWING, "hammer")]
     three = _cand(B80, 21 + CA.SWING + 1, "morning_star", 9, nb=3)          # a group counts from its first bar
     assert _pick(B80, [three]) == []
 
 
-def test_prev_bonus_breaks_a_near_tie_only(B80):
+def test_prev_bonus_breaks_a_near_tie_only(B80, no_age):
     a, b = 50, 53                                          # both in the same calendar month
     assert CA.recency(B80.S.t(79), B80.S.t(a)) == CA.recency(B80.S.t(79), B80.S.t(b))
     near = [_cand(B80, a, "hammer", 6.0), _cand(B80, b, "bull_engulf", 5.9)]
@@ -681,10 +697,20 @@ def test_shape_and_context_never_read_past_the_bar():
             + [(94.2, 94.3, 93.5, 93.7, 2 * V), (93.7, 94.0, 92.9, 93.1)])                         # a gap down
     bars = dated(rows)
     B = CA.Chart(C.build(bars))
+    # v8 / fix round 2: the inside day and the setup-bar reads (Red day, Undercut) are NOW reads by design: they are read
+    # only on the last NOW_BARS (last) bar of a chart. Truncating the chart at k makes k its now bar, so those reads may
+    # appear there; every other shape must be identical, and the full chart may carry them only on its own now bars.
+    now_only = {"inside", "red_day", "undercut"}
+
+    def fixed(xs):
+        return [x for x in xs if x[0] not in now_only]
+
     seen = 0
     for k in range(CA.FIRST_BAR, B.n):
         Bc = CA.Chart(C.build(bars[:k + 1]))
-        assert CA.shapes(B, k) == CA.shapes(Bc, k), k
+        assert fixed(CA.shapes(B, k)) == fixed(CA.shapes(Bc, k)), k
+        if k < B.n - CA.NOW_BARS:
+            assert not now_only & {x[0] for x in CA.shapes(B, k)}, k
         assert CA.flush(B, k) == CA.flush(Bc, k), k
         for key, nb in CA.shapes(B, k):
             seen += 1
@@ -741,8 +767,9 @@ def test_light_volume_reversal_needs_a_real_reaction_or_a_big_turn():
     valid(res["marks"], S)
 
 
-def test_left_edge_counts_from_the_chart_start_on_an_ipo():
-    """An IPO's chart starts at bar 0, so its post-IPO top at bar 28 has 28 bars of chart on its left and is shown."""
+def test_left_edge_counts_from_the_chart_start_on_an_ipo(no_age):
+    """An IPO's chart starts at bar 0, so its post-IPO top at bar 28 has 28 bars of chart on its left and is shown.
+    (no_age: the top is 27 sessions old; the HIST_AGE_MAX rule is pinned on its own.)"""
     rows = filler(18) + rally(100.0, 10, 1.0) + [(110.0, 113.0, 109.6, 109.8, 1.5 * V)] + decline(109.8, 12, 1.0)
     rows += flat(97.5, 15)
     bars, k = dated(rows), 28
@@ -781,13 +808,13 @@ def test_shakeout_is_marked_on_the_reclaim_bar_never_under_the_flush():
     valid(res["marks"], S)
 
 
-def test_one_shakeout_per_chart(B80):
+def test_one_shakeout_per_chart(B80, no_age):
     """A market-wide flush prints on every chart the same week: at most CAP_SHAKEOUT Shakeouts on one chart."""
     got = _pick(B80, [_cand(B80, 40, "shakeout", 9.0), _cand(B80, 60, "shakeout", 8.0)])
     assert got == [(40, "shakeout")] and CA.CAP_SHAKEOUT == 1
 
 
-def test_a_major_bar_is_never_displaced_by_a_small_shape(B80):
+def test_a_major_bar_is_never_displaced_by_a_small_shape(B80, no_age):
     """AAPL 7/29/26: a -0.6% Shooting star held the slot two sessions before the -7.4%, 2.3x gap. A MAJOR bar (2x
     volume, 2 ATR) is placed first; the small shape loses the spacing fight."""
     small = _cand(B80, 40, "star", 9.0)
@@ -796,7 +823,7 @@ def test_a_major_bar_is_never_displaced_by_a_small_shape(B80):
     assert _pick(B80, [small, dict(big, major=False)]) == [(40, "star")]
 
 
-def test_one_mark_per_turn_is_measured_at_each_marks_extreme(B80):
+def test_one_mark_per_turn_is_measured_at_each_marks_extreme(B80, no_age):
     """TSLA 11/11 + 11/23/26: a Shakeout of the 11/5 flush and a Kicker off the 11/20 low are two turns, 8 bars apart
     by their marked bars but 11 by their extremes."""
     a = dict(_cand(B80, 50, "shakeout", 9.0), xk=46)

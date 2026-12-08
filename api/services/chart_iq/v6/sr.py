@@ -795,6 +795,14 @@ def candidates(S: C.Series, k: Optional[int] = None, prev: Optional[list] = None
     out = _consolidate(out, S, env)
     for lv in out:
         lv.chop = _chop(S, lv, env)
+        # volume at the price is a fact about the band DRAWN, not about the seed that hosted it: _consolidate may widen
+        # or re-centre the host's band, so the profile ratio is read again here (before 12/08 it stayed the host seed's,
+        # and yesterday's sticky bonus, by changing which seed hosted, moved the score by more than the bonus)
+        tol = tp * lv.price
+        hvn = prof.ratio(lv.band[0] - tol / 2, lv.band[1] + tol / 2)
+        if hvn != lv.hvn:
+            lv.hvn = hvn
+            _rescore(lv, k)
     if USE_STEPS and OLD_STEPS:
         # fix round 12/07 (D5): an OLDER base's top (floor) price has since cleared marks the level at that price as a
         # prior base, for the far slot only (KTOS's late-June base top 46.5, under a two-step staircase)

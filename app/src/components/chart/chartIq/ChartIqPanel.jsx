@@ -126,12 +126,12 @@ export function marketHours(now = new Date()) {
 /** One switch's glyph, drawn in its area's colour and line style: the switch list is also the legend. */
 export function AreaGlyph({ id }) {
   const g = {
-    sr: <><line x1="1" y1="3" x2="21" y2="3" stroke={STYLE.resistance.color} strokeWidth="1.5" /><line x1="1" y1="9" x2="21" y2="9" stroke={STYLE.support.color} strokeWidth="1.5" /></>,
+    sr: <><line x1="1" y1="3" x2="21" y2="3" stroke={STYLE.sr.resistance} strokeWidth="1.5" /><line x1="1" y1="9" x2="21" y2="9" stroke={STYLE.sr.support} strokeWidth="1.5" /></>,
     trend: <><line x1="1" y1="10" x2="21" y2="1" stroke={STYLE.trend.color} strokeWidth="1.5" /></>,
-    pattern: <><rect x="3" y="2" width="12" height="8" fill="none" stroke={STYLE.pattern.color} strokeWidth="1.25" /><line x1="15" y1="2" x2="21" y2="2" stroke={STYLE.pivot.color} strokeWidth="1.25" strokeDasharray="2 1.5" /></>,
-    candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_bull.color} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_bear.color} /></>,
-    cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.color} fill="none" strokeWidth="1" /></>,
-    gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.color} fillOpacity="0.35" /></>,
+    pattern: <><rect x="3" y="2" width="12" height="8" fill="none" stroke={STYLE.pattern.color} strokeWidth="1.25" /><line x1="15" y1="2" x2="21" y2="2" stroke={STYLE.pattern.pivot} strokeWidth="1.25" strokeDasharray="2 1.5" /></>,
+    candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_mark.bull} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_mark.bear} /></>,
+    cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
+    gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
   }[id]
   return <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" data-glyph={id}>{g}</svg>
 }

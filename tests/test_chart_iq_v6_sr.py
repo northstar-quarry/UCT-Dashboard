@@ -168,9 +168,13 @@ def test_episodes_keep_one_test_with_the_larger_reaction_and_a_pivot_beats_a_gap
 def test_a_floor_two_years_old_is_found_when_price_comes_back_to_it():
     S, marks = run(old_floor())
     valid(S, marks)
-    m = [x for x in marks if x["role"] == "support" and x.get("lo", x["price"]) <= 80.6 <= x.get("hi", x["price"]) + 0.6]
+    # fix round 12/07 (LINES_ONLY): the floor is ONE line at the medoid of its touches (79.52 / 79.82 / 80.51), the
+    # touch range stays in the hover title
+    m = [x for x in marks if x["role"] == "support" and 79.5 <= x["price"] <= 80.6]
     assert len(m) == 1
     m = m[0]
+    assert m["type"] == "level" and m["price"] == 79.82
+    assert m["hover"]["title"] == "Support 79.52–80.51"
     assert len(m["detail"]["tests"]) == 3
     assert m["detail"]["tests"][0] < S.t(S.n - SR.YEAR)          # the first test is more than a year old
     assert ", 2023" in m["hover"]["text"]                         # an older year is written out
@@ -283,16 +287,30 @@ def test_selection_caps_per_side_and_overall_and_keeps_levels_apart():
             assert not SR._clash(x, y, sep)
 
 
-def test_the_nearest_levels_come_first_then_the_strongest():
+def test_the_nearest_levels_come_first_then_the_strongest(monkeypatch):
     S = C.build(flat())
     env = env_for(S, wlo=50.0, whi=150.0)
     sep = SR._sep(env)
-    near_weak = [lvl(100 - d * sep * 1.2, score=3.2) for d in (1, 2, 3)]          # all within NEAR_DIST
-    far_strong = [lvl(100 - d * sep * 1.2, score=12.0 - d * 0.1) for d in (6, 7, 8, 9)]   # 21-32% under price
-    got = SR.select(near_weak + far_strong, S, env, cap=10)
-    sup = sorted((x for x in got if x.role == "S"), key=lambda x: -x.price)
-    assert sup[:3] == near_weak                                   # the 3 nearest, though weaker
-    assert sup[3:] == [far_strong[0]] and SR.FAR_PICK == 1        # then ONE far level a side, the strongest
+
+    def pick():
+        near_weak = [lvl(100 - d * sep * 1.2, score=3.2) for d in (1, 2, 3)]          # all within NEAR_DIST
+        far_strong = [lvl(100 - d * sep * 1.2, score=12.0 - d * 0.1) for d in (6, 7, 8, 9)]   # 21-32% under price
+        got = SR.select(near_weak + far_strong, S, env, cap=10)
+        return near_weak, far_strong, sorted((x for x in got if x.role == "S"), key=lambda x: -x.price)
+
+    # the selection stages alone (the v8 trim switched off): the 3 nearest, though weaker, then ONE far level a side
+    with monkeypatch.context() as mp:
+        mp.setattr(SR, "TRIM", 0)
+        mp.setattr(SR, "SIDE_TRIM", {})
+        near_weak, far_strong, sup = pick()
+        assert sup[:3] == near_weak
+        assert sup[3:] == [far_strong[0]] and SR.FAR_PICK == 1
+    # fix round 12/07: at most SIDE_TRIM['S'] supports drawn; the strongest far level (score >= FAR_KEEP) keeps its
+    # place, the least drawable near one goes
+    near_weak, far_strong, sup = pick()
+    assert len(sup) == SR.SIDE_TRIM["S"] == 3
+    assert far_strong[0] in sup and not any(x in sup for x in far_strong[1:])
+    assert sup[:2] == near_weak[:2] and near_weak[2] not in sup
 
 
 def test_a_much_stronger_clashing_neighbour_takes_the_nearest_slot():
@@ -349,7 +367,10 @@ def test_yesterdays_high_rejected_by_a_full_atr_today_is_a_swing():
     assert not [x for x in SR.pivots(S, S.n - 1) if x.k == S.n - 2]
 
 
-def test_the_latest_swing_low_is_drawn_before_far_strong_levels():
+def test_the_latest_swing_low_is_drawn_before_far_strong_levels(monkeypatch):
+    # the selection stages alone: the v8 trim (TRIM / SIDE_TRIM, tested in the trim tests) is switched off here
+    monkeypatch.setattr(SR, "TRIM", 0)
+    monkeypatch.setattr(SR, "SIDE_TRIM", {})
     S = C.build(flat())
     env = env_for(S, wlo=50.0, whi=150.0)
 
@@ -440,9 +461,13 @@ def test_one_far_level_a_side_and_the_all_time_high_only_near_price():
 
 def test_no_level_but_the_ath_past_max_dist():
     S = C.build(flat())                                            # close 100
-    env = env_for(S, wlo=30.0, whi=110.0)
-    a, b = lvl(35.0, score=12), lvl(45.0, score=12)               # 65% and 55% under price
-    assert SR.select([a, b], S, env) == [b]
+    env = env_for(S, wlo=30.0, whi=160.0)
+    assert SR.MAX_DIST == 0.40                                     # fix round 12/07 (was 0.6)
+    a, b = lvl(55.0, score=12), lvl(65.0, score=12)               # 45% (past MAX_DIST) and 35% under price
+    ath = lvl(150.0, score=4, tags=["ath"])                        # 50% over price, past MAX_DIST: the ATH stays
+    got = SR.select([a, b, ath], S, env)
+    assert b in got and ath in got and a not in got
+    assert SR.select([a, lvl(150.0, score=4)], S, env) == []       # near miss: the same far level without the ATH tag
 
 
 def test_over_the_trim_the_least_drawable_go_but_one_strong_historical_level_stays():
@@ -504,8 +529,11 @@ def test_the_heaviest_volume_close_is_a_level_at_that_close():
     m = [x for x in marks if "hve" in x["detail"]["tags"]]
     assert len(m) == 1 and m[0]["price"] == C.rp(S.c[50]) and m[0]["role"] == "support"   # the CLOSE, not a wick
     assert "Heaviest-volume close of" in m[0]["hover"]["text"]
-    S, marks = run(path((60, 100), (20, 120), (30, 110), start=90, vols={50: 2_500_000}))
-    assert SR.hve(S, S.n - 1) is None and not any("hve" in x["detail"]["tags"] for x in marks)   # near miss: 2.5x
+    assert SR.HVE_MULT == 2.5                                        # fix round 12/07 (was 3.0)
+    S = C.build(path((60, 100), (20, 120), (30, 110), start=90, vols={50: 2_500_000}))
+    assert SR.hve(S, S.n - 1) == 50                                  # exactly HVE_MULT qualifies
+    S, marks = run(path((60, 100), (20, 120), (30, 110), start=90, vols={50: 2_400_000}))
+    assert SR.hve(S, S.n - 1) is None and not any("hve" in x["detail"]["tags"] for x in marks)   # near miss: 2.4x
 
 
 def _after(bars, o, h, l, c, v=1_000_000):

@@ -444,8 +444,15 @@ def test_c8_the_global_cap_holds_with_all_six_on_and_protects_the_pattern_and_ne
     assert sum(len(p["areas"][a]) for a in C.AREAS) >= 17                       # every area within its own cap
     for a in C.AREAS:
         assert len(p["areas"][a]) <= C.BUDGET["desktop"][a]
-    view = [m for m, _, _ in compose.select_view(p, C.AREAS)]
-    assert len(view) == C.BUDGET["desktop"]["global"]
+    total = sum(len(p["areas"][a]) for a in C.AREAS)
+    # v7 (owner 12/07 "more lines"): the desktop global cap is 90, so 18 marks need no cut ...
+    assert C.BUDGET["desktop"]["global"] == 90
+    assert len(compose.select_view(p, C.AREAS)) == total
+    # ... and the C8 drop order is pinned with the payload's own budget tightened to the old 12 (the client reads
+    # payload.budget too, so a tighter budget is applied the same way)
+    q = dict(p, budget=dict(p["budget"], desktop=dict(p["budget"]["desktop"], **{"global": 12})))
+    view = [m for m, _, _ in compose.select_view(q, C.AREAS)]
+    assert len(view) == 12 < total
     got = {m["id"] for m in view}
     assert {m["id"] for m in p["areas"]["pattern"] if m["type"] != "marker"} <= got     # the pattern is never dropped
     near = {min((m for m in p["areas"]["sr"] if m["role"] == r), key=lambda m: abs(compose.near_price(m) - p["bars"][-1]["c"]))["id"]
@@ -456,7 +463,7 @@ def test_c8_the_global_cap_holds_with_all_six_on_and_protects_the_pattern_and_ne
     old_cycle = min(p["areas"]["cycle"], key=lambda m: m["d0"])
     assert old_cycle["id"] not in got                                                   # then the oldest cycle marks
     default = [m for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS)]
-    assert len(default) == sum(len(p["areas"][a]) for a in C.DEFAULT_AREAS) <= 12       # the default view needs no cut
+    assert len(default) == sum(len(p["areas"][a]) for a in C.DEFAULT_AREAS) <= C.BUDGET["desktop"]["global"]   # no cut
     phone = [m for m, _, _ in compose.select_view(p, C.AREAS, phone=True)]
     assert len(phone) <= C.BUDGET["phone"]["global"]
 
@@ -466,7 +473,9 @@ def test_per_area_cap_keeps_the_highest_priority_and_trend_up_to_two_channels():
     assert [m["id"] for m in compose.cap_area("sr", ms, 3)] == ["x1", "x2", "x3"]
     ch = {"id": "c", "type": "channel", "priority": 60}
     l1, l2 = {"id": "a", "type": "line", "priority": 90}, {"id": "b", "type": "line", "priority": 50}
-    assert [m["id"] for m in compose.cap_area("trend", [ch, l1, l2], 2)] == ["a", "b"]
+    # v7: the highest-priority marks up to the cap, a channel and a line together, returned in the area's own order
+    assert [m["id"] for m in compose.cap_area("trend", [ch, l1, l2], 2)] == ["c", "a"]
+    assert [m["id"] for m in compose.cap_area("trend", [dict(ch, priority=40), l1, l2], 2)] == ["a", "b"]
     assert [m["id"] for m in compose.cap_area("trend", [dict(ch, priority=95), l1, l2], 2)] == ["c", "a"]
     assert [m["id"] for m in compose.cap_area("trend", [ch, l1, l2], 4)] == ["c", "a", "b"]       # v7: drawn together
     chs = [{"id": "c%d" % i, "type": "channel", "priority": 90 - i} for i in range(3)]

@@ -151,7 +151,11 @@ describe('buildMarks / buildPlan', () => {
     expect(m.shapes.map((s) => s.kind)).toEqual(['box'])
     expect(m.lines.map((l) => l.kind).sort()).toEqual(['level', 'level', 'level', 'line', 'pivot'])
     expect(m.bands.map((b) => b.kind).sort()).toEqual(['gap', 'zone'])
-    expect(m.bands.find((b) => b.kind === 'zone')).toMatchObject({ t0: TIMES[40], tLine: TIMES[10] })   // fill from d_fill (C7)
+    // v7 lab visual spec (render7.area_sr): a zone is filled from its FIRST counted test (d0), not from d_fill
+    const zone = m.bands.find((b) => b.kind === 'zone')
+    expect(FIX.areas.sr.find((x) => x.id === zone.id).d_fill).toBe(TIMES[40])
+    expect(zone).toMatchObject({ t0: TIMES[10], halfBar: false, lo: 112, hi: 113.5 })
+    expect(zone.t0).not.toBe(TIMES[40])
     expect(m.markers).toEqual([])
     expect(m.series).toEqual([])
     expect(m.read).toBe(FIX.read_line)
