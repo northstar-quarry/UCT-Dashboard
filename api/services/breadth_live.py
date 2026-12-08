@@ -816,6 +816,46 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
     return lv
 
 
+#: the code's own build, kept by reference: the schema is what THIS code builds, even where a caller swaps it
+_REAL_BUILD_LEVELS = build_levels
+
+
+def _levels_shape(lv: dict) -> set:
+    """The fields a levels dict carries: top-level keys, and each nested dict's own keys (the SMA windows, the
+    back-bars)."""
+    out = set()
+    for k, v in lv.items():
+        out.add(k)
+        if isinstance(v, dict):
+            out |= {(k, kk) for kk in v}
+    return out
+
+
+_LEVELS_SCHEMA: dict = {}
+
+
+def levels_schema() -> set:
+    """Every field `build_levels` produces today, read off a one-stock build (its fields do not depend on history
+    length). Memoized per process."""
+    if "s" not in _LEVELS_SCHEMA:
+        c = np.linspace(10.0, 20.0, 30)[None, :]
+        _LEVELS_SCHEMA["s"] = _levels_shape(_REAL_BUILD_LEVELS(["A"], c, np.full_like(c, 1e5), 0))
+    return _LEVELS_SCHEMA["s"]
+
+
+def levels_current(lv: Optional[dict]) -> bool:
+    """(owner 2026-12-07) A cached levels dict built by older code lacks the fields added since. The RSI state
+    (2026-12-06) was missing from Monday's levels because Friday's snapshot predated it: every stock's RSI read
+    unknown and the RSI<30 column said 0. The same failure class as the 2026-10-11 SMA-20 incident, which only
+    the SMA window set guarded. A cache missing any field a build makes now is a different schema: rebuild."""
+    if not lv:
+        return False
+    missing = levels_schema() - _levels_shape(lv)
+    if missing:
+        print(f"[breadth-live] cached levels lack {sorted(map(str, missing))[:6]}; rebuilding")
+    return not missing
+
+
 RSI_N = 14
 
 
@@ -1467,6 +1507,8 @@ def _load_persisted_levels(as_of_ts: int) -> Optional[dict]:
                   f"({blob.get('sma_windows')!r} vs {list(_SMA_WINDOWS)!r}); rebuilding")
             return None
         lv = blob.get("levels")
+        if lv is not None and not levels_current(lv):
+            return None
         if lv is not None and not _adopt_basis(lv.get("dividend_basis")):
             return None
         return lv

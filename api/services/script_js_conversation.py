@@ -25,6 +25,7 @@ from api.services import cookbook
 from api.services import door_self_verify
 from api.services import output_budget
 from api.services import own_data_units
+from api.services import style_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -76,41 +77,15 @@ TOOL = {
 }
 
 
-#: ⭐⭐ (2026-12-06 exam class J) the marker shapes the chart draws (`jsLane/prelude.js::__SHAPES`)
-MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown")
-_OUTPUTS_OPEN = re.compile(r"\boutputs\s*:\s*\{")
-_OUTPUT_ENTRY = re.compile(r"(\w+)\s*:\s*\{([^{}]*)\}")
-_OUTPUT_TYPE = re.compile(r"\btype\s*:\s*['\"](\w+)['\"]")
-_OUTPUT_STYLE = re.compile(r"\b(?:style|lineStyle|linestyle)\s*:\s*['\"](\w+)['\"]")
-_OUTPUT_SHAPE = re.compile(r"\bshape\s*:\s*['\"](\w+)['\"]")
+#: ⭐⭐ (2026-12-06 exam class J; 2026-12-07 visual P0) the marker shapes the chart draws, from the ONE style table
+#: (`styleCapabilities.json`, held equal to `jsLane/prelude.js::__SHAPES` by its test)
+MARKER_SHAPES = style_capabilities.marker_shapes()
 
 
 def undrawn_styles(source: Any) -> List[str]:
-    """⭐⭐ (2026-12-06 exam class J) THE STYLES A PROGRAM DECLARES THAT THE CHART DOES NOT DRAW, one plain sentence each.
-    "Make the line dotted" was answered "the line is now purple and dotted" while a plotted output's `style` is not
-    drawn at all (the chart draws an output line solid; only `bar.line` / `bar.box` drawings take a style), and a marker
-    shape outside the four the chart draws is drawn as the default arrow. The substitution is said, never hidden."""
-    if not isinstance(source, str):
-        return []
-    opened = _OUTPUTS_OPEN.search(source)
-    if not opened:
-        return []
-    depth, end = 1, opened.end()
-    while end < len(source) and depth:          # the outputs block, braces balanced
-        depth += {"{": 1, "}": -1}.get(source[end], 0)
-        end += 1
-    out: List[str] = []
-    for key, body in _OUTPUT_ENTRY.findall(source[opened.end():end - 1]):
-        kind = (_OUTPUT_TYPE.search(body) or [None, "line"])[1]       # an output with no type is a line
-        style = _OUTPUT_STYLE.search(body)
-        if kind in ("line", "histogram") and style and style.group(1).lower() != "solid":
-            out.append(f"The {key} line is drawn solid, not {style.group(1)}: a plotted line's style is not drawn here "
-                       "(a dashed or dotted style is for a drawn line).")
-        shape = _OUTPUT_SHAPE.search(body)
-        if kind == "marker" and shape and shape.group(1) not in MARKER_SHAPES:
-            out.append(f"The {key} markers are drawn as arrows, not {shape.group(1)}: the chart's marker shapes are a "
-                       "circle, a square, an up arrow and a down arrow.")
-    return out
+    """⭐⭐ (2026-12-06 exam class J) THE STYLES A PROGRAM DECLARES THAT THE CHART DOES NOT DRAW, one plain sentence each,
+    generated from the one style table (`style_capabilities`, lane ``js``). The substitution is said, never hidden."""
+    return style_capabilities.undrawn_styles(source, "js")
 
 
 def accepts_js(accepts: Any) -> bool:

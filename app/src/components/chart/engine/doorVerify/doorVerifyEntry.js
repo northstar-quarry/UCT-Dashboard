@@ -6,7 +6,9 @@
 // the code the member's browser runs to draw it. Nothing here is a second engine:
 //
 //   formula   the door's envelope (a patch) -> `authoring/authoringState.js::applyTurn` on a new authoring state,
-//             the call the builder makes when the answer lands -> the working definition
+//             the call the builder makes when the answer lands -> the working definition. ⭐⭐ (2026-12-08) an EDIT
+//             carries the browser's own working definition (`working`, at the view's `revision`): the patch is
+//             applied to THAT, as the browser applies it, never to an empty copy
 //   pine      the script -> `memberPane/memberPaneDefinition.js::memberPaneDefinition`, the chart door the member
 //             door's worker runs (bundled with the worker's own pure resolutions, `memberDoorWorkerPure.mjs`) ->
 //             a HOST document; a script that door hands to the runtime lane is SKIPPED (the pine-runtime service is
@@ -17,9 +19,9 @@
 // symbol's bars, a runtime-lane script) is `{skip: <code>}`: the door then says nothing about it.
 //
 // Protocol (`main`): ONE JSON object on stdin, ONE on stdout:
-//   in   {lane: 'formula'|'pine', envelope?, source?, bars: [{t,o,h,l,c,v}], sym, tf, cut, rerunMs}
+//   in   {lane: 'formula'|'pine', envelope?, working?, revision?, source?, bars: [{t,o,h,l,c,v}], sym, tf, cut, rerunMs}
 //   out  {ok: true, meta, columns, prefix|null, ms}  |  {ok: false, skip: <code>, why?}
-import { applyTurn, newAuthoringState } from '../../builder/authoring/authoringState.js'
+import { applyTurn, newAuthoringState, openAuthoringState } from '../../builder/authoring/authoringState.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import { computeHeadless } from '../headlessCompute.js'
 import { computeLaneOf, COMPUTE_LANE } from '../computeLane.js'
@@ -29,10 +31,19 @@ export const DOOR_VERIFY_ID = 'u_door-verify'
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const LINE_STYLES = new Set(['line', 'stepline', 'area', 'baseline'])
 
-/** The working definition the builder would hold after applying `envelope` to an empty working copy, or a skip. */
-export function formulaDefinition(envelope, { sym, tf } = {}) {
+/** The working definition the builder would hold after applying `envelope` to an empty working copy (a new build)
+ *  or to `working` (an edit: the browser's own working definition, at `revision`), or a skip. */
+export function formulaDefinition(envelope, { sym, tf } = {}, { working = null, revision = null } = {}) {
   if (!isObj(envelope)) return { skip: 'no-envelope' }
-  const { state, result } = applyTurn(newAuthoringState(), envelope, { gateCtx: { symbol: sym, tf } })
+  let start = newAuthoringState()
+  if (working !== null && working !== undefined) {
+    if (!isObj(working) || !Array.isArray(working.plots)) return { skip: 'bad-working' }
+    // the patch was written against the view of this definition at `revision`: the same revision here, so the
+    // builder's own stale-patch rule reads it as the browser does
+    const at = Number.isInteger(revision) ? revision : (Number.isInteger(envelope.baseRevision) ? envelope.baseRevision : 0)
+    start = { ...openAuthoringState(working), revision: at }
+  }
+  const { state, result } = applyTurn(start, envelope, { gateCtx: { symbol: sym, tf } })
   if (!result || result.status === 'refused' || result.status === 'question' || !state.working) {
     return { skip: `patch-${(result && result.status) || 'unknown'}`,
       why: JSON.stringify((result && result.errors) || []).slice(0, 300) }
@@ -111,7 +122,8 @@ export function answer(req) {
     const r = isObj(req) ? req : {}
     const bars = Array.isArray(r.bars) ? r.bars : []
     const where = { sym: typeof r.sym === 'string' ? r.sym : '', tf: typeof r.tf === 'string' ? r.tf : 'D' }
-    const built = r.lane === 'formula' ? formulaDefinition(r.envelope, where)
+    const built = r.lane === 'formula'
+      ? formulaDefinition(r.envelope, where, { working: r.working === undefined ? null : r.working, revision: r.revision })
       : r.lane === 'pine' ? pineDefinition(r.source) : { skip: 'unknown-lane' }
     if (built.skip) return { ok: false, skip: built.skip, why: built.why }
     const t0 = clock()

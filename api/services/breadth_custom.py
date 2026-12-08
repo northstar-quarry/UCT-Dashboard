@@ -1326,7 +1326,30 @@ def evaluate(rule: dict, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> 
     have = _population(rule, fr, lv, ctx)
     if not have.any() and (rule.get("universe") or "uct") != "uct" and not (_universe_mask(rule, lv)).any():
         return {"value": None, "count": 0, "of": 0}
+    if have.any() and _unknown_field(rule, fr, lv, ctx, have):
+        return {"value": None, "count": 0, "of": 0}
     return _measure(rule, fr, lv, ctx, have)
+
+
+def _unknown_field(rule: dict, fr: np.ndarray, lv: np.ndarray, ctx: Ctx, have: np.ndarray) -> Optional[str]:
+    """(owner 2026-12-07) A daily field the rule reads that no stock of the population has (the levels it comes from
+    were not stored) is no reading, not zero: "RSI below 30" said 0 the day the RSI state was missing. Returns
+    that field's name, else None. Intraday marks (the opening range, VWAP) keep their own rule: one not yet
+    recorded counts nobody (test_breadth_lab_universes)."""
+    from api.services.breadth_custom_daily import DAILY_FIELDS, _terms
+    seen = set()
+    for t in _terms(rule):
+        name = t.get("field")
+        if not name or name in seen or name not in DAILY_FIELDS:
+            continue
+        seen.add(name)
+        try:
+            v = _field(name, fr, lv, ctx)
+        except Exception:                        # noqa: BLE001 - a field that cannot be read here is checked elsewhere
+            continue
+        if np.ndim(v) == 1 and len(v) == len(have) and np.isnan(v[have]).all():
+            return name
+    return None
 
 
 _path_cache: dict = {}

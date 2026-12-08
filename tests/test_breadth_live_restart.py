@@ -23,7 +23,13 @@ def _state(L=1760054400):
             "members": {"us": ["AAA", "BBB"], "nyse": ["AAA"], "nasdaq": ["BBB"]},
             "idx": {"us": np.array([0, 1]), "nyse": np.array([0]), "nasdaq": np.array([1])},
             "closes": np.ones((2, 2)), "vols": np.ones((2, 2)), "built_at": 0.0,
-            "levels_today": {"x": np.zeros(2)}, "timings": {}}
+            "levels_today": _levels(), "timings": {}}
+
+
+def _levels():
+    from api.services import breadth_live as bl
+    c = np.ones((2, 30))
+    return bl.build_levels(["AAA", "BBB"], c, c * 1e5, 0)
 
 
 @pytest.fixture
@@ -40,6 +46,14 @@ def test_a_saved_state_round_trips_for_its_session(state_file):
     got = blu._restore_state(st["L"])
     assert got is not None and got["L"] == st["L"] and got["members"] == st["members"]
     assert np.array_equal(got["closes"], st["closes"])
+
+
+def test_a_state_whose_levels_predate_a_field_is_not_restored(state_file):
+    """(owner 2026-12-07) levels saved before the RSI state existed: rebuild, never serve them."""
+    st = _state()
+    st["levels_today"] = {k: v for k, v in st["levels_today"].items() if not k.startswith("rsi_")}
+    blu._save_state(st)
+    assert blu._restore_state(st["L"]) is None
 
 
 @pytest.mark.parametrize("why", ["other_session", "old_version", "too_old", "corrupt", "absent"])

@@ -436,26 +436,55 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
     return v
 
 
+#: ⭐⭐ (2026-12-08) THE WORKING DEFINITION AN EDIT CHANGES, BOUNDED. The browser sends its full working formula with an
+#: edit (`converseClient.converseBody`, ``working``) so an edit is run and checked like a new build. Over this many
+#: characters of JSON the browser does not send it (`WORKING_MAX_CHARS` there, the same number) and, should one arrive,
+#: the edit is not checked here and nothing is said: never a refusal, never a cut copy (a cut definition is another one).
+WORKING_MAX_CHARS = 48_000
+
+
+def working_of(working: Any) -> Optional[Dict[str, Any]]:
+    """The browser's working definition, as sent, when it is one this door may run: an object with plots, at most
+    ``WORKING_MAX_CHARS`` of JSON. Else None (the edit is then not checked). NEVER raises."""
+    import json as _json
+    if not isinstance(working, Mapping) or not isinstance(working.get("plots"), list):
+        return None
+    try:
+        size = len(_json.dumps(working, separators=(",", ":"), default=str))
+    except (TypeError, ValueError):
+        return None
+    return dict(working) if size <= WORKING_MAX_CHARS else None
+
+
 def verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
-                   bars: Optional[List[Mapping[str, Any]]] = None) -> Verdict:
-    """A formula patch, applied as the builder applies it, run on the chart's own bars and checked. Only a NEW build
-    (the view is empty): an edit's working definition is in the member's browser, not here, so an edit is not checked
-    and nothing is said. NEVER raises."""
+                   bars: Optional[List[Mapping[str, Any]]] = None, working: Any = None) -> Verdict:
+    """A formula patch, applied as the builder applies it, run on the chart's own bars and checked. A NEW build (the
+    view is empty) is applied to an empty working copy; an EDIT (2026-12-08) is applied to the working definition the
+    browser sent with it (``working``, `working_of`), at the view's revision. An edit that came without one, or with one
+    over the cap, is not checked and nothing is said. NEVER raises."""
     if not isinstance(envelope, Mapping) or envelope.get("disposition") not in (None, "change") or not envelope.get("ops"):
         return Verdict()
+    base = None
     if isinstance(view, Mapping) and view.get("empty") is False:
-        return Verdict()
+        base = working_of(working)
+        if base is None:
+            return Verdict()
     # ONE run per patch per turn: the door's gate, its clean line and its facts all ask about the same ops (the notes the
-    # door adds after the gate change no value), so the answer is kept by the ops, the chart and the ask
+    # door adds after the gate change no value), so the answer is kept by the ops, the base, the chart and the ask
     import json as _json
     try:
-        key = _json.dumps([envelope.get("ops"), chart_of(chart), message if isinstance(message, str) else None],
+        key = _json.dumps([envelope.get("ops"), base, chart_of(chart), message if isinstance(message, str) else None],
                           sort_keys=True, default=str)
     except (TypeError, ValueError):
         key = None
     if bars is None and key is not None and key in _FORMULA_RUNS:
         return _FORMULA_RUNS[key]
-    v = _engine_verdict("formula", {"envelope": dict(envelope)}, message, chart, False, bars)
+    payload: Dict[str, Any] = {"envelope": dict(envelope)}
+    if base is not None:
+        revision = view.get("revision") if isinstance(view, Mapping) else None
+        payload["working"] = base
+        payload["revision"] = revision if isinstance(revision, int) and not isinstance(revision, bool) else None
+    v = _engine_verdict("formula", payload, message, chart, False, bars)
     if bars is None and key is not None:
         _FORMULA_RUNS[key] = v
         while len(_FORMULA_RUNS) > _FORMULA_RUNS_MAX:

@@ -123,12 +123,86 @@ def test_no_bundle_no_bars_or_the_switch_off_says_nothing(engine, monkeypatch, l
     assert not _verify(lane, "buy").ran and engine["requests"] == []
 
 
-def test_a_formula_EDIT_is_not_checked(engine):
+def test_a_formula_EDIT_without_its_working_formula_is_not_checked(engine):
     engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker"}}},
                             "columns": {"buy": [0.0] * N}})
     assert not dsv.verify_formula(FORMULA, "buy", CHART, {"empty": False}).ran
     assert not dsv.verify_formula({**FORMULA, "disposition": "clarify"}, "buy", CHART, {"empty": True}).ran
     assert engine["requests"] == []
+
+
+# ⭐⭐ (2026-12-08) an EDIT that carries the browser's whole working formula is run and checked like a new build
+WORKING = {"name": "Average", "plots": [{"key": "buy", "style": "markers"}], "compute": {"kind": "ast"}}
+EDIT_VIEW = {"empty": False, "revision": 3}
+
+
+def test_a_formula_EDIT_with_its_working_formula_is_run_on_it_at_the_views_revision(engine):
+    engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
+                            "columns": {"buy": [0.0] * N}})
+    v = dsv.verify_formula(FORMULA, "buy signal", CHART, EDIT_VIEW, working=WORKING)
+    assert v.ran and "never-fires" in [f.code for f in v.findings]
+    req = engine["requests"][0]
+    assert req["lane"] == "formula" and req["envelope"] == FORMULA
+    assert req["working"] == WORKING and req["revision"] == 3
+    # a new build sends none: the patch is applied to an empty copy, as before
+    dsv._FORMULA_RUNS.clear()
+    dsv.verify_formula(FORMULA, "buy signal", CHART, {"empty": True}, working=WORKING)
+    assert "working" not in engine["requests"][1]
+
+
+def test_a_working_formula_over_the_cap_or_not_a_definition_is_not_run(engine):
+    engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"m": {"type": "line"}}}, "columns": {"m": MOVING}})
+    big = {**WORKING, "note": "x" * dsv.WORKING_MAX_CHARS}
+    for bad in (big, None, "x", [], {"name": "no plots"}, {"plots": "nope"}):
+        assert not dsv.verify_formula(FORMULA, "a line", CHART, EDIT_VIEW, working=bad).ran, str(bad)[:40]
+    assert engine["requests"] == []
+    fits = {**WORKING, "note": "x" * (dsv.WORKING_MAX_CHARS - 200)}
+    assert dsv.working_of(fits) == fits and dsv.WORKING_MAX_CHARS == 48_000     # = converseClient.WORKING_MAX_CHARS
+    assert dsv.verify_formula(FORMULA, "a line", CHART, EDIT_VIEW, working=fits).ran
+
+
+def test_one_run_per_patch_AND_working_formula(engine):
+    engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"m": {"type": "line"}}}, "columns": {"m": MOVING}})
+    dsv.verify_formula(FORMULA, "a line", CHART, EDIT_VIEW, working=WORKING)
+    dsv.verify_formula(FORMULA, "a line", CHART, EDIT_VIEW, working=WORKING)
+    assert len(engine["requests"]) == 1
+    dsv.verify_formula(FORMULA, "a line", CHART, EDIT_VIEW, working={**WORKING, "name": "Another"})
+    assert len(engine["requests"]) == 2                                      # another base is another run
+
+
+def test_THE_FORMULA_GATE_on_an_EDIT_repairs_once_then_ships_with_the_honest_line(engine):
+    from api.services import definition_conversation as dconv
+    engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
+                            "columns": {"buy": [0.0] * N}})
+    dconv.check_self_verify(FORMULA, "buy signal", CHART, EDIT_VIEW)          # no working formula: nothing checked
+    with pytest.raises(dconv._Refused) as hit:
+        dconv.check_self_verify(FORMULA, "buy signal", CHART, EDIT_VIEW, WORKING)
+    assert hit.value.gate == dconv.SELF_VERIFY_GATE and "[formula:verify]" in hit.value.detail
+    softened = []
+    shipped = dconv.fail_soft(FORMULA, dconv.check_self_verify, "buy signal", CHART, EDIT_VIEW, WORKING,
+                              final=True, softened=softened)
+    assert softened == [dconv.SELF_VERIFY_GATE]
+    assert "UCT's check on 120 AAPL daily bars: `Buy` never fired." in json.dumps(shipped)
+    dsv._FORMULA_RUNS.clear()
+    engine["answer"] = _ok({"meta": {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}},
+                            "columns": {"buy": SOMETIMES}})
+    assert dconv.self_verified_notes(FORMULA, "buy signal", CHART, EDIT_VIEW, WORKING)[0].startswith("Checked on 120")
+
+
+def test_the_working_formula_reaches_the_door_from_the_route_through_every_call():
+    """The route's body field, `converse`, `_converse_turn` and the three verify sites all hand ``working`` on."""
+    import inspect
+    from api.routers import user_definitions as ud
+    from api.services import definition_conversation as dconv
+    assert "working" in ud.ConverseIn.model_fields
+    assert "working=body.working" in inspect.getsource(ud.converse_definition)
+    assert "working" in inspect.signature(dconv.converse).parameters
+    assert "working" in inspect.signature(dconv._converse_turn).parameters
+    assert "readings=readings, working=working)" in inspect.getsource(dconv.converse)
+    turn = inspect.getsource(dconv._converse_turn)
+    assert "check_self_verify, message, chart, view, working," in turn
+    assert "self_verified_notes(envelope, message, chart, view, working)" in turn
+    assert "verify_formula(envelope, message, chart, view, working=working)" in turn
 
 
 def test_a_pine_script_reading_the_last_bar_is_not_rerun(engine):
