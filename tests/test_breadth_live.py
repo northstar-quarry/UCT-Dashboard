@@ -29,6 +29,16 @@ import pytest
 from api.services import breadth_live as bl
 
 
+def _full_levels(**kw):
+    """(2026-12-07) A levels dict with every field the current `build_levels` makes, the fixture's own values laid
+    over it (nested dicts merged): a cached snapshot missing a field is refused (`bl.levels_current`)."""
+    c = np.linspace(10.0, 20.0, 30)[None, :]
+    base = bl._REAL_BUILD_LEVELS(["A"], c, np.full_like(c, 1e5), 0)
+    for k, v in kw.items():
+        base[k] = {**base[k], **v} if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return base
+
+
 @pytest.fixture(autouse=True)
 def _no_levels_persist(monkeypatch):
     """Levels/anchor disk persistence OFF by default so tests don't read/write real
@@ -728,9 +738,9 @@ def test_levels_snapshot_survives_a_cold_rebuild(tmp_path, monkeypatch):
     which is what keeps the live row alive across a mid-session restart."""
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr(bl, "_LEVELS_PERSIST", True)
-    good = {"as_of_ts": 20260902, "sma_ok": {200: np.ones(2000, bool)}, "marker": "GOOD"}
+    good = _full_levels(as_of_ts=20260902, sma_ok={200: np.ones(2000, bool)}, marker="GOOD")
     cold_ok = np.zeros(2000, bool); cold_ok[:18] = True
-    cold = {"as_of_ts": 20260902, "sma_ok": {200: cold_ok}, "marker": "COLD"}
+    cold = _full_levels(as_of_ts=20260902, sma_ok={200: cold_ok}, marker="COLD")
     assert bl._levels_coverage(good) == 2000
     assert bl._levels_coverage(cold) == 18
 
@@ -754,9 +764,9 @@ def test_reference_levels_recovers_from_snapshot_when_universe_is_empty(tmp_path
     monkeypatch.setattr(bl, "last_completed_session", lambda conn=None: 20260903)
     bl._levels_cache.clear()
 
-    good = {"as_of_ts": 20260903, "universe_date": "2026-09-03",
-            "tickers": [f"T{i}" for i in range(2000)],
-            "sma_ok": {200: np.ones(2000, bool)}, "marker": "SNAP"}
+    good = _full_levels(as_of_ts=20260903, universe_date="2026-09-03",
+                        tickers=[f"T{i}" for i in range(2000)],
+                        sma_ok={200: np.ones(2000, bool)}, marker="SNAP")
     bl._persist_levels(good)
 
     # universe() is BROKEN (empty) — the flaky post-restart read that caused the 503.
@@ -779,9 +789,9 @@ def test_reference_levels_recovers_when_bars_db_is_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(bl, "last_completed_session", lambda conn=None: None)
     bl._levels_cache.clear()
 
-    good = {"as_of_ts": 20260903, "universe_date": "2026-09-03",
-            "tickers": [f"T{i}" for i in range(2000)],
-            "sma_ok": {200: np.ones(2000, bool)}, "marker": "SNAP"}
+    good = _full_levels(as_of_ts=20260903, universe_date="2026-09-03",
+                        tickers=[f"T{i}" for i in range(2000)],
+                        sma_ok={200: np.ones(2000, bool)}, marker="SNAP")
     bl._persist_levels(good)
 
     # universe() would also fail on a cold pod, but we must never even reach it.
@@ -927,8 +937,8 @@ def test_a_thin_levels_build_is_neither_persisted_nor_pinned(tmp_path, monkeypat
 
     def _levels(n):
         ok = np.zeros(2647, bool); ok[:n] = True
-        return lambda tickers, closes, vols, ts: {
-            "as_of_ts": ts, "tickers": list(tickers), "sma_ok": {200: ok}, "n": n}
+        return lambda tickers, closes, vols, ts: _full_levels(
+            as_of_ts=ts, tickers=list(tickers), sma_ok={200: ok}, n=n)
 
     monkeypatch.setattr(bl, "build_levels", _levels(883))
     assert bl.reference_levels()["n"] == 883, "a thin build is still SERVED — better than a 503"
@@ -1441,8 +1451,30 @@ def test_levels_snapshot_from_a_different_window_set_is_rejected(tmp_path, monke
         _pickle.dump({"as_of_ts": 20261009, "levels": stale, "sma_windows": old_windows}, f)
     assert bl._load_persisted_levels(20261009) is None, "a different window set is refused"
 
-    good = {"as_of_ts": 20261009, "sma_ok": {w: np.ones(2000, bool) for w in bl._SMA_WINDOWS},
-            "marker": "NEW"}
+    c = np.linspace(10.0, 20.0, 30)[None, :]
+    good = {**bl.build_levels(["A"], c, np.full_like(c, 1e5), 0),     # every field this code builds (2026-12-07)
+            "as_of_ts": 20261009, "sma_ok": {w: np.ones(2000, bool) for w in bl._SMA_WINDOWS}, "marker": "NEW"}
     bl._persist_levels(good)
     assert bl._load_persisted_levels(20261009)["marker"] == "NEW", \
         "a snapshot written by this code is still adopted"
+
+
+def test_a_levels_snapshot_missing_a_field_this_code_builds_is_rejected(tmp_path, monkeypatch):
+    """(owner 2026-12-07) RSI<30 read 0 all day: Friday's snapshot predated the RSI state (added 12-06), was adopted
+    Monday (same session key, same SMA windows), and every stock's RSI was unknown. A snapshot missing ANY field a
+    build makes now is refused, so the next new field cannot repeat it."""
+    import pickle as _pickle
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(bl, "_LEVELS_PERSIST", True)
+    c = np.linspace(10.0, 20.0, 30)[None, :]
+    full = bl.build_levels(["A"], c, np.full_like(c, 1e5), 0)
+    assert bl.levels_current(full)
+    old = {k: v for k, v in full.items() if k not in ("rsi_ag14", "rsi_al14")}
+    assert not bl.levels_current(old)
+    nested = {**full, "back": {k: v for k, v in list(full["back"].items())[:-1]}}
+    assert not bl.levels_current(nested), "a nested field (a back-bar) missing is a different schema too"
+    path = bl._snapshot_path("breadth_live_levels.pkl")
+    with open(path, "wb") as f:
+        _pickle.dump({"as_of_ts": 20261204, "levels": {**old, "as_of_ts": 20261204},
+                      "sma_windows": list(bl._SMA_WINDOWS)}, f)
+    assert bl._load_persisted_levels(20261204) is None

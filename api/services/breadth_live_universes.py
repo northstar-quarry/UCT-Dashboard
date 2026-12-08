@@ -684,6 +684,10 @@ def _restore_state(L: int) -> Optional[dict]:
         st = rec["state"]
         if st.get("L") != L or not st.get("dates") or not st.get("members"):
             return None
+        # (owner 2026-12-07) levels saved by older code lack the fields added since (the RSI state): rebuild
+        from api.services import breadth_live as bl
+        if st.get("levels_today") is not None and not bl.levels_current(st["levels_today"]):
+            return None
     except Exception:
         return None
     _log.info("[breadth_live_universes] state restored for L=%s (saved %.0fs ago)",

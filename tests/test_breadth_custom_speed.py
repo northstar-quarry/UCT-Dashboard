@@ -126,3 +126,15 @@ def test_the_strong_model_answers_when_the_fast_one_errors():
     client = Flaky(_reply(GOOD))
     out = bc.compile_text("% of stocks oversold on RSI", client=client)
     assert out["ok"] and [c["model"] for c in client.calls] == [bc.MODEL, bc.FIX_MODEL]
+
+
+def test_a_field_no_stock_has_is_no_reading_not_zero():
+    """(owner 2026-12-07) RSI<30 said 0 the day the RSI state was not stored: unknown for every stock is no reading."""
+    lv = _levels()
+    lv.pop("rsi_ag14", None)
+    lv.pop("rsi_al14", None)
+    bc.record_frame("2026-12-07", _frame([100.0] * 4, [101.0] * 4), lv, now=1_000)
+    rsi = bc.validate({"measure": "count", "when": {"cmp": [{"field": "rsi_14"}, "<", {"num": 30}]}})
+    assert bc.now(rsi)["value"] is None
+    price = bc.validate(AT_HIGH)                                 # a rule on fields it has still counts
+    assert bc.now(price)["value"] is not None
