@@ -293,8 +293,7 @@
           }
         }
       },
-      "oneOf": [ { "required": ["output"] }, { "required": ["channel"] } ],
-      "anyOf": [ { "required": ["states"] }, { "required": ["ramp"] } ]
+      "oneOf": [ { "required": ["output"] }, { "required": ["channel"] } ]
     },
     "op_set_color_rule": {
       "description": "PHASE 5 — per-bar colour of ONE output's line or histogram. sign: up at or above zero, down below. rising: up when higher than the bar before, down otherwise. condition: up where the yes/no output `when` is true, down where false. none: back to one colour (up/down omitted). An unknown bar takes no rule colour.",
