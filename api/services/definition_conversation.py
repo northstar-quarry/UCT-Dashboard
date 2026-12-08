@@ -12210,8 +12210,8 @@ def mend_constant_primary(candidate: Any, message: Any = None) -> Tuple[Any, boo
 #: the mend's name in `usage.mended`: a style edit on a bare "it" went to an output other than the primary
 MEND_BARE_IT_PRIMARY = "bare-it-primary"
 
-_BARE_IT_RE = re.compile(r"(?:it|its|it's)", re.I)
-_EVERY_OUTPUT_RE = re.compile(r"(?:both|all|each|every|them|they|their|lines|outputs)", re.I)
+_BARE_IT_RE = re.compile(r"\b(?:it|its|it's)\b", re.I)
+_EVERY_OUTPUT_RE = re.compile(r"\b(?:both|all|each|every|them|they|their|lines|outputs)\b", re.I)
 _BARE_IT_STYLE_OPS = frozenset({"set_style"})
 
 
