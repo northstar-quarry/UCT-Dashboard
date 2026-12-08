@@ -287,23 +287,58 @@ def live_state(last: Optional[dict], tf_minutes: int, now: Optional[float] = Non
     return "live" if now - last["upd"] <= STALE_AFTER_S else "stale"
 
 
-def bars(universe: str, metric: str, tf_minutes: int, limit: int = 400, now: Optional[float] = None) -> dict:
+def merged_series(universe: str, metric: str, since_minute: int, end_ts: Optional[int] = None) -> list:
+    """The minute series from `since_minute` (to `end_ts`, inclusive) out of BOTH records: a session the published
+    history holds (`breadth_minute_history`, the frozen history's own minute path, final) comes from it; any other
+    session — today's, and every recent one the history does not hold yet — from this live record."""
+    from api.services import breadth_minute_history as bmh
+    end = int(end_ts) if end_ts is not None else None
+    live = [r for r in minute_series(universe, metric, since_minute=since_minute) if end is None or r[0] <= end]
+    hist: list = []
+    try:
+        d_from = bmh.et_date(max(0, since_minute))
+        d_to = bmh.et_date(end if end is not None else _now())
+        hist = [r for r in bmh.minute_series(universe, metric, d_from, d_to)
+                if r[0] >= since_minute and (end is None or r[0] <= end)]
+    except Exception as e:                           # noqa: BLE001 - the history is an addition, never a failure
+        _log.debug("[breadth-minute] history read failed: %s", e)
+    if not hist:
+        return live
+    held = {r[1] for r in hist}
+    return sorted(hist + [r for r in live if r[1] not in held], key=lambda r: r[0])
+
+
+def bars(universe: str, metric: str, tf_minutes: int, limit: int = 400, now: Optional[float] = None,
+         to: Optional[str] = None) -> dict:
     """The served intraday candles for one breadth series: `{bars: [{t, o, h, l, c, v, ohlc}], live, provisional}`.
 
     `t` is unix SECONDS (int), the time key every intraday lane of `/api/bars` emits. Every candle is an observation
-    (`ohlc: 1`). `live` is 'live' | 'stale' | 'closed' for the NEWEST candle (see `live_state`)."""
+    (`ohlc: 1`). `live` is 'live' | 'stale' | 'closed' for the NEWEST candle (see `live_state`).
+
+    `to` (YYYY-MM-DD, the chart's scroll-back window) ends the answer at 23:59:59 ET of that date — the origin's
+    `to=` cutoff for every intraday series — so a scroll-back reaches the published history (`merged_series`). Such
+    a window is never 'live'."""
     now = float(now if now is not None else _now())
     tf_minutes = max(1, int(tf_minutes))
+    end_ts = None
+    if to:
+        try:
+            d = datetime.strptime(str(to)[:10], "%Y-%m-%d")
+            end_ts = int(datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=_ET).timestamp())
+        except ValueError:
+            end_ts = None
+    anchor = float(end_ts) if end_ts is not None else now
     # Read only as far back as `limit` candles can reach (sessions are 390 minutes; a day off holds none).
     sessions_back = max(1, math.ceil(limit * tf_minutes / 390)) + 4
-    since = minute_of(now) - int(sessions_back * 86400 * 7 / 5) - 86400
-    agg = aggregate(minute_series(universe, metric, since_minute=max(0, since)), tf_minutes)
+    since = minute_of(anchor) - int(sessions_back * 86400 * 7 / 5) - 86400
+    agg = aggregate(merged_series(universe, metric, max(0, since), end_ts), tf_minutes)
     if limit and len(agg) > limit:
         agg = agg[-limit:]
-    state = live_state(agg[-1] if agg else None, tf_minutes, now)
+    state = "closed" if end_ts is not None else live_state(agg[-1] if agg else None, tf_minutes, now)
     out = [{"t": int(b["t"]), "o": b["o"], "h": b["h"], "l": b["l"], "c": b["c"], "v": 0, "ohlc": 1} for b in agg]
-    return {"bars": out, "live": state, "provisional": universe in PROVISIONAL,
-            "as_of": int(agg[-1]["upd"]) if agg else None}
+    upd = agg[-1]["upd"] if agg else 0
+    return {"bars": out, "live": state, "provisional": universe in PROVISIONAL and end_ts is None,
+            "as_of": int(upd) if upd else None}
 
 
 def session_ohlc(universe: str, session_date: str, metrics: Optional[Iterable[str]] = None) -> dict:

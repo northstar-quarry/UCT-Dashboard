@@ -37,6 +37,9 @@ class _H(BaseHTTPRequestHandler):
             elif self.path.startswith("/custom-backfill"):
                 from api.services import breadth_custom_backfill as cbf
                 body = cbf.status()
+            elif self.path.startswith("/path-grind"):
+                from api.services import breadth_path_grind as bpg
+                body = bpg.status()
             elif self.path.startswith("/exchange"):
                 from api.services import breadth_exchange_runner as exr
                 body = exr.status()
@@ -105,6 +108,10 @@ def main() -> None:
     # Its own thread, off unless BREADTH_CUSTOM_BACKFILL=1; it never touches the producer's tick.
     from api.services import breadth_custom_backfill as cbf
     cbf.start_thread()
+    # (owner 2026-12-07) Breadth intraday history: every historical session's minute path, kept. Off unless
+    # BREADTH_PATH_GRIND=1; a low-priority child process, never inside the producer's tick.
+    from api.services import breadth_path_grind as bpg
+    bpg.start_thread()
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), _H).serve_forever()
 
 

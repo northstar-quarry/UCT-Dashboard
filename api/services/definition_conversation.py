@@ -7442,6 +7442,58 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{said if said else 'not said'}.{hint} Build it for a chart it is served on, or without that read.")
 
 
+#: the mend's name in `usage.mended`: a data read below a day placed inside the last finished day
+MEND_DATA_READ_DAILY = "data-read-into-daily"
+
+
+def _daily_served_read(node: Mapping[str, Any], data: Mapping[str, Any], code: Any) -> bool:
+    """Is this `sym` node a read served on DAILY charts and not on this chart's timeframe?"""
+    v = node.get("value")
+    if _own_ticker(v):
+        charts = ["D"]
+    elif v in data:
+        charts = list(data[v].get("charts") or [])
+    else:
+        return False
+    return "D" in charts and code not in charts
+
+
+def mend_data_read_into_daily(candidate: Any, chart: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (2026-12-08 maint1, 3) THE READ IS PLACED WHERE THE GATE REQUIRES, BY THE DOOR. On a chart below a day a data
+    read served on daily charts only fails `envelope:data-read-placement` unless it sits inside the last finished day
+    (`tf(<read>, 'D')`). The repair asked the model to place it so; it placed it the same way again (71 such repairs
+    in one set) and the member read "couldn't produce a valid change". Every such read outside a daily read is wrapped
+    in one here, before the gate. A read served on no daily chart is left to the gate. ``(answer, mended)``. Never
+    raises."""
+    try:
+        tf = chart.get("tf") if isinstance(chart, Mapping) else None
+        if not isinstance(candidate, Mapping) or not ast_interpret.is_below_a_day(tf):
+            return candidate, False
+        if candidate.get("disposition") not in (None, "change"):
+            return candidate, False
+        data = formula_data_reads()
+        code = _data_chart_code(chart)
+        hits = [0]
+
+        def wrap(node: Any, under: bool) -> Any:
+            if isinstance(node, list):
+                return [wrap(x, under) for x in node]
+            if not isinstance(node, Mapping):
+                return node
+            if node.get("type") == "sym" and not under and _daily_served_read(node, data, code):
+                hits[0] += 1
+                return {"type": "tf", "value": ast_interpret.DAILY_READ, "args": [dict(node)]}
+            inside = under or ast_interpret.is_daily_read(node)
+            return {k: (wrap(v, inside) if k == "args" else (wrap(v, under) if isinstance(v, (list, Mapping))
+                                                              else v)) for k, v in node.items()}
+
+        work = wrap(copy.deepcopy(dict(candidate)), False)
+        return (work, True) if hits[0] else (candidate, False)
+    except Exception:                              # noqa: BLE001 -- the answer as it came; the gate still judges it
+        logger.exception("[converse] the data-read placement mend failed")
+        return candidate, False
+
+
 def _nodes_in_daily_reads(tree: Any) -> set:
     """⭐⭐ E107 -- the ids of every node strictly inside a daily read (`tf` of D). The browser twin is
     ``applyPatch.js::nodesInDailyReads``."""
@@ -12210,6 +12262,67 @@ def mend_constant_primary(candidate: Any, message: Any = None) -> Tuple[Any, boo
         return candidate, False
 
 
+#: the mend's name in `usage.mended`: a style edit on a bare "it" went to an output other than the primary
+MEND_BARE_IT_PRIMARY = "bare-it-primary"
+
+_BARE_IT_RE = re.compile(r"\b(?:it|its|it's)\b", re.I)
+_EVERY_OUTPUT_RE = re.compile(r"\b(?:both|all|each|every|them|they|their|lines|outputs)\b", re.I)
+_BARE_IT_STYLE_OPS = frozenset({"set_style"})
+
+
+def _label_words(v: Any) -> str:
+    if isinstance(v, Mapping):
+        v = v.get("untrusted_text")
+    return str(v or "").strip()
+
+
+def mend_bare_it_to_primary(candidate: Any, message: Any, view: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (2026-12-08 maint1, 2) A BARE "IT" IS THE PRIMARY OUTPUT. Measured: a definition of two outputs (the main
+    series and an added average of it), "make it <colour>" with no output named went to the most recently ADDED output.
+    A style edit whose ask names no output (no key, no label) and says "it" is pinned to the definition's PRIMARY output
+    (`view.definition.primary`); an ask that names another output, or speaks of both/all of them, is left as it came,
+    as is an answer that creates or adds an output in the same turn. ``(answer, mended)``. Never raises."""
+    try:
+        if not isinstance(candidate, Mapping) or not isinstance(message, str) or not _BARE_IT_RE.search(message):
+            return candidate, False
+        if _EVERY_OUTPUT_RE.search(message):
+            return candidate, False
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        outs = d.get("outputs") if isinstance(d, Mapping) else None
+        primary = d.get("primary") if isinstance(d, Mapping) else None
+        if not isinstance(outs, list) or len(outs) < 2 or not isinstance(primary, str):
+            return candidate, False
+        ops = candidate.get("ops")
+        if not isinstance(ops, list) or any(isinstance(o, Mapping) and o.get("op") in ("create", "add_output")
+                                            for o in ops):
+            return candidate, False
+        low = message.lower()
+        for o in outs:
+            if not isinstance(o, Mapping) or o.get("key") == primary or o.get("role"):
+                continue
+            for name in (str(o.get("key") or ""), _label_words(o.get("label"))):
+                if name and re.search(r"(?<![a-z0-9])" + re.escape(name.lower()) + r"(?![a-z0-9])", low):
+                    return candidate, False                    # the member named another output
+        style = [o for o in ops if isinstance(o, Mapping) and o.get("op") in _BARE_IT_STYLE_OPS]
+        targets = {o.get("output") for o in style}
+        if len(targets) != 1 or primary in targets:
+            return candidate, False
+        wrong = next(iter(targets))
+        if not isinstance(wrong, str):
+            return candidate, False
+        out = dict(candidate)
+        out["ops"] = [({**o, "output": primary} if isinstance(o, Mapping) and o.get("op") in _BARE_IT_STYLE_OPS
+                       else o) for o in ops]
+        labels = {o.get("key"): _label_words(o.get("label")) or o.get("key") for o in outs if isinstance(o, Mapping)}
+        reply = out.get("reply")
+        if isinstance(reply, str) and labels.get(wrong) and labels.get(primary):
+            out["reply"] = reply.replace(str(labels[wrong]), str(labels[primary]))
+        return out, True
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the bare-it mend failed")
+        return candidate, False
+
+
 def stub_parts(envelope: Mapping[str, Any], message: Any = None) -> List[str]:
     """⭐⭐ (2026-12-04 verify, T149) THE PARTS OF A DRAFT, each as the instruction that finishes it, or []. Read off the
     patch's STRUCTURE, never its words: (1) a `create` whose PRIMARY line is an unasked constant while every line it
@@ -15296,6 +15409,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                            cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                            carried=script, kept=refused_patch_rule(browser_refusal))),
                 cancelled)
+            # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
+            result = move_keeps_the_bench(result, message, view)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
                 # block ends. The turn's own thread may still be inside a model call: what is
@@ -16537,6 +16652,34 @@ def as_companion(answer: Dict[str, Any]) -> Dict[str, Any]:
     if not answer.get("ok") or not isinstance(script, Mapping):
         return answer
     return {**answer, "script": {**script, "companion": True}}
+
+
+#: said when a move's script is kept beside the bench instead of replacing it (`move_keeps_the_bench`)
+MOVE_BESIDE_LINE = ("Your indicator is kept as it was: the line you moved is drawn in a pane of its own beside it, "
+                    "and nothing was removed.")
+
+
+def move_keeps_the_bench(result: Any, message: Any, view: Any) -> Any:
+    """⭐⭐ (2026-12-08 maint1, 4) A MOVE CHANGES WHERE A LINE DRAWS, NEVER WHICH INDICATOR IS WORKED ON. Measured (Set D;
+    Set H 4f75960 #5): "move <the added line> to its own pane" on a formula with two outputs was answered by the
+    JavaScript lane with a NEW standalone script of that line, carried as the working script, so the formula's primary
+    was dropped from the conversation. #4185's companion guard covered "add X in its own pane" only. Any script answer
+    to a MOVE ask (`move_target`) while an indicator is on the bench is marked a COMPANION (never `replaces_bench`), so
+    the browser keeps the member's indicator as the working one, and the reply says so. Never raises."""
+    try:
+        if not isinstance(result, Mapping) or not result.get("ok") or not isinstance(result.get("script"), Mapping):
+            return result
+        if move_target(message) is None or _view_is_empty(view):
+            return result
+        script = {k: v for k, v in result["script"].items() if k != "replaces_bench"}
+        if script.get("companion") is True and "replaces_bench" not in result["script"]:
+            return result
+        from api.services import script_conversation as sc
+        return {**result, "script": {**script, "companion": True},
+                "reply": sc.said_with_line(result.get("reply"), MOVE_BESIDE_LINE)}
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the move guard failed")
+        return result
 
 
 def _bench_output_words(view: Any) -> set:
@@ -17822,6 +17965,15 @@ LOOKBACK_LIMIT_NOOP_REPLY = ("This needs a script: the formula language's look-b
                              "be built for it this turn, so nothing changed. Ask again to have it written as a script.")
 
 
+#: ⭐⭐ (2026-12-08 maint1, 8) the formula engine's budgets a script lane does not have: a refusal by either hands the
+#: ask to the script lanes. `budget:series` (ast_budget's series-reference cap of 8): a trend template's eight criteria
+#: read more distinct averages than the cap, the repair failed the same gate, and the member was refused.
+SERIES_GUARD = "budget:series"
+SCRIPT_HANDOFF_GATES = frozenset({LOOKBACK_GUARD, SERIES_GUARD})
+SERIES_LIMIT_NOOP_REPLY = ("This needs a script: it reads more separate series than a chart formula can hold, and no "
+                           "script could be built for it this turn, so nothing changed. Ask again to have it written as a script.")
+
+
 def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None,
                            words: Any = None) -> bool:
     """Is this a formula-lane answer that built nothing BECAUSE of the formula engine's lookback budget (the gate
@@ -17829,12 +17981,12 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
     try:
         if result.get("answered_by") == "door" or (result.get("ok") and result.get("disposition") == "change"):
             return False
-        if result.get("ok") is not True and result.get("gate") == LOOKBACK_GUARD:
+        if result.get("ok") is not True and result.get("gate") in SCRIPT_HANDOFF_GATES:
             return True
         if result.get("ok") is not True or result.get("turn") not in ("patch", "noop")                 or result.get("disposition") not in ("unsupported", "answer"):
             return False
         gates = {r.get("gate") for r in ((trace or {}).get("refusals") or ()) if isinstance(r, Mapping)}
-        if LOOKBACK_GUARD in gates:
+        if gates & SCRIPT_HANDOFF_GATES:
             return True
         ask = str(words or "")
         if result.get("disposition") == "answer" and ask.rstrip().endswith("?"):
@@ -17848,7 +18000,7 @@ def without_lookback_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
     """The formula answer when no script lane built the ask: the formula limit is said as a formula limit and the
     way on is named (`LOOKBACK_LIMIT_NOOP_REPLY`). A NEW result."""
     out = dict(result)
-    out["reply"] = LOOKBACK_LIMIT_NOOP_REPLY
+    out["reply"] = SERIES_LIMIT_NOOP_REPLY if result.get("gate") == SERIES_GUARD else LOOKBACK_LIMIT_NOOP_REPLY
     if isinstance(out.get("envelope"), Mapping):
         out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out
@@ -18346,6 +18498,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
+        candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)   # (maint1 3) a daily-only read below a day
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
@@ -18364,6 +18517,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary
         if reprimaried:
             mended = list(mended) + [MEND_CONSTANT_PRIMARY]
+        candidate, bare_it = mend_bare_it_to_primary(candidate, message, view)   # (maint1 2) a bare "it" is the primary
+        if bare_it:
+            mended = list(mended) + [MEND_BARE_IT_PRIMARY]
         if from_text:
             mended = [MEND_LIST_AS_TEXT] + list(mended)
         if shortened:
@@ -18372,6 +18528,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if read_into_daily:
+            mended = list(mended) + [MEND_DATA_READ_DAILY]
         if prior_day:
             mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
