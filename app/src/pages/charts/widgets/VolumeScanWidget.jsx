@@ -17,6 +17,7 @@
  * ~2s during market hours. Clicking a row routes the ticker into this widget's color
  * group so a paired chart follows. RVOL / move filters are debounced local state.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -166,7 +167,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
   const rootRef = useRef(null)
   const gearRef = useRef(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const patchSettings = useCallback(
     (p) => onOptsChange?.({ ...opts, settings: { ...settings, ...p } }),
     [opts, onOptsChange, settings])

@@ -32,6 +32,7 @@
  * all widgets"), and chartThemes._WIDGET_THEME_MAP / widgetChrome for the frame. An
  * app-theme switch never recolours a placed widget (the usePlacedTheme rule).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { forwardWhileShown, useLayerBoard } from '../../../components/chart/boardVisibility'
@@ -475,7 +476,7 @@ export default function TradeExchangeNewsWidget({ color, opts, onOptsChange, def
   const closeHealth = useCallback(() => setHealthOpen(false), [])
 
   // ── chrome ──
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const gearRef = useRef(null)
   // UCT frame (owner 11-13): one title row — "UCT News · powered by TradeExchange", Live and
   // Saved ride the frame's title row; ⚙ joins the window controls. Same buttons, same handlers.

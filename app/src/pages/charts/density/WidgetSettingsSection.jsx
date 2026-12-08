@@ -56,18 +56,21 @@ function LookPreview({ v }) {
   return <div className={styles.pv} style={{ gap: GAP_PX[v.gap], padding: GAP_PX[v.gap] }} aria-hidden="true">{pane('a')}{pane('b')}</div>
 }
 
-export default function WidgetSettingsSection({ ms }) {
+// `part` (Widget Settings window): 'looks' = the gallery alone; a GROUPS id = that group alone;
+// absent = everything (the Chart settings section).
+export default function WidgetSettingsSection({ ms, part = null }) {
   const look = useWidgetLook()
   const [customOpen, setCustomOpen] = useState(null)   // null = follow the board (open on your own mix)
   if (!look) return null
   const { density, setDensity } = look
   const current = matchPreset(density)
   const showCustom = customOpen ?? !current
+  const groupOnly = part && part !== 'looks' ? part : null
   const changed = SETTINGS.filter(s => density[s.id] !== DEFAULT_DENSITY[s.id]).length
 
   return (
     <div data-testid="widget-settings">
-      <section className={ms.section}>
+      {!groupOnly && <section className={ms.section}>
         <div className={ms.sectionLabel}>
           Looks <span className={ms.sectionHint}>{current ? PRESETS.find(p => p.id === current).label : 'Your own mix'}</span>
         </div>
@@ -87,16 +90,16 @@ export default function WidgetSettingsSection({ ms }) {
             )
           })}
         </div>
-      </section>
+      </section>}
 
-      <button type="button" className={styles.customToggle} aria-expanded={showCustom} data-testid="widget-customize"
+      {!part && <button type="button" className={styles.customToggle} aria-expanded={showCustom} data-testid="widget-customize"
         onClick={() => setCustomOpen(!showCustom)}>
         <span>Customize</span>
         <span className={styles.customSub}>{current ? 'Fine-tune any look, setting by setting' : `Your own mix · ${changed} change${changed === 1 ? '' : 's'} from Standard`}</span>
         <UIcon name="chevronDown" size={13} gold={false} className={showCustom ? styles.chevOpen : styles.chev} />
-      </button>
+      </button>}
 
-      {showCustom && GROUPS.map(g => (
+      {(groupOnly ? GROUPS.filter(g => g.id === groupOnly) : (!part && showCustom ? GROUPS : [])).map(g => (
         <section key={g.id} className={ms.section}>
           <div className={ms.sectionLabel}>{g.label}</div>
           <div className={ms.card}>

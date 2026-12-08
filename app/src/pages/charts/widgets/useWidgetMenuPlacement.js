@@ -14,6 +14,7 @@
 //     the widget. `dropdown: true` asks for that always (the Notebook's gear menu).
 //  6. Dragging or resizing the widget closes the menu — it never floats beside empty space.
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useDockSlot } from '../density/widgetDock'
 
 const GAP = 8
 const EDGE = 8
@@ -52,9 +53,26 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
   const closeRef = useRef(onClose)
   const placeRef = useRef(null)
   useEffect(() => { closeRef.current = onClose })
+  // Widget Settings window: while this widget's settings are docked there, the panel sits over
+  // the window's settings column (and follows it) instead of beside the widget.
+  const dockSlot = useDockSlot()
+  useLayoutEffect(() => {
+    if (!dockSlot) return undefined
+    const place = () => {
+      const r = dockSlot.getBoundingClientRect()
+      setPos({ left: Math.round(r.left), top: Math.round(r.top), maxHeight: Math.round(r.height), side: 'dock' })
+    }
+    place()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
+    ro?.observe(dockSlot)
+    window.addEventListener('resize', place)
+    const t = setInterval(place, 400)   // the window can be dragged
+    return () => { ro?.disconnect(); window.removeEventListener('resize', place); clearInterval(t) }
+  }, [dockSlot, setPos])
 
   // 1, 2, 4, 5 — place now, and again when the window or the widget's size changes.
   useLayoutEffect(() => {
+    if (dockSlot) return undefined
     const frame = frameOf(hostEl)
     if (!frame) return undefined
     const place = () => setPos(placeWidgetMenu({ frame, gear: gearEl, panelW, dropdown, vw: window.innerWidth, vh: window.innerHeight }))
@@ -71,7 +89,7 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
     place()
     window.addEventListener('resize', onResize)
     return () => { window.removeEventListener('resize', onResize); cancelAnimationFrame(raf); clearTimeout(t); placeRef.current = null }
-  }, [hostEl, gearEl, panelW, dropdown, setPos])
+  }, [hostEl, gearEl, panelW, dropdown, setPos, dockSlot])
 
   // 3 — the lit gear and the outlined widget, for as long as the menu is open.
   useEffect(() => {
@@ -87,7 +105,7 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
   // 6 — the widget moved or changed size (a drag or a resize; not a window resize) → close.
   useEffect(() => {
     const frame = hostEl?.closest?.('[data-widget-id]')
-    if (!frame || typeof MutationObserver === 'undefined') return undefined
+    if (dockSlot || !frame || typeof MutationObserver === 'undefined') return undefined
     const box = (b) => `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)}`
     let last = box(frame.getBoundingClientRect())
     let winResizeAt = 0
@@ -104,5 +122,5 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
     mo.observe(frame, { attributes: true, attributeFilter: ['style', 'class'] })
     window.addEventListener('resize', onWin)
     return () => { mo.disconnect(); window.removeEventListener('resize', onWin) }
-  }, [hostEl])
+  }, [hostEl, dockSlot])
 }

@@ -19,6 +19,7 @@
  * blob; an uncustomized widget follows the app theme (light → white canvas + dark
  * text, OLED → black canvas + light text).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -187,7 +188,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     () => mergeOptionsFlowWidgetSettings(opts?.settings ?? optionsFlowDefaultsForTheme(placedTheme)),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(

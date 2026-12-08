@@ -11,6 +11,7 @@
  * like the other widget settings; a widget with NO explicit look follows the app
  * theme (light → white canvas + dark text, OLED → black canvas + light text).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { useWorkspace } from '../WorkspaceContext'
@@ -78,7 +79,7 @@ export default function AlertsWidget({
     () => alertsCaptureSettings(opts?.settings, placedTheme),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const [journalMsg, setJournalMsg] = useJournalToast()
   // Wave 1 (P1-1): the destination+comment picker state; {anchor, capture}.
   const [captureMenu, setCaptureMenu] = useState(null)

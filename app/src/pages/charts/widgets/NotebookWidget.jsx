@@ -14,6 +14,7 @@
  * the selected folder + open note persist per-widget via opts, and the widget
  * follows the app theme until customized.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import usePreferences from '../../../hooks/usePreferences'
@@ -332,7 +333,7 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
     () => mergeNotebookWidgetSettings(opts?.settings ?? notebookDefaultsForTheme(placedTheme)),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(

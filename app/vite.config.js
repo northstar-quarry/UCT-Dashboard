@@ -185,6 +185,16 @@ function labProdProxy() {
     bypass(req, res) {
       if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return undefined
       if (WRITE_OK.test(req.url || '')) return undefined
+      // Preference saves (board layout, widget settings, looks): answered OK here and NEVER forwarded, so a
+      // change stays in this tab instead of being rolled back; the member's real account is untouched.
+      if (req.method === 'POST' && /^\/api\/auth\/preferences(\?|$)/.test(req.url || '')) {
+        req.resume()
+        res.statusCode = 200
+        res.setHeader('content-type', 'application/json')
+        res.end('{"ok":true}')
+        console.log(`[density-lab] kept local ${req.method} ${req.url}`)
+        return '/__density_lab_blocked'
+      }
       res.statusCode = 403
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify({ detail: 'density-lab: writes are blocked (read-only proxy)' }))

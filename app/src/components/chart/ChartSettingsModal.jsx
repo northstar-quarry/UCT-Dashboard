@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { WidgetDockContext } from '../../pages/charts/density/widgetDock'
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from './ColorPanel'
 import { CHART_DEFAULTS } from './chartDefaults'
@@ -366,7 +367,9 @@ function ChartSettingsModal({
   const dragRef = useRef(null)
   const [activeTab, setActiveTab] = useState('price') // 'price' | 'canvas'
   const widgetLook = useWidgetLook()
-  const visibleTabs = widgetLook ? SETTINGS_TABS : SETTINGS_TABS.filter(([id]) => id !== 'widgets')
+  const widgetDockOn = !!useContext(WidgetDockContext)
+  // Widget settings moved to its own window on the board (spike 2026-12-07); kept here only off the board's dock.
+  const visibleTabs = widgetLook && !widgetDockOn ? SETTINGS_TABS : SETTINGS_TABS.filter(([id]) => id !== 'widgets')
   const [activeTarget, setActiveTarget] = useState(null) // { target, label }
   const [panelPos, setPanelPos] = useState(null)
   const [pos, setPos] = useState(null) // dragged modal position {left, top}; null = centered

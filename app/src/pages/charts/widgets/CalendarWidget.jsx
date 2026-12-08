@@ -8,6 +8,7 @@
  * the other widget settings; an uncustomized widget follows the app theme
  * (light → white canvas + dark text, OLED → black canvas + light text).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { useWorkspace } from '../WorkspaceContext'
@@ -287,7 +288,7 @@ export default function CalendarWidget({ color, opts, onOptsChange, journalDoor 
     () => calendarCaptureSettings(opts?.settings, placedTheme),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(

@@ -41,6 +41,7 @@ import { AuthContext } from '../context/AuthContext'
 import { chordById, matchesChord } from './command/chords.js'
 import { DESC, nextSort, sortCaretFor } from '../lib/presentation/dataGrid'
 import { publishScanNeighbors } from '../components/chart/neighborFrames'
+import { useDockedSettingsState } from './charts/density/widgetDock'
 
 // ── TERM-065: the period tabs and the column sort button ask the DataGrid seed ──
 // The sort is ONE {key: period tab, dir} object: clicking the active tab (or the
@@ -633,7 +634,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
     () => mergeThemeTrackerSettings(resolveGlobalPrefSettings(parsePref(prefs?.[THEME_TRACKER_SETTINGS_KEY], null), placedTheme, themeTrackerDefaultsForTheme)),
     [prefs, placedTheme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   // UCT frame on the /charts board (owner 11-13, Theme Tracker draft A): the theme-set picker
   // rides the widget's title row, ⚙ joins the window controls, Close / Open sits at the end of
   // the period tabs, and Send to Journal moves to a ⋯ in the footer. Same elements, same handlers.

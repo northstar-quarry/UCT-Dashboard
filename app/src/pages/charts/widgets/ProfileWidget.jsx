@@ -11,6 +11,7 @@
  * (canvas + text/accent colors) is a per-widget ⚙ blob persisted globally like the
  * News widget's, applied as CSS variables.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -54,7 +55,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
     () => mergeProfileWidgetSettings(opts?.settings ?? profileDefaultsForTheme(placedTheme)),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(

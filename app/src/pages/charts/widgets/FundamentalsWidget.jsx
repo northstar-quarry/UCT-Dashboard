@@ -1,3 +1,4 @@
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import SymbolSearch from '../../../components/chart/SymbolSearch'
@@ -174,7 +175,7 @@ export default function FundamentalsWidget({
       : fundamentalsCaptureSettings(parsePref(prefs?.[FUNDAMENTALS_SETTINGS_KEY], null), placedTheme)),
     [prefs, frozen, placedTheme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback((patch) => {

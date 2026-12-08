@@ -122,6 +122,8 @@ import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
 import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
 import { WidgetLookContext } from './density/WidgetSettingsSection'
+import WidgetSettingsWindow from './density/WidgetSettingsWindow'
+import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -1177,6 +1179,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const setDensity = useCallback((change) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', mergeDensity(change)) }, [setPrefMerged])
   const gridGap = gapFor(density, merged)
   const widgetLook = useMemo(() => ({ density, setDensity }), [density, setDensity])
+  // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
+  const [wsPage, setWsPage] = useState(null)
+  const [wsSlotEl, setWsSlotEl] = useState(null)
+  const widgetDock = useMemo(() => ({
+    open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
+    dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2) : null,
+    slotEl: wsSlotEl,
+  }), [wsPage, wsSlotEl])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
@@ -5438,6 +5448,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     <ContextChannelsProvider>
     <WorkspaceContext.Provider value={workspaceValue}>
     <WidgetLookContext.Provider value={widgetLook}>
+    <WidgetDockContext.Provider value={widgetDock}>
       <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
@@ -5656,6 +5667,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </div>
           )}
 
+          {/* WIDGET SETTINGS — its own window, always here (a board with no chart still finds it). */}
+          {!gridMode && (
+          <div className={styles.toolbarBtnGroup}>
+            <button type="button" className={styles.tbSoft} data-testid="open-widget-settings"
+              aria-haspopup="dialog" aria-expanded={!!wsPage}
+              onClick={() => { closeToolbarMenus(); setWsPage(p => p ? null : 'looks') }}
+            ><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
+          </div>
+          )}
           {/* TOOLS — chart-analysis utilities. Custom-Period Sort ranks the whole US
               market by % change over a time period you highlight on the chart. */}
           {!gridMode && (
@@ -5992,6 +6012,27 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {noticeHost}
         </>)}
       </div>
+      {wsPage && (
+        <WidgetSettingsWindow
+          page={wsPage}
+          setPage={setWsPage}
+          onClose={() => setWsPage(null)}
+          widgets={visibleWidgets}
+          labelOf={(t) => WIDGET_LABELS[t] || t}
+          iconOf={(t) => catalogMeta(t)?.icon || 'board'}
+          density={density}
+          setDensity={setDensity}
+          densityDom={densityDom}
+          theme={chartsTheme}
+          setSlotEl={setWsSlotEl}
+          renderPreview={(w) => (
+            <WidgetHost widget={w} merged={false} uctFrame preview
+              onRemove={() => {}} onColorChange={() => {}} onReplaceWidget={() => {}}
+              onOptsChange={(opts) => handleOptsChange(w.id, opts)} />
+          )}
+        />
+      )}
+    </WidgetDockContext.Provider>
     </WidgetLookContext.Provider>
     </WorkspaceContext.Provider>
     </ContextChannelsProvider>

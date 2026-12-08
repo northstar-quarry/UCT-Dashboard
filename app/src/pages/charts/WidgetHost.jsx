@@ -1,3 +1,4 @@
+import { WidgetIdContext } from './density/widgetDock'
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext, startTransition } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
@@ -252,7 +253,9 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
   // still queued behind PANEL_MOUNT_CAP concurrent mounts.
   mounted = true,
   // The main board's mount queue: called with this widget's id once its first content is up.
-  onPanelReady }) {
+  onPanelReady,
+  // Widget Settings window preview: a second, look-only render — its settings never dock.
+  preview = false }) {
   // ⚡ (2026-12-04, the owner's board: a widget tab press 40-112 ms; its click rendered and committed the WHOLE BOARD, the
   // tab index being board layout state) A TAB PRESS SHOWS ITS TAB AT ONCE FROM THIS HOST'S OWN STATE, and the board's
   // layout (and its save) follows in a transition, after the frame is painted. The pressed index stands only while the
@@ -597,6 +600,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
               return (
                 <Activity key={id} mode={shown ? 'visible' : 'hidden'}>
                   <TabShownContext.Provider value={shown}>
+                  <WidgetIdContext.Provider value={shown && !preview ? widget.id : null}>
                   <UctHeaderSlotContext.Provider value={shown ? headerSlots : PARKED_HEADER_SLOTS}>
                     <WidgetLookContext.Provider value={shown ? lookCtx : null}>
                     <WidgetBody
@@ -609,6 +613,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
                     />
                     </WidgetLookContext.Provider>
                   </UctHeaderSlotContext.Provider>
+                  </WidgetIdContext.Provider>
                   </TabShownContext.Provider>
                 </Activity>
               )

@@ -19,6 +19,7 @@
  * this widget's color group so a paired chart follows. Filters (min price / min
  * count) are debounced local state (snappy typing) that persists through opts.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -215,7 +216,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
   const rootRef = useRef(null)
   const gearRef = useRef(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const patchSettings = useCallback(
     (p) => onOptsChange?.({ ...opts, settings: { ...settings, ...p } }),
     [opts, onOptsChange, settings])

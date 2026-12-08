@@ -9,6 +9,7 @@
  * Appearance (canvas + text color) is a per-widget ⚙ blob persisted globally like
  * the other widget settings; the up/down filter persists per-widget via opts.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLinkedSym } from '../WorkspaceContext'
@@ -162,7 +163,7 @@ export default function NewsWidget({
     () => newsCaptureSettings(opts?.settings, placedTheme),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(

@@ -1,3 +1,4 @@
+import { WidgetDockContext } from '../density/widgetDock'
 import { useCallback, useContext, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BoardVisibilityContext, boardHiddenNow, useLayerBoard, whileBoardShown } from '../../../components/chart/boardVisibility'
 import { useNavigate } from 'react-router-dom'
@@ -913,6 +914,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // opening Chart settings at the matching section. Order = priority (watermark
   // sits on top of the plot). Future self-learning items extend this.
   const widgetLook = useWidgetLook()   // on the /charts board: the right-click menu offers Widget settings
+  const widgetDock = useContext(WidgetDockContext)   // → the Widget Settings window
   const ctxLocItem = ctxMenu ? (() => {
     if (ctxMenu.onWatermark) return { icon: 'pin', label: 'Watermark settings', target: 'watermark' }
     const rt = ctxMenu.region?.type
@@ -1528,7 +1530,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
                   <UIcon name="gear" size={14} className={styles.chartCtxIcon} />Chart settings
                 </button>
                 {widgetLook && (
-                  <button type="button" className={styles.chartCtxItem} data-menu-id="settings-widgets" onClick={() => { paneRef.current?.openSettings('widgets'); closeCtx() }}>
+                  <button type="button" className={styles.chartCtxItem} data-menu-id="settings-widgets" onClick={() => { if (widgetDock) widgetDock.open(null); else paneRef.current?.openSettings('widgets'); closeCtx() }}>
                     <UIcon name="columns" size={14} className={styles.chartCtxIcon} />Widget settings
                   </button>
                 )}
