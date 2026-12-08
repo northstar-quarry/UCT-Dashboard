@@ -249,30 +249,69 @@ DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older one
                     "history further back is not marked.")
 
 
-def drawing_cap_of(source: Any) -> Optional[Tuple[int, str]]:
-    """``(n, noun)`` when the program keeps at most n drawings by removing the oldest, else None. Never raises."""
+#: ⭐⭐ (2026-12-08 exam) A CAP SET BY AN INPUT IS A CAP TOO: ``labels.length > bar.input.maxLabels`` (or a const holding
+#: it) with the oldest removed dropped drawings past the input's default and nothing said so. Its number is the input's
+#: declared default, and the reply names the setting.
+_CAP_INPUT_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(?:bar\s*\.\s*input\s*\.\s*([A-Za-z_]\w*)|([A-Za-z_]\w*))\b(?!\s*[.(\[])")
+DRAWING_CAP_INPUT_NOTE = ("It keeps only the newest {n} {noun} on the chart (setting: {setting}): older ones are removed as "
+                          "new ones are drawn, so history further back is not marked.")
+
+
+def _cap_noun(name: str) -> str:
+    name = (name or "").lower()
+    return ("labels" if "label" in name or "lbl" in name else "lines" if "line" in name
+            else "boxes" if "box" in name else "drawings")
+
+
+def _input_default(code: str, setting: str) -> Optional[int]:
+    m = re.search(r"\b" + re.escape(setting) + r"\s*:\s*\{[^{}]*?\bdefault\s*:\s*(\d{1,5})\b", code)
+    return int(m.group(1)) if m else None
+
+
+def drawing_cap_setting(source: Any) -> Optional[Tuple[int, str, Optional[str]]]:
+    """``(n, noun, setting)`` when the program keeps at most n drawings by removing the oldest: ``setting`` is the
+    input that sets n (its declared default), or None for a literal n. Never raises."""
     try:
         code = _code_views(source)[1] if isinstance(source, str) else ""
         for m in _CAP_TEST.finditer(code):
+            if _REMOVAL.search(code[m.end():m.end() + 160]):
+                return int(m.group(2)), _cap_noun(m.group(1) or ""), None
+        for m in _CAP_INPUT_TEST.finditer(code):
             if not _REMOVAL.search(code[m.end():m.end() + 160]):
                 continue
-            name = (m.group(1) or "").lower()
-            noun = ("labels" if "label" in name or "lbl" in name else "lines" if "line" in name
-                    else "boxes" if "box" in name else "drawings")
-            return int(m.group(2)), noun
+            setting = m.group(2)
+            if not setting:
+                held = re.search(r"\b(?:const|let|var)\s+" + re.escape(m.group(3))
+                                 + r"\s*=\s*(?:Math\s*\.\s*\w+\s*\(\s*)?bar\s*\.\s*input\s*\.\s*([A-Za-z_]\w*)", code)
+                setting = held.group(1) if held else None
+            n = _input_default(code, setting) if setting else None
+            if n is not None:
+                return n, _cap_noun(m.group(1) or ""), setting
         return None
     except Exception:                              # noqa: BLE001
         return None
 
 
+def drawing_cap_of(source: Any) -> Optional[Tuple[int, str]]:
+    """``(n, noun)`` when the program keeps at most n drawings by removing the oldest, else None. Never raises."""
+    cap = drawing_cap_setting(source)
+    return (cap[0], cap[1]) if cap else None
+
+
 def with_drawing_cap_note(reply: Any, source: Any) -> str:
     """The reply, with `DRAWING_CAP_NOTE` after it when the program caps its drawings and the reply does not say that
-    number. Never raises."""
+    number (an input's cap: `DRAWING_CAP_INPUT_NOTE`, unless the reply names both the number and the setting). Never
+    raises."""
     text = str(reply or "")
-    cap = drawing_cap_of(source)
-    if not cap or re.search(r"(?<![\w.])" + str(cap[0]) + r"(?![\w.])", text):
+    cap = drawing_cap_setting(source)
+    if not cap:
         return text
-    return (text.rstrip() + " " + DRAWING_CAP_NOTE.format(n=cap[0], noun=cap[1])).strip()
+    said_n = re.search(r"(?<![\w.])" + str(cap[0]) + r"(?![\w.])", text)
+    if cap[2] is None:
+        return text if said_n else (text.rstrip() + " " + DRAWING_CAP_NOTE.format(n=cap[0], noun=cap[1])).strip()
+    if said_n and re.search(r"\b" + re.escape(cap[2]) + r"\b", text):
+        return text
+    return (text.rstrip() + " " + DRAWING_CAP_INPUT_NOTE.format(n=cap[0], noun=cap[1], setting=cap[2])).strip()
 
 
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
@@ -1307,6 +1346,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             bench = dconv.chart_is_benchmark_line(relative_symbols(source), chart)
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
+            said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
             said = _sc.with_kept_line(said, prior, source)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
