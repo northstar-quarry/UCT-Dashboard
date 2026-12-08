@@ -463,7 +463,7 @@ def index(code: Optional[str], vocabulary: Optional[Mapping[str, Mapping[str, An
 DAYS_SINCE_RULE = (
     "A DAYS-SINCE READ COUNTS UP AND RESETS: each of {tickers} (and its earlier-report variants) grows on every "
     "session and falls back to a small number on the session each report becomes known (the session after its report "
-    "date). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
+    "date, or a before-the-open report's own session where the read's words say so). That session is where the read is LOWER than on the bar before (x < x[1]), or, for the first report in "
     "the history, where the read is present, the bar before has none and the read is a few days at most (not na(x) "
     "and na(x[1]) and x <= 4: a weekend or holiday after the report); without that limit a history that starts "
     "mid-quarter marks its first bar. The read changes on EVERY bar, so x != x[1] is true on every bar and never marks "
@@ -479,10 +479,24 @@ def days_since_reads(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = Non
     return sorted(t for t, r in vocabulary.items() if r.get("field") in counters and not VARIANT.search(t))
 
 
+#: ⭐⭐ (2026-12-08 h2h H12) "from THE LAST earnings" is ONE anchor: the latest report's own read, never a restart at
+#: every report (said with the days-since rule whenever the vocabulary serves that read)
+LATEST_REPORT_READ = "EV-FRL-D0"
+LATEST_REPORT_RULE = (
+    "ONE REPORT OR EACH: anything 'from / since / at the last (latest, most recent) earnings' is anchored on ONE report, "
+    "the first bar {latest} is known (nothing before it), never restarted at every report; 'each / every earnings' "
+    "restarts at each report. A report made before the open is known on its own session; say which session the anchor "
+    "sits on.")
+
+
 def days_since_rule(vocabulary: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
-    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none)."""
+    """`DAYS_SINCE_RULE` for the vocabulary's days-since reads ("" when it serves none), and `LATEST_REPORT_RULE` when
+    the latest report's own read is among them."""
     tickers = days_since_reads(vocabulary)
-    return DAYS_SINCE_RULE.format(tickers=", ".join(tickers)) if tickers else ""
+    if not tickers:
+        return ""
+    said = DAYS_SINCE_RULE.format(tickers=", ".join(tickers))
+    return f"{said} {LATEST_REPORT_RULE.format(latest=LATEST_REPORT_READ)}" if LATEST_REPORT_READ in tickers else said
 
 
 def index_text(code: Optional[str] = None) -> str:

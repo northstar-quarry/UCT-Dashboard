@@ -12,6 +12,7 @@
  * slide to fill); the ＋ menu (grouped, checkmarked) adds/removes any reading.
  * Appearance (canvas/text/palette) stays the global ⚙ pref (breadth_widget_settings).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
@@ -349,7 +350,7 @@ export default function BreadthWidget({
     () => (frozen?.settings != null ? mergeBreadthWidgetSettings(frozen.settings) : breadthCaptureSettings(prefs, placedTheme)),
     [prefs, frozen, placedTheme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const [addOpen, setAddOpen] = useState(false)
   const settingsBtnRef = useRef(null)
   const addBtnRef = useRef(null)
@@ -489,7 +490,7 @@ export default function BreadthWidget({
       {/* Single top row (no "Breadth Monitor" title): the Heatmap/Ratio Bars view
           tabs (flat, like the Watchlist/Scanner pickers) + the journal/add/⚙ buttons
           on the right. */}
-      <div className={styles.tabBar}>
+      <div className={styles.tabBar} data-chrome="subrow">
         {currentRow && (
           <>
             <button
@@ -587,7 +588,7 @@ export default function BreadthWidget({
       )}
 
       {/* Footer: last-updated + refresh (mirrors the Scanner widget). */}
-      <div className={styles.footer}>
+      <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         {!readOnly && (
         <button type="button" className={styles.footerRefresh} onClick={refreshAll} title="Refresh" aria-label="Refresh">

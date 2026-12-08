@@ -39,10 +39,12 @@ export function gridHeightFor(rowHeight, gridGap, rows = FIXED_ROWS) {
  *   clientHeight), matching what the callers read off the DOM.
  * @param merged whether the board is in merged mode — zeroes both the gap and the
  *   body padding, and MUST match the actual CSS (a mismatch is its own overflow bug).
+ * @param gap the board's gutter when not merged (the member's density choice,
+ *   `density/boardDensity.gapFor`); MUST be the same number passed to RGL's `margin`.
  */
-export function computeRowHeight(clientHeight, merged) {
+export function computeRowHeight(clientHeight, merged, gap = MARGIN_Y) {
   const bodyPad = merged ? 0 : BODY_PAD
-  const gridGap = merged ? 0 : MARGIN_Y
+  const gridGap = merged ? 0 : gap
   const available = (clientHeight - bodyPad * 2)
     - gridGap * (FIXED_ROWS - 1)
     // RGL's containerPadding, which defaults to `margin` when the prop is omitted —

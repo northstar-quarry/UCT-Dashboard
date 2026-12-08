@@ -40,6 +40,7 @@ export const KEY_LABELS = {
   chart_settings: 'Chart settings',
   charts_theme: 'Charts theme',
   charts_merged: 'Merged widgets',
+  charts_density: 'Density',
   charts_vol_pane_pct: 'Volume pane size',
   charts_active_template: 'Open layout name',
   watchlist_settings: 'Watchlist settings',

@@ -3862,13 +3862,13 @@ def register_company_news_jobs(scheduler):
     from apscheduler.triggers.interval import IntervalTrigger
 
     def _poll():
-        try:
-            from api.services.news import ingest
-            res = ingest.run_fmp_cycle()
-            print(f"[news] fmp cycle mode={res.get('mode')} "
-                  f"items={res.get('items')} req={res.get('requests')}")
-        except Exception as e:
-            print(f"[news] fmp cycle error: {e}")
+        """The FMP poll: ONE body, `ingest.fmp_poll`. The leader asks at RUN time where it runs and skips while the
+        jobs process holds it (jobs_split.MOVED_BY_DEFAULT, 2026-12-08)."""
+        from api.services import jobs_split
+        from api.services.news import ingest
+        if not jobs_split.leader_runs(ingest.FMP_JOB):
+            return
+        ingest.fmp_poll()
 
     def _per_company():
         """SEC + the local tweet store, ROTATING across the whole universe: ONE body,
@@ -11737,6 +11737,7 @@ async def lifespan(app: FastAPI):
             _js.on_handback(_js_oim.JOB_NAME, _js_oim.start_on_leader)
             _js.on_handback(_js_gs.JOB_NAME, _js_gs.start_on_leader)
             _js.on_handback(_js_news.PERCOMPANY_JOB, _js_news.start_percompany_on_leader)
+            _js.on_handback(_js_news.FMP_JOB, _js_news.start_fmp_on_leader)
             from api.services import bars_m1_seed_push as _js_m1s
             _js.on_handback("m1_seed_push", _js_m1s.start_web_loop)
             from api.services import member_list as _js_ml2

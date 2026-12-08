@@ -19,6 +19,7 @@
  * this widget's color group so a paired chart follows. Filters (min price / min
  * count) are debounced local state (snappy typing) that persists through opts.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useWidgetDoor } from '../widgetDoors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -59,6 +60,7 @@ function StockRow({ e, tone, maxCount, onPick, nested }) {
     <button
       type="button"
       role="listitem"
+      data-chrome-row=""
       className={`${styles.row}${nested ? ' ' + styles.subRow : ''}`}
       onClick={() => onPick(e.sym)}
       title={`${e.sym} — ${e.count} ${tone === 'up' ? 'new high' : 'new low'}${e.count === 1 ? '' : 's'} today`}
@@ -214,7 +216,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
   const styleVars = useMemo(() => nhnlWidgetStyleVars(settings), [settings])
   const rootRef = useRef(null)
   const gearRef = useRef(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const patchSettings = useCallback(
     (p) => onOptsChange?.({ ...opts, settings: { ...settings, ...p } }),
     [opts, onOptsChange, settings])
@@ -269,7 +271,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
           themeVars={panelThemeVars}
         />
       )}
-      <div className={styles.toolbar}>
+      <div className={styles.toolbar} data-chrome="subrow">
         {/* Universe TAB strip (switch / delete) + a ＋ that opens the grouped menu —
             identical to the Market Map widget. */}
         <div className={styles.uniTabs} data-guide="nhnl.universes">

@@ -49,7 +49,7 @@ import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '..
 import { barsSessionQuery } from '../../components/chart/barTime'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
-import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
+import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix, isBreadthSymbol } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
 import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
@@ -1211,7 +1211,8 @@ export function createNetwork({
   function lakeCarriesKey(key) {
     if (!history) return false
     const p = parseKey(key)
-    return !!p && !p.window && isIntradayTf(p.tf) && !keys.get(key)?.lakeDone
+    // (2026-12-08) the lake holds securities only: a breadth series has no index there, so asking is a wasted request
+    return !!p && !p.window && isIntradayTf(p.tf) && !keys.get(key)?.lakeDone && !isBreadthSymbol(p.sym)
   }
 
   /** Is `key` a window (`@to=`) whose read asks the lake first (`_windowFromLake`)? */
@@ -1865,6 +1866,12 @@ export function createNetwork({
     _noteBudget(r.key, spent0, _exhausted(r))
     const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus, livePollMs })
     const out = Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
+    // ⭐ (2026-12-08) A KEY ONLY HIDDEN LAYERS HOLD DOES NOT TICK LIVE. The double buffer keeps a hidden chart at the
+    // habitual next timeframe; it followed the server's live cadence (`live_poll_ms`, ~2 s on breadth), so every breadth
+    // chart polled two timeframes at the live pace (12-08 audit: tf1+tf5, tf30+tf60). Hidden, it keeps the ordinary
+    // cadence; the moment it is shown it asks at once (`setHidden(false)`), so a switch still lands on a current tail.
+    if (_hiddenOnly(r) && out < INTRADAY_POLL_MS) { r.hiddenSlowed = true; return INTRADAY_POLL_MS }
+    r.hiddenSlowed = false
     // (2026-12-06) a live pair asks on the shared beat, so its other panes and its header move in the same instant
     const live = pairCandidate(p.sym) && livePollOf(livePollMs)
     return live && out === live ? onBeat(live, now()) : out
@@ -2036,6 +2043,8 @@ export function createNetwork({
         hid = !!next
         r.hiddenRefs = Math.max(0, (r.hiddenRefs || 0) + (hid ? 1 : -1))
         if (!hid) _payOwed(r)
+        // a key that polled at the hidden pace asks now that it is shown (its own cadence resumes from that answer)
+        if (!hid && r.hiddenSlowed && r.refs > 0 && keys.get(key) === r && !r.paused) { r.hiddenSlowed = false; _schedule(r, 0) }
       }
       return stop
     },
@@ -2089,7 +2098,7 @@ export function createNetwork({
      */
     /** Is `sym` in the lake (its index exists)? False without a lake; never rejects. */
     lakeHas(sym) {
-      if (!history?.hasSymbol) return Promise.resolve(false)
+      if (!history?.hasSymbol || isBreadthSymbol(sym)) return Promise.resolve(false)
       return history.hasSymbol(sym)
     },
     // ⭐ A LOCAL COPY ALREADY HELD DOES NOT SHUT THE LAKE OUT (2026-11-17). Measured on never-opened

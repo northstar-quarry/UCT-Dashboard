@@ -9,6 +9,7 @@
  * Appearance (canvas + text color) is a per-widget ⚙ blob persisted globally like
  * the other widget settings; the up/down filter persists per-widget via opts.
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLinkedSym } from '../WorkspaceContext'
@@ -162,7 +163,7 @@ export default function NewsWidget({
     () => newsCaptureSettings(opts?.settings, placedTheme),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(
@@ -257,7 +258,7 @@ export default function NewsWidget({
 
       {/* Header: logo + ticker/company + up/down filter pills + gear.
           `headerShow` (⚙) chooses ticker / company / both. */}
-      <div className={styles.bar}>
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.symWrap}>
           {sym && <CompanyLogo sym={sym} size={18} name={company} round />}
           {settings.headerShow !== 'company' && <span className={styles.sym}>{sym || '—'}</span>}
@@ -326,6 +327,7 @@ export default function NewsWidget({
           style={journalDoor && sym && events?.length > 0 ? { marginLeft: 2 } : undefined}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="News widget settings"
+          aria-label="News widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
         )}
       </div>
@@ -375,6 +377,7 @@ export default function NewsWidget({
                 key={key}
                 data-news-row
                 className={`${styles.row}${rowExpandable ? ' ' + styles.rowClickable : ''}`}
+                data-chrome-row=""
                 onClick={rowExpandable ? () => setExpandedKey(k => (k === key ? null : key)) : undefined}
               >
                 <span className={`${styles.icon} ${dirCls}`} title={SOURCE_LABEL[e.type] || e.type}>
