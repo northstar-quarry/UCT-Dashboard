@@ -7,6 +7,7 @@
 // (optionally seeded from a saved look Template). Picking a list persists a `watchKey`
 // into the widget's opts so the widget then scopes to that single list. Styled to the
 // UCT OLED-black chart theme.
+import { useDockedSettingsState } from '../density/widgetDock'
 import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useState, useCallback, useMemo, useRef } from 'react'
 import useSWR from 'swr'
@@ -59,7 +60,7 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
     const canvas = chromeSettings.bgMode === 'gradient' ? (chromeSettings.bgGradient?.top || chromeSettings.bg) : chromeSettings.bg
     return menuThemeVars(canvas) || {}
   }, [chromeSettings])
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback((patch) => onSettingsPersist?.({ ...wlSettings, ...patch }), [wlSettings, onSettingsPersist])

@@ -19,6 +19,8 @@
   box-shadow: 10px 0 28px rgba(0, 0, 0, 0.45);
   animation: railIn 0.16s ease;
 }
+/* A narrow widget (owner 12-07): the rail covers the whole widget, so no sliver of the list peeks out beside it. */
+@container (max-width: 380px) { .overlay { width: 100%; box-shadow: none; } }
 @keyframes railIn { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .overlay { animation: none; } }
 

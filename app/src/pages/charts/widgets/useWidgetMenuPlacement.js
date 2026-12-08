@@ -5,13 +5,16 @@
 //     widget's outer frame (the [data-widget-id] cell on /charts — not the inner body below
 //     the header). Off /charts there is no frame, so the host element itself is the anchor.
 //  2. As tall as the widget (never shorter than MIN_H), capped by the screen — it scrolls only
-//     when it truly runs out of room.
+//     when it truly runs out of room. A widget low on the screen no longer squeezes it (owner
+//     12-07: the Theme Tracker menu opened ~160px tall beside a short widget at the bottom): the
+//     panel keeps its height and slides UP until it fits, its top flush with the widget when it can.
 //  3. While open, the ⚙ stays lit (data-menu-open on the gear; the widget outline was dropped).
 //  4. An 8px gap and a quick slide-in from the widget's side (`side` → CSS).
 //  5. No room on either side (a full-width widget): drop down from the ⚙, right-aligned inside
 //     the widget. `dropdown: true` asks for that always (the Notebook's gear menu).
 //  6. Dragging or resizing the widget closes the menu — it never floats beside empty space.
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useDockSlot } from '../density/widgetDock'
 
 const GAP = 8
 const EDGE = 8
@@ -30,9 +33,9 @@ export function placeWidgetMenu({ frame, gear, panelW, dropdown = false, vw, vh 
   if (!dropdown) side = preferRight ? (fitsRight ? 'right' : fitsLeft ? 'left' : null) : (fitsLeft ? 'left' : fitsRight ? 'right' : null)
   if (side) {
     const left = side === 'right' ? r.right + GAP : r.left - GAP - panelW
-    const top = Math.max(EDGE, r.top)
-    const want = Math.max(MIN_H, r.bottom - top)
-    const maxHeight = Math.max(160, Math.min(want, vh - EDGE - top))
+    const want = Math.max(MIN_H, r.bottom - Math.max(EDGE, r.top))
+    const maxHeight = Math.max(160, Math.min(want, vh - EDGE * 2))
+    const top = Math.max(EDGE, Math.min(r.top, vh - EDGE - maxHeight))
     return { left: Math.round(left), top: Math.round(top), maxHeight: Math.round(maxHeight), side }
   }
   // Drop-down from the gear, right-aligned inside the widget.
@@ -40,8 +43,9 @@ export function placeWidgetMenu({ frame, gear, panelW, dropdown = false, vw, vh 
   const anchorRight = g && g.width ? g.right : r.right - 6
   const anchorBottom = g && g.height ? g.bottom : r.top + 36
   const left = Math.max(EDGE, Math.min(Math.min(anchorRight, r.right - 6) - panelW, vw - panelW - EDGE))
-  const top = Math.max(EDGE, anchorBottom + 6)
-  const maxHeight = Math.max(160, Math.min(Math.max(MIN_H, r.bottom - top - 6), vh - EDGE - top))
+  const below = Math.max(EDGE, anchorBottom + 6)
+  const maxHeight = Math.max(160, Math.min(Math.max(MIN_H, r.bottom - below - 6), vh - EDGE * 2))
+  const top = Math.max(EDGE, Math.min(below, vh - EDGE - maxHeight))
   return { left: Math.round(left), top: Math.round(top), maxHeight: Math.round(maxHeight), side: 'down' }
 }
 
@@ -49,9 +53,18 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
   const closeRef = useRef(onClose)
   const placeRef = useRef(null)
   useEffect(() => { closeRef.current = onClose })
+  // Widget Settings window: while this widget's settings are docked there, the panel sits over
+  // the window's settings column (and follows it) instead of beside the widget.
+  const dockSlot = useDockSlot()
+  // Widget Settings window: while docked the panel is drawn INSIDE the window's settings column
+  // (portalled there, in normal flow), so there is nothing to place or follow.
+  useLayoutEffect(() => {
+    if (dockSlot) setPos({ side: 'dock' })
+  }, [dockSlot, setPos])
 
   // 1, 2, 4, 5 — place now, and again when the window or the widget's size changes.
   useLayoutEffect(() => {
+    if (dockSlot) return undefined
     const frame = frameOf(hostEl)
     if (!frame) return undefined
     const place = () => setPos(placeWidgetMenu({ frame, gear: gearEl, panelW, dropdown, vw: window.innerWidth, vh: window.innerHeight }))
@@ -68,7 +81,7 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
     place()
     window.addEventListener('resize', onResize)
     return () => { window.removeEventListener('resize', onResize); cancelAnimationFrame(raf); clearTimeout(t); placeRef.current = null }
-  }, [hostEl, gearEl, panelW, dropdown, setPos])
+  }, [hostEl, gearEl, panelW, dropdown, setPos, dockSlot])
 
   // 3 — the lit gear and the outlined widget, for as long as the menu is open.
   useEffect(() => {
@@ -84,7 +97,7 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
   // 6 — the widget moved or changed size (a drag or a resize; not a window resize) → close.
   useEffect(() => {
     const frame = hostEl?.closest?.('[data-widget-id]')
-    if (!frame || typeof MutationObserver === 'undefined') return undefined
+    if (dockSlot || !frame || typeof MutationObserver === 'undefined') return undefined
     const box = (b) => `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)}`
     let last = box(frame.getBoundingClientRect())
     let winResizeAt = 0
@@ -101,5 +114,5 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
     mo.observe(frame, { attributes: true, attributeFilter: ['style', 'class'] })
     window.addEventListener('resize', onWin)
     return () => { mo.disconnect(); window.removeEventListener('resize', onWin) }
-  }, [hostEl])
+  }, [hostEl, dockSlot])
 }

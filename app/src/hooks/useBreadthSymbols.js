@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { installSymbolIds } from '../data/barStore/types'
 
 // Catalog of the UCT breadth pseudo-tickers (UCTA50 = % above 50-day MA, etc.).
 // Fetched once from /api/breadth-symbols and cached module-wide, so the chart can
@@ -52,6 +53,13 @@ function _load() {
           metricOrder: new Map((lib.metric_order || []).map((m, i) => [m, i])),
         },
       }
+      // (2026-12-08) the bar store's keys follow the same mapping (`barStore/types.installSymbolIds`): one entry, one
+      // fetch, per series. Installed when the registry lands — never at import (a load-time side effect the member
+      // door's worker graph would not repeat: memberDoorWorkerGraph rail).
+      installSymbolIds({
+        canonical: (s) => canonicalBreadthSymbol(s, breadthRecord(s)),
+        isBreadth: (s) => symbolFamily(s) === 'breadth',
+      })
       _subs.forEach(fn => fn(_cache))
       return _cache
     })

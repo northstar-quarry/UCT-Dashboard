@@ -218,6 +218,13 @@ export const SHORTCUTS = Object.freeze([
       + 'modal layer above the chart, and stops propagation when it acts.',
   }),
   decl({
+    id: 'widgetSettings.windowEscape',
+    chord: { keys: ['Escape'] },
+    target: 'document', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the Charts Widget settings window. Bound only while it is open. A colour picker, choice list '
+      + 'or theme gallery inside it closes first (it acts only when none is open); in a text field it only blurs.',
+  }),
+  decl({
     id: 'palette.close',
     chord: { keys: ['Escape'] },
     target: 'document', capture: true, inEditable: true, repeat: true,
@@ -634,7 +641,7 @@ const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
 const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
-  'chartIq.panelEscape']
+  'chartIq.panelEscape', 'widgetSettings.windowEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -649,6 +656,7 @@ const SURFACE_WHAT = {
   'breadth.popoverEscape': 'The open Breadth popover or menu closes on it.',
   'breadth.chartsMeasureKeys': 'The Breadth Charts measure selection clears on it.',
   'chartIq.panelEscape': 'The open Chart IQ panel closes on it.',
+  'widgetSettings.windowEscape': 'The Charts Widget settings window closes on it (or a text field in it blurs).',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
@@ -755,6 +763,13 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     'breadth.chartsMeasureKeys'].map((other) => ack([other, 'chartIq.panelEscape'], 'layer',
     'Escape matches both. Each is a surface Escape in the window capture phase that acts only with no modal layer above '
       + 'it and stops propagation when it acts, so one press is answered by one of them; the next press by the other.')),
+  // The Charts Widget settings window binds Escape on document in the BUBBLE phase; every surface Escape above is in the
+  // window CAPTURE phase and stops propagation when it acts, so it answers first and the window never sees that press.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
+    'breadth.chartsMeasureKeys', 'chartIq.panelEscape'].map((other) => ack([other, 'widgetSettings.windowEscape'], 'propagation',
+    'Escape matches both. The other is a surface Escape in the window capture phase that stops propagation when it acts; '
+      + 'the Widget settings window listens on document in the bubble phase, so one press closes one of them and the next '
+      + 'press the other.')),
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),

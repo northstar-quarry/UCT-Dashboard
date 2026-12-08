@@ -15,7 +15,7 @@ import web_jobs_census as census  # noqa: E402
 #: The number of scheduled jobs counted beside member requests. ⛔ IT ONLY GOES DOWN: a change that moves a job off the
 #: leader lowers it in the same commit; a change that needs it RAISED is adding work to the process that answers
 #: members, which is the defect this rail exists for (move the job to the jobs process or a producer service instead).
-LEADER_CEILING = 297
+LEADER_CEILING = 296
 
 
 def test_every_registered_job_has_a_line_and_every_line_a_job():

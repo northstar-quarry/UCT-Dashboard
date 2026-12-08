@@ -403,9 +403,9 @@ describe('widget registry — workspace host bindings', () => {
       // color group would be a link to nothing (the breadth prop shape).
       breadth: ['onOptsChange', 'opts'],
       indexes: ['onOptsChange', 'opts'],
-      // …and market context takes NOTHING: no symbol and no per-widget
-      // options today (the aisearch idiom — a widget receives what it uses).
-      marketcontext: [],
+      // …and market context takes its opts only: no symbol; since 2026-12-07 it has look settings
+      // (Widget settings window → density/BasicLookSettings), saved in its own opts.
+      marketcontext: ['onOptsChange', 'opts'],
       aisearch: ['color'],
       // RETIRED to UCT News (V2): opens News on its Saved Headlines view.
       researchLibrary: ['color', 'defaultView', 'onOptsChange', 'opts'],

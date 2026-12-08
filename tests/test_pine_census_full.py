@@ -145,7 +145,7 @@ def test_the_full_map_holds_no_source_text(full_map):
 
 def test_the_shards_cover_every_row_once():
     rows = [{"key": "p:%03d" % i} for i in range(103)]
-    for of in (1, 3, 4):
+    for of in (1, 3, 4, 6, 8):
         parts = [cf.shard_of(rows, s, of) for s in range(1, of + 1)]
         keys = [r["key"] for p in parts for r in p]
         assert sorted(keys) == sorted(r["key"] for r in rows) and len(keys) == len(set(keys))
@@ -217,7 +217,10 @@ def test_the_envelope_needs_the_private_key(tmp_path):
 def test_the_workflow_uploads_only_the_sealed_envelope():
     text = WORKFLOW.read_text(encoding="utf-8")
     uploads = re.findall(r"uses: actions/upload-artifact@v4\n(?:.*\n){0,3}?\s+path: (.+)", text)
-    assert uploads and set(uploads) == {"${{ runner.temp }}/out/"}, uploads
+    assert uploads and set(uploads) == {"${{ runner.temp }}/out/", "${{ runner.temp }}/clear/"}, uploads
+    clear = [l.strip() for l in text.splitlines() if "RUNNER_TEMP/clear" in l or "runner.temp }}/clear" in l]
+    assert all(l == 'mkdir -p "$RUNNER_TEMP/clear"' or l == "path: ${{ runner.temp }}/clear/"
+               or '--counts-out "$RUNNER_TEMP/clear/' in l for l in clear), "only --counts-out writes there"
     lines = text.splitlines()
     writers = [i for i, line in enumerate(lines) if "$RUNNER_TEMP/out" in line]
     assert len(writers) == 2, "one sealed envelope per job (census shard, harness)"
@@ -260,13 +263,24 @@ def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, c
     monkeypatch.setattr(cm, "script_walls", lambda c, u, src, inv: ("indicator", set(walls[c["key"].split(":")[1]]), []))
     monkeypatch.setattr(cm, "transfers_fully", lambda c, u, src: False)
     cf.main(["clear-summary", "--items", str(tmp_path / "items.json"), "--ref", str(tmp_path / "ref.json"),
-             "--keys-out", str(tmp_path / "sole_keys.json"), "--lanes", str(lane)])
+             "--keys-out", str(tmp_path / "sole_keys.json"), "--counts-out", str(tmp_path / "counts.json"),
+             "--lanes", str(lane)])
     assert json.loads((tmp_path / "sole_keys.json").read_text(encoding="utf-8")) == {"prod": {
         "ecosystem:a": "loop:empty", "ecosystem:b": "fn:mySecretHelper", "ecosystem:c": "update:props"}}
     out = capsys.readouterr().out
     assert "prod: 4 scripts, 4 not clean" in out, out
     assert "`loop:empty` 1" in out and "`update:props` 1" in out and "`other drop reasons` 1" in out, out
     assert "mySecretHelper" not in out and "held line" not in out and "ecosystem:" not in out
+    raw = (tmp_path / "counts.json").read_text(encoding="utf-8")
+    assert json.loads(raw) == {"schema": cf.CLEAR_COUNTS_SCHEMA, "lanes": {"prod": {"scripts": 4, "notClean": 4,
+        "soleDrop": {"loop:empty": 1, "update:props": 1, "other drop reasons": 1}}}}, raw
+    assert "mySecretHelper" not in raw and "held line" not in raw and "ecosystem:" not in raw, "counts only, unsealed"
+
+
+def test_the_shard_bound_and_the_aggregate_fetch_rate():
+    text = WORKFLOW.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert "assert 1 <= n <= 8" in text and "max-parallel: 4" in text
+    assert "round(1.2 * min(int('$OF'), 4), 2)" in text, "one 1.2 s stream across the (at most 4) concurrent shards"
 
 
 def test_the_clear_summary_runs_before_the_seal_and_its_errors_are_sealed():
