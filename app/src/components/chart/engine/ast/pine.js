@@ -33383,6 +33383,10 @@ function activePaletteVersion() {
  *  crosses and call it fidelity. */
 /** ⭐⭐ C3A — PINE'S MARKER SHAPES, AND WHAT THIS RENDERER CAN ACTUALLY DRAW.
  *
+ *  ⭐⭐ VISUAL STEP 3c (2026-12-08): ALL TWELVE ARE NOW DRAWN AS WRITTEN — LWC's four natively, the other eight by
+ *  the glyph primitive (`markerPrimitive.createGlyphPrimitive`). No entry is approximate any more; `approx` stays as
+ *  the channel for a future shape the renderer cannot draw. The history below is kept for why `approx` exists.
+ *
  *  Lightweight-charts 5.2 draws FOUR marker shapes: circle, square, arrowUp,
  *  arrowDown. Pine names twelve. So every entry here carries BOTH: the shape
  *  the author asked for and the shape that will be drawn.
@@ -33404,14 +33408,14 @@ export const PINE_MARKER_SHAPES = Object.freeze({
   'shape.square': { shape: 'square', approx: false },
   'shape.arrowup': { shape: 'arrowUp', approx: false },
   'shape.arrowdown': { shape: 'arrowDown', approx: false },
-  'shape.triangleup': { shape: 'arrowUp', approx: true },
-  'shape.triangledown': { shape: 'arrowDown', approx: true },
-  'shape.labelup': { shape: 'arrowUp', approx: true },
-  'shape.labeldown': { shape: 'arrowDown', approx: true },
-  'shape.flag': { shape: 'arrowUp', approx: true },
-  'shape.diamond': { shape: 'square', approx: true },
-  'shape.cross': { shape: 'square', approx: true },
-  'shape.xcross': { shape: 'square', approx: true },
+  'shape.triangleup': { shape: 'triangleUp', approx: false },
+  'shape.triangledown': { shape: 'triangleDown', approx: false },
+  'shape.labelup': { shape: 'labelUp', approx: false },
+  'shape.labeldown': { shape: 'labelDown', approx: false },
+  'shape.flag': { shape: 'flag', approx: false },
+  'shape.diamond': { shape: 'diamond', approx: false },
+  'shape.cross': { shape: 'cross', approx: false },
+  'shape.xcross': { shape: 'xcross', approx: false },
 })
 
 /** Pine's `location.*` against LWC's three marker positions.

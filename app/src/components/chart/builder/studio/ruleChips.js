@@ -18,7 +18,7 @@ import { printFormula } from '../../engine/ast/pine'
 import { collapseExpansions } from '../../engine/ast/callExpansions'
 import { derivedRowName } from '../authoring/derivedName'
 
-const LEAD_BY_SHAPE = Object.freeze({ arrowUp: 'Arrow when', arrowDown: 'Arrow when', circle: 'Mark when', square: 'Mark when' })
+const LEAD_BY_SHAPE = Object.freeze({ arrowUp: 'Arrow when', arrowDown: 'Arrow when', circle: 'Mark when', square: 'Mark when', flag: 'Flag when', labelUp: 'Label when', labelDown: 'Label when' })
 
 /** The lead word for the rule, from how the indicator draws. */
 export function ruleLead(def) {

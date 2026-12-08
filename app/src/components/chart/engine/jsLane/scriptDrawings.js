@@ -20,9 +20,9 @@
 // ⛔ A leaf: no engine imports (the registry's graph reads it through `scriptColumns.js`).
 
 /** Every guard the prelude refuses a drawing or an output by (`prelude.js::__refuse`), by name. */
-/** The four marker shapes the chart draws. Equal to `defSchema.MARKER_SHAPES` (asserted in jsLaneMarkerShape.test.js);
+/** The marker shapes the chart draws (LWC's four, the rest by the glyph primitive, `markerPrimitive.js`). Equal to `defSchema.MARKER_SHAPES` (asserted in jsLaneMarkerShape.test.js);
  *  not imported, so this module stays free of the formula toolchain the sandbox never needs. */
-export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown'])
+export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
 
 export const SCRIPT_DRAWING_GUARDS = Object.freeze({
   object: 'script:object',

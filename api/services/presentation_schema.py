@@ -48,7 +48,7 @@ PLOT_STYLES = ("line", "stepline", "histogram", "area", "baseline", "hlines",
 OHLC_DEF_STYLES = ("candles", "ohlcBars")
 OHLC_COLOUR_PARTS = {"candles": ("body", "wick", "border"), "ohlcBars": ("body",)}
 RESERVED_PLOT_STYLES = ("zones", "bgband", "barcolor", "fill", "cross")
-MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown")
+MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown")
 #: e98 E1 -- a plot's line styles (`defSchema.js` PLOT_LINE_STYLES), held equal by the shared fixture.
 PLOT_LINE_STYLES = ("solid", "dashed", "dotted", "largeDashed")
 MARKER_POSITIONS = ("aboveBar", "belowBar", "inBar")
