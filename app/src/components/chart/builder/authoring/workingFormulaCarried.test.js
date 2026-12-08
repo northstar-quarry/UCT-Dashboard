@@ -53,9 +53,9 @@ describe('the request carries the whole working formula with an edit', () => {
   })
   it('every request path hands the conversation state to `converse`, whose body is `converseBody`', async () => {
     const box = (await import('../ConverseBox.jsx?raw')).default
-    const calls = box.match(/converse\(\{[^)]*\}/g) || []
-    expect(calls.length).toBeGreaterThanOrEqual(4)
-    for (const c of calls) expect(c).toMatch(/state: (before|base)\b/)
+    const calls = box.split('converse({').slice(1).map((rest) => rest.slice(0, 120))
+    expect(calls.length).toBeGreaterThanOrEqual(5)
+    for (const c of calls) expect(c).toMatch(/^ message: [\w.]+, state: (before|base)\b/)
     const dock = (await import('../studio/useIndicatorConversation.js?raw')).default
     expect(dock).toMatch(/modelTurn\(before, /)
     const draft = (await import('../agentAuthoring.js?raw')).default
