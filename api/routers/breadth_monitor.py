@@ -2717,6 +2717,87 @@ def get_breadth_custom_breakdown(mid: str, user: dict = Depends(require_paid)):
         return {"ok": False, "key": m["key"], "rows": []}
 
 
+#: how long a click on an older day waits for the runner's answer before asking the member to retry
+DRILL_WAIT_S = 20.0
+
+
+@router.get("/api/breadth-monitor/custom/{mid}/drill/{date}")
+async def get_breadth_custom_drill(mid: str, date: str, user: dict = Depends(require_paid)):
+    """(owner 2026-12-08: "when a custom column is built, that cell is clickable to view all the stocks that meet the
+    criteria that day") the Monitor drill window's list for a custom column's cell: {date, metric, items, total}.
+    A session still in the minute store is counted here at once; an older one is asked of the runner (which holds
+    the price history) and kept, so the next click is instant. 503 if the runner has not answered in time."""
+    import asyncio
+    from api.services import breadth_custom as bc
+    from api.services import breadth_custom_daily as bcd
+    if not re.fullmatch(r"[0-9a-f]{12}", mid) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(status_code=404, detail="Not Found")
+    m = await asyncio.to_thread(bc.get_metric, str(user["id"]), mid)
+    if not m:
+        raise HTTPException(status_code=404, detail="Not Found")
+    rule = m["rule"]
+    out = {"date": date, "metric": m["key"]}
+    if not bcd.listable(rule):
+        return {**out, "items": [], "total": 0, "reason": "This metric is a median or average, not a list of stocks."}
+    _custom_demo()
+    if date in await asyncio.to_thread(bc.stored_sessions):
+        return {**out, **await asyncio.to_thread(bc.drill_items, rule, date)}
+    key = bc.rule_key(rule)
+    got = await asyncio.to_thread(bcd.drill_get, key, date)
+    if got is None:
+        await asyncio.to_thread(bcd.drill_request, rule, date)
+        deadline = time.monotonic() + DRILL_WAIT_S
+        while got is None and time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+            got = await asyncio.to_thread(bcd.drill_get, key, date)
+    if got is None:
+        raise HTTPException(status_code=503, detail="The list for that day is still being worked out. Try again.")
+    return {**out, **got}
+
+
+@router.get("/api/breadth-monitor/custom/internal/drill-queue")
+async def get_breadth_custom_internal_drill_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55),
+                                                  _auth: None = Depends(require_push_secret)):
+    """The runner's day-list requests (held up to `wait` seconds until one comes), marked sent; with meta=1, today's
+    categories (a rule split by sector needs them). PUSH_SECRET-gated."""
+    import asyncio
+    from api.services import breadth_custom as bc
+    from api.services import breadth_custom_daily as bcd
+    got = await asyncio.to_thread(bcd.drill_queue)
+    deadline = time.monotonic() + wait
+    while not got and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+        got = await asyncio.to_thread(bcd.drill_queue)
+    await asyncio.to_thread(bcd.drill_mark, [(k, d) for k, d, _ in got], "sent")
+    out = {"ok": True, "requests": [{"key": k, "date": d, "rule": r} for k, d, r in got]}
+    if meta and got:
+        m = await asyncio.to_thread(bc._static_meta)
+        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
+                                                     for t, r in (m["rows"] or {}).items()}}
+    return out
+
+
+@router.post("/api/breadth-monitor/custom/internal/drill")
+async def post_breadth_custom_internal_drill(request: Request, _auth: None = Depends(require_push_secret)):
+    """The runner's answer for one (rule, day): {key, date, items, total, reason?}. PUSH_SECRET-gated."""
+    import asyncio
+    from api.services import breadth_custom_daily as bcd
+    body = await _json_body(request)
+    key, date = str(body.get("key") or ""), str(body.get("date") or "")
+    if not re.fullmatch(r"[0-9a-f]{16}", key) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(status_code=400, detail="bad key or date")
+    items = []
+    for it in (body.get("items") or [])[:5000]:
+        if isinstance(it, dict) and isinstance(it.get("t"), str) and len(it["t"]) <= 16:
+            items.append({"t": it["t"], "c": it.get("c"), "pct": it.get("pct"), "v": it.get("v")})
+    ans = {"items": items, "total": int(body.get("total") or len(items))}
+    if body.get("reason"):
+        ans["reason"] = str(body["reason"])[:200]
+    if not await asyncio.to_thread(bcd.drill_put, key, date, ans):
+        raise HTTPException(status_code=404, detail="unknown request")
+    return {"ok": True}
+
+
 @router.get("/api/breadth-monitor/custom/{mid}/stocks")
 def get_breadth_custom_stocks(mid: str, name: str = Query(..., min_length=1, max_length=120),
                               user: dict = Depends(require_paid)):

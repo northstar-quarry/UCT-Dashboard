@@ -866,7 +866,8 @@ export default function Breadth() {
                // The reading strip: the cell's own value (ranked when today's session is not
                // stored yet) and how the column prints a number.
                universe: 'uct', value: isFiniteNum(row[col.key]) ? row[col.key] : null,
-               per: isFiniteNum(row.universe_count) ? row.universe_count : null,
+               // a custom column counts its own universe: the Monitor's stock count is not its "of"
+               per: !col.custom && isFiniteNum(row.universe_count) ? row.universe_count : null,
                valueText: fmtCell(col, row[col.key]), fmt: (v) => fmtCell(col, v), isCount: isCountCol(col.key) })
     const devRefill = import.meta.env.DEV && cached && !cached.items?.length
     if (!cached || devRefill) loadDrill(target.url, target.live, row[col.key])
@@ -1036,8 +1037,9 @@ export default function Breadth() {
   //    scroll-to-index; only the visible rows fetch, so scrolling stays light. ──
   // (2026-11-30) the latest window's rows seed the sheet until its timeline index lands (useMonitorGrid `seedRows`)
   const grid = useMonitorGrid({ enabled: activeTab === 'breadth', liveRow: liveBreadth.row, universe, seedRows: storedRows })
-  // ⛔ Drill lists are UCT's (the collector's ticker lists): off UCT no cell is drillable yet.
-  const gridDrill = useCallback((row, col, live) => (isUct ? drillTarget(row, col, live) : null), [isUct])
+  // ⛔ Drill lists are UCT's (the collector's ticker lists): off UCT no cell is drillable yet. A custom column counts
+  // its own rule over its own universe, so its list does not depend on the Monitor's (owner 2026-12-08).
+  const gridDrill = useCallback((row, col, live) => (isUct || col?.custom ? drillTarget(row, col, live) : null), [isUct])
   // ⭐ EVERY Monitor value cell opens a window (owner 2026-11-19): its stock list when it has one
   // on this universe, else the reading-only window with its History.
   const openCell = useCallback((row, col, live) => {
@@ -1769,7 +1771,9 @@ export default function Breadth() {
                     const drillTo = gridDrill(row, col, liveBreadth)
                     const hasList = !!drillTo
                     // No list here: the cell still opens its reading (History).
-                    const isDrillable = !col.custom && (hasList || (isCellReadable(col) && isFiniteNum(val)))
+                    // A custom cell opens its stocks (owner 2026-12-08) when it has a value and a list to show.
+                    const isDrillable = col.custom ? hasList && isFiniteNum(val)
+                      : (hasList || (isCellReadable(col) && isFiniteNum(val)))
                     // Off UCT: Health is hidden ("—") and the Phase 3 columns read "n/a".
                     const override = universeCellOverride(col.key, universe, row)
                     if (override) {
