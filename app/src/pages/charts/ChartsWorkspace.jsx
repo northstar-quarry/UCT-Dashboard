@@ -5404,7 +5404,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                     data-board-slot={rec.slot}
                     data-board-deferred={deferred ? '' : undefined}
                   >
-                    <SlotBoard el={content} hidden={!isFront} />
+                    {/* A board kept alive behind the front one shares widget ids with it (a copied board): its
+                        widgets must never dock into the Widget settings window. */}
+                    <WidgetDockContext.Provider value={isFront ? widgetDock : null}>
+                      <SlotBoard el={content} hidden={!isFront} />
+                    </WidgetDockContext.Provider>
                   </div>
                 </SWRConfig>
               </BoardSlotWorkspace>
@@ -5420,7 +5424,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       <BoardVisibilityContext.Provider key={`board-slot-${bd.slot}`} value={bd.vis}>
         <Activity mode={bd.front ? 'visible' : 'hidden'}>
           <div className={styles.boardSlot} data-board-current={bd.front ? '' : undefined}>
-            {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
+            {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : <WidgetDockContext.Provider value={null}>{keptGrid(bd.kb)}</WidgetDockContext.Provider>}
           </div>
         </Activity>
       </BoardVisibilityContext.Provider>

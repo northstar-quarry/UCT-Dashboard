@@ -106,6 +106,23 @@ export default function NewsSettingsPanel({ settings: s, onChange, onReset, onCl
     />
   )
 
+  // Extra sections, sorted into the shared skeleton: text → Look, colour-only → Colors, the rest stay the widget's own.
+  const lookExtras = extraSections.filter(sec => /^text/i.test(sec.label))
+  const colorExtras = extraSections.filter(sec => !lookExtras.includes(sec) && sec.rows.every(r => !r.type))
+  const ownExtras = extraSections.filter(sec => !lookExtras.includes(sec) && !colorExtras.includes(sec))
+  const extraRow = (r, label = r.label, hint = r.hint) => (
+    <Row key={r.key} label={label} hint={hint} title={r.title}>
+      {r.type === 'segmented' && isOnOff(r.options) ? (
+        <Switch checked={s[r.key] === 'on'} onClick={() => set({ [r.key]: s[r.key] === 'on' ? 'off' : 'on' })}
+          aria-label={r.label} className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
+      ) : r.type === 'segmented' ? (
+        <ChoiceMenu ariaLabel={r.label} value={s[r.key]}
+          options={r.options.map(o => ({ value: o.key, label: o.label }))}
+          onChange={(v) => set({ [r.key]: v })} />
+      ) : swatch(r.key, r.label)}
+    </Row>
+  )
+
   return createPortal((
     <>
       <div
@@ -148,34 +165,23 @@ export default function NewsSettingsPanel({ settings: s, onChange, onReset, onCl
 
           {/* Text */}
           <Row label="Text color" hint={textHint}>{swatch('textColor', 'Text')}</Row>
+          {/* A widget's text-size section joins Look (one skeleton for every widget: Look, Colors, its own). */}
+          {lookExtras.flatMap(sec => sec.rows.map(r => extraRow(r, sec.rows.length === 1 && /^size$/i.test(r.label) ? sec.label : r.label)))}
 
-          {/* Performance / % Change */}
+          {(showPerf || colorExtras.length > 0) && <div className={styles.sectionLabel}>Colors</div>}
           {showPerf && (
             <>
-              <div className={styles.sectionLabel}>Colors</div>
               <Row label="Up" hint={perfLabel}>{swatch('upColor', 'Up %')}</Row>
               <Row label="Down" hint={perfLabel}>{swatch('downColor', 'Down %')}</Row>
             </>
           )}
+          {colorExtras.flatMap(sec => sec.rows.map(r => extraRow(r, r.label, r.hint || sec.label)))}
 
-          {/* Optional extra sections — color swatches (default) or a segmented
-             * pick control (row.type === 'segmented', e.g. Header shows Ticker/
-             * Company/Both). */}
-          {extraSections.map(sec => (
+          {/* The widget's own options — segmented picks and mixed sections keep their own heading. */}
+          {ownExtras.map(sec => (
             <div key={sec.label}>
               <div className={styles.sectionLabel}>{sec.label}</div>
-              {sec.rows.map(r => (
-                <Row key={r.key} label={r.label} hint={r.hint} title={r.title}>
-                  {r.type === 'segmented' && isOnOff(r.options) ? (
-                    <Switch checked={s[r.key] === 'on'} onClick={() => set({ [r.key]: s[r.key] === 'on' ? 'off' : 'on' })}
-                      aria-label={r.label} className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
-                  ) : r.type === 'segmented' ? (
-                    <ChoiceMenu ariaLabel={r.label} value={s[r.key]}
-                      options={r.options.map(o => ({ value: o.key, label: o.label }))}
-                      onChange={(v) => set({ [r.key]: v })} />
-                  ) : swatch(r.key, r.label)}
-                </Row>
-              ))}
+              {sec.rows.map(r => extraRow(r))}
             </div>
           ))}
         </div>
