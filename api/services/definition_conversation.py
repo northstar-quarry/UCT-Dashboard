@@ -12207,6 +12207,67 @@ def mend_constant_primary(candidate: Any, message: Any = None) -> Tuple[Any, boo
         return candidate, False
 
 
+#: the mend's name in `usage.mended`: a style edit on a bare "it" went to an output other than the primary
+MEND_BARE_IT_PRIMARY = "bare-it-primary"
+
+_BARE_IT_RE = re.compile(r"(?:it|its|it's)", re.I)
+_EVERY_OUTPUT_RE = re.compile(r"(?:both|all|each|every|them|they|their|lines|outputs)", re.I)
+_BARE_IT_STYLE_OPS = frozenset({"set_style"})
+
+
+def _label_words(v: Any) -> str:
+    if isinstance(v, Mapping):
+        v = v.get("untrusted_text")
+    return str(v or "").strip()
+
+
+def mend_bare_it_to_primary(candidate: Any, message: Any, view: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (2026-12-08 maint1, 2) A BARE "IT" IS THE PRIMARY OUTPUT. Measured: a definition of two outputs (the main
+    series and an added average of it), "make it <colour>" with no output named went to the most recently ADDED output.
+    A style edit whose ask names no output (no key, no label) and says "it" is pinned to the definition's PRIMARY output
+    (`view.definition.primary`); an ask that names another output, or speaks of both/all of them, is left as it came,
+    as is an answer that creates or adds an output in the same turn. ``(answer, mended)``. Never raises."""
+    try:
+        if not isinstance(candidate, Mapping) or not isinstance(message, str) or not _BARE_IT_RE.search(message):
+            return candidate, False
+        if _EVERY_OUTPUT_RE.search(message):
+            return candidate, False
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        outs = d.get("outputs") if isinstance(d, Mapping) else None
+        primary = d.get("primary") if isinstance(d, Mapping) else None
+        if not isinstance(outs, list) or len(outs) < 2 or not isinstance(primary, str):
+            return candidate, False
+        ops = candidate.get("ops")
+        if not isinstance(ops, list) or any(isinstance(o, Mapping) and o.get("op") in ("create", "add_output")
+                                            for o in ops):
+            return candidate, False
+        low = message.lower()
+        for o in outs:
+            if not isinstance(o, Mapping) or o.get("key") == primary or o.get("role"):
+                continue
+            for name in (str(o.get("key") or ""), _label_words(o.get("label"))):
+                if name and re.search(r"(?<![a-z0-9])" + re.escape(name.lower()) + r"(?![a-z0-9])", low):
+                    return candidate, False                    # the member named another output
+        style = [o for o in ops if isinstance(o, Mapping) and o.get("op") in _BARE_IT_STYLE_OPS]
+        targets = {o.get("output") for o in style}
+        if len(targets) != 1 or primary in targets:
+            return candidate, False
+        wrong = next(iter(targets))
+        if not isinstance(wrong, str):
+            return candidate, False
+        out = dict(candidate)
+        out["ops"] = [({**o, "output": primary} if isinstance(o, Mapping) and o.get("op") in _BARE_IT_STYLE_OPS
+                       else o) for o in ops]
+        labels = {o.get("key"): _label_words(o.get("label")) or o.get("key") for o in outs if isinstance(o, Mapping)}
+        reply = out.get("reply")
+        if isinstance(reply, str) and labels.get(wrong) and labels.get(primary):
+            out["reply"] = reply.replace(str(labels[wrong]), str(labels[primary]))
+        return out, True
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the bare-it mend failed")
+        return candidate, False
+
+
 def stub_parts(envelope: Mapping[str, Any], message: Any = None) -> List[str]:
     """⭐⭐ (2026-12-04 verify, T149) THE PARTS OF A DRAFT, each as the instruction that finishes it, or []. Read off the
     patch's STRUCTURE, never its words: (1) a `create` whose PRIMARY line is an unasked constant while every line it
@@ -18335,6 +18396,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary
         if reprimaried:
             mended = list(mended) + [MEND_CONSTANT_PRIMARY]
+        candidate, bare_it = mend_bare_it_to_primary(candidate, message, view)   # (maint1 2) a bare "it" is the primary
+        if bare_it:
+            mended = list(mended) + [MEND_BARE_IT_PRIMARY]
         if from_text:
             mended = [MEND_LIST_AS_TEXT] + list(mended)
         if shortened:
