@@ -1105,6 +1105,7 @@ const OPS = {
     const channel = op.channel || null
     if (!owner && !channel) throw err('color:target', 'Say which line to colour, or the candles or the background.')
     if (op.ramp !== undefined) return setColorRamp(st, op, i, owner, channel)
+    if (!Array.isArray(op.states)) throw err('color:states-missing', 'Say the colour states (or [] to remove them), or a ramp.')
     const states = Array.isArray(op.states) ? op.states : []
     const total = states.length + (op.otherwise !== undefined ? 1 : 0)
     if (states.length > MAX_COLOR_STATES || total > MAX_COLOR_STATES) {

@@ -30,7 +30,8 @@ const create = [
 describe('step 4: a colour ramp', () => {
   it('the patch shape takes a ramp instead of states', () => {
     expect(validatePatchShape(env(0, create)).ok).toBe(true)
-    expect(validatePatchShape(env(0, [{ op: 'set_color_states', output: 'rsi' }])).ok).toBe(false)
+    const none = applyPatch(null, env(0, [create[0], { op: 'set_color_states', output: 'rsi' }]), { gateCtx: GATE })
+    expect(none.errors[0].code).toBe('color:states-missing')
   })
 
   it('DID one hidden position column and an OKLab gradient on the line; read back as a ramp', () => {
