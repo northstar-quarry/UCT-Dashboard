@@ -142,4 +142,24 @@ describe('planner v2: honest completion and continuity', () => {
     expect(out2).toContain('The right panel is weekly now.')
     expect(out2).not.toMatch(/Not done:/)
   }, 30000)
+
+  it('VERIFIED COMPLETION (coverage): a scale change the board does not show is a Not-done line; one it shows is not', async () => {
+    let saved = null
+    srv = installStepServer(p, [
+      (c) => { saved = JSON.parse(JSON.stringify(c.board.state.widgets.find(w => w.id === 'cl').opts.settings || null)); return { action: 'chart.setScale', target: chart(c, 0), args: { scale: 'log' } } },
+      (c) => { c.board.state.widgets.find(w => w.id === 'cl').opts.settings = saved; return { reply: 'Log scale on the left.' } },   // reverted
+      (c) => ({ action: 'chart.setScale', target: chart(c, 1), args: { scale: 'log' } }),
+      { reply: 'Log scale on the right.' },                                                                                          // stuck
+    ])
+    const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+    srv.board = board
+    const out = await say('give the left panel a logarithmic price axis for me')
+    await settled()
+    expect(srv.results.map(r => r.status)).toEqual(['done'])
+    expect(out).toMatch(/Not done: .+ — the board doesn.t show it\./)
+    const out2 = await say('give the right panel a logarithmic price axis for me')
+    await settled()
+    expect(out2).toContain('Log scale on the right.')
+    expect(out2).not.toMatch(/Not done:/)
+  }, 30000)
 })
