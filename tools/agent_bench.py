@@ -2168,8 +2168,9 @@ def git_head(root: str | None = None) -> str:
 # default OFF in the product; the same rules: popped always, "1" only when given, recorded in server_flags_set.
 # follow-on (v2 structured ask, #V2ASK): + UCT_AGENT_V2_ASK_ENABLED (planner v2's ask_member tool), default OFF, the same rules
 # follow-on (v2 target check): + UCT_AGENT_V2_TARGET_CHECK_ENABLED, the same rules
+# follow-on (target vs reference): + UCT_AGENT_TARGET_ROLES_ENABLED, the same rules
 SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
-                     "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED")
+                     "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED", "UCT_AGENT_TARGET_ROLES_ENABLED")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 

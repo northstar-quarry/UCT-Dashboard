@@ -95,3 +95,11 @@ def test_the_panel_overlay_forwards_the_v2_target_check_switch_in_a_v2_arm():
     src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
     assert "if (env.BENCH_PLANNER === 'v2') {" in src
     assert "if (s.v2_target_check === 'card' || s.v2_target_check === 'apply') srvCfg = { ...srvCfg, v2_target_check: s.v2_target_check }" in src
+
+
+def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arms():
+    import pathlib
+    assert "UCT_AGENT_TARGET_ROLES_ENABLED" in ab.SERVER_FLAG_ALLOW
+    src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
+    assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1')) {" in src
+    assert "if (s.target_roles === true) srvCfg = { ...srvCfg, target_roles: true }" in src
