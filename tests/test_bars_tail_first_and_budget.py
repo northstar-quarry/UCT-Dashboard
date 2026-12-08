@@ -26,6 +26,7 @@ import pytest
 
 from api.services import bars_fetch
 from api.routers import bars as bars_router
+from tests.bars_pinned_clock import IN_SESSION, pin_bars_clock
 
 _ET = ZoneInfo("America/New_York")
 
@@ -211,13 +212,16 @@ def _fmt(rows, tf, ticker=None):
 
 
 STEP = 900
-OLD_TAIL = (int(time.time()) // STEP) * STEP - 4 * 3600          # 4 h behind
-NEW_TAIL = (int(time.time()) // STEP) * STEP - STEP
+# (2026-12-08) the ONON rails pin bars_fetch's clock to an in-session instant (`tests/bars_pinned_clock.py`): overnight
+# the serve path answers differently, and these rails are about the tail and the budget, not the hour
+OLD_TAIL = (IN_SESSION // STEP) * STEP - 4 * 3600          # 4 h behind
+NEW_TAIL = (IN_SESSION // STEP) * STEP - STEP
 
 
 @pytest.fixture
 def onon(monkeypatch):
     """ONON 15m: a SHORT store (partial depth vs the ask), tail 4 h behind."""
+    pin_bars_clock(monkeypatch, IN_SESSION)
     store = _Store([(OLD_TAIL - STEP * i, 1.0, 1.0, 1.0, 1.0, 1) for i in range(40)][::-1])
     mem, ttls = {}, {}
     for name in ("get_last_ts", "get_bars", "get_bars_since", "put_bars"):
@@ -277,7 +281,7 @@ def test_deep_partial_key_repairs_the_tail_even_when_the_deep_fetch_is_shed(onon
     # the boundary cut (#2732) measured at a MID-bucket instant, so the rail tells the shed 5 s from the full 10 s
     # on every run (review #2736); only the cut sees the pinned instant
     _cut = bars_fetch._bucket_capped_ttl
-    _mid = (int(time.time()) // 900) * 900 + 450
+    _mid = (IN_SESSION // 900) * 900 + 450
     monkeypatch.setattr(bars_fetch, "_bucket_capped_ttl", lambda tf, ttl, now=None: _cut(tf, ttl, _mid))
     bars_fetch.set_request_interactive(True)
     resp = bars_fetch._get_bars_inner("UPST", "15", 2000)        # deep + partial
