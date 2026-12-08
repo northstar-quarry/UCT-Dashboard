@@ -932,6 +932,7 @@ def cmd_report(a):
 
 # ── RUNNER: per-reason SOLE-blocker counts for the clear step summary (counts only, no source text) ──────
 CLEAR_SUMMARY_REASONS = ("loop:empty", "update:props")
+CLEAR_COUNTS_SCHEMA = "uct.pine-census-full-clear-counts/v1"
 
 
 def clear_summary(items, rows, ref):
@@ -962,7 +963,7 @@ def clear_summary(items, rows, ref):
 
 def cmd_clear_summary(a):
     items = json.load(open(a.items, encoding="utf-8"))
-    out, sealed = [], {}
+    out, sealed, counts = [], {}, {}
     for lane_dir in a.lanes:
         rows = {}
         p = os.path.join(lane_dir, "census.jsonl")
@@ -973,11 +974,16 @@ def cmd_clear_summary(a):
                     rows[d["key"]] = d
         s = clear_summary(items, rows, json.load(open(a.ref, encoding="utf-8")))
         sealed[os.path.basename(os.path.normpath(lane_dir))] = s["soleKeys"]
+        # ⛔ counts only (integers and the NAMED reasons): this file is uploaded UNSEALED for `gh run download`
+        counts[os.path.basename(os.path.normpath(lane_dir))] = {
+            "scripts": s["scripts"], "notClean": s["notClean"], "soleDrop": dict(s["soleDrop"])}
         out.append("sole drop blockers, %s: %d scripts, %d not clean; %s" % (
             os.path.basename(os.path.normpath(lane_dir)), s["scripts"], s["notClean"],
             ", ".join("`%s` %d" % kv for kv in s["soleDrop"].items())))
     if a.keys_out:
         write_json(a.keys_out, sealed)   # identifiers: the workflow seals this file, never prints it
+    if a.counts_out:
+        write_json(a.counts_out, {"schema": CLEAR_COUNTS_SCHEMA, "lanes": counts})   # unsealed: counts only
     print("\n\n".join(out))
 
 
@@ -1068,6 +1074,7 @@ def main(argv=None):
     p.add_argument("--items", required=True)
     p.add_argument("--ref", required=True)
     p.add_argument("--keys-out", default=None, help="script key -> sole drop reason, per lane (seal it)")
+    p.add_argument("--counts-out", default=None, help="the per-lane counts as JSON (no keys: uploaded unsealed)")
     p.add_argument("--lanes", nargs="+", required=True, help="lane directories holding census.jsonl")
     p.set_defaults(fn=cmd_clear_summary)
     a = ap.parse_args(argv)
