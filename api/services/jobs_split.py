@@ -94,6 +94,18 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.services.news.ingest:start_fmp_in_jobs",
         "the 5-minute FMP latest-news poll: it writes only company_news.db (SQLite, WAL), which every reader reads on "
         "every call; one body (`ingest.fmp_poll`) for both processes"),
+    # 2026-12-08 (infra-for-scale phase 0): two RTH producers whose output was only in the leader's memory.
+    "market_tide_rth_warm": (
+        "api.services.options_analytics.market_tide:start_in_jobs",
+        "Market Tide's RTH rebuild (about once per TTL_S): each scope's answer and the extras of the same build are "
+        "written atomically to <DATA_DIR>/market_tide/; every reader (/market-tide, /sectors, /minute, multi-leg and "
+        "block trades) goes through market_tide.get, which serves that file and builds only once it is "
+        "PRODUCER_GRACE_S old; the tape is read from flow-worker (FLOW_READS_PROXY_ENABLED), not the leader"),
+    "theme_index_prewarm": (
+        "api.services.theme_index:start_in_jobs",
+        "the thematic indexes' history pass (every 15 min): each theme's base is written atomically to "
+        "<DATA_DIR>/theme_index/ and /api/theme-index/{slug} reads it (mtime-checked), adding today's candle from "
+        "the leader's snapshot on read; the leader rebuilds a base only once it is PRODUCER_GRACE_S old"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if

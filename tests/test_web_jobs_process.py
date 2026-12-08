@@ -54,6 +54,8 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "discord_chart_hot_warm",
                                "bars_continuous_audit",             # (2026-12-01) /chart's warm, renders on the volume
                                "calendar_enrichment_rewarm",        # (2026-12-01) payloads + weeks on the volume
+                               "market_tide_rth_warm",              # (2026-12-08) each scope's answer on the volume
+                               "theme_index_prewarm",               # (2026-12-08) each theme's base on the volume
                                "company_news_fmp"}                  # (2026-12-08) company_news.db only
 
 

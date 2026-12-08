@@ -11733,6 +11733,10 @@ async def lifespan(app: FastAPI):
             _js.on_handback("member_list_publish", _js_ml2.start_publisher)
             from api.services import calendar_enrichment_warm as _js_cew
             _js.on_handback(_js_cew.JOB_NAME, _js_cew.start_after_handback)
+            from api.services.options_analytics import market_tide as _js_mt
+            _js.on_handback(_js_mt.JOB_NAME, _js_mt.start_after_handback)
+            from api.services import theme_index as _js_ti
+            _js.on_handback(_js_ti.JOB_NAME, _js_ti.start_after_handback)
             if _js.start_handback_watch():
                 print(f"[startup] jobs process tasks {_js.moved()}: the leader watches for a hand-back")
         except Exception as e:  # noqa: BLE001
