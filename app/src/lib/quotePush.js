@@ -17,8 +17,8 @@
 // poll returns to its normal cadence at once. Hidden-tab rules are the poll's own, unchanged; the push
 // closes after HIDDEN_CLOSE_MS hidden and reopens on return (a snapshot arrives with the first frame).
 //
-// ⛔ BEHIND A FLAG, DEFAULT OFF. On only with `localStorage['uct.quotePush'] = '1'` or the cookie
-// `uct_quote_push=1`, AND the server's QUOTE_STREAM_ENABLED (off it answers 503 and this backs off).
+// ON BY DEFAULT since 2026-12-08 (lib/quotePushGate.js quotePushFlagOn: the canary and the rules are there), AND only
+// while the server's QUOTE_STREAM_ENABLED is set (off it answers 503 and this backs off and keeps polling).
 // KILL SWITCH: `localStorage['uct.quotePush.disabled'] = '1'` beats both. Read on every union change,
 // so no reload is needed.
 //

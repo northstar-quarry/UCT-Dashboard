@@ -86,8 +86,9 @@ describe('the keeper is held while a quote connection is wanted', () => {
     expect(meCalls()).toBe(1)
   })
 
-  it('the flag off holds nothing', () => {
+  it('the flag off (the kill switch) holds nothing', () => {
     localStorage.removeItem('uct.quotePush')
+    localStorage.setItem('uct.quotePush.disabled', '1')
     qp.setTickers('rest', ['AAPL'])
     settle()
     vi.advanceTimersByTime(edge.EDGE_REFRESH_MS * 2)
