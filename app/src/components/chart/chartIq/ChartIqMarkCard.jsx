@@ -3,14 +3,16 @@
 // engine's hover title), why (its hover text, unclamped), its numbers, "Set alert" for the marks a price alert can follow, and
 // "This is wrong" with an optional reason. It is also the phone's explanation path: a tap has no hover.
 //
-// Escape and a pointer-down anywhere outside close it. The keydown listener exists only while the card is mounted and only
-// ever closes the card (modalOpen.test.js MODAL_OWNED); a modal layer above the chart owns the key first.
+// Escape and a pointer-down anywhere outside close it. Escape goes through the shortcut registry (chartIq.markCardEscape),
+// bound only while a card is pinned, and only ever closes the card (modalOpen.test.js MODAL_OWNED); a modal layer above the
+// chart owns the key first.
 import { useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { STYLE } from './chartIqPlan'
 import { alertBody, alertTargets, markFacts, wrongBody, WRONG_REASONS } from './chartIqMarkAlert'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
 import { modalLayerOpen } from '../../../lib/topLayer'
+import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 
 const TH = STYLE.theme
 const FAMILY = `${TH.font}, system-ui, sans-serif`
@@ -44,12 +46,6 @@ export default function ChartIqMarkCard({ pin, refMark, width, height, source, l
 
   useEffect(() => {
     if (!id) return undefined
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return
-      if (modalLayerOpen()) return                     // a dialog above the chart owns Escape
-      e.stopPropagation()
-      onClose()
-    }
     const onDown = (e) => {
       const t = e.target
       if (ref.current && t && ref.current.contains(t)) return
@@ -57,10 +53,15 @@ export default function ChartIqMarkCard({ pin, refMark, width, height, source, l
       if (t && typeof t.closest === 'function' && t.closest('[data-ciq-hit]')) return
       onClose()
     }
-    window.addEventListener('keydown', onKey, true)
+    // Escape through the shortcut registry (chartIq.markCardEscape: window capture, bound only while a card is pinned)
+    const offKeys = registerShortcuts({ 'chartIq.markCardEscape': (e) => {
+      if (modalLayerOpen()) return                     // a dialog above the chart owns Escape
+      e?.stopPropagation?.()
+      onClose()
+    } })
     document.addEventListener('pointerdown', onDown, true)
     return () => {
-      window.removeEventListener('keydown', onKey, true)
+      offKeys()
       document.removeEventListener('pointerdown', onDown, true)
     }
   }, [id, onClose])
