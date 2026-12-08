@@ -86,7 +86,7 @@ describe('C3A.4 — the translator claims the glyph', () => {
       pineShape: 'shape.triangleup',
     })
     expect(sell.presentation.marker).toMatchObject({
-      shape: 'arrowDown', position: 'aboveBar', text: 'SELL',
+      shape: 'triangleDown', position: 'aboveBar', text: 'SELL',
     })
     // ⭐ AND THE ROW IS BORN A MARKER ROW. Without this the sheet would draw a
     // LINE through a 0/1 column — which is what shipped before this wave.
