@@ -2655,7 +2655,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // chart at all (no chart the change words name, no click, no subject), or a ticker the words name is on exactly ONE chart and
   // the step writes another — never run; TIER S: every other objection — the model may correct it, or insist once.
   const v2TargetCheckRef = useRef(null)
-  v2TargetCheckRef.current = async (ops, text) => {
+  v2TargetCheckRef.current = async (ops, text, { declared = null } = {}) => {
     try {
       const live = host?.charts?.list?.() || []
       // (one chart: no deictic / unnamed / spatial objection can arise, but the TARGET TICKER can — "retune the AAPL chart" on a
@@ -2665,9 +2665,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // TARGET vs REFERENCE (UCT_AGENT_TARGET_ROLES_ENABLED too; targetRoles.js): FIRST — a subject, a click or words that ground
       // the write never excuse writing the chart named only as the reference. R1 (a copy onto itself) and a unique target are HARD
       if (targetRolesOn()) {
-        const role = targetRoleVerdict({ host, ops, text, memory: memoryRef.current, epoch: epochOf(host) })
+        const role = targetRoleVerdict({ host, ops, text, memory: memoryRef.current, epoch: epochOf(host), declared })
         if (role) {
-          return { tier: role.rule === 'R1' || role.unique ? 'H' : 'S', why: role.rule === 'R1' ? 'self-copy' : 'reference', rails: [`roles-${role.rule}`],
+          return { tier: role.rule === 'R1' || role.unique ? 'H' : 'S', why: role.rule === 'R1' ? 'self-copy' : role.rule === 'D' ? 'declared' : 'reference', rails: [`roles-${role.rule}`],
             wrote: role.wrote, candidates: role.targets.filter(c => !role.wrote.includes(c)), reference: role.reference }
         }
       }
@@ -2987,7 +2987,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // V2 STRUCTURED ASK: a v2 `clarify` keeps the member's words with its question, as v1's model clarify does
     askedForRef, askedAtRef, carriedWordsRef,
     // V2 TARGET CHECK (dark): the mode (null = off) and the check itself (above)
-    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text) => v2TargetCheckRef.current?.(ops, text) })
+    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text, opts) => v2TargetCheckRef.current?.(ops, text, opts) })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
@@ -4127,7 +4127,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // misses the destination they name (R3), is ASKED — the charts named as targets first, the reference last; a pick re-aims
       // THIS plan (chooseTarget). Nothing runs before the answer.
       if (targetRolesOn()) {
-        const role = targetRoleVerdict({ host, ops: screened.ops, text, memory: memoryRef.current, epoch: epochOf(host) })
+        // (option 3) the reference the model DECLARED (envelope `roles.reference`, a context ref) as the real ref, else null
+        const declaredRef = typeof env.roles?.reference === 'string' ? (refMap?.[env.roles.reference]?.ref || null) : null
+        const role = targetRoleVerdict({ host, ops: screened.ops, text, memory: memoryRef.current, epoch: epochOf(host), declared: declaredRef })
         if (role?.rule === 'R1') {
           const said = 'I didn’t change anything: that would copy a chart onto itself. Which chart should it go to?'
           push({ role: 'refusal', text: said })
@@ -4137,8 +4139,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         if (role) {
           const live = host?.charts?.list?.() || []
           const lab = (r) => live.find(c => c.ref === r)?.label || r
-          const q = `You named ${role.targets.map(lab).join(', ') || 'another chart'} as the chart to change` +
-            `${role.reference ? ` and ${lab(role.reference)} as the one to match` : ''} — which chart should change?`
+          const q = role.rule === 'D'
+            ? `I read ${lab(role.reference)} as the chart to follow, not the one to change — which chart should change?`
+            : `You named ${role.targets.map(lab).join(', ') || 'another chart'} as the chart to change` +
+              `${role.reference ? ` and ${lab(role.reference)} as the one to match` : ''} — which chart should change?`
           const kinds = kindsOf(screened.ops)
           const k = kinds.length === 1 ? getTargetKind(kinds[0]) : null
           const order = [...new Set([...role.targets, ...(role.reference ? [role.reference] : [])])]

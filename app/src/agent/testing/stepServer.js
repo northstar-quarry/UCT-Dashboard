@@ -53,7 +53,8 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
     items.forEach((it, i) => {
       srv.steps += 1
       srv.stream.emit({ t: 'step', turnId: srv.turnId, id: `s${srv.steps}`, round: srv.steps, action: it.action, target: it.target,
-        args: it.args || {}, mode: it.mode || 'apply', ...(gid ? { group: { id: gid, index: i, size: items.length } } : {}) })
+        args: it.args || {}, mode: it.mode || 'apply', ...(gid ? { group: { id: gid, index: i, size: items.length } } : {}),
+        ...(it.reference ? { reference: it.reference } : {}) })   // (option 3) a declared reference rides on the step
     })
   }
 

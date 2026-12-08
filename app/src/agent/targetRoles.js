@@ -7,7 +7,7 @@
 //   R2 (match): the whole message is a match sentence with targets T and reference R, and the plan WRITES R
 //   R3 (copy, copy ops only): a source-taking op whose target is not a destination the words name, or whose `from` is one
 // → null | { rule, targets, reference, wrote, unique }. v1 (useAgent model path) asks / refuses; v2 (the target check) refuses.
-import { getCapability, getTargetKind } from './capabilities'
+import { getCapability, getTargetKind, allTargetKindNames } from './capabilities'
 import { chartRefOf } from './deixis'
 import { chartRoles } from './conversation'
 
@@ -32,7 +32,9 @@ const fromChart = (host, op) => {
 const takesSource = (op) => { const cap = getCapability(op?.action); return !!cap && !cap.query && !!fromKinds(cap) }
 const writes = (op) => { const cap = getCapability(op?.action); return !!cap && !cap.query }
 
-export function targetRoleVerdict({ host, ops, text, memory = null, epoch = null }) {
+// `declared` (option 3, the same flag): the REAL ref the model declared as the reference (v1 envelope `roles.reference`, a v2
+// step's `reference`), or null. A declared reference the plan WRITES is caught (rule 'D'); none declared = no objection.
+export function targetRoleVerdict({ host, ops, text, memory = null, epoch = null, declared = null }) {
   try {
     const list = (ops || []).filter(writes)
     if (!list.length) return null
@@ -41,6 +43,17 @@ export function targetRoleVerdict({ host, ops, text, memory = null, epoch = null
       const t = targetChart(host, o)
       const f = fromChart(host, o)
       if (t && f && t === f) return { rule: 'R1', targets: [], reference: f, wrote: [t], unique: true }
+    }
+    // D — DECLARED (option 3, no words): the model named this chart as the one to follow, and the plan writes it
+    if (typeof declared === 'string' && declared) {
+      let kinds = []
+      try { kinds = allTargetKindNames() } catch { kinds = ['chart'] }
+      const d = chartOfRef(host, declared, kinds)
+      if (d && list.some(o => targetChart(host, o) === d)) {
+        let others = []
+        try { others = (host?.charts?.list?.() || []).map(c => c.ref).filter(r => r !== d) } catch { others = [] }
+        return { rule: 'D', targets: others, reference: d, wrote: [d], unique: true }
+      }
     }
     const role = chartRoles(text, { host, memory, epoch })
     if (!role) return null

@@ -191,3 +191,55 @@ describe('v2 target check (both flags on): the role verdict comes FIRST and refu
     expect(res.every(r => !String(r.refusal || '').includes('as the chart to change'))).toBe(true)
   }, 30000)
 })
+
+// ── DECLARED ROLES (option 3, the same flag): the model declares the reference; a plan that writes it is caught ─────────────
+describe('declared reference (rule D)', () => {
+  it.each([
+    ['retune the AMD chart like the NVDA chart', null],
+    ["set this chart's timeframe to the same as that one", 'AMD'],
+  ])('KNOWN-UNCOVERED "%s" is COVERED when the model declares the reference (and only then)', (text, sel) => {
+    const { h, ref } = hostOf(TWO(), sel ? undefined : null)
+    const wrong = [tf(ref('NVDA'))]
+    expect(targetRoleVerdict({ host: h, ops: wrong, text, declared: ref('NVDA') })?.rule).toBe('D')
+    expect(targetRoleVerdict({ host: h, ops: wrong, text, declared: null })).toBe(null)            // missing: no objection
+    expect(targetRoleVerdict({ host: h, ops: [tf(ref('AMD'))], text, declared: ref('NVDA') })).toBe(null)   // correct plan
+  })
+  it('a declared ref of another kind (the indicators entry of the chart) resolves to its chart', () => {
+    const { h, ref } = hostOf(TWO())
+    expect(targetRoleVerdict({ host: h, ops: [tf(ref('NVDA'))], text: 'x', declared: ixe(ref('NVDA')) })?.rule).toBe('D')
+  })
+})
+
+describe('declared reference through the panels', () => {
+  const settled2 = async (srv) => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+  it('v1: the envelope declares the right chart and the plan writes it → asked; no declaration → runs; flag OFF → runs', async () => {
+    for (const [roles, declare, asked] of [[true, true, true], [true, false, false], [false, true, false]]) {
+      agentClient._resetAgentConfig()
+      if (roles) vi.spyOn(agentClient, 'serverTargetRoles').mockImplementation(() => true)
+      const p = setupPanel()
+      const { say } = p.mount(...TWO())
+      // (no other rail objects here: "the left … the right one" names both charts, so only the declaration says which is which)
+      p.st.envelopes.push(b => ({ ...p.env('apply', [{ action: 'chart.setTimeframe', target: chOf(b, 'AMD'), args: { timeframe: 'W' } }]),
+        ...(declare ? { roles: { reference: chOf(b, 'AMD') } } : {}) }))
+      const out = await say('retune the left chart like the right one')
+      expect(out.includes('as the chart to follow')).toBe(asked)
+      vi.restoreAllMocks(); cleanup()
+    }
+  }, 60000)
+  it('v2: a step declaring NVDA as its reference while writing NVDA → HARD refusal; the same step on AMD → runs', async () => {
+    for (const [on, want] of [['NVDA', ['refused', 'refused']], ['AMD', ['done']]]) {
+      agentClient._resetAgentConfig()
+      vi.spyOn(agentClient, 'serverV2TargetCheck').mockImplementation(() => 'card')
+      vi.spyOn(agentClient, 'serverTargetRoles').mockImplementation(() => true)
+      const p = setupPanel()
+      const step = (c) => ({ action: 'chart.setTimeframe', target: chOf(c.body, on), args: { timeframe: 'W' }, reference: chOf(c.body, 'NVDA') })
+      const srv = installStepServer(p, on === 'NVDA' ? [step, step, { reply: 'ok' }] : [step, { reply: 'ok' }])
+      const { say } = p.mount(...TWO())
+      await say('retune the AMD chart like the NVDA chart')
+      await settled2(srv)
+      expect(srv.results.map(r => r.status)).toEqual(want)
+      if (on === 'NVDA') expect(srv.results[0].refusal).toContain('the chart to follow')
+      srv.uninstall?.(); vi.restoreAllMocks(); cleanup()
+    }
+  }, 60000)
+})
