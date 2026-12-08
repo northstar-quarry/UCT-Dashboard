@@ -144,6 +144,41 @@ describe('SOFT: correct, ask, or insist once', () => {
   }, 30000)
 })
 
+describe('a place or line in the words IS a reference (never HARD)', () => {
+  it('[REF-1] "the bottom two" on a four-chart board, steps on the bottom row → pass-through (runs, no challenge)', async () => {
+    on()
+    const bottom = (c) => c.body.context.charts.filter(x => /bottom/.test(String(x.position || '')))
+    srv = installStepServer(p, [(c) => ({ group: bottom(c).map(x => tf(x.ref, '60')) }), { reply: 'ok' }])
+    const { say } = p.mount(...FOUR())
+    await say('retune the bottom two panels to hourly and leave the top two exactly as they are')
+    await settled()
+    expect(statuses().every(st => st === 'done')).toBe(true)
+    expect(refusals().some(r => r.includes('Target check'))).toBe(false)
+  }, 30000)
+  it('[REF-2] "the bottom two", a step on a TOP chart → SOFT (a place was stated), never HARD', async () => {
+    on()
+    srv = installStepServer(p, [(c) => tf(refAt(c, 0), '60'), { reply: 'ok' }])
+    const { say } = p.mount(...FOUR())
+    await say('retune the bottom two panels to hourly')
+    await settled()
+    expect(statuses()).toEqual(['refused'])
+    expect(refusals()[0]).not.toContain('did not refer')
+  }, 30000)
+})
+
+describe('the pass-through is EXACT: words that name a chart outside the writes are checked', () => {
+  it.each([
+    ['retune the AMD panel, not the NVDA one'],
+  ])('[EXACT] "%s", step on the NVDA chart → challenged (not passed through)', async (msg) => {
+    on()
+    srv = installStepServer(p, [(c) => tf(refOf(c, 'NVDA')), { reply: 'ok' }])
+    const { say } = p.mount(...TWO())
+    await say(msg)
+    await settled()
+    expect(statuses()).toEqual(['refused'])
+  }, 30000)
+})
+
 describe('H4-PLACED (for the AUDIT-2 tier decision): the words place the target elsewhere — SOFT today', () => {
   it('[H4P-1] "the bottom-left panel", step on the top-left chart → challenged with the bottom-left ref; an insist is a card', async () => {
     on()

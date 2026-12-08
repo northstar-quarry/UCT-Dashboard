@@ -2664,8 +2664,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (rails.onSubject(ops)) return null
       const sel = selectedChart(host)
       const named = chartsNamedBy(changeWordsOf(text), live, sel)
-      // EXACT grounding: the words themselves name every chart written, and no other (a ticker on two charts names both)
-      if (wordsGroundWrites(text, live, sel, written) && named.size === written.size && [...written].every(c => named.has(c))) return null
+      // EXACT grounding: the words themselves name every chart written (by ticker, place, order, relation, or a plural place such as
+      // "the bottom two" — wordsGroundWrites), and name no chart OUTSIDE what is written (a ticker on two charts names neither)
+      const grounded = wordsGroundWrites(text, live, sel, written)
+      if (grounded && [...named].every(c => written.has(c))) return null
       const found = []
       const cands = new Set()
       const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
@@ -2691,10 +2693,15 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!found.length) return null
       const subj = chartSubjectOf(memoryRef.current, host)
       // "referred to no chart": no chart the change words name, no ticker of the board in them (a ticker on two charts names
-      // neither, yet it IS a reference — soft), no click, no subject
+      // neither, yet it IS a reference — soft), no place / line / count the words state ("the bottom two": spatialCheck), no
+      // plural place that grounds the writes, no click, no subject
       const boardTickers = targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)
         .filter(t => live.some(c => String(c?.symbol || '').toUpperCase() === t))
-      const noReference = !named.size && !boardTickers.length && !sel && !subj
+      let placed = false
+      try { const k = spatialConstraints(text, live, sel, { subject: subj }); placed = !!(k.allowed?.size || k.excluded?.size || k.count != null) } catch { placed = true }
+      // (a plural place such as "the bottom two" grounds SOME chart even when the step writes another: still a reference)
+      const groundsAny = grounded || live.some(c => wordsGroundWrites(text, live, sel, new Set([c.ref])))
+      const noReference = !named.size && !boardTickers.length && !placed && !groundsAny && !sel && !subj
       return { tier: noReference || uniqueTicker ? 'H' : 'S', rails: [...new Set(found)], wrote: [...written],
         candidates: uniqueTicker ? [uniqueTicker] : [...cands].filter(c => !written.has(c)) }
     } catch { return { tier: 'H', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
