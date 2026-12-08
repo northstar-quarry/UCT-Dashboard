@@ -78,27 +78,19 @@ export const LIGHT_CHROME = Object.freeze({
  *  percentage, a ratio around 1, an oscillator or a signed net is never offered one. */
 export const LOG_UNITS = new Set([UNIT.COUNT, UNIT.INDEX, UNIT.CUM])
 
-//: V2-3's two coverage inks. ⛔ DIFFERENT ON PURPOSE: "never recorded" and
-//: "reconstructed from bars" are different claims, and one ink for both would
-//: merge them back into the single undifferentiated state A-10 is about.
+//: V2-3's coverage ink: a span a series was never recorded over.
 //: ⭐ Fill + a solid edge, not fill alone: at 0.10/0.07 opacity (the original
 //: values) the band all but disappeared against the panel's own dark ground —
 //: exactly the "nearly invisible" audit finding — and a reader cannot act on
 //: a caveat they cannot see. The border gives the region a legible boundary
 //: even at a fill opacity light enough not to obscure the series drawn over it.
-//: ⚰️ At 0.22/0.18 AND drawn once per SERIES, a three-line panel stacked the
-//: reconstructed band three times (~45%) and on the Max range washed the whole
-//: plot solid blue (production, 2026-09-19). The band is now drawn once per
-//: PANEL (`coverageMarks`' `withRuns`), so a lighter fill reads the same in every
-//: panel and the edge still carries the boundary.
-//: ⭐ Both are DERIVED from the chrome (the axis grey and the info blue) at fixed
-//: alphas, so they follow the member's theme; on the dark default they are exactly
-//: the rgba values first tuned here.
+//: ⚰️ The second ink, the info-blue "reconstructed from bars" band, is gone
+//: (owner 2026-12-08: "get rid of that shaded box"); the count stays behind ⓘ.
+//: ⭐ DERIVED from the chrome (the axis grey) at fixed alphas, so it follows the
+//: member's theme; on the dark default it is exactly the rgba first tuned here.
 const coverageInks = (chrome) => ({
   notRecordedFill: withAlpha(chrome.axis, 0.14),
   notRecordedBorder: withAlpha(chrome.axis, 0.55),
-  reconFill: withAlpha(chrome.info ?? DEFAULT_CHROME.info, 0.09),
-  reconBorder: withAlpha(chrome.info ?? DEFAULT_CHROME.info, 0.55),
 })
 
 /**
@@ -331,7 +323,7 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     if (band) lines.push(...bandLines(band, colour))
     // MA Breadth extremes: one quiet band (80–100 and 0–20) instead of a ladder of rules.
     const extremeAreas = isFirst && extremes && panels[panelIdx].unit === UNIT.PCT ? extremeBand(chrome) : []
-    const cover = coverageMarks(coverage, key, dates, isFirst, chrome)
+    const cover = coverageMarks(coverage, key, dates, chrome)
     const shaded = isFirst ? spanAreas({ drawdowns, measure, chrome, top: panelIdx === 0 }) : []
     const areas = [...(cover.markArea?.data ?? []), ...extremeAreas, ...shaded]
     // With an average drawn, the raw line steps back so the smoothed one reads first.
@@ -620,7 +612,7 @@ function panelLines(panel, panelIdx, { refLines, live, ftd, dates, chrome, event
  * flat", which is precisely the lie A-10 names: *"Series that begin 2026-01-02 simply
  * start mid-plot."*
  */
-function coverageMarks(coverage, key, dates, withRuns = true, chrome = DEFAULT_CHROME) {
+function coverageMarks(coverage, key, dates, chrome = DEFAULT_CHROME) {
   if (!coverage) return {}
   const ink = coverageInks(chrome)
   const areas = []
@@ -633,17 +625,9 @@ function coverageMarks(coverage, key, dates, withRuns = true, chrome = DEFAULT_C
       { xAxis: dates[region.toIndex] },
     ])
   }
-  // The provenance strip: reconstructed sessions are REAL readings with a caveat, so they
-  // are tinted differently from "not recorded at all" — two different facts, two inks.
-  // ⛔ The runs are a property of the SESSION, not of a series, so they are drawn once
-  // per panel (on its first series) — never once per line, which stacked the tint.
-  for (const run of withRuns ? (coverage.runs ?? []) : []) {
-    areas.push([
-      { xAxis: dates[run.fromIndex],
-        itemStyle: { color: ink.reconFill, borderColor: ink.reconBorder, borderWidth: 1 } },
-      { xAxis: dates[run.toIndex] },
-    ])
-  }
+  // ⚰️ (owner 2026-12-08: "get rid of that shaded box") the reconstructed-history band is no longer drawn: on the
+  // UCT charts it boxed everything before 2026-01. Reconstructed sessions are real readings; the count still says
+  // itself behind ⓘ (`v2-reconstructed`). Only "not recorded at all" is shaded.
 
   if (!areas.length) return {}
   return { markArea: { silent: true, animation: false, data: areas } }
