@@ -35998,6 +35998,9 @@ function fillGradientOf(f, ctx) {
     ? (numberValue(n.arg) === null ? null : -numberValue(n.arg)) : numberValue(n))
   const topValue = num(at('top_value', 2))
   const bottomValue = num(at('bottom_value', 3))
+  // ⛔ stops that are not numbers end it HERE, before a colour is read: a colour read can walk the Resolver
+  // (budgetSteps), and a band with no stops has no gradient to spend it on (pineProbeReplay.test.js, artemis)
+  if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue) return null
   const topColor = colourOf(at('top_color', 4))
   const bottomColor = colourOf(at('bottom_color', 5))
   if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue || !topColor || !bottomColor) return null
