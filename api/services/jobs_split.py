@@ -87,6 +87,18 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "(atomic, bounded, the same TTL on the wall clock) and the leader's request path reads it on a memory miss "
         "before it builds; the week's reporters come from the weeks the leader persists (calendar._persist_week), "
         "and the leader keeps the +/-2 weeks built while the jobs process has the task (rewarm_neighbour_weeks)"),
+    # 2026-12-08 (infra-for-scale phase 0): two RTH producers whose output was only in the leader's memory.
+    "market_tide_rth_warm": (
+        "api.services.options_analytics.market_tide:start_in_jobs",
+        "Market Tide's RTH rebuild (about once per TTL_S): each scope's answer and the extras of the same build are "
+        "written atomically to <DATA_DIR>/market_tide/; every reader (/market-tide, /sectors, /minute, multi-leg and "
+        "block trades) goes through market_tide.get, which serves that file and builds only once it is "
+        "PRODUCER_GRACE_S old; the tape is read from flow-worker (FLOW_READS_PROXY_ENABLED), not the leader"),
+    "theme_index_prewarm": (
+        "api.services.theme_index:start_in_jobs",
+        "the thematic indexes' history pass (every 15 min): each theme's base is written atomically to "
+        "<DATA_DIR>/theme_index/ and /api/theme-index/{slug} reads it (mtime-checked), adding today's candle from "
+        "the leader's snapshot on read; the leader rebuilds a base only once it is PRODUCER_GRACE_S old"),
 }
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
