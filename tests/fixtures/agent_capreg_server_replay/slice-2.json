@@ -2664,6 +2664,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "workspace"
+    ],
+    "a1": [
+     "board"
+    ]
+   },
    "capabilities": [
     "widget.add",
     "widget.arrange"
@@ -2690,6 +2698,11 @@
        "timeframe": "5"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -2720,6 +2733,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.describeSetup"
    ]
@@ -2746,6 +2764,11 @@
        "limit": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -2777,6 +2800,11 @@
        "from": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -2811,6 +2839,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartSetup.compareDisplay"
    ]
@@ -2839,6 +2872,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "workspace"
+    ]
+   },
    "capabilities": [
     "widget.add"
    ]
@@ -2864,6 +2902,11 @@
        "instance": "ovl:2"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
     ]
    },
    "capabilities": [
@@ -2895,6 +2938,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "market"
+    ]
+   },
    "capabilities": [
     "stock.quote"
    ]
@@ -2920,6 +2968,11 @@
        "symbol": "NVDA"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -2953,6 +3006,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.runSaved"
    ]
@@ -2982,6 +3040,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "watchlist"
+    ]
+   },
    "capabilities": [
     "watchlist.add"
    ]
@@ -3009,6 +3072,11 @@
        ]
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "watchlist"
     ]
    },
    "capabilities": [
@@ -3042,6 +3110,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "indicatorAlertLibrary"
+    ]
+   },
    "capabilities": [
     "indicatorAlert.create"
    ]
@@ -3071,6 +3144,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addLevel"
    ]
@@ -3094,6 +3172,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -3125,6 +3208,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addLevel"
    ]
@@ -3148,6 +3236,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -3175,6 +3268,11 @@
        "theme": "nord"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3211,6 +3309,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -3244,6 +3350,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chartTemplates"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartSetup.saveTemplate"
    ]
@@ -3270,6 +3384,11 @@
        "name": "Momentum Leaders"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "savedScreens"
     ]
    },
    "capabilities": [
@@ -3332,6 +3451,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "screener"
+    ],
+    "a1": [
+     "savedScreens"
+    ]
+   },
    "capabilities": [
     "screener.run",
     "screener.saveAs"
@@ -3356,6 +3483,11 @@
       "target": "a2",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a2": [
+     "watchlist"
     ]
    },
    "capabilities": [
@@ -3384,6 +3516,11 @@
        "name": "Momentum Trades"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "layouts"
     ]
    },
    "capabilities": [
@@ -3424,6 +3561,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "breadth"
+    ]
+   },
    "capabilities": [
     "breadth.show"
    ]
@@ -3449,6 +3591,11 @@
        "filter": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicators"
     ]
    },
    "capabilities": [
@@ -3487,6 +3634,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addRay"
    ]
@@ -3517,6 +3669,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addText"
    ]
@@ -3542,6 +3699,11 @@
        "date": "2026-03-02"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3572,6 +3734,11 @@
        "group": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "comparePanel"
     ]
    },
    "capabilities": [
@@ -3613,6 +3780,11 @@
        "within": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screener"
     ]
    },
    "capabilities": [
@@ -3670,6 +3842,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -3725,6 +3902,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -3753,6 +3935,11 @@
        }
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "watchlist"
     ]
    },
    "capabilities": [
@@ -3789,6 +3976,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -3823,6 +4018,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -3846,6 +4049,11 @@
       "target": "a2",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a2": [
+     "indicatorDrafts"
     ]
    },
    "capabilities": [
@@ -3874,6 +4082,11 @@
        "place": "pane"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
     ]
    },
    "capabilities": [
@@ -3931,6 +4144,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -3974,6 +4192,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -4007,6 +4230,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorTemplates"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicatorTemplate.save"
    ]
@@ -4033,6 +4264,11 @@
        "by": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "listView"
     ]
    },
    "capabilities": [
@@ -4074,6 +4310,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.add"
    ]
@@ -4106,6 +4347,11 @@
        ]
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -4144,6 +4390,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addTrendline"
    ]
@@ -4171,6 +4422,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.duplicate"
    ]
@@ -4196,6 +4452,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartSetup.resetView"
    ]
@@ -4219,6 +4480,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4249,6 +4515,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartSetup.stepBars"
    ]
@@ -4274,6 +4545,11 @@
        "hidden": true
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4302,6 +4578,11 @@
        "layer": "autoPatterns"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4336,6 +4617,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "widget.readOptions"
    ]
@@ -4366,6 +4655,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "drawing.positionCalculator"
    ]
@@ -4389,6 +4683,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "terminalBoard"
     ]
    },
    "capabilities": [
@@ -4425,6 +4724,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.addTab"
    ]
@@ -4457,6 +4764,14 @@
        "color": "B"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4500,6 +4815,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -4525,6 +4845,11 @@
        "name": "ADR Leaders"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "savedScreens"
     ]
    },
    "capabilities": [
@@ -4554,6 +4879,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "layouts"
+    ]
+   },
    "capabilities": [
     "layout.delete"
    ]
@@ -4575,6 +4905,7 @@
      }
     ]
    },
+   "refTargets": {},
    "capabilities": [
     "chart.setTimeframe"
    ]
@@ -4601,6 +4932,11 @@
        "format": "csv"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "board"
     ]
    },
    "capabilities": [

@@ -134,7 +134,7 @@ test('the header shows the price with its source and the source\'s own time, and
   draw({ sym: 'BTCUSD' })
   const note = await screen.findByTestId('chart-source-note')
   await waitFor(() => expect(note.textContent).toBe('41,234.50 +1.20% · FMP, Nov 14, 7:00 AM ET'))
-  expect(note.getAttribute('title')).toBe("Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 3 seconds, and the newest candle follows CoinGecko's price within seconds while CoinGecko prices the pair (Data provided by CoinGecko).")
+  expect(note.getAttribute('title')).toBe("Source: FMP, price as of Nov 14, 7:00 AM ET. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every 2 seconds, and the newest candle follows it.")
   expect(`${note.textContent} ${note.getAttribute('title')}`).not.toMatch(/\blive\b|real.?time|streaming/i)
   expect(note.getAttribute('style') || '').not.toMatch(/color|#[0-9a-f]{3}/i)
 })

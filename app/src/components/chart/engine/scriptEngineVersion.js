@@ -305,6 +305,12 @@
  *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
  *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
  *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
+/** NUMBER PENDING = (pinecov; pinecov/guarded-var-self-history) A GUARDED `var` REASSIGNMENT READING ITS OWN `x[1]`
+ *  IS THE RECURRENCE'S PREVIOUS BAR: `if b` / `hi := high > hi[1] ? high : hi[1]` after an earlier `if a` / `hi := high`
+ *  read `hi[1]` as the whole accumulator offset, re-entered its own build to `pine:timeout`, and dropped every drawing
+ *  reading `hi` (`update:props`). `selfOffsetLag` maps it to `self[k - 1]`, in the build and in `partialStateRead`'s
+ *  partial update. Drawings move from dropped to drawn; re-keys translation caches. Rail:
+ *  ast/pine.guardedSelfHistory.test.js (Pine replay from bar 0, synthetic bars). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.

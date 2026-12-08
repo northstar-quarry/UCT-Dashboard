@@ -514,6 +514,38 @@ def get_crypto_quotes_batch(*, timeout: Optional[int] = None) -> _pe.ProviderRes
                    forbidden_scope=_CRYPTO_SCOPE)
 
 
+#: The most pairs one `get_crypto_quotes` call names (400 answered in ~60 ms, measured 2026-12-07).
+CRYPTO_QUOTES_MAX_SYMBOLS = 400
+
+
+def get_crypto_quotes(pair_symbols, *, short: bool = False, timeout: Optional[int] = None) -> _pe.ProviderResult:
+    """The quotes of the NAMED currency pairs in ONE call (`/stable/batch-quote?symbols=A,B,...`; with
+    `short`, `/stable/batch-quote-short`). Full rows are `/stable/quote`'s (`price`, `timestamp` = FMP's own
+    time for the price, `open`, `dayHigh`, `dayLow`, `previousClose`, `change`, `changePercentage`, `volume`):
+    about 360 bytes a pair. Short rows are `{symbol, price, change, volume}`: about 75 bytes a pair.
+
+    MEASURED with the production key, 2026-12-07 (BTCUSD, 14 reads 3 s apart): the price was 1-2 s old by its
+    own `timestamp`, changed on every read, and sat within 1-6 basis points of a large exchange's last trade;
+    a pair that no longer trades carries its old `timestamp` (months, years). 100 / 250 / 400 pairs answered
+    whole in 47-62 ms. ⛔ BANDWIDTH IS THE BUDGET (the plan meters it; `fmp_response_cache`'s docstring): name
+    only the pairs somebody is looking at. `/stable/batch-crypto-quotes` (every pair, ~344 KB) is for the
+    once-a-day reads only. The callers are `api/services/crypto_fmp_live.py` and `crypto_board.py`, behind
+    `CRYPTO_BARS_ENABLED` (licensing row ("fmp", "crypto"), register T-109)."""
+    seen, syms = set(), []
+    for s in pair_symbols or ():
+        u = str(s).strip().upper() if isinstance(s, str) else ""
+        if u and u not in seen and "," not in u:
+            seen.add(u)
+            syms.append(u)
+    if not syms:
+        raise _ERR.not_found("FMP batch-quote: no pair named")
+    syms = syms[:CRYPTO_QUOTES_MAX_SYMBOLS]
+    return _fetch("/stable/batch-quote-short" if short else "/stable/batch-quote", {"symbols": ",".join(syms)},
+                   source_activity="fmp_client.get_crypto_quotes", data_class="crypto",
+                   not_found_if=_empty_list, freshness=None, timeout=timeout,
+                   forbidden_scope=_CRYPTO_SCOPE)
+
+
 def get_crypto_list(*, timeout: Optional[int] = None) -> _pe.ProviderResult:
     """Every currency pair FMP carries (`/stable/cryptocurrency-list`, ~2,000 rows `{symbol: 'ATMUSD',
     name, exchange: 'CCC', icoDate, circulatingSupply, totalSupply}`). Read in the background about

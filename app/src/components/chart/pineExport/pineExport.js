@@ -571,7 +571,7 @@ function settingLine(e) {
 // ─── presentation ────────────────────────────────────────────────────────────────────────────
 
 const PLOT_STYLE = Object.freeze({ line: 'plot.style_line', stepline: 'plot.style_stepline', histogram: 'plot.style_histogram', area: 'plot.style_area' })
-const SHAPES = Object.freeze({ circle: 'shape.circle', square: 'shape.square', arrowUp: 'shape.arrowup', arrowDown: 'shape.arrowdown' })
+const SHAPES = Object.freeze({ circle: 'shape.circle', square: 'shape.square', arrowUp: 'shape.arrowup', arrowDown: 'shape.arrowdown', triangleUp: 'shape.triangleup', triangleDown: 'shape.triangledown', diamond: 'shape.diamond', cross: 'shape.cross', xcross: 'shape.xcross', flag: 'shape.flag', labelUp: 'shape.labelup', labelDown: 'shape.labeldown' })
 const LOCATIONS = Object.freeze({ aboveBar: 'location.abovebar', belowBar: 'location.belowbar' })
 const HLINE_STYLE = Object.freeze({ solid: 'hline.style_solid', dotted: 'hline.style_dotted', sparseDotted: 'hline.style_dotted', dashed: 'hline.style_dashed', largeDashed: 'hline.style_dashed' })
 const PLOT_KEYS = new Set(['key', 'label', 'style', 'color', 'width', 'role', 'legend', 'hidden', 'colorMode', 'colorPalette', 'colorUp', 'colorDown', 'marker', 'levels', 'lineStyle', 'sparse', 'endLabel'])

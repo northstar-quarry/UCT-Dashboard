@@ -28,6 +28,17 @@ export function livePollOf(v) {
   return Number.isFinite(n) && n > 0 ? Math.min(INTRADAY_POLL_MS, Math.max(LIVE_POLL_MIN_MS, n)) : null
 }
 
+// ⭐ (2026-12-06) EVERY LIVE PAIR ASKS ON THE SAME BEAT. Owner: "get the charts to match and flow properly with each
+// other". A pair's 1-minute chart, its day chart and its header quote each polled on their own timer (started whenever
+// each mounted), so on one board they showed three different prices for up to a poll. A live pair's next ask now lands on
+// the next multiple of its period on the wall clock (`onBeat`): every pane and the header read the server's one live
+// price in the same instant and move together. At least half a period from now, so the average cadence is unchanged.
+export function onBeat(periodMs, nowMs = Date.now()) {
+  const p = Number(periodMs)
+  if (!Number.isFinite(p) || p <= 0) return periodMs
+  return Math.ceil((nowMs + p / 2) / p) * p - nowMs
+}
+
 export function createTailPollState() {
   return { key: '', tries: 0 }
 }

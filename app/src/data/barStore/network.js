@@ -42,7 +42,7 @@ import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
-  tailRetriesExhausted, livePollOf,
+  tailRetriesExhausted, livePollOf, onBeat,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
@@ -52,7 +52,7 @@ import { barsCountOf, barsUrlOf } from './barsUrl'
 import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, dateLabelToUnix } from './types'
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
-import { lakeCopyAddsNothing, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
+import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerOldestT, riseKeepFloor, BASIS_EPS } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { _closeMismatch } from '../../utils/barsMerge'
@@ -1855,7 +1855,8 @@ export function createNetwork({
     // pair-shaped symbol may follow it: a stock's daily cadence never moves, whatever an answer carries.
     if (!isIntradayTf(p.tf) || p.window) {
       if (p.window) return Infinity
-      return (pairCandidate(p.sym) && livePollOf(res?.livePollMs)) || dailyPollMs
+      const live = pairCandidate(p.sym) && livePollOf(res?.livePollMs)
+      return live ? onBeat(live, now()) : dailyPollMs      // (2026-12-06) on the shared beat: see `onBeat`
     }
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
@@ -1863,7 +1864,10 @@ export function createNetwork({
     const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null, livePollMs })
     _noteBudget(r.key, spent0, _exhausted(r))
     const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus, livePollMs })
-    return Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
+    const out = Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
+    // (2026-12-06) a live pair asks on the shared beat, so its other panes and its header move in the same instant
+    const live = pairCandidate(p.sym) && livePollOf(livePollMs)
+    return live && out === live ? onBeat(live, now()) : out
   }
 
   const offVisible = onVisible(() => {
@@ -2212,6 +2216,20 @@ export function createNetwork({
       let joined = false
       const p = Promise.resolve()
         .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, ...(loadSignal ? { signal: loadSignal } : {}) }))
+        // ⚡ (2026-12-08) a load nothing waits on builds its rows BEFORE the quiet gate, in short tasks (reducer
+        // `preIngestLocal`): the join's one task then only merges them. An awaited load builds them in its dispatch, as
+        // before (no extra turn before a paint that waits).
+        .then(async (got) => {
+          if (lakeAwaited.has(key) || !got || !Array.isArray(got.bars) || !got.bars.length) return got
+          const cur = registry.peek(key)
+          if (!cur || lakeCopyAddsNothing(cur, got.bars)) return got
+          // (a turn is the next task, by `nextTask` or by a timer on the network's own clock, whichever comes first: the
+          // quiet gate that follows runs on that clock too. None once a caller waits on the load)
+          const turn = () => (lakeAwaited.has(key) ? null
+            : Promise.race([nextTask(), new Promise((resolve) => { setTimer(resolve, 0) })]))
+          try { await turn(); await preIngestLocal(got.bars, cur, turn) } catch { /* built in the dispatch instead */ }
+          return got
+        })
         .then((got) => (typedLoad && !own ? quiet().then(() => got)
           : lakeAwaited.has(key) ? got : nextTask().then(() => quiet(pressOrInput)).then(() => got)))
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })

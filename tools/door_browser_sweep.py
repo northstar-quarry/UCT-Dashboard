@@ -108,6 +108,8 @@ def follow_ops():
         ops[f"clause:{x}"] = {"op": "add_clause", "output": x, "join": "and", "tree": COND2}
     ops["states-barcolor"] = {"op": "set_color_states", "channel": "barcolor", "states": [{"when": COND2, "color": GREEN}], "otherwise": GREY}
     ops["states-bgcolor"] = {"op": "set_color_states", "channel": "bgcolor", "states": [{"when": COND2, "color": GREEN}]}
+    for look in ("minimal", "neon", "terminal", "print", "colourblind"):
+        ops[f"look-{look}"] = {"op": "set_style_preset", "preset": look}
     ops["levels"] = {"op": "set_levels", "values": [30, 70]}
     ops["table-text"] = {"op": "set_table", "cells": [{"row": 0, "col": 0, "text": "Hello"}]}
     ops["table-setting"] = {"op": "set_table", "cells": [{"row": 0, "col": 0, "output": "mult"}]}
