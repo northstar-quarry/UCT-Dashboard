@@ -5448,7 +5448,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       <BoardVisibilityContext.Provider key={`board-slot-${bd.slot}`} value={bd.vis}>
         <Activity mode={bd.front ? 'visible' : 'hidden'}>
           <div className={styles.boardSlot} data-board-current={bd.front ? '' : undefined}>
-            {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : <WidgetDockContext.Provider value={null}>{keptGrid(bd.kb)}</WidgetDockContext.Provider>}
+            {/* ONE wrapper whether front or kept (only its value changes): swapping the element type here would
+                remount the board on every switch and undo the keep-alive. A kept board never docks. */}
+            <WidgetDockContext.Provider value={bd.front ? widgetDock : null}>
+              {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
+            </WidgetDockContext.Provider>
           </div>
         </Activity>
       </BoardVisibilityContext.Provider>
