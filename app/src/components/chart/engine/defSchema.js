@@ -261,7 +261,7 @@ export const OHLC_COLOUR_PARTS = Object.freeze({
  *  would register happily and draw nothing, which is the "validated but inert"
  *  failure this schema exists to prevent (`colorMode: 'column:<key>'` shipped
  *  that way for a whole wave). */
-export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown'])
+export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
 export const MARKER_POSITIONS = Object.freeze(['aboveBar', 'belowBar', 'inBar'])
 /** Bounds, not a list — the translator maps five named Pine sizes into it and a
  *  hand-authored document may pick anything sane between them. */

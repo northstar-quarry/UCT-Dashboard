@@ -25,6 +25,101 @@
 
 import { formatCompact, formatNumberMax } from '../../../lib/presentation/presentationPrimitives'
 import { createWindowedMarkers } from '../windowedChart'
+import { drawShape } from './objectCanvas'
+
+/** ⭐⭐ VISUAL STEP 3c (2026-12-08) — THE FULL MARKER SET. Lightweight-charts 5.2 draws four marker shapes; Pine names
+ *  twelve. The four go to LWC's own markers exactly as before; every other shape is drawn by a series primitive
+ *  (`createGlyphPrimitive`) with the chart's object glyphs (`objectCanvas.drawShape`), so a triangle is a triangle. */
+export const LWC_MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown'])
+/** Each extended shape's glyph in `objectCanvas.drawShape`. */
+export const GLYPH_OF = Object.freeze({
+  diamond: 'diamond', triangleUp: 'triangleup', triangleDown: 'triangledown', cross: 'cross', xcross: 'xcross',
+  flag: 'flag', labelUp: 'labelup', labelDown: 'labeldown',
+})
+/** A glyph's side in px at `size` 1, and the gap between a bar's high/low and an above/below glyph. */
+export const GLYPH_PX = 12
+export const GLYPH_GAP = 4
+const isNative = (m) => LWC_MARKER_SHAPES.includes(m.shape)
+
+/**
+ * Paint the extended-shape markers onto `ctx` (media coordinates). Pure over its inputs, so the render rail draws
+ * through exactly this function.
+ * @param {object} m `{ timeToX(t), priceToY(p), barAt(t) }`; `barAt` answers `{high, low, value}` for a bar time
+ *   (a candle host has high/low, a line host only value) or null.
+ */
+export function paintGlyphMarkers(ctx, markers, m) {
+  for (const mk of markers) {
+    const glyph = GLYPH_OF[mk.shape]
+    if (!glyph) continue
+    const x = m.timeToX(mk.time)
+    const bar = m.barAt(mk.time)
+    if (x == null || !bar) continue
+    const s = GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+    const hi = Number.isFinite(bar.high) ? bar.high : bar.value
+    const lo = Number.isFinite(bar.low) ? bar.low : bar.value
+    const pos = mk.position || 'aboveBar'
+    const yRef = m.priceToY(pos === 'aboveBar' ? hi : pos === 'belowBar' ? lo : bar.value ?? hi)
+    if (yRef == null || !Number.isFinite(yRef)) continue
+    const cy = pos === 'aboveBar' ? yRef - GLYPH_GAP - s / 2 : pos === 'belowBar' ? yRef + GLYPH_GAP + s / 2 : yRef
+    ctx.save()
+    drawShape(ctx, glyph, x, cy, s, mk.color || '#2962FF')
+    if (mk.text) {
+      ctx.font = '11px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = pos === 'belowBar' ? 'top' : 'bottom'
+      ctx.fillStyle = mk.color || '#2962FF'
+      ctx.fillText(String(mk.text), x, pos === 'belowBar' ? cy + s / 2 + 2 : cy - s / 2 - 2)
+    }
+    ctx.restore()
+  }
+}
+
+/** A series primitive drawing the extended-shape markers on the series it is attached to. */
+export function createGlyphPrimitive() {
+  let markers = []
+  let series = null
+  let chart = null
+  let requestUpdate = null
+  let cache = { len: -1, last: null, map: null }
+  const barMap = () => {
+    let data = []
+    try { data = series.data() || [] } catch { data = [] }
+    const lastT = data.length ? data[data.length - 1].time : null
+    if (cache.map && cache.len === data.length && cache.last === lastT) return cache.map
+    const map = new Map()
+    for (const d of data) map.set(d.time, { high: d.high, low: d.low, value: Number.isFinite(d.value) ? d.value : d.close })
+    cache = { len: data.length, last: lastT, map }
+    return map
+  }
+  const paneView = {
+    zOrder: () => 'top',
+    renderer: () => ({
+      draw: (target) => {
+        if (!series || !chart || !markers.length) return
+        const ts = chart.timeScale()
+        const map = barMap()
+        target.useMediaCoordinateSpace(({ context }) => paintGlyphMarkers(context, markers, {
+          timeToX: (t) => { try { return ts.timeToCoordinate(t) } catch { return null } },
+          priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
+          barAt: (t) => map.get(t) || null,
+        }))
+      },
+    }),
+  }
+  return {
+    primitive: {
+      paneViews: () => [paneView],
+      updateAllViews: () => {},
+      attached: (param) => { series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null },
+      detached: () => { series = null; chart = null; requestUpdate = null },
+    },
+    setMarkers(list) {
+      markers = Array.isArray(list) ? list : []
+      if (requestUpdate) requestUpdate()
+    },
+    get markers() { return markers },
+  }
+}
 
 /** Does this column value mark its bar?
  *
@@ -113,14 +208,23 @@ export function markersFor({ column, times, marker, color,
 export function createMarkerLayer(createSeriesMarkers, series) {
   let controller = null
   let last = null
+  let glyphs = null
   return {
-    set(markers) {
+    set(all) {
       // ⚠️ A NO-OP WRITE IS SKIPPED. Markers are re-derived on every bind, and
       // a chart that re-sets an identical list on every 250ms bar tick spends
       // its frame budget redrawing the same glyphs.
-      const sig = JSON.stringify(markers)
+      const sig = JSON.stringify(all)
       if (sig === last) return
       last = sig
+      // ⭐ 3c: LWC's four shapes stay LWC markers; every other shape goes to the glyph primitive on the same series
+      const markers = all.filter(isNative)
+      const extended = all.filter((m) => !isNative(m))
+      if (extended.length && !glyphs && series && typeof series.attachPrimitive === 'function') {
+        glyphs = createGlyphPrimitive()
+        try { series.attachPrimitive(glyphs.primitive) } catch { glyphs = null }
+      }
+      if (glyphs) glyphs.setMarkers(extended)
       if (!controller) {
         if (!markers.length) return
         // window-aware: only the markers inside the chart's render window reach the plugin (chart/windowedChart.js)
@@ -134,7 +238,11 @@ export function createMarkerLayer(createSeriesMarkers, series) {
         last = '[]'
         controller.setMarkers([])
       }
+      if (glyphs) {
+        last = '[]'
+        glyphs.setMarkers([])
+      }
     },
-    get attached() { return controller !== null },
+    get attached() { return controller !== null || glyphs !== null },
   }
 }

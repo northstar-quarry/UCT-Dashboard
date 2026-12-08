@@ -73,8 +73,8 @@ def _js(source: str) -> List[str]:
                      or style.group(1) not in table()["lineStyles"])):
             out.append(_say("line.dash", name=key, value=style.group(1)))
         shape = _OUTPUT_SHAPE.search(body)
-        if (kind == "marker" and shape and shape.group(1) not in marker_shapes()
-                and not drawn("marker.shape", "js")):
+        # (step 3c) every schema shape is drawn on every lane; a name outside the list is still said
+        if kind == "marker" and shape and shape.group(1) not in marker_shapes():
             out.append(_say("marker.shape", name=key, value=shape.group(1), drawn="arrows"))
     return out
 
@@ -112,7 +112,7 @@ def _pine(source: str) -> List[str]:
         text = _call_text(source, call.end())
         title = _TITLE.search(text)
         name = title.group(1) if title else call.group(1)
-        if call.group(1) == "plotshape" and not drawn("marker.shape", "pine"):
+        if call.group(1) == "plotshape":
             for tok in _SHAPE_TOKEN.findall(text):
                 hit = t["pineMarkerShapes"].get("shape." + tok.lower())
                 if hit and hit["approx"]:

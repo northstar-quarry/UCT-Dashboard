@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
 from api.services import trader_terms
@@ -1569,13 +1570,13 @@ HOW_FAR_BACK_RULE = (
 #: community-words probe (live, admin measurement): "a gray triangle above the bar when ... 2 times the ATR" was built as an
 #: ARROW, and the reply said "an arrow" without saying a triangle is not drawn here. The chart draws four marker shapes
 #: (`presentation_schema.MARKER_SHAPES`, the schema's own list, the words below derived from it, never restated).
-MARKER_SHAPE_WORDS: Dict[str, str] = {"circle": "a circle", "square": "a square", "arrowUp": "an up arrow",
-                                      "arrowDown": "a down arrow"}
+#: (step 3c) the words are the style table's own (`styleCapabilities.json::markerShapeWords`), never restated.
+MARKER_SHAPE_WORDS: Dict[str, str] = dict(style_capabilities.table()["markerShapeWords"])
 MARKER_SHAPE_RULE = (
     "Markers are drawn in " + str(len(presentation_schema.MARKER_SHAPES)) + " shapes only: "
     + ", ".join(MARKER_SHAPE_WORDS[s] for s in presentation_schema.MARKER_SHAPES[:-1])
     + " or " + MARKER_SHAPE_WORDS[presentation_schema.MARKER_SHAPES[-1]] + ". A marker asked for in another shape (a "
-    "triangle, a diamond, a flag, a cross, a star) is drawn as the nearest of these: say in `reply` which shape it is "
+    "star, a heart) is drawn as the nearest of these: say in `reply` which shape it is "
     "drawn as and that the shape asked for is not drawn on this chart. ")
 
 

@@ -10,6 +10,7 @@
 // The source-level break (DASH flipped in objectCanvas.js) is mutant RR-1 in ci/mutants/render-rail.json.
 import { describe, it, expect } from 'vitest'
 import { paintObjects } from '../../objectCanvas'
+import { paintGlyphMarkers, GLYPH_OF } from '../../markerPrimitive'
 import {
   THEMES, newCanvas, fixtureBars, mappingFor, compareGolden, diffCount, pixelsOf, ALLOWED_DIFF_PX,
   paintLineSeries, paintCandles, sma, canvasLib,
@@ -50,6 +51,16 @@ export const SCENES = {
   'series.dashed': (ctx, theme, tweak = {}) => {
     paintCandles(ctx, bars, m, theme)
     paintLineSeries(ctx, sma(bars, 20), m, { color: THEMES[theme].line, lineWidth: 2, lineStyle: tweak.lineStyle ?? 2 })
+  },
+  // ⭐ step 3c: the eight shapes LWC's markers cannot draw, through the glyph primitive's own painter, above and below
+  'markers.glyphs': (ctx, theme) => {
+    paintCandles(ctx, bars, m, theme)
+    const byTime = new Map(bars.map((b) => [b.time, b]))
+    const t = THEMES[theme]
+    const markers = Object.keys(GLYPH_OF).map((shape, i) => ({ time: 20 + i * 30, shape,
+      position: i % 2 ? 'belowBar' : 'aboveBar', color: i % 2 ? t.down : t.up, size: 1.5 }))
+    markers.push({ time: 270, shape: 'labelDown', position: 'aboveBar', color: t.line, text: 'SELL' })
+    paintGlyphMarkers(ctx, markers, { ...m, barAt: (tm) => byTime.get(tm) || null })
   },
   'series.dotted': (ctx, theme) => {
     paintCandles(ctx, bars, m, theme)

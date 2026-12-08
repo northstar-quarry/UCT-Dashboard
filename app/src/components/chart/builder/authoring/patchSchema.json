@@ -182,7 +182,7 @@
       "type": "object", "additionalProperties": false, "required": ["op", "output", "shape"],
       "properties": {
         "op": { "const": "set_marker" }, "output": { "$ref": "#/$defs/outputKey" },
-        "shape": { "enum": ["circle", "square", "arrowUp", "arrowDown"] },
+        "shape": { "enum": ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"] },
         "position": { "enum": ["aboveBar", "belowBar", "inBar"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 24 },
         "textFrom": { "description": "2026-11-29: a label that shows a VALUE on each marked bar: the key of another output of this indicator, written beside the marker compactly (1.2M), after `text` if both are given. Hide that output with set_style hidden when only the label should show it.", "$ref": "#/$defs/outputKey" },

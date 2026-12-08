@@ -32,12 +32,22 @@ def test_js_lane_CONTROL_drawn_styles_say_nothing():
         assert sjs.undrawn_styles("outputs: { r: { type: 'line', style: '%s' } }" % style) == []
 
 
-def test_pine_lane_says_a_substituted_shape_and_a_pane_location():
+def test_pine_lane_draws_every_shape_and_says_a_pane_location():
+    # (step 3c) a triangle is drawn as a triangle now; only the pane-relative location is said
     pine = 'plotshape(buy, title="Buy", style=shape.triangleup, location=location.top, color=color.green)'
     assert sc.undrawn_styles(pine, "pine") == [
-        "The Buy markers are drawn as up arrows, not triangleup: the chart's marker shapes are a circle, a square, "
-        "an up arrow and a down arrow.",
         "The Buy markers sit above each bar, not at the top of the pane: the chart anchors a marker to its bar."]
+    for tok in sc.table()["pineMarkerShapes"]:
+        assert sc.undrawn_styles("plotshape(x, style=%s)" % tok, "pine") == [], tok
+
+
+def test_every_shape_is_drawn_exactly_on_every_lane():
+    row = next(r for r in sc.table()["rows"] if r["id"] == "marker.shape")
+    assert (row["formula"], row["pine"], row["js"]) == ("Y", "Y", "Y")
+    assert all(not v["approx"] for v in sc.table()["pineMarkerShapes"].values())
+    assert {v["shape"] for v in sc.table()["pineMarkerShapes"].values()} == set(sc.marker_shapes())
+    for s in sc.marker_shapes():
+        assert sjs.undrawn_styles("outputs: { m: { type: 'marker', shape: '%s' } }" % s) == [], s
 
 
 def test_pine_lane_CONTROL_exact_shapes_and_bar_locations_say_nothing():

@@ -291,8 +291,8 @@ var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", r
 var __LINE_STYLES = ["solid", "dashed", "dotted"];
 var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
-// the four marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
-var __SHAPES = ["circle", "square", "arrowUp", "arrowDown"];
+// the marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
+var __SHAPES = ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"];
 var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
   "bottom_left", "bottom_center", "bottom_right"];
 function __oid(id, who) {
