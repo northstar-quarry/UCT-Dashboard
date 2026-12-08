@@ -84,6 +84,7 @@ describe('planner v2: honest completion and continuity', () => {
       { reply: 'Weekly.' },
       (c) => ({ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'W' } }),
       { reply: 'Weekly too.' },
+      { reply: 'Cadence notes stay in UCT.' },
     ])
     captureRecords()
     const { say } = p.mount(...TWO(), { watchlists: LISTS })
@@ -97,5 +98,10 @@ describe('planner v2: honest completion and continuity', () => {
     expect(out2).toContain('Weekly too.')
     expect(out2).not.toMatch(/Not done:/)
     expect(recs.filter(r => r.outcomeData?.kind === 'not-done')).toHaveLength(1)
+    // as v1: a turn that planned NOTHING (an answer) gets no fixed line, whatever its words — its reply speaks for itself
+    const out3 = await say('could you email me the cadence notes for that panel')
+    await settled()
+    expect(out3).toContain('Cadence notes stay in UCT.')
+    expect(out3).not.toMatch(EMAIL)
   }, 30000)
 })

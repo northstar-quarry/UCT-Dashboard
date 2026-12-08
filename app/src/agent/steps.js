@@ -452,7 +452,8 @@ export function createStepRunner() {
     // server's Not-done line per refused / failed / timed-out step (refusals the member never saw included), then v1's
     // notDoneLines for the parts of the member's words no action covers (email, SMS, trading, printing, exporting)
     const notDone = [...(Array.isArray(env.not_done) ? env.not_done.filter(t => typeof t === 'string' && t) : []),
-      ...notDoneLines(turn?.text || '', { actions: (env.steps || []).map(s => s?.action) })]
+      // (as v1: only for a turn that planned something — an answer-only turn's reply speaks for itself)
+      ...((env.steps || []).length ? notDoneLines(turn?.text || '', { actions: env.steps.map(s => s?.action) }) : [])]
     for (const t of notDone) push({ role: 'refusal', text: t })
     if (notDone.length) deps.record?.({ member: null, outcome: notDone.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice: !!turn?.voice } })
   }
