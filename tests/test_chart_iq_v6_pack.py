@@ -59,6 +59,7 @@ def clean(monkeypatch):
     from api.services.cache import TTLCache
     monkeypatch.setattr(R, "_CACHE", TTLCache(max_size=50))
     monkeypatch.setattr(P, "_today", lambda: "2026-12-01")
+    monkeypatch.setattr(P, "_market_day", lambda: None)
 
 
 def on(monkeypatch):
@@ -85,6 +86,17 @@ def test_get_serves_only_a_fresh_read_of_the_serving_version_while_armed(tmp_pat
     assert P.get("ABC", version="v9.99") is None                      # another engine build: never its read
     monkeypatch.setenv("CHART_IQ_ENABLED", "0")
     assert P.get("ABC") is None                                       # Chart IQ itself off
+
+
+def test_a_pack_behind_the_pods_own_latest_session_is_never_served(tmp_path, monkeypatch):
+    monkeypatch.setenv("CHART_IQ_V6_PACK_DB", make_pack(str(tmp_path / "p.db"), tickers=("ABC",)))
+    on(monkeypatch)
+    asof = P._reader().execute("SELECT asof FROM reads WHERE ticker='ABC'").fetchone()[0]
+    monkeypatch.setattr(P, "_market_day", lambda: asof)
+    assert P.get("ABC")["read_line"] == "packed"                      # same session as the live read: served
+    nxt = (__import__("datetime").date.fromisoformat(asof) + __import__("datetime").timedelta(days=1)).isoformat()
+    monkeypatch.setattr(P, "_market_day", lambda: nxt)
+    assert P.get("ABC") is None                                       # the bars moved on: live compute answers
 
 
 def test_a_pack_built_by_another_version_is_ignored(tmp_path, monkeypatch):
