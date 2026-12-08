@@ -405,6 +405,14 @@ def test_a_candle_coingeckos_stream_priced_keeps_coingeckos_credit(fmp, inline, 
     assert body["live_source"] == "CoinGecko" and body["live_attribution"] == "Data provided by CoinGecko"
     assert cl.stream_priced("BTCUSD", cur) is True and cl.stream_priced("BTCUSD", cur + 6) is False
     assert cl.stream_priced("ETHUSD", 0) is False
+    # FMP's feed answers again inside the same minute: the newest price is FMP's, and the candle still holds a
+    # price the stream gave it, so the credit stays until that candle is settled
+    assert fl.record("BTCUSD", ref + 2.0, cur + 12, received=cur + 12)
+    clock.now = cur + 13
+    _, body = crypto_bars.serve_bars("BTCUSD", "1", 100)
+    assert cl.latest("BTCUSD")["source"] == "FMP"
+    assert body["live_price"] == ref + 2.0 and body["bars"][-1]["c"] == ref + 2.0
+    assert body["live_source"] == "CoinGecko" and body["live_attribution"] == "Data provided by CoinGecko"
 
 
 def test_the_two_sources_ticks_merge_in_time_order(fmp, clock, keyed):
@@ -553,7 +561,8 @@ def test_once_fmp_has_started_todays_row_its_open_and_volume_stay(fmp, clock):
     ("the open is outside the range", {"open": 120.0}),
     ("a field is missing", {"dayLow": None}),
     ("a field is not positive", {"open": 0.0}),
-    ("the open is still yesterday's open: the quote has not rolled to today", {"open": 95.0}),
+    # (a day that holds together on its own: 94 <= 95 <= 106, so only the rolled-to-today guard can refuse it)
+    ("the open is still yesterday's open: the quote has not rolled to today", {"open": 95.0, "dayLow": 94.0}),
 ])
 def test_a_quote_whose_day_does_not_hold_together_is_not_used(fmp, clock, why, fields):
     _today, series = _day_fixture(clock, fmp)

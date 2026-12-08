@@ -127,6 +127,18 @@ describe("a pair's price scale has the decimals its price needs", () => {
   })
 })
 
+describe('a chart that leaves a coin', () => {
+  // the coin's decimals are kept in the chart's state: a widget that moves on to a stock must not keep them
+  it('moving from a coin to a stock puts the plain default (cents) back', async () => {
+    const { rerender } = render(<StockChart sym="PEPEUSD" tf="D" barsOverride={PEPE} settingsOverride={CANDLES} roundTheClock />)
+    await vi.waitFor(() => expect(axisFormat()?.precision).toBe(9), { timeout: 4000 })
+    rerender(<StockChart sym="AAPL" tf="D" barsOverride={mk(47.5)} settingsOverride={CANDLES} />)
+    await vi.waitFor(() => expect(axisFormat()?.precision ?? 2).toBe(2), { timeout: 4000 })
+    await settle()
+    for (const s of onMain()) expect(s.options().priceFormat?.precision ?? 2, s.kind).toBe(2)
+  })
+})
+
 describe("the member's Price decimals and a host's format beside it", () => {
   it('under a dollar the member can ask for more decimals than the price needs, never fewer', async () => {
     const two = { ...CANDLES, scaleTime: { priceDecimals: 2 } }

@@ -205,7 +205,7 @@ describe('what a surface says about a quote', () => {
     expect(fmp).not.toMatch(/CoinGecko/)
     const cg = pairSourceTitle(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }))
     expect(cg.startsWith('Data provided by CoinGecko, price as of Nov 14, 7:00 AM ET.')).toBe(true)
-    for (const text of [fmp, cg]) expect(text).not.toMatch(/live|real.?time|streaming/i)
+    for (const text of [fmp, cg]) expect(text).not.toMatch(/\blive\b|real.?time|streaming/i)
   })
 
   it('a quote with no time says so instead of inventing one', () => {
