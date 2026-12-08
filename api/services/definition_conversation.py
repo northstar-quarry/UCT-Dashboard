@@ -16897,7 +16897,26 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     pasted = code_paste.kind_of(words)
     if pasted == code_paste.PINE:
         answer = sc.pasted_pine_turn(words, revision=revision, contract=PATCH_CONTRACT, trace=trace)
+        # ⭐⭐ (2026-12-08 h2h H07) PASTED PINE ASKED AS A NATIVE INDICATOR, OR ONE THE RUNTIME LANE DOES NOT ADMIT, IS
+        # CONVERTED: the JavaScript lane rebuilds it as an indicator the member edits (`code_paste.PINE_CONVERT_TASK`),
+        # and the door names every Pine call it rebuilt (`code_paste.converted_line`). When it does not build, the
+        # paste is opened as written (or rewritten by the script turn) exactly as before, with the conversion offered.
+        admission = ((answer or {}).get("script") or {}).get("admission") if answer is not None else None
+        not_admitted = isinstance(admission, Mapping) and admission.get("admitted") is False and bool(
+            admission.get("missing"))
+        if js_open and (code_paste.asks_to_convert(words) or not_admitted) and another_call_fits() and not (
+                cancelled is not None and cancelled.is_set()):
+            trace["pine_converted"] = True
+            converted = js(prior=None)
+            if converted.get("ok") and isinstance(converted.get("script"), Mapping) and not says_formula_only(converted):
+                said = sc.said_with_line(converted.get("reply"), code_paste.converted_line(words), sjs.REPLY_MAX_CHARS)
+                env = converted.get("envelope")
+                return {**converted, "reply": said,
+                        **({"envelope": {**env, "reply": said}} if isinstance(env, Mapping) else {})}
         if answer is not None:
+            if js_open and not trace.get("pine_converted"):
+                said = sc.said_with_line(answer.get("reply"), code_paste.CONVERT_OFFER)
+                answer = {**answer, "reply": said, "envelope": {**answer["envelope"], "reply": said}}
             return answer
     if pasted is not None:
         return script()
