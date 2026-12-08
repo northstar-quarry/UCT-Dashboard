@@ -154,7 +154,8 @@ export const serverCarryover = () => serverStream.carryover === true
 // and on any error. Off, no manifest entry carries `choose` (capabilities.manifestFor ctx.chooseLines).
 export const serverChooseLines = () => serverStream.chooseLines === true
 // v2 target check (config `v2_target_check`, default OFF): null until the config has answered "apply" / "card", and on any error
-export const serverV2TargetCheck = () => (serverStream.v2TargetCheck === 'apply' || serverStream.v2TargetCheck === 'card' ? serverStream.v2TargetCheck : null)
+// (ONE gate, at load: only the exact strings "apply" / "card" are ever stored; anything else, absent or an error is null)
+export const serverV2TargetCheck = () => serverStream.v2TargetCheck
 // Research S4 (UCT_AGENT_STUDY + UCT_AGENT_STUDY_USERS -> config `study`, a listed admin only): false until the config has
 // answered true, and on any error.
 export const serverServesStudy = () => serverStream.study === true

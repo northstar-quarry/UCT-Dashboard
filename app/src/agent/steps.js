@@ -268,6 +268,13 @@ export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = f
     return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}, and this turn ` +
       'has no more target retries: ask the member which chart (ask_member); this step will not run.'
   }
+  if (v.tier === 'H' && v.why === 'unread') {
+    return 'Target check: UCT could not check which chart the member meant, so this step will not run. Ask them which chart (ask_member).'
+  }
+  if (v.tier === 'H' && v.why === 'unique-ticker') {
+    return `Target check: the member named ${cands || 'another chart'}, not ${wrote}. Aim the step at ${cands || 'the chart they named'} or ask ` +
+      `them (ask_member); it will not run on ${wrote}.`
+  }
   if (v.tier === 'H') {
     return `Target check: the member did not refer to the chart this step targets (${wrote}). Ask them which chart (ask_member)` +
       `${cands ? `, or aim the step at ${cands}` : ''}; it will not run on ${wrote}.`

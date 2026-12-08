@@ -211,6 +211,7 @@ describe('(d) the objection the model reads: refs and labels only', () => {
       targetCheckSentence({ tier: 'S', wrote: ['cr'], candidates: ['cl'] }, refMap, host),
       targetCheckSentence({ tier: 'S', wrote: ['cr'], candidates: [] }, refMap, host, { mode: 'apply' }),
       targetCheckSentence({ tier: 'S', wrote: ['cr'], candidates: ['cl'] }, refMap, host, { capped: true }),
+      targetCheckSentence({ tier: 'H', why: 'unique-ticker', wrote: ['cr'], candidates: ['cl'] }, refMap, host),
     ]
     for (const s of shapes) {
       expect(s.startsWith('Target check: ')).toBe(true)

@@ -2657,7 +2657,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   v2TargetCheckRef.current = async (ops, text) => {
     try {
       const live = host?.charts?.list?.() || []
-      if (live.length < 2 || !ops?.length) return null
+      // (one chart: no deictic / unnamed / spatial objection can arise, but the TARGET TICKER can — "retune the AAPL chart" on a
+      // QQQ-only board — so the rails run on any board with a chart; AUDIT-2 T9 review 12-08)
+      if (!ops?.length) return null                                     // (no chart written → `written` is empty, below)
       const written = chartsWrittenOn(host, ops)
       if (!written.size) return null
       const rails = targetRailsRef.current(text)
@@ -2679,13 +2681,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       const sp = rails.spatial(ops)
       if (sp?.ask) take('spatial', sp.ask.choices)
       const tk = await rails.ticker(ops)
-      if (tk?.failed) return { tier: 'H', rails: ['ticker-unread'], wrote: [...written], candidates: [] }      // ⛔ fail closed
+      if (tk?.failed) return { tier: 'H', why: 'unread', rails: ['ticker-unread'], wrote: [...written], candidates: [] }      // ⛔ fail closed
       let uniqueTicker = null
       if (tk?.ask) {
         const sym = (c) => String(c?.symbol || '').toUpperCase()
         for (const t of targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)) {
           const on = live.filter(c => sym(c) === t)
-          if (on.length === 1 && !written.has(on[0].ref)) uniqueTicker = on[0].ref
+          // (H-b only when no chart the step writes is one the words name: a plan that writes a named chart and misses another is SOFT)
+          if (on.length === 1 && !written.has(on[0].ref) && ![...written].some(c => named.has(c))) uniqueTicker = on[0].ref
           for (const c of on) cands.add(String(c.ref))
         }
         found.push('ticker')
@@ -2702,9 +2705,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // (a plural place such as "the bottom two" grounds SOME chart even when the step writes another: still a reference)
       const groundsAny = grounded || live.some(c => wordsGroundWrites(text, live, sel, new Set([c.ref])))
       const noReference = !named.size && !boardTickers.length && !placed && !groundsAny && !sel && !subj
-      return { tier: noReference || uniqueTicker ? 'H' : 'S', rails: [...new Set(found)], wrote: [...written],
+      return { tier: noReference || uniqueTicker ? 'H' : 'S', why: noReference ? 'no-reference' : uniqueTicker ? 'unique-ticker' : 'soft', rails: [...new Set(found)], wrote: [...written],
         candidates: uniqueTicker ? [uniqueTicker] : [...cands].filter(c => !written.has(c)) }
-    } catch { return { tier: 'H', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
+    } catch { return { tier: 'H', why: 'unread', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
   }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
   // explicit form (a rewrite, steps, a follow-up over referents) and writes it instantly — it never ran the rails the model's plan
