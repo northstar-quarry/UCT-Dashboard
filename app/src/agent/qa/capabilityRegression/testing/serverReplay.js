@@ -82,7 +82,7 @@ function canonical(context, ops) {
   }
   const rename = (x) => (typeof x === 'string' && name.has(x) ? name.get(x)
     : Array.isArray(x) ? x.map(rename) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, rename(y)])) : x)
-  return { context: ctx, ops: ops.map(o => ({ ...o, target: rename(o.target), args: rename(o.args) })) }
+  return { context: ctx, ops: ops.map(o => ({ ...o, target: rename(o.target), args: rename(o.args) })), name }
 }
 
 /** Record one answered plan (called by `faithful` with the turn request's body and the envelope it returns). */
@@ -99,5 +99,10 @@ export function recordServerReplay(body, env) {
     // the capabilities the request SENT for the plan's actions (their arg schemas: what expand_compact_ops checks against)
     capabilities: (body?.capabilities || []).filter(c2 => acts.has(c2.name)),
     envelope: { disposition: env.disposition, ops: c.ops },
+    // PLAN REPAIR a3k (blind review F1 #4152): the target adapters the request said accept each KEPT ref (body.refTargets), under
+    // the ref's renamed name — so tests/test_uct_agent_capreg_server_replay.py holds every correct plan to zero a3k faults
+    ...(body?.refTargets && typeof body.refTargets === 'object'
+      ? { refTargets: Object.fromEntries([...c.name].filter(([orig]) => Array.isArray(body.refTargets[orig])).map(([orig, n]) => [n, [...body.refTargets[orig]]])) }
+      : {}),
   })
 }

@@ -3101,6 +3101,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ]
+   },
    "capabilities": [
     "chartGrid.set"
    ]
@@ -3141,6 +3146,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "chart"
+    ],
+    "a1": [
+     "about"
+    ]
+   },
    "capabilities": [
     "chart.setTimeframe",
     "agent.undo"
@@ -3170,6 +3183,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
+    ]
+   },
    "capabilities": [
     "indicator.add"
    ]
@@ -3195,6 +3213,11 @@
        "symbol": "NVDA"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -3224,6 +3247,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.setType"
    ]
@@ -3249,6 +3277,11 @@
        "scale": "log"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3284,6 +3317,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
+    ]
+   },
    "capabilities": [
     "indicator.update"
    ]
@@ -3309,6 +3347,11 @@
        "symbol": "TSM"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -3338,6 +3381,11 @@
        "as": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screener"
     ]
    },
    "capabilities": [
@@ -3376,6 +3424,17 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ],
+    "b2": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "board.swap"
    ]
@@ -3403,6 +3462,11 @@
        "style": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -3433,6 +3497,11 @@
        "width": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "drawing"
     ]
    },
    "capabilities": [
@@ -3469,6 +3538,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.addTab"
    ]
@@ -3503,6 +3580,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chart.renameTab"
    ]
@@ -3529,6 +3614,11 @@
        "down": "#f97316"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3558,6 +3648,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "settings"
+    ]
+   },
    "capabilities": [
     "settings.setDefaultTimeframe"
    ]
@@ -3583,6 +3678,11 @@
        "name": "Clean"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chartTemplates"
     ]
    },
    "capabilities": [
@@ -3613,6 +3713,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "savedScreens"
+    ]
+   },
    "capabilities": [
     "screener.duplicateSaved"
    ]
@@ -3640,6 +3745,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "watchlist"
+    ]
+   },
    "capabilities": [
     "watchlist.rename"
    ]
@@ -3663,6 +3773,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "watchlistLibrary"
     ]
    },
    "capabilities": [
@@ -3690,6 +3805,11 @@
        "name": "Scalps"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "layouts"
     ]
    },
    "capabilities": [
@@ -3726,6 +3846,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "breadth"
+    ]
+   },
    "capabilities": [
     "breadth.history"
    ]
@@ -3757,6 +3882,14 @@
        "color": "B"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b2": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3795,6 +3928,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addRectangle"
    ]
@@ -3821,6 +3959,11 @@
        "value": "solid"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3854,6 +3997,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "periodSort"
+    ]
+   },
    "capabilities": [
     "periodSort.run"
    ]
@@ -3877,6 +4025,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "periodSort"
     ]
    },
    "capabilities": [
@@ -3904,6 +4057,11 @@
        "date": "2026-03-02"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -3961,6 +4119,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -4000,6 +4163,11 @@
        "within": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screener"
     ]
    },
    "capabilities": [
@@ -4057,6 +4225,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -4088,6 +4261,11 @@
        "exact": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "workspace"
     ]
    },
    "capabilities": [
@@ -4124,6 +4302,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -4150,6 +4336,11 @@
        "name": "Thrust Days"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a2": [
+     "indicatorDrafts"
     ]
    },
    "capabilities": [
@@ -4186,6 +4377,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -4214,6 +4413,11 @@
        "output": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorEdits"
     ]
    },
    "capabilities": [
@@ -4271,6 +4475,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -4294,6 +4503,11 @@
       "target": "a1",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "indicatorTemplates"
     ]
    },
    "capabilities": [
@@ -4324,6 +4538,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "listView"
+    ]
+   },
    "capabilities": [
     "watchlist.sortColumn"
    ]
@@ -4352,6 +4571,11 @@
        "flagged": true
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "flaggedList"
     ]
    },
    "capabilities": [
@@ -4390,6 +4614,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.addFib"
    ]
@@ -4426,6 +4655,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.setFibLevels"
    ]
@@ -4457,6 +4691,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawing"
+    ]
+   },
    "capabilities": [
     "drawing.setPositionAlerts"
    ]
@@ -4483,6 +4722,11 @@
        "tab": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4513,6 +4757,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "chartSetup.zoom"
    ]
@@ -4541,6 +4790,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "uctIntelligence.set"
    ]
@@ -4567,6 +4821,11 @@
        "layer": "candles"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4599,6 +4858,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a0": [
+     "multiChart"
+    ]
+   },
    "capabilities": [
     "multiChart.set"
    ]
@@ -4627,6 +4891,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "drawingBoards"
+    ]
+   },
    "capabilities": [
     "drawing.renameBoard"
    ]
@@ -4653,6 +4922,11 @@
        "favorite": true
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4697,6 +4971,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "terminalBoard"
+    ]
+   },
    "capabilities": [
     "terminal.buildBoard"
    ]
@@ -4733,6 +5012,14 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "board"
+    ],
+    "b2": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "widget.move"
    ]
@@ -4758,6 +5045,11 @@
        "symbol": "NVDA"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -4806,6 +5098,11 @@
        "within": null
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "screener"
     ]
    },
    "capabilities": [
@@ -4872,6 +5169,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "workspace"
+    ]
+   },
    "capabilities": [
     "chart.setTimeframe",
     "chart.setSymbol",
@@ -4902,6 +5204,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "about"
+    ]
+   },
    "capabilities": [
     "agent.undo"
    ]
@@ -4927,6 +5234,11 @@
        "symbol": "TSLA"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "market"
     ]
    },
    "capabilities": [
@@ -4984,6 +5296,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -5027,6 +5344,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -5068,6 +5390,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -5101,6 +5428,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "screener"
+    ]
+   },
    "capabilities": [
     "screener.run"
    ]
@@ -5129,6 +5461,11 @@
        }
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "watchlist"
     ]
    },
    "capabilities": [
@@ -5164,6 +5501,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "workspace"
+    ]
+   },
    "capabilities": [
     "widget.addCharts"
    ]
@@ -5194,6 +5536,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "flaggedList"
+    ]
+   },
    "capabilities": [
     "watchlist.setFlag"
    ]
@@ -5219,6 +5566,11 @@
        "template": "Clean"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [
@@ -5248,6 +5600,11 @@
      }
     ]
    },
+   "refTargets": {
+    "a1": [
+     "savedScreens"
+    ]
+   },
    "capabilities": [
     "screener.deleteSaved"
    ]
@@ -5271,6 +5628,11 @@
       "target": "a2",
       "args": {}
      }
+    ]
+   },
+   "refTargets": {
+    "a2": [
+     "watchlist"
     ]
    },
    "capabilities": [
@@ -5307,6 +5669,14 @@
      }
     ]
    },
+   "refTargets": {
+    "b1": [
+     "indicatorDrafts"
+    ],
+    "a1": [
+     "chart"
+    ]
+   },
    "capabilities": [
     "indicator.draft"
    ]
@@ -5332,6 +5702,11 @@
        "op": "maximize"
       }
      }
+    ]
+   },
+   "refTargets": {
+    "a1": [
+     "chart"
     ]
    },
    "capabilities": [

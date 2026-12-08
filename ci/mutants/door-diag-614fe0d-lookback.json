@@ -15,7 +15,7 @@
       "id": "LB-2",
       "mutant": "the lookback gate is not read",
       "file": "api/services/definition_conversation.py",
-      "from": "        if LOOKBACK_GUARD in gates:\n            return True",
+      "from": "        if gates & SCRIPT_HANDOFF_GATES:\n            return True",
       "to": "        if False:\n            return True",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_614fe0d_lookback.py",
       "expectRed": "the_lookback_gate_refusing_an_attempt"
