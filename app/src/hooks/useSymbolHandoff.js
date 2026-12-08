@@ -69,6 +69,20 @@ const deviceHoldFor = (sym, tf, opts) => {
   if (!DEVICE) return null
   try { return storePrefetch.deviceHold?.(sym, tf, opts) ?? null } catch { return null }
 }
+/**
+ * ⭐ (2026-12-08) THE SETTLE'S "WARM" (useSymbolSettle.settleAction): the host's test (`isWarm`: the legacy mem cache,
+ * ChartWidget `memHas`) OR a device copy the chart's key paints now. A device copy never fills the mem cache, so a row the
+ * device would paint at once waited BURST_SETTLE_MS inside a burst anyway (measured on production, 2026-12-08: rapid row
+ * clicks 120-320 ms apart, the 5m chart's record `+120ms outcome=- gate=unasked`). The settle decides only WHEN the
+ * switch is asked; what it paints is still the route's (paintsWholeNow). A native code only (a custom code's base key is
+ * the route's business); never with the device store off.
+ */
+function settleWarm(st, sym, tf, sess) {
+  if (st.isWarm?.(sym)) return true
+  if (!DEVICE || !sym || !tf || !isNativeTf(tf)) return false
+  const intraday = INTRADAY.has(String(tf))
+  try { return !!devicePaints(sym, intraday ? fetchTf(tf) : tf, intraday ? sess : {}) } catch { return false }
+}
 // the worker's rule for a switch the device did not paint (diag.js); null source (the page's store is off): nothing loads
 const deviceWhy = (sym, tf) => { const src = deviceSource(); return src ? src.why(sym, tf) : Promise.resolve('no-client') }
 // ⭐ DIAGNOSTICS FOR A TESTER ONLY (review of #2537, L2: diag.deviceDiagOn): a record costs a worker lookup per switch
@@ -316,7 +330,7 @@ function deviceRuleBeforeAnswer(sym, tf, sess) {
  *  per switch (`gate`), so a measurement can say which member and which gate sent a group down the round. */
 function decisionGateFor(sym, tf, sess, st, settle, need = COVER_ROWS, member = null) {
   if (!sym || !tf) return 'no-symbol'
-  if (st && st.debounceMs > 0 && settleAction({ now: settle.now, lastRequestAt: settle.lastRequestAt, lastAppliedAt: settle.lastAppliedAt, warm: !!st.isWarm?.(sym) }) !== 'apply') return 'settle'
+  if (st && st.debounceMs > 0 && settleAction({ now: settle.now, lastRequestAt: settle.lastRequestAt, lastAppliedAt: settle.lastAppliedAt, warm: settleWarm(st, sym, tf, sess) }) !== 'apply') return 'settle'
   const route = sameTaskRoute(sym, tf, sess, need, member)
   if (route === 'econ') return null
   if (route !== 'now') return `route:${route}`
@@ -491,7 +505,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
     if (st && st.debounceMs > 0) {
       const now = Date.now()
       const snap = clock.request(requestedSym, now)
-      const action = settleAction({ now, lastRequestAt: snap.lastRequestAt, lastAppliedAt: snap.lastAppliedAt, warm: !!st.isWarm?.(requestedSym) })
+      const action = settleAction({ now, lastRequestAt: snap.lastRequestAt, lastAppliedAt: snap.lastAppliedAt, warm: settleWarm(st, requestedSym, tf, sessOf(showExtended, member, tf)) })
       if (action === 'defer') {
         if (scoped) noteSwitchRoute(group, requestedSym, ROUTE_DEFERRED)   // (the switch-speed instrument: how it was shown)
         let inner
