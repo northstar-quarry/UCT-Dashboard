@@ -32,7 +32,7 @@ UCT_CANONICAL_START = "2026-03-23"
 NYSE_START, NASDAQ_START = "2009-06-11", "2008-01-02"
 RESTART_BACKOFF_S = (60, 300, 900, 3600)
 #: How often the paths produced so far are published (breadth_minute_history.publish: only changed shards are sent).
-PUBLISH_EVERY_S = int(os.environ.get("BREADTH_PATH_PUBLISH_EVERY_S", "1800"))
+PUBLISH_EVERY_S = 1800
 
 _STATE: dict = {"enabled": False, "started": None, "child_pid": None, "launches": 0, "last_exit": None,
                 "uct_ledger": None, "refused": None}
