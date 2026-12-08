@@ -33,19 +33,15 @@ const TF_RELATIVE = new Set(['next', 'previous'])
 //   indicator.remove   the instance id is no longer among the chart's indicators
 //   watchlist.add      every ticker is in the list (a non-ticker word or a screen reference: no verdict)
 //   drawing.addLevel   a horizontal line at that price is among the symbol's drawings
-//   chartGrid.set      every named ticker is shown by a chart of its own (and on the step's timeframe, when it set one)
+//   chartGrid.set      every named ticker is shown by a chart (and on the step's timeframe, when it set one)
 //   widget.addCharts   the same, on charts this turn CREATED (not in `before`, the board's charts when the turn began)
 export const REAPPLY_ACTIONS = new Set(['chart.setScale', 'chart.setType', 'chart.setSetting', 'chart.setSession', 'chart.compare'])
 const TICKER = /^[A-Z][A-Z0-9.^-]{0,9}$/
-/** each ticker shown by a chart of its OWN among `refs` (and on `tf`, when one is given) — the board's own chart reads */
+/** every (distinct) ticker shown by some chart among `refs` (and on `tf`, when one is given) — the board's own chart reads.
+ *  A chart shows ONE symbol, so distinct tickers are necessarily on distinct charts. */
 function chartsShowing(host, refs, syms, tf) {
-  const pool = refs.map(r => { const c = host.charts.read(r); return c ? { sym: String(c.symbol || '').toUpperCase(), tf: String(c.tf ?? '') } : null }).filter(Boolean)
-  for (const x of syms) {
-    const i = pool.findIndex(p => p.sym === x && (tf == null || p.tf === String(tf)))
-    if (i < 0) return false
-    pool.splice(i, 1)
-  }
-  return true
+  const shown = refs.map(r => { const c = host.charts.read(r); return c ? { sym: String(c.symbol || '').toUpperCase(), tf: String(c.tf ?? '') } : null }).filter(Boolean)
+  return syms.every(x => shown.some(p => p.sym === x && (tf == null || p.tf === String(tf))))
 }
 export function boardVerdict(host, s, ref, before = null) {
   try {

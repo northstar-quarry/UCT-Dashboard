@@ -115,7 +115,7 @@ describe('read-back coverage: never a false "not done"', () => {
   })
 })
 
-describe('read-back coverage: chartGrid.set and widget.addCharts (each ticker on a chart of its own)', () => {
+describe('read-back coverage: chartGrid.set and widget.addCharts (each ticker shown by a chart)', () => {
   const cw = (id, x, tf = 'D') => ({ id, type: 'chart', x, y: 0, w: 6, h: 20, color: 'N', opts: { settings: {}, tf } })
   const boardOf = (charts) => makeBoard(charts.map(([id, , tf], i) => cw(id, i * 6, tf)), Object.fromEntries(charts.map(([id, sym]) => [`N:${id}`, sym])))
   const grid = (symbols, timeframe = null) => step('chartGrid.set', { symbols, timeframe, layout: null, new_charts: null, watchlist: null, replace: null }, 'board')
