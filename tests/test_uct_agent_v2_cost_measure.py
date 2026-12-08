@@ -55,7 +55,10 @@ def _one(case_id: str, layout: str, model: str, manifest: list[dict] | None = No
 #: RAISING THIS CONSTANT IS A DELIBERATE ACT: it needs AUDIT review in the PR that raises it. A master change that
 #: legitimately grows the system prompt or Screener section turns this test red ON PURPOSE (not a flake). A PR that moves
 #: both this constant and the $ figures below is AUDIT T2, not T1. The $ assertion stays the gate.
-NON_INDEX_BUDGET_BYTES = 19_666 + 128
+#: 12-09 (agent/pl/v2-honest-continuity; NEEDS AUDIT REVIEW, T2): 20_201 B measured, was 19_666. +535 B = the owner's
+#: short v2 conversation_memory rule (turn_v2.V2_MEMORY_RULE, 519 B + separators; owner decision 12-09). The flagship $
+#: below is unchanged and stays the gate: measured $0.3702 against FLAGSHIP_BASELINE_USD + FLAGSHIP_GROWTH_USD = $0.3754.
+NON_INDEX_BUDGET_BYTES = 20_201 + 128
 
 
 def _line_bound(cap: dict) -> int:
