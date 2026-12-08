@@ -924,6 +924,16 @@ const AWAITING_A_DECISION = {
   // phase 2 is abandoned and the module goes with it.
   'app/src/components/chart/engine/tvRunStart.js':
     'History parity phase 1: TradingView\'s first bar of a Pine run. Pure; wired by phase 2 (#2944, number pending).',
+  // ── DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07) ──
+  // #4219 / 47ef7e39ce: the Create Indicator door checks a build with the browser's own engine by running
+  // `app/dist-server/door-verify.mjs` as a short-lived `node` (api/services/door_verify_engine.py). That bundle is
+  // built by `app/scripts/build-door-verify.mjs` in the Docker frontend stage FROM these two modules, so no screen
+  // imports them, on purpose. Same shape as the RS TEACHING EXPORT block. ⏳ The decision owed by the expiry: this
+  // rail learns build-script entries as roots (as `configEntryPoints()` reads the Vite ones), and the block goes then.
+  'app/src/components/chart/engine/doorVerify/doorVerifyEntry.js':
+    'NOT dead: the engine half of the server-side door-verify bundle (scripts/build-door-verify.mjs), run by door_verify_engine.py.',
+  'app/src/components/chart/engine/doorVerify/doorVerifyProcess.js':
+    'NOT dead: the bundle entry of scripts/build-door-verify.mjs (stdin request, stdout answer), imported by no screen on purpose.',
   }
 
 /**
@@ -998,6 +1008,7 @@ const PARKING_EXPIRES = {
   'PINE DATA CATALOG — S4-0, READ BY THE DATA SUPPLY (2026-11-19)': '2026-12-31',
   'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2026-12-31',
   'HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02)': '2026-12-31',
+  'DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07)': '2026-12-31',
   'FILTER BAND — ORPHANED BY #178, RECORDED NOT DELETED (2026-09-25)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
   // ⭐⭐ ADDED BY THE 2026-09-23 MERGE, AND NEITHER PARENT WAS WRONG.
   // `origin/master` carries this parking block and has NO S4 rail; this branch

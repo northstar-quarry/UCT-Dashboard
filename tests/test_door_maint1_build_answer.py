@@ -30,6 +30,7 @@ def test_control_a_question_about_a_thing_or_no_object_is_not(ask):
 def test_the_turn_sends_a_words_only_answer_back_as_a_build():
     src = inspect.getsource(dc._converse_turn)
     assert 'envelope.get("disposition") == "answer" and not soft_final and not picture' in src
+    assert 'build_ask(message) and not _lane_limit_sentences(envelope.get("reply"))' in src
     assert dc.BUILD_ANSWERED_GATE in dc.GUARD_REFUSALS
 
 
