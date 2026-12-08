@@ -405,6 +405,40 @@ def test_a_changed_model_on_any_call_is_inconclusive():
     assert out["status"] == "INCONCLUSIVE" and out["sample_hash_why"] == ["model id differs"]
 
 
+@pytest.mark.parametrize("first,second", [([P1], []), ([], [P1])])
+def test_q6_one_sample_asked_the_model_nothing_is_inconclusive_in_either_order(first, second):
+    """review Q6: a fast path in one sample vs a model call in the other is a different path, not variance to score."""
+    out = ab.aggregate_samples([_s("PASS", 1, first), _s("FAIL", 2, second)], 2)[0]
+    assert out["status"] == "INCONCLUSIVE" and "one sample asked the model nothing" in out["sample_hash_why"]
+    why, _ = ab.same_question(_s("PASS", 1, first), _s("PASS", 2, second))
+    assert "one sample asked the model nothing" in why
+
+
+# ── review U3: an armed study run lists EVERY sample's member ───────────────────────────────────────────────────
+def test_u3_study_users_lists_every_samples_member():
+    users = {"a": 10_000, "b": 10_001}
+    got = ab.study_users(users, 3).split(",")
+    assert sorted(got) == sorted(str(ab.bench_uid(u, s)) for u in (10_000, 10_001) for s in (1, 2, 3)) and len(got) == 6
+    assert "110000" in got and "210001" in got
+    src = open(ab.SELF, encoding="utf-8").read()
+    assert 'os.environ["UCT_AGENT_STUDY_USERS"] = study_users(users, a.k)' in src           # the run arms every sample
+
+
+def test_u3_a_sample_2_member_is_study_armed_through_the_real_build_app(monkeypatch):
+    from fastapi.testclient import TestClient
+    from api.services.uct_agent.study.kinds import study_allowed
+    users = {"p1": 10_000}
+    monkeypatch.setenv("UCT_AGENT_STUDY", "1")
+    monkeypatch.setenv("UCT_AGENT_STUDY_USERS", ab.study_users(users, 2))
+    nonce = "n" * 32
+    model = types.SimpleNamespace(stopped=None, sample=2, item=None, item_rec=lambda: {})
+    c = TestClient(ab.build_app(model, {"p1": {"id": "p1", "setup": {}}}, users, nonce))
+    u2 = c.post("/bench/item", json={"id": "p1"}, headers={"x-bench-nonce": nonce}).json()["user"]
+    assert u2 == ab.bench_uid(10_000, 2) and study_allowed(u2, "admin") is True
+    monkeypatch.setenv("UCT_AGENT_STUDY_USERS", ab.study_users(users, 1))                  # sample 1 only (the U3 bug)
+    assert study_allowed(u2, "admin") is False
+
+
 # ── review (2): every (item, sample) is its own member; prior turns are stored per sample (REAL build_app) ─────────
 def test_k2_a_prior_turns_item_gets_a_new_conversation_under_a_different_member_in_sample_2():
     from fastapi.testclient import TestClient

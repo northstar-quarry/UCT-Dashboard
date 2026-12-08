@@ -1832,6 +1832,12 @@ def bench_uid(base: int, sample: int) -> int:
     return int(base) + (int(sample or 1) - 1) * SAMPLE_UID_STRIDE
 
 
+def study_users(users: dict, k: int) -> str:
+    """UCT_AGENT_STUDY_USERS for an armed study run: EVERY sample's member of every item (review U3: listing only
+    sample 1's would run samples 2..k without study, i.e. a different arm)."""
+    return ",".join(str(bench_uid(u, s)) for u in users.values() for s in range(1, int(k) + 1))
+
+
 def build_app(model, by_id: dict, users: dict, nonce: str):
     """The REAL router (api/routers/uct_agent.py) plus the bench's own control routes, behind a nonce. Served over real
     HTTP (uvicorn, an OS-assigned port), so a streamed turn streams: planner v2's step events reach the panel while the
@@ -2534,7 +2540,7 @@ def cmd_run(a) -> int:
         try:
             abd.apply_env(a.data_store)
             os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
-            os.environ["UCT_AGENT_STUDY_USERS"] = ",".join(str(bench_uid(u, s)) for u in users.values() for s in range(1, a.k + 1))
+            os.environ["UCT_AGENT_STUDY_USERS"] = study_users(users, a.k)
             data_store = abd.build(a.data_store, **data_build_kwargs(getattr(a, "data_through", None)))
         except SystemExit as e:
             raise Refused(f"data store: {e}") from None
