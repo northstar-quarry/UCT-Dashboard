@@ -9330,6 +9330,9 @@ export class Resolver {
      *  the chain's SEED object (every binding of one `var` shares it — see
      *  `reassignState` and `foldIfChain`). Read only by `partialStateRead`. */
     this.stateBuilds = []
+    /** ⭐ pinecov — `{ seed, depth }` while `partialStateRead` resolves a chain's
+     *  partial update OUTSIDE that chain's build (`selfOffsetLag`), else null. */
+    this.partialSelf = null
   }
 
   /** The LAST binding of the `var` whose binding in scope is `bound`, when
@@ -9544,16 +9547,21 @@ export class Resolver {
     try {
       const column = this.resolveBinding(finalState, tok, name)
       const prevReads = this.selfReads
+      const prevPartial = this.partialSelf
       let update
       try {
         this.env = bound.updateEnv || prevEnv
         // ⛔ NOT counted against an enclosing build's `varSeedOf`: this `self` is
         // THIS chain's, and it is about to be replaced by `E[1]`.
         this.selfReads = null
+        // ⭐ pinecov — the chain's own `v[k]` in this update is `self[k - 1]`,
+        // which `previousBarOf` below turns into `E[k]` (`selfOffsetLag`).
+        this.partialSelf = { seed: bound.seed, depth: this.stateBuilds.length }
         update = this.resolve(bound.update)
       } finally {
         this.env = prevEnv
         this.selfReads = prevReads
+        this.partialSelf = prevPartial
       }
       tree = previousBarOf(update, column, this.table)
     } catch (error) {
@@ -10387,6 +10395,7 @@ export class Resolver {
     if (hit && hit.env === this.env && hit.stack === this.stack && hit.frames === this.frames
       && hit.framesLength === this.frames.length && hit.selfReads === this.selfReads
       && hit.paramMint === this.paramMint && hit.objectPass === this.objectPass
+      && hit.partialSelf === this.partialSelf
       && !(this.maxSteps > 0 && this.budgetSteps + hit.steps > this.maxSteps)) {
       const before = this.budgetSteps
       this.budgetSteps += hit.steps
@@ -10403,6 +10412,7 @@ export class Resolver {
     const selfReads = this.selfReads
     const paramMint = this.paramMint
     const objectPass = this.objectPass
+    const partialSelf = this.partialSelf
     const before = this.budgetSteps
     const mark = this.firstTimeMark()
     const tree = this.resolve(node)
@@ -10416,7 +10426,7 @@ export class Resolver {
     if (this.firstTimeMark() === mark) {
       probed.set(node, {
         tree, steps: this.budgetSteps - before,
-        env, stack, frames, framesLength, selfReads, paramMint, objectPass,
+        env, stack, frames, framesLength, selfReads, paramMint, objectPass, partialSelf,
       })
     }
     return tree
@@ -13056,9 +13066,16 @@ export class Resolver {
     // build it sat in until `pine:timeout` (a drawing's `update:props` drop).
     // TradingView commits history at the END of a bar, so `v[k]` is still the
     // value k bars back, whatever this bar wrote before: `self[k - 1]`.
+    // ⭐ The same read in a partial update `partialStateRead` resolves outside the
+    // chain's build (a drawing reading `v` mid-chain): `self` there is about to
+    // become `E[1]`, so `v[k]` is `self[k - 1]` too — but only at the depth it
+    // was opened, never under another `var`'s accumulator nested inside it.
     const of = bound.stateOf
     if (of && of.kind === 'state' && this.stateBuilds.length
         && of.seed === this.stateBuilds[this.stateBuilds.length - 1]) return node.n - 1
+    const ps = this.partialSelf
+    if (of && of.kind === 'state' && ps && of.seed === ps.seed
+        && this.stateBuilds.length === ps.depth) return node.n - 1
     return bound.node && bound.node.type === 'selfref' ? node.n - 1 : null
   }
 
