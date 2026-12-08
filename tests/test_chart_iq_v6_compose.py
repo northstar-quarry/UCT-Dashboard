@@ -179,7 +179,9 @@ def test_c1_a_support_zone_is_measured_at_its_top_edge():
 
 # ---------------------------------------------------------------------------------------------------------------- C2
 
-def test_c2a_a_trend_mark_inside_a_named_pattern_is_dropped_and_one_outside_stays():
+def test_c2a_a_trend_mark_inside_a_named_pattern_stays_and_the_box_yields_to_it():
+    """v8 trend fix round: the team draws the flag's lines inside the short pattern (dropping them cost trend 9 truth
+    hits). The line stays and the box geometry yields to it; a line outside is untouched."""
     def pat(S, ctx):
         return [box(S, ctx.k - 40, ctx.k, ctx.close + 3, ctx.close - 3, name="Flag"), pivot(S, ctx.k - 10, ctx.close + 3)]
 
@@ -190,12 +192,63 @@ def test_c2a_a_trend_mark_inside_a_named_pattern_is_dropped_and_one_outside_stay
 
     areas(pattern=pat, trend=tr)
     p = run()
-    assert ids(p, "trend") == ["trend:before"]
+    assert sorted(ids(p, "trend")) == ["trend:before", "trend:inside"]
+    flag = next(m for m in p["areas"]["pattern"] if m["type"] == "box")
+    assert "trend:inside" in flag["yields_to"] and "trend:before" not in flag["yields_to"]
 
     def base(S, ctx):     # an unnamed Base owns nothing: the line inside it stays
         return [box(S, ctx.k - 40, ctx.k, ctx.close + 3, ctx.close - 3, name="Base")]
     areas(pattern=base)
     assert "trend:inside" in ids(run(), "trend")
+
+
+def test_c2a_only_a_short_pattern_owns_the_trend_marks_inside_it_and_never_a_break_or_a_primary_line():
+    """v7 (judge 12/07): TSLA went blank because a line inside a 29-week cup was dropped; a long base does not own the
+    lines a trader watches inside it, and a broken or primary line is never the pattern's own drawing."""
+    def long_pat(S, ctx):     # a named 29-week cup-like base (~145 sessions)
+        return [box(S, ctx.k - 145, ctx.k, ctx.close + 3, ctx.close - 30, name="Flat base"),
+                pivot(S, ctx.k - 10, ctx.close + 3)]
+
+    def tr(S, ctx):
+        k = ctx.k
+        return [line(S, k - 30, ctx.close, k - 5, ctx.close + 1, anchor="inside")]
+
+    areas(pattern=long_pat, trend=tr)
+    assert ids(run(), "trend") == ["trend:inside"]
+
+    def short_pat(S, ctx):
+        return [box(S, ctx.k - 40, ctx.k, ctx.close + 3, ctx.close - 3, name="Flag"), pivot(S, ctx.k - 10, ctx.close + 3)]
+
+    def tr2(S, ctx):
+        k = ctx.k
+        # v11: 5 points (over 4 ATR) off the "inside" line, or C14a would call the two one line at the right edge
+        broken = line(S, k - 30, ctx.close + 5, k - 5, ctx.close + 6, anchor="broken")
+        broken.update(status="broken", dash=True, ext_to=S.t(k - 2))
+        primary = line(S, k - 30, ctx.close - 2, k - 6, ctx.close - 1, anchor="primary")
+        primary["detail"] = dict(primary["detail"], tier="primary")
+        return [line(S, k - 30, ctx.close, k - 5, ctx.close + 1, anchor="inside"), broken, primary]
+
+    areas(pattern=short_pat, trend=tr2)
+    p = run()
+    got = ids(p, "trend")
+    assert "trend:inside" in got                         # v8: a plain line inside a short pattern stays ...
+    assert "trend:inside" in next(m for m in p["areas"]["pattern"] if m["type"] == "box")["yields_to"]   # ... box yields
+    assert "trend:broken" in got and "trend:primary" in got
+
+
+def test_c2b_a_primary_channel_keeps_both_rails():
+    """AAPL 12/04: the primary rising channel was drawn as one rail labelled 'Uptrend line'."""
+    def pat(S, ctx):
+        return [box(S, ctx.k - 40, ctx.k, ctx.close + 3, ctx.close - 3), pivot(S, ctx.k - 20, ctx.close + 3)]
+
+    def tr(S, ctx):
+        ch = channel(S, ctx.k - 120, ctx.close - 20, ctx.k - 45, ctx.close - 6, off=8, up=True)
+        ch["detail"] = dict(ch["detail"], tier="primary")
+        return [ch]
+
+    areas(pattern=pat, trend=tr)
+    m = run()["areas"]["trend"][0]
+    assert m["type"] == "channel" and m["label"] == "Rising channel" and m.get("pts2")
 
 
 def test_c2b_a_channel_running_into_a_named_pattern_is_reduced_to_its_trend_rail():
@@ -248,34 +301,61 @@ def test_c2c_an_unnamed_base_box_yields_to_a_channel_covering_it_and_comes_back_
 
 # ---------------------------------------------------------------------------------------------------------------- C3
 
-def test_c3_the_gap_band_owns_its_day_ep_and_plain_gap_candles_yield_and_their_words_reach_the_gap():
-    """APP / ANF: the EP marker and a Gap & go candle on the gap day."""
+def test_c3_the_gap_band_owns_its_day_catalysts_and_plain_gap_candles_yield_and_candle_words_reach_the_gap():
+    """APP / ANF (v7): a PEG marker on a gap that prints PEG, and a Gap & go candle on the gap day."""
     def pat(S, ctx):
         return [box(S, ctx.k - 20, ctx.k, ctx.close + 3, ctx.close - 3, name="PEG flag"), pivot(S, ctx.k - 10, ctx.close + 3),
-                marker("pattern", S, ctx.k - 25, "EP", anchors=("ep", S.t(ctx.k - 25)), priority=30)]
+                marker("pattern", S, ctx.k - 25, "PEG", anchors=("peg", S.t(ctx.k - 25)), priority=30,
+                       yields=["gap:%s" % S.t(ctx.k - 25)])]
+
+    def gp(S, ctx):
+        g = gap(S, ctx.k - 25, ctx.close - 9, ctx.close - 5, word="PEG")
+        g["detail"].update(tag_text="PEG", show_label=True)
+        return [g]
 
     areas(pattern=pat,
           candle=lambda S, ctx: [marker("candle", S, ctx.k - 25, "Gap & go", anchors=(S.t(ctx.k - 25),)),
                                  marker("candle", S, ctx.k - 60, "Hammer")],
-          gap=lambda S, ctx: [gap(S, ctx.k - 25, ctx.close - 9, ctx.close - 5, word="Power gap")])
+          gap=gp)
     p = run()
     g = p["areas"]["gap"][0]
-    ep = next(m for m in p["areas"]["pattern"] if m["label"] == "EP")
+    peg = next(m for m in p["areas"]["pattern"] if m["label"] == "PEG")
     gg = next(m for m in p["areas"]["candle"] if m["label"] == "Gap & go")
     hammer = next(m for m in p["areas"]["candle"] if m["label"] == "Hammer")
-    assert g["id"] in ep["yields_to"] and g["id"] in gg["yields_to"] and hammer["yields_to"] == []
-    assert "EP" in g["hover"]["text"] and "Gap & go" in g["hover"]["text"]
+    assert g["id"] in peg["yields_to"] and g["id"] in gg["yields_to"] and hammer["yields_to"] == []
+    assert "Gap & go" in g["hover"]["text"]
     on = {m["id"]: (t, gh) for m, t, gh in compose.select_view(p, C.AREAS)}
-    assert ep["id"] not in on                                                  # gaps on: the EP hides whole
+    assert peg["id"] not in on                                                 # gaps on: the gap prints PEG, the marker hides
     assert on[gg["id"]] == (True, False)                                       # the candle keeps its glyph, not its text
     off = {m["id"] for m, _, _ in compose.select_view(p, ("sr", "trend", "pattern", "candle"))}
-    assert ep["id"] in off                                                     # gaps off: the EP is back
+    assert peg["id"] in off                                                    # gaps off: the marker is back
+
+
+def test_c3_a_catalyst_keeps_its_word_when_the_gap_does_not_print_it():
+    """NKE 4/1 (v7): an inferred report date. The gap draws no word (hover only), so the pattern's ER gap down marker
+    must not hide behind it: the word stays on the chart, the zone stays drawn."""
+    def pat(S, ctx):
+        return [marker("pattern", S, ctx.k - 25, "ER gap down", role="bear", at="high", anchors=("erd", S.t(ctx.k - 25)),
+                       yields=["gap:%s" % S.t(ctx.k - 25)])]
+
+    areas(pattern=pat, gap=lambda S, ctx: [gap(S, ctx.k - 25, ctx.close + 5, ctx.close + 9, role="resistance", show_label=False)])
+    p = run()
+    m = p["areas"]["pattern"][0]
+    assert m["yields_to"] == []
+    assert m["id"] in {x["id"] for x, _, _ in compose.select_view(p, C.AREAS)}
+
+
+def test_the_word_ep_never_validates():
+    """Owner 12/07: never "EP". The vocabulary refuses it, so the composer drops a mark that tries."""
+    areas(pattern=lambda S, ctx: [dict(marker("pattern", S, ctx.k - 25, "PEG", anchors=("x", S.t(ctx.k - 25))), label="EP")])
+    p = run()
+    assert p["areas"]["pattern"] == [] and any("EP" in d for d in p["debug"]["dropped"])
 
 
 # ---------------------------------------------------------------------------------------------------------------- C4
 
-def test_c4_a_gap_the_sr_band_covers_is_drawn_as_one_band():
-    """NVDA: R 159.98-164.27 over the 11/24 gap 159.98-165.05 is one band; the gap keeps its label."""
+def test_c4_is_retired_every_gap_is_drawn_and_the_sr_hover_names_it():
+    """v7 (owner 12/07: gaps like Deepvue): NVDA's 11/24 gap under R 159.98-164.27 is still drawn; the S/R hover names it."""
     def sr_find(S, ctx):
         c, a = ctx.close, ctx.atr
         return [sr("resistance", c + 3 * a, c + 4 * a, d0=S.t(ctx.k - 30))]
@@ -283,20 +363,25 @@ def test_c4_a_gap_the_sr_band_covers_is_drawn_as_one_band():
     areas(sr=sr_find, gap=lambda S, ctx: [gap(S, ctx.k - 8, ctx.close + 3 * ctx.atr, ctx.close + 4.2 * ctx.atr, role="resistance")])
     p = run()
     g = p["areas"]["gap"][0]
-    assert g["yields_to"] == [p["areas"]["sr"][0]["id"]]
-    assert {m["id"]: gh for m, _, gh in compose.select_view(p)}[g["id"]] is True
-    assert any(m["id"] == g["id"] for m, _, _ in compose.view_labels(p))       # the label stays
+    assert g["yields_to"] == []
+    assert {m["id"]: gh for m, _, gh in compose.select_view(p)}[g["id"]] is False
+    assert "sits in this zone" in p["areas"]["sr"][0]["hover"]["text"]
 
 
-def test_c4_leaves_a_big_gap_a_small_band_only_touches_and_a_level_inside_a_gap():
-    """ANF: a 16-point power gap with a 4-point S/R band over its top stays drawn; so does a gap with a level in it."""
-    def sr_find(S, ctx):
-        c, a = ctx.close, ctx.atr
-        return [sr("support", c - 3 * a, c - 2 * a, d0=S.t(ctx.k - 30)), sr("support", c - 8 * a, d0=S.t(ctx.k - 70))]
+def test_c9_an_unnamed_range_with_its_pivot_out_of_reach_is_not_drawn():
+    """TSLA 12/4 (v7 judge): a 48-week 'Base' with the pivot 21% over the close drew a box over the whole chart. Dropped
+    with its pivot; a named base with the same pivot stays."""
+    def pat(name):
+        def f(S, ctx):
+            top = ctx.close * 1.21
+            return [box(S, ctx.k - 200, ctx.k, top, ctx.close * 0.8, name=name), pivot(S, ctx.k - 200, top)]
+        return f
 
-    areas(sr=sr_find, gap=lambda S, ctx: [gap(S, ctx.k - 20, ctx.close - 8 * ctx.atr, ctx.close - 2.2 * ctx.atr, word="Power gap")])
+    areas(pattern=pat("Base"))
     p = run()
-    assert p["areas"]["gap"][0]["yields_to"] == []
+    assert p["areas"]["pattern"] == [] and any(r.startswith("C9 ") for r in p["debug"]["rules"])
+    areas(pattern=pat("Flat base"))
+    assert len(run()["areas"]["pattern"]) == 2
 
 
 # ---------------------------------------------------------------------------------------------------------------- C5
@@ -376,13 +461,16 @@ def test_c8_the_global_cap_holds_with_all_six_on_and_protects_the_pattern_and_ne
     assert len(phone) <= C.BUDGET["phone"]["global"]
 
 
-def test_per_area_cap_keeps_the_highest_priority_and_trend_two_lines_or_one_channel():
+def test_per_area_cap_keeps_the_highest_priority_and_trend_up_to_two_channels():
     ms = [{"id": "x%d" % i, "type": "level", "priority": p} for i, p in enumerate((10, 90, 50, 70, 30))]
     assert [m["id"] for m in compose.cap_area("sr", ms, 3)] == ["x1", "x2", "x3"]
     ch = {"id": "c", "type": "channel", "priority": 60}
     l1, l2 = {"id": "a", "type": "line", "priority": 90}, {"id": "b", "type": "line", "priority": 50}
     assert [m["id"] for m in compose.cap_area("trend", [ch, l1, l2], 2)] == ["a", "b"]
-    assert [m["id"] for m in compose.cap_area("trend", [dict(ch, priority=95), l1, l2], 2)] == ["c"]
+    assert [m["id"] for m in compose.cap_area("trend", [dict(ch, priority=95), l1, l2], 2)] == ["c", "a"]
+    assert [m["id"] for m in compose.cap_area("trend", [ch, l1, l2], 4)] == ["c", "a", "b"]       # v7: drawn together
+    chs = [{"id": "c%d" % i, "type": "channel", "priority": 90 - i} for i in range(3)]
+    assert [m["id"] for m in compose.cap_area("trend", chs + [l2], 4)] == ["c0", "c1", "b"]        # at most 2 channels
 
 
 # --------------------------------------------------------------------------------------------------------- read line
@@ -421,9 +509,9 @@ def test_read_line_drops_the_last_slot_rather_than_cut_a_word():
 
 # ------------------------------------------------------------------------------------------------ the payload as a whole
 
-def test_no_two_areas_draw_the_same_price_without_a_rule_linking_them():
-    """BUILD-PLAN U7: horizontal marks of different areas at one price are absorbed (C1) or linked by yields_to (C4).
-    Same price = two lines within 0.25 ATR, or a gap that an S/R band covers for 60% or more of its height."""
+def test_no_two_areas_draw_the_same_line_without_a_rule_linking_them():
+    """BUILD-PLAN U7: two horizontal LINES of different areas at one price (within 0.25 ATR) are absorbed (C1) or linked
+    by yields_to. v7: a gap under an S/R band is drawn on purpose (Deepvue), so gaps are exempt."""
     def sr_find(S, ctx):
         c, a = ctx.close, ctx.atr
         return [sr("resistance", c + 5 * a - 0.1 * a, d0=S.t(ctx.k - 40)), sr("support", c - 3 * a, c - 2 * a, d0=S.t(ctx.k - 30))]
@@ -433,19 +521,15 @@ def test_no_two_areas_draw_the_same_price_without_a_rule_linking_them():
           gap=lambda S, ctx: [gap(S, ctx.k - 10, ctx.close - 3 * ctx.atr, ctx.close - 2.1 * ctx.atr)])
     p = run()
     atr = p["debug"]["atr"]
-    hz = [m for a in C.AREAS for m in p["areas"][a] if compose.interval(m)]
+    hz = [m for a in C.AREAS for m in p["areas"][a] if compose.interval(m) and m["area"] != "gap"]
     for i, a in enumerate(hz):
         for b in hz[i + 1:]:
             if a["area"] == b["area"]:
                 continue
             (alo, ahi), (blo, bhi) = compose.interval(a), compose.interval(b)
-            same_line = alo == ahi and blo == bhi and abs(alo - blo) <= 0.25 * atr
-            g, s = (a, b) if a["area"] == "gap" else (b, a) if b["area"] == "gap" else (None, None)
-            covered = g is not None and (min(compose.interval(s)[1], g["hi"]) - max(compose.interval(s)[0], g["lo"])
-                                         >= 0.6 * (g["hi"] - g["lo"]))
-            if same_line or covered:
+            if alo == ahi and blo == bhi and abs(alo - blo) <= 0.25 * atr:
                 assert b["id"] in a["yields_to"] or a["id"] in b["yields_to"], (a["id"], b["id"])
-    assert p["areas"]["gap"][0]["yields_to"]                                    # the fixture did exercise C4
+    assert p["areas"]["gap"][0]["yields_to"] == []                             # v7: the gap is drawn
 
 
 def test_a_box_drawn_as_two_rails_becomes_the_contracts_corner_list():
@@ -467,23 +551,17 @@ def test_yields_to_a_mark_outside_the_payload_is_dropped_and_a_shared_gap_label_
     assert g["detail"]["show_label"] is True and g["label"] == C.gap_label("Gap", g["d0"])     # its own label now
 
 
-def test_a_shared_gap_label_splits_when_one_band_hides_behind_sr_and_stays_when_both_draw():
-    """HOOD: 'Gaps 11/16 + 12/3' where the 12/3 band sits inside R 73.26-75.87 (C4): each gap names itself."""
-    def gp(S, ctx, lo2):
+def test_a_shared_gap_label_stays_when_both_bands_draw_even_inside_an_sr_zone():
+    """v7: C4 no longer hides a gap behind an S/R band, so a 'Gaps M/D + M/D' pair keeps its shared label."""
+    def gp(S, ctx):
         d1, d2 = S.t(ctx.k - 15), S.t(ctx.k - 5)
         lab = C.gaps_label(d1, d2)
         c, a = ctx.close, ctx.atr
         return [gap(S, ctx.k - 15, c + 4.1 * a, c + 5 * a, role="resistance", label=lab),
-                gap(S, ctx.k - 5, lo2(c, a), lo2(c, a) + 0.6 * a, role="resistance", label=lab, show_label=False,
+                gap(S, ctx.k - 5, c + 3 * a, c + 3.6 * a, role="resistance", label=lab, show_label=False,
                     shared_with="gap:%s" % d1)]
 
-    def sr_find(S, ctx):
-        return [sr("resistance", ctx.close + 2 * ctx.atr, ctx.close + 4 * ctx.atr, d0=S.t(ctx.k - 40))]
-
-    areas(sr=sr_find, gap=lambda S, ctx: gp(S, ctx, lambda c, a: c + 3 * a))        # second gap inside the R zone
-    p = run()
-    assert [m["label"] for m in p["areas"]["gap"]] == [C.gap_label("Gap", m["d0"]) for m in p["areas"]["gap"]]
-    areas(sr=lambda S, ctx: [], gap=lambda S, ctx: gp(S, ctx, lambda c, a: c + 5.2 * a))   # no S/R: both bands draw
+    areas(sr=lambda S, ctx: [sr("resistance", ctx.close + 2 * ctx.atr, ctx.close + 4 * ctx.atr, d0=S.t(ctx.k - 40))], gap=gp)
     p = run()
     assert len({m["label"] for m in p["areas"]["gap"]}) == 1 and p["areas"]["gap"][0]["label"].startswith("Gaps ")
 
@@ -504,3 +582,240 @@ def test_opts_reach_every_area_as_ctx_opts():
     areas(gap=lambda S, ctx: seen.append(ctx.opts) or [])
     run(opts={"earnings": ["2025-03-04"]})
     assert seen == [{"earnings": ["2025-03-04"]}]
+
+
+# ------------------------------------------------------------------------- v9 display round (C13, the view numbers)
+
+def _keyed(m, key, why=None, dist=0.0):
+    m["detail"].update(key=key, key_why=why, dist_atr=dist, dist_open_atr=dist, sliver=False)
+    return m
+
+
+def test_c13_the_gap_the_setup_sits_on_is_key_and_keys_stay_at_three():
+    """Owner 12/08: the ALL view shows the live gap(s) nearest price, or the gap the setup sits on, max 3."""
+    def pat(S, ctx):
+        c, a = ctx.close, ctx.atr
+        b = box(S, ctx.k - 30, ctx.k, c + 2 * a, c - 6 * a)
+        b["detail"]["low"] = c - 6 * a
+        return [b, pivot(S, ctx.k - 30, c + 2 * a)]
+
+    def gp(S, ctx):
+        c, a = ctx.close, ctx.atr
+        return [_keyed(gap(S, ctx.k - 5, c - 0.6 * a, c - 0.2 * a, show_label=False), True, "near", 0.2),
+                _keyed(gap(S, ctx.k - 8, c - 1.3 * a, c - 0.9 * a, show_label=False), True, "near", 0.9),
+                _keyed(gap(S, ctx.k - 12, c - 1.8 * a, c - 1.4 * a, show_label=False), True, "near", 1.4),
+                _keyed(gap(S, ctx.k - 40, c - 6.5 * a, c - 5.8 * a, show_label=False), False, None, 5.8),   # the base low
+                _keyed(gap(S, ctx.k - 60, c - 12 * a, c - 11 * a, show_label=False), False, None, 11.0)]
+
+    areas(pattern=pat, gap=gp)
+    p = run()
+    g = {m["d0"]: m["detail"] for m in p["areas"]["gap"]}
+    dates = sorted(g)
+    under, far = g[dates[1]], g[dates[0]]
+    assert (under["key"], under["key_why"]) == (True, "setup")
+    assert far["key"] is False
+    assert sum(1 for d in g.values() if d["key"]) == compose.KEY_GAPS_MAX
+    assert g[dates[2]]["key"] is False                       # the farthest "near" key made room
+    assert any(r.startswith("C13 ") for r in p["debug"]["rules"])
+
+
+def test_c13_leaves_a_gap_alone_when_no_setup_sits_on_it():
+    def pat(S, ctx):
+        c, a = ctx.close, ctx.atr
+        b = box(S, ctx.k - 30, ctx.k, c + 2 * a, c - 2 * a)
+        b["detail"]["low"] = c - 2 * a
+        return [b]
+
+    areas(pattern=pat, gap=lambda S, ctx: [_keyed(gap(S, ctx.k - 40, ctx.close - 9 * ctx.atr, ctx.close - 8 * ctx.atr,
+                                                      show_label=False), False, None, 8.0)])
+    assert run()["areas"]["gap"][0]["detail"]["key"] is False
+
+
+def test_the_all_view_draws_key_gaps_only_and_the_gaps_view_the_full_deepvue_set():
+    def gp(S, ctx):
+        c, a = ctx.close, ctx.atr
+        return [_keyed(gap(S, ctx.k - 10, c - 1.0 * a, c - 0.5 * a, show_label=False), True, "near", 0.5),
+                _keyed(gap(S, ctx.k - 80, c - 9 * a, c - 8 * a, show_label=False), False, None, 8.0)]
+
+    areas(gap=gp)
+    p = run()
+    key = [m["id"] for m in p["areas"]["gap"] if m["detail"]["key"]]
+    every = sorted(m["id"] for m in p["areas"]["gap"])
+    assert len(key) == 1 and len(every) == 2
+    assert [m["id"] for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS) if m["area"] == "gap"] == key
+    assert [m["id"] for m, _, _ in compose.select_view(p, C.AREAS) if m["area"] == "gap"] == key
+    assert sorted(m["id"] for m, _, _ in compose.select_view(p, ("gap",))) == every
+    for m in p["areas"]["gap"]:                               # an older payload without the field keeps them all
+        m["detail"].pop("key")
+    assert sorted(m["id"] for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS) if m["area"] == "gap") == every
+
+
+def test_default_view_bars_is_six_months_widened_to_hold_the_current_pattern():
+    bars = [{"t": "2020-%02d-%02d" % (1 + k // 28, 1 + k % 28), "o": 1, "h": 1, "l": 1, "c": 1} for k in range(300)]
+
+    def base(start, current=True):
+        return {"type": "box", "detail": {"start": bars[start]["t"], "current": current}}
+
+    assert (compose.DEFAULT_VIEW_BARS, compose.VIEW_MAX_BARS, compose.PROJ_MAX_BARS) == (126, 200, 10)   # v11: 15 -> 10
+    assert compose.default_view_bars({"bars": bars, "areas": {"pattern": []}}) == 126
+    assert compose.default_view_bars({"bars": bars, "areas": {"pattern": [base(300 - 150)]}}) == 150 + compose.VIEW_PAD_BARS
+    assert compose.default_view_bars({"bars": bars, "areas": {"pattern": [base(5)]}}) == compose.VIEW_MAX_BARS
+    assert compose.default_view_bars({"bars": bars, "areas": {"pattern": [base(5, current=False)]}}) == 126
+    assert compose.default_view_bars({"bars": bars[:60], "areas": {}}) == 60
+
+
+def test_no_at_mark_text_over_the_last_ten_bars():
+    assert compose.EDGE_BARS == 10
+    areas(cycle=lambda S, ctx: [marker("cycle", S, ctx.k - 7, "Wedge pop", anchors=(S.t(ctx.k - 7), "wp")),
+                                marker("cycle", S, ctx.k - 30, "Reversal ext.", anchors=(S.t(ctx.k - 30), "rev"))])
+    p = run()
+    zones = {m["label"]: z for m, _, z in compose.view_labels(p, C.AREAS)}
+    assert zones == {"Wedge pop": "edge", "Reversal ext.": "normal"}
+
+
+# ---------------------------------------------------------------------------------------------------- C14 / C15 (v11)
+
+def test_c14a_two_same_side_lines_meeting_at_the_right_edge_are_one_and_a_pennant_keeps_both():
+    """Judge 12/08 defect 3: two "Downtrend line" labels on one chart. Same direction within 1 ATR at the right edge:
+    the higher priority stays. A falling and a rising line meeting at a pennant's apex are two lines."""
+    def tr(S, ctx):
+        k, c, a = ctx.k, ctx.close, ctx.atr
+        hi = line(S, k - 60, c + 12 * a, k - 10, c + 2 * a, role="resistance", label="Downtrend line", anchor="hi",
+                  priority=78)
+        lo = line(S, k - 40, c + 8.3 * a, k - 12, c + 2.7 * a, role="resistance", label="Downtrend line", anchor="lo",
+                  priority=68)
+        far = line(S, k - 60, c + 20 * a, k - 10, c + 10 * a, role="resistance", label="Downtrend line", anchor="far",
+                   priority=58)
+        for m in (hi, lo, far):
+            m["detail"] = dict(m["detail"], trend="down")
+        return [hi, lo, far]
+
+    areas(trend=tr)
+    p = run()
+    assert sorted(ids(p, "trend")) == ["trend:far", "trend:hi"]
+    assert any(r.startswith("C14a ") for r in p["debug"]["rules"])
+
+    def pennant(S, ctx):
+        k, c, a = ctx.k, ctx.close, ctx.atr
+        top = line(S, k - 30, c + 4 * a, k - 5, c + 0.6 * a, role="resistance", label="Downtrend line", anchor="top")
+        bot = line(S, k - 30, c - 4 * a, k - 5, c - 0.4 * a, role="support", label="Uptrend line", anchor="bot")
+        top["detail"] = dict(top["detail"], trend="down")
+        bot["detail"] = dict(bot["detail"], trend="up")
+        return [top, bot]
+
+    areas(trend=pennant)
+    assert sorted(ids(run(), "trend")) == ["trend:bot", "trend:top"]
+
+
+def test_c14b_a_line_at_a_levels_price_takes_the_place_of_that_level_unless_it_is_structural():
+    """A line AND a level at the same price say one thing: the (unstructural) level goes, the line stays."""
+    def tr(S, ctx):
+        k, c, a = ctx.k, ctx.close, ctx.atr
+        return [line(S, k - 60, c + 3 * a, k - 10, c + 3.1 * a, role="resistance", label="Resistance line", anchor="top")]
+
+    def lv(S, ctx):
+        c, a = ctx.close, ctx.atr
+        return [sr("resistance", c + 3.05 * ctx.atr, d0=S.t(ctx.k - 60)), sr("support", c - 4 * a, d0=S.t(ctx.k - 80))]
+
+    areas(trend=tr, sr=lv)
+    p = run()
+    assert ids(p, "trend") == ["trend:top"]
+    assert [m["role"] for m in p["areas"]["sr"]] == ["support"]
+
+    def lv_struct(S, ctx):
+        m = sr("resistance", ctx.close + 3.05 * ctx.atr, d0=S.t(ctx.k - 60))
+        m["detail"] = dict(m["detail"], structural="pressing")
+        return [m]
+
+    areas(sr=lv_struct)
+    assert len(run()["areas"]["sr"]) == 1                 # the structural level stays beside the line
+
+
+def test_c14c_a_fresh_level_on_the_close_goes_an_old_or_structural_one_stays():
+    """Judge 12/08: "a level ON the current price". A level the last bars made (first test recent, < 3 tests) within
+    0.25 ATR of the close is dropped; an OLD level price has come back to, and the structural hold level, stay."""
+    def fresh(S, ctx):
+        m = sr("support", ctx.close - 0.1 * ctx.atr, d0=S.t(ctx.k - 3))
+        m["detail"] = dict(m["detail"], tests=[S.t(ctx.k - 3)])
+        return [m, sr("support", ctx.close - 5 * ctx.atr, d0=S.t(ctx.k - 90))]
+
+    areas(sr=fresh)
+    p = run()
+    assert len(p["areas"]["sr"]) == 1 and any(r.startswith("C14c ") for r in p["debug"]["rules"])
+
+    def old(S, ctx):
+        m = sr("support", ctx.close - 0.1 * ctx.atr, d0=S.t(ctx.k - 80))
+        m["detail"] = dict(m["detail"], tests=[S.t(ctx.k - 80), S.t(ctx.k - 2)])
+        return [m]
+
+    areas(sr=old)
+    assert len(run()["areas"]["sr"]) == 1
+
+    def held(S, ctx):
+        m = sr("support", ctx.close - 0.1 * ctx.atr, d0=S.t(ctx.k - 3))
+        m["detail"] = dict(m["detail"], tests=[S.t(ctx.k - 3)], structural="holding")
+        return [m]
+
+    areas(sr=held)
+    assert len(run()["areas"]["sr"]) == 1
+
+
+def test_c14d_two_horizontals_a_hair_apart_are_one_tag_and_the_pivot_wins():
+    """R just over the pivot (0.4 ATR) and two supports 0.3 ATR apart: the pivot and the higher priority
+    support stay; levels a full ATR apart both stay."""
+    def lv(S, ctx):
+        c, a = ctx.close, ctx.atr
+        return [sr("resistance", c + 3.4 * a, d0=S.t(ctx.k - 40)),
+                sr("support", c - 2 * a, d0=S.t(ctx.k - 60), priority=90),
+                sr("support", c - 2.3 * a, d0=S.t(ctx.k - 70), priority=80),
+                sr("support", c - 3.5 * a, d0=S.t(ctx.k - 90), priority=70)]
+
+    areas(sr=lv, pattern=lambda S, ctx: [pivot(S, ctx.k - 20, ctx.close + 3 * ctx.atr)])
+    p = run()
+    got = sorted(round((m["price"] - p["bars"][-1]["c"]) / p["debug"]["atr"], 1) for m in p["areas"]["sr"])
+    assert got == [-3.5, -2.0]
+    assert sum(1 for r in p["debug"]["rules"] if r.startswith("C14d ")) == 2
+
+
+def test_c15a_a_pivot_price_has_left_far_below_is_not_drawn_a_near_one_is():
+    """Judge 12/08 defect 5: a pivot left 50 points under price on a breakout day."""
+    def far(S, ctx):
+        return [pivot(S, ctx.k - 30, min(ctx.close - 4 * ctx.atr, ctx.close * 0.9))]
+
+    areas(pattern=far)
+    p = run()
+    assert p["areas"]["pattern"] == [] and any(r.startswith("C15a ") for r in p["debug"]["rules"])
+    areas(pattern=lambda S, ctx: [pivot(S, ctx.k - 30, ctx.close - 1 * ctx.atr)])
+    assert len(run()["areas"]["pattern"]) == 1
+
+
+def test_c15b_a_generic_range_box_over_the_whole_chart_is_not_drawn_a_named_one_is():
+    """Judge 12/08 defect 5: big generic "Base" boxes that add nothing. An unnamed box over GENERIC_BOX_BARS sessions
+    goes (its pivot, in reach, stays); a named base of the same span stays."""
+    def pat(name):
+        def f(S, ctx):
+            top = ctx.close + 2 * ctx.atr
+            return [box(S, ctx.k - 150, ctx.k, top, ctx.close - 6 * ctx.atr, name=name), pivot(S, ctx.k - 150, top)]
+        return f
+
+    areas(pattern=pat("Base"))
+    p = run()
+    assert [m["type"] for m in p["areas"]["pattern"]] == ["pivot"]
+    areas(pattern=pat("Flat base"))
+    assert sorted(m["type"] for m in run()["areas"]["pattern"]) == ["box", "pivot"]
+
+
+def test_view_labels_write_one_trend_label_per_text():
+    """v11: two lines that both say "Downtrend line" write the words once (chartIqPlan.planLabels mirrors it)."""
+    def tr(S, ctx):
+        k, c, a = ctx.k, ctx.close, ctx.atr
+        x = line(S, k - 80, c + 14 * a, k - 40, c + 8 * a, role="resistance", label="Downtrend line", anchor="x")
+        y = line(S, k - 60, c - 2 * a, k - 30, c - 6 * a, role="support", label="Downtrend line", anchor="y")
+        return [x, y]
+
+    areas(trend=tr)
+    p = run()
+    assert len(p["areas"]["trend"]) == 2
+    written = [m["label"] for m, _, _ in compose.view_labels(p) if m["area"] == "trend"]
+    assert written == ["Downtrend line"]
+

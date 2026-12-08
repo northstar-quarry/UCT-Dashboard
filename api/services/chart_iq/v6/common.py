@@ -33,8 +33,8 @@ ema = _series.ema
 sma = _series.sma
 wilder_atr = _series.wilder_atr
 
-WINDOW = 180          # the visible window every area selects within (bars older than this are context only)
-N_BARS = 520          # what the loader reads
+WINDOW = 252          # the visible window: one trading year (owner 12/07: "go back historically over 250 days")
+N_BARS = 1260         # what the loader reads: five years, so S/R and bases can reach multi-year history
 MIN_BARS = 30         # global floor (BUILD-PLAN 1.2): under it the payload is empty with a notice
 FLOORS = {"sr": 30, "trend": 40, "candle": 21, "cycle": 60, "pattern": 10, "gap": 11}     # BUILD-PLAN section 4
 SHORT_HISTORY_NOTICE = "◆ Chart IQ needs ~6 weeks of daily history"
@@ -201,7 +201,7 @@ class Ctx:
     asof: str                 # S.t(k): the as-of session
     k: int                    # as-of index = S.n - 1 (no area reads past it)
     w0: int                   # first index of the visible window: max(0, k - WINDOW + 1)
-    window: int               # WINDOW (180)
+    window: int               # WINDOW (252)
     regime: dict              # regime(S)
     atr: float                # S.atr[k]
     close: float              # S.c[k]
@@ -298,6 +298,8 @@ _BANNED = [
     (re.compile(r"\bsize\b|\bsizing\b", re.I), "size"),
     (re.compile(r"\bpositions?\b", re.I), "position"),
     (re.compile(r"\bwin[- ]?rate\b|\bhit[- ]?rate\b|\bexpectancy\b|\bprobabilit", re.I), "odds"),
+    (re.compile(r"\bEPs?\b"), "EP (say PEG, ER Gapper or HVE)"),
+    (re.compile(r"\bepisodic\b", re.I), "EP (say PEG, ER Gapper or HVE)"),
 ] + [(re.compile(r"\b%s\b" % p, re.I), "persona") for p in PERSONAS]
 
 _LABEL_FACTS = [
@@ -337,12 +339,23 @@ _N = r"[1-9]\d{0,2}"
 
 TREND_LABELS = ("Uptrend line", "Downtrend line", "Support line", "Resistance line", "Rising channel", "Falling channel")
 PATTERN_NAMES = ("Flat base", "Cup", "Cup w/ handle", "Double bottom", "Flag", "High tight flag", "PEG flag", "Base")
-SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivot", "EP")
+SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivot")   # v7: the old EP word is gone
 CANDLE_LABELS = ("Key reversal", "Oops reversal", "Engulfing", "Kicker", "Gap reversal", "Hammer", "Shooting star", "Doji",
                  "Gap & go", "Gap up", "Gap down", "Big volume", "Heavy selling", "Shakeout")
+# v7 candle library (owner 12/07: "much much better and more"): additive, every label <= 18 characters
+CANDLE_LABELS = CANDLE_LABELS + (
+    "Upside reversal", "Downside reversal", "Outside day", "Piercing line", "Dark cloud cover", "Morning star",
+    "Evening star", "Tweezer bottom", "Tweezer top", "Hanging man", "Inverted hammer", "Harami", "Harami cross",
+    "Dragonfly doji", "Gravestone doji", "Long-legged doji", "Marubozu", "3 white soldiers", "3 black crows",
+    "Undercut & reclaim", "HVE")
+# v8 (candle seat 12/07): the team's inside day is a candle read on the now bar (also a pattern setup label; C5 dedupes)
+CANDLE_LABELS = CANDLE_LABELS + ("Inside day",)
+# fix round (candle seat 12/07): the setup-bar reads on the now bar, with the trigger price
+CANDLE_LABELS = CANDLE_LABELS + ("Red day", "Undercut")
 CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
                 "Bear crossback")
-GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island")
+GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island",
+             "PEG", "ER Gapper", "HVE")       # v7 (owner 12/07): PEG / ER Gapper / HVE, never "EP"
 
 
 def _alt(xs):
@@ -360,6 +373,36 @@ LABEL_RES = {
     "cycle": re.compile(r"^(?:%s)$" % _alt(CYCLE_LABELS)),
     "gap": re.compile(r"^(?:(?:%s) %s|Gaps %s \+ %s)$" % (_alt(GAP_WORDS), _MD, _MD, _MD)),
 }
+
+# v7 pattern vocabulary (ADDITIVE, pattern area, owner 12/07: Deepvue's base names, Minervini VCP, classical patterns,
+# PEG / ER Gapper / HVE). The v6 forms above stay valid. The old "EP" setup word was REMOVED from the vocabulary and
+# is banned by check() (owner 12/07: "Dont use the word EP"), so no label, hover, note or read line can carry it.
+PATTERN_NAMES_V7 = ("Saucer", "Ascending base", "Base on base", "IPO base", "Consolidation", "Asc. triangle",
+                    "Desc. triangle", "Sym. triangle", "Falling wedge", "Rising wedge", "H&S top", "Inverse H&S")
+PATTERN_FLAGS_V7 = ("Pennant",)
+SETUP_LABELS_V7 = ("Pullback 10 EMA", "Pullback 21 EMA", "PEG", "ER Gapper", "HVE",
+                   "ER gap down", "Pullback 50-day")    # v7 fix round: an earnings gap DOWN is not an "ER Gapper"
+_PATTERN_V6_RX = LABEL_RES["pattern"]
+_PATTERN_V7_RX = re.compile(r"^(?:(?:%s) %sw|(?:%s) %s[dw]|VCP [1-9]T %sw|%s)$"
+                            % (_alt(PATTERN_NAMES_V7), _N, _alt(PATTERN_FLAGS_V7), _N, _N, _alt(SETUP_LABELS_V7)))
+
+
+class _EitherRx:
+    """match() against the v6 pattern vocabulary OR the v7 additions (label_ok only calls .match)."""
+
+    def __init__(self, *rxs):
+        self.rxs = rxs
+        self.pattern = "|".join(r.pattern for r in rxs)
+
+    def match(self, s):
+        for r in self.rxs:
+            m = r.match(s)
+            if m:
+                return m
+        return None
+
+
+LABEL_RES["pattern"] = _EitherRx(_PATTERN_V6_RX, _PATTERN_V7_RX)
 
 
 def label_ok(area: str, label: str) -> list:
@@ -417,25 +460,104 @@ def gaps_label(d1: str, d2: str) -> str:
 # --------------------------------------------------------------------------------------------------------------- style
 
 BUDGET = {
-    "desktop": {"sr": 4, "trend": 2, "pattern": 3, "candle": 4, "cycle": 6, "gap": 3, "global": 12},
-    "phone": {"sr": 2, "trend": 1, "pattern": 2, "candle": 1, "cycle": 2, "gap": 2, "global": 7},
+    # v7 (owner 12/07, 3.5/10 "more lines, more patterns, more candles"): caps raised; gap 50 = Deepvue's Gap Limit.
+    "desktop": {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "global": 90},
+    "phone": {"sr": 4, "trend": 2, "pattern": 2, "candle": 3, "cycle": 4, "gap": 8, "global": 20},
 }
 
-# C11, dark theme. The client's chartIqStyle.json (U8) must equal this table; this is the engine/gallery copy and the
-# test in U8 should compare the two rather than let either drift.
-STYLE = {
-    "support": {"color": "#3fb950", "width": 1.25, "opacity": 0.85, "band_fill": 0.10},
-    "resistance": {"color": "#f0716b", "width": 1.25, "opacity": 0.85, "band_fill": 0.10},
-    "trend": {"color": "#58a6ff", "width": 1.5, "channel_fill": 0.06, "broken_dash": [5, 3], "broken_opacity": 0.5},
-    "pattern": {"color": "#d2a8ff", "width": 1.25, "base_dash": [4, 3], "fill": 0},
-    "pivot": {"color": "#e3b341", "width": 1.25, "dash": [5, 3]},
-    "setup": {"color": "#e3b341", "glyph": "triangle-up", "at": "low"},
-    "candle_bull": {"color": "#3fb950", "glyph": "triangle-up", "at": "low"},
-    "candle_bear": {"color": "#f0716b", "glyph": "triangle-down", "at": "high"},
-    "candle_now": {"outline": "#ffffff", "outline_width": 1},
-    "cycle": {"color": "#c9d1d9", "glyph": "arrow"},
-    "ema10": {"color": "#c9d1d9", "width": 1, "opacity": 0.45},
-    "ema20": {"color": "#8b949e", "width": 1, "opacity": 0.45},
-    "gap": {"color": "#8b949e", "fill": 0.15, "target_line_opacity": 0.6, "min_height_px": 3},
-    "label": {"size_px": 11, "tag_size_px": 10.5, "tag_weight": 600, "halo": "#0d1117"},
-}
+# C11, dark theme, v7 (VISUAL.md; owner 12/07: Deepvue/TradingView dark, crisp, quiet). The ONE style table: the client's
+# app/src/components/chart/chartIq/chartIqStyle.json must equal it (tests/test_chart_iq_v6_style.py compares the two), and the
+# lab's v7/style7.py STYLE is its source (render7 / the review page). Change all three together.
+STYLE = {'theme': {'bg': '#0f1217',
+           'pane': '#0f1217',
+           'grid': '#1a1f27',
+           'axis_line': '#262c36',
+           'text': '#d1d4dc',
+           'muted': '#7d8590',
+           'faint': '#4b525d',
+           'font': 'Segoe UI',
+           'mono': 'Consolas',
+           'label_px': 11,
+           'tag_px': 11,
+           'header_px': 15,
+           'halo': '#0f1217',
+           'chip_bg': '#141922',
+           'chip_alpha': 0.92,
+           'crosshair': '#6e7681'},
+ 'candle': {'up': '#26a69a', 'down': '#ef5350', 'body_w': 0.68, 'wick_w': 1.0},
+ 'volume': {'up': '#26a69a', 'down': '#ef5350', 'alpha': 0.42, 'avg': '#8b949e', 'avg_alpha': 0.7, 'pane_frac': 0.17},
+ 'ma': {'ema10': {'color': '#5b9cf6', 'width': 1.0, 'alpha': 0.55, 'label': 'EMA 10'},
+        'ema21': {'color': '#b48ef5', 'width': 1.0, 'alpha': 0.5, 'label': 'EMA 21'},
+        'sma50': {'color': '#e8a33d', 'width': 1.3, 'alpha': 0.7, 'label': 'SMA 50'},
+        'sma200': {'color': '#c9d1d9', 'width': 1.5, 'alpha': 0.5, 'label': 'SMA 200'}},
+ 'sr': {'support': '#3fb950',
+        'resistance': '#f85149',
+        'level_w': 1.4,
+        'level_alpha': 0.9,
+        'band_fill': 0.075,
+        'band_edge_w': 1.0,
+        'band_edge_alpha': 0.45,
+        'broken_dash': [6, 4],
+        'broken_alpha': 0.45,
+        'test_dot_r': 2.2},
+ 'trend': {'color': '#e6edf3',
+           'width': 1.5,
+           'alpha': 0.9,
+           'proj_dash': [2, 3],
+           'proj_alpha': 0.55,
+           'proj_w': 1.1,
+           'channel_fill': 0.045,
+           'mid_dash': [1, 4],
+           'mid_alpha': 0.25,
+           'broken_dash': [6, 4],
+           'broken_alpha': 0.5,
+           'break_mark_r': 3.5,
+           'touch_dot_r': 2.4},
+ 'pattern': {'color': '#c792ea',
+             'width': 1.4,
+             'alpha': 0.95,
+             'forming_dash': [5, 3],
+             'pivot': '#ffcc4d',
+             'pivot_w': 1.4,
+             'pivot_dash': [6, 3],
+             'buy_zone_fill': 0.12,
+             'buy_zone_edge_alpha': 0.5,
+             'buy_zone_pct': 5.0,
+             'setup': '#ffcc4d',
+             'bear': '#f0716b',
+             'bear_alpha': 0.85},
+ 'candle_mark': {'bull': '#3fb950',
+                 'bear': '#f85149',
+                 'neutral': '#c9d1d9',
+                 'glyph_px': 7,
+                 'gap_px': 5,
+                 'pending_ring': '#ffffff'},
+ 'cycle': {'bull': '#56d4a0',
+           'bear': '#ff8a80',
+           'neutral': '#a5adb8',
+           'ribbon_px': 5,
+           'ribbon_alpha': 0.75,
+           'dot_r': 3.0},
+ 'gap': {'untagged': {'fill': '#9aa0a6', 'fill_alpha': 0.16, 'edge': '#9aa0a6', 'edge_alpha': 0.75, 'dash': None},
+         'tagged_up': {'fill': '#00ff00', 'fill_alpha': 0.12, 'edge': '#00ff00', 'edge_alpha': 0.9, 'dash': None},
+         'tagged_down': {'fill': '#ff0000', 'fill_alpha': 0.13, 'edge': '#ff0000', 'edge_alpha': 0.9, 'dash': None},
+         'today_up': {'fill': '#00e5ff', 'fill_alpha': 0.1, 'edge': '#00e5ff', 'edge_alpha': 0.95, 'dash': [2, 2]},
+         'today_down': {'fill': '#b26bff', 'fill_alpha': 0.12, 'edge': '#b26bff', 'edge_alpha': 0.95, 'dash': [2, 2]},
+         'edge_w': 1.0,
+         'min_px': 1.0},
+ 'tag': {'w_px': 118, 'h_px': 17, 'min_sep_px': 18, 'text_dark': '#0f1217', 'text_light': '#ffffff'},
+ 'z': {'grid': 0,
+       'gap': 1,
+       'sr_band': 2,
+       'buy_zone': 2,
+       'channel_fill': 2,
+       'ma': 3,
+       'candles': 5,
+       'sr_line': 6,
+       'trend': 6,
+       'pattern': 6,
+       'pivot': 7,
+       'ribbon': 7,
+       'marker': 8,
+       'label': 9,
+       'tags': 10}}

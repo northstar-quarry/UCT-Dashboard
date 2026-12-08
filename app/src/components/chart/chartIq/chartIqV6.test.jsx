@@ -1,12 +1,12 @@
 // Chart IQ v6 overlay rails (BUILD-PLAN U8): the marks really render through the chart's own coordinates, the tag column
-// never hides a tag, no at-mark text over the last 5 bars or under the tag column, yields_to follows the switches, log
+// never hides a tag, no at-mark text over the last 10 bars (v9; was 5) or under the tag column, yields_to follows the switches, log
 // mode hides trend, phone shows price-only tags, hover cards carry the engine's words, widths stay 1-1.5 px, and no
 // plan/odds words reach the DOM. The payload is SYNTHETIC (__fixtures__/syntheticV6.json).
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import FIX from './__fixtures__/syntheticV6.json'
-import ChartIqOverlay, { layoutTags, layoutLabels, monotonePath, textWidth, TAG_GAP } from './ChartIqOverlay'
-import { buildPlan, defaultAreas, AREAS, STYLE } from './chartIqPlan'
+import ChartIqOverlay, { layoutTags, layoutLabels, monotonePath, textWidth, TAG_GAP, arcPath, clipToPane, frameRange } from './ChartIqOverlay'
+import { buildPlan, defaultAreas, AREAS, STYLE, EDGE_BARS, PROJ_MAX_BARS } from './chartIqPlan'
 
 beforeAll(() => {
   globalThis.ResizeObserver = globalThis.ResizeObserver || class { observe() {} disconnect() {} }
@@ -20,11 +20,14 @@ const X = (t) => { const k = TIMES.indexOf(t); return k < 0 ? null : 10 + k * SP
 const PANE_H = 300
 const SCALE_W = 60
 
-function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) => (130 - p) * 6 } = {}) {
+function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) => (130 - p) * 6, payload = FIX } = {}) {
   const setVisibleRange = vi.fn()
+  const setVisibleLogicalRange = vi.fn()
+  const ts = { timeToCoordinate: X, options: () => ({ barSpacing: SPACING }), subscribeVisibleTimeRangeChange() {},
+    subscribeVisibleLogicalRangeChange() {}, unsubscribeVisibleTimeRangeChange() {}, unsubscribeVisibleLogicalRangeChange() {},
+    setVisibleLogicalRange }
   const chart = {
-    timeScale: () => ({ timeToCoordinate: X, options: () => ({ barSpacing: SPACING }), subscribeVisibleTimeRangeChange() {},
-      subscribeVisibleLogicalRangeChange() {}, unsubscribeVisibleTimeRangeChange() {}, unsubscribeVisibleLogicalRangeChange() {} }),
+    timeScale: () => ts,
     priceScale: () => ({ width: () => SCALE_W }),
   }
   const series = {
@@ -36,9 +39,9 @@ function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) =
   const el = document.createElement('div')
   Object.defineProperty(el, 'clientWidth', { value: width })
   Object.defineProperty(el, 'clientHeight', { value: 400 })
-  const plan = buildPlan(FIX, TIMES, areas)
+  const plan = buildPlan(payload, TIMES, areas)
   const r = render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={CANDLES} />)
-  return { ...r, setVisibleRange, width }
+  return { ...r, setVisibleRange, setVisibleLogicalRange, width, plan, chart, series, el }
 }
 
 function labelBoxes(root) {
@@ -61,17 +64,20 @@ describe('the overlay draws v6 marks through the chart', () => {
     expect(container.querySelectorAll('[data-chart-iq-marker]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-chart-iq-series]')).toHaveLength(0)
     const pivot = container.querySelector('[data-chart-iq-line="pivot"] path')
-    expect(pivot.getAttribute('stroke')).toBe(STYLE.pivot.color)
-    expect(pivot.getAttribute('stroke-dasharray')).toBe('5 3')
+    expect(pivot.getAttribute('stroke')).toBe(STYLE.pattern.pivot)
+    expect(pivot.getAttribute('stroke-dasharray')).toBe('6 3')
+    expect(container.querySelector('[data-chart-iq-buyzone]')).not.toBeNull()       // the pivot's 5% buy zone
+    expect(container.querySelector('[data-chart-iq-band="gap"]').getAttribute('data-gap-state')).toBe('untagged')
+    expect(container.querySelector('[data-chart-iq-event="PEG"]')).not.toBeNull()   // the gap-day word
   })
   it('a level is drawn at the chart\'s own y for its price and runs to the price scale', () => {
     const { container } = mount()
     const d = container.querySelector('[data-mark-id="sr:104.00"] path').getAttribute('d')
     expect(d).toBe(`M ${X(FIX.areas.sr[0].d0)} ${(130 - 104) * 6} H ${800 - SCALE_W}`)
   })
-  it('the trendline runs 3 bars past the last bar', () => {
+  it('the trendline projection runs 3 bars past the last bar', () => {
     const { container } = mount()
-    const d = container.querySelector('[data-chart-iq-line="line"] path').getAttribute('d')
+    const d = container.querySelector('[data-chart-iq-line="line"] path[data-proj]').getAttribute('d')
     const xs = [...d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]))
     expect(Math.max(...xs)).toBe(X(TIMES[TIMES.length - 1]) + 3 * SPACING)
   })
@@ -81,11 +87,11 @@ describe('the overlay draws v6 marks through the chart', () => {
     expect(container.querySelectorAll('[data-chart-iq-series]')).toHaveLength(2)
     expect(container.querySelectorAll('[data-mark-id]').length).toBeLessThanOrEqual(FIX.budget.desktop.global)
     const now = container.querySelector('[data-mark-id="candle:2026-11-20"] path')
-    expect(now.getAttribute('stroke')).toBe(STYLE.candle_now.outline)
+    expect(now.getAttribute('stroke')).toBe(STYLE.candle_mark.pending_ring)
   })
   it('line widths stay 1-1.5 px', () => {
     const { container } = mount({ areas: ALL })
-    const drawn = [...container.querySelectorAll('[data-chart-iq-line] path, [data-chart-iq-shape] path, [data-chart-iq-band] line, [data-chart-iq-series]')]
+    const drawn = [...container.querySelectorAll('[data-chart-iq-line] path, [data-chart-iq-shape] path, [data-chart-iq-band] path, [data-chart-iq-series]')]
       .filter((p) => p.getAttribute('stroke') && p.getAttribute('stroke') !== 'transparent' && p.getAttribute('stroke') !== 'none')
     expect(drawn.length).toBeGreaterThan(5)
     for (const p of drawn) {
@@ -97,9 +103,10 @@ describe('the overlay draws v6 marks through the chart', () => {
 
 describe('label placement (C5, C6)', () => {
   for (const [name, areas] of [['default', defaultAreas()], ['all six', ALL]]) {
-    it(`${name}: no label over the last 5 bars or under the tag column, and no two labels overlap`, () => {
+    it(`${name}: no label over the last 10 bars or under the tag column, and no two labels overlap`, () => {
       const { container, width } = mount({ areas })
-      const edge0 = X(TIMES[TIMES.length - 5]) - SPACING / 2
+      expect(EDGE_BARS).toBe(10)
+      const edge0 = X(TIMES[TIMES.length - EDGE_BARS]) - SPACING / 2
       const edge1 = X(TIMES[TIMES.length - 1]) + SPACING / 2
       const tagLeft = Math.min(...[...container.querySelectorAll('[data-chart-iq-tag] rect')].map((r) => Number(r.getAttribute('x'))))
       const boxes = labelBoxes(container)
@@ -134,12 +141,12 @@ describe('label placement (C5, C6)', () => {
 })
 
 describe('yields_to follows the switches (C3)', () => {
-  it('the EP marker is hidden while Gaps is on and reappears when it is switched off', () => {
+  it('the PEG marker is hidden while Gaps (which prints PEG) is on and reappears when it is switched off', () => {
     const on = mount({ areas: { ...defaultAreas() } })
-    expect(on.container.querySelector('[data-mark-id="pattern:2026-11-10:ep"]')).toBeNull()
+    expect(on.container.querySelector('[data-mark-id="pattern:2026-11-10:peg"]')).toBeNull()
     on.unmount()
     const off = mount({ areas: { ...defaultAreas(), gap: false } })
-    expect(off.container.querySelector('[data-mark-id="pattern:2026-11-10:ep"]')).not.toBeNull()
+    expect(off.container.querySelector('[data-mark-id="pattern:2026-11-10:peg"]')).not.toBeNull()
     expect(off.container.querySelector('[data-chart-iq-band="gap"]')).toBeNull()
   })
 })
@@ -227,11 +234,63 @@ describe('bowl curve', () => {
   })
 })
 
-describe('chartIqStyle.json is the C11 table', () => {
-  it('names the plan\'s colours', () => {
-    expect(STYLE.support.color).toBe('#3fb950'); expect(STYLE.resistance.color).toBe('#f0716b')
-    expect(STYLE.trend.color).toBe('#58a6ff'); expect(STYLE.pattern.color).toBe('#d2a8ff')
-    expect(STYLE.pivot.color).toBe('#e3b341'); expect(STYLE.gap.color).toBe('#8b949e')
-    expect(STYLE.ema10.color).toBe('#c9d1d9'); expect(STYLE.ema20.color).toBe('#8b949e')
+describe('chartIqStyle.json is the v7 table', () => {
+  it('names the v7 colours (VISUAL.md; equal to common.STYLE, tests/test_chart_iq_v6_style.py)', () => {
+    expect(STYLE.sr.support).toBe('#3fb950'); expect(STYLE.sr.resistance).toBe('#f85149')
+    expect(STYLE.trend.color).toBe('#e6edf3'); expect(STYLE.pattern.color).toBe('#c792ea')
+    expect(STYLE.pattern.pivot).toBe('#ffcc4d'); expect(STYLE.gap.untagged.edge).toBe('#9aa0a6')
+    expect(STYLE.gap.tagged_up.edge).toBe('#00ff00'); expect(STYLE.gap.tagged_down.edge).toBe('#ff0000')
+    expect(STYLE.gap.today_up.edge).toBe('#00e5ff'); expect(STYLE.gap.today_down.edge).toBe('#b26bff')
+  })
+})
+
+describe('v9 display round (judge 12/08 defects 3-5): shapes, projections, framing, chips', () => {
+  it('a base draws as a box (one closed rectangle), never a zigzag through its pivots, and no pivot dots', () => {
+    const { container } = mount()
+    const g = container.querySelector('[data-chart-iq-shape="box"]')
+    const d = g.querySelector('path').getAttribute('d')
+    expect((d.match(/L/g) || []).length).toBe(4)                         // M + 4 L: the rectangle
+    expect(g.querySelectorAll('circle')).toHaveLength(0)
+  })
+  it('a cup draws as one arc (two curves), not a polyline', () => {
+    const d = arcPath({ x: 0, y: 10 }, { x: 50, y: 100 }, { x: 100, y: 12 })
+    expect(d.startsWith('M 0 10')).toBe(true)
+    expect((d.match(/C/g) || []).length).toBe(2)
+    expect(d).not.toMatch(/ L /)
+    expect(d.endsWith('100 12')).toBe(true)
+  })
+  it('a projection stops where its line leaves the price pane', () => {
+    const along = (x) => 100 - x                                         // price falls 1 per px
+    const toY = (p) => (130 - p) * 6                                      // y = 180 + 6x: off a 300 px pane past x = 20
+    expect(clipToPane(0, 100, along, toY, 300)).toBe(20)
+    expect(clipToPane(0, 10, along, toY, 300)).toBe(10)                  // on the pane all the way: the full reach
+    expect(clipToPane(30, 60, along, toY, 300)).toBe(30)                  // already off: no projection
+  })
+  it(`a projection never runs past ${PROJ_MAX_BARS} bars, whatever extend_bars says`, () => {
+    const p = JSON.parse(JSON.stringify(FIX))
+    const tr = p.areas.trend.find((m) => m.type === 'line')
+    tr.detail = { ...(tr.detail || {}), extend_bars: 60 }
+    const { container } = mount({ payload: p, width: 2000 })
+    const d = container.querySelector('[data-chart-iq-line="line"] path[data-proj]')
+    if (d) {
+      const xs = [...d.getAttribute('d').matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]))
+      expect(Math.max(...xs)).toBeLessThanOrEqual(X(TIMES[TIMES.length - 1]) + PROJ_MAX_BARS * SPACING + 1e-6)
+    }
+  })
+  it('the chart opens on the plan\'s default frame once per payload, then leaves the user\'s pan / zoom alone', () => {
+    expect(frameRange(1260, 126)).toEqual({ from: 1260 - 126 - 0.5, to: 1259 + 3 })
+    expect(frameRange(60, 126)).toEqual({ from: -0.5, to: 62 })           // fewer bars than the frame: all of them
+    expect(frameRange(0, 126)).toBeNull()
+    const { setVisibleLogicalRange, rerender, chart, series, el, plan } = mount()
+    expect(setVisibleLogicalRange).toHaveBeenCalledTimes(1)
+    expect(setVisibleLogicalRange.mock.calls[0][0]).toEqual(frameRange(TIMES.length, plan.viewBars))
+    rerender(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={CANDLES} />)
+    expect(setVisibleLogicalRange).toHaveBeenCalledTimes(1)
+  })
+  it('a pattern chip never covers a candle (layoutLabels `avoid`)', () => {
+    const candle = { x0: 0, x1: 100, y0: 0, y1: 40 }
+    const [a] = layoutLabels([{ text: 'Flat base 3w', pad: 10, avoid: [candle],
+      slots: [{ x: 10, y: 20, anchor: 'start' }, { x: 10, y: 80, anchor: 'start' }] }], 400, 300, { measure: () => 60 })
+    expect(a).toMatchObject({ y: 80, hidden: false })
   })
 })

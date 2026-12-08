@@ -6,6 +6,7 @@ restates nothing. Tests assert against this file.
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Optional
 
@@ -21,7 +22,7 @@ CYCLE_TONES = ("bull", "bear", "neutral")
 AREA_TYPES = {
     "sr": ("level", "band"),
     "trend": ("line", "channel"),
-    "pattern": ("box", "bowl", "w", "pivot", "marker"),
+    "pattern": ("box", "bowl", "w", "pivot", "marker", "line"),    # v7 additive: "line" = a past base's outline
     "candle": ("marker",),
     "cycle": ("marker",),
     "gap": ("band",),
@@ -176,7 +177,7 @@ def validate_mark(m, asof: Optional[str] = None, dates: Optional[set] = None) ->
 
 
 def area_cap(area: str, marks: list, budget: Optional[dict] = None) -> list:
-    """Problems with one area's count against the desktop budget (trend: 2 lines OR 1 channel)."""
+    """Problems with one area's count against the desktop budget (trend v7: up to the cap, at most 2 channels)."""
     cap = (budget or C.BUDGET)["desktop"][area]
     p = []
     if len(marks) > cap:
@@ -184,8 +185,8 @@ def area_cap(area: str, marks: list, budget: Optional[dict] = None) -> list:
     if area == "trend":
         ch = sum(1 for m in marks if isinstance(m, dict) and m.get("type") == "channel")
         ln = sum(1 for m in marks if isinstance(m, dict) and m.get("type") == "line")
-        if ch > 1 or (ch and ln):
-            p.append("trend: 2 lines OR 1 channel (got %d channels, %d lines)" % (ch, ln))
+        if ch > 2:
+            p.append("trend: at most 2 channels (got %d channels, %d lines)" % (ch, ln))
     return p
 
 
@@ -253,6 +254,10 @@ def validate(payload) -> list:
             for s in (v if isinstance(v, list) else [v]):
                 if isinstance(s, str):
                     p += ["card.%s: %s" % (k, x) for x in C.check(s)]
+    try:                                          # the router returns this dict through a JSON encoder
+        json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        p.append("payload is not JSON-safe: %s" % e)
     budget = payload.get("budget")
     if budget != C.BUDGET:
         p.append("budget must be common.BUDGET")

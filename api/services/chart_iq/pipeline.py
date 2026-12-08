@@ -232,7 +232,7 @@ def _analyze_v6(ticker, asof, opts):
     asof = asof or latest_day()
     if not asof:
         return {"error": "no daily bars available"}
-    bars = _daily(ticker, asof)
+    bars = _daily(ticker, asof, V6.C.N_BARS)
     if not bars:
         return {"error": "%s: no daily bars as of %s" % (ticker, asof)}
     last = bars[-1]["t"]
@@ -240,4 +240,41 @@ def _analyze_v6(ticker, asof, opts):
         return {"error": "%s: no daily bars since %s" % (ticker, last)}
     # The payload is the contract's whole (v6/contract.py): `bars` stays the full read, because marks anchored before the
     # visible window (an S/R level's first test, a trendline's origin) are sessions of THESE bars and validate against them.
+    opts = dict(opts or {})
+    if "earnings" not in opts:
+        er = earnings_dates(ticker, last)
+        if er:
+            opts["earnings"] = er
     return V6.analyze(ticker, asof=asof, bars=bars, opts=opts)
+
+
+def _earnings_path():
+    import os
+    return os.environ.get("CHART_IQ_EARNINGS_DB") or os.path.join(os.environ.get("DATA_DIR", "/data"), "calendar_dates.db")
+
+
+def earnings_dates(ticker, asof):
+    """Confirmed report dates for one ticker on or before `asof` (point in time: a future report date is never read),
+    from the platform's earnings calendar (calendar_dates.db, table calendar_date_history: the latest `report_date` and
+    the `prev_date` it replaced; v6 gap.confirmed_sessions treats two dates within 20 days as one rescheduled report).
+    The v6 gap and pattern areas print PEG / ER Gapper on these sessions; outside the span the dates cover they infer
+    the report calendar from the bars and say so. Fail-soft: [] when the file or the row is missing."""
+    import os
+    import sqlite3
+    p = _earnings_path()
+    if not os.path.exists(p):
+        return []
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % p.replace("\\", "/"), uri=True, timeout=2)
+        try:
+            row = con.execute("SELECT report_date, prev_date FROM calendar_date_history WHERE sym = ?",
+                              (ticker,)).fetchone()
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001  a missing calendar never takes the chart down
+        return []
+    out = []
+    for d in row or ():
+        if isinstance(d, str) and len(d) >= 10 and d[:10] <= asof and d[:10] not in out:
+            out.append(d[:10])
+    return sorted(out)
