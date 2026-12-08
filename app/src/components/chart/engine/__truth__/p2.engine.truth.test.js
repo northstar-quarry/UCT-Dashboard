@@ -512,11 +512,12 @@ describe('P2 engine — the remaining ops and guards', () => {
   // ⭐ OVERNIGHT D: 24 → 26 (set_table, remove_table — the existing chart-table renderer).
   // ⭐ OVERNIGHT E: 26 → 28 (set_input, remove_input — the existing member inputs).
   // ⭐ BATCH 2: 28 → 29 (set_color_states — the existing palette colour modes).
-  it('OP RAIL — the schema names exactly the 29 ops the engine implements', async () => {
+  // ⭐ VISUAL STEP 6: 29 → 30 (set_style_preset — a named look, expanded to the existing set_style).
+  it('OP RAIL — the schema names exactly the 30 ops the engine implements', async () => {
     const { OP_NAMES } = await import('../../builder/authoring/patchValidate')
     const { HANDLED_OPS } = await import('../../builder/authoring/applyPatch')
     expect([...OP_NAMES].sort()).toEqual([...HANDLED_OPS].sort())
-    expect(OP_NAMES).toHaveLength(29)
+    expect(OP_NAMES).toHaveLength(30)
   })
 
   it('REMOVE CLAUSE / PLACEMENT / REMOVE MARKER / REMOVE PAINT / CANCEL — each is an explicit, reversible op (EXACT)', () => {

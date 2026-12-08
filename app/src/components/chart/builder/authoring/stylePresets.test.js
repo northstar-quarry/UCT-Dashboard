@@ -10,6 +10,14 @@ import { contrastRatio } from '../../engine/oklab'
 const P = (src) => { const r = parseFormula(src); if (!r.ok) throw new Error(`${src}: ${r.error}`); return r.ast }
 const env = (rev, ops) => ({ contract: 'uct.authoring.patch/1', baseRevision: rev, ops, assumptions: [] })
 const GATE = { tf: 'D', symbol: 'AAPL' }
+// ⭐ (house palette, step 5) a created line's colour and width live in its inputs (`$fastColor`): the look a member
+// sees is the input's default, so that is what a preset must have changed
+const shown = (def, plot, field) => {
+  const v = plot[field]
+  if (typeof v !== 'string' || !v.startsWith('$')) return v
+  const input = (def.inputs || []).find((i) => i.key === v.slice(1))
+  return input ? input.default : undefined
+}
 const create = { op: 'create', name: 'Three averages', placement: 'price', outputs: [
   { key: 'fast', label: 'EMA 10', tree: P('ema(close, 10)') },
   { key: 'mid', label: 'EMA 30', tree: P('ema(close, 30)') },
@@ -51,11 +59,12 @@ describe('step 6: set_style_preset restyles the visible lines only', () => {
     expect(validatePatchShape(env(0, ops)).ok).toBe(true)
     const r = applyPatch(null, env(0, ops), { gateCtx: GATE })
     expect(r.status, JSON.stringify(r.errors)).toBe('applied')
-    const by = Object.fromEntries(r.definition.plots.map((p) => [p.key, p]))
+    const d = r.definition
+    const by = Object.fromEntries(d.plots.map((p) => [p.key, p]))
     const look = STYLE_PRESETS[preset]
-    expect(['fast', 'mid', 'slow'].map((k) => by[k].color)).toEqual(look.palette.slice(0, 3))
-    expect(by.fast.width).toBe(look.width)
-    expect(by.up.color).not.toBe(look.palette[3])
+    expect(['fast', 'mid', 'slow'].map((k) => shown(d, by[k], 'color'))).toEqual(look.palette.slice(0, 3))
+    expect(shown(d, by.fast, 'width')).toBe(look.width)
+    expect(shown(d, by.up, 'color')).not.toBe(look.palette[3])
   })
   it('⛔ an unknown look is refused by the shape', () => {
     expect(validatePatchShape(env(0, [create, { op: 'set_style_preset', preset: 'vaporwave' }])).ok).toBe(false)
