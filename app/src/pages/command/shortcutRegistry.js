@@ -225,6 +225,13 @@ export const SHORTCUTS = Object.freeze([
       + 'or theme gallery inside it closes first (it acts only when none is open); in a text field it only blurs.',
   }),
   decl({
+    // c705ca4fe3 (breadth line style editor) added this raw on document; migrated here (master-red5 follow-up)
+    id: 'breadth.lineStyleEscape',
+    chord: { keys: ['Escape'] },
+    target: 'document', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the breadth chart line style editor. Bound only while it is open.',
+  }),
+  decl({
     id: 'palette.close',
     chord: { keys: ['Escape'] },
     target: 'document', capture: true, inEditable: true, repeat: true,

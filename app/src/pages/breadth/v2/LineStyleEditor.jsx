@@ -11,6 +11,7 @@ import { ToggleRow, MenuRow } from './ChartsToolbar'
 import { sig } from '../signature/sigKit'
 import Input from '../../../components/ui/Input'
 import Slider from '../../../components/ui/Slider'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import styles from './BreadthChartsV2.module.css'
 
 const DASH_LABEL = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' }
@@ -21,10 +22,9 @@ export default function LineStyleEditor({ label, colour, style, onChange, onRese
   const ref = useRef(null)
   useEffect(() => {
     const onDown = (e) => { if (!ref.current?.contains(e.target)) onClose() }
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
     document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+    const unbind = registerShortcuts({ 'breadth.lineStyleEscape': () => onClose() })
+    return () => { document.removeEventListener('mousedown', onDown, true); unbind() }
   }, [onClose])
   const s = style ?? {}
   const set = patch => onChange({ ...s, ...patch })
