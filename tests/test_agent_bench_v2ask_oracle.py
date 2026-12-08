@@ -86,3 +86,12 @@ def test_any_other_refusal_is_not_re_sent():
 
 def test_the_target_check_flag_is_allowlisted():
     assert "UCT_AGENT_V2_TARGET_CHECK_ENABLED" in ab.SERVER_FLAG_ALLOW
+
+
+def test_the_panel_overlay_forwards_the_v2_target_check_switch_in_a_v2_arm():
+    """follow-on (v2 target check): the switch is BROWSER-side, so the overlay's config stand-in must carry it (only the exact
+    values the server sends, only in a v2 arm), else a flag-on run never exercises the check."""
+    import pathlib
+    src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
+    assert "if (env.BENCH_PLANNER === 'v2') {" in src
+    assert "if (s.v2_target_check === 'card' || s.v2_target_check === 'apply') srvCfg = { ...srvCfg, v2_target_check: s.v2_target_check }" in src

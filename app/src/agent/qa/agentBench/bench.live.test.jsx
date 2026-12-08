@@ -136,6 +136,12 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             const s = await r.json()
             srvCfg = { data: s.data, scan: s.scan, data_kinds: s.data_kinds, ...(s.study != null ? { study: s.study } : {}) }
           }
+          // follow-on (v2 target check): a v2 arm's BROWSER-side switch, exactly as the bench server reads it (absent = off)
+          if (env.BENCH_PLANNER === 'v2') {
+            const r = await nodeFetch(`${env.BENCH_URL}/api/agent/config`, { headers: { 'x-bench-nonce': env.BENCH_NONCE, 'x-bench-user': uid } })
+            const s = await r.json()
+            if (s.v2_target_check === 'card' || s.v2_target_check === 'apply') srvCfg = { ...srvCfg, v2_target_check: s.v2_target_check }
+          }
           return new Response(JSON.stringify({ ...cfg, ...srvCfg, ...(env.BENCH_PLANNER === 'v2' ? { planner: 'v2' } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } })
         }
         // with the fixture data store, the panel's data reads go to the REAL gateway in the bench server
