@@ -10,14 +10,19 @@
  *   P5 ...and never a name someone else published since (a typed search renamed the centre)
  *   P6 the press names its row in a task of its own, never inside the pointerdown (Event Timing counts the press); a
  *      press whose click already switched the charts before that task names nothing
+ *   P8 (2026-12-08, production 'shadow-other-row' misses) a press while the colour's switch has not shown names its row the
+ *      next symbol of the symbol the charts SHOW (groupViewDate groupShownSyms), and of the request; a shown symbol equal to
+ *      the request names it once; both names are withdrawn when the charts' symbol moves
  * Mutation proof: the row's onPointerDown removed -> P1 red; its button/pointerType guard removed -> P2 red; the withdrawal
- * effect removed -> P3 red; its still-standing check removed -> P5 red; the naming back in the press's task -> P1 red; its centre re-check removed -> P6b red.
+ * effect removed -> P3 red; its still-standing check removed -> P5 red; the naming back in the press's task -> P1 red; its centre re-check removed -> P6b red;
+ * rowCentres without the shown symbols -> P8 red; the withdrawal of one name only -> P8c red.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, waitFor, act, fireEvent } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { ChartsSymContext } from './charts/ChartsSymContext'
+import { noteGroupChart, _resetGroupDatesForTests } from '../components/chart/groupViewDate'
 
 const BIG = 400          // > VIRTUALIZE_MIN_ROWS
 const SMALL = 12         // < VIRTUALIZE_MIN_ROWS
@@ -105,9 +110,9 @@ function makeStore(v) {
   const subs = new Set()
   return { get: () => v, set: (x) => { v = x; for (const f of subs) f() }, sub: (f) => { subs.add(f); return () => subs.delete(f) } }
 }
-function Host({ store }) {
+function Host({ store, group = undefined }) {
   const sym = useSyncExternalStore(store.sub, store.get)
-  const ctx = React.useMemo(() => ({ sym, setSym: store.set }), [sym, store])
+  const ctx = React.useMemo(() => ({ sym, setSym: store.set, group }), [sym, store, group])
   return (
     <ChartsSymContext.Provider value={ctx}>
       <Watchlists embedded pickList="community:small" pickName="small" />
@@ -253,5 +258,70 @@ describe('a mouse resting on a watchlist row (ROW_HOVER_REST_MS)', () => {
     await act(async () => { enter(row(view.container, 'D6')) })
     await act(async () => { await sleep(150) })
     expect(hoisted.named.filter(([, t]) => t === 'D6'), 'an arrow walk keeps the row ahead').toEqual([])
+  })
+})
+
+describe("a press while the colour's switch has not shown (2026-12-08)", () => {
+  let shown = 'D0'   // what the colour's chart shows (ChartWidget's handoff output), apart from the request
+  beforeEach(() => {
+    hoisted.prebuilt = [{ id: 'small', name: 'Small', items: mkItems(SMALL, 'D') }]
+    hoisted.named = []
+    hoisted.typed = new Map()
+    _resetGroupDatesForTests()
+    shown = 'D0'
+    noteGroupChart('A', 'chart-1', { tf: '5', shown: () => shown })
+    if (typeof window.PointerEvent !== 'function') {
+      vi.stubGlobal('PointerEvent', class extends MouseEvent {
+        constructor(type, init = {}) { super(type, init); this.pointerType = init.pointerType || '' }
+      })
+    }
+  })
+  afterEach(() => { _resetGroupDatesForTests() })
+  const mount = async () => {
+    const store = makeStore('D0')
+    const view = render(<Host store={store} group="A" />)
+    await waitFor(() => expect(view.container.querySelectorAll('[data-watch-sym]').length).toBe(SMALL))
+    await act(async () => { await sleep(30) })
+    hoisted.named.length = 0
+    view.store = store
+    return view
+  }
+
+  it('P8 names the row against the symbol the charts show AND the request', async () => {
+    const view = await mount()
+    await act(async () => { view.store.set('D3') })      // a click on D3: its switch has not shown, the chart is on D0
+    await act(async () => { pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(60) })
+    expect(hoisted.named).toEqual([['D0', 'D5'], ['D3', 'D5']])
+    expect(hoisted.typed.get('D0'), 'the charts on D0 re-target their hidden layer to the pressed row').toBe('D5')
+  })
+
+  it('P8b a shown symbol equal to the request names the row once', async () => {
+    const view = await mount()
+    await act(async () => { pointer(row(view.container, 'D4'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(60) })
+    expect(hoisted.named).toEqual([['D0', 'D4']])
+  })
+
+  it("P8c both names are withdrawn when the charts' symbol moves", async () => {
+    const view = await mount()
+    await act(async () => { view.store.set('D3') })
+    await act(async () => { pointer(row(view.container, 'D5'), { pointerType: 'mouse', button: 0 }) })
+    await act(async () => { await sleep(60) })
+    hoisted.named.length = 0
+    shown = 'D5'
+    await act(async () => { view.store.set('D5') })      // the click flipped to it
+    expect(hoisted.named).toEqual([['D0', null], ['D3', null]])
+  })
+
+  it('P8d a mouse resting on a row names it against the shown symbol too', async () => {
+    const { ROW_HOVER_REST_MS } = await import('./Watchlists')
+    const view = await mount()
+    await act(async () => { await sleep(1100) })          // (past ROW_HOVER_KEY_QUIET_MS)
+    await act(async () => { view.store.set('D3') })
+    hoisted.named.length = 0
+    await act(async () => { fireEvent.pointerOver(row(view.container, 'D6'), { bubbles: true, pointerType: 'mouse' }) })
+    await act(async () => { await sleep(ROW_HOVER_REST_MS + 40) })
+    expect(hoisted.named).toEqual([['D0', 'D6'], ['D3', 'D6']])
   })
 })

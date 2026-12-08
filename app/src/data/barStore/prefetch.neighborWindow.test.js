@@ -66,7 +66,7 @@ describe('the wiring', () => {
     // (review of #3024) the urgent next rows go out per variant through listUrgentWarm, as this list (listUrgentWarm.test)
     expect(wl).toMatch(/sendUrgentNext\(_urgentRef\.current, variants, urgentNext, URGENT_WARM\)/)
     const cw = readFileSync(resolve(globalThis.process.cwd(), 'src/pages/charts/widgets/ChartWidget.jsx'), 'utf8')
-    expect(cw).toMatch(/noteGroupChartWhileShown\(layerBoard, activeColor, groupDateOwner, \{ tf: groupEntryTf, day: groupEntryDay \}\)/)
+    expect(cw).toMatch(/noteGroupChartWhileShown\(layerBoard, activeColor, groupDateOwner, \{ tf: groupEntryTf, day: groupEntryDay, shown: shownSymOf \}\)/)
     expect(cw).toMatch(/groupChartEntry\(tf, groupDateDay\)/)
     const ww = readFileSync(resolve(globalThis.process.cwd(), 'src/pages/charts/widgets/WatchlistWidget.jsx'), 'utf8')
     expect(ww).toMatch(/group: color/)

@@ -340,10 +340,15 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   const groupDateDay = anchorKey ? viewDate.date : null
   const groupEntryTf = groupChartEntry(tf, groupDateDay)?.tf ?? null
   const groupEntryDay = groupChartEntry(tf, groupDateDay)?.day ?? null
+  // (2026-12-08) ...and the symbol it SHOWS, as committed (the handoff's output, not the request): a row press names its
+  // row the next symbol of it (Watchlists rowCentres). Read through a getter: a switch re-notes nothing.
+  const shownSymRef = useRef(sym)
+  useLayoutEffect(() => { shownSymRef.current = sym }, [sym])
+  const [shownSymOf] = useState(() => () => shownSymRef.current)
   useEffect(() => {
     if (!groupEntryTf) return undefined
-    return noteGroupChartWhileShown(layerBoard, activeColor, groupDateOwner, { tf: groupEntryTf, day: groupEntryDay })
-  }, [layerBoard, activeColor, groupDateOwner, groupEntryTf, groupEntryDay])
+    return noteGroupChartWhileShown(layerBoard, activeColor, groupDateOwner, { tf: groupEntryTf, day: groupEntryDay, shown: shownSymOf })
+  }, [layerBoard, activeColor, groupDateOwner, groupEntryTf, groupEntryDay, shownSymOf])
 
   // ── Crosshair sync across EVERY chart widget ──
   // Stable per-widget id so we ignore our own broadcasts. Deliberately NOT

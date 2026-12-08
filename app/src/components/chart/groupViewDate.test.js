@@ -1,6 +1,6 @@
 // (zero-network PR 1.3; review of #3020) the keys a colour group's charts read, per timeframe
 import { describe, it, expect, beforeEach } from 'vitest'
-import { groupChartEntry, noteGroupChart, dropGroupChart, noteGroupChartWhileShown, warmVariantsFor, _resetGroupDatesForTests } from './groupViewDate'
+import { groupChartEntry, noteGroupChart, dropGroupChart, noteGroupChartWhileShown, warmVariantsFor, groupShownSyms, _resetGroupDatesForTests } from './groupViewDate'
 import { createBoardVisibility } from './boardVisibility'
 
 beforeEach(() => _resetGroupDatesForTests())
@@ -64,5 +64,37 @@ describe('warmVariantsFor', () => {
     expect(ids(warmVariantsFor('A', '5')), 'shown again').toEqual(['5@2006-03-14'])
     stop()
     expect(warmVariantsFor('A', '5')).toEqual([plain('5')])
+  })
+})
+
+// (2026-12-08) a row press names its row against the symbol the charts SHOW, not the colour's request (Watchlists rowCentres)
+describe("groupShownSyms: the symbols a colour group's charts show now", () => {
+  it("read through each chart's getter at the call (a switch re-notes nothing), upper case, each once", () => {
+    let a = 'aaa'
+    noteGroupChart('A', 'c1', { ...groupChartEntry('5', null), shown: () => a })
+    noteGroupChart('A', 'c2', { ...groupChartEntry('D', null), shown: () => 'AAA' })
+    noteGroupChart('B', 'c3', { ...groupChartEntry('5', null), shown: () => 'ZZZ' })
+    expect(groupShownSyms('A')).toEqual(['AAA'])
+    a = 'bbb'                                            // c1's switch showed BBB, c2's has not yet
+    expect(groupShownSyms('A')).toEqual(['BBB', 'AAA'])
+    expect(groupShownSyms('C'), 'a colour no chart notes').toEqual([])
+    expect(groupShownSyms(null)).toEqual([])
+  })
+  it('a chart noted without a getter, or whose getter throws, names nothing; a dropped chart names nothing', () => {
+    noteGroupChart('A', 'c1', groupChartEntry('5', null))
+    noteGroupChart('A', 'c2', { ...groupChartEntry('5', null), shown: () => { throw new Error('gone') } })
+    expect(groupShownSyms('A')).toEqual([])
+    noteGroupChart('A', 'c3', { ...groupChartEntry('5', null), shown: () => 'QQQ' })
+    expect(groupShownSyms('A')).toEqual(['QQQ'])
+    dropGroupChart('A', 'c3')
+    expect(groupShownSyms('A')).toEqual([])
+  })
+  it("(R1) a hidden board's chart shows nothing to the visible board's list", () => {
+    const vis = createBoardVisibility({ layer: true })
+    const stop = noteGroupChartWhileShown(vis, 'A', 'hiddenChart', { ...groupChartEntry('5', null), shown: () => 'HID' })
+    expect(groupShownSyms('A')).toEqual(['HID'])
+    vis.set('hidden')
+    expect(groupShownSyms('A')).toEqual([])
+    stop()
   })
 })

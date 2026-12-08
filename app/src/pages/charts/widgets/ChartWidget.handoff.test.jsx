@@ -62,6 +62,7 @@ vi.mock('../../../hooks/useTickerMeta', () => ({ default: () => null }))
 vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => ({ isOpen: false, isPremarket: false, isExtended: false }) }))
 
 import ChartWidget from './ChartWidget'
+import { groupShownSyms, _resetGroupDatesForTests } from '../../../components/chart/groupViewDate'
 
 const NOW = new Date('2026-09-16T15:55:00-04:00').getTime()
 const unix = (hhmm) => {
@@ -179,4 +180,24 @@ test('DAILY is not held back by the intraday frontier maths', async () => {
   act(() => { setGroup('BBB') })
   await settle()
   expect(identity()).toBe('BBB')
+})
+
+// (2026-12-08, production 'shadow-other-row' misses) the colour's lists name a pressed row against the symbol the charts
+// SHOW (Watchlists rowCentres): the widget notes its HANDOFF OUTPUT, never the request, while a switch has not shown
+test('the symbol the widget notes as shown is the one it displays, not the request, until the switch shows', async () => {
+  _resetGroupDatesForTests()
+  memState.set('AAA_5', CURRENT())
+  memState.set('BBB_5', STALE())
+  render(<Wrap initial="AAA" />)
+  await settle(50)
+  expect(groupShownSyms('A')).toEqual(['AAA'])
+  act(() => { setGroup('BBB') })
+  await settle(150)
+  expect(identity()).toBe('AAA')
+  expect(groupShownSyms('A'), 'B requested, A still shown').toEqual(['AAA'])
+  memState.set('BBB_5', CURRENT())
+  await settle(100)
+  expect(identity()).toBe('BBB')
+  expect(groupShownSyms('A')).toEqual(['BBB'])
+  _resetGroupDatesForTests()
 })

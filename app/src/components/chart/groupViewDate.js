@@ -13,11 +13,16 @@
 // A timeframe with charts both dated and present warms both keys. Two dated charts on one timeframe: the latest noted wins.
 // ⛔ (R1) a hidden board's charts note nothing (noteGroupChartWhileShown): a board kept alive in the background must not
 // drive the visible board's list.
+// ⚡ (2026-12-08, production warm-switch misses: every warm 'shadow-other-row' refusal found the hidden layer never
+// re-targeted by the click's own press) ...AND THE SYMBOL EACH CHART SHOWS (`entry.shown`, a getter of the chart's
+// committed symbol: ChartWidget's handoff output, the double buffer's front). A list's colour symbol is the REQUEST, set
+// at the click; the charts show it only once its switch does (useSymbolHandoff), so a press made in between named its row
+// the next symbol of a centre no chart showed, and the hidden layer stayed on the old row (Watchlists `rowCentres`).
 import { viewWindowOfDate } from './viewWindow'
 import { fetchTf } from './timeframes'
 import { whileBoardShown } from './boardVisibility'
 
-const _byGroup = new Map()   // group -> Map(owner -> { tf, day })
+const _byGroup = new Map()   // group -> Map(owner -> { tf, day, shown })
 
 /** The key family a chart on widget timeframe `tf` reads, anchored at `day` ('YYYY-MM-DD') or not: its fetch timeframe,
  *  and the day only when that read is a window (native intraday; never D/W/M, never a custom timeframe). */
@@ -33,7 +38,20 @@ export function noteGroupChart(group, owner, entry) {
   let m = _byGroup.get(group)
   if (!m) { m = new Map(); _byGroup.set(group, m) }
   m.delete(owner)   // re-inserted last: the latest noted wins among dated charts on one timeframe
-  m.set(owner, { tf: String(entry.tf), day: entry.day || null })
+  m.set(owner, { tf: String(entry.tf), day: entry.day || null, shown: typeof entry.shown === 'function' ? entry.shown : null })
+}
+
+/** The symbols the group's shown charts show now (upper case, each once; [] when no chart notes one). */
+export function groupShownSyms(group) {
+  const m = group ? _byGroup.get(group) : null
+  const out = []
+  if (m) for (const e of m.values()) {
+    let s = null
+    try { s = e.shown ? e.shown() : null } catch { s = null }
+    const u = String(s || '').toUpperCase()
+    if (u && !out.includes(u)) out.push(u)
+  }
+  return out
 }
 
 export function dropGroupChart(group, owner) {

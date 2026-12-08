@@ -247,7 +247,7 @@ import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/art
 import RecentlyDeleted from '../components/artifactHistory/RecentlyDeleted'
 import styles from './Watchlists.module.css'
 import { useChartsSym } from './charts/ChartsSymContext'
-import { warmVariantsFor } from '../components/chart/groupViewDate'
+import { warmVariantsFor, groupShownSyms } from '../components/chart/groupViewDate'
 import { fetchTf } from '../components/chart/timeframes'
 import { enter as enterReview, publish as publishReview } from './charts/review/reviewSession'
 import usePreferences, { parsePref } from '../hooks/usePreferences'
@@ -1117,6 +1117,18 @@ function CompareSearch({ onPick, baseSym }) {
 const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
+
+/** (2026-12-08) The centres a row press (or a resting mouse) names `sym` the next symbol of: the symbols the colour
+ *  `group`'s charts SHOW (groupViewDate groupShownSyms), then the colour's request `cur` (each once, never `sym` itself). */
+function rowCentres(group, cur, sym) {
+  const out = []
+  const not = String(sym || '').toUpperCase()
+  for (const c of [...groupShownSyms(group), cur]) {
+    const u = String(c || '').toUpperCase()
+    if (u && u !== not && !out.includes(u)) out.push(u)
+  }
+  return out
+}
 
 export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
@@ -3525,16 +3537,26 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // publish with a typed name standing re-targets at once), instead of the list's rows after the paint. So once the
   // charts' symbol is no longer the centre a row named from, that name is withdrawn (only if it is still the one standing:
   // a typed search may have named another since).
-  const rowNamedRef = useRef(null)   // { center, sym }: the last name a row published
-  const nameRowNext = useCallback((center, sym) => {
-    publishTypedNext(center, sym)
-    rowNamedRef.current = { center, sym }
+  // ⚡ (2026-12-08, production: every warm 'shadow-other-row' refusal found the hidden layer last scheduled 397-572 ms
+  // before the click, the press before it 729-1023 ms: the click's own press never re-targeted it) A ROW IS NAMED AGAINST
+  // THE SYMBOL THE CHARTS SHOW. `hubSym` is the colour's REQUEST, written at the click (onRowSelect); the charts show it
+  // only once its switch does (ChartWidget's useSymbolHandoff: a cold row waits for its bars). A press made in between
+  // named its row the next symbol of the requested centre, which no chart's front was on (useDoubleBuffer only takes a
+  // name for its front's symbol), so the hidden layer stayed on the old centre's row and the click drew in full. The
+  // centres (`rowCentres`) are now the symbols the colour's charts show (groupViewDate groupShownSyms) AND the request:
+  // the charts on the shown one re-target at once, and those that land on the request find the name standing there.
+  const rowNamedRef = useRef(new Map())   // center -> sym: the names rows published since the charts' symbol last moved
+  const nameRowNext = useCallback((centers, sym) => {
+    for (const center of centers) {
+      publishTypedNext(center, sym)
+      rowNamedRef.current.set(center, sym)
+    }
   }, [])
   useEffect(() => {
-    const n = rowNamedRef.current
-    if (!n) return   // (runs on a change of the charts' symbol: they have left the centre the name was published from)
-    rowNamedRef.current = null
-    if (typedNextFor(n.center) === String(n.sym).toUpperCase()) publishTypedNext(n.center, null)
+    const named = rowNamedRef.current
+    if (!named.size) return   // (runs on a change of the charts' symbol: they have left the centres the names were published from)
+    rowNamedRef.current = new Map()
+    for (const [center, sym] of named) if (typedNextFor(center) === String(sym).toUpperCase()) publishTypedNext(center, null)
   }, [hubSym])
   // A mouse press on a row names that row the next symbol of the charts on the symbol they show now
   // (neighborFrames.publishTypedNext, the typed ticker's door): their hidden layer moves to it in the press's own task,
@@ -3560,7 +3582,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       pressNameRef.current = null
       // (review of #3842) rendered NOW, in this task (flushSync): the hidden layer's re-target is an urgent one, and a
       // timer's update would wait at default priority, behind whatever else is queued, until the click
-      if (rowStateRef.current.hubSym === cur) flushSync(() => nameRowNext(cur, sym))
+      if (rowStateRef.current.hubSym === cur) flushSync(() => nameRowNext(rowCentres(hubGroupRef.current, cur, sym), sym))
     })
   }, [])
   // ⭐ (2026-12-03, members: row clicks flipped 34%, 'shadow-other-row' / 'shadow-unreported' the rest: the press leaves the
@@ -3577,7 +3599,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       hoverRestRef.current = 0
       if (msSinceKey() < ROW_HOVER_KEY_QUIET_MS) return
       const cur = rowStateRef.current.hubSym
-      if (cur && sym !== cur) nameRowNext(cur, sym)
+      if (cur && sym !== cur) nameRowNext(rowCentres(hubGroupRef.current, cur, sym), sym)
     }, ROW_HOVER_REST_MS)
   }, [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
