@@ -49,7 +49,7 @@ describe('3. Undo never empties a non-empty build', () => {
   })
   it('the dock asks for it while a companion rides beside the bench', async () => {
     const src = (await import('../studio/useIndicatorConversation.js?raw')).default
-    expect(src).toMatch(/undoTurn\(cur, gateCtx, \{ keepFirstBuild: !!\(working && working\.companion\) \}\)/)
+    expect(src).toMatch(/undoTurn\(cur, gateCtx, \{ keepFirstBuild: companionBesideBench\(transcriptRef\.current\) \}\)/)
   })
   it('CONTROL: with no companion, the second Undo still goes back to before the build', () => {
     expect(undoTurn(built()).state.working).toBeNull()

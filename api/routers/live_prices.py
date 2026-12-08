@@ -923,8 +923,8 @@ def live_prices_follower(tickers: str, response: Response = None):
 # ── currency pairs (2026-12-06) ──────────────────────────────────────────────────────────────
 # Production, the owner's watchlist: BTCUSD showed "—" for its price and change. Every list row reads this route, which
 # asked Massive (stocks) for every ticker; Massive lists no pair, so a pair had no row at all (and was asked again on
-# every poll, its row never cached). A pair's row is the pair's own quote (`crypto_bars.list_quote`: FMP's, with
-# CoinGecko's live price over it while a chart streams the coin), read from memory on EVERY poll: it never rides the
+# every poll, its row never cached). A pair's row is the pair's own quote (`crypto_bars.list_quote`: FMP's own quote, which the
+# shared 2 s feed `crypto_fmp_live` keeps for every pair a list shows; CoinGecko's price only while that feed is down), read from memory on EVERY poll: it never rides the
 # 15 s whole-set cache, so a list moves with the live price.
 
 def _is_pair(tk: str) -> bool:

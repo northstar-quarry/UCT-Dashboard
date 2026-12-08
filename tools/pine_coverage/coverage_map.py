@@ -628,6 +628,34 @@ LANE_RUNTIME_ON = "runtime-on"
 SAMPLE_POPULATIONS = ("committed", "reference", "builtin")
 
 
+def script_walls(c, u, src, inv):
+    """(declaration, walls, detail) of one script: its census row's walls plus the two its source alone names
+    (orders are never simulated; a host-listed text is refused by name). ONE authority: the map's `main` and the
+    census workflow's clear step summary (census_full.py `clear-summary`) both read it."""
+    decl = "strategy" if "strategy-decl" in u["features"] else "library" if "library-decl" in u["features"] else "indicator"
+    walls, detail = walls_of(c, inv, u["version"], frozenset(u["items"]), decl)
+    if places_orders(u):
+        walls.add(("bucket", "strategy"))   # orders are never simulated (see "clean" in main)
+    if is_host_listed(src):
+        walls.add(("bucket", "known-divergence"))   # refused by name at every host door (2026-11-17)
+    return decl, walls, detail
+
+
+def sole_drop_of(clean, walls):
+    """The drop reason that is a script's SOLE wall, else None: the map's own sole rule (a not-clean script with
+    exactly one wall, as `soleBlockerOf` below)."""
+    if clean or len(walls) != 1:
+        return None
+    kind, v = next(iter(walls))
+    return v if kind == "drop" else None
+
+
+def sole_drop_counts(rows):
+    """{drop reason: scripts it is the SOLE wall of} over [(clean, walls)] (`sole_drop_of`)."""
+    out = collections.Counter(r for r in (sole_drop_of(c, w) for c, w in rows) if r)
+    return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
 def populations_of(scripts):
     """The populations a map counts: the 679 sample's three, always and in this order (a sample map is unchanged),
     then any other a census measured (the full population's `ecosystem`, tools/pine_coverage/census_full.py), sorted."""
@@ -1137,12 +1165,7 @@ def main():
         if c is None:
             sys.exit("census has no row for %s - re-run run_census.py" % key)
         m = manifest.get(key, {})
-        decl = "strategy" if "strategy-decl" in u["features"] else "library" if "library-decl" in u["features"] else "indicator"
-        walls, detail = walls_of(c, inv, u["version"], frozenset(u["items"]), decl)
-        if places_orders(u):
-            walls.add(("bucket", "strategy"))   # orders are never simulated (see "clean" below)
-        if is_host_listed(src):
-            walls.add(("bucket", "known-divergence"))   # refused by name at every host door (2026-11-17)
+        decl, walls, detail = script_walls(c, u, src, inv)
         scripts.append({
             "key": key, "population": key.split(":")[0], "title": m.get("title"), "author": m.get("author"),
             "agreeCount": m.get("agreeCount"), "version": u["version"], "declaration": decl,

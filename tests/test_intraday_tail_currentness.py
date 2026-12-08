@@ -26,6 +26,7 @@ import pytest
 
 from api.services import bars_fetch
 from api.routers import bars as bars_router
+from tests.bars_pinned_clock import IN_SESSION, pin_bars_clock
 
 _ET = ZoneInfo("America/New_York")
 
@@ -382,7 +383,9 @@ class TestSdDoBounded:
     def test_same_session_repair_returns_at_the_deadline(self, monkeypatch):
         """The `_sd_do` branch (same-session stale, not cold-stale) used to run a bare
         `_delta_intraday` + `put_bars` on the request thread."""
-        today_tail = int(time.time()) - 1800
+        # (2026-12-08) bars_fetch's clock pinned in session (`tests/bars_pinned_clock.py`): after midnight ET "30 minutes
+        # ago" is yesterday's session, the branch under test is not reached, and the rail read 503 in the merge queue
+        today_tail = int(pin_bars_clock(monkeypatch, IN_SESSION)) - 1800
         store = _Store([(today_tail - 300 * i, 1.0, 1.0, 1.0, 1.0, 1) for i in range(40)][::-1])
         for name in ("get_last_ts", "get_bars", "put_bars"):
             monkeypatch.setattr(bars_fetch._sqlite, name, getattr(store, name))

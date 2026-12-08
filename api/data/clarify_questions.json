@@ -389,6 +389,30 @@
         "Not counting the current bar": "Compares with the bars before this one, so a breakout can fire.",
         "Including the current bar": "This bar is in the window, so it can never close above it."
       }
+    },
+    {
+      "id": "entry_price",
+      "open_when": "the request draws or tests against the member's own entry, buy point or cost basis (a price only the member knows: the journal serves counts, never a trade's price) and gives no price",
+      "text": "What price is your entry?",
+      "choices": [
+        "Make it a setting I type in",
+        "Start it at the last close"
+      ],
+      "also": {
+        "Make it a setting I type in": [
+          "setting",
+          "input"
+        ],
+        "Start it at the last close": [
+          "last close"
+        ]
+      },
+      "title": "Your entry price",
+      "remember": "offer",
+      "values": {
+        "Make it a setting I type in": "setting",
+        "Start it at the last close": "last_close"
+      }
     }
   ]
 }

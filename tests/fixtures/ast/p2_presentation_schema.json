@@ -3,7 +3,7 @@
   "vocab": {
     "plotStyles": ["line", "stepline", "histogram", "area", "baseline", "hlines", "markers", "band", "candles", "ohlcBars"],
     "reservedPlotStyles": ["zones", "bgband", "barcolor", "fill", "cross"],
-    "markerShapes": ["circle", "square", "arrowUp", "arrowDown"],
+    "markerShapes": ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"],
     "plotLineStyles": ["solid", "dashed", "dotted", "largeDashed"],
     "markerPositions": ["aboveBar", "belowBar", "inBar"],
     "markerSizeRange": {"min": 0.25, "max": 4},

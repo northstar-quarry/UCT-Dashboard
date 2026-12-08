@@ -2713,7 +2713,34 @@ def nl1_coerce_ops(env: Any, capabilities: list[dict]) -> Any:
 #: ⛔ AUDIT-1 (#4074, the REF-SHIFT door): an UNKNOWN TARGET REF is never repaired. Told "ref X is unknown", the model's cheapest
 #: fix is ANOTHER live ref — a safe ask turned into a wrong-object write. A plan holding one is not repaired at all (even beside
 #: another fault): it keeps today's outcome (sanitize_envelope asks "Which one do you mean?").
-PLAN_FAULTS = ("a1_empty_plan", "a2_unknown_action", "a4_args_schema", "a5_talk_with_writes")
+#: a3k (12-07, real-model baseline): a KNOWN ref no target adapter of the action accepts (the browser's `ref_targets`: per ref, the
+#: offered adapters whose list holds it, against the manifest's declared `target` — the ADAPTER's kind, blind review F1). Unlike an
+#: unknown ref it names a live object the model can read off the context; its repair is a card.
+PLAN_FAULTS = ("a1_empty_plan", "a2_unknown_action", "a3k_target_kind", "a4_args_schema", "a5_talk_with_writes")
+
+
+#: refTargets bounds (blind review F1 (4)): at most this many entries (and never more than the context publishes refs), a ref key
+#: of at most MAX_REF_KEY chars that the context publishes, at most MAX_REF_KINDS kinds per ref of at most MAX_KIND chars each
+MAX_REF_TARGETS = 512
+MAX_REF_KEY = 24
+MAX_REF_KINDS = 64
+MAX_KIND = 40
+
+
+def bounded_ref_targets(raw: Any, valid_refs: set[str]) -> dict | None:
+    """The browser's refTargets as plan_faults may read it, or None (then no a3k): a dict of at most MAX_REF_TARGETS entries
+    (and so never more than the context's refs), each a ref the context publishes (≤ MAX_REF_KEY chars) → a list of ≤ MAX_REF_KINDS kind names
+    (strings, ≤ MAX_KIND chars). Anything else anywhere in it: the WHOLE map is dropped (never half-read). A copy."""
+    # (never more entries than the context publishes refs: every key must be one of them, and keys are distinct)
+    if not isinstance(raw, dict) or len(raw) > MAX_REF_TARGETS:
+        return None
+    out: dict[str, list[str]] = {}
+    for k, v in raw.items():
+        if not (isinstance(k, str) and len(k) <= MAX_REF_KEY and k in valid_refs and isinstance(v, list) and len(v) <= MAX_REF_KINDS
+                and all(isinstance(x, str) and len(x) <= MAX_KIND for x in v)):
+            return None
+        out[k] = list(v)
+    return out
 
 
 def _writes_in_talk(ops: list, cap_names: set[str]) -> list[str]:
@@ -2722,10 +2749,14 @@ def _writes_in_talk(ops: list, cap_names: set[str]) -> list[str]:
             and o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
 
 
-def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tuple[list[str], list[str]]:
+def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str], ref_targets: dict | None = None) -> tuple[list[str], list[str]]:
     """Why UCT would reject this plan, from its STRUCTURE only (never the member's words): (fault codes, error sentences the
     model can act on, at most MAX_REPAIR_ERRORS). ([], []) = nothing to repair. Reads embedded ({args}) and compact
-    ({args_json}) ops alike, after the same normalisation expand_compact_ops / normalize_embedded_ops apply."""
+    ({args_json}) ops alike, after the same normalisation expand_compact_ops / normalize_embedded_ops apply.
+    `ref_targets` ({short ref: [target kind…]}, already bounded: bounded_ref_targets; absent from an older browser): an op whose
+    target is a ref none of whose accepting adapters is its action's declared `target` is a3k. A ref not in the map (an absent
+    map, an alias the plan creates) and an action that declares no target are never a3k."""
+    accepts_of = ref_targets if isinstance(ref_targets, dict) else {}
     if not isinstance(env, dict) or env.get("need_groups"):
         return [], []
     disp = env.get("disposition")
@@ -2768,6 +2799,11 @@ def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str]) -> tup
             if cap is None:
                 fault("a2_unknown_action", f"An op used the action {_clean(name, 40)!r}, which is not in AVAILABLE ACTIONS.")
                 continue
+            want, accepts = str(cap.get("target") or ""), accepts_of.get(str(o.get("target") or ""))
+            if want and isinstance(accepts, list) and want not in accepts:
+                took = ", ".join(_clean(k, 40) for k in accepts) or "no action offered here"
+                fault("a3k_target_kind", f"{name} targets {_clean(o.get('target'), 24)!r}, which only {took} take(s); its target must "
+                                         f"be a ref a {_clean(want, 40)} target takes, listed in <workspace_context>.")
             if isinstance(o.get("args"), dict) and "args_json" not in o:
                 args = o["args"]
             else:
@@ -2796,7 +2832,8 @@ def clamp_repair(envelope: dict, usage: dict, from_targets: set[str] | None = No
     writes = [o for o in envelope.get("ops") or [] if isinstance(o, dict) and o.get("action") not in DATA_READ_ACTIONS]
     # ⛔ blind review (#4074, a2): repaired from an UNKNOWN action, the model may SUBSTITUTE another action — a write the member
     # never asked for, the same class as the ref-shift door. Like a5, a repaired plan that keeps a write is a card (propose).
-    if ("a5_talk_with_writes" in cause or "a2_unknown_action" in cause) and writes:
+    # a3k (12-07): fixing a target's KIND changes WHAT the plan writes — like a5 / a2, a repaired plan that keeps a write is a card
+    if ("a5_talk_with_writes" in cause or "a2_unknown_action" in cause or "a3k_target_kind" in cause) and writes:
         return {**envelope, "disposition": "propose"}
     if "a4_args_schema" in cause and any(str(o.get("target") or "") not in (from_targets or set()) for o in writes):
         return {**envelope, "disposition": "propose"}
@@ -2993,7 +3030,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              on_event: Callable[[dict], None] | None = None, stream_caller: Callable[..., Any] | None = None,
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
-             v2: dict | None = None, _e1: bool | str = False, items: bool = False) -> dict:
+             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
     `v2` (Wave 1 A-04; the router passes it ONLY when UCT_AGENT_PLANNER=v2 and the turn streams): the planner v2
     arguments {wait_step, turn_token[, resume, resume_result]} — the turn is served by turn_v2.run_turn_v2, the
@@ -3275,7 +3312,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             # PLAN REPAIR (default path, flag on): ONE round for a plan UCT itself would reject, in the closed fault set
             # (plan_faults). Shared with every other repair (`repaired`), inside the request's call ceiling and the turn cap;
             # nothing has run yet (this is the first model reply). Whatever comes back is checked exactly like a first answer.
-            causes, problems = plan_faults(env, caps, valid_refs)
+            causes, problems = plan_faults(env, caps, valid_refs, bounded_ref_targets(ref_targets, valid_refs))
             if causes:
                 usage["plan_fault"] = causes
                 extra = [{"role": "assistant", "content": text},

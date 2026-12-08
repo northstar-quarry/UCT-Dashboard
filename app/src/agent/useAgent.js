@@ -44,7 +44,7 @@ import { screenGridOps, watchGridSync } from './gridMode'
 import { boardRefusalIn } from '../pages/charts/boardBound'
 import { chartFaultedSince, onChartFault } from '../pages/charts/chartFaults'
 import { bindCreated } from './createdBinding'
-import { planOps, prepareOps, collectTargets, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
+import { planOps, prepareOps, collectTargets, refTargetsOf, undoNotesFor, approvalBinding, bindingDrift, splitMixedOps, unrefusedLines, notRunLine, refusedOpName } from './executor'
 import { notDoneLines } from './notDone'
 import { decideMode } from './policy'
 import { commitPlan, undoEntry, undoEntryFor } from './runtime'
@@ -99,7 +99,7 @@ import { nl1Enabled, exactLane, buildNl1Request, correctionPlan, preflightFindin
 import { NL1_MAX_NEED } from './nl1/selection'
 import { takeIndicatorTouches, takeIndicatorMentions, canonicalIndicatorAdds, indicatorRowsOf } from './capabilities/indicatorEdits'
 import { correctTypos, lexiconFor, plainSymbolWord } from './nl/lexicon'
-import { agentTurn, agentTurnStream, serverStreams, serverPlanner, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
+import { agentTurn, agentTurnStream, serverStreams, serverPlanner, serverPlanRepair, loadAgentConfig, agentRecord, agentConversation, noteConversation, unknownSymbols } from './agentClient'
 import { createStepRunner } from './steps'
 import { AGENT_CONVERSATION_KEY, AGENT_INFLIGHT_KEY, readLocal, writeLocal } from './agentFlag'
 import { presentOf, compactViews, itemsFromTurns, chartTarget } from './present'
@@ -3674,6 +3674,14 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         const b = {
           conversationId: conversationRef.current, message: text, voice, pending,
           context: mem ? { ...context, conversation_memory: mem } : context, capabilities: r.manifest, manifestVersion: MANIFEST_VERSION, routing: r.routing, ...extra,
+        }
+        // PLAN REPAIR a3k (12-07; blind review F1): for each short ref, the offered actions' target ADAPTERS that accept it, beside
+        // the context (never in it: the model reads nothing new) — the server's plan validator tells an op aimed at a ref no
+        // adapter of its action takes from one aimed at an unknown ref. An adapter that cannot be read: nothing is sent.
+        // ⛔ blind review B1 (#4152): ONLY while the server says it repairs plans — off, no adapter is asked and the request is master's
+        if (serverPlanRepair()) {
+          const accepts = refTargetsOf(refMap, [...new Set((r.manifest || []).map(c => c.target).filter(Boolean))], host)
+          if (accepts) b.refTargets = accepts
         }
         return serverStreams() ? agentTurnStream(b, live.onEvent) : agentTurn(b)
       }

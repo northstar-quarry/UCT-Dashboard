@@ -70,6 +70,7 @@ from api.services import definition_concierge as dc
 from api.services import chart_twins
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
+from api.services import style_capabilities                  # (step 3c) the marker shape words
 from api.services import code_paste
 from api.services import named_indicators
 from api.services import trader_terms
@@ -659,6 +660,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     "envelope:stop-flips-side": (
         "the assistant built a stop that flips to the other side of price, and you asked for a stop for one side "
         "only, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-07 diag a8476a4) `check_one_sided_distance`: a one-sided threshold built on both sides
+    "envelope:one-sided-distance": (
+        "the assistant tested the distance on both sides of the line, and you asked for one side only, so nothing was "
+        "offered to apply"),
     # ⭐⭐ (2026-12-02 final sweep, T218) `check_unit_scales`: economic reads in different units
     "envelope:unit-scale": (
         "the assistant added or subtracted economic figures kept in different units (millions and single dollars), "
@@ -1565,13 +1570,13 @@ HOW_FAR_BACK_RULE = (
 #: community-words probe (live, admin measurement): "a gray triangle above the bar when ... 2 times the ATR" was built as an
 #: ARROW, and the reply said "an arrow" without saying a triangle is not drawn here. The chart draws four marker shapes
 #: (`presentation_schema.MARKER_SHAPES`, the schema's own list, the words below derived from it, never restated).
-MARKER_SHAPE_WORDS: Dict[str, str] = {"circle": "a circle", "square": "a square", "arrowUp": "an up arrow",
-                                      "arrowDown": "a down arrow"}
+#: (step 3c) the words are the style table's own (`styleCapabilities.json::markerShapeWords`), never restated.
+MARKER_SHAPE_WORDS: Dict[str, str] = dict(style_capabilities.table()["markerShapeWords"])
 MARKER_SHAPE_RULE = (
     "Markers are drawn in " + str(len(presentation_schema.MARKER_SHAPES)) + " shapes only: "
     + ", ".join(MARKER_SHAPE_WORDS[s] for s in presentation_schema.MARKER_SHAPES[:-1])
     + " or " + MARKER_SHAPE_WORDS[presentation_schema.MARKER_SHAPES[-1]] + ". A marker asked for in another shape (a "
-    "triangle, a diamond, a flag, a cross, a star) is drawn as the nearest of these: say in `reply` which shape it is "
+    "star, a heart) is drawn as the nearest of these: say in `reply` which shape it is "
     "drawn as and that the shape asked for is not drawn on this chart. ")
 
 
@@ -3458,6 +3463,58 @@ def check_stop_side(envelope: Mapping[str, Any], message: Any = None) -> None:
         why = door_member_spec.flip_reason(tree, side) or door_member_spec.flip_call_reason(tree, message)
         if why:
             raise _Refused("envelope:stop-flips-side", door_member_spec.one_sided_stop_repair(where, side, message, why))
+
+
+#: ⭐⭐ (2026-12-07 diag a8476a4) A ONE-SIDED ASK: a threshold the price must be ABOVE / OVER / RISE past, or BELOW / UNDER /
+#: FALL past. "more than 8% above its 21 EMA" was built on the ABSOLUTE distance (both sides) and said "in either direction".
+_ONE_SIDED = re.compile(r"\b(?:above|over|rises?|rising|rose|below|under|falls?|falling|fell)\b", re.I)
+#: words that ask for BOTH sides: then abs() is what was asked
+_TWO_SIDED = re.compile(r"\b(?:either|both|any)\s+(?:directions?|sides?|ways?)\b|\babsolute\b|\bin\s+either\b|"
+                        r"\b(?:above|over)\s+or\s+(?:below|under)\b|\b(?:below|under)\s+or\s+(?:above|over)\b|"
+                        r"\bup\s+or\s+down\b|\bdown\s+or\s+up\b|\baway\s+from\b", re.I)
+ONE_SIDED_RULE = (
+    "the member's threshold is ONE-SIDED (above / over / rises, or below / under / falls): test the SIGNED distance in "
+    "that direction (for example (close - ema(close, 21)) / ema(close, 21) * 100 > 8), never abs() of it, and never say "
+    "\"in either direction\".")
+
+
+def one_sided_ask(message: Any) -> bool:
+    """Does the request set a ONE-SIDED threshold (`_ONE_SIDED`, and no word that asks for both sides)?"""
+    words = str(message or "")
+    return bool(_ONE_SIDED.search(words)) and not _TWO_SIDED.search(words)
+
+
+def _abs_of_a_distance(node: Any) -> bool:
+    """Is there an abs() in this tree of a distance between a price series and a computed line (an average, a band)?
+    ⛔ abs(high - close[1]) (a range: no computed line in it) is not one."""
+    def walk(n: Any):
+        if isinstance(n, Mapping):
+            yield n
+            for v in n.values():
+                yield from walk(v)
+        elif isinstance(n, list):
+            for v in n:
+                yield from walk(v)
+    for n in walk(node):
+        if n.get("type") == "call" and n.get("name") == "abs":
+            inner = list(walk(n.get("args") or []))
+            has_price = any(x.get("type") == "series" for x in inner)
+            has_line = any(x.get("type") == "call" and x.get("name") not in ("abs", "nz") for x in inner)
+            if has_price and has_line:
+                return True
+    return False
+
+
+def check_one_sided_distance(envelope: Mapping[str, Any], message: Any = None) -> None:
+    """⭐⭐ (2026-12-07 diag a8476a4) A ONE-SIDED ASK IS NEVER BUILT ON abs() OF THE DISTANCE. A HARD gate, for its repair:
+    the signed distance is always buildable, and abs() fires on the side the member did not ask for."""
+    if envelope.get("disposition") not in (None, "change") or not one_sided_ask(message):
+        return
+    for where, tree in _trees_of(envelope):
+        if _abs_of_a_distance(tree):
+            raise _Refused("envelope:one-sided-distance",
+                           f"{where}: the member's threshold is one-sided, and abs() of the distance is true on BOTH "
+                           "sides. " + ONE_SIDED_RULE)
 
 
 def _standard_stop_repair(where: str, message: Any = None) -> str:
@@ -6217,9 +6274,10 @@ def check_mixed_scale(envelope: Mapping[str, Any]) -> None:
 SELF_VERIFY_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":self-verify"))
 
 
-def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> None:
-    """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line."""
-    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any, working: Any = None) -> None:
+    """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line.
+    A new build and (2026-12-08) an edit that carried the browser's whole working formula (``working``) alike."""
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
@@ -6230,9 +6288,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     raise refused
 
 
-def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> List[str]:
+def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
+                        working: Any = None) -> List[str]:
     """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
-    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
     line = door_self_verify.line_for(verdict) if verdict.ok else None
     return [line] if line else []
 
@@ -6866,7 +6925,7 @@ def check_formula_shapes(envelope: Mapping[str, Any], message: Any, chart: Any, 
     checks = [(check_same_line_twice,), (check_reply_disowns,), (check_flat_around_level,), (check_never_true,),
               (check_release_averages, chart, message), (check_release_changes, chart, message), (check_first_claims,), (check_prior_reads, message, chart),
               (check_signal_transitions, message), (check_blend_weights,), (check_stop_resets, message, chart),
-              (check_stop_side, message), (check_house_extras, message, chart),
+              (check_stop_side, message), (check_one_sided_distance, message), (check_house_extras, message, chart),
               (check_house_rules, message, chart), (check_unit_scales,), (check_rolling_base,),
               (check_event_windows, message), (check_price_over_company_total,), (check_no_data_builds, message),
               (check_reply_timeframe, chart),
@@ -7378,6 +7437,58 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{where}: sym {node['value']} ({entry['words']}) is served on a "
                 f"{', '.join(words[c] for c in entry['charts'])} chart, and this chart is "
                 f"{said if said else 'not said'}.{hint} Build it for a chart it is served on, or without that read.")
+
+
+#: the mend's name in `usage.mended`: a data read below a day placed inside the last finished day
+MEND_DATA_READ_DAILY = "data-read-into-daily"
+
+
+def _daily_served_read(node: Mapping[str, Any], data: Mapping[str, Any], code: Any) -> bool:
+    """Is this `sym` node a read served on DAILY charts and not on this chart's timeframe?"""
+    v = node.get("value")
+    if _own_ticker(v):
+        charts = ["D"]
+    elif v in data:
+        charts = list(data[v].get("charts") or [])
+    else:
+        return False
+    return "D" in charts and code not in charts
+
+
+def mend_data_read_into_daily(candidate: Any, chart: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (2026-12-08 maint1, 3) THE READ IS PLACED WHERE THE GATE REQUIRES, BY THE DOOR. On a chart below a day a data
+    read served on daily charts only fails `envelope:data-read-placement` unless it sits inside the last finished day
+    (`tf(<read>, 'D')`). The repair asked the model to place it so; it placed it the same way again (71 such repairs
+    in one set) and the member read "couldn't produce a valid change". Every such read outside a daily read is wrapped
+    in one here, before the gate. A read served on no daily chart is left to the gate. ``(answer, mended)``. Never
+    raises."""
+    try:
+        tf = chart.get("tf") if isinstance(chart, Mapping) else None
+        if not isinstance(candidate, Mapping) or not ast_interpret.is_below_a_day(tf):
+            return candidate, False
+        if candidate.get("disposition") not in (None, "change"):
+            return candidate, False
+        data = formula_data_reads()
+        code = _data_chart_code(chart)
+        hits = [0]
+
+        def wrap(node: Any, under: bool) -> Any:
+            if isinstance(node, list):
+                return [wrap(x, under) for x in node]
+            if not isinstance(node, Mapping):
+                return node
+            if node.get("type") == "sym" and not under and _daily_served_read(node, data, code):
+                hits[0] += 1
+                return {"type": "tf", "value": ast_interpret.DAILY_READ, "args": [dict(node)]}
+            inside = under or ast_interpret.is_daily_read(node)
+            return {k: (wrap(v, inside) if k == "args" else (wrap(v, under) if isinstance(v, (list, Mapping))
+                                                              else v)) for k, v in node.items()}
+
+        work = wrap(copy.deepcopy(dict(candidate)), False)
+        return (work, True) if hits[0] else (candidate, False)
+    except Exception:                              # noqa: BLE001 -- the answer as it came; the gate still judges it
+        logger.exception("[converse] the data-read placement mend failed")
+        return candidate, False
 
 
 def _nodes_in_daily_reads(tree: Any) -> set:
@@ -8481,28 +8592,54 @@ DAILY_ONLY_READ_NOTE = ("{name} exists only as a daily value: it updates once pe
 DAILY_ONLY_NOTES_MAX = 3
 
 
-def daily_only_read_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
-    """(class X) One note per data read of the vocabulary built on a chart below a day, when the catalogue serves it on no
-    chart below a day (its `charts` are daily, weekly or monthly only). Deterministic: the catalogue's own words."""
-    if envelope.get("disposition") != "change" or not isinstance(chart, Mapping):
+def daily_only_names(tickers: Any, chart: Any) -> List[str]:
+    """(class X) The member-facing names of the reads in ``tickers`` the catalogue serves on no chart below a day, when
+    ``chart`` is below a day; at most `DAILY_ONLY_NOTES_MAX`. Every lane asks this one question (2026-12-08 exam: a
+    patch-lane build said nothing). Never raises."""
+    try:
+        if not isinstance(chart, Mapping) or not ast_interpret.is_below_a_day(chart.get("tf")):
+            return []
+        data = formula_data_reads()
+        out: List[str] = []
+        for value in tickers or ():
+            entry = data.get(value) if isinstance(value, str) else None
+            if entry is None or set(entry.get("charts") or ()) - {"D", "W", "M"}:
+                continue                                   # served on an intraday chart too: no such note
+            name = str(entry.get("words") or value).split(" (")[0].strip() or value
+            if name not in out:
+                out.append(name)
+        return out[:DAILY_ONLY_NOTES_MAX]
+    except Exception:                                      # noqa: BLE001
         return []
-    if not ast_interpret.is_below_a_day(chart.get("tf")):
-        return []
-    data = formula_data_reads()
-    out: List[Dict[str, Any]] = []
-    seen: set = set()
+
+
+def _envelope_syms(envelope: Mapping[str, Any]) -> List[str]:
+    out: List[str] = []
     for _where, tree in _trees_of(envelope):
         for node in _walk(tree):
             value = node.get("value") if node.get("type") == "sym" else None
-            entry = data.get(value) if isinstance(value, str) else None
-            if entry is None or value in seen:
-                continue
-            if set(entry.get("charts") or ()) - {"D", "W", "M"}:
-                continue                                   # served on an intraday chart too: no such note
-            seen.add(value)
-            name = str(entry.get("words") or value).split(" (")[0].strip() or value
-            out.append({"text": DAILY_ONLY_READ_NOTE.format(name=name)})
-    return out[:DAILY_ONLY_NOTES_MAX]
+            if isinstance(value, str) and value not in out:
+                out.append(value)
+    return out
+
+
+def daily_only_read_notes(envelope: Mapping[str, Any], chart: Any) -> List[Dict[str, Any]]:
+    """(class X) One note per data read of the vocabulary built on a chart below a day, when the catalogue serves it on no
+    chart below a day (its `charts` are daily, weekly or monthly only). Deterministic: the catalogue's own words."""
+    if envelope.get("disposition") != "change":
+        return []
+    return [{"text": DAILY_ONLY_READ_NOTE.format(name=n)} for n in daily_only_names(_envelope_syms(envelope), chart)]
+
+
+def with_daily_only_note(reply: Any, tickers: Any, chart: Any) -> str:
+    """⭐⭐ (2026-12-08 exam) THE ONCE-A-DAY SENTENCE IS IN THE REPLY ON EVERY LANE (patch, script, js): a note among the
+    assumptions can be cut by the assumption limit, and the script lanes had none. Not repeated when already said."""
+    text = str(reply or "")
+    for name in daily_only_names(tickers, chart):
+        line = DAILY_ONLY_READ_NOTE.format(name=name)
+        if line not in text:
+            text = f"{text.rstrip()} {line}".strip()
+    return text
 
 
 def days_chart_notes(envelope: Mapping[str, Any], message: Any, chart: Any, unwrapped: bool) -> List[Dict[str, Any]]:
@@ -8879,6 +9016,25 @@ def choice_cards(question: Mapping[str, Any]) -> List[Dict[str, str]]:
     return cards if any(c["preview"] for c in cards) else []
 
 
+#: ⭐⭐ (2026-12-07 diag a8476a4) A PRICE ONLY THE MEMBER KNOWS: their entry, buy point, cost basis or average cost. The
+#: journal serves counts (an entry SESSION, `own_data_ask`), never a trade's price, so the model invented a typed setting
+#: and said nothing. The door asks ONE question; "my entry days / sessions" are the journal's and are not asked.
+_MY_PRICE = re.compile(
+    # (an AVERAGE cost or price is the fill-in settings' own case, `tests/test_door_fill_in_settings.py`: not asked here)
+    r"\bmy\s+(?:own\s+)?(?:entry(?:\s+price)?|buy(?:\s+(?:point|price))|cost\s+basis|purchase\s+price|fill\s+price)\b(?!\s+(?:days?|sessions?|dates?|bars?|counts?|signals?))|"
+    r"\bwhere\s+i\s+(?:bought|entered|got\s+in)\b|\bthe\s+price\s+i\s+(?:bought|paid|entered)\b", re.I)
+#: the price given in the words: a number that is not a percent, a count of bars or a multiple
+_PRICE_GIVEN = re.compile(r"(?<![\w.])\$?\d+(?:\.\d+)?(?![\d.]|\s*(?:%|percent|bars?\b|days?\b|weeks?\b|sessions?\b|"
+                          r"x\b|times\b|atr\b|r\b|-?(?:day|bar|week)))", re.I)
+_ENTRY_SETTLED = re.compile(r"\bsettings?\b|\binputs?\b|\btype\s+(?:it\s+)?in\b|\blast\s+close\b", re.I)
+
+
+def entry_price_open(words: Any) -> bool:
+    """Does the request need the member's own entry price (`_MY_PRICE`) and give none (`_PRICE_GIVEN`, `_ENTRY_SETTLED`)?"""
+    text = str(words or "")
+    return bool(_MY_PRICE.search(text)) and not _PRICE_GIVEN.search(text) and not _ENTRY_SETTLED.search(text)
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -8929,6 +9085,8 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
         found.add("breakout_window")
     if _stochastic_open(understood, words, numbers):
         found.add("stochastic_kind")
+    if entry_price_open(words):
+        found.add("entry_price")
     found.update(open_acronyms(understood))
     found.update(forks_open(understood, words))
     return [qid for qid in clarify_registry() if qid in found]
@@ -12101,6 +12259,67 @@ def mend_constant_primary(candidate: Any, message: Any = None) -> Tuple[Any, boo
         return candidate, False
 
 
+#: the mend's name in `usage.mended`: a style edit on a bare "it" went to an output other than the primary
+MEND_BARE_IT_PRIMARY = "bare-it-primary"
+
+_BARE_IT_RE = re.compile(r"\b(?:it|its|it's)\b", re.I)
+_EVERY_OUTPUT_RE = re.compile(r"\b(?:both|all|each|every|them|they|their|lines|outputs)\b", re.I)
+_BARE_IT_STYLE_OPS = frozenset({"set_style"})
+
+
+def _label_words(v: Any) -> str:
+    if isinstance(v, Mapping):
+        v = v.get("untrusted_text")
+    return str(v or "").strip()
+
+
+def mend_bare_it_to_primary(candidate: Any, message: Any, view: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (2026-12-08 maint1, 2) A BARE "IT" IS THE PRIMARY OUTPUT. Measured: a definition of two outputs (the main
+    series and an added average of it), "make it <colour>" with no output named went to the most recently ADDED output.
+    A style edit whose ask names no output (no key, no label) and says "it" is pinned to the definition's PRIMARY output
+    (`view.definition.primary`); an ask that names another output, or speaks of both/all of them, is left as it came,
+    as is an answer that creates or adds an output in the same turn. ``(answer, mended)``. Never raises."""
+    try:
+        if not isinstance(candidate, Mapping) or not isinstance(message, str) or not _BARE_IT_RE.search(message):
+            return candidate, False
+        if _EVERY_OUTPUT_RE.search(message):
+            return candidate, False
+        d = view.get("definition") if isinstance(view, Mapping) else None
+        outs = d.get("outputs") if isinstance(d, Mapping) else None
+        primary = d.get("primary") if isinstance(d, Mapping) else None
+        if not isinstance(outs, list) or len(outs) < 2 or not isinstance(primary, str):
+            return candidate, False
+        ops = candidate.get("ops")
+        if not isinstance(ops, list) or any(isinstance(o, Mapping) and o.get("op") in ("create", "add_output")
+                                            for o in ops):
+            return candidate, False
+        low = message.lower()
+        for o in outs:
+            if not isinstance(o, Mapping) or o.get("key") == primary or o.get("role"):
+                continue
+            for name in (str(o.get("key") or ""), _label_words(o.get("label"))):
+                if name and re.search(r"(?<![a-z0-9])" + re.escape(name.lower()) + r"(?![a-z0-9])", low):
+                    return candidate, False                    # the member named another output
+        style = [o for o in ops if isinstance(o, Mapping) and o.get("op") in _BARE_IT_STYLE_OPS]
+        targets = {o.get("output") for o in style}
+        if len(targets) != 1 or primary in targets:
+            return candidate, False
+        wrong = next(iter(targets))
+        if not isinstance(wrong, str):
+            return candidate, False
+        out = dict(candidate)
+        out["ops"] = [({**o, "output": primary} if isinstance(o, Mapping) and o.get("op") in _BARE_IT_STYLE_OPS
+                       else o) for o in ops]
+        labels = {o.get("key"): _label_words(o.get("label")) or o.get("key") for o in outs if isinstance(o, Mapping)}
+        reply = out.get("reply")
+        if isinstance(reply, str) and labels.get(wrong) and labels.get(primary):
+            out["reply"] = reply.replace(str(labels[wrong]), str(labels[primary]))
+        return out, True
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the bare-it mend failed")
+        return candidate, False
+
+
 def stub_parts(envelope: Mapping[str, Any], message: Any = None) -> List[str]:
     """⭐⭐ (2026-12-04 verify, T149) THE PARTS OF A DRAFT, each as the instruction that finishes it, or []. Read off the
     patch's STRUCTURE, never its words: (1) a `create` whose PRIMARY line is an unasked constant while every line it
@@ -15090,8 +15309,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None, script: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None, working: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-08) ``working`` is the browser's WHOLE working formula (untrusted, bounded by
+    `door_self_verify.working_of`): an edit's patch is applied to it and run on the chart's bars like a new build.
 
     ⭐⭐ (2026-12-02) ``script`` is the WORKING SCRIPT a follow-up changes (``{lane: "pine"|"js", source, name}``,
     untrusted): the script answer this conversation last gave, or a saved script indicator opened to be changed. It is
@@ -15165,7 +15387,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           trace=trace, admin=admin, examples=examples is True,
                                           refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
                                           saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
-                                          readings=readings)
+                                          readings=readings, working=working)
 
             carried_picture = None
             if image is not None and _view_is_empty(view):
@@ -15184,6 +15406,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                            cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                            carried=script, kept=refused_patch_rule(browser_refusal))),
                 cancelled)
+            # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
+            result = move_keeps_the_bench(result, message, view)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
                 # block ends. The turn's own thread may still be inside a model call: what is
@@ -15595,6 +15819,9 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     # "show me the current value of X", "X right now") asks what the number IS, never for the indicator to be built: it
     # is advisory like a question, so the built-in-name gate no longer refuses it (`value_read_ask`)
     advisory = conversation_preflight.is_advisory(message) or value_read_ask(message)
+    # ⭐⭐ (2026-12-07 diag a8476a4) a question that asks to SEE something built is a build ask (`build_question`)
+    if advisory and build_question(message) and not value_read_ask(message):
+        advisory = False
     other_sym = conversation_preflight.other_symbol(message, chart)
     # ⭐⭐ (2026-12-02, owner ruling) a bare spelling the vocabulary serves as Cboe's own read ("VIX" is CBOE:VIX spot, the
     # VIX chart's own bars) is that READ, never another symbol to substitute-check
@@ -15611,7 +15838,13 @@ def understand_turn(message: str, chart: Any, view: Any = None) -> Dict[str, Any
     member_names, unnamed = conversation_preflight.naming_split(message)
     plain = _product_nouns_plain(unnamed if member_names else message)
     # ⭐⭐ (2026-12-02 final sweep, T019, lane L1) A MISSPELT LIBRARY NAME ("demarkr") is read as the name, and said
-    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
+    read, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)
+    # ⭐⭐ (2026-12-07 diag a8476a4) a request OPENER is never a misspelling: "I want Stochastic Slow Strategy" was read as
+    # "I fast stochastic Slow Strategy", and "Slow Strategy" was then refused as an unknown name
+    if any(w.lower() in dc._SENTENCE_OPENERS for t in typos for w in str(t.get("wrote") or "").split()):
+        typos = []
+    else:
+        plain = read
     # ⭐ 2026-11-18 -- THE WHOLE-PHRASE RULE, on this door: a short Title-Case name with an unknown word
     # in it is an unknown name even when another of its words is known (`dc._foreign_words`).
     understanding = dc.plan(plain, dc.INDICATOR_KIND, lexicon=CHART_LEXICON, strict_names=True,
@@ -16418,6 +16651,34 @@ def as_companion(answer: Dict[str, Any]) -> Dict[str, Any]:
     return {**answer, "script": {**script, "companion": True}}
 
 
+#: said when a move's script is kept beside the bench instead of replacing it (`move_keeps_the_bench`)
+MOVE_BESIDE_LINE = ("Your indicator is kept as it was: the line you moved is drawn in a pane of its own beside it, "
+                    "and nothing was removed.")
+
+
+def move_keeps_the_bench(result: Any, message: Any, view: Any) -> Any:
+    """⭐⭐ (2026-12-08 maint1, 4) A MOVE CHANGES WHERE A LINE DRAWS, NEVER WHICH INDICATOR IS WORKED ON. Measured (Set D;
+    Set H 4f75960 #5): "move <the added line> to its own pane" on a formula with two outputs was answered by the
+    JavaScript lane with a NEW standalone script of that line, carried as the working script, so the formula's primary
+    was dropped from the conversation. #4185's companion guard covered "add X in its own pane" only. Any script answer
+    to a MOVE ask (`move_target`) while an indicator is on the bench is marked a COMPANION (never `replaces_bench`), so
+    the browser keeps the member's indicator as the working one, and the reply says so. Never raises."""
+    try:
+        if not isinstance(result, Mapping) or not result.get("ok") or not isinstance(result.get("script"), Mapping):
+            return result
+        if move_target(message) is None or _view_is_empty(view):
+            return result
+        script = {k: v for k, v in result["script"].items() if k != "replaces_bench"}
+        if script.get("companion") is True and "replaces_bench" not in result["script"]:
+            return result
+        from api.services import script_conversation as sc
+        return {**result, "script": {**script, "companion": True},
+                "reply": sc.said_with_line(result.get("reply"), MOVE_BESIDE_LINE)}
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the move guard failed")
+        return result
+
+
 def _bench_output_words(view: Any) -> set:
     """The words of the bench indicator's own name and output labels."""
     d = view.get("definition") if isinstance(view, Mapping) else None
@@ -16988,9 +17249,10 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
         families = data_catalogue.actions_asked(message)
-        if not families:
-            return out
-        said = data_catalogue.with_actions_line(out.get("reply"), families)
+        said = data_catalogue.with_actions_line(out.get("reply"), families) if families else (out.get("reply") or "").strip()
+        # ⭐⭐ (2026-12-07 diag a8476a4) and a delivery channel named beside a BUILT alert says where delivery is set
+        if not question and data_catalogue.delivery_asked(message):
+            said = data_catalogue.with_delivery_line(said)
         if said != (out.get("reply") or "").strip():
             out["reply"] = said
             if isinstance(out.get("envelope"), Mapping) and "reply" in out["envelope"]:
@@ -17052,6 +17314,33 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
         logger.exception("[converse] the served-where line failed")
         return dict(result)
     return out
+
+
+#: ⭐⭐ (2026-12-07 diag a8476a4) A QUESTION-SHAPED ASK TO BUILD ("what would the 50-day high look like as a line?", "can
+#: you show me ...?"): a build verb or object (show, plot, draw, line, indicator ...) in a question is a request to build,
+#: answered with the build, never words only. A question about what a thing MEANS or how it works stays a question.
+_BUILD_WORDS = re.compile(r"\b(?:show|plot|draw|chart|mark|highlight|overlay|lines?|indicators?|histogram|look\s+like)\b",
+                          re.I)
+_BUILD_VERBS = re.compile(r"\b(?:show|plot|draw|chart|mark|highlight|overlay|look\s+like)\b", re.I)
+_WHAT_IS_OPENER = re.compile(r"\s*(?:what\s+(?:is|are|was)|what'?s|which)\b", re.I)
+_EXPLAIN_ONLY =re.compile(r"\b(?:mean|means|meaning|work|works|calculated|calculate|explain|why|difference|better|best|"
+                           r"should\s+i|recommend|good\s+for|used\s+for|stand\s+for)\b", re.I)
+BUILD_QUESTION_RULE = (
+    "the member's question asks to SEE something built (a build verb or object: show, plot, draw, a line, an indicator). "
+    "Build it (disposition change) with the usual defaults, and answer the question in the reply; never answer in "
+    "words only.")
+
+
+def build_question(message: Any) -> bool:
+    """Is this a QUESTION (by shape) that asks for something to be built (`_BUILD_WORDS`, not `_EXPLAIN_ONLY`)?"""
+    words = str(message or "")
+    if conversation_preflight.shape(words) != "question" or _EXPLAIN_ONLY.search(words):
+        return False
+    # (S101 control) "what is the rs line compared with the market?" names a line, it does not ask for one: an object
+    # word alone (a line, an indicator) after "what is / which" is a question about the thing; a build VERB still builds
+    if _WHAT_IS_OPENER.match(words) and not _BUILD_VERBS.search(words):
+        return False
+    return bool(_BUILD_WORDS.search(words))
 
 
 #: What the formula turn is told when the member asks about their own trades: the journal series ARE readable here.
@@ -17647,6 +17936,15 @@ LOOKBACK_LIMIT_NOOP_REPLY = ("This needs a script: the formula language's look-b
                              "be built for it this turn, so nothing changed. Ask again to have it written as a script.")
 
 
+#: ⭐⭐ (2026-12-08 maint1, 8) the formula engine's budgets a script lane does not have: a refusal by either hands the
+#: ask to the script lanes. `budget:series` (ast_budget's series-reference cap of 8): a trend template's eight criteria
+#: read more distinct averages than the cap, the repair failed the same gate, and the member was refused.
+SERIES_GUARD = "budget:series"
+SCRIPT_HANDOFF_GATES = frozenset({LOOKBACK_GUARD, SERIES_GUARD})
+SERIES_LIMIT_NOOP_REPLY = ("This needs a script: it reads more separate series than a chart formula can hold, and no "
+                           "script could be built for it this turn, so nothing changed. Ask again to have it written as a script.")
+
+
 def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[str, Any]] = None,
                            words: Any = None) -> bool:
     """Is this a formula-lane answer that built nothing BECAUSE of the formula engine's lookback budget (the gate
@@ -17654,12 +17952,12 @@ def ok_with_lookback_limit(result: Mapping[str, Any], trace: Optional[Mapping[st
     try:
         if result.get("answered_by") == "door" or (result.get("ok") and result.get("disposition") == "change"):
             return False
-        if result.get("ok") is not True and result.get("gate") == LOOKBACK_GUARD:
+        if result.get("ok") is not True and result.get("gate") in SCRIPT_HANDOFF_GATES:
             return True
         if result.get("ok") is not True or result.get("turn") not in ("patch", "noop")                 or result.get("disposition") not in ("unsupported", "answer"):
             return False
         gates = {r.get("gate") for r in ((trace or {}).get("refusals") or ()) if isinstance(r, Mapping)}
-        if LOOKBACK_GUARD in gates:
+        if gates & SCRIPT_HANDOFF_GATES:
             return True
         ask = str(words or "")
         if result.get("disposition") == "answer" and ask.rstrip().endswith("?"):
@@ -17673,7 +17971,7 @@ def without_lookback_limit(result: Mapping[str, Any]) -> Dict[str, Any]:
     """The formula answer when no script lane built the ask: the formula limit is said as a formula limit and the
     way on is named (`LOOKBACK_LIMIT_NOOP_REPLY`). A NEW result."""
     out = dict(result)
-    out["reply"] = LOOKBACK_LIMIT_NOOP_REPLY
+    out["reply"] = SERIES_LIMIT_NOOP_REPLY if result.get("gate") == SERIES_GUARD else LOOKBACK_LIMIT_NOOP_REPLY
     if isinstance(out.get("envelope"), Mapping):
         out["envelope"] = {**out["envelope"], "reply": out["reply"]}
     return out
@@ -17824,7 +18122,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    admin: bool = False, examples: bool = False,
                    refused_by_browser: Any = None, memory: Any = None,
                    cancelled: Optional[threading.Event] = None, saved: Any = None,
-                   can_add: frozenset = frozenset(), image: Any = None, readings: Any = None) -> Dict[str, Any]:
+                   can_add: frozenset = frozenset(), image: Any = None, readings: Any = None,
+                   working: Any = None) -> Dict[str, Any]:
     trace = trace if trace is not None else {}
     try:
         message, view, state, turns = _bounded_inputs(message, view, authoring, snippets)
@@ -17857,7 +18156,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     # ⭐⭐ (2026-12-01, capability sweep S124) a term whose question has UCT's own house answer is built with it, said
     # in the read-back and offered as flips, never asked (a question from the member is still the assistant's)
     term_defaults: List[Dict[str, Any]] = []
-    if not conversation_preflight.is_advisory(message):
+    if not conversation_preflight.is_advisory(message) or build_question(message):
         message, term_defaults = trader_terms.apply_defaults(message, trader_terms.found(message), MAX_MESSAGE_CHARS)
         if term_defaults:
             trace["term_defaults"] = [d["id"] for d in term_defaults]
@@ -17988,6 +18287,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if own_data_ask(message):
         notes = {**notes, "own_data_request": OWN_DATA_REQUEST_RULE}  # ⭐⭐ (2026-12-01, S259-S264) build it from them
         trace["own_data"] = True
+    if one_sided_ask(message):                                      # ⭐⭐ (2026-12-07 diag a8476a4) one side, signed
+        notes = {**notes, "one_sided": ONE_SIDED_RULE}
+    if build_question(message):                                     # ⭐⭐ (2026-12-07 diag a8476a4) a question to BUILD
+        notes = {**notes, "build_question": BUILD_QUESTION_RULE}
     from api.services import data_catalogue as _catalogue
     impossible = _catalogue.impossible_notes(message)              # ⭐⭐ (2026-12-01) data nobody holds: ONE rule each
     if impossible:
@@ -18166,6 +18469,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
+        candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)   # (maint1 3) a daily-only read below a day
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
@@ -18184,6 +18488,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, reprimaried = mend_constant_primary(candidate, message)   # (#3869 S1) never a constant as primary
         if reprimaried:
             mended = list(mended) + [MEND_CONSTANT_PRIMARY]
+        candidate, bare_it = mend_bare_it_to_primary(candidate, message, view)   # (maint1 2) a bare "it" is the primary
+        if bare_it:
+            mended = list(mended) + [MEND_BARE_IT_PRIMARY]
         if from_text:
             mended = [MEND_LIST_AS_TEXT] + list(mended)
         if shortened:
@@ -18192,6 +18499,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if read_into_daily:
+            mended = list(mended) + [MEND_DATA_READ_DAILY]
         if prior_day:
             mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:
@@ -18293,12 +18602,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
-            envelope = fail_soft(envelope, check_self_verify, message, chart, view,
+            envelope = fail_soft(envelope, check_self_verify, message, chart, view, working,
                                  final=soft_final or verify_repaired, softened=verify_softened)
             if verify_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
-                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view))
+                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working))
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
@@ -18425,6 +18734,10 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if bench and bench not in reply:
                 reply = f"{reply.strip()} {bench}".strip()
                 envelope = {**envelope, "reply": reply}
+            daily = with_daily_only_note(reply, _envelope_syms(envelope), chart)   # (X) every lane, in the reply
+            if daily != reply:
+                reply = daily
+                envelope = {**envelope, "reply": reply}
         trace["named_built"] = named_built(envelope, view, named)   # what the patch holds; nothing on a turn with no formula
         trace["acronym_built"] = [i for i in trace["named_built"] if i in acronyms.values()]
         # ⭐⭐ G5 -- each assumption the door made for this change, as the request that changes it (the browser's buttons)
@@ -18450,7 +18763,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
             **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
-                door_self_verify.verify_formula(envelope, message, chart, view))) else {}),
+                door_self_verify.verify_formula(envelope, message, chart, view, working=working))) else {}),
         }
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")

@@ -1,0 +1,26 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "One style table drives every lane's honesty list (2026-12-07 visual plan P0). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {"id": "SC-1", "mutant": "the formula lane stops saying a marker shape the chart does not draw (step 3c: every Pine shape is drawn, so the Pine half has nothing left to say)",
+     "file": "api/services/style_capabilities.py",
+     "from": "        if shape not in marker_shapes():\n            name = str(",
+     "to": "        if False:\n            name = str(",
+     "rail": "python -m pytest tests/test_style_capabilities.py -q -p no:cacheprovider", "expectRed": "failed"},
+    {"id": "SC-2", "mutant": "the table says the JS lane cannot draw a dashed line (it can since step 3)",
+     "file": "app/src/components/chart/builder/authoring/styleCapabilities.json",
+     "from": "{\"id\": \"line.dash\", \"feature\": \"a plotted line's dashed or dotted style\",\n     \"formula\": \"Y\", \"pine\": \"Y\", \"js\": \"Y\",",
+     "to": "{\"id\": \"line.dash\", \"feature\": \"a plotted line's dashed or dotted style\",\n     \"formula\": \"Y\", \"pine\": \"Y\", \"js\": \"N\",",
+     "rail": "python -m pytest tests/test_style_capabilities.py -q -p no:cacheprovider", "expectRed": "failed"},
+    {"id": "SC-3", "mutant": "the table's Pine shape map drifts from the translator's",
+     "file": "app/src/components/chart/builder/authoring/styleCapabilities.json",
+     "from": "\"shape.flag\": {\"shape\": \"flag\", \"approx\": false}",
+     "to": "\"shape.flag\": {\"shape\": \"arrowUp\", \"approx\": true}",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/styleCapabilities.test.js", "expectRed": "Pine"},
+    {"id": "SC-4", "mutant": "the Pine reply is no longer wired to the table",
+     "file": "api/services/script_conversation.py",
+     "from": "        for line in style_capabilities.undrawn_styles(pine, \"pine\"):\n",
+     "to": "        for line in []:\n",
+     "rail": "python -m pytest tests/test_style_capabilities.py -q -p no:cacheprovider", "expectRed": "failed"}
+  ]
+}

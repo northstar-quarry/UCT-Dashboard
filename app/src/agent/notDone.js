@@ -25,7 +25,11 @@ const PARTS = [
   {
     id: 'trading',
     test: (t) => /\b(?:place|put in|submit|execute|enter|make) (?:a |an |the |my )?(?:(?:market|limit|stop|buy|sell) )?(?:trade|order)s?\b|\b(?:buy|sell|short) \d[\d,]* (?:shares?|contracts?)\b/i.test(t)
-      || /\b(?:[Bb]uy|[Ss]ell|[Ss]hort) (?:me |some )?(?:shares? of )?\$?[A-Z]{1,5}\b(?! point| signal| zone| setup| rating)/.test(t),
+      // short-ETF reader (AUDIT real-panel run 12-07 on #4153): "swap this chart to NVDA's short ETF" read as shorting a ticker called ETF. The
+      // TOKEN decides, never the plan: at the token's own position the bare instrument noun ETF is no trade ((?!ETF\b));
+      // every other token is: "short NVDA and switch this chart to its short ETF" still matches "short NVDA", a symbol written
+      // as one ("$ETF": the $ comes first) is a trade, and ETN / ETP are real tickers (Eaton…). "ETFs" never matches the words.
+      || /\b(?:[Bb]uy|[Ss]ell|[Ss]hort) (?:me |some )?(?:shares? of )?(?!ETF\b)\$?[A-Z]{1,5}\b(?! point| signal| zone| setup| rating)/.test(t),
     coveredBy: [],
     text: 'Not done: I can’t place trades or orders — UCT doesn’t connect to a broker.',
   },

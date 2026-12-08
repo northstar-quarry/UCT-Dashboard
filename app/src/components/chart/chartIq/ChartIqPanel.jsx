@@ -14,6 +14,8 @@ import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
 import ChartIqContextStrip from './ChartIqContextStrip'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
+import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
+import { modalLayerOpen } from '../../../lib/topLayer'
 
 // The endpoint keeps its votes (api/services/chart_iq/feedback.py VOTES); the words a member sees are Yes / Partly / No.
 export const VOTES = [['useful', 'Yes'], ['partly', 'Partly'], ['noise', 'No']]
@@ -237,9 +239,12 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
   const legendTop = useLegendTop(ref)
   useEffect(() => {
     if (!open) return undefined
-    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
+    // a surface Escape (shortcutRegistry SURFACE_ESCAPES): a modal layer above owns the key; else close and claim it
+    return registerShortcuts({ 'chartIq.panelEscape': (e) => {
+      if (modalLayerOpen()) return
+      e?.stopPropagation?.()
+      setOpen(false)
+    } })
   }, [open])
   const place = legendTop != null
     ? { top: legendTop, left: 8, maxWidth: 'calc(100% - 96px)' }

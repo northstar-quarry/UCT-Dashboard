@@ -1103,6 +1103,30 @@ IMPOSSIBLE_ACTIONS: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
+#: ⭐⭐ (2026-12-07 diag a8476a4) A DELIVERY CHANNEL NAMED BESIDE A BUILT ALERT ("email me", "send a push", "notify me on my
+#: phone", "text me"): the indicator sets no channel, so a built answer says where delivery is set, in UCT's one sentence
+#: of the channels that exist (`_ALERTS_ARRIVE`). The patch lane built the alert and said nothing of the channel.
+_DELIVERY_ASKED = re.compile(
+    r"\b(?:e-?mail(?:s|ed)?\s+me|(?:by|via|over|through|an?|in\s+my)\s+e-?mail|push(?:\s+notifications?)?\s+(?:to\s+)?me|"
+    r"(?:a|by|via|as\s+a?)\s+push\b|notif(?:y|ies|ication)\w*\s+(?:me\b|on\s+my\b|to\s+my\b)|send\s+me\s+(?:a|an)\s+"
+    r"(?:notification|alert|message|e-?mail|push)|text\s+me|\bsms\b|text\s+message|on\s+my\s+phone)", re.I)
+DELIVERY_LINE = ("Where an alert is delivered is set where you manage your alerts, not in the indicator: "
+                 + _ALERTS_ARRIVE + ".")
+
+
+def delivery_asked(text: Any) -> bool:
+    """Does the request name where an alert should reach the member (`_DELIVERY_ASKED`)?"""
+    return bool(_DELIVERY_ASKED.search(str(text or "")))
+
+
+def with_delivery_line(reply: Any) -> str:
+    """The reply with `DELIVERY_LINE` after it, unless it already states the channels (`_ALERTS_ARRIVE`, case ignored)."""
+    text = str(reply or "").strip()
+    if _ALERTS_ARRIVE.lower() in text.lower():
+        return text
+    return f"{text} {DELIVERY_LINE}".strip()
+
+
 def actions_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real}]``: each action UCT cannot take from an indicator that the member's words ask for."""
     s = str(text or "")
