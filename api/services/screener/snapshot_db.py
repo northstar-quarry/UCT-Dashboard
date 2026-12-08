@@ -1076,6 +1076,21 @@ def count_rows() -> int:
         return conn.execute("SELECT COUNT(*) FROM screener_rows").fetchone()[0]
 
 
+def count_rows_on_session(session_ymd) -> tuple[int, int] | None:
+    """``(rows whose newest bar is session_ymd, all rows)``, or ``None`` when the table
+    cannot be read. The whole TABLE's freshness, for a caller whose own build receipt
+    covers only part of it (the resume job: a killed nightly's rows are split across
+    passes, so one pass's ``current_rows`` over its ``built`` is not the table's share)."""
+    try:
+        with connect() as conn:
+            on, total = conn.execute(
+                "SELECT SUM(CASE WHEN CAST(bars_asof AS INTEGER) = ? THEN 1 ELSE 0 END), "
+                "COUNT(*) FROM screener_rows", (int(session_ymd),)).fetchone()
+            return int(on or 0), int(total or 0)
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
 def count_rows_built_before(cutoff_ts) -> int | None:
     """Rows a build has not reached since ``cutoff_ts`` (epoch seconds): ``built_at``
     older than it, or never stamped. ``None`` when the table cannot be read, so a

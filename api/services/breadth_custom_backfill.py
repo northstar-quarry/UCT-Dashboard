@@ -39,6 +39,20 @@ ROOT = os.environ.get("BREADTH_CUSTOM_PIT_ROOT", "/data/_audit/uct_pit")
 CHUNK = 250
 #: The cube path's window (sessions per block; each block also reads WARMUP sessions before it).
 CHUNK_FAST = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_CHUNK", "1000"))
+#: (owner 2026-12-08, "start filling … as fast as we can") the newest windows come first and small, so the rows on
+#: screen (the last quarter, then the last year) land in seconds; the rest goes in CHUNK_FAST blocks.
+FIRST_WINDOWS = (63, 250)
+
+
+def _windows(first: int, n: int, chunk: int, lead: tuple = FIRST_WINDOWS) -> list:
+    """[(start, end)] over sessions [first, n), newest first: the `lead` sizes, then `chunk` each."""
+    out, e, sizes = [], n, list(lead)
+    while e > first:
+        size = sizes.pop(0) if sizes else chunk
+        s = max(first, e - size)
+        out.append((s, e))
+        e = s
+    return out
 #: The website holds the runner's queue request open this long and answers the moment a column is queued (so a new
 #: column starts within a second). POLL_S only paces a website that answers at once (an older deploy).
 WAIT_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_WAIT_S", "25"))
@@ -56,6 +70,19 @@ def norm(t: str) -> str:
 
 
 # ── the website (service credential) ────────────────────────────────────────────────────────────────
+
+def _why(e: Exception) -> str:
+    """(owner 2026-12-08) an error the log can act on: the HTTP status and the start of the website's reply, not
+    just the type ("HTTPError" an hour apart all night said nothing). Never the request (it carries the secret)."""
+    code = getattr(e, "code", None)
+    if code is None:
+        return f"{type(e).__name__}: {str(e)[:120]}"
+    try:
+        body = e.read()[:160].decode("utf-8", "replace").replace("\n", " ")   # type: ignore[attr-defined]
+    except Exception:                              # noqa: BLE001
+        body = ""
+    return f"HTTP {code} {getattr(e, 'reason', '')} {body}".strip()
+
 
 def _call(path: str, body: Optional[dict] = None, timeout: int = 120) -> dict:
     url = (os.environ.get("DASHBOARD_URL") or "").rstrip("/") + path
@@ -360,8 +387,7 @@ def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, c
         return []
     src = cube.src
     out: list = []
-    for s in reversed(range(first, len(sessions), chunk)):
-        e = min(s + chunk, len(sessions))
+    for s, e in _windows(first, len(sessions), chunk):
         lo_i = max(0, s - bcd.WARMUP)
         days = sessions[lo_i:e]
         target = sessions[s:e]
@@ -559,7 +585,7 @@ def loop() -> None:
         try:
             run_once(wait=WAIT_S)
         except Exception as e:                     # noqa: BLE001 - the website may be redeploying: next poll
-            print(f"[custom-backfill] poll failed: {type(e).__name__}", flush=True)
+            print(f"[custom-backfill] poll failed: {_why(e)}", flush=True)
             time.sleep(10)
             continue
         if not _STATUS.get("last_queue") and time.time() - t0 < 2:   # nothing, at once: a website without the wait

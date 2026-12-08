@@ -4,8 +4,8 @@
  "mutants": [
   {"id": "SS-1", "mutant": "a session's value is drawn on its own session's bar (before the nightly build made it public)",
    "file": "api/services/screener_series.py",
-   "from": "            day = next_session(s)",
-   "to": "            day = _iso(s)",
+   "from": "    day = next_session(session)",
+   "to": "    day = _iso(session)",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_screener_series.py", "expectRed": "next_session_never_its_own"},
   {"id": "SS-17", "mutant": "the next session is the next calendar day, a weekend or a holiday included",
    "file": "api/services/screener_series.py",

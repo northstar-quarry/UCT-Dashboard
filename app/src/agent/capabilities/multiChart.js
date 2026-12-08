@@ -221,6 +221,9 @@ function cellSnaps(host) {
 const cellKind = {
   name: 'gridCell',
   source: 'gridControl',  // #1112 rail: cellSnaps/commit read host.gridControl (capabilities.noTargetSentence)
+  // PLAN REPAIR a3k (blind review F1, #4152): a cell's target IS its chart's ref (the charts provider mints it; no provider mints
+  // a gridCell ref) — targetKindsMinted.test.js holds every target kind to a minted kind or this declaration
+  acceptsRefsOf: ['chart'],
   unavailable: "Multi Chart isn't available on this page — open Charts to use the chart grid.",
   boardScoped: false,
   selfDescribing: true,

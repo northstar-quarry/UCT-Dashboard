@@ -82,7 +82,8 @@
         { "$ref": "#/$defs/op_set_color_rule" }, { "$ref": "#/$defs/op_set_calculation_timeframe" },
         { "$ref": "#/$defs/op_set_table" }, { "$ref": "#/$defs/op_remove_table" },
         { "$ref": "#/$defs/op_set_input" }, { "$ref": "#/$defs/op_remove_input" },
-        { "$ref": "#/$defs/op_set_color_states" }
+        { "$ref": "#/$defs/op_set_color_states" },
+        { "$ref": "#/$defs/op_set_style_preset" }
       ]
     },
     "op_create": {
@@ -165,6 +166,11 @@
       "type": "object", "additionalProperties": false, "required": ["op", "target"],
       "properties": { "op": { "const": "set_placement" }, "target": { "enum": ["pane", "price"] } }
     },
+    "op_set_style_preset": {
+      "description": "VISUAL STEP 6 — restyle every visible line at once to a named look: minimal (thin, gold then greys), neon (bright, width 2), terminal (green phosphor, thin), print (black and greys, told apart by dash), colourblind (the Okabe-Ito palette). Use it when the member asks for a look in plain words (\"make it neon\", \"print friendly\", \"colour-blind safe\"); set_style after it changes one line.",
+      "type": "object", "additionalProperties": false, "required": ["op", "preset"],
+      "properties": { "op": { "const": "set_style_preset" }, "preset": { "enum": ["minimal", "neon", "terminal", "print", "colourblind"] } }
+    },
     "op_set_style": {
       "type": "object", "additionalProperties": false, "required": ["op", "output"],
       "minProperties": 3,
@@ -182,7 +188,7 @@
       "type": "object", "additionalProperties": false, "required": ["op", "output", "shape"],
       "properties": {
         "op": { "const": "set_marker" }, "output": { "$ref": "#/$defs/outputKey" },
-        "shape": { "enum": ["circle", "square", "arrowUp", "arrowDown"] },
+        "shape": { "enum": ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"] },
         "position": { "enum": ["aboveBar", "belowBar", "inBar"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 24 },
         "textFrom": { "description": "2026-11-29: a label that shows a VALUE on each marked bar: the key of another output of this indicator, written beside the marker compactly (1.2M), after `text` if both are given. Hide that output with set_style hidden when only the label should show it.", "$ref": "#/$defs/outputKey" },
@@ -270,13 +276,22 @@
     },
     "op_set_color_states": {
       "description": "BATCH 2 — up to FOUR condition-driven colours (counting `otherwise`). Target ONE output's line or histogram (`output`), or the chart's candles / background (`channel`: barcolor / bgcolor; `when` trees only). States are tested in order and the FIRST true one colours the bar; `otherwise` colours bars where none is true (omit it to leave those bars in the output's own colour, normal candles, or no shading). Needs two colours at least (two states, or one state + otherwise). states [] removes them. A bar whose test is unknown takes no state colour. Re-send the WHOLE list to change one state.",
-      "type": "object", "additionalProperties": false, "required": ["op", "states"],
+      "type": "object", "additionalProperties": false, "required": ["op"],
       "properties": {
         "op": { "const": "set_color_states" },
         "output": { "$ref": "#/$defs/outputKey" },
         "channel": { "enum": ["barcolor", "bgcolor"] },
         "states": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/colorState" } },
-        "otherwise": { "$ref": "#/$defs/colour" }
+        "otherwise": { "$ref": "#/$defs/colour" },
+        "ramp": {
+          "description": "VISUAL STEP 4 — instead of states: colour ONE output's line by its own value on a gradient, `from` at the value `low` and `to` at `high`, held at the end colours beyond them (like Pine's color.from_gradient). Output only.",
+          "type": "object", "additionalProperties": false, "required": ["from", "to", "low", "high"],
+          "properties": {
+            "from": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
+            "to": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
+            "low": { "type": "number" }, "high": { "type": "number" }
+          }
+        }
       },
       "oneOf": [ { "required": ["output"] }, { "required": ["channel"] } ]
     },

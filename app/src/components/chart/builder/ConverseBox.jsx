@@ -48,7 +48,7 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, settingTurn, typedUndoTurn } from './authoring/authoringSession'
+import { nameFromAssistant, settingTurn, typedUndoTurn, presetTurn } from './authoring/authoringSession'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -405,6 +405,14 @@ export default function ConverseBox({
       if (typedUndo.state) commit(typedUndo.state)
       setPartial(null)
       for (const e of typedUndo.entries) say(e)
+      return
+    }
+    // ⭐⭐ VISUAL STEP 6: a plain-words look ("make it neon") is the `set_style_preset` op here, never a model call
+    const look = presetTurn(before, words, gateCtx)
+    if (look) {
+      if (look.state) commit(look.state)
+      setPartial(null)
+      for (const e of look.entries) say(e)
       return
     }
     setBusy(true)
