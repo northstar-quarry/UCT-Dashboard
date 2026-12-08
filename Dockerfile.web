@@ -181,6 +181,12 @@ RUN cd app && npm install && NODE_OPTIONS='--max-old-space-size=6144' npm run bu
 # runtime:server-unavailable (measured on the first armed run). The service refuses a run whose identity is
 # not its own (409 runtime:server-engine-mismatch), so the two builds must stay one build.
 RUN cd app && node scripts/build-pine-runtime.mjs
+# ⭐⭐ (2026-12-07) THE DOOR'S SELF-CHECK BUNDLE: the builder's own patch apply, the chart door's own Pine translation and
+# the chart's own values (`computeHeadless`), for the Create Indicator door to run a formula or Pine build on the chart's
+# bars before the member sees it (`api/services/door_verify_engine.py`). Built HERE, from the same tree and the same VITE_*
+# values as the browser's bundle above; its manifest pins the sha256 of every source it holds, and the server refuses a
+# bundle whose sources are not the shipped ones (`tests/test_door_verify_bundle.py`).
+RUN cd app && node scripts/build-door-verify.mjs
 
 # ─────────────────────────────────────────────────────────────────────────────
 # STAGE 2 — python dependencies, compiled where a compiler is allowed to exist.
@@ -243,6 +249,9 @@ COPY . /app
 COPY --from=frontend /src/app/dist /app/app/dist
 # Track 6: the server bundle, for the engine identity the runtime client signs with (see the frontend stage)
 COPY --from=frontend /src/app/dist-server/pine-runtime.mjs /app/app/dist-server/pine-runtime.mjs
+# (2026-12-07) the door's self-check bundle and its pin manifest (see the frontend stage)
+COPY --from=frontend /src/app/dist-server/door-verify.mjs /app/app/dist-server/door-verify.mjs
+COPY --from=frontend /src/app/dist-server/door-verify.manifest.json /app/app/dist-server/door-verify.manifest.json
 
 # ⛔ THE CROSS-LANE ALERT PROOF RUNS SHIPPED SOURCE UNDER A BARE `node`, AND
 # THAT SOURCE IMPORTS ONE NPM PACKAGE. Arming a user-formula alert runs

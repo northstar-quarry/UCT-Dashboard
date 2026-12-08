@@ -10,7 +10,8 @@
     "zig zag",
     "connect swings",
     "swing lines",
-    "swings of at least"
+    "swings of at least",
+    "zigzag indicator"
    ],
    "shows": "a state machine kept in `var`: the running extreme, its bar, and the direction; a leg is confirmed when price reverses by the input percent, and ONE line per confirmed leg is drawn from the last confirmed swing to the new one",
    "chart": "daily",
@@ -204,7 +205,8 @@
     "bullish divergence",
     "bearish divergence",
     "rsi divergence",
-    "hidden divergence"
+    "hidden divergence",
+    "rsi divergence indicator"
    ],
    "shows": "a divergence is read from one confirmed pivot of the oscillator to the one before it (`ta.valuewhen(found, x, 1)`): price makes a lower low while the oscillator makes a higher low; the pivot is known `right` bars late, so the mark is offset back to the pivot's own bar",
    "chart": "daily",
@@ -245,7 +247,10 @@
     "lower lows",
     "market structure",
     "hh hl",
-    "swing structure"
+    "swing structure",
+    "pivot points high low",
+    "pivot points high/low",
+    "pivots high low"
    ],
    "shows": "each confirmed pivot is compared with the pivot of the same kind before it (kept in `var`) and labelled HH, LH, HL or LL at the pivot's own bar; the labels are kept in an ARRAY and the oldest deleted past the input count, so the run owns them and the chart never fills (at most two are added on a bar, so two `if` trim it); the trend state is plotted as 1, -1 or 0 so it can be screened and alerted on, and so is the size of the label list, a value taken from the list the drawings are in",
    "chart": "daily",
@@ -296,7 +301,9 @@
     "unfilled gaps",
     "open gaps",
     "gap fill",
-    "gaps that have not filled"
+    "gaps that have not filled",
+    "gaps indicator",
+    "gaps"
    ],
    "shows": "a gap is a bar whose low is above the high before it (or the reverse) by the input percent; its box is extended right and deleted on the bar that trades back through the far side of it; the number of gaps still open is plotted, a value taken from the lists the boxes are in",
    "chart": "daily",
@@ -397,7 +404,8 @@
     "regression channel",
     "linear regression channel",
     "linreg channel",
-    "regression bands"
+    "regression bands",
+    "linear regression channel indicator"
    ],
    "shows": "the channel's bands are the deviation of price AROUND THE LINE (the root-mean-square residual over the window, by a loop), never a deviation of the close; `ta.linreg(src, n, 0)` minus `ta.linreg(src, n, 1)` is the line's slope per bar; no `fill` (a script with a loop is run bar by bar, and that run does not draw a fill between plots yet)",
    "chart": "daily",
@@ -828,7 +836,8 @@
     "volume so far today",
     "intraday relative volume",
     "cumulative volume versus its average",
-    "relative volume at time"
+    "relative volume at time",
+    "relative volume at time indicator"
    ],
    "shows": "today's running volume divided by the average, over the last N FINISHED days, of the running volume at the same bar of the day. Each finished day is one row of a flat array (`array.push` a fixed number of values per day, a short day padded with its own total; the oldest row trimmed with `array.shift` in a counted loop), today's row is rebuilt from `array.clear` at each day change, and nothing is drawn until N whole days are stored. The bars before the first day change may be part of a day and are never stored. An intraday chart only",
    "chart": "intraday",
@@ -920,6 +929,267 @@
     "offListing": {
      "ok": true,
      "values": 2000
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "bollinger-bars",
+   "title": "Bollinger Bars (candles coloured by the bands)",
+   "asks": [
+    "bollinger bars",
+    "bollinger bar",
+    "candles outside the bollinger bands",
+    "color candles outside bollinger bands"
+   ],
+   "shows": "the chart's own candles redrawn with `plotcandle`, coloured by where the close sits against 20-bar Bollinger Bands at 2 deviations: above the upper band green, below the lower red, inside gray; the bands are plotted and the state is a data-window column. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "source": "//@version=5\nindicator(\"Bollinger Bars\", overlay=true)\nlength = input.int(20, \"Length\", minval=1)\nmult = input.float(2.0, \"StdDev\", minval=0.1)\nbasis = ta.sma(close, length)\ndev = mult * ta.stdev(close, length)\nupper = basis + dev\nlower = basis - dev\nstate = close > upper ? 1 : close < lower ? -1 : 0\nbarColor = state == 1 ? color.green : state == -1 ? color.red : color.gray\nplotcandle(open, high, low, close, \"Bollinger Bars\", color=barColor, wickcolor=barColor, bordercolor=barColor)\nplot(upper, \"Upper\", color=color.blue)\nplot(lower, \"Lower\", color=color.blue)\nplot(state, \"Outside the bands (1 above, -1 below)\", display=display.data_window)\n",
+   "lane": "host",
+   "state": "runs",
+   "headline": "Runs on the chart and in alerts; screens and scans need a threshold",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 2000
+    },
+    "offListing": {
+     "ok": true,
+     "values": 2000
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "chop-zone",
+   "title": "Chop Zone",
+   "asks": [
+    "chop zone",
+    "chop zone indicator",
+    "chopzone"
+   ],
+   "shows": "the angle of the 34-bar EMA, scaled by the 30-bar range against hlc3 (TradingView's published script form), rounded to whole degrees and sorted into nine colour zones (4 steep up .. -4 steep down, 0 the chop); one column per bar in the zone's colour, the angle and the zone as data-window columns. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "source": "//@version=5\nindicator(\"Chop Zone\", overlay=false)\nperiods = 30\navg = hlc3\npi = math.atan(1) * 4\nspan = 25 / (ta.highest(high, periods) - ta.lowest(low, periods)) * ta.lowest(low, periods)\nema34 = ta.ema(close, 34)\ny2 = (ema34[1] - ema34) / avg * span\nc = math.sqrt(1 + y2 * y2)\nangle1 = math.round(180 * math.acos(1 / c) / pi)\nangle = y2 > 0 ? -angle1 : angle1\nzone = angle >= 5 ? 4 : angle >= 3.57 ? 3 : angle >= 2.14 ? 2 : angle >= 0.71 ? 1 : angle <= -5 ? -4 : angle <= -3.57 ? -3 : angle <= -2.14 ? -2 : angle <= -0.71 ? -1 : 0\nzoneColor = zone == 4 ? #26C6DA : zone == 3 ? #43A047 : zone == 2 ? #A5D6A7 : zone == 1 ? #009688 : zone == -4 ? #D50000 : zone == -3 ? #E91E63 : zone == -2 ? #FF6D00 : zone == -1 ? #FFB74D : #FDD835\nplot(zone, \"Chop Zone\", color=zoneColor, style=plot.style_columns)\nplot(angle, \"EMA angle\", display=display.data_window)\nplot(zone, \"Zone (4 up .. -4 down, 0 chop)\", display=display.data_window)\n",
+   "lane": "host",
+   "state": "runs",
+   "headline": "Runs on the chart and in alerts; screens and scans need a threshold",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 2000
+    },
+    "offListing": {
+     "ok": true,
+     "values": 1966
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "price-momentum-oscillator",
+   "title": "Price Momentum Oscillator (PMO)",
+   "asks": [
+    "price momentum oscillator",
+    "pmo",
+    "decisionpoint pmo"
+   ],
+   "shows": "the one-bar rate of change smoothed twice with a custom average whose weight is 2 / length (not the EMA's 2 / (length + 1)), 35 then 20, times 10 between the two; the signal is a 10-bar EMA of it; each custom average is ONE running value in `var`. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "source": "//@version=5\nindicator(\"Price Momentum Oscillator\", shorttitle=\"PMO\", overlay=false)\nfirst = input.int(35, \"First smoothing\", minval=2)\nsecond = input.int(20, \"Second smoothing\", minval=2)\nsignalLength = input.int(10, \"Signal\", minval=1)\nsrc = close\nroc1 = src / nz(src[1], src) * 100 - 100\nvar float sm1 = na\nsm1 := na(sm1[1]) ? roc1 : sm1[1] + (roc1 - sm1[1]) * (2.0 / first)\nvar float pmo = na\npmo := na(pmo[1]) ? 10 * sm1 : pmo[1] + (10 * sm1 - pmo[1]) * (2.0 / second)\nsignal = ta.ema(pmo, signalLength)\nplot(pmo, \"PMO\", color=color.blue, linewidth=2)\nplot(signal, \"Signal\", color=color.orange)\nplot(0, \"Zero\", color=color.gray)\n",
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 1 note",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 2000
+    },
+    "offListing": {
+     "ok": true,
+     "values": 1293
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "rob-booker-adx-breakout",
+   "title": "Rob Booker ADX Breakout",
+   "asks": [
+    "adx breakout",
+    "rob booker adx breakout",
+    "rob booker adx"
+   ],
+   "shows": "a quiet box while the 14-bar ADX is below 18: the highest high and lowest low of the 20 bars BEFORE this one, drawn only while quiet; a breakout is a close outside the box on the bar after a quiet bar. The thresholds are UCT's reading of a page that gives the period only. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "source": "//@version=5\nindicator(\"Rob Booker - ADX Breakout\", shorttitle=\"ADX Breakout\", overlay=true)\nadxLength = input.int(14, \"ADX period\", minval=1)\nadxLevel = input.float(18, \"ADX below this is a quiet box\", minval=1)\nlookback = input.int(20, \"Box lookback\", minval=2)\n[diPlus, diMinus, adxValue] = ta.dmi(adxLength, adxLength)\nboxHigh = ta.highest(high, lookback)[1]\nboxLow = ta.lowest(low, lookback)[1]\nquiet = adxValue < adxLevel\nup = quiet[1] and close > boxHigh\ndown = quiet[1] and close < boxLow\nplot(quiet ? boxHigh : na, \"Box high\", color=color.green, style=plot.style_linebr)\nplot(quiet ? boxLow : na, \"Box low\", color=color.red, style=plot.style_linebr)\nplot(adxValue, \"ADX\", display=display.data_window)\nplotshape(up, \"Breakout up\", shape.triangleup, location.belowbar, color.green)\nplotshape(down, \"Breakout down\", shape.triangledown, location.abovebar, color.red)\n",
+   "lane": "host",
+   "state": "runs",
+   "headline": "Runs fully",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 589
+    },
+    "offListing": {
+     "ok": true,
+     "values": 589
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "rob-booker-ziv-ghost-pivots",
+   "title": "Rob Booker Ziv Ghost Pivots",
+   "asks": [
+    "ziv ghost pivots",
+    "ghost pivots",
+    "rob booker ziv ghost pivots",
+    "rob booker ghost pivots"
+   ],
+   "shows": "UCT's reading (TradingView's page gives no formula): the last confirmed pivot high and pivot low (5 bars either side, known 5 bars late) are held as levels in `var` until a close goes through them, then the level is cleared until the next pivot. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "source": "//@version=5\nindicator(\"Rob Booker - Ziv Ghost Pivots\", shorttitle=\"Ghost Pivots\", overlay=true)\nleft = input.int(5, \"Pivot bars left\", minval=1)\nright = input.int(5, \"Pivot bars right\", minval=1)\nph = ta.pivothigh(high, left, right)\npl = ta.pivotlow(low, left, right)\nvar float ghostHigh = na\nvar float ghostLow = na\nif not na(ph)\n    ghostHigh := ph\nif not na(pl)\n    ghostLow := pl\nif not na(ghostHigh) and close > ghostHigh\n    ghostHigh := na\nif not na(ghostLow) and close < ghostLow\n    ghostLow := na\nplot(ghostHigh, \"Ghost pivot high\", color=color.red, style=plot.style_linebr)\nplot(ghostLow, \"Ghost pivot low\", color=color.green, style=plot.style_linebr)\n",
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart and in alerts, with 1 note",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 1419
+    },
+    "offListing": {
+     "ok": true,
+     "values": 1244
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "time-weighted-average-price",
+   "title": "Time Weighted Average Price (TWAP)",
+   "asks": [
+    "twap",
+    "time weighted average price",
+    "time-weighted average price"
+   ],
+   "shows": "the plain average of ohlc4 over every bar of the session so far: a running sum and a count kept in `var`, both restarted on the day's first bar (TradingView's defaults: source ohlc4, anchored to the session, offset 0). TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "intraday",
+   "source": "//@version=5\nindicator(\"Time Weighted Average Price\", shorttitle=\"TWAP\", overlay=true)\nsrc = ohlc4\nnewDay = ta.change(dayofmonth) != 0\nvar float total = 0.0\nvar int count = 0\nif newDay\n    total := 0.0\n    count := 0\ntotal += src\ncount += 1\ntwap = total / count\nplot(twap, \"TWAP\", color=color.purple, linewidth=2)\n",
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 1 note",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 3120
+    },
+    "offListing": {
+     "ok": true,
+     "values": 2808
+    }
+   },
+   "member": {
+    "fromListing": {
+     "forming": "runs",
+     "finished": "runs"
+    },
+    "offListing": {
+     "forming": "runs",
+     "finished": "runs"
+    }
+   },
+   "served": true
+  },
+  {
+   "id": "volatility-stop",
+   "title": "Volatility Stop",
+   "asks": [
+    "volatility stop",
+    "vstop",
+    "volatility stop indicator"
+   ],
+   "shows": "a stop-and-reverse kept in `var`: in an uptrend the stop is the highest close since the trend began minus 2 x ATR(20), never lowered; in a downtrend the lowest close plus 2 x ATR(20), never raised; a close through it flips the trend and restarts the extreme from that close (TradingView's published script form). TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "source": "//@version=5\nindicator(\"Volatility Stop\", shorttitle=\"VStop\", overlay=true)\nlength = input.int(20, \"Length\", minval=2)\nfactor = input.float(2.0, \"Multiplier\", minval=0.25)\nsrc = close\natrM = nz(ta.atr(length) * factor, ta.tr)\nvar float hi = na\nvar float lo = na\nvar float trend = na\nvar float stop = na\nwasUp = nz(trend[1], 1)\nh0 = na(hi[1]) ? src : math.max(hi[1], src)\nl0 = na(lo[1]) ? src : math.min(lo[1], src)\ns0 = nz(wasUp == 1 ? math.max(stop[1], h0 - atrM) : math.min(stop[1], l0 + atrM), src)\nt0 = src - s0 >= 0.0 ? 1 : -1\nflip = t0 != wasUp\nhi := flip ? src : h0\nlo := flip ? src : l0\nstop := flip ? (t0 == 1 ? src - atrM : src + atrM) : s0\ntrend := t0\nplot(stop, \"Volatility Stop\", color=trend == 1 ? color.teal : color.red, style=plot.style_cross)\nplot(trend, \"Trend (1 up, -1 down)\", display=display.data_window)\n",
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart, with 1 note",
+   "draws": false,
+   "runs": {
+    "fromListing": {
+     "ok": true,
+     "values": 2000
+    },
+    "offListing": {
+     "ok": true,
+     "values": 1453
     }
    },
    "member": {

@@ -77,6 +77,7 @@ from api.services import house_terms
 from api.services import door_readings, door_shape_gates      # ⭐⭐ (2026-12-02 capability sweep, themes C-E)
 from api.services import door_member_spec                     # ⭐⭐ (2026-12-02, H05 / H40) the member's spec wins
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
+from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
                                      lookback_class)
 from api.services.ast_table import superlinear_windows
@@ -732,6 +733,11 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-06, Deepvue fault "mixed-scale series in one pane") `check_mixed_scale` (a WORDING-class gate: soft)
     "envelope:mixed-scale": (
         "the assistant put lines of very different sizes in one pane, so the smaller one would read as flat, and "
+        "nothing was offered to apply"),
+    # ⭐⭐ (2026-12-07, self-verification) `check_self_verify`: a new build run on the chart's own bars that does not do what
+    # was asked (a WORDING-class gate: soft, its last attempt ships with UCT's line)
+    "envelope:self-verify": (
+        "the assistant built an indicator that did not do what was asked when UCT ran it on this chart's own bars, so "
         "nothing was offered to apply"),
     "envelope:ttm-quarter": (
         "the assistant called a figure worked out from trailing-twelve-month numbers a single quarter's value, so "
@@ -3664,6 +3670,9 @@ _RELEASE_WORDS = (
 #: (`ECON:`, the econ registry) and the FRED reads (`FRED:`), each saying its cadence in its own words
 #: (`formula_data_reads_uct`: "each month's release ...") and so read by the same words as the agencies' EV-F reads.
 _RELEASE_UCT_PREFIXES = ("ECON:", "FRED:")
+#: ⭐⭐ (2026-12-07) Any other UCT read is a release series when the catalogue marks its cadence (`"release": "week"`:
+#: COT, AAII, NAAIM, UCT's AAII spread; `formula_data_reads_uct._WEEKLY_RELEASE`). A daily read (breadth) has no mark.
+_RELEASE_MARKS = {"week": "W", "month": "M", "quarter": None}
 
 
 @functools.lru_cache(maxsize=1)
@@ -3681,11 +3690,16 @@ def _release_cadences() -> Dict[str, Tuple[Optional[str], str]]:
     except Exception:                              # noqa: BLE001 -- the same
         uct = []
     reads = list(reads) + [r for r in uct if isinstance(r.get("ticker"), str)
-                           and r["ticker"].startswith(_RELEASE_UCT_PREFIXES)]
+                           and (r["ticker"].startswith(_RELEASE_UCT_PREFIXES)
+                                or r.get("release") in _RELEASE_MARKS)]
     out: Dict[str, Tuple[Optional[str], str]] = {}
     for r in reads:
         ticker, words, period = r.get("ticker"), str(r.get("words") or ""), r.get("period")
-        if not (isinstance(ticker, str) and ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)):
+        if not (isinstance(ticker, str) and (ticker.startswith(("EV-F",) + _RELEASE_UCT_PREFIXES)
+                                             or r.get("release") in _RELEASE_MARKS)):
+            continue
+        if r.get("release") in _RELEASE_MARKS:
+            out[ticker] = (_RELEASE_MARKS[r["release"]], r["release"])
             continue
         if period in ("FQ", "TTM"):
             out[ticker] = (None, "quarter")
@@ -5779,6 +5793,8 @@ def _one_named_indicators_lines(labels: Any) -> bool:
     try:
         from api.services import named_indicators
         want = {str(x or "").strip().lower() for x in labels}
+        if _opposite_labels(list(want)):           # (2026-12-07, N7) "Upper band" / "Lower band": never one line
+            return False
         for e in named_indicators.entries():
             own = {str(o.get("label") or "").strip().lower() for o in e.get("outputs") or []}
             if len(want) > 1 and want <= own:
@@ -6195,6 +6211,32 @@ def check_mixed_scale(envelope: Mapping[str, Any]) -> None:
     raise refused
 
 
+#: ⭐⭐ (2026-12-07, self-verification) a NEW formula build, applied and computed by the browser's own code on the chart's
+#: own bars (`door_self_verify.verify_formula`), that does not do what was asked: ONE repair, then it ships with UCT's
+#: honest line after the reply (a wording gate: `fail_soft`)
+SELF_VERIFY_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":self-verify"))
+
+
+def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> None:
+    """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line."""
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+    if not verdict.findings:
+        return
+    refused = _Refused("envelope:self-verify",
+                       door_self_verify.repair_note(verdict.facts, verdict.findings, lane="formula"),
+                       soft={"note": door_self_verify.off_line(verdict.facts, verdict.findings)})
+    if _soft_refusal(refused):
+        return
+    raise refused
+
+
+def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> List[str]:
+    """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+    line = door_self_verify.line_for(verdict) if verdict.ok else None
+    return [line] if line else []
+
+
 def check_reply_disowns(envelope: Mapping[str, Any]) -> None:
     """A change whose reply asks whether to build something else instead, or says what it built would all be one line,
     is refused: either build what the reply describes and say what was built, or ask with `questions` and no ops."""
@@ -6515,6 +6557,8 @@ SOFT_GATES = frozenset(g for g in GUARD_REFUSALS
                        if g.split(":")[-1] in ("first-claim", "stop-variant-dropped", "house-rule-dropped",
                                                "house-rule-added",
                                                "reply-disowns", "no-data-build", "ttm-quarter", "mixed-scale",
+                                               # (2026-12-07) a new build that does not do what was asked on real bars
+                                               "self-verify",
                                                # (2026-12-02 live re-check, T129) a reply's bars the chart has not
                                                "reply-timeframe",
                                                "event-as-state",
@@ -8788,6 +8832,53 @@ _INDEX_NAMED = re.compile(r"(?:\bS\s*&\s*P(?:\s*500)?\b|\bSPX\b|\bNasdaq(?:[- ]?
                           r"\bRussell(?:\s*2000)?\b|\bDow(?:\s+Jones)?\b|\bDJIA\b)", re.I)
 
 
+#: ⭐⭐ (2026-12-07) FOUR MORE FORKS THAT CHANGE THE MATHS, read from the words alone. Two have a house default (the
+#: session is regular hours; a lookback a price is compared with does not count the current bar, or a breakout could
+#: never fire): built with it, said, and offered as a one-tap flip (`standard_defaults`, `house_terms.flips`). Two have
+#: none and are asked with their choices: what a divergence compares, and where an anchored line starts.
+_DIVERGENCE_WORD = re.compile(r"\bdivergen(?:ce|ces|t)\b", re.I)
+_DIVERGENCE_SETTLED = re.compile(r"\b(?:clos(?:e|es|ed|ing)|wicks?|highs?|lows?|pivots?|bod(?:y|ies))\b", re.I)
+_ANCHOR_WORD = re.compile(r"\banchor(?:ed|ing|s)?\b", re.I)
+_ANCHOR_SETTLED = re.compile(r"\b(?:earnings|ipo|listing|year|yearly|ytd|annual|high|low|gap|date|week|month|quarter|"
+                             r"session|open|breakout|base|pivot|bottom|top|start|since|from|jan\w*|feb\w*|mar\w*|apr\w*|"
+                             r"may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\b|\d", re.I)
+_SESSION_WORD = re.compile(r"\b(?:session|today'?s|day'?s|intraday)\s+(?:high|low|open|opening|range)s?\b|"
+                           r"\bopening\s+range\b|\b(?:high|low)\s+of\s+(?:the\s+)?day\b|\bhod\b|\blod\b", re.I)
+_SESSION_SETTLED = re.compile(r"\b(?:rth|eth|regular\s+(?:trading\s+)?(?:hours|session)|extended|pre-?market|"
+                              r"after-?\s?hours|post-?market|overnight|globex|24\s?h(?:ours?)?)\b", re.I)
+_LOOKBACK_COMPARE = re.compile(r"\b(?:close[sd]?|closing|price|it)\b[^.;!?]{0,30}?\b(?:above|below|over|under|exceeds?|"
+                               r"breaks?|crosses)\b[^.;!?]{0,30}?\b(?:highest|lowest|max(?:imum)?|min(?:imum)?)\b"
+                               r"[^.;!?]{0,25}?\b(?:of|over|in)\s+(?:the\s+)?(?:last|past)\s+\w+", re.I)
+_LOOKBACK_SETTLED = re.compile(r"\b(?:prior|previous|preceding|excluding|including|counting|current\s+bar|this\s+bar|"
+                               r"before\s+(?:today|this)|yesterday)\b", re.I)
+
+
+def forks_open(understood: Mapping[str, Any], words: str) -> List[str]:
+    """The 2026-12-07 forks this request leaves open (`_DIVERGENCE_*`, `_ANCHOR_*`, `_SESSION_*`, `_LOOKBACK_*`)."""
+    found = []
+    if _DIVERGENCE_WORD.search(words) and not _DIVERGENCE_SETTLED.search(words):
+        found.append("divergence_basis")
+    # (a library entry with an anchor of its own, Anchored VWAP, brings its own setting: never asked here)
+    if _ANCHOR_WORD.search(words) and not _ANCHOR_SETTLED.search(words) and not understood.get("named"):
+        found.append("anchor_point")
+    if _SESSION_WORD.search(words) and not _SESSION_SETTLED.search(words):
+        found.append("session_hours")
+    if _LOOKBACK_COMPARE.search(words) and not _LOOKBACK_SETTLED.search(words):
+        found.append("lookback_current_bar")
+    return found
+
+
+#: What each choice of a door question previews, for the cards the member taps (`choice_cards`). The marks a
+#: remembered or usual choice carries are read past.
+def choice_cards(question: Mapping[str, Any]) -> List[Dict[str, str]]:
+    previews = (clarify_registry().get(question.get("id")) or {}).get("previews") or {}
+    cards = []
+    for shown in question.get("choices") or []:
+        bare = str(shown).replace(f" {LAST_MARK}", "").replace(f" {USUAL_MARK}", "")
+        cards.append({"label": shown, "preview": previews.get(bare, "")})
+    return cards if any(c["preview"] for c in cards) else []
+
+
 def open_questions(understood: Mapping[str, Any]) -> List[str]:
     """The registry questions this request leaves OPEN, in the order they are asked.
 
@@ -8817,6 +8908,11 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     # its own averages, as a library entry does: no question about an average's kind or length
     if any(h["term"].get("definition") and not h["term"].get("ask") for h in trader_terms.found(words)):
         library = library or [{"id": "trader_term"}]
+    # ⭐⭐ (2026-12-07, built-in parity) a TradingView built-in the door reads as a native function ("Hull Moving
+    # Average", "the ALMA indicator"), named with no number of the member's own, is built at TradingView's default
+    # inputs (`door_readings.json`, `builtin_defaults`): no question about its kind or length
+    if any(r.get("builtin_defaults") for r in door_readings.readings(words)):
+        library = library or [{"id": "tradingview_builtin"}]
     # (a choice the member asks to PICK is theirs to make in the settings: never a question, `_PICK_*`)
     if bare and not kinds and not library and not _PICK_KIND.search(words):
         found.add("average_kind")
@@ -8834,6 +8930,7 @@ def open_questions(understood: Mapping[str, Any]) -> List[str]:
     if _stochastic_open(understood, words, numbers):
         found.add("stochastic_kind")
     found.update(open_acronyms(understood))
+    found.update(forks_open(understood, words))
     return [qid for qid in clarify_registry() if qid in found]
 
 
@@ -15099,6 +15196,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         if asks_for_strategy(message):
             result = with_strategy_sentence(result)                    # the door's sentence, never "no strategy tester"
         result = with_data_gap(result, message)                        # ⭐⭐ H3: data a formula cannot read, by name
+        result = with_short_readings_named(result)                     # ⭐⭐ (speed5) which short readings: the catalogue's
         # ⭐⭐ (2026-12-03, T287) only a text a MODEL wrote this turn is checked: a refusal the door said itself with no
         # call (a publisher's own number, "Composite Rating is IBD's own") is UCT's sentence and lost its opening to
         # the corrector (`tests/test_door_a_publishers_number_uct_has_no_name_for.py`, red on master since 12-01)
@@ -17119,6 +17217,27 @@ def _read_name_index() -> Tuple["re.Pattern[str]", Dict[str, str]]:
     return re.compile(r"(?<![\w])(?:" + alt + r")(?![\w])"), names
 
 
+def with_short_readings_named(result: Mapping[str, Any]) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-07 speed5) A reply that speaks of short interest says which short readings UCT holds from the data
+    catalogue (`data_catalogue.with_short_readings_said`): a model-written count that disagrees is corrected, and the
+    catalogue's list is added when the reply does not name them all. Any turn, any lane. Returns a NEW result."""
+    from api.services import data_catalogue
+    out = dict(result)
+    try:
+        if not isinstance(out.get("reply"), str) or not out["reply"].strip():
+            return out
+        said = data_catalogue.with_short_readings_said(out["reply"])
+        if said != out["reply"]:
+            out["reply"] = said
+            envelope = out.get("envelope")
+            if isinstance(envelope, Mapping) and "reply" in envelope:
+                out["envelope"] = {**envelope, "reply": said}
+    except Exception:                              # noqa: BLE001
+        logger.exception("[converse] the short-readings line failed")
+        return dict(result)
+    return out
+
+
 def _said_after(out: Dict[str, Any], reply: str) -> None:
     """Set the turn's reply, and the envelope's when it carries one."""
     out["reply"] = reply
@@ -17818,7 +17937,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             logger.exception("[converse] the door's own question did not pass the door")
         else:
             logger.info("[converse] the door asked %s (no model call)", asking)
+            cards = choice_cards(question["questions"][0])
             return {"ok": True, "disposition": "clarify", "reply": "", "turn": "question", "envelope": question,
+                    **({"choice_cards": cards} if cards else {}),
                     "asked_by": "door", "asked": asking, "not_understood": understood_turn["not_understood"],
                     "unavailable": understood_turn["unavailable"],
                     "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
@@ -17955,6 +18076,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         # (`forced_tool_choice`). Everything the door answers WITHOUT the assistant was answered above, as always.
         return _refusal(dc.FORCED_TOOL_CHOICE_GATE, **extra)
 
+    verify_repaired = False                        # ⭐⭐ (2026-12-07) the one repair a check on real bars may cost
     while attempts < MAX_MODEL_CALLS:
         if cancelled is not None and cancelled.is_set():
             # the ceiling passed and the member has been answered: no (further) model call is made.
@@ -18170,6 +18292,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             envelope = fail_soft(envelope, check_mixed_scale, final=soft_final, softened=scale_softened)
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
+            verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
+            envelope = fail_soft(envelope, check_self_verify, message, chart, view,
+                                 final=soft_final or verify_repaired, softened=verify_softened)
+            if verify_softened:
+                trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
+            else:
+                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view))
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
@@ -18221,6 +18350,9 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             refused_msg = msg
             if refused.gate in _TERMINAL_GATES:
                 break
+            if refused.gate == SELF_VERIFY_GATE:
+                verify_repaired = True
+                trace["verify_repaired"] = True
             if refused.gate in SCHEMA_REPAIR_GATES:
                 # (diag a8476a4) WHICH field failed, by path only, at INFO
                 logger.info("[converse] attempt %d schema fields: %s", attempts, schema_fields(refused.detail))
@@ -18317,6 +18449,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "attempts": attempts,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
+            **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
+                door_self_verify.verify_formula(envelope, message, chart, view))) else {}),
         }
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")

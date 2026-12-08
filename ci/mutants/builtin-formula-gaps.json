@@ -46,6 +46,15 @@
       "to": "    return sma(pvo(bars, fast, slow), signal)",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
       "expectRed": "percentage_volume_oscillator"
+    },
+    {
+      "id": "NG-6",
+      "mutant": "Klinger's reference counts a tie bar as selling (`>` for `>=`)",
+      "file": "tests/named_indicators_values_builtin_gaps.py",
+      "from": "if tp[i] >= tp[i - 1] else",
+      "to": "if tp[i] > tp[i - 1] else",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_named_indicators_values.py",
+      "expectRed": "klinger_counts_a_tie_bar"
     }
   ]
 }

@@ -7,7 +7,8 @@ if UCT stood behind it. Now, for the names the catalogue marks `distinctive`:
 
 (lane L1, 2026-12-01: the Klinger Volume Oscillator was this file's worked example until it became a checked
 library entry. Its rails are held on the MESA Adaptive Moving Average, whose "mesa" is that name's own word as
-"klinger" was, and the one bare-acronym rail on the Percentage Volume Oscillator's "pvo", as "kvo" was.)
+"klinger" was, and the one bare-acronym rail on QQE's "qqe", as "kvo" and then the Percentage Volume Oscillator's "pvo" were until each
+joined the named library: the Klinger on 2026-12-01 and the PVO on 2026-12-07, #4220.)
 
 * the name is a term: the request reaches the assistant with the rule to build what the name is
   generally understood to compute, to name everything by what it computes, and to say what it built;
@@ -137,11 +138,11 @@ def test_the_name_written_on_the_chart_is_sent_back_once_and_the_repair_is_what_
 def test_the_names_abbreviation_written_on_the_chart_is_the_name_too(conv, clean_env, model):
     """(The `{"label": "KVO"}` case above, until lane L1 checked the Klinger: the abbreviation is a spelling of the
     name, so a label that is the abbreviation alone is sent back once like the full name.)"""
-    client = model([emits(build(label="PVO")), emits(build())])
-    r = conv.converse("add a percentage volume oscillator", user_id="u1", view=empty_view(0), chart=CHART)
+    client = model([emits(build(label="QQE")), emits(build())])
+    r = conv.converse("add a quantitative qualitative estimation", user_id="u1", view=empty_view(0), chart=CHART)
     assert r["ok"] is True and r["attempts"] == 2 and len(client.calls) == 2, r.get("reason")
     assert "named:withheld" in json.dumps(client.calls[1]["messages"])
-    assert "pvo" not in json.dumps([o.get("label") for o in r["envelope"]["ops"][0]["outputs"]]).lower()
+    assert "qqe" not in json.dumps([o.get("label") for o in r["envelope"]["ops"][0]["outputs"]]).lower()
 
 
 def test_wrong_twice_ends_in_a_refusal_never_in_the_name_on_the_chart(conv, clean_env, model):

@@ -1,0 +1,287 @@
+"""⭐⭐ (2026-12-07) Self-verification of a build: the door runs the indicator on real bars and checks it against the ask
+(`api/services/door_self_verify.py`). Each check has a rail that fires, a rail that stays quiet, and a MUTANT: the check
+replaced by one that finds nothing, proving its rail can fail."""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from api.services import door_self_verify as dsv
+from api.services import script_server_lane as ssl
+
+N = 120
+
+
+def _bars(n=N, start=20260101):
+    out = []
+    import datetime as dt
+    d0 = dt.date(2025, 6, 2)
+    for i in range(n):
+        c = 100 + 10 * math.sin(i / 9.0) + i * 0.05
+        d = d0 + dt.timedelta(days=i)
+        out.append({"t": d.year * 10000 + d.month * 100 + d.day, "o": c, "h": c + 1, "l": c - 1, "c": c, "v": 1e6})
+    return out
+
+
+BARS = _bars()
+NO = dsv.Intent()
+EVENTS = dsv.Intent(events=True)
+
+
+def codes(found):
+    return [f.code for f in found]
+
+
+# ------------------------------------------------------------------------------------------------------ intent
+
+def test_intent_is_read_off_the_words():
+    assert dsv.intent_of("buy signal when RSI crosses 30").events
+    assert not dsv.intent_of("plot a 20 day moving average").events
+    assert dsv.intent_of("a flat line at 50").constant_ok
+    assert not dsv.intent_of("rsi 14").constant_ok
+
+
+# ------------------------------------------------------------------------------------------------------- plots
+
+LINE_META = {"pane": "own", "outputs": {"a": {"type": "line"}}}
+
+
+def test_plots_flags_an_all_empty_line_and_a_constant_one():
+    assert codes(dsv.check_plots(LINE_META, {"a": [None] * N}, NO)) == ["plots-empty"]
+    assert codes(dsv.check_plots(LINE_META, {"a": [5.0] * N}, NO)) == ["plots-flat"]
+
+
+def test_plots_passes_a_moving_line_and_a_constant_the_ask_names():
+    assert dsv.check_plots(LINE_META, {"a": [float(i) for i in range(N)]}, NO) == []
+    assert dsv.check_plots(LINE_META, {"a": [5.0] * N}, dsv.Intent(constant_ok=True)) == []
+    assert dsv.check_plots({"outputs": {"a": {"type": "line", "hidden": True}}}, {"a": [None] * N}, NO) == []
+
+
+# ------------------------------------------------------------------------------------------------------ events
+
+EV_META = {"pane": "price", "outputs": {"buy": {"type": "marker", "label": "Buy"}}}
+
+
+def test_events_flags_never_and_every_bar():
+    assert codes(dsv.check_events(EV_META, {"buy": [None] * N}, EVENTS)) == ["never-fires"]
+    assert codes(dsv.check_events(EV_META, {"buy": [0] * N}, EVENTS)) == ["never-fires"]
+    assert codes(dsv.check_events(EV_META, {"buy": [1] * N}, EVENTS)) == ["fires-every-bar"]
+
+
+def test_events_passes_a_signal_that_fires_sometimes():
+    col = [1 if i % 17 == 0 else None for i in range(N)]
+    assert dsv.check_events(EV_META, {"buy": col}, EVENTS) == []
+    assert dsv.check_events(LINE_META, {"a": [1.0] * N}, EVENTS) == []          # no event output: nothing to count
+
+
+# ------------------------------------------------------------------------------------------------------ levels
+
+def test_levels_flags_a_level_outside_the_range():
+    meta = {"pane": "own", "outputs": {"rsi": {"type": "line"}, "ob": {"type": "hline", "price": 700}}}
+    col = [30 + 40 * (i % 2) for i in range(N)]
+    assert codes(dsv.check_levels(meta, {"rsi": col}, BARS)) == ["level-off-range"]
+
+
+def test_levels_passes_a_level_inside_the_range():
+    meta = {"pane": "own", "outputs": {"rsi": {"type": "line"}, "ob": {"type": "hline", "price": 70}}}
+    col = [30 + 40 * (i % 2) for i in range(N)]
+    assert dsv.check_levels(meta, {"rsi": col}, BARS) == []
+
+
+# ------------------------------------------------------------------------------------------------------- scale
+
+def test_scale_flags_an_oscillator_on_the_price_pane_and_mixed_own_pane():
+    meta = {"pane": "price", "outputs": {"rsi": {"type": "line"}}}
+    assert codes(dsv.check_scale(meta, {"rsi": [5.0 + i % 3 for i in range(N)]}, BARS)) == ["off-price-scale"]
+    mixed = {"pane": "own", "outputs": {"pf": {"type": "line"}, "n": {"type": "line"}}}
+    cols = {"pf": [1 + 0.01 * i for i in range(N)], "n": [float(i * 10) for i in range(N)]}
+    assert codes(dsv.check_scale(mixed, cols, BARS)) == ["mixed-scale"]
+
+
+def test_scale_passes_a_price_line_at_price():
+    meta = {"pane": "price", "outputs": {"ma": {"type": "line"}}}
+    assert dsv.check_scale(meta, {"ma": [b["c"] for b in BARS]}, BARS) == []
+
+
+# --------------------------------------------------------------------------------------------------- lookahead
+
+def test_lookahead_flags_a_past_value_that_moves():
+    full = {"a": [float(i) for i in range(N)]}
+    prefix = {"a": [float(i) + (1 if i == 50 else 0) for i in range(N - 20)]}
+    assert codes(dsv.check_lookahead(LINE_META, full, prefix)) == ["lookahead"]
+
+
+def test_lookahead_passes_stable_history():
+    full = {"a": [float(i) for i in range(N)]}
+    assert dsv.check_lookahead(LINE_META, full, {"a": full["a"][:-20]}) == []
+
+
+# --------------------------------------------------------------------------------------------------------- mutants
+
+#: (check name, a run_checks call that must report `code`)
+MUTANTS = [
+    ("check_plots", lambda: dsv.run_checks(LINE_META, {"a": [None] * N}, BARS, NO), "plots-empty"),
+    ("check_events", lambda: dsv.run_checks(EV_META, {"buy": [None] * N}, BARS, EVENTS), "never-fires"),
+    ("check_levels", lambda: dsv.run_checks({"pane": "own", "outputs": {"r": {"type": "line"},
+                                                                         "x": {"type": "hline", "price": 999}}},
+                                             {"r": [float(i % 7) for i in range(N)]}, BARS, NO), "level-off-range"),
+    ("check_scale", lambda: dsv.run_checks({"pane": "price", "outputs": {"r": {"type": "line"}}},
+                                           {"r": [1.0 + i % 3 for i in range(N)]}, BARS, NO), "off-price-scale"),
+    ("check_lookahead", lambda: dsv.run_checks(LINE_META, {"a": [float(i) for i in range(N)]}, BARS, NO,
+                                               {"a": [-1.0] * (N - 20)}), "lookahead"),
+]
+
+
+@pytest.mark.parametrize("name, call, code", MUTANTS, ids=[m[0] for m in MUTANTS])
+def test_each_rail_can_fail(monkeypatch, name, call, code):
+    assert code in codes(call())                                      # the control: the real check reports it
+    monkeypatch.setattr(dsv, name, lambda *a, **k: [])                 # the mutant: the check finds nothing
+    assert code not in codes(call())                                   # ...and the rail sees the difference
+
+
+# ----------------------------------------------------------------------------------------------------- the words
+
+def test_the_verified_line_is_facts_from_the_run():
+    facts = {"sym": "AAPL", "tf": "D", "bars": 260, "events": [{"label": "Buy", "count": 14, "last": "3 Dec"}],
+             "lines": 0, "lookahead_checked": True}
+    assert dsv.verified_line(facts) == "Checked on 260 AAPL daily bars: `Buy` fired 14 times, most recently 3 Dec."
+    facts = {**facts, "events": [], "lines": 2}
+    assert dsv.verified_line(facts) == "Checked on 260 AAPL daily bars: 2 lines plot with values and no look-ahead."
+
+
+def test_a_date_bar_key_and_a_unix_key_read_as_dates():
+    assert str(dsv.bar_date(20261203)) == "2026-12-03"
+    assert str(dsv.bar_date(1_764_720_000)) == "2025-12-03"
+    assert str(dsv.bar_date(1_764_720_000_000)) == "2025-12-03"
+
+
+def test_the_switch_turns_it_off(monkeypatch):
+    monkeypatch.setenv("DOOR_SELF_VERIFY", "0")
+    assert not dsv.verify_js("indicator({})", "x", {"sym": "AAPL", "tf": "D"}, bars=BARS).ran
+
+
+def test_no_chart_or_no_bars_says_nothing():
+    assert dsv.line_for(dsv.verify_js("indicator({})", "x", None, bars=BARS)) is None
+    assert dsv.line_for(dsv.verify_js("indicator({})", "x", {"sym": "AAPL", "tf": "D"}, bars=[])) is None
+
+
+# ------------------------------------------------------------------------------------------------- the real run
+
+quickjs = pytest.mark.skipif(not ssl.available(), reason="QuickJS is not installed here")
+
+NEVER = """indicator({ name: 'Never', pane: 'price', inputs: {},
+  outputs: { buy: { type: 'marker', label: 'Buy' } },
+  compute(bar) { return { buy: bar.close > 1e9 } } })"""
+SOMETIMES = """indicator({ name: 'Sometimes', pane: 'price', inputs: {},
+  outputs: { buy: { type: 'marker', label: 'Buy' } },
+  compute(bar) { return { buy: bar.index % 25 === 3 } } })"""
+PEEK = """indicator({ name: 'Peek', pane: 'own', inputs: {},
+  outputs: { a: { type: 'line' } },
+  compute(bar) { return { a: bar.index + (bar.count || 0) } } })"""
+LOOKAHEAD_FREE = """indicator({ name: 'Ok', pane: 'own', inputs: {},
+  outputs: { a: { type: 'line' } },
+  compute(bar) { return { a: bar.close - bar.open + bar.index } } })"""
+
+
+@quickjs
+def test_THE_RUN_a_signal_that_never_fires_is_found_on_real_bars():
+    v = dsv.verify_js(NEVER, "buy signal when price breaks out", {"sym": "AAPL", "tf": "D"}, bars=BARS)
+    assert v.ran and "never-fires" in codes(v.findings)
+    assert dsv.line_for(v).startswith("UCT's check on 120 AAPL daily bars:")
+
+
+@quickjs
+def test_THE_RUN_a_signal_that_fires_says_how_often_and_when_last():
+    v = dsv.verify_js(SOMETIMES, "buy signal", {"sym": "AAPL", "tf": "D"}, bars=BARS)
+    assert v.ok, v.findings
+    last = max(i for i in range(N) if i % 25 == 3)
+    d = dsv.bar_date(BARS[last]["t"])
+    assert dsv.line_for(v) == (f"Checked on 120 AAPL daily bars: `Buy` fired 5 times, most recently "
+                               f"{d.day} {d.strftime('%b')}.")
+    assert v.seconds < 1.5
+
+
+@quickjs
+def test_THE_RUN_a_clean_line_is_checked_for_lookahead():
+    v = dsv.verify_js(LOOKAHEAD_FREE, "close minus open", {"sym": "AAPL", "tf": "D"}, bars=BARS)
+    assert v.ok and v.facts["lookahead_checked"]
+
+
+@quickjs
+def test_THE_RUN_a_script_reading_bar_count_is_not_rerun():
+    v = dsv.verify_js(PEEK, "x", {"sym": "AAPL", "tf": "D"}, bars=BARS)
+    assert v.ran and not v.facts["lookahead_checked"]
+
+
+# --------------------------------------------------------------------------------------------- the JS lane's turn
+
+def _msg(sjs, answer):
+    block = SimpleNamespace(type="tool_use", name=sjs.TOOL_NAME, input=answer, id="toolu_1")
+    return SimpleNamespace(content=[block], usage=SimpleNamespace(input_tokens=10, output_tokens=20,
+                                                                    cache_read_input_tokens=0,
+                                                                    cache_creation_input_tokens=0))
+
+
+@pytest.fixture
+def model(monkeypatch):
+    from api.services.catalyst import cost_guard
+    from api.services import definition_concierge as dc
+    from api.services import script_js_conversation as sjs
+    seen = {"messages": [], "answers": []}
+
+    def fake(messages):
+        seen["messages"].append(messages)
+        return _msg(sjs, seen["answers"].pop(0)), 10, 20
+    monkeypatch.setattr(sjs, "_call_model", fake)
+    monkeypatch.setattr(cost_guard, "may_member_spend", lambda d: True)
+    monkeypatch.setattr(cost_guard, "record", lambda *a, **k: 0.001)
+    monkeypatch.setattr(dc, "spend_for", lambda u, d: 0.0)
+    monkeypatch.setattr(dc, "_record_spend", lambda *a, **k: None)
+    monkeypatch.setattr(dc, "forced_tool_choice_unsupported", lambda: False)
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(BARS))
+    return seen
+
+
+def _turn(message="buy signal when price breaks out"):
+    from api.services import script_js_conversation as sjs
+    return sjs.js_turn(message, user_id="u1", chart={"sym": "AAPL", "tf": "D"}, cap_usd=3.0, calls=[],
+                       revision=0, contract_id="uct.authoring.patch/1")
+
+
+@quickjs
+def test_THE_TURN_a_finding_gets_one_targeted_repair_and_the_fix_ships_verified(model):
+    model["answers"] += [{"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."},
+                         {"disposition": "script", "name": "B", "source": SOMETIMES, "reply": "Marks breakouts."}]
+    r = _turn()
+    assert r["ok"] and len(model["messages"]) == 2
+    assert "[js:verify]" in model["messages"][1][-1]["content"][0]["content"]
+    assert r["script"]["source"] == SOMETIMES and r["verified"]["ok"] and "fired 5 times" in r["reply"]
+
+
+@quickjs
+def test_THE_TURN_without_room_it_ships_with_the_honest_line(model, monkeypatch):
+    from api.services import definition_conversation as dconv
+    monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
+    model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
+    r = _turn()
+    assert r["ok"] and len(model["messages"]) == 1
+    assert "UCT's check on 120 AAPL daily bars: `Buy` never fired." in r["reply"]
+    assert r["verified"]["findings"] == ["never-fires"]
+
+
+@quickjs
+def test_THE_TURN_a_repair_that_still_fails_ships_with_the_honest_line(model):
+    model["answers"] += [{"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."},
+                         {"disposition": "script", "name": "B", "source": NEVER + " ", "reply": "Marks breakouts."}]
+    r = _turn()
+    assert r["ok"] and len(model["messages"]) == 2 and "never fired" in r["reply"]
+
+
+@quickjs
+def test_THE_TURN_mutant_the_turn_without_the_check_never_repairs(model, monkeypatch):
+    monkeypatch.setattr(dsv, "run_checks", lambda *a, **k: [])
+    model["answers"].append({"disposition": "script", "name": "B", "source": NEVER, "reply": "Marks breakouts."})
+    r = _turn()
+    assert len(model["messages"]) == 1 and "never fired" not in r["reply"]

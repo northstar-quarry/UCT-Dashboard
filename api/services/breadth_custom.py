@@ -1076,8 +1076,13 @@ def _start_epoch(session_date: str, minutes: int = LATE_START_MIN) -> float:
     return _open_epoch(session_date, minutes)
 
 
+#: what the member reads it as, not what it counts: flipping "Good when" keeps the same values (and history)
+_PRESENTATION_KEYS = ("better",)
+
+
 def rule_key(rule: dict) -> str:
-    return hashlib.sha1(json.dumps(rule, sort_keys=True).encode()).hexdigest()[:16]
+    counted = {k: v for k, v in rule.items() if k not in _PRESENTATION_KEYS}
+    return hashlib.sha1(json.dumps(counted, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _rank_1d(vals: np.ndarray, pop: np.ndarray) -> np.ndarray:
@@ -1525,10 +1530,25 @@ def _fp_of(levels: dict, tickers: list) -> str:
         if vocab else _fp(tickers)
 
 
-def now(rule: dict) -> dict:
-    """The value at the latest stored minute (what the read-back shows before the card is added)."""
-    p = path(rule)
-    return {"session": p["session"], **(p["last"] or {})}
+def now(rule: dict, session_date: Optional[str] = None) -> dict:
+    """The value at the latest stored minute (what the read-back shows before the card is added; a past session's:
+    its close). Only that minute is counted (owner 2026-12-07: the builder's choices must answer in a moment), not
+    the whole session's line."""
+    session_date = session_date or latest_session()
+    if not session_date:
+        return {"session": None}
+    s = _session(session_date)
+    n = len(s["as_of"])
+    if not n:
+        return {"session": session_date}
+    hit = _path_cache.get((rule_key(rule), session_date))
+    if hit and hit["n"] == n:
+        return {"session": session_date, **(hit["last"] or {})}
+    i = n - 1
+    fp = s["fps"][i]
+    tickers, lv, vocab = s["levels"][fp]
+    r = evaluate(rule, s["frames"][i], lv, Ctx(s, session_date, fp, tickers, s["as_of"][i], vocab, i=i))
+    return {"session": session_date, **dict(r, t=s["as_of"][i])}
 
 
 # ── the read-back (written from the rule, never by a model) ──────────────────────────────────────
@@ -1676,9 +1696,30 @@ _NARROWS = re.compile(r"\b(sectors?|industr(?:y|ies)|caps?|capitali[sz]ation|lar
 _NAMED_UNIVERSE = re.compile(r"\b(nasdaq|nyse|us|u\.s\.?)\s+(?:listed\s+)?(?:stocks|names|issues)\b")
 
 
+#: (owner 2026-12-07) inside / outside days, the whole ask and nothing else ("% of stocks with an inside day")
+_INSIDE_OUTSIDE = re.compile(
+    r"(?P<share>(?:the\s+)?(?:percent(?:age)?|share|%)\s+of\s+)?(?:(?:the\s+)?(?:number|count)\s+of\s+)?"
+    r"(?:all\s+)?(?:stocks|names)?\s*(?:with|having|making|that\s+(?:are|had|have|made|is)|on|in)?\s*(?:an?\s+)?"
+    r"(?P<kind>inside|outside)\s+(?:days?|bars?)(?:\s+today)?")
+
+
+def _inside_outside(t: str) -> Optional[dict]:
+    m = _INSIDE_OUTSIDE.fullmatch(t.strip(" .?!"))
+    if not m:
+        return None
+    inside = m.group("kind") == "inside"
+    hi = _cmp({"field": "day_high"}, "<" if inside else ">", {"field": "prev_high"})
+    lo = _cmp({"field": "day_low"}, ">" if inside else "<", {"field": "prev_low"})
+    return {"rule": {"measure": "pct" if m.group("share") else "count", "when": {"all": [hi, lo]}},
+            "name": "Inside day" if inside else "Outside day"}
+
+
 def template(text: str) -> Optional[dict]:
     """The common asks, compiled instantly. Returns {"rule", "name"} or None."""
     t = " ".join((text or "").lower().replace("’", "'").split())
+    hit = _inside_outside(t)
+    if hit:
+        return hit
     narrow = _NARROWS.search(t)
     if narrow and not (narrow.group(1) in ("or",) and re.search(r"high(s)? of (the )?day.*low(s)? of (the )?day", t)):
         return None
@@ -1746,7 +1787,10 @@ def template(text: str) -> Optional[dict]:
     return None
 
 
-MODEL = "claude-opus-5-5"
+#: (owner 2026-12-07: "it should take 1 to 2 seconds to be built") the fast model first, thinking off; the strong one
+#: only when the fast one's rule is rejected (the second try). Env overrides for a rollback without a deploy.
+MODEL = os.environ.get("BREADTH_CUSTOM_MODEL", "claude-haiku-5-5")
+FIX_MODEL = os.environ.get("BREADTH_CUSTOM_FIX_MODEL", "claude-opus-5-5")
 EFFORT = "low"
 MAX_TOKENS = 1200
 
@@ -1826,8 +1870,10 @@ def _client():
                                                             llm_timeouts.REQUEST_PATH), max_retries=0)
 
 
-def _ask_claude(text: str, client=None, fix: Optional[str] = None, mine: Optional[dict] = None) -> dict:
+def _ask_claude(text: str, client=None, fix: Optional[str] = None, mine: Optional[dict] = None,
+                model: Optional[str] = None) -> dict:
     client = client or _client()
+    model = model or MODEL
     content = "Metric: " + text.strip()
     for kind in ("lists", "scans"):
         rows = (mine or {}).get(kind) or []
@@ -1836,14 +1882,49 @@ def _ask_claude(text: str, client=None, fix: Optional[str] = None, mine: Optiona
                 f"{r['id']}: {r['name']}" for r in rows[:60])
     if fix:
         content += f"\n\nYour previous rule was rejected: {fix} Correct it."
+    kw = {}
+    if "haiku" in model:
+        kw["thinking"] = {"type": "disabled"}      # a short JSON answer: thinking only adds seconds
     resp = client.messages.create(
-        model=MODEL, max_tokens=MAX_TOKENS, system=_system(), messages=[{"role": "user", "content": content}],
-        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": _SCHEMA}},
+        model=model, max_tokens=MAX_TOKENS,
+        # the long field / grammar / vocabulary prompt is the same for every member: cached, so only the ask is new
+        system=[{"type": "text", "text": _system(), "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": content}],
+        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": _SCHEMA}}, **kw,
     )
     if getattr(resp, "stop_reason", None) in ("refusal", "max_tokens"):
         return {"ok": False, "reason": "That one could not be turned into a metric."}
     out = json.loads(next((b.text for b in resp.content if getattr(b, "type", None) == "text"), "{}"))
     return out
+
+
+# ── compiled asks, remembered (the same words build the same rule: instant the second time) ─────────────────
+
+def _cache_key(text: str, universe: Optional[str], mine: Optional[dict]) -> str:
+    t = " ".join((text or "").lower().replace("’", "'").split())
+    names = sorted(f"{k}:{r['id']}:{r['name']}" for k in ("lists", "scans") for r in (mine or {}).get(k) or [])
+    return hashlib.sha256(json.dumps([t, universe or "", names, MODEL]).encode()).hexdigest()[:32]
+
+
+def _cached(key: str) -> Optional[dict]:
+    try:
+        with _conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS compile_cache (key TEXT PRIMARY KEY, body TEXT NOT NULL, at REAL)")
+            r = c.execute("SELECT body FROM compile_cache WHERE key=?", (key,)).fetchone()
+        return json.loads(r[0]) if r else None
+    except Exception:                            # noqa: BLE001 - a cache miss, never an error
+        return None
+
+
+def _remember(key: str, out: dict) -> None:
+    try:
+        with _lock, _conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS compile_cache (key TEXT PRIMARY KEY, body TEXT NOT NULL, at REAL)")
+            c.execute("INSERT OR REPLACE INTO compile_cache VALUES (?,?,?)",
+                      (key, json.dumps({"rule": out["rule"], "name": out["name"]}), time.time()))
+            c.commit()
+    except Exception:                            # noqa: BLE001
+        pass
 
 
 MAX_TEXT = 300
@@ -1888,10 +1969,24 @@ def compile_text(text: str, client=None, universe: Optional[str] = None, mine: O
     if client is None and not os.environ.get("ANTHROPIC_API_KEY"):
         return {"ok": False, "reason": "Only the common forms work right now (for example: at the high of the day, "
                                        "up 3% from the open, above the 50-day, above VWAP)."}
+    ck = _cache_key(text, universe, mine)
+    hit = _cached(ck)
+    if hit:
+        try:
+            rule = validate(bind_refs(validate(hit["rule"]), owner or "", mine))
+            return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule), "source": "cache"}
+        except RuleError:
+            pass                                 # the member's list went away: build it again
     fix = None
     try:
-        for _ in range(2):
-            out = _ask_claude(text, client=client, fix=fix, mine=mine)
+        for attempt in range(2):
+            try:
+                out = _ask_claude(text, client=client, fix=fix, mine=mine, model=FIX_MODEL if attempt else MODEL)
+            except Exception as e:               # noqa: BLE001 - the fast model failing is not the member's problem
+                if attempt:
+                    raise
+                _log.warning("[breadth_custom] fast build failed, asking %s: %s", FIX_MODEL, type(e).__name__)
+                continue
             if not out.get("ok"):
                 return {"ok": False, "reason": out.get("reason") or "That can't be measured with the data we have."}
             try:
@@ -1901,6 +1996,7 @@ def compile_text(text: str, client=None, universe: Optional[str] = None, mine: O
                 fix = str(e)
                 continue
             name = (out.get("name") or "Custom metric").strip()[:40]
+            _remember(ck, {"rule": rule, "name": name})
             return {"ok": True, "rule": rule, "name": name, "readback": readback(rule), "source": "claude"}
     except Exception as e:                        # noqa: BLE001 - the member gets a plain answer, never a stack
         _log.warning("[breadth_custom] compile failed: %s", e)

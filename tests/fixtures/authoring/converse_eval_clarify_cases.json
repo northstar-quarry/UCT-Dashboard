@@ -631,6 +631,322 @@
    ]
   },
   {
+   "id": "clarify-divergence-basis",
+   "group": "example",
+   "turns": [
+    {
+     "words": "show bullish divergence",
+     "model_expected": false,
+     "expect": {
+      "kind": "clarify",
+      "max_model_calls": 0
+     }
+    },
+    {
+     "words": "On closing prices",
+     "expect": {
+      "kind": "change",
+      "outputs": [
+       {
+        "type": "condition",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 20
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "rsi",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 14
+              }
+             ]
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "rsi",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 14
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 20
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ],
+      "max_model_calls": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "clarify-anchor-point",
+   "group": "example",
+   "turns": [
+    {
+     "words": "plot an anchored average of the close",
+     "model_expected": false,
+     "expect": {
+      "kind": "clarify",
+      "max_model_calls": 0
+     }
+    },
+    {
+     "words": "From the yearly high",
+     "expect": {
+      "kind": "change",
+      "outputs": [
+       {
+        "type": "series",
+        "tree": {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barsAgo",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "+",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "highestbars",
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "tieNewest",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 252
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 1
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 253
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "+",
+           "args": [
+            {
+             "type": "call",
+             "name": "highestbars",
+             "args": [
+              {
+               "type": "call",
+               "name": "tieNewest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 252
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ],
+      "max_model_calls": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "clarify-session-hours",
+   "group": "example",
+   "turns": [
+    {
+     "words": "mark the session high",
+     "expect": {
+      "kind": "change",
+      "outputs": [
+       {
+        "type": "series",
+        "tree": {
+         "type": "series",
+         "name": "high"
+        }
+       }
+      ],
+      "max_model_calls": 1,
+      "says": [
+       "The session is regular trading hours only, UCT's standard"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "clarify-lookback-current-bar",
+   "group": "example",
+   "turns": [
+    {
+     "words": "mark when the close is above the highest high of the last 20 bars",
+     "expect": {
+      "kind": "change",
+      "outputs": [
+       {
+        "type": "condition",
+        "tree": {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "offset",
+           "value": 1,
+           "args": [
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ],
+      "max_model_calls": 1,
+      "says": [
+       "The lookback is not counting the current bar, UCT's standard"
+      ]
+     }
+    }
+   ]
+  },
+  {
    "id": "remembered-kind-with-a-note",
    "group": "example",
    "remembers": {
