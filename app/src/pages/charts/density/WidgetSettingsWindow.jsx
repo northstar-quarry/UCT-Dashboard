@@ -283,7 +283,9 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
 
   const title = current ? current.label : board ? board[1] : 'Widget settings'
   const sub = current
-    ? 'This widget only. Changes show here and on your board.'
+    ? (settingsAreOwn(current.w.type) || !HAS_OWN_SETTINGS.has(current.w.type)
+      ? 'This widget only. Changes show here and on your board.'
+      : `Shared by every ${current.label.replace(/ \d+$/, '')} widget you have. Changes show here and on your board.`)
     : page === 'looks' ? `Every widget on this board · ${lookLabel}` : 'Every widget on this board'
   const winStyle = peek ? undefined : pos ? { position: 'fixed', margin: 0, left: pos.left, top: pos.top } : undefined
 

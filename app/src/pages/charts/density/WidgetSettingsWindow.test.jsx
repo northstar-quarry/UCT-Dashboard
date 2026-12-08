@@ -94,6 +94,11 @@ describe('Widget settings window', () => {
     expect(opts.settings).toMatchObject({ bg: '#123456', textColor: '#abcdef', upColor: '#00ff00', gridColor: '#333333' })
     expect(opts.settings.headerColor).toBeUndefined()   // a news-only key does not cross to a watchlist
   })
+  it('a shared-preference widget says its settings are shared, not "this widget only"', () => {
+    mount({ page: 'w:b1', widgets: [W('b1', 'breadth')] })
+    expect(screen.getByText(/^Shared by every Breadth widget/)).toBeTruthy()
+    expect(screen.queryByText(/^This widget only/)).toBeNull()
+  })
   it('Looks carries the board-wide Match the chart switch', () => {
     const setMatchChart = vi.fn()
     mount({ page: 'looks' }, { setMatchChart, matchChart: { on: false } })
