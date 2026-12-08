@@ -182,6 +182,14 @@ def validate_routing(routing: Any) -> dict | None:
         dropped = [str(g.get("id") or "?") if isinstance(g, dict) else "?" for g in groups[MAX_GROUPS:]]
         log.warning("[uct-agent] routing sent %d groups; the server keeps only MAX_GROUPS=%d, dropped: %s",
                     len(groups), MAX_GROUPS, ", ".join(dropped[:20]))
+    out = _well_formed_groups(groups)
+    sel = {str(x) for x in selected}
+    unselected = [g for g in out if g["id"] not in sel]
+    return {"unselected": unselected} if unselected else None
+
+
+def _well_formed_groups(groups: list) -> list[dict]:
+    """routing.groups -> [{id, title}]: the first MAX_GROUPS, well-formed ids only, no duplicates, titles cut to 160."""
     seen, out = set(), []
     for g in groups[:MAX_GROUPS]:
         if not isinstance(g, dict):
@@ -191,9 +199,15 @@ def validate_routing(routing: Any) -> dict | None:
             continue
         seen.add(gid)
         out.append({"id": gid, "title": str(g.get("title") or gid)[:160]})
-    sel = {str(x) for x in selected}
-    unselected = [g for g in out if g["id"] not in sel]
-    return {"unselected": unselected} if unselected else None
+    return out
+
+
+def routing_groups(routing: Any) -> list[dict]:
+    """EVERY well-formed group of a routing payload, selected or not (validate_routing's filter, without its log): the
+    CACHE LAYOUT V2 group directory. [] for a request without routing."""
+    if not isinstance(routing, dict) or not isinstance(routing.get("groups"), list) or not isinstance(routing.get("selected"), list):
+        return []
+    return _well_formed_groups(routing["groups"])
 
 
 def nl1_stable_names(routing: Any, capabilities: Any) -> set[str]:
@@ -249,6 +263,33 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+
+
+#: ⭐ CACHE LAYOUT V2 (12-08, C:/w/pl-notes/AFFORDABILITY-1208.md recs 3-5; DARK, default OFF). One flag, three cost changes
+#: that never change which actions the model may use: (v1) the system prompt's stable part first and long enough to
+#: cache alone, the per-request group list after the last system cache mark, a cache mark on the history
+#: (layout_v2_system, mark_last_message); (v2) cache marks on the conversation (turn_v2._marked_messages); (naming) the
+#: chat-naming call on a configured cheap model (naming_model). Off (unset / anything but "1"): byte-identical to master.
+CACHE_LAYOUT_ENV = "UCT_AGENT_CACHE_LAYOUT_V2_ENABLED"
+#: the chat-naming model, read ONLY while CACHE_LAYOUT_ENV is "1"; unset / not in NAMING_MODELS = the planner's model().
+#: ⛔ Arming a different model is an owner decision: this only makes it configurable.
+NAMING_MODEL_ENV = "UCT_AGENT_NAMING_MODEL"
+NAMING_MODELS = ("claude-haiku-4-5", "claude-haiku-5-5")
+
+
+def cache_layout_v2() -> bool:
+    """CACHE LAYOUT V2: served only when the server's own flag is exactly "1"."""
+    return os.environ.get(CACHE_LAYOUT_ENV, "").strip() == "1"
+
+
+def naming_model() -> str:
+    """The chat-naming call's model: UCT_AGENT_NAMING_MODEL while CACHE LAYOUT V2 is on and it names an allowed model,
+    else the planner's model() (master's behaviour)."""
+    if cache_layout_v2():
+        m = os.environ.get(NAMING_MODEL_ENV, "").strip()
+        if m in NAMING_MODELS:
+            return m
+    return model()
 
 
 def choose_lines_enabled() -> bool:
@@ -1136,6 +1177,65 @@ def cache_blocks(parts: list[str]) -> list[dict]:
     marked = set(range(min(MAX_CACHE_MARKS - 1, len(parts)))) | {len(parts) - 1}
     return [{"type": "text", "text": t, **({"cache_control": {"type": "ephemeral"}} if i in marked else {})}
             for i, t in enumerate(parts)]
+
+
+# ⭐ CACHE LAYOUT V2, planner v1 (cache_layout_v2(); constant schema only). Master's layout: [rules] (~4,035 tokens at the
+# measured 3.6 bytes/token: under Haiku 4.5's 4,096-token minimum, so that mark alone is not written), [rules + lead
+# actions] (shared only by requests whose routing has the same lead group), [... + the rest + the routing note] (one
+# prefix per routed set). V2: [rules + the GROUP DIRECTORY: every group's id and title, the same on every request of a
+# member, so this first block is ONE cached prefix for all of them and clears every model's minimum] (marked) [this
+# request's actions + the groups NOT listed this time, by id, with master's need_groups instruction] (marked) [the
+# request's extra blocks: items / news / coach] (the last one marked). The not-listed list follows from the routed set
+# exactly as the actions do, so it stays in the actions block: past the last mark it would add ~230 uncached tokens to
+# every request and no shared prefix (computed, AFFORDABILITY-1208 section 6). At most 3 system marks, so the history
+# mark (mark_last_message) fits the API's 4. The model reads the same actions and group titles; only their order and
+# the not-listed list's form change.
+_GROUP_DIRECTORY_HEAD = ("ACTION GROUPS (every group of actions UCT has; AVAILABLE ACTIONS below lists the actions of this "
+                         "request's groups, and the end of this prompt names the groups whose actions are not listed)\n")
+
+
+def _group_directory(groups: list[dict]) -> str:
+    return (_GROUP_DIRECTORY_HEAD + "\n".join(f"- {g['id']}: {g['title']}" for g in groups) + "\n") if groups else ""
+
+
+def _routing_note_v2(unselected: list[dict] | None) -> str:
+    if not unselected:
+        return ""
+    return ("OTHER ACTION GROUPS (named under ACTION GROUPS above) exist in UCT but their actions are NOT listed above: "
+            + ", ".join(g["id"] for g in unselected) + "\n"
+            "If doing what the member asked needs an action from one of these groups, set need_groups to those group ids, "
+            "use disposition clarify with ops [] and reply \"\", and plan nothing else: UCT will ask you again with those "
+            "actions listed. Never invent an action. Otherwise set need_groups to null.\n")
+
+
+def layout_v2_system(capabilities: list[dict], unselected: list[dict] | None, groups: list[dict],
+                     extras: list[str]) -> list[dict]:
+    """CACHE LAYOUT V2's system blocks (see above). `groups`: routing_groups(routing); `extras`: the request's extra
+    rule blocks, in master's order."""
+    head, heading, _ = _SYSTEM_HEAD.partition(_ACTIONS_HEADING)
+    catalog = "\n".join(_catalog_lines(capabilities)) if capabilities else "(none available here -- answer, clarify or say unsupported)"
+    stable = head + _SYSTEM_TAIL.lstrip("\n") + "\n" + _COMPACT_OPS_RULE + "\n" + _group_directory(groups)
+    parts = [stable, heading + catalog + "\n" + _routing_note_v2(unselected), *extras]
+    marked = {0, 1, len(parts) - 1}
+    return [{"type": "text", "text": t, **({"cache_control": {"type": "ephemeral"}} if i in marked else {})}
+            for i, t in enumerate(parts)]
+
+
+def mark_last_message(messages: list[dict]) -> list[dict]:
+    """A copy of `messages` whose last message's last content block carries a cache mark (a string content becomes one
+    text block). [] stays []. The input is never modified."""
+    if not messages:
+        return []
+    last = dict(messages[-1])
+    content = last.get("content")
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    content = [dict(b) for b in (content or [])]
+    if not content:
+        return list(messages)
+    content[-1] = {**content[-1], "cache_control": {"type": "ephemeral"}}
+    last["content"] = content
+    return list(messages[:-1]) + [last]
 
 
 def nl1_system_texts(capabilities: list[dict], unselected: list[dict] | None = None, stable: set[str] | None = None) -> list[str]:
@@ -2139,6 +2239,15 @@ def _record_cost(resp) -> float:
         return 0.0
 
 
+def _record_cost_as(resp, model_id: str) -> float:
+    """_record_cost for a call made on another model than model() (CACHE LAYOUT V2's naming model)."""
+    try:
+        from api.services import narrative_cost_guard
+        return float(narrative_cost_guard.record_from_response(COST_SURFACE, model_id, resp) or 0.0)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
 _CLAIMS_DONE = re.compile(r"^\s*(done|all set|deleted|created|added|removed|applied|changed|updated|switched|"
                           r"finished|completed|set|saved)\b[^.!?]{0,40}[.!]?\s*$", re.I)
 
@@ -2343,13 +2452,27 @@ def name_conversation(turns: list[dict], caller: Callable | None = None, meter=N
     if not any(ln.startswith("Member:") for ln in lines):
         return None
     caller = caller or _default_caller
-    resp = _paid(
-        meter, "title", caller,
-        model=model(), max_tokens=64, system=_NAME_SYSTEM,
-        output_config={"format": {"type": "json_schema", "schema": _NAME_SCHEMA}},
-        messages=[{"role": "user", "content": _block("conversation", "\n".join(lines))}],
-    )
-    _record_cost(resp)
+    name_model = naming_model()
+    if name_model == model():
+        resp = _paid(
+            meter, "title", caller,
+            model=model(), max_tokens=64, system=_NAME_SYSTEM,
+            output_config={"format": {"type": "json_schema", "schema": _NAME_SCHEMA}},
+            messages=[{"role": "user", "content": _block("conversation", "\n".join(lines))}],
+        )
+        _record_cost(resp)
+    else:
+        # CACHE LAYOUT V2 with UCT_AGENT_NAMING_MODEL: the naming call on its own (cheap) model, priced as that model.
+        # A thinking model (not NO_EFFORT_MODELS) is asked not to think: thinking would bill as output and count
+        # against the 64-token ceiling. ⛔ Unverified against the live API until an owner-approved run arms it.
+        extra = {} if name_model.startswith(NO_EFFORT_MODELS) else {"thinking": {"type": "disabled"}}
+        resp = _paid(
+            meter, "title", caller,
+            model=name_model, max_tokens=64, system=_NAME_SYSTEM,
+            output_config={"format": {"type": "json_schema", "schema": _NAME_SCHEMA}},
+            messages=[{"role": "user", "content": _block("conversation", "\n".join(lines))}], **extra,
+        )
+        _record_cost_as(resp, name_model)
     text = next((getattr(b, "text", "") for b in getattr(resp, "content", []) or [] if getattr(b, "type", None) == "text"), "")
     try:
         return clean_title(json.loads(text))
@@ -3097,6 +3220,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         parts = texts[:1] + ([ref_block] if ref_block else []) + texts[1:]
     else:
         parts = system_parts(caps, unselected, compact)
+    n_base = len(parts)              # CACHE LAYOUT V2: the parts after these are the request's extra rule blocks
     if items:
         parts = parts + [ledger_items.ITEMS_RULE]
     if headline is not None:
@@ -3115,6 +3239,10 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         context = agent_coach.sanitize_context(context)
         blocks = [_block("workspace_context", context)]
     system_blocks = cache_blocks(parts)
+    # CACHE LAYOUT V2 (flag, default off): planner v1 with the constant schema, not NL-1 (which has its own layout)
+    layout_v2 = cache_layout_v2() and not nl1 and constant_schema()
+    if layout_v2:
+        system_blocks = layout_v2_system(caps, unselected, routing_groups(routing), parts[n_base:])
     if headline is not None:
         blocks.append(_block("news_headline", headline))
     if repair_in:
@@ -3128,7 +3256,10 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     if conversation_title:
         blocks.append(_block("conversation_title", conversation_title))
     blocks.append(_block("member_request", msg))
-    messages = history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
+    past = history_messages(history)
+    if layout_v2:
+        past = mark_last_message(past)          # the conversation so far: a cached prefix for this turn's calls and the next
+    messages = past + [{"role": "user", "content": "\n".join(blocks)}]
 
     started = time.monotonic()
     usage = {"model": model(), "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0,

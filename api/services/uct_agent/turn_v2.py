@@ -542,10 +542,15 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     if pending:
         blocks.append(t1._block("pending_proposal", pending))
     blocks.append(t1._block("member_request", msg))
-    messages = t1.history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
+    past = t1.history_messages(history)
+    messages = past + [{"role": "user", "content": "\n".join(blocks)}]
     guarded = {c["name"] for c in caps if c["name"] not in t1.EXPLICIT_OK_ACTIONS
                and (c["risk"] == "confirm" or c.get("reversible") is False)}
+    # CACHE LAYOUT V2 (flag, default off): where the stored conversation ends in `messages`, for its cache mark. The key
+    # is added only with the flag on, so a flag-off state (and its parked copy) is master's.
+    extra_state = {"n_history": len(past)} if t1.cache_layout_v2() else {}
     return {
+        **extra_state,
         "token": turn_token or new_turn_token(), "model": t1.model(), "system": system, "tools": tools, "tools_mode": mode,
         "turn_request_id": getattr(meter, "turn_request_id", None),      # a resume's dollars count against the same turn
         "messages": messages, "caps": {a["name"]: a for a in caps}, "guarded": guarded,
@@ -562,6 +567,23 @@ def _start(message, context, history, capabilities, pending, reference, repair, 
     }
 
 
+# ⭐ CACHE LAYOUT V2, planner v2 (turn.cache_layout_v2(); AFFORDABILITY-1208 F4). Master marks only the fixed tools and the
+# system prompt, so every later round re-sends the whole conversation (the context, each step and its result) uncached.
+# V2 adds up to two marks on a round's COPY of the messages (the API allows 4; tools + system use 2): the end of the
+# stored conversation (shared with the member's next turn), and, from the second round on, the newest message (the next
+# round of this turn re-reads everything before it from cache). The tools and the system prompt are unchanged, so what
+# the model can call is exactly master's. (Loaded actions are still APPENDED to `tools`, which changes the tools-then-
+# system prefix after load_actions: fixing that needs the API's tool search — a DESIGN in the affordability note.)
+def _marked_messages(state: dict) -> list[dict]:
+    msgs = list(state["messages"])
+    n = int(state.get("n_history") or 0)
+    if 0 < n <= len(msgs):
+        msgs = t1.mark_last_message(msgs[:n]) + msgs[n:]
+    if state["round"] >= 1 and len(msgs) > n:
+        msgs = t1.mark_last_message(msgs)
+    return msgs
+
+
 def _rounds(state: dict, caller, meter, on_event, wait_step) -> dict:
     from api.services.uct_agent import budget
     model_id = state["model"]
@@ -571,7 +593,7 @@ def _rounds(state: dict, caller, meter, on_event, wait_step) -> dict:
             return _final(state, ROUND_LIMIT, "round_limit")
         # a COPY of the transcript: the request's messages are what the model saw, whatever the loop appends later
         kwargs = dict(model=model_id, max_tokens=max_tokens_for(model_id), system=state["system"], tools=list(state["tools"]),
-                      messages=list(state["messages"]))
+                      messages=_marked_messages(state) if "n_history" in state else list(state["messages"]))
         e = t1.effort_for(model_id)
         if e:
             kwargs["output_config"] = {"effort": e}
