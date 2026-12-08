@@ -636,11 +636,11 @@ def _local_serve(ticker: str):
     then a registered dead entity). ONE copy of that order: the serve branch reads it, and so does
     `delisted_intraday_symbols` (what the device seed lists as delisted)."""
     from api.services import breadth_symbols as _breadth_syms
-    from api.services import delisted_registry as _delisted
     b = _breadth_syms.is_breadth_symbol(ticker)
     m = (not b) and _is_market_indicator(ticker)
     s = (not b) and (not m) and _is_pine_seed(ticker)
-    return b, m, s, (None if (b or m or s) else _delisted.resolve(ticker))
+    # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record, the ONE rule)
+    return b, m, s, (None if (b or m or s) else _bars_fetch.delisted_serve_record(ticker))
 
 
 def _answers_delisted_intraday(ticker: str) -> bool:

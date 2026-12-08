@@ -111,6 +111,7 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
+import { absentProofUntil } from './sessions'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -241,14 +242,18 @@ export function createDeviceClient({
       if (tfs && typeof tfs === 'object') {
         for (const tf of Object.keys(tfs)) {
           const a = tfs[tf]
-          if (!a || !Number.isFinite(a.until) || !Array.isArray(a.symbols)) continue
+          // (2026-12-08) held to the proof's own end too (sessions.absentProofUntil of its `asof`: the next session's
+          // open), whatever `until` the leader named: a leader tab on older code named the next session's END, and a
+          // symbol that trades that session would paint "no data" before its candles. No `asof`: no claim.
+          const until = a && Number.isFinite(a.until) ? Math.min(a.until, absentProofUntil(a.asof) ?? -Infinity) : NaN
+          if (!Number.isFinite(until) || !Array.isArray(a.symbols)) continue
           // (2026-12-08) `reasons` {reason: symbols}: the server's own no-data reason for those (engine.absentFor); a
           // symbol is one claim, named once (the engine drops one named twice)
           const why = new Map()
           if (a.reasons && typeof a.reasons === 'object') {
             for (const r of Object.keys(a.reasons)) if (Array.isArray(a.reasons[r])) for (const s of a.reasons[r]) if (typeof s === 'string' && s) why.set(s, r)
           }
-          if (a.symbols.length || why.size) next.set(String(tf), { until: a.until, set: new Set([...a.symbols, ...why.keys()]), why })
+          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set([...a.symbols, ...why.keys()]), why })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)

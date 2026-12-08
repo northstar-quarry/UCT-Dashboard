@@ -13,6 +13,7 @@ import { mutate } from 'swr'
 import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
 import ChartIqContextStrip from './ChartIqContextStrip'
+import ChartIqTonight from './ChartIqTonight'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 import { modalLayerOpen } from '../../../lib/topLayer'
@@ -149,7 +150,7 @@ export const KEY = [
   'Grey band: an unfilled gap. It shrinks as price fills it.',
 ]
 
-export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false }) {
+export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
   const [key, setKey] = useState(false)
   const uid = useId()
   const flip = (id, on) => {
@@ -182,6 +183,8 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
         </button>
         {key ? <ul data-testid="chart-iq-key" style={{ ...sub, margin: '2px 0 4px', paddingLeft: 16 }}>{KEY.map((k) => <li key={k}>{k}</li>)}</ul> : null}
       </div>
+      {/* ROADMAP 6 + 7: what changed overnight on the member's names, and the names at a trigger (fetched only when opened) */}
+      {data && data.areas ? <ChartIqTonight onPickSymbol={onPickSymbol} /> : null}
       {data && data.ticker ? <div style={{ padding: '0 4px' }}><ChartIqFeedback data={data} markIds={ids} /></div> : null}
       <div style={{ ...sub, padding: '4px 4px 0' }}>Education only, not advice.</div>
       {sheet && onDone ? (
@@ -232,7 +235,8 @@ function useLegendTop(ref) {
   return top
 }
 
-export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false }) {
+export default function ChartIqPanel({ data, loading, error, layers, onLayer, onClose, notDaily = false, onShowDaily = null, weekly = false,
+  onPickSymbol = null }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const touch = useTouchTier()
@@ -301,7 +305,8 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
           maxWidth: 'min(640px, calc(100vw - 96px))', padding: '1px 8px', borderRadius: 4,
           background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }} />
       ) : null}
-      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)} /> : null}
+      {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)}
+        onPickSymbol={onPickSymbol ? (s) => { setOpen(false); onPickSymbol(s) } : null} /> : null}
     </div>
   )
 }

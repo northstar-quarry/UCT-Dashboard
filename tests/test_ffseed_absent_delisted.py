@@ -102,7 +102,7 @@ def test_only_symbols_every_door_hands_to_the_delisted_branch_are_listed(monkeyp
     assert bars.delisted_intraday_symbols(exclude=["taken"]) == ["CPRX"]
 
 
-def test_every_listed_symbol_of_the_SHIPPED_registry_gets_the_delisted_answer_from_the_real_handler(monkeypatch):
+def test_every_listed_symbol_of_the_SHIPPED_registry_gets_the_delisted_answer_from_the_real_handler(monkeypatch, store):
     """The rail of the mirror: whatever the list names, `serve_bars` answers exactly the no-data the device paints, at
     every timeframe the claim covers. A provider call here would be a test talking to the network: it fails instead."""
     import api.services.massive as _massive
@@ -124,10 +124,52 @@ def test_every_listed_symbol_of_the_SHIPPED_registry_gets_the_delisted_answer_fr
     assert bad == [], f"{len(bad)} listed asks do not answer the delisted no-data: {bad[:5]}"
 
 
-def test_a_live_reused_symbol_of_the_shipped_registry_is_never_listed():
+def test_a_live_reused_symbol_of_the_shipped_registry_is_never_listed(store):
     # the bare symbols live listings reuse (bare_live): the registry aliases none of them, so none is listed
     from tests.test_bars_delisted_registry_live_reuse import REUSED_LIVE, SAME_COMPANY_REMOVED
     delisted_registry.reload()
     listed = set(bars.delisted_intraday_symbols())
     assert listed & (set(REUSED_LIVE) | SAME_COMPANY_REMOVED) == set()
     assert {k for k, _d, _l in REUSED_LIVE.values()} <= listed, "NON-VACUITY: their dead entities are listed by key"
+
+
+# ---- a dead record for a symbol that trades again (2026-12-08, bars_fetch.delisted_serve_record, #4323) -------------
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    """A REAL throwaway bars store (the worker's, where the nightly pass runs)."""
+    from api.services import bars_fetch, bars_sqlite
+    monkeypatch.setattr(bars_sqlite, "_DB_PATH", str(tmp_path / "bars.db"))
+    bars_sqlite.bump_db_epoch()
+    bars_sqlite.init_db()
+    bars_fetch._trading_again.clear()
+    yield bars_sqlite
+    bars_fetch._trading_again.clear()
+    bars_sqlite.bump_db_epoch()
+
+
+def test_a_symbol_that_traded_in_the_store_within_the_recent_window_is_never_listed(store, monkeypatch):
+    """AGII / MAPS / NLST / SBDS shapes: a bare dead record, the symbol trading again (MAPS and SBDS are not in the
+    active reference feed either, so the universe exclusion does not catch them). The list asks the server's own rule
+    (`_local_serve` -> `bars_fetch.delisted_serve_record`): a trade (v > 0) after the record's last date and within the
+    recent window means the symbol is not dead, so it is never listed. A dead shape (no trade since: BK; only a
+    zero-volume ghost row: ROKU) stays listed."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    ago = lambda n: (today - timedelta(days=n)).isoformat()                         # noqa: E731
+    row = lambda iso, v: {"t": iso, "o": 10.0, "h": 10.0, "l": 10.0, "c": 10.0, "v": v}  # noqa: E731
+    recs = {"AGII": "2018-05-07", "NLST": "2018-09-27", "MAPS": "2026-04-27", "SBDS": "2026-04-06",
+            "BK": "2026-05-21", "ROKU": ago(40)}
+    for sym in ("AGII", "NLST", "MAPS", "SBDS"):
+        store.put_bars(sym, "D", [row(recs[sym], 1000), row(ago(4), 358064), row(ago(1), 143)], date_tf=True)
+    store.put_bars("BK", "D", [row("2026-05-21", 5000), row(ago(30), 7000)], date_tf=True)   # trades stopped 30 days ago
+    store.put_bars("ROKU", "D", [row(ago(40), 9000), row(ago(2), 0)], date_tf=True)        # a ghost print, no trade
+    monkeypatch.setattr(delisted_registry, "resolvable", lambda: sorted(recs))
+    monkeypatch.setattr(delisted_registry, "resolve", lambda s: (
+        {"ticker": s.upper(), "provider_symbol": s.upper(), "delisted_date": recs[s.upper()], "last_date": recs[s.upper()]}
+        if (s or "").upper() in recs else None))
+    assert bars.delisted_intraday_symbols() == ["BK", "ROKU"]
+    # ...and through the build: none of the four is named, whatever the universe holds
+    m = _build(ext_symbols=["EXTA"], delisted=bars.delisted_intraday_symbols)
+    assert m["absent"]["reasons"] == {"delisted": ["BK", "ROKU"]}

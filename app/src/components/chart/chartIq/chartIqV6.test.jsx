@@ -425,3 +425,139 @@ describe("the chart's levels (item 2, owner ruling D1)", () => {
     expect(screen.queryByTestId('chart-iq-plan-risk')).toBeNull()
   })
 })
+
+// ---- the click-to-pin mark card (roadmap items 8, 9; 12/08): why, numbers, "Set alert" through the drawing-alert path with
+// the geometry frozen, "This is wrong" with the mark id. fetch is stubbed; nothing leaves the test.
+import { waitFor } from '@testing-library/react'
+import { afterEach, beforeEach } from 'vitest'
+
+describe('the click-to-pin mark card', () => {
+  let calls
+  let realFetch
+  beforeEach(() => {
+    calls = []
+    realFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push({ url: String(url), body: init && init.body ? JSON.parse(init.body) : null })
+      return { ok: true, status: 200, json: async () => (String(url).includes('feedback') ? { vote: 'partly', note: 'x', mark_ids: [] } : { id: 7 }) }
+    })
+  })
+  afterEach(() => { globalThis.fetch = realFetch })
+  const hitOf = (container, id) => container.querySelector(`[data-mark-id="${id}"] [data-ciq-hit]`) ||
+    container.querySelector(`[data-mark-id="${id}"][data-ciq-hit]`)
+  const LAST_CLOSE = CANDLES[CANDLES.length - 1].close
+  const statusText = () => (screen.getByTestId('chart-iq-mark-card').querySelector('[role="status"]') || {}).textContent || ''
+
+  it('a click pins the card: the title, the why, the numbers, Set alert and This is wrong; the hover card steps aside', () => {
+    const { container } = mount()
+    const hit = hitOf(container, 'sr:104.00')
+    fireEvent.pointerEnter(hit)
+    fireEvent.click(hit)
+    const card = screen.getByTestId('chart-iq-mark-card')
+    expect(card.getAttribute('data-mark-id')).toBe('sr:104.00')
+    expect(card.textContent).toContain('Support 104.00')
+    expect(screen.getByTestId('chart-iq-mark-why').textContent).toContain('Held 3 times')
+    expect(screen.getByTestId('chart-iq-mark-facts').textContent).toContain('104.00')
+    expect(screen.getByRole('button', { name: 'Set alert at 104.00' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'This is wrong' })).not.toBeNull()
+    expect(screen.queryByTestId('chart-iq-hover')).toBeNull()
+    expect(card.textContent).not.toMatch(/odds|win rate|probab|Target|Record|random/)
+  })
+
+  it('a tap pins it (touch has no hover), and the same tap again closes it', () => {
+    const { container } = mount()
+    const hit = hitOf(container, 'sr:104.00')
+    fireEvent.click(hit)
+    expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()
+    fireEvent.pointerDown(hit)
+    expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()     // a pointer-down on a mark is the mark's own click
+    fireEvent.click(hit)
+    expect(screen.queryByTestId('chart-iq-mark-card')).toBeNull()
+  })
+
+  it('Escape and a pointer-down outside close it; a pointer-down inside does not', () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    fireEvent.pointerDown(screen.getByTestId('chart-iq-mark-why'))
+    expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('chart-iq-mark-card')).toBeNull()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByTestId('chart-iq-mark-card')).toBeNull()
+  })
+
+  it('Escape belongs to a dialog above the chart while one is open', () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    const dlg = document.createElement('div'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true')
+    document.body.appendChild(dlg)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(screen.getByTestId('chart-iq-mark-card')).not.toBeNull()
+    } finally { dlg.remove() }
+  })
+
+  it('Set alert on a level posts a FIXED line alert through /api/watchlist-alerts: no drawing_id, the side from the last close', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'sr:104.00'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert at 104.00' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].url).toBe('/api/watchlist-alerts')
+    expect(calls[0].body).toEqual({ sym: 'TEST', direction: LAST_CLOSE > 104 ? 'below' : 'above', alert_type: 'line', target_price: 104 })
+    await waitFor(() => expect(statusText()).toMatch(/Alert set/))
+  })
+
+  it('the pivot alerts at its price, above the last close', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'pattern:2026-11-02:pivot'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert at the pivot 110.00' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].body).toMatchObject({ alert_type: 'line', target_price: 110, direction: 'above' })
+    expect(calls[0].body).not.toHaveProperty('drawing_id')
+  })
+
+  it('a gap offers both edges', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'gap:2026-11-10'))
+    expect(screen.getByRole('button', { name: 'Set alert at the top 106.20' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert at the bottom 105.00' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].body).toMatchObject({ alert_type: 'line', target_price: 105, direction: 'below' })
+  })
+
+  it('an unbroken trend line alerts as a SLOPED line frozen on its anchors (noon ET of each anchor day)', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'trend:2026-09-03:support'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set alert on this line' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    const b = calls[0].body
+    expect(b).toMatchObject({ sym: 'TEST', alert_type: 'trendline', anchor_p1: 90, anchor_p2: 98.4,
+      anchor_t1: Date.UTC(2026, 8, 3, 16) / 1000, anchor_t2: Date.UTC(2026, 9, 13, 16) / 1000 })
+    expect(b).not.toHaveProperty('drawing_id')
+    expect(b.direction).toBe('below')                                     // the line runs ~107 on the last bar, the close is above
+  })
+
+  it('a pattern drawing or a glyph carries no alert, only This is wrong', () => {
+    const { container } = mount({ areas: ALL })
+    fireEvent.click(hitOf(container, 'pattern:2026-11-02:box'))
+    expect(screen.queryByRole('button', { name: /Set alert/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'This is wrong' })).not.toBeNull()
+    fireEvent.click(hitOf(container, 'candle:2026-11-20'))
+    expect(screen.getByTestId('chart-iq-mark-card').getAttribute('data-mark-id')).toBe('candle:2026-11-20')
+    expect(screen.queryByRole('button', { name: /Set alert/ })).toBeNull()
+  })
+
+  it('This is wrong posts the mark id with the optional reason to the Chart IQ feedback endpoint', async () => {
+    const { container } = mount()
+    fireEvent.click(hitOf(container, 'pattern:2026-11-02:box'))
+    fireEvent.click(screen.getByRole('button', { name: 'This is wrong' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Not a pattern' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(calls.length).toBe(1))
+    expect(calls[0].url).toBe('/api/chart-iq/TEST/feedback')
+    expect(calls[0].body).toEqual({ asof: FIX.asof, vote: 'partly', note: 'Wrong mark pattern:2026-11-02:box: not a pattern',
+      version: FIX.version, mark_ids: ['pattern:2026-11-02:box'] })
+    await waitFor(() => expect(statusText()).toMatch(/Noted/))
+  })
+})

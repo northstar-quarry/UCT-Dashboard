@@ -120,7 +120,7 @@ describe("the absent list's reasons in the device engine", () => {
 function pageHarness() {
   const w = { posted: [], onmessage: null, onerror: null, terminate: vi.fn() }
   w.postMessage = (m) => { w.posted.push(m) }
-  const clock = { t: 1_800_000_000_000 }
+  const clock = { t: T0 }   // (the as-of evening: before the next session opens, sessions.absentProofUntil)
   const c = createDeviceClient({
     makeWorker: () => w, afterPaint: () => {}, idle: () => {}, manifestUrl: () => 'https://x.test/seed/latest.json', now: () => clock.t,
     visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 77, clearIntervalFn: () => {},
@@ -150,8 +150,13 @@ describe("the absent list's reasons on the page", () => {
     // a timeframe whose answer holds reasons alone is held too
     const g = pageHarness()
     g.c.start()
-    await g.answer(0, { tfs: { '5': { asof: ASOF, until: g.clock.t + 1000, symbols: [], reasons: { delisted: ['DEADCO'] } } } })
+    await g.answer(0, { tfs: { '5': { asof: ASOF, until: g.clock.t + 86_400_000, symbols: [], reasons: { delisted: ['DEADCO'] } } } })
     expect(g.c.absentReason('DEADCO', '5')).toBe('delisted')
+    // held to the proof's own end (the next session's open, sessions.absentProofUntil), whatever `until` says
+    g.clock.t = Date.UTC(2026, 10, 19, 8, 0)
+    expect(g.c.absentReason('DEADCO', '5'), 'past the next open').toBeNull()
+    g.clock.t = T0
+    expect(g.c.absentReason('DEADCO', '5'), 'CONTROL').toBe('delisted')
     g.c.shutdown()
     expect(g.c.absentReason('DEADCO', '5'), 'a stopped client claims nothing').toBeNull()
   })
