@@ -19,6 +19,11 @@
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
 //                                         starts the minute-frame feed once (after the seed's ingest when
 //                                         one is running), and every call reports the app's visibility
+//                                         `openedAt` / `sentAt` (wall ms): the page's navigation start and when it sent
+//                                         the ask (diagnostics only: liveTiming)
+//   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps} | null}  diagnostics (2026-12-08):
+//                                         when the feed was asked and started, the consumer's timed catch-ups
+//                                         (lib/minuteFrames/consumer.js), the overlay's `through` now
 // Worker → page, unsolicited:
 //   {type:'status', role, supported, info}      this worker became the leader (and opened the files)
 //   {type:'event', event:{type:'gen', tf, build}} a new generation of `tf` was committed (any tab)
@@ -132,6 +137,16 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
+  /** (2026-12-08) The feed's gate, timed (diagnostics: liveTiming). Wall ms (`now`), so a page's navigation start compares.
+   *  openedAt: the page's navigation start; sentAt: the page sent its first 'live' ask; askedAt: the leader took it (after
+   *  its engine opened: serve awaits `ready`); startedAt / startedBy: the feed's start ('quiet': _startFeedWhenQuiet). */
+  const gate = { openedAt: null, sentAt: null, askedAt: null, startedAt: null, startedBy: null }
+  /** Start the feed (every start goes through here, so the gate's timing names what started it). */
+  function _feedStart(by) {
+    if (!feed || feed.running()) return
+    if (gate.startedAt == null) { gate.startedAt = now(); gate.startedBy = by }
+    feed.start()
+  }
 
   /** Tell every page of the site that a minute file is in the browser's cache (lib/minuteFrames/applied.js): only for
    *  a frame the feed read as its own minute file, never for one replayed from today.bin. It changes nothing here: the
@@ -161,7 +176,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     const run = () => {
       if (!feed) return
       if (feed.running()) { if (quietResync) { quietResync = false; feed.resync('seed', { force: true }) } }
-      else if (_seedServes()) { quietResync = false; feed.start() }
+      else if (_seedServes()) { quietResync = false; _feedStart('quiet') }
     }
     if (quietStart || !feed) return
     const t0 = quietClock()
@@ -181,8 +196,10 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
    *  flight (so the overlay knows the seed's symbols); the app's visibility recorded on every ask. */
-  function _live(visible) {
+  function _live(visible, { openedAt = null, sentAt = null } = {}) {
     if (!engine) return { status: 'unsupported' }
+    if (gate.askedAt == null) { gate.askedAt = now(); gate.sentAt = Number.isFinite(sentAt) ? sentAt : null }
+    if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
     if (!feed) {
       const nameOf = (sym) => engine.seedName(sym)
       overlay = createLiveOverlay({ nameOf })
@@ -323,13 +340,27 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs } }
       case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
-      case 'live': return _live(req.visible)
+      case 'live': return _live(req.visible, { openedAt: req.openedAt, sentAt: req.sentAt })
+      case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
       // (2026-12-06) the symbols the build proved have no intraday bars, as the engine vouches for them now (absentAll)
       case 'absent': return engine.absentAll()
       case 'why': return PACK_TFS.includes(String(req.tf)) && !engine.info().tfs[String(req.tf)] ? 'no-file' : engine.why(req.sym, req.tf, { ext: req.ext !== false })
       default: return null
+    }
+  }
+
+  /** Diagnostics: the gate's timing, the consumer's timed catch-ups and the overlay's `through` now. */
+  function _liveTiming() {
+    let st = null
+    try { st = overlay ? overlay.state() : null } catch { st = null }
+    const through = st && st.lastMinute != null ? (st.lastMinute + 1) * 60 : null
+    let consumer = null
+    try { consumer = feed?.status()?.consumer ?? null } catch { consumer = null }
+    return {
+      now: now(), through, day: st?.day ?? null, running: !!feed?.running(), gate: { ...gate },
+      catchUps: consumer?.catchUps ?? [],
     }
   }
 
@@ -362,8 +393,9 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const { id, op } = msg || {}
       if (id == null) return
       try {
-        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}) })
+        if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'liveTiming') {
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}),
+            ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

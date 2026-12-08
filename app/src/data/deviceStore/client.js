@@ -161,6 +161,9 @@ const _firstSeedNow = () => { try { return localStorage.getItem(FIRST_SEED_NOW_K
 
 const _extPacks = () => { try { return localStorage.getItem(EXT_PACKS_KEY) !== '0' } catch { return true } }
 
+/** The page's navigation start, wall ms (the leader times its feed from it: workerCore liveTiming), or null. */
+const _openedAt = () => { try { const t = performance.timeOrigin; return Number.isFinite(t) ? Math.round(t) : null } catch { return null } }
+
 function _manifestUrl() {
   let u = DEVICE_SEED_MANIFEST
   try { u = localStorage.getItem(DEVICE_SEED_MANIFEST_KEY) || u } catch { /* default */ }
@@ -194,6 +197,7 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  openedAt = _openedAt,
 } = {}) {
   let worker = null
   let dead = false
@@ -416,7 +420,12 @@ export function createDeviceClient({
 
   const _visibleNow = () => { try { return visible() !== false } catch { return true } }
   /** Tell the leader whether this page is looked at (it starts the live feed on the first call). */
-  const _report = () => _call({ op: 'live', visible: _visibleNow() })
+  // (openedAt / sentAt: the leader's timing of its feed only, workerCore liveTiming)
+  const _report = () => {
+    let t0 = null
+    try { t0 = openedAt() } catch { t0 = null }
+    return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
+  }
 
   /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
   function _askIngest(recheck) {
@@ -561,6 +570,9 @@ export function createDeviceClient({
       return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
     },
     info() { return _call({ op: 'info' }) },
+    /** Diagnostics: the leader's minute feed, timed (workerCore liveTiming: when it was asked and started, each catch-up
+     *  in phases, the overlay's `through` now), or null. */
+    liveTiming() { return _call({ op: 'liveTiming' }) },
     /** Diagnostics: this page's requests still unanswered, sent or waiting their turn (a held arrow's backlog). */
     inFlight() { return pending.size + askOf.size },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */

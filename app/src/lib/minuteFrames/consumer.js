@@ -57,6 +57,18 @@
 //   • a minute file that is not there yet is asked again every `retryMs`, at most `tailRetries` times, then given up
 //     (the next minute starts a new run).
 // Off (the default), nothing here changes: the device store's consumer is the code above, as it was.
+//
+// ⭐ EACH CATCH-UP IS TIMED, IN PHASES (2026-12-08, diagnostics only: a mid-session open missed 60 ms on its first ~33 s of
+// switches with the device copy refused not-fresh, and nobody knew WHERE that time goes). `status().catchUps` holds the
+// newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
+//   at          wall ms (`now`) the catch-up began
+//   headMs      head.json's round trip
+//   today       null, or the day file: { reqMs (from `at`), ms (request -> bytes inflated), bytes }
+//   apply       null, or its replay: { ms (wall, first frame -> last), workMs, waitMs (yielded: other worker tasks ran,
+//               a read included), yields, frames (applied), symbols (the rollup holds after it) }
+//   minutes     { n (minute files asked), ms }
+//   ms          the whole catch-up; lagS: `now - through` (s) at its end (through = the end of the newest minute applied)
+// Read by no decision: the `stamp` clock and these numbers change nothing of what is fetched, applied or when.
 
 import {
   decodeFrame, todayInfo, todayFrames, inflateIfGzip, hhmmOfSeq, dailyRows, FrameError, NO_SEQ, SESSION_MINUTES,
@@ -69,6 +81,8 @@ import { isAppVisible } from '../deskVisibility'
 export const DEFAULT_BASE = '/api/hist/live1m/v1'
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
 export const FEED_FETCH_PRIORITY = 'low'
+/** The timed catch-ups `status()` keeps (see the header). */
+export const CATCHUP_LOG = 8
 
 class HttpError extends Error {
   constructor(status, url) { super(`${status} ${url}`); this.status = status }
@@ -105,6 +119,7 @@ export function createMinuteFrameConsumer({
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   tailOnly = false, tailRetries = 3, recheckMs = 60_000,
+  stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
   let day = null            // 'YYYY-MM-DD' being followed
@@ -113,6 +128,10 @@ export function createMinuteFrameConsumer({
   let running = false
   let busy = null
   const st = { frames: 0, refused: 0, todayLoads: 0, bytes: 0, gaps: [], errors: 0, lastError: null, lastAppliedAt: 0 }
+  /** The timed catch-ups (see the header), newest last; `cu` the one in progress. */
+  const catchUps = []
+  let cu = null
+  let lastMinute = null     // unix minute of the newest frame applied (its `through` is the end of that minute)
   /** The DAILY trust of the epoch being followed (see the header). */
   const dly = { epoch: null, knownStart: false, seen: false, ok: false }
   /** tailOnly: the seq being asked for and how often it was not there. */
@@ -193,6 +212,7 @@ export function createMinuteFrameConsumer({
       }
     }
     lastSeq = f.seq
+    if (Number.isFinite(f.minute) && (lastMinute == null || f.minute > lastMinute)) lastMinute = f.minute
     st.frames++
     st.lastAppliedAt = now()
     // withAv: the frame carried the vendor's accumulated day volume (FLAG_AV); the device store's forming
@@ -208,6 +228,7 @@ export function createMinuteFrameConsumer({
     if (day === d) return
     day = d
     lastSeq = null
+    lastMinute = null
     rollup.reset()
     Object.assign(dly, { epoch: null, knownStart: false, seen: false, ok: false })
     st.gaps = []
@@ -222,48 +243,89 @@ export function createMinuteFrameConsumer({
     return Math.min(s, SESSION_MINUTES - 1)
   }
 
-  async function loadToday(upTo) {
+  async function loadToday(upTo, rec = null) {
+    const r0 = stamp()
     const raw = await getBytes(`${base}/${day}/today.bin`)
+    const r1 = stamp()
     const info = todayInfo(raw)
     st.todayLoads++
+    if (rec) { rec.today = { reqMs: Math.round(r0 - rec.t0), ms: Math.round(r1 - r0), bytes: raw.length }; rec.worked = true }
     // ⭐ (2026-11-21, the cold switch) THE REPLAY YIELDS. A day file is up to 960 minutes of the whole universe;
     // applied in one go it held the worker for the whole replay, and every device read a switch made in that
     // time waited behind it. Now it gives the thread back every `sliceMs` of work (a read answers in between,
     // from the minutes applied so far: its `through` says how far that is).
+    const ap = { ms: 0, workMs: 0, waitMs: 0, yields: 0, frames: 0, symbols: null }
+    if (rec) rec.apply = ap
+    const a0 = stamp()
     let t0 = elapsed()
     for (const f of todayFrames(raw, { refused: true })) {
       if (f.seq > upTo) break
-      applyChecked(f)
-      if (elapsed() - t0 >= sliceMs) { await yieldTo(); t0 = elapsed() }
+      if (applyChecked(f)) ap.frames++
+      if (elapsed() - t0 >= sliceMs) {
+        const y0 = stamp()
+        await yieldTo()
+        ap.waitMs += stamp() - y0
+        ap.yields++
+        t0 = elapsed()
+      }
     }
+    ap.ms = Math.round(stamp() - a0)
+    ap.waitMs = Math.round(ap.waitMs)
+    ap.workMs = Math.max(0, ap.ms - ap.waitMs)
+    try { ap.symbols = rollup.stats().symbols } catch { ap.symbols = null }
     return info.seq
   }
 
-  /** Bring this device up to `head.seq`. */
+  /** Open a timed record for the catch-up beginning now (see the header). */
+  function _cuBegin() { cu = { at: now(), t0: stamp(), headMs: null, today: null, apply: null, minutes: { n: 0, ms: 0 }, ms: null, lagS: null } }
+  /** ...and keep it when it had work to do (a step that found the device current is not logged). */
+  function _cuEnd(c) {
+    if (cu === c) cu = null
+    if (!c || c.worked !== true) return
+    c.ms = Math.round(stamp() - c.t0)
+    c.lagS = lastMinute == null ? null : Math.round(now() / 1000 - (lastMinute + 1) * 60)
+    delete c.t0
+    delete c.worked
+    catchUps.push(c)
+    if (catchUps.length > CATCHUP_LOG) catchUps.shift()
+  }
+
+  /** Bring this device up to `head.seq` (timed: see the header). */
   async function catchUp() {
+    _cuBegin()
+    const mine = cu
+    try { return await _catchUp() } finally { _cuEnd(mine) }
+  }
+
+  async function _catchUp() {
+    const rec = cu        // this catch-up's timed record (another one may begin while this one awaits)
     const d = etDateLabel(Math.floor(now() / 1000))
     startDay(d)
     let head
+    const h0 = stamp()
     try {
       head = await getJson(`${base}/${day}/head.json`)
     } catch (e) {
       if (e.status === 404) return { idle: true }       // nothing published today (yet)
       throw e
-    }
+    } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
     const target = head.seq
     if (target == null || (lastSeq != null && lastSeq >= target)) return { current: true }
     let from = lastSeq == null ? 0 : lastSeq + 1
     if (target - from + 1 > maxMinuteFetches && head.today_seq != null && head.today_seq >= from) {
-      await loadToday(target)
+      await loadToday(target, rec)
       from = lastSeq == null ? 0 : lastSeq + 1
     }
     // Still far behind (no today file yet): only the newest minutes are fetched one by one; the
     // older ones become a gap when the first of these is applied (applyChecked).
     if (target - from + 1 > maxMinuteFetches) from = target - maxMinuteFetches + 1
+    const m0 = stamp()
     for (let s = from; s <= target; s++) {
+      if (rec) rec.minutes.n++
       const f = await fetchFrame(s)
       if (f) applyChecked(f, true)  // a seq that is not there becomes a gap when the next one lands
     }
+    if (rec) { rec.minutes.ms = Math.round(stamp() - m0); rec.worked = true }
     return { current: lastSeq != null && lastSeq >= target }
   }
 
@@ -411,7 +473,8 @@ export function createMinuteFrameConsumer({
     },
     /** Apply one already-decoded frame (tests, or a frame the device got another way). */
     applyFrame: (f) => applyChecked(f),
-    status: () => ({ day, lastSeq, running, ...st, gaps: st.gaps.map((g) => ({ ...g })), rollup: rollup.stats() }),
+    status: () => ({ day, lastSeq, lastMinute, running, ...st, gaps: st.gaps.map((g) => ({ ...g })), rollup: rollup.stats(),
+      catchUps: catchUps.map((c) => JSON.parse(JSON.stringify(c))) }),
     _step: step,
   }
 }
