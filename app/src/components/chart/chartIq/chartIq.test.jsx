@@ -239,7 +239,8 @@ describe('ChartIqPanel', () => {
   it('open: the six switches (each with its glyph), the key, the feedback row and the one-line disclaimer', () => {
     const { seen } = open()
     const sw = screen.getAllByRole('switch')
-    expect(sw.map((b) => b.textContent)).toEqual(AREAS.map((a) => a.label))
+    expect(sw.map((b) => b.labels?.[0]?.textContent)).toEqual(AREAS.map((a) => a.label))   // each named by its own <label>
+    for (const a of AREAS) expect(screen.getByRole('switch', { name: a.label })).toBeTruthy()
     expect(sw.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'false', 'false', 'true'])
     expect(document.querySelectorAll('[data-glyph]').length).toBe(6)
     fireEvent.click(screen.getByRole('switch', { name: 'Candlesticks' }))
