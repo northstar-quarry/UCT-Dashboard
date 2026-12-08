@@ -249,7 +249,8 @@ const SHIFT_F = chordById('SHIFT_F')
  *   onSymbolChange         omit to LOCK the symbol — the identity row then
  *                          renders a static label (trade drawer, drill modal)
  *   onTypedIntent          (sym) => void, optional: told the settled typed text beside the
- *                          chart's own typed warm (ChartWidget: the linked group's device reads)
+ *                          chart's own typed warm (ChartWidget: the linked group's device reads),
+ *                          and, with the device store on, the top completion on every text change
  *   typedIntentTfs         string[], optional: the linked charts' timeframes; the typed warm tells
  *                          the server-columns warmers about them too, once the text is a ticker
  *   onTfChange             (code) => void
@@ -1357,6 +1358,13 @@ function ChartPane({
       // the same chart symbol, and this is still the newest typed text's top name on either lane
       live: (top) => symRef.current === center && typedTextRef.current?.top === String(top).toUpperCase(),
     })
+    // ⭐ (2026-12-08, production 05:11Z: a 5m chart linked to a 60m one, just after the nightly packs published) ...AND THE
+    // LINKED CHARTS' DEVICE READS GO WITH THE SAME KEYSTROKE. The read above is this pane's key only; the linked charts'
+    // copies were read only at the settled-text intent (handleTypedIntent -> the host), keystrokes later, so with the
+    // device worker slow on a new generation Enter met the 5m copy in (4-11 ms) and the 60m one still on its way (the
+    // prepare, 70-140 ms). The host (ChartWidget: typedIntentPrime -> handoffGroups.primeGroup) starts every member's
+    // device read on the key its own switch reads, latest-only per chart. Device reads only: it decides and shows nothing.
+    if (topU) { try { hostTypedIntentRef.current?.(topU) } catch { /* a warm never breaks search */ } }
   }, [effectiveTf])
   useEffect(() => { typedLocalRef.current?.end() }, [chartSym, effectiveTf])
   useEffect(() => () => { typedLocalRef.current?.end({ withdraw: true, standing: typedNextFor }) }, [])

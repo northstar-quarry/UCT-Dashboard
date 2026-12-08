@@ -213,3 +213,33 @@ test('the device store off: the search is not offered the lane (CONTROL: on, it 
   pane()
   expect(chartSearch().onTypedLocal).toBeNull()
 })
+
+// ⭐ (2026-12-08, production 05:11Z: a 5m chart linked to a 60m one, right after the nightly packs published) THE LINKED
+// CHARTS' DEVICE READS GO WITH THE KEYSTROKE TOO. This lane read the top name at once for THIS pane's key only; the linked
+// charts' copies were read only at the settled-text intent (the host's primeGroup), keystrokes later. The 5m chart painted
+// from the device in the key task (4-11 ms) and the 60m one took the prepare (70-140 ms). So the host is told the top
+// name on every text change as well (ChartWidget: primeTypedIntent, every member on the key its own switch reads).
+test('linked charts: the host is told the top name at once, with no pause and no network warm', () => {
+  const host = vi.fn()
+  pane({ onTypedIntent: host })
+  chartSearch().onTypedLocal(['AMZN', 'AMD', 'AMAT'])
+  expect(host.mock.calls).toEqual([['AMZN']])        // the top one only, in the keystroke's own call
+  chartSearch().onTypedLocal(['NVDA', 'AMD'])        // (the chart's own symbol is never a name)
+  expect(host.mock.calls).toEqual([['AMZN'], ['AMD']])
+  expect(storeWarm).not.toHaveBeenCalled()
+  expect(poolWarm).not.toHaveBeenCalled()
+})
+
+test('linked charts: nothing is told for a list holding only the chart\'s own symbol, or a closed search (CONTROL: above)', () => {
+  const host = vi.fn()
+  pane({ onTypedIntent: host })
+  chartSearch().onTypedLocal(['NVDA'])
+  chartSearch().onTypedLocal(null)
+  expect(host).not.toHaveBeenCalled()
+})
+
+test('linked charts: a host that throws costs this pane nothing (its own device read still leaves)', () => {
+  pane({ onTypedIntent: () => { throw new Error('x') } })
+  expect(() => chartSearch().onTypedLocal(['AMZN'])).not.toThrow()
+  expect(deviceWarm.mock.calls.map((c) => [c[0], c[1]])).toEqual([['AMZN', 'D']])
+})
