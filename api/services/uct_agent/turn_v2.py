@@ -676,14 +676,22 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
 
 def _plannable(step: dict) -> bool:
     """V2-G2: may this step join the PLAN GROUP of the response it came in? Only an ordinary change (mode apply, not the
-    Undo): a query returns a result the model reads before its next step, a guarded step is its own card, and the Undo
-    runs the receipt's own Undo after whatever precedes it."""
+    Undo): a query returns a result the model reads before its next step, a guarded step is its own card (V2-G3: a
+    guarded CREATOR may only OPEN a group, _creator_head), and the Undo runs the receipt's own Undo after whatever
+    precedes it."""
     return step["mode"] == "apply" and step["action"] != UNDO_ACTION
 
 
 def _alias_of(step: dict) -> frozenset:
     a = (step.get("args") or {}).get("as")
     return frozenset({a}) if isinstance(a, str) and a else frozenset()
+
+
+def _creator_head(step: dict) -> bool:
+    """V2-G3: may this GUARDED step open a plan group? Only a creator that declares an `as` name (watchlist.create
+    {as: new1}): the changes of the same response that then target that name (watchlist.add into new1) join it, and the
+    group is ONE approval card - what one v1 plan of create + add is. Any other guarded step stays its own card."""
+    return step["mode"] == "propose" and bool(_alias_of(step))
 
 
 def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | None:
@@ -701,7 +709,8 @@ def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | N
             state["results"].append(item[1])
             continue
         group = [item[1:]]
-        if state.get("step_groups") and _plannable(item[3]):
+        creator = _creator_head(item[3])
+        if state.get("step_groups") and (_plannable(item[3]) or creator):
             aliases = _alias_of(item[3])
             while state["pending_uses"] and len(state["steps"]) + len(group) < MAX_STEPS_PER_TURN:
                 nxt = str(state["pending_uses"][0].get("name") or "")
@@ -711,7 +720,8 @@ def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | N
                 if it2[0] == "result":
                     state["results"].append(it2[1])         # a refused member of the group is told; the group goes on
                     continue
-                if not _plannable(it2[3]):
+                # V2-G3: a creator's group takes only the changes that target a name the group declared
+                if not _plannable(it2[3]) or (creator and it2[3]["target"] not in aliases):
                     state["pending_uses"].insert(0, {"_prepared": it2})
                     break
                 group.append(it2[1:])

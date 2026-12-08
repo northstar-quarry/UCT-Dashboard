@@ -45,10 +45,10 @@ const rows = []
 const V2_GAPS = {
   // V2-G1 ("Put four charts on my screen") is FIXED by V2-G2 plan groups (agent/w2/v2-nl-equivalence): the adds and the
   // re-tile come in one response and run as ONE plan, as v1 runs them. No v2-only gap is open.
-  // V2-G3 (PKG2, planner v2 is dark): "put these in a new watchlist called Leaders" — v1 runs watchlist.create + watchlist.add
-  // {from: lastScreen} into the new list's alias as ONE approved plan; v2 makes the guarded create its own card, then the
-  // add (a later response targeting the alias `new1`) does not land in the created list: the list is created EMPTY.
-  'scan.to-new-watchlist': { id: 'V2-G3', reason: 'v2: a create card then an add into its alias leaves the new list empty', owner: 'agent-core (planner v2)', mode: '→ Apply: T01 on Leaders' },
+  // V2-G3 ("put these in a new watchlist called Leaders") is FIXED by creator groups (turn_v2._creator_head): the guarded
+  // watchlist.create {as: new1} and the watchlist.add into new1 of the same response are ONE plan group, ONE approval card,
+  // as v1's one plan of create + add. (Before: the create was its own card and the add a SECOND card after it, so one
+  // approval left the new list empty.) No v2-only gap is open.
 }
 
 /** The CORPUS's own known gap (ph.gaps.c), honoured as the v1 capreg final-state test honours it (corpus.js gapIt): the
@@ -94,15 +94,19 @@ function v2Script(plan) {
     const lastR = responses[responses.length - 1]
     // (PKG2: a guarded op — its own card — is a response of its own here too, judged from the registry's contract)
     const groupable = (o) => o.action !== 'agent.undo' && v2ModeOf({ name: o.action, ...(getCapability(o.action) || {}) }) === 'apply'
-    if (lastR && lastR.groupable && groupable(op)) lastR.ops.push(op)
-    else responses.push({ ops: [op], groupable: groupable(op) })
+    // V2-G3: a guarded CREATOR that names an `as` alias opens a group; the changes that target that alias join it — ONE
+    // card, as the v2 prompt says and turn_v2._creator_head groups it
+    const creator = (o) => o.action !== 'agent.undo' && !groupable(o) && !getCapability(o.action)?.query && typeof o.args?.as === 'string' && !!o.args.as
+    if (lastR && lastR.creator && groupable(op) && lastR.aliases.has(op.target)) lastR.ops.push(op)
+    else if (lastR && lastR.groupable && groupable(op)) lastR.ops.push(op)
+    else responses.push({ ops: [op], groupable: groupable(op), creator: creator(op), aliases: new Set(creator(op) ? [op.args.as] : []) })
   }
   const items = responses.map(r => (c) => {
     const steps = r.ops.map(op => stepFor(op, c))
     const missing = r.ops.filter((op, i) => !steps[i]).map(op => op.action)
     if (missing.length) return { reply: `«v2 was not offered ${missing.join(', ')}»` }
-    // modes other than apply never share a group (turn_v2._plannable)
-    if (steps.length > 1 && steps.every(st => st.mode === 'apply')) return { group: steps }
+    // modes other than apply never share a group (turn_v2._plannable) — except a creator's group (turn_v2._creator_head)
+    if (steps.length > 1 && (steps.every(st => st.mode === 'apply') || (r.creator && steps.slice(1).every(st => st.mode === 'apply')))) return { group: steps }
     if (steps.length === 1) return steps[0]
     throw new Error(`v2Script: a response mixing apply with ${steps.map(st => st.mode).join('/')} steps is not scripted (none in the corpus)`)
   })
