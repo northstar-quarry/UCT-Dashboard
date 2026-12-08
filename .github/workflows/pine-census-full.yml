@@ -4,8 +4,9 @@
 #
 # WHAT. The coverage-map census (tools/pine_coverage/run_census.py: the same door, the same isClean predicate,
 # both lanes, production's library store) over EVERY open-source script in the population file
-# docs/pine/census-full/population.json (~5,000), not the 679-script sample. Few, long shards: the account's 40
-# job slots are shared by every session, so a run takes at most 4 census jobs plus one harness job at a time.
+# docs/pine/census-full/population.json (~5,000), not the 679-script sample. Up to 8 shards, at most 4 at a time
+# (max-parallel): the account's 40 job slots are shared by every session. 4 shards overran the 345-min job
+# limit on 2026-12-08 (run 48039155465, shard 1 lanes > 4 h); 8 halves each shard's lane time.
 #
 # HOW IT IS STARTED. An operator pushes a branch `census-full/run/<label>` whose commit adds
 # ci/census-full/run.json (shard count, the promoted libraries' PUB ids) and ci/census-full/pubkey.pem (an RSA
@@ -66,7 +67,7 @@ jobs:
           import json, os, re
           r = json.load(open("ci/census-full/run.json"))
           n = int(r["shards"])
-          assert 1 <= n <= 4, "1-4 shards (the shared queue)"
+          assert 1 <= n <= 8, "1-8 shards (at most 4 run at once: the shared queue)"
           key = open("ci/census-full/pubkey.pem").read()
           assert key.startswith("-----BEGIN PUBLIC KEY-----") and "PRIVATE" not in key, "a PUBLIC key only"
           for lib in r["libraries"]:
@@ -147,8 +148,8 @@ jobs:
           set -euo pipefail
           W="$RUNNER_TEMP/census"; mkdir -p "$W"
           # ⛔ POLITENESS: ONE aggregate rate for the whole run, the survey's single stream (one request per 1.2 s).
-          # The shards fetch at the same time, so each waits 1.2 s x the shard count between its requests.
-          export CENSUS_FULL_DELAY=$(python3 -c "print(round(1.2 * int('$OF'), 2))")
+          # At most 4 shards (max-parallel) fetch at the same time, so each waits 1.2 s x min(shards, 4).
+          export CENSUS_FULL_DELAY=$(python3 -c "print(round(1.2 * min(int('$OF'), 4), 2))")
           echo "fetch delay per shard: $CENSUS_FULL_DELAY s ($OF shards)"
           python3 tools/pine_coverage/census_full.py shard --population docs/pine/census-full/population.json \
             --shard "$SHARD" --of "$OF" --limit "$LIMIT" --out "$W" ${EXAMPLES_REF:+--examples-ref "$EXAMPLES_REF"} > "$W/shard.log" 2>&1
@@ -176,9 +177,10 @@ jobs:
           W="$RUNNER_TEMP/census"
           # per-reason SOLE-blocker counts in the clear (integers and op keys only: census_full.clear_summary);
           # computed before sealing, so a future run needs no unsealing for them. Its own errors go to a sealed log.
+          mkdir -p "$RUNNER_TEMP/clear"
           if [ -n "${CENSUS_REF:-}" ] && [ -f "$W/items.json" ]; then
             python3 tools/pine_coverage/census_full.py clear-summary --items "$W/items.json" --ref "$CENSUS_REF" \
-              --keys-out "$W/sole_keys.json" --lanes "$W/prod" "$W/rt" > "$W/clear_summary.md" 2> "$W/clear_summary.err" || echo "clear summary failed (sealed log)" > "$W/clear_summary.md"
+              --keys-out "$W/sole_keys.json" --counts-out "$RUNNER_TEMP/clear/census-clear-counts-shard-$SHARD.json" --lanes "$W/prod" "$W/rt" > "$W/clear_summary.md" 2> "$W/clear_summary.err" || echo "clear summary failed (sealed log)" > "$W/clear_summary.md"
           else
             echo "clear summary skipped (no reference or no items)" > "$W/clear_summary.md"
           fi
@@ -207,6 +209,15 @@ jobs:
           name: census-full-shard-${{ matrix.shard }}
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
+          retention-days: 3
+      # the clear per-reason sole counts as JSON (integers and named reasons only), UNSEALED so `gh run download`
+      # reads them without a browser; written only by `census_full.py clear-summary --counts-out`.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: census-clear-counts-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/clear/
+          if-no-files-found: warn
           retention-days: 3
       - name: The run's verdict
         if: always()
