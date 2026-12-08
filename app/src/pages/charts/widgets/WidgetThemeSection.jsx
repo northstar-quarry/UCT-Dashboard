@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useDockSlot } from '../density/widgetDock'
 import ChartThemesModal from '../../../components/chart/ChartThemesModal'
 import { mapThemeToWidgetSettings, themeWithAppSurface } from '../../../components/chart/chartThemes'
 import { useWorkspace } from '../WorkspaceContext'
@@ -64,17 +65,18 @@ export default function WidgetThemeSection({
 export function MatchChartRows({ Row, styles = {} }) {
   const ws = useWorkspace()
   const look = useWidgetLook()
+  const docked = !!useDockSlot()   // Widget settings window: the board switch lives on its Looks page
   if (typeof ws?.setMatchChart !== 'function' || !look || look.type === 'chart' || !Row) return null
   const boardOn = !!ws.matchChart?.on
   const thisOn = boardOn && !look.ownLook
   const sw = { className: styles.toggle, checkedClassName: styles.toggleOn, knobClassName: styles.knob }
   return (
     <>
-      <Row label="Match the chart" hint="every widget">
+      {!docked && <Row label="Match the chart" hint="every widget">
         <Switch checked={boardOn} onClick={() => ws.setMatchChart(!boardOn)}
           title="Every widget on this board wears the chart's background, gradient and up/down colours, and follows the chart when you change it"
           aria-label="All widgets match the chart" {...sw} />
-      </Row>
+      </Row>}
       {boardOn && (
         <Row label="This widget" hint="matches the chart">
           <Switch checked={thisOn} onClick={() => look.setOwnLook(thisOn)}

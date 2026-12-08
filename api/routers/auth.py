@@ -3051,6 +3051,7 @@ _PREFERENCE_KEYS = {
     "chart_templates": _PREF_OPAQUE,
     "charts_active_template": _PREF_OPAQUE,
     "charts_layout_dock": _PREF_OPAQUE,
+    "charts_density": _PREF_OPAQUE,
     "charts_merged": _PREF_OPAQUE,
     "charts_theme": _PREF_OPAQUE,
     "charts_vol_pane_pct": _PREF_OPAQUE,

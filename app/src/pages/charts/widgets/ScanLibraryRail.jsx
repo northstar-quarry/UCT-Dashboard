@@ -64,7 +64,7 @@ export default function ScanLibraryRail({ currentKey, tab: tabProp = 'prebuilt',
     }
     const on = sel.key === currentKey
     return (
-      <div key={sel.key} className={`${styles.row} ${styles.rowOwn}`}>
+      <div key={sel.key} data-chrome-row="" className={`${styles.row} ${styles.rowOwn}`}>
         <button
           type="button"
           className={`${styles.item}${on ? ' ' + styles.itemOn : ''}`}
@@ -119,19 +119,19 @@ export default function ScanLibraryRail({ currentKey, tab: tabProp = 'prebuilt',
   const m = menu
   return (
     <nav className={`${styles.rail}${overlay ? ' ' + styles.overlay : ''}${closing ? ' ' + styles.overlayOut : ''}`} aria-label="Scan library" data-guide="scanner.library">
-      <div className={styles.seg} role="tablist" aria-label="Library">
+      <div className={styles.seg} data-chrome="subrow" role="tablist" aria-label="Library">
         {SCAN_TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
             className={`${styles.segBtn}${tab === t.key ? ' ' + styles.segOn : ''}`}
             onClick={() => setTab(t.key)}>{t.label}</button>
         ))}
       </div>
-      <label className={styles.find}>
+      <label className={styles.find} data-chrome="search">
         <UIcon name="search" size={12} gold={false} />
         <input placeholder="Find a scan…" aria-label="Find a scan" value={q} onChange={(e) => setQ(e.target.value)} />
       </label>
       <div className={styles.scroll}>{body}</div>
-      <div className={styles.scanFoot}>
+      <div className={styles.scanFoot} data-chrome="footer">
         <button type="button" className={styles.newScan} data-guide="scanner.newScan" onClick={() => onNew?.()}>
           <UIcon name="plus" size={13} gold={false} /> New scan
         </button>

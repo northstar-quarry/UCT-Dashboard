@@ -2,9 +2,8 @@
 (`docs/indicators/builtin-parity-inventory.json`) listed as expressible in a formula but missing from the library.
 
 Each reference is written HERE in plain Python from the definition the entry cites (`evidence.published.says`), with no
-engine code and nothing copied from the entry's formula. NONE of these entries has a TradingView capture yet: each is
-"reference-checked, capture pending" (the captures are listed in BUILTIN-CAPTURES-NEEDED.md) and claims nothing about
-TradingView until graded. `tests/test_named_indicators_values.py` reads ``REFERENCES_BUILTIN_GAPS`` and
+engine code and nothing copied from the entry's formula. All six were graded EQUAL against
+TradingView's built-ins on 2026-12-08 (capture builtin5-2026-12-08, docs/indicators/evidence/2026-12-08-builtin5/). `tests/test_named_indicators_values.py` reads ``REFERENCES_BUILTIN_GAPS`` and
 ``OTHER_BUILTIN_GAPS`` into its own tables.
 
 Not collected by pytest by itself (no ``test_`` prefix): it is a table, and its rails are the values file's.
@@ -33,8 +32,15 @@ def _nearest_rank_median(xs, n):
     return out
 
 
+def _true_range_first_bar_range(bars):
+    """TradingView's ``ta.tr(true)``, which its ``ta.atr`` smooths: on the first bar (no prior close) the true range is
+    high - low, not empty. The Median built-in's bands are ``ta.atr``; capture builtin5-2026-12-08 settled it (with the
+    first bar empty the ATR seeds a bar later and the bands differed from TradingView's for about 200 bars)."""
+    return [bars[0]["h"] - bars[0]["l"]] + true_range(bars)[1:]
+
+
 def _atr(bars, n):
-    return wilder(true_range(bars), n)
+    return wilder(_true_range_first_bar_range(bars), n)
 
 
 def median_line(bars, length=3):

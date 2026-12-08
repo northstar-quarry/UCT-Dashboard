@@ -37,7 +37,7 @@ describe('Watchlist settings — UCT Signature', () => {
 
   it('a click on the row label flips the row\'s switch (the same patch the switch sends)', () => {
     const { onChange } = mount()
-    fireEvent.click(screen.getByText('Background tint'))
+    fireEvent.click(screen.getByText('Tick flash'))   // was "Background tint": renamed in the Look / Colors skeleton (12-07)
     expect(onChange).toHaveBeenLastCalledWith({ tintEnabled: true })
     fireEvent.click(screen.getByRole('switch', { name: 'Toggle company logos' }))
     expect(onChange).toHaveBeenCalledTimes(2)                       // the switch's own click, once — not twice

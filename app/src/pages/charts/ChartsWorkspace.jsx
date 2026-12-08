@@ -100,9 +100,9 @@ import { recordBoardWrites, replayBoardWrites, applyColumnsSteps, boardDocumentP
 import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc'
 import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
 import { jsonEqual } from '../../lib/jsonMerge3'
-import { addWidgetTab, resolveActiveTab } from './widgetTabs'
+import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
-import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, MARGIN_Y as _MARGIN_Y, BODY_PAD as _BODY_PAD } from './rowHeight'
+import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, BODY_PAD as _BODY_PAD } from './rowHeight'
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, labelMap, menuGroups, catalogMeta } from '../../widgets/registry'
 import { GRID_COLS, repackAroundMoved } from './repackAroundMoved'
 import useTracingsSync from '../../components/chart/useTracingsSync'
@@ -120,6 +120,11 @@ import { applyTfPresses, createTfPressQueue } from './tfPressQueue'
 import { afterPaint } from '../../utils/afterPaint'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { beginGroupSwitch, chartGroupKey } from '../../hooks/handoffGroups'
+import { resolveDensity, mergeDensity, densityAttrs, gapFor } from './density/boardDensity'
+import { WidgetLookContext } from './density/WidgetSettingsSection'
+import WidgetSettingsWindow, { resetLabelFor } from './density/WidgetSettingsWindow'
+import { WidgetDockContext } from './density/widgetDock'
+import './density/boardDensity.css'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -183,7 +188,6 @@ const PANEL_ADMIT_INTERVAL_MS = 300
 // legacy first-fit + full-width bottom strip. Flip to false for an instant rollback
 // to the old behavior. Phase 1 = instant-place (no ghost preview yet).
 const SMART_PLACEMENT = true
-const MARGIN_Y = _MARGIN_Y       // px gap between widgets vertically
 const BODY_PAD = _BODY_PAD       // px padding around the grid (matches .workspaceBody)
 
 // New users (and Reset) land on an EMPTY workspace + the "get started" panel.
@@ -1167,7 +1171,28 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const merged = parsePref(prefs?.charts_merged, false) === true
   // Merged: zero gap so adjacent widget borders TOUCH into one continuous thin grey
   // line (no dark seam showing between them).
-  const gridGap = merged ? 0 : MARGIN_Y
+  // Board density (Chart settings → Widgets, via WidgetLookContext): how much room widget chrome takes. Its gutter is the grid's
+  // margin AND the row-height math's gap (one number, `gapFor`), so the viewport-lock fit stays exact.
+  const density = useMemo(() => resolveDensity(prefs?.charts_density), [prefs?.charts_density])
+  const densityDom = useMemo(() => densityAttrs(density), [density])
+  // A merge, never a whole write: a preset sends every setting, a single pick sends only its own.
+  const setDensity = useCallback((change) => { if (typeof setPrefMerged === 'function') setPrefMerged('charts_density', mergeDensity(change)) }, [setPrefMerged])
+  const gridGap = gapFor(density, merged)
+  const widgetLook = useMemo(() => ({ density, setDensity }), [density, setDensity])
+  // Widget Settings window (spike): null = closed; 'looks' | a board group id | 'w:<widget id>'.
+  const [wsPage, setWsPage] = useState(null)
+  const [wsSlotEl, setWsSlotEl] = useState(null)
+  const wsLayoutRef = useRef(null)   // the board's widgets, for the docked panel's reset label (layout is declared below)
+  const widgetDock = useMemo(() => ({
+    open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
+    dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2).split('~')[0] : null,   // a tab's page docks its slot
+    slotEl: wsSlotEl,
+    resetLabelOf: (id) => {
+      const slot = wsLayoutRef.current?.widgets?.find(w => w.id === id)
+      const t = slot ? resolveActiveTab(slot).type : null
+      return t ? resetLabelFor(t, WIDGET_LABELS[t] || t) : 'Reset this widget'
+    },
+  }), [wsPage, wsSlotEl])
   const toggleMerged = useCallback(() => setPref('charts_merged', JSON.stringify(!merged)), [merged, setPref])
 
   // Smart-placement suggest-then-confirm. The ghost preview shows ONLY when placing a
@@ -1198,8 +1223,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // The formula lives in ./rowHeight.js so the popped board runs the identical math
   // and so the "grid always fits inside the measured body" invariant is testable.
   const computeRowHeight = useCallback(
-    (clientHeight) => rowHeightFor(clientHeight, merged),
-    [merged],
+    (clientHeight) => rowHeightFor(clientHeight, merged, gridGap),
+    [merged, gridGap],
   )
 
   // ⭐ (2026-11-29, zero shifts) a LAYOUT effect: the row height is the measured one at the board's first paint (as an
@@ -1231,6 +1256,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
 
   // Layout state — seed from prefs or default.
   const [layout, setLayout] = useState(() => parseLayout(prefs?.charts_workspace_layout) || DEFAULT_LAYOUT)
+  wsLayoutRef.current = layout
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   // the layout this render shows: `layoutRef` can be AHEAD of it (a timeframe press written and not yet rendered)
@@ -2407,6 +2433,23 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const handleOptsChange = useCallback((id, opts) => {
     setLayout(prev => {
       const next = { ...prev, widgets: prev.widgets.map(w => w.id === id ? { ...w, opts } : w) }
+      scheduleSave(next)
+      return next
+    })
+  }, [scheduleSave])
+  // Widget settings window writes: a tab's page (`<slot>~<tab>`) writes THAT tab, whichever one is in front.
+  const wsOptsFor = useCallback((key, opts) => {
+    const [id, tabId] = String(key).split('~')
+    if (!tabId) return handleOptsChange(id, opts)
+    setLayout(prev => {
+      const next = { ...prev, widgets: prev.widgets.map(w => (w.id === id ? patchWidgetTabOpts(w, tabId, opts) : w)) }
+      scheduleSave(next)
+      return next
+    })
+  }, [handleOptsChange, scheduleSave])
+  const wsShowTab = useCallback((id, index) => {
+    setLayout(prev => {
+      const next = { ...prev, widgets: prev.widgets.map(w => (w.id === id ? setActiveWidgetTab(w, index) : w)) }
       scheduleSave(next)
       return next
     })
@@ -5385,7 +5428,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
                     data-board-slot={rec.slot}
                     data-board-deferred={deferred ? '' : undefined}
                   >
-                    <SlotBoard el={content} hidden={!isFront} />
+                    {/* A board kept alive behind the front one shares widget ids with it (a copied board): its
+                        widgets must never dock into the Widget settings window. */}
+                    <WidgetDockContext.Provider value={isFront ? widgetDock : null}>
+                      <SlotBoard el={content} hidden={!isFront} />
+                    </WidgetDockContext.Provider>
                   </div>
                 </SWRConfig>
               </BoardSlotWorkspace>
@@ -5401,7 +5448,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
       <BoardVisibilityContext.Provider key={`board-slot-${bd.slot}`} value={bd.vis}>
         <Activity mode={bd.front ? 'visible' : 'hidden'}>
           <div className={styles.boardSlot} data-board-current={bd.front ? '' : undefined}>
-            {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
+            {/* ONE wrapper whether front or kept (only its value changes): swapping the element type here would
+                remount the board on every switch and undo the keep-alive. A kept board never docks. */}
+            <WidgetDockContext.Provider value={bd.front ? widgetDock : null}>
+              {bd.front ? renderGrid(visibleWidgets, mainGridHandlers) : keptGrid(bd.kb)}
+            </WidgetDockContext.Provider>
           </div>
         </Activity>
       </BoardVisibilityContext.Provider>
@@ -5428,7 +5479,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   return (
     <ContextChannelsProvider>
     <WorkspaceContext.Provider value={workspaceValue}>
-      <div className={styles.workspace} data-charts-theme={chartsTheme} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
+    <WidgetLookContext.Provider value={widgetLook}>
+    <WidgetDockContext.Provider value={widgetDock}>
+      <div className={styles.workspace} data-charts-theme={chartsTheme} {...densityDom} style={boardHidden ? BOARD_HIDDEN_STYLE : undefined}>
         {!boardHidden && (<>
         {/* Workspace-level capture-hotkey hint (fixed: it answers a keypress
             that has no widget anchor). Below the popup band (8500+). */}
@@ -5646,6 +5699,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           </div>
           )}
 
+          {/* WIDGET SETTINGS — its own window, always here (a board with no chart still finds it). */}
+          {!gridMode && (
+          <div className={styles.toolbarBtnGroup}>
+            <button type="button" className={styles.tbSoft} data-testid="open-widget-settings"
+              aria-haspopup="dialog" aria-expanded={!!wsPage}
+              onClick={() => { closeToolbarMenus(); setWsPage(p => p ? null : 'looks') }}
+            ><UIcon name="sliders" size={13} gold={false} />Widget settings</button>
+          </div>
+          )}
           {/* TOOLS — chart-analysis utilities. Custom-Period Sort ranks the whole US
               market by % change over a time period you highlight on the chart. */}
           {!gridMode && (
@@ -5982,6 +6044,30 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
         {noticeHost}
         </>)}
       </div>
+      {wsPage && (
+        <WidgetSettingsWindow
+          page={wsPage}
+          setPage={setWsPage}
+          onClose={() => setWsPage(null)}
+          widgets={visibleWidgets}
+          labelOf={(t) => WIDGET_LABELS[t] || t}
+          iconOf={(t) => catalogMeta(t)?.icon || 'board'}
+          density={density}
+          setDensity={setDensity}
+          densityDom={densityDom}
+          theme={chartsTheme}
+          setSlotEl={setWsSlotEl}
+          onOptsFor={wsOptsFor}
+          onShowTab={wsShowTab}
+          renderPreview={(w) => (
+            <WidgetHost widget={w} merged={false} uctFrame preview
+              onRemove={() => {}} onColorChange={() => {}} onReplaceWidget={() => {}}
+              onOptsChange={(opts) => handleOptsChange(w.id, opts)} />
+          )}
+        />
+      )}
+    </WidgetDockContext.Provider>
+    </WidgetLookContext.Provider>
     </WorkspaceContext.Provider>
     </ContextChannelsProvider>
   )
