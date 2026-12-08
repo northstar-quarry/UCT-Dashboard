@@ -12,7 +12,8 @@
 // Both are judged by the SAME checkExpect (board, indicators, reads / writes, receipt / proposal / refusal structure).
 //
 // Default (CI): the first phrasing of every intent through v2 only, asserted to pass — the v2 parity RAIL (one panel run
-// per intent). V2_PARITY=full runs every phrasing through v1 AND v2 and writes the table to V2_PARITY_OUT (JSON).
+// per intent). V2_PARITY=full runs every phrasing through v1 AND v2 (two isolated tests per phrasing) and writes the table
+// to V2_PARITY_OUT (JSON).
 // Planner v2 stays OFF in production: only these tests' scripted config says 'v2'.
 import { describe, it, expect, afterEach, afterAll, vi } from 'vitest'
 import { waitFor, fireEvent, screen, cleanup } from '@testing-library/react'
@@ -203,18 +204,29 @@ describe('planner v2 parity — capability-regression corpus', () => {
     }
     return
   }
+  // ISOLATION (12-08): v1 and v2 are SEPARATE tests per phrasing, so every per-test reset (test-setup.js beforeEach: the
+  // definitions cache, stores, mocks) runs between the two replays. In one test, state a v1 replay left (a saved
+  // indicator definition, a restored screen) was read by the v2 replay that followed: 26 of 29 "v2-only" rows on
+  // 01a79a28 were that carry-over, not v2. The rows are merged by phrasing in afterAll, the table's shape unchanged.
+  const halves = new Map()                          // `${intent} ${phrasing index}` → { row, v1, v2 }
   for (const intent of PROD_INTENTS) {
-    for (const ph of phrasingsOf(intent)) {
-      it(`${intent.id} · "${ph.text}"`, async () => {
-        const r = routing(intent, ph)
+    phrasingsOf(intent).forEach((ph, n) => {
+      const key = `${intent.id} ${n}`
+      const half = () => halves.get(key) || halves.set(key, {
+        row: { intent: intent.id, text: ph.text, gaps: Object.fromEntries(Object.entries(ph.gaps || {}).map(([k, g]) => [k, g.id])),
+          ops: intent.model.ops.map(o => o.action), route_v1: routing(intent, ph).v1 } }).get(key)
+      it(`${intent.id} · "${ph.text}" · v1`, async () => {
         _resetAgentConfig()                              // the v1 case re-reads its own (v1) config
-        const v1 = await outcome(() => replay({ board: intent.board, seed: intent.seed, steps: stepsOf(intent, ph) }, `v1 ${intent.id}`))
-        cleanup()
-        const v2 = await outcome(() => replayV2({ board: intent.board, seed: intent.seed, steps: stepsOf(intent, ph) }, `v2 ${intent.id}`))
-        rows.push({ intent: intent.id, text: ph.text, gaps: Object.fromEntries(Object.entries(ph.gaps || {}).map(([k, g]) => [k, g.id])),
-          ops: intent.model.ops.map(o => o.action), route_v1: r.v1, v1, v2 })
+        half().v1 = await outcome(() => replay({ board: intent.board, seed: intent.seed, steps: stepsOf(intent, ph) }, `v1 ${intent.id}`))
       }, 90000)
-    }
+      it(`${intent.id} · "${ph.text}" · v2`, async () => {
+        half().v2 = await outcome(() => replayV2({ board: intent.board, seed: intent.seed, steps: stepsOf(intent, ph) }, `v2 ${intent.id}`))
+      }, 90000)
+    })
   }
-  afterAll(() => { if (OUT) fs.writeFileSync(OUT, JSON.stringify({ at: new Date().toISOString(), rows }, null, 1)) })
+  afterAll(() => {
+    // a half that never ran (a -t filter, a crash) is recorded as not run, never as a pass
+    for (const { row, v1, v2 } of halves.values()) rows.push({ ...row, v1: v1 || { ok: false, mode: 'not run' }, v2: v2 || { ok: false, mode: 'not run' } })
+    if (OUT) fs.writeFileSync(OUT, JSON.stringify({ at: new Date().toISOString(), rows }, null, 1))
+  })
 })
