@@ -61,6 +61,11 @@ TOOLS_ENV = "UCT_AGENT_V2_TOOLS"
 LOAD_TOOL = "load_actions"
 MAX_LOAD = 12
 INDEX_SUMMARY_CHARS = 32
+#: V2 DISCOVERY (V2-FUNDAMENTALS-1208 gap 4b; DARK, default "capped" = master): "full" writes each action-index line as the
+#: summary's FIRST SENTENCE (no 32-character cut) plus the manifest hints' first sentence, the manifest's own words. It is
+#: a knob, not the default, because the index rides EVERY round and the flagship's summed worst case is pinned under an
+#: owner figure (tests/test_uct_agent_v2_cost_measure.py FLAGSHIP_BASELINE_USD): see AFFORDABILITY-1208 §9.
+INDEX_LINES_ENV = "UCT_AGENT_V2_INDEX_LINES"
 #: the output reservation of one v2 round on a model without thinking: a round writes tool calls or ONE short reply,
 #: never a long answer, so 1024 tokens is ample — and the ledger reserves max_tokens of output on EVERY round
 V2_MAX_TOKENS = 1024
@@ -88,6 +93,9 @@ _DOMAIN_OF = {
     "rs": "data",                                         # Phase 2: relative strength + sector / industry leadership (rs.compare)
     "uctIntelligence": "chart",                           # the UCT Intelligence chart indicator: add / remove it, its layers on / off
     "multiChart": "board",                                # the Multi Chart grid: the workspace as a whole (#1030)
+    # V2 DISCOVERY (gap 4c): the earnings calendar and market breadth are market data (routing.js `calendar` / `breadth`),
+    # not the "everything else" fallback they fell into
+    "calendar": "data", "breadth": "data",
 }
 _DOMAIN_TITLE = {
     "chart": "a chart's symbol, timeframe, type, scale, session, theme, colors, display settings, volume, templates, panes",
@@ -98,10 +106,10 @@ _DOMAIN_TITLE = {
     "drawing": "drawings and levels on charts",
     "alert": "price and indicator alerts",
     "screener": "the Screener: run, refine, save and list screens",
-    "data": "market data about a symbol (profile, earnings, comparisons)",
+    "data": "market data about a symbol (profile, earnings, comparisons), the earnings calendar and market breadth",
     "news": "UCT News headlines and catalysts",
     "research": "ONE web lookup per turn for current external facts (never UCT's own data)",
-    "history": "market breadth history and everything else",
+    "history": "price and event history, and everything else",
 }
 
 UNDO_NOT_DONE = "Nothing was undone (see above)."
@@ -221,11 +229,34 @@ def _short(s: str, n: int) -> str:
     return cut + "…"
 
 
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+def _first_sentence(s: Any) -> str:
+    """The text up to and including its first sentence end (the whole text when it has none), whitespace collapsed."""
+    s = " ".join(str(s or "").split())
+    m = _SENTENCE_END.search(s)
+    return s[:m.end()] if m else s
+
+
+def index_lines_full() -> bool:
+    return os.environ.get(INDEX_LINES_ENV, "").strip().lower() == "full"
+
+
+def index_summary(a: dict) -> str:
+    """One action's text in the index: master's 32-character stub, or (INDEX_LINES_ENV=full) the summary's first sentence
+    plus the hints' first sentence, both the manifest's own words."""
+    if not index_lines_full():
+        return _short(a["summary"], INDEX_SUMMARY_CHARS)
+    hint = _first_sentence(a.get("hints")) if a.get("hints") else ""
+    return _first_sentence(a["summary"]) + (f" {hint}" if hint else "")
+
+
 def action_index(caps: list[dict]) -> str:
     """Every action the member has, by domain: its EXACT tool name and a short summary (the model's map for load_actions)."""
     by: dict[str, list[str]] = {}
     for a in caps:
-        by.setdefault(domain_for(a["name"]), []).append(f"{tool_name(a['name'])}: {_short(a['summary'], INDEX_SUMMARY_CHARS)}")
+        by.setdefault(domain_for(a["name"]), []).append(f"{tool_name(a['name'])}: {index_summary(a)}")
     out = []
     for d in DOMAIN_TOOLS:
         if by.get(d):
@@ -276,10 +307,36 @@ def build_index_tools(research: bool) -> list[dict]:
     return tools
 
 
+#: V2 DISCOVERY (gap 4a): the user-message block naming the actions loaded before round 1
+PRELOAD_NOTE = ("Already loaded for this request, so you can call them now: {names}. Use load_actions only for an action "
+                "that is not listed here.")
+
+
+def preload_actions(state: dict, names: Any) -> int:
+    """The browser's routed actions (TurnIn.preload), loaded before round 1 so an acting turn can act in its first round.
+    Index layout only (the search layout defers every tool already). Each name must be a capability of THIS request's
+    validated manifest; unknown names are dropped (they are the browser's, not the model's). At most MAX_LOAD. The loaded
+    names are said in the member request's message (after every cache mark, so the cached prefix is unchanged).
+    Returns how many were loaded; 0 changes nothing."""
+    if state.get("tools_mode") != "index" or not isinstance(names, list):
+        return 0
+    known = [tool_name(state["caps"][str(n)]["name"]) for n in names[:MAX_LOAD]
+             if isinstance(n, str) and str(n) in state["caps"]]
+    known = list(dict.fromkeys(known))
+    if not known:
+        return 0
+    load_actions(state, known)
+    last = state["messages"][-1]
+    last["content"] = last["content"] + "\n" + t1._block("preloaded_actions", PRELOAD_NOTE.format(names=", ".join(known)))
+    state["usage"]["preloaded"] = len(known)
+    return len(known)
+
+
 def load_actions(state: dict, names: Any) -> tuple[str, bool, int]:
     """The model's load_actions call: each known, not-yet-loaded name's tool definition is appended to the turn's tools.
-    Returns (tool_result text, is_error, misses)."""
-    names = [str(n or "").strip() for n in (names if isinstance(names, list) else [])][:MAX_LOAD]
+    Returns (tool_result text, is_error, misses). Names past MAX_LOAD are not loaded, and the result says which (gap 4e)."""
+    asked = [str(n or "").strip() for n in (names if isinstance(names, list) else [])]
+    names, over = asked[:MAX_LOAD], asked[MAX_LOAD:]
     have = {t["name"] for t in state["tools"]}
     loaded, unknown = [], []
     for n in names:
@@ -297,6 +354,9 @@ def load_actions(state: dict, names: Any) -> tuple[str, bool, int]:
         parts.append("loaded: " + ", ".join(dict.fromkeys(loaded)) + ". Call them now.")
     if unknown:
         parts.append("not in this member's action index: " + ", ".join(unknown) + " (use exact names from the index)")
+    if over:
+        parts.append(f"not loaded, past the {MAX_LOAD}-name limit of one call: " + ", ".join(_clean(n, 60) for n in over)
+                     + " (load them in another call if the request needs them)")
     return (" ".join(parts) or "nothing to load: name actions from the index"), not loaded, len(unknown) + (0 if names else 1)
 
 
@@ -470,7 +530,8 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
                 pending: dict | None = None, caller: Callable[..., Any] | None = None, meter=None,
                 on_event: Callable[[dict], None] | None = None, wait_step: Callable[[str], dict | None] | None = None,
                 turn_token: str | None = None, resume: dict | None = None, resume_result: dict | None = None,
-                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False, **_ignored) -> dict:
+                reference: dict | None = None, repair: dict | None = None, step_groups: bool = False,
+                preload: list | None = None, **_ignored) -> dict:
     """One v2 turn, or the continuation of a paused one (`resume` = the parked state, `resume_result` = the
     browser's outcome for the step it paused on). Returns {envelope, usage, title, paused, turn_token[, state]}.
     `on_event` receives {"t":"step", …} per step; `wait_step(step_id)` blocks for the browser's step_result
@@ -481,6 +542,8 @@ def run_turn_v2(*, message: str, context: dict, history: list[dict], capabilitie
         # V2-G2 (review #782): plan groups only for a browser that DECLARED it runs them as one plan (TurnIn.stepGroups);
         # an older browser gets the old one-step-at-a-time stream, where a card holds back the steps after it
         state["step_groups"] = step_groups is True
+        if preload:
+            preload_actions(state, preload)
     else:
         state = resume
         state["started"] = time.monotonic()
@@ -637,7 +700,10 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
     cap = state["caps"].get(cap_name_of(name))
     if cap is None:
         state["usage"]["rails"]["unknown_actions"] += 1
-        return ("result", _tool_result(uid, f"unknown action: {_clean(name, 60)} is not in this member's catalog (ask a domain tool)", True))
+        # gap 4d: the index layout has no domain tools to ask; its map is <action_index>
+        hint = ("use an exact name from <action_index> and load it with load_actions" if state.get("tools_mode") == "index"
+                else "ask a domain tool")
+        return ("result", _tool_result(uid, f"unknown action: {_clean(name, 60)} is not in this member's catalog ({hint})", True))
     if len(state["steps"]) >= MAX_STEPS_PER_TURN:
         return ("result", _tool_result(uid, f"step limit: at most {MAX_STEPS_PER_TURN} steps in one turn", True))
     target = inp.get("target") if isinstance(inp, dict) else None

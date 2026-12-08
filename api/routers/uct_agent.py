@@ -187,6 +187,9 @@ class TurnIn(BaseModel):
     # V2-G2 (review #782): the browser runs a v2 PLAN GROUP as one plan (steps.js runGroup). Absent/false = an older
     # browser: the server sends one step at a time, as before.
     stepGroups: bool = False
+    # V2 DISCOVERY (planner v2 only; v1 never reads it): the action names the browser's router picked for this message,
+    # loaded before round 1 (turn_v2.preload_actions validates each against the manifest, at most MAX_LOAD).
+    preload: Optional[list] = None
     pending: Optional[dict] = None
     recentOutcome: Optional[str] = None
     voice: bool = False
@@ -733,6 +736,8 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
     if on_event is not None and planner_v2() and headline is None and not body.reroute and not agent_coach.is_coach_turn(body.context):
         token, v2 = _v2_register(uid)
         v2["step_groups"] = body.stepGroups is True
+        if isinstance(body.preload, list) and body.preload:
+            v2["preload"] = body.preload
         clock.on_expire(lambda: _v2_unregister(token))
     # The browser's NL-1 repair (useAgent.js) IGNORES a failed repair and goes on with its first plan: the member never
     # sees that failure, so it is never written to the transcript (the chat on reload and the next turn's history must

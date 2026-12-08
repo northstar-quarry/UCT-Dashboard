@@ -108,7 +108,7 @@ def test_tools_are_built_from_the_manifest_per_STEP_1():
     assert deferred[0]["input_schema"]["properties"]["args"] == caps[0]["args"]
     assert "needs confirmation" in deferred[1]["description"] and "permanent -- no Undo" in deferred[1]["description"]
     assert tools[-1]["cache_control"] == {"type": "ephemeral"} and sum("cache_control" in t for t in tools) == 1
-    assert v2.domain_for("chartSetup.saveTemplate") == "chart" and v2.domain_for("stock.profile") == "data" and v2.domain_for("breadth.show") == "history"
+    assert v2.domain_for("chartSetup.saveTemplate") == "chart" and v2.domain_for("stock.profile") == "data" and v2.domain_for("breadth.show") == "data"   # V2 DISCOVERY gap 4c: market data, not the fallback
     assert "chart__setTimeframe" in v2.domain_listing("chart", caps) and "tool_search_tool_regex" in v2.domain_listing("chart", caps)
 
 

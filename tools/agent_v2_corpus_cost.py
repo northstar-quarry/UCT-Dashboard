@@ -134,13 +134,24 @@ def measure_v1(intent: dict, ph: dict, ctx: dict, manifest: list[dict], groups, 
 
 
 # ── v2 ──────────────────────────────────────────────────────────────────────────────────────────
-def measure_v2(intent: dict, ph: dict, ctx: dict, manifest: list[dict], model: str, layout: str) -> dict:
+def preload_for(ph: dict, manifest: list[dict], groups=None) -> list[str]:
+    """`--preload`: the browser's V2 DISCOVERY preload (steps.preloadNames), APPROXIMATED from the export: the phrasing's
+    v1-routed actions minus the always-on `agent.*` group, at most MAX_LOAD, in the export's (catalog) order. The browser
+    orders by the router's group priority, so a multi-group phrasing may preload a different 12 than this."""
+    from api.services.uct_agent import turn_v2 as v2
+    return [n for n in ph["routed"] if not n.startswith("agent.")][:v2.MAX_LOAD] if ph.get("routing") else []
+
+
+def measure_v2(intent: dict, ph: dict, ctx: dict, manifest: list[dict], model: str, layout: str, preload: bool = False) -> dict:
     from api.services.uct_agent import budget, turn as t1, turn_v2 as v2
     caps = {c["name"]: c for c in manifest}
     steps = [{"action": o["action"], "target": _resolve(o["target"], ctx) or _fallback_ref(ctx), "args": o.get("args") or {}} for o in intent["ops"]]
     plan: list = []
+    pre = preload_for(ph, manifest) if preload and layout == "index" else []
     if layout == "index":
-        plan.append(("load", sorted({v2.tool_name(s["action"]) for s in steps})))
+        need = sorted({v2.tool_name(s["action"]) for s in steps} - {v2.tool_name(n) for n in pre})
+        if need:                                   # the scripted model loads only what was not preloaded
+            plan.append(("load", need))
     else:
         plan.append(("domains", sorted({v2.domain_for(s["action"]) for s in steps})))
     plan += [("step", i) for i in range(len(steps))] + [("reply", None)]
@@ -185,7 +196,8 @@ def measure_v2(intent: dict, ph: dict, ctx: dict, manifest: list[dict], model: s
     old = {k: os.environ.get(k) for k in ("UCT_AGENT_MODEL", v2.TOOLS_ENV, v2.PLANNER_ENV)}
     os.environ.update({"UCT_AGENT_MODEL": model, v2.TOOLS_ENV: layout, v2.PLANNER_ENV: "v2"})
     try:
-        out = v2.run_turn_v2(message=ph["text"], context=ctx, history=[], capabilities=manifest, caller=caller, wait_step=wait_step)
+        out = v2.run_turn_v2(message=ph["text"], context=ctx, history=[], capabilities=manifest, caller=caller, wait_step=wait_step,
+                             preload=pre or None)
         while out.get("paused"):
             st = out["state"]
             sid = st["awaiting"]["step"]["id"]
@@ -204,7 +216,8 @@ def measure_v2(intent: dict, ph: dict, ctx: dict, manifest: list[dict], model: s
     cached = sum(price(model, r["tokens_in"] - first_prefix, r["tokens_out"], cache_write=first_prefix) if i == 0
                  else price(model, max(r["tokens_in"] - first_prefix, 0), r["tokens_out"], cache_read=first_prefix)
                  for i, r in enumerate(rounds))
-    return {"rounds": len(rounds), "steps": len(steps), "stopped": out["usage"].get("stopped"),
+    return {"rounds": len(rounds), "steps": len(steps), "stopped": out["usage"].get("stopped"), "preloaded": len(pre),
+            "preload_hit": bool(pre) and not any(k == "load" for k, _ in plan),
             "steps_done": sum(1 for s in out["envelope"]["steps"] if s["status"] in ("done", "query")),
             "bytes_round1": rounds[0]["bytes"] if rounds else 0, "tokens_in": tin, "tokens_out": tout,
             "tokens_round_max": max((r["tokens_in"] for r in rounds), default=0),
@@ -225,7 +238,7 @@ def require_temp_db() -> None:
                          f"{tempfile.gettempdir()} (e.g. AUTH_DB_PATH=$TEMP/v2cost.db); the real ledger is never touched")
 
 
-def measure(model: str = "claude-haiku-4-5", layout: str = "index", export: str = EXPORT) -> dict:
+def measure(model: str = "claude-haiku-4-5", layout: str = "index", export: str = EXPORT, preload: bool = False) -> dict:
     require_temp_db()
     from api.services.uct_agent import turn as t1
     real_record = t1._record_cost
@@ -233,13 +246,13 @@ def measure(model: str = "claude-haiku-4-5", layout: str = "index", export: str 
     real_disable = logging.root.manager.disable
     logging.disable(logging.WARNING)              # the scripted v1 reply is priced, not judged: its parse notes are noise here
     try:
-        return _measure(model, layout, export)
+        return _measure(model, layout, export, preload)
     finally:                                      # both are process-wide: a caller's logging and recorder come back as they were
         logging.disable(real_disable)
         t1._record_cost = real_record
 
 
-def _measure(model: str, layout: str, export: str) -> dict:
+def _measure(model: str, layout: str, export: str, preload: bool = False) -> dict:
     from api.services.uct_agent import turn_v2 as v2
     with open(export, encoding="utf-8") as f:
         d = json.load(f)
@@ -251,7 +264,7 @@ def _measure(model: str, layout: str, export: str) -> dict:
         p1 = max(intent["phrasings"], key=lambda p: (len(p["routed"]), len(p["text"])))
         p2 = max(intent["phrasings"], key=lambda p: len(p["text"]))
         rows.append({"intent": intent["id"], "ops": [o["action"] for o in intent["ops"]],
-                     "v1": measure_v1(intent, p1, ctx, manifest, groups, model), "v2": measure_v2(intent, p2, ctx, manifest, model, layout)})
+                     "v1": measure_v1(intent, p1, ctx, manifest, groups, model), "v2": measure_v2(intent, p2, ctx, manifest, model, layout, preload)})
     cap = v2.turn_usd()
     worst = max(rows, key=lambda r: r["v2"]["gate_peak_usd"])
     return {"about": "v1 vs v2 per corpus intent — actual prompts, approximate tokens, NO call made", "model": model, "layout": layout,
@@ -298,8 +311,9 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--model", default="claude-haiku-4-5")
     ap.add_argument("--layout", default="index", choices=("index", "search"))
+    ap.add_argument("--preload", action="store_true", help="v2: the browser's routed-action preload (approximated; see preload_for)")
     a = ap.parse_args(argv)
-    d = measure(a.model, a.layout)
+    d = measure(a.model, a.layout, preload=a.preload)
     print(json.dumps(d, indent=1) if a.json else markdown(d))
     return 0
 

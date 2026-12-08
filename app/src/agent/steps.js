@@ -16,14 +16,16 @@
 // (undoTurn) reverts every applied step of the last v2 turn, newest first, through the existing group Undo.
 // ISOLATION: a local-only / isolated result is never sent back as a value (`isolated: true`, result null) — the
 // server strips again (L6). The v1 path is untouched: useAgent takes this module only when the config says so.
-import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION } from './capabilities'
+import { manifestFor, refreshContext, buildContext, getCapability, normalizeArgs, MANIFEST_VERSION, MANIFEST_CONTRACT } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
+import { GROUPS, groupOfAction, selectGroups } from './routing'
+import { selectGroupsV2, routeManifestV2 } from './nlm1/routingV2'
 import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
 import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps } from './useAgent'
 import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
-import { routingV2Active } from './nlm1/flag'
+import { routingV2Active, pickRouter } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
@@ -31,6 +33,42 @@ import { studyRefsOf } from './studyRefs'
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
 }
+
+/** The server's per-call load limit (turn_v2.MAX_LOAD): at most this many actions are preloaded for a turn. */
+export const PRELOAD_MAX = 12
+
+/**
+ * ⭐ V2 DISCOVERY (V2-FUNDAMENTALS-1208 gap 4a): the actions this turn's message routes to, for the server to load before
+ * round 1, so an acting turn can call its action in its first round (load-then-act took a round on every acting turn).
+ * The SAME router v1 uses (pickRouter: routing v2 unless a kill switch is off) and the same per-request limits pick the
+ * actions; the order is the router's own priority (follow-ups, then the message's groups), the always-on groups (agent)
+ * are left out, and at most PRELOAD_MAX names go. null when the router recognised nothing (its fallback is the whole
+ * catalog: nothing to narrow) or narrowed nothing. The server validates every name against the manifest; the model can
+ * still load anything else from the index. Never changes what may run: only what is loaded first.
+ */
+export function preloadNames(manifest, text, { pendingActions = [], recentActions = [], max = PRELOAD_MAX } = {}) {
+  try {
+    const opts = { pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: MANIFEST_CONTRACT.routingThreshold }
+    const router = pickRouter()
+    const routed = router(manifest, text, opts)
+    if (!routed?.routing) return null
+    // the router's own selection, for its priority order (routeManifest returns its actions in catalog order)
+    const sel = router === routeManifestV2 ? selectGroupsV2(text, { ...opts, manifest }) : selectGroups(text, opts)
+    if (!sel?.matched) return null
+    const always = new Set(GROUPS.filter(g => g.always).map(g => g.id))
+    const offered = new Set(routed.manifest.map(c => c.name))
+    const out = []
+    for (const g of sel.priority) {
+      if (always.has(g)) continue
+      for (const c of manifest) if (offered.has(c.name) && groupOfAction(c.name) === g && !out.includes(c.name)) out.push(c.name)
+    }
+    return out.length ? out.slice(0, max) : null
+  } catch { return null }                                 // a preload is an optimisation: never breaks a turn
+}
+
+/** The v2 request's `preload`: a pending proposal's actions route first, as they do for v1 (the router's follow-ups). */
+export const requestPreload = (manifest, text, pending) =>
+  preloadNames(manifest, text, { pendingActions: pending?.ops ? pending.ops.map(o => o.action) : [] })
 
 /** What the executor's record bodies say ONE step came to → the step_result the server reads. `shown` = the tickers
  *  the panel itself showed for this query (session memory's result set — never recorded for an isolated kind), so the
@@ -467,6 +505,8 @@ export function createStepRunner() {
         pending: pending ? { ops: pending.ops.map(o => ({ ...o, target: back[o.target] || o.target })) } : null,
         context: mem ? { ...context, conversation_memory: withModelRefs(mem, back) } : context,
         capabilities: full, manifestVersion: MANIFEST_VERSION, routing: null, planner: 'v2',
+        // V2 DISCOVERY: the actions the router picks for this message, loaded by the server before round 1 (null: none)
+        preload: requestPreload(full, text, pending),
         // V2-G2: this browser runs a plan group as ONE plan (runGroup); the server groups steps only when told so
         stepGroups: true,
       }
