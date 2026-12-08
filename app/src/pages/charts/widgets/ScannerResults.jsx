@@ -295,7 +295,7 @@ export default function ScannerResults({ scanKey, scanName, color, settingsOverr
   // TERM-047: the backend's four-count receipt (dark: absent -> renders nothing).
   const scanFooter = (
     <>
-    <div className={styles.scanFooter}>
+    <div className={styles.scanFooter} data-chrome="footer">
       {/* (2026-12-04) "0 stocks" while the scan still runs read as "nothing matched" (the owner's board: ~20 s after a load) */}
       <span className={styles.scanCount}>{data ? `${symbols.length} ${symbols.length === 1 ? 'stock' : 'stocks'}` : (error ? 'Scan failed' : 'Running the scan…')}</span>
       {data?.as_of && <span className={styles.scanUpdated}>· Updated {fmtScanTime(data.as_of)} ET</span>}

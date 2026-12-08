@@ -54,7 +54,8 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "discord_chart_hot_warm",
                                "bars_continuous_audit",             # (2026-12-01) /chart's warm, renders on the volume
                                "calendar_enrichment_rewarm",        # (2026-12-01) payloads + weeks on the volume
-                               "breadth_live_tip"}                  # (2026-12-08) the tip + minute sample, reads on the volume
+                               "breadth_live_tip",                  # (2026-12-08) the tip + minute sample, reads on the volume
+                               "company_news_fmp"}                  # (2026-12-08) company_news.db only
 
 
 def test_unset_it_is_dark_and_the_leader_runs_everything(movable):
@@ -1097,3 +1098,107 @@ def test_the_stage_3_producers_run_time_imports_are_clean_too():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
                          env={**os.environ, "FLOW_CONVICTION_WARMER": "0"})
     assert out.stdout.strip().splitlines()[-1] == "[]", (out.stdout, out.stderr)
+
+
+# ── moved by code (2026-12-08): MOVED_BY_DEFAULT and the WEB_JOBS_KEEP kill switch ──────────────────────────────────
+def test_moved_by_default_names_only_movable_tasks():
+    assert js.MOVED_BY_DEFAULT and set(js.MOVED_BY_DEFAULT) <= set(js.MOVABLE)
+
+
+def test_moved_by_default_moves_with_the_process_switch_only(monkeypatch):
+    monkeypatch.delenv(js.ENV_MOVED, raising=False)
+    monkeypatch.delenv(js.ENV_KEEP, raising=False)
+    monkeypatch.delenv(js.ENV_ON, raising=False)
+    assert js.moved() == [] and js.leader_runs("company_news_fmp")         # dark: everything on the leader
+    monkeypatch.setenv(js.ENV_ON, "1")
+    assert js.moved() == list(js.MOVED_BY_DEFAULT)
+    assert js.jobs_runs("company_news_fmp") and not js.leader_runs("company_news_fmp")
+
+
+def test_moved_by_default_follows_the_listed_tasks_once(monkeypatch):
+    monkeypatch.setenv(js.ENV_ON, "1")
+    monkeypatch.delenv(js.ENV_KEEP, raising=False)
+    monkeypatch.setenv(js.ENV_MOVED, "group_stats_build,company_news_fmp")
+    assert js.moved() == ["group_stats_build", "company_news_fmp"]        # listed order first, never twice
+
+
+def test_keep_holds_any_task_on_the_leader(monkeypatch):
+    monkeypatch.setenv(js.ENV_ON, "1")
+    monkeypatch.setenv(js.ENV_MOVED, "group_stats_build")
+    monkeypatch.setenv(js.ENV_KEEP, " company_news_fmp , group_stats_build")
+    assert js.moved() == []
+    assert js.leader_runs("company_news_fmp") and js.leader_runs("group_stats_build")
+
+
+# ── company_news_fmp ────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def fmp_job(monkeypatch):
+    import api.main as main
+    from api.services.news import ingest
+    jobs = {}
+
+    class FakeScheduler:
+        def add_job(self, func, *a, **kw):
+            jobs[kw.get("id")] = func
+
+    monkeypatch.setenv("COMPANY_NEWS_INGEST_ENABLED", "1")
+    monkeypatch.delenv(js.ENV_ON, raising=False)
+    monkeypatch.delenv(js.ENV_MOVED, raising=False)
+    monkeypatch.delenv(js.ENV_KEEP, raising=False)
+    assert main.register_company_news_jobs(FakeScheduler()) is True
+    cycles = []
+    monkeypatch.setattr(ingest, "run_fmp_cycle", lambda **kw: cycles.append(1) or {"mode": "t", "items": 0})
+    return jobs["company_news_fmp"], cycles, ingest
+
+
+def test_fmp_the_leader_s_job_is_the_one_body_and_skips_when_moved(fmp_job, monkeypatch):
+    job, cycles, ingest = fmp_job
+    job()
+    assert cycles == [1]                                                  # process switch off: the leader polls
+    monkeypatch.setenv(js.ENV_ON, "1")
+    job()
+    assert cycles == [1]                                                  # moved by code: the leader skips
+    js.mark_gave_up("test")
+    job()
+    assert cycles == [1, 1]                                               # handed back: it polls again
+    bodies = []
+    monkeypatch.setattr(ingest, "fmp_poll", lambda: bodies.append(1) or "ok")
+    job()
+    assert bodies == [1]                                                  # ONE body: ingest.fmp_poll
+
+
+def test_fmp_poll_never_raises(monkeypatch):
+    from api.services.news import ingest
+
+    def boom(**kw):
+        raise RuntimeError("provider down")
+    monkeypatch.setattr(ingest, "run_fmp_cycle", boom)
+    assert ingest.fmp_poll() == "error (RuntimeError)"
+
+
+def test_fmp_the_jobs_starter_respects_the_switch_and_runs_the_same_body(monkeypatch):
+    from api.services.news import ingest
+
+    def names():
+        return [t.name for t in threading.enumerate() if t.name == "web-jobs-company-news-fmp"]
+    before = len(names())
+    monkeypatch.delenv("COMPANY_NEWS_INGEST_ENABLED", raising=False)
+    monkeypatch.setattr(ingest, "fmp_poll", lambda: pytest.fail("polled with the switch off"))
+    assert ingest.start_fmp_in_jobs() is False and len(names()) == before
+    monkeypatch.setenv("COMPANY_NEWS_INGEST_ENABLED", "1")
+    polled = threading.Event()
+    monkeypatch.setattr(ingest, "fmp_poll", lambda: polled.set() or "ok")
+    monkeypatch.setattr(ingest, "FMP_FIRST_S", 0.0)
+    assert ingest.start_fmp_in_jobs() is True
+    assert polled.wait(10)
+
+
+def test_fmp_the_cadence_is_the_leader_s_interval_job(monkeypatch):
+    from api.services.news import ingest
+    monkeypatch.delenv("COMPANY_NEWS_POLL_MINUTES", raising=False)
+    assert ingest.fmp_every_s() == 5 * 60 and ingest.FMP_FIRST_S == 60
+    import pathlib
+    src = pathlib.Path("api/main.py").read_text(encoding="utf-8")
+    assert 'poll_min = int(os.environ.get("COMPANY_NEWS_POLL_MINUTES", "5"))' in src
+    assert "scheduler.add_job(_poll, trigger=IntervalTrigger(minutes=poll_min)," in src
+    assert "_js.on_handback(_js_news.FMP_JOB, _js_news.start_fmp_on_leader)" in src

@@ -108,7 +108,7 @@ api/main.py::chart_iq_pack_evening | leader | registered in web's lifespan (api/
 api/main.py::chart_iq_pack_morning | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::chart_iq_pack_sync | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::churn_risk_check | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
-api/main.py::company_news_fmp | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
+api/main.py::company_news_fmp | jobs | moved by code (jobs_split.MOVED_BY_DEFAULT, 2026-12-08): the leader's job skips while the jobs process polls; WEB_JOBS_KEEP=company_news_fmp holds it on the leader
 api/main.py::company_news_percompany | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::company_news_prune | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved
 api/main.py::compass_health_email | leader | registered in web's lifespan (api/main.py): runs beside member requests until it is moved

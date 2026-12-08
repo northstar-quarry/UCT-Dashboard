@@ -6,6 +6,7 @@ import HistoryScanResults from './HistoryScanResults'
 import AsOfPicker from './AsOfPicker'
 import ScanLibraryRail from './ScanLibraryRail'
 import ScanBuilder from './ScanBuilder'
+import DockedWatchlistLook from '../density/DockedWatchlistLook'
 import UIcon from '../../../components/ui/UIcon'
 import railStyles from './LibraryRail.module.css'
 import styles from './ScannerWidget.module.css'
@@ -234,6 +235,8 @@ export default function ScannerWidget({ color, opts, onOptsChange }) {
     <div ref={setSplitEl} className={railStyles.split} data-library-rail={railShown ? (narrow ? 'over' : 'side') : 'off'}>
       {railShown && !narrow && <div className={railStyles.side}>{rail(false)}</div>}
       <div className={railStyles.pane}>{pane}</div>
+      {/* no list open: its look settings still show in the Widget settings window */}
+      {(noScan || building) && <DockedWatchlistLook settingsOverride={settingsOverride} onSettingsPersist={persistSettings} />}
       {railShown && narrow && (
         <>
           {!noScan && <button type="button" className={`${railStyles.scrim}${railClosing ? ' ' + railStyles.scrimOut : ''}`} aria-label="Close the library" onClick={closeOverlay} />}

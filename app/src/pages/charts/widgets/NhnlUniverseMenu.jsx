@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import useSWR from 'swr'
 import UIcon from '../../../components/ui/UIcon'
 import styles from './NhnlDropdown.module.css'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import Input from '../../../components/ui/Input'
 
 const fetcher = (u) => fetch(u, { credentials: 'include' }).then(r => (r.ok ? r.json() : null))
@@ -50,6 +51,7 @@ export default function NhnlUniverseMenu({ activeKey, onPick, addClassName }) {
   const btnRef = useRef(null)
   const menuRef = useRef(null)
   const searchRef = useRef(null)
+  useKeepOnScreen(menuRef, open && pos, btnRef)
 
   // Load the lists once the menu is opened.
   const { data: wlData } = useSWR(open ? '/api/watchlists' : null, fetcher, { revalidateOnFocus: false, dedupingInterval: 60000 })

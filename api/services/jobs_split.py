@@ -26,6 +26,7 @@ _log = logging.getLogger("uvicorn.error")
 
 ENV_ON = "WEB_JOBS_PROCESS"
 ENV_MOVED = "WEB_JOBS_MOVED"
+ENV_KEEP = "WEB_JOBS_KEEP"
 
 #: name -> (starter as "module:function", why it may run outside the leader). A starter takes no arguments, returns at
 #: once (it starts its own thread or loop) and never imports api.main. A task joins only with its reader proven: every
@@ -87,6 +88,12 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "(atomic, bounded, the same TTL on the wall clock) and the leader's request path reads it on a memory miss "
         "before it builds; the week's reporters come from the weeks the leader persists (calendar._persist_week), "
         "and the leader keeps the +/-2 weeks built while the jobs process has the task (rewarm_neighbour_weeks)"),
+    # 2026-12-08 (infrastructure plan phase 0): the 5-minute FMP news poll. news/store.py writes were the most frequent
+    # named work in the leader's generic pools in the production [cpu-probe] samples of 12-08 (9 of ~30).
+    "company_news_fmp": (
+        "api.services.news.ingest:start_fmp_in_jobs",
+        "the 5-minute FMP latest-news poll: it writes only company_news.db (SQLite, WAL), which every reader reads on "
+        "every call; one body (`ingest.fmp_poll`) for both processes"),
     # 2026-12-08: the breadth live tip (56% of the leader's time, 1.66 s every 2 s) AND the minute sample (~27 s a
     # minute), one name: the sampler records the tip's own read, in the tip's process.
     "breadth_live_tip": (
@@ -97,6 +104,11 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "(breadth_live.adopt_shared; it computes only once that copy is PRODUCER_GRACE_S past its TTL); the "
         "universes' state + anchor come from the leader's compute through the volume (adopt_tip_state)"),
 }
+
+#: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
+#: WEB_JOBS_MOVED named it, so a move ships as one reviewed change instead of a hand edit of a Railway variable.
+#: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
+MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp",)
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False
@@ -109,14 +121,21 @@ def enabled() -> bool:
     return os.environ.get(ENV_ON, "") == "1"
 
 
+def kept() -> set[str]:
+    """The task names WEB_JOBS_KEEP holds on the leader."""
+    return {n.strip() for n in (os.environ.get(ENV_KEEP) or "").split(",") if n.strip()}
+
+
 def moved() -> list[str]:
-    """The listed task names that are movable, in listed order (none when the process switch is off)."""
+    """The movable task names the jobs process takes: WEB_JOBS_MOVED's in listed order, then MOVED_BY_DEFAULT's, less
+    WEB_JOBS_KEEP's (none when the process switch is off)."""
     if not enabled():
         return []
+    keep = kept()
     out = []
-    for raw in (os.environ.get(ENV_MOVED) or "").split(","):
+    for raw in (os.environ.get(ENV_MOVED) or "").split(",") + list(MOVED_BY_DEFAULT):
         name = raw.strip()
-        if not name:
+        if not name or name in keep:
             continue
         if name not in MOVABLE:
             with _warn_lock:

@@ -150,7 +150,7 @@ export default function ChartIdentityRow({
   const hasRight = changeInRight || session?.mode === 'dwm' || session?.mode === 'intraday' || !!showClock
     || (rightSlot !== null && rightSlot !== undefined && rightSlot !== false)
   return (
-    <div ref={rootRef} className={`${styles.chartHeaderTop}${middleSlot ? ' ' + styles.chartHeaderTopOneRow : ''}${dragHandleClass ? ' ' + dragHandleClass : ''}`}>
+    <div ref={rootRef} data-chrome="chart-head" className={`${styles.chartHeaderTop}${middleSlot ? ' ' + styles.chartHeaderTopOneRow : ''}${dragHandleClass ? ' ' + dragHandleClass : ''}`}>
       {leftSlot}
       {/* data-guide: a STABLE target for UCT Agent's product guide (agent/guide/registry.js) — no behaviour */}
       <div className={dragHandleClass ? `${styles.symbolSlot} charts-no-drag` : styles.symbolSlot} data-guide="chart.symbol">
