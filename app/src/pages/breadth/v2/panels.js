@@ -119,11 +119,14 @@ export function typicalSize(values) {
  * @param panels  from `panelsFor`
  * @param opts    { top, bottom, gap, contextMin } in percent; `endLabels: false` drops the label gutter
  */
-export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = true, contextMin = 0 } = {}) {
+export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = true, contextMin = 0, shares = null } = {}) {
   const n = panels.length
   if (!n) return []
   const totalWeight = panels.reduce((s, p) => s + p.weight, 0)
   const usable = 100 - top - bottom - gap * (n - 1)
+  // (owner 2026-12-08: "adjust the size of a pane … by dragging") the reader's own sizes, one share per pane, replace
+  // the weights and the price pane's cap.
+  const own = validShares(shares, n)
   // The slim price pane keeps a floor (its axis labels overlapped when squashed); the
   // other panes share what is left by weight. Never more than 40% of the stack.
   const ctx = panels.filter(p => p.context)
@@ -131,7 +134,8 @@ export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = tru
   const ctxShare = ctx.length && n > ctx.length
     ? Math.min(usable * 0.4, Math.max((usable * ctxWeight) / totalWeight, contextMin * ctx.length))
     : null
-  const heightOf = p => {
+  const heightOf = (p, i) => {
+    if (own) return usable * own[i]
     if (ctxShare === null) return (usable * p.weight) / totalWeight
     return p.context
       ? (ctxShare * p.weight) / ctxWeight
@@ -143,8 +147,8 @@ export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = tru
   // stack takes the widest panel's label gutter; alignment in time beats a tighter panel.
   const right = endLabels ? Math.max(...panels.map(rightMarginFor)) : NO_LABEL_RIGHT_MARGIN_PX
   let y = top
-  return panels.map(p => {
-    const h = heightOf(p)
+  return panels.map((p, i) => {
+    const h = heightOf(p, i)
     const rect = { top: `${round(y)}%`, height: `${round(h)}%`, left: 56, right }
     y += h + gap
     return rect
@@ -152,6 +156,28 @@ export function gridFor(panels, { top = 6, bottom = 14, gap = 4, endLabels = tru
 }
 
 const round = v => Math.round(v * 100) / 100
+
+/** The smallest share a dragged pane keeps (its axis labels stay readable). */
+export const MIN_PANE_SHARE = 0.1
+
+/** `shares` normalised to sum 1 when it is one positive number per pane, else null (the default layout). */
+export function validShares(shares, n) {
+  if (!Array.isArray(shares) || shares.length !== n || n < 2) return null
+  if (!shares.every(v => typeof v === 'number' && Number.isFinite(v) && v > 0)) return null
+  const sum = shares.reduce((a, b) => a + b, 0)
+  return shares.map(v => v / sum)
+}
+
+/** Move the boundary under pane `i` by `delta` (a fraction of the panes' total height), keeping both panes at least
+ *  MIN_PANE_SHARE. `shares` normalised; returns the new shares. */
+export function dragShares(shares, i, delta) {
+  const out = [...shares]
+  const pair = out[i] + out[i + 1]
+  const a = Math.min(pair - MIN_PANE_SHARE, Math.max(MIN_PANE_SHARE, out[i] + delta))
+  out[i] = a
+  out[i + 1] = pair - a
+  return out
+}
 
 /**
  * ⛔⛔ THE END LABELS ARE THE LEGEND (`chartOption.js` turns the real ECharts
@@ -228,4 +254,20 @@ export function layoutPanels(selected, { split = false, priceKey = null, priceLa
     })
   }
   return panels
+}
+
+const pctOf = v => (typeof v === 'string' ? parseFloat(v) : Number(v))
+
+/** [{ i, y }] — the boundary under pane i at y% of the chart box; and the panes' current shares. */
+export function paneGaps(grid) {
+  if (!Array.isArray(grid) || grid.length < 2) return { gaps: [], shares: null, usable: 0 }
+  const tops = grid.map(g => pctOf(g.top))
+  const hs = grid.map(g => pctOf(g.height))
+  const usable = hs.reduce((a, b) => a + b, 0)
+  const gaps = []
+  for (let i = 0; i < grid.length - 1; i += 1) {
+    const end = tops[i] + hs[i]
+    gaps.push({ i, y: end + (tops[i + 1] - end) / 2 })
+  }
+  return { gaps, shares: validShares(hs, hs.length), usable }
 }

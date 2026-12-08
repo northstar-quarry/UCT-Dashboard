@@ -74,9 +74,11 @@ export const LIGHT_CHROME = Object.freeze({
 })
 
 
-/** Families where a log axis is ever meaningful (02-design §4, Y axes). A bounded
- *  percentage, a ratio around 1, an oscillator or a signed net is never offered one. */
-export const LOG_UNITS = new Set([UNIT.COUNT, UNIT.INDEX, UNIT.CUM])
+/** Families offered a log axis: every family that is never below zero. (owner 2026-12-08: "need to be able to put
+ *  the above metrics in log scale or arithmetic" — percentages and ratios included.) A signed net or an oscillator
+ *  crosses zero, so it is never offered one; a range where a value is 0 is refused with its reason
+ *  (`logEligibility`). */
+export const LOG_UNITS = new Set([UNIT.COUNT, UNIT.INDEX, UNIT.CUM, UNIT.PCT, UNIT.RATIO, UNIT.VIX, UNIT.SPREAD])
 
 //: V2-3's coverage ink: a span a series was never recorded over.
 //: ⭐ Fill + a solid edge, not fill alone: at 0.10/0.07 opacity (the original
@@ -216,6 +218,7 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     // ── Research Lab (owner 2026-12-01) ──
     rawFade = false,        // (2026-12-02) the smoothing is automatic (a long range): the daily line steps far back
     priceVix = null,        // (2026-12-02 Lab) VIX values aligned to `dates`: shaded under the index on its own hidden axis
+    paneSizes = null,       // (owner 2026-12-08) the reader's dragged pane sizes: { paneSignature(panes): [share per pane] }
     events = null,          // [{key, date, label}] — `signalMarkers.eventMarks`: thin rules on the panes BELOW the top one
     //   (the top pane's clickable rules are `eventsSeries`, merged in by the component: a focus never rebuilds the chart)
   } = opts
@@ -232,6 +235,7 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
     gap: pct(40) ?? 4,
     endLabels,
     contextMin: pct(96) ?? 14,
+    shares: paneSizes?.[paneSignature(panels)] ?? null,
   })
   const { indexOf } = panelIndexByKey(panels)
 
@@ -507,8 +511,15 @@ export function buildOption(dates, valuesByKey, selected, opts = {}) {
       data: series.map(s => s.name),
       selected: legendSelected,
     },
+    __panes: paneSignature(panels),   // which layout the drag handles' sizes belong to
     __refusals: refusals,      // read by the component; see the note in the component
   }
+}
+
+/** (owner 2026-12-08) A layout's name for its saved pane sizes: the panes' units top to bottom, the price pane last
+ *  ("pct|price"). Sizes dragged for one stack never reshape a different one. */
+export function paneSignature(panels) {
+  return panels.map(p => (p.context ? 'price' : p.unit)).join('|')
 }
 
 /** A band's two edges as quiet rules in the series' own colour, labelled at the right. */

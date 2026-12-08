@@ -253,3 +253,16 @@
   .settingsGrid { grid-template-columns: 1fr; }
   .settingsCol + .settingsCol { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 6px; }
 }
+
+/* (owner 2026-12-08) the grab line between two panes: invisible until hovered, then a quiet rule */
+.paneHandle {
+  position: absolute; left: 56px; right: 0; height: 12px; transform: translateY(-50%); z-index: 4;
+  cursor: row-resize; touch-action: none;
+}
+.paneHandle::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%);
+  border-radius: 1px; background: transparent; transition: background 0.12s;
+}
+.paneHandle:hover::after, .paneHandle:active::after {
+  background: color-mix(in srgb, var(--text-bright) 28%, transparent);
+}

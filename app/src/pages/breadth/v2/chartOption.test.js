@@ -370,3 +370,34 @@ describe('follow-through days', () => {
     expect(opt.series.every(s => s.markLine === undefined)).toBe(true)
   })
 })
+
+describe('log scale and pane sizes (owner 2026-12-08)', () => {
+  it('percentages and ratios are offered log; signed nets and oscillators are not', async () => {
+    const { LOG_UNITS } = await import('./chartOption')
+    for (const u of [UNIT.PCT, UNIT.RATIO, UNIT.COUNT, UNIT.INDEX]) expect(LOG_UNITS.has(u)).toBe(true)
+    for (const u of [UNIT.NET, UNIT.OSC]) expect(LOG_UNITS.has(u)).toBe(false)
+  })
+
+  it('a % pane on log draws a log axis; a 0 in range is refused with its reason', () => {
+    const pct = ALL_METRICS.find(m => unitOf(m.key) === UNIT.PCT).key
+    const on = buildOption(DATES, { [pct]: [10, 20, 30, 40] }, [pct], { logPanels: new Set([UNIT.PCT]) })
+    expect(on.yAxis[0].type).toBe('log')
+    const zero = buildOption(DATES, { [pct]: [0, 20, 30, 40] }, [pct], { logPanels: new Set([UNIT.PCT]) })
+    expect(zero.yAxis[0].type).not.toBe('log')
+    expect(zero.__refusals[0].reason).toMatch(/above zero/)
+  })
+
+  it('sizes are kept per pane layout', async () => {
+    const { paneSignature } = await import('./chartOption')
+    const pct = ALL_METRICS.find(m => unitOf(m.key) === UNIT.PCT).key
+    const base = buildOption(DATES, { [pct]: [1, 2, 3, 4], sp500_close: [1, 2, 3, 4] }, [pct], { priceKey: 'sp500_close' })
+    expect(base.__panes).toBe('pct|price')
+    const sized = buildOption(DATES, { [pct]: [1, 2, 3, 4], sp500_close: [1, 2, 3, 4] }, [pct],
+      { priceKey: 'sp500_close', paneSizes: { 'pct|price': [0.5, 0.5] } })
+    expect(parseFloat(sized.grid[1].height)).toBeCloseTo(parseFloat(sized.grid[0].height), 1)
+    const other = buildOption(DATES, { [pct]: [1, 2, 3, 4], sp500_close: [1, 2, 3, 4] }, [pct],
+      { priceKey: 'sp500_close', paneSizes: { 'count|price': [0.5, 0.5] } })
+    expect(other.grid).toEqual(base.grid)
+    expect(paneSignature([{ unit: 'pct' }, { context: true }])).toBe('pct|price')
+  })
+})
