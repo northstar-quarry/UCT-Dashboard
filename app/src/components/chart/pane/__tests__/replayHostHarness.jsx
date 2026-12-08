@@ -3,8 +3,8 @@
 // chart, and the props ChartWidget hands StockChart (replayCutoff = the load day, replayViewCutoff = the shown day,
 // replayControls, onOpenReplay). Used by ChartPane.replayDoor.test.jsx and agent/agentChartReplayPlan.test.jsx.
 import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react'
-import ChartPane from './ChartPane'
-import { NO_REPLAY, replayStartedAt, replayStepped } from '../replayStepper'
+import ChartPane from '../ChartPane'
+import { NO_REPLAY, replayStartedAt, replayStepped } from '../../replayStepper'
 
 export const ReplayHost = forwardRef(function ReplayHost({ sym = 'AAPL', tf = 'D', stockChartProps = {}, onOpenReplay = null, onState = null }, ref) {
   const [replay, setReplay] = useState(NO_REPLAY)

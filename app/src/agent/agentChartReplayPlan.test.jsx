@@ -49,7 +49,7 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 const { registerBuiltins } = await import('./builtins')
 const { setupPanel, ONE } = await import('./testing/panelHarness')
 const { REPLAY_ACTION } = await import('./capabilities/chartReplay')
-const { ReplayHost } = await import('../components/chart/pane/replayHostHarness')
+const { ReplayHost } = await import('../components/chart/pane/__tests__/replayHostHarness')
 const { AuthContext } = await import('../context/AuthContext')
 registerBuiltins()
 
@@ -67,7 +67,7 @@ afterEach(() => { vi.restoreAllMocks(); cleanup() })
 const R = (args) => ({ action: REPLAY_ACTION, target: 'c', args: { bars: null, date: null, speed: null, ...args } })
 
 /** The board's chart 'c' wired to a mounted REAL ChartPane (its view read-out and its view door), as ChartWidget's adapter is,
- *  inside the stand-in for the workspace's date replay (pane/replayHostHarness.jsx: the step bar's doors). */
+ *  inside the stand-in for the workspace's date replay (pane/__tests__/replayHostHarness.jsx: the step bar's doors). */
 async function realChart(h) {
   const pane = createRef()
   render(<AuthContext.Provider value={{ user: { id: 1, role: 'member' }, plan: 'free', isPaid: false, loading: false }}><ReplayHost ref={pane} sym="NVDA" tf="D" stockChartProps={{ showDrawingTools: true }} /></AuthContext.Provider>)

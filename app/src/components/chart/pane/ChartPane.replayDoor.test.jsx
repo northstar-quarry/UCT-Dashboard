@@ -1,6 +1,6 @@
 // The date replay's STEP BAR, MOUNTED (owner 12-08: it replaced the toolbar's index-based Replay / Time Machine bar): the
 // real ChartPane around the real StockChart (lightweight-charts and the live feeds stubbed), inside a stand-in for the
-// workspace's replay (pane/replayHostHarness.jsx: the same three days and doors ChartsWorkspace + ChartWidget hand it).
+// workspace's replay (pane/__tests__/replayHostHarness.jsx: the same three days and doors ChartsWorkspace + ChartWidget hand it).
 // The step bar's buttons, ← / →, playback and the UCT Agent's door (ChartPane.viewDo('replay', …) → StockChart
 // onDateNavApi.replay) all move the SAME shared day, and getDateMeta().replay (the Agent's read-back) sees each change only
 // once the chart shows it.
@@ -51,7 +51,7 @@ vi.mock('../../../hooks/useFundamentalSnapshot', () => ({ default: () => ({ data
 
 const { default: ChartPane } = await import('./ChartPane')
 
-const { ReplayHost } = await import('./replayHostHarness')
+const { ReplayHost } = await import('./__tests__/replayHostHarness')
 
 // synthetic daily bars (no market values: flat placeholders)
 const N = 40
