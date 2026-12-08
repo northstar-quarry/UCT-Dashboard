@@ -2185,7 +2185,9 @@ def git_head(root: str | None = None) -> str:
 # follow-on (v2 target check): + UCT_AGENT_V2_TARGET_CHECK_ENABLED, the same rules
 # follow-on (target vs reference): + UCT_AGENT_TARGET_ROLES_ENABLED, the same rules
 SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
-                     "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED", "UCT_AGENT_TARGET_ROLES_ENABLED")
+                     "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED", "UCT_AGENT_TARGET_ROLES_ENABLED",
+                     # follow-on (proprietary mention, owner 12-09): the same rules
+                     "UCT_AGENT_PROPRIETARY_MENTION_ENABLED")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 

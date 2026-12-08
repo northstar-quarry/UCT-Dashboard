@@ -101,7 +101,7 @@ def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arm
     import pathlib
     assert "UCT_AGENT_TARGET_ROLES_ENABLED" in ab.SERVER_FLAG_ALLOW
     src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
-    assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1')) {" in src
+    assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1'" in src
     assert "if (s.target_roles === true) srvCfg = { ...srvCfg, target_roles: true }" in src
 
 
@@ -140,3 +140,12 @@ def test_the_set_loader_accepts_a_declared_plan_and_the_overlay_resolves_its_lab
     assert '{"disposition", "ops", "reply", "question", "roles"}' in src and '{"action", "target", "args", "reference"}' in src
     ov = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
     assert "roles: { reference: refOf(plan.roles.reference) }" in ov and "reference: refOf(plan.ops[i].reference)" in ov
+
+
+
+def test_proprietary_mention_flag_is_allowlisted_and_forwarded_in_both_arms():
+    import pathlib
+    assert "UCT_AGENT_PROPRIETARY_MENTION_ENABLED" in ab.SERVER_FLAG_ALLOW
+    ov = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
+    assert "env.UCT_AGENT_PROPRIETARY_MENTION_ENABLED === '1')) {" in ov
+    assert "if (s.proprietary_mention === true) srvCfg = { ...srvCfg, proprietary_mention: true }" in ov

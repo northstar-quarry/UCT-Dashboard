@@ -129,7 +129,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         // the arm's planner and (with the fixture data store) the server's data switches: the harness's config stand-in,
         // with `planner`, and `data` / `scan` / `data_kinds` / `study` exactly as the bench server READS them
         // (follow-on, target vs reference: a v1 arm too when the bench server was given UCT_AGENT_TARGET_ROLES_ENABLED)
-        if (u === '/api/agent/config' && (env.BENCH_PLANNER === 'v2' || env.BENCH_DATA === '1' || env.UCT_AGENT_TARGET_ROLES_ENABLED === '1')) {
+        if (u === '/api/agent/config' && (env.BENCH_PLANNER === 'v2' || env.BENCH_DATA === '1' || env.UCT_AGENT_TARGET_ROLES_ENABLED === '1' || env.UCT_AGENT_PROPRIETARY_MENTION_ENABLED === '1')) {
           const cfg = await (await inner(url, init)).json()
           let srvCfg = {}
           if (env.BENCH_DATA === '1') {
@@ -148,6 +148,12 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             const r = await nodeFetch(`${env.BENCH_URL}/api/agent/config`, { headers: { 'x-bench-nonce': env.BENCH_NONCE, 'x-bench-user': uid } })
             const s = await r.json()
             if (s.target_roles === true) srvCfg = { ...srvCfg, target_roles: true }
+          }
+          // follow-on (proprietary mention, owner 12-09): the browser-side switch of both arms, exactly as the server reads it
+          if (env.UCT_AGENT_PROPRIETARY_MENTION_ENABLED === '1') {
+            const r = await nodeFetch(`${env.BENCH_URL}/api/agent/config`, { headers: { 'x-bench-nonce': env.BENCH_NONCE, 'x-bench-user': uid } })
+            const s = await r.json()
+            if (s.proprietary_mention === true) srvCfg = { ...srvCfg, proprietary_mention: true }
           }
           return new Response(JSON.stringify({ ...cfg, ...srvCfg, ...(env.BENCH_PLANNER === 'v2' ? { planner: 'v2' } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } })
         }
