@@ -22,6 +22,7 @@ import {
 } from './boardDensity'
 import { isWidgetCustomized, lookKeysFor, settingsAreOwn } from './widgetDefaults'
 import { orderedWidgetTabList, resolveActiveTab, resolveWidgetTab, setActiveWidgetTab } from '../widgetTabs'
+import { registerShortcuts } from '../../command/shortcutRegistry'
 import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import styles from './WidgetSettingsWindow.module.css'
 
@@ -277,14 +278,12 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== 'Escape') return
       // A colour picker, a choice list or the theme gallery closes first (each handles its own Escape).
       if (document.querySelector('[data-color-panel], [data-choice-menu], [data-uct-theme-gallery]')) return
       if (e.target?.closest?.('input, textarea')) { e.target.blur(); return }
       onClose()
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    return registerShortcuts({ 'widgetSettings.windowEscape': onKey })
   }, [onClose])
 
   // ↑ / ↓ move through the rail (board pages, then widgets) and open the page.

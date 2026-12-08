@@ -21,6 +21,9 @@ const GAP_PX = { standard: 3, roomy: 5, tight: 2, hairline: 1 }
 const RADIUS = { standard: 5, soft: 3, square: 0 }
 
 /** A tiny two-widget board drawn from a look's values, so a card shows what it does. */
+// The mini board's ink, a share of the menu text (a token, so a theme can reach it).
+const PV_INK = (pct) => `color-mix(in srgb, var(--menu-text) ${pct}%, transparent)`
+
 function LookPreview({ v }) {
   const head = HEADER_PX[v.header]
   const sub = v.subrow === 'hover' ? 0 : v.subrow === 'tight' ? 3 : v.subrow === 'compact' ? 4 : 5
@@ -32,8 +35,8 @@ function LookPreview({ v }) {
   const pane = (key) => (
     <div key={key} className={styles.pvPane} style={{
       borderRadius: RADIUS[v.corners],
-      borderColor: v.borders === 'none' ? 'transparent' : v.borders === 'subtle' ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.13)',
-      boxShadow: v.shadows === 'none' ? 'none' : '0 2px 5px rgba(0,0,0,0.45)',
+      borderColor: v.borders === 'none' ? 'transparent' : v.borders === 'subtle' ? PV_INK(6) : PV_INK(13),
+      boxShadow: v.shadows === 'none' ? 'none' : '0 2px 5px color-mix(in srgb, black 45%, transparent)',
     }}>
       {head > 0 && <div className={styles.pvHead} style={{ height: head }}>{v.headerIcon !== 'hidden' && <i />}</div>}
       {sub > 0 && <div className={styles.pvSub} style={{ height: sub }} />}
@@ -42,8 +45,8 @@ function LookPreview({ v }) {
         {Array.from({ length: rows }, (_, i) => (
           <div key={i} className={styles.pvRow} style={{
             height: rowH,
-            borderBottomColor: v.dividers === 'none' ? 'transparent' : 'rgba(255,255,255,0.06)',
-            background: v.stripes === 'on' && i % 2 ? 'rgba(255,255,255,0.04)' : 'transparent',
+            borderBottomColor: v.dividers === 'none' ? 'transparent' : PV_INK(6),
+            background: v.stripes === 'on' && i % 2 ? PV_INK(4) : 'transparent',
           }}>
             {v.logos !== 'hidden' && <b style={{ width: v.logos === 'small' ? 2 : 3, height: v.logos === 'small' ? 2 : 3 }} />}
             <span style={{ height: v.text === 'large' ? 2.5 : v.text === 'small' ? 1.5 : 2 }} />
