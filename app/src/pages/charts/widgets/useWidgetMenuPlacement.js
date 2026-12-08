@@ -56,18 +56,10 @@ export default function useWidgetMenuPlacement({ hostEl, gearEl, panelW, setPos,
   // Widget Settings window: while this widget's settings are docked there, the panel sits over
   // the window's settings column (and follows it) instead of beside the widget.
   const dockSlot = useDockSlot()
+  // Widget Settings window: while docked the panel is drawn INSIDE the window's settings column
+  // (portalled there, in normal flow), so there is nothing to place or follow.
   useLayoutEffect(() => {
-    if (!dockSlot) return undefined
-    const place = () => {
-      const r = dockSlot.getBoundingClientRect()
-      setPos({ left: Math.round(r.left), top: Math.round(r.top), maxHeight: Math.round(r.height), side: 'dock' })
-    }
-    place()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
-    ro?.observe(dockSlot)
-    window.addEventListener('resize', place)
-    const t = setInterval(place, 400)   // the window can be dragged
-    return () => { ro?.disconnect(); window.removeEventListener('resize', place); clearInterval(t) }
+    if (dockSlot) setPos({ side: 'dock' })
   }, [dockSlot, setPos])
 
   // 1, 2, 4, 5 — place now, and again when the window or the widget's size changes.

@@ -1,6 +1,7 @@
 // ⚙ New Highs / Lows widget settings — canvas (solid / gradient), text size,
 // symbol color, and the New-Highs / New-Lows direction colors. Same shared
 // ColorPanel + portal placement as the Breadth / Fundamentals settings panels.
+import { useDockedPanel } from '../density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../../components/chart/ColorPanel'
@@ -25,8 +26,10 @@ function Row({ label, hint, children }) {
 }
 
 export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onClose, gearEl, hostEl, themeVars = null,
-  title = 'Highs / lows settings', showLogos = null, onToggleLogos = null, widgetType = 'nhnl' }) {
+  title = 'Highs / lows settings', showLogos = null, onToggleLogos = null, widgetType = 'nhnl',
+  upLabel = 'Highs', upHint = 'green side', downLabel = 'Lows', downHint = 'red side' }) {
   const panelRef = useRef(null)
+  const { docked, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)
   const [activeTarget, setActiveTarget] = useState(null)
   const [colorPos, setColorPos] = useState(null)
@@ -96,20 +99,21 @@ export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onCl
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={styles.panel}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>{title}</span>
+          {!docked && <span className={styles.title}>{title}</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            <button className={styles.uReset} onClick={onReset} title="Restore settings to defaults">{docked ? 'Reset this widget' : 'Reset'}</button>
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
         <div className={styles.body} onClick={rowToggleClick(styles.row)}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection
               widgetType={widgetType}
@@ -120,16 +124,6 @@ export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onCl
             />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
-          {showLogos !== null && onToggleLogos && (
-            <>
-              <div className={styles.sectionLabel}>Display</div>
-              <Row label="Logos" hint="company logo by ticker">
-                <Switch checked={!!showLogos} onClick={() => onToggleLogos(!showLogos)} aria-label="Logos"
-                  className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
-              </Row>
-            </>
-          )}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -145,19 +139,26 @@ export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onCl
             </Row>
           )}
 
-          <div className={styles.sectionLabel}>Text</div>
           <Row label="Text size" hint="row + header text">
             <ChoiceMenu ariaLabel="Row + header text size" title="Row + header text size" value={Number(s.fontSize) || 11}
               options={FONT_SIZES.map(v => ({ value: v, label: String(v) }))}
               onChange={(v) => set({ fontSize: Number(v) })} />
           </Row>
 
-          <div className={styles.sectionLabel}>Text colors</div>
-          <Row label="Symbol" hint="ticker + price ink">{swatch('textColor', 'Symbol')}</Row>
+          <Row label="Text color" hint="ticker + price ink">{swatch('textColor', 'Symbol')}</Row>
 
-          <div className={styles.sectionLabel}>New highs / new lows</div>
-          <Row label="Highs" hint="green side">{swatch('upColor', 'New Highs color')}</Row>
-          <Row label="Lows" hint="red side">{swatch('downColor', 'New Lows color')}</Row>
+          <div className={styles.sectionLabel}>Colors</div>
+          <Row label={upLabel} hint={upHint}>{swatch('upColor', `${upLabel} color`)}</Row>
+          <Row label={downLabel} hint={downHint}>{swatch('downColor', `${downLabel} color`)}</Row>
+            {showLogos !== null && onToggleLogos && (
+            <>
+              <div className={styles.sectionLabel}>Display</div>
+              <Row label="Logos" hint="company logo by ticker">
+                <Switch checked={!!showLogos} onClick={() => onToggleLogos(!showLogos)} aria-label="Logos"
+                  className={styles.toggle} checkedClassName={styles.toggleOn} knobClassName={styles.knob} />
+              </Row>
+            </>
+          )}
         </div>
       </div>
 
@@ -172,5 +173,5 @@ export default function NhnlSettingsPanel({ settings: s, onChange, onReset, onCl
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

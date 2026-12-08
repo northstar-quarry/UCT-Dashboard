@@ -1,4 +1,5 @@
 import { WidgetIdContext } from './density/widgetDock'
+import { widgetDensityAttrs } from './density/boardDensity'
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, useLayoutEffect, cloneElement, Activity, createContext, useContext, startTransition } from 'react'
 import { sameStructure } from '../../components/chart/pane/samePaneProps'
 import { WidgetDoorContext } from './widgetDoors'
@@ -100,7 +101,7 @@ export const WORKSPACE_WIDGETS = {
   // …and market context has no per-widget options either, so it receives NONE
   // (the aisearch idiom: a widget takes what it uses). Growing one is a
   // decision the registry rail makes visible.
-  marketcontext: { component: MarketContextWidget, props: () => ({}) },
+  marketcontext: { component: MarketContextWidget, props: ({ opts, onOptsChange }) => ({ opts, onOptsChange }) },
   aisearch: { component: AiSearchWidget, props: ({ colorKey }) => ({ color: colorKey }) },
   news: { component: NewsWidget, props: standardProps },
   notebook: { component: NotebookWidget, props: standardProps },
@@ -639,6 +640,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
             : (themeFollow && !ctxTheme ? ' ' + styles.widgetThemeFollow : '')  /* loading/sunrise: live fallback */
         }`}
         style={uct || integrated ? { ...(widgetStyle || {}), '--uhd-s': String(headScale) } : widgetStyle}
+        {...(uct && !integrated ? widgetDensityAttrs(widget.opts?.density) : null)}
       >
         {/* TERM-027: WidgetBody's boundary covers only the body, and the header used
             to render outside it — a header-side throw escaped to the route boundary

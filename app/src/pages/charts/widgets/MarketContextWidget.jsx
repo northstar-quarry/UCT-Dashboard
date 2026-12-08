@@ -31,6 +31,8 @@
  *
  * The shape/derivation half lives in ./marketContextModel.js.
  */
+import BasicLookSettings from '../density/BasicLookSettings'
+import { basicLookStyle } from '../density/basicLookStyle'
 import { useCallback, useMemo, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { fetchSnapshot } from './widgetSnapshotFetcher'
@@ -60,6 +62,8 @@ const BREADTH_URL = MARKET_CONTEXT_URL
 const BOARD_DOOR = 'To see your notes by the regime they were written in, open your notes as a Board and group by "Regime when written".'
 
 export default function MarketContextWidget({
+  // Look settings (Widget settings window, 2026-12-07): this widget's own opts.settings, on /charts only.
+  opts = null, onOptsChange = null,
   // Frozen-embed mode (journal host): `frozen` carries {readings, wireDate,
   // updated, fields, uncaptured} — the captured market state verbatim (Notebook
   // P2a: `fields` names the stamp's preset; `uncaptured` marks a stamp a note
@@ -107,7 +111,8 @@ export default function MarketContextWidget({
   useWidgetDoor(() => ({ capture: () => (journalDoor && !readOnly && readings ? { kind: 'marketcontext', capture: buildCapture(), label: 'Market context' } : null) }))
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} style={frozen ? undefined : basicLookStyle(opts?.settings) || undefined}>
+      {!frozen && <BasicLookSettings widgetType="marketcontext" title="Market context settings" opts={opts} onOptsChange={onOptsChange} />}
       <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Market Context</span>
         <span className={styles.spacer} />

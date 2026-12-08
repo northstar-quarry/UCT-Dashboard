@@ -26,6 +26,7 @@
 //     you chose yourself will happily exercise code no user can reach — that
 //     mistake already cost one design rework (2026-07-31).
 //
+import { useDockedSettingsState } from './charts/density/widgetDock'
 import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, lazy, Suspense, startTransition } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal, flushSync } from 'react-dom'
@@ -1204,7 +1205,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       ?? (onSettingsPersist ? themeDefault : (parsePref(prefs?.[WATCHLIST_SETTINGS_KEY], null) ?? themeDefault))
     return mergeWatchlistSettings(base)
   }, [settingsOverride, onSettingsPersist, prefs, placedTheme])
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget settings window (charts/density/widgetDock)
   const [copiedNote, setCopiedNote] = useState(null)
   useEffect(() => {
     if (!copiedNote) return undefined

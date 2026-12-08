@@ -6025,6 +6025,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           densityDom={densityDom}
           theme={chartsTheme}
           setSlotEl={setWsSlotEl}
+          onOptsFor={handleOptsChange}
           renderPreview={(w) => (
             <WidgetHost widget={w} merged={false} uctFrame preview
               onRemove={() => {}} onColorChange={() => {}} onReplaceWidget={() => {}}

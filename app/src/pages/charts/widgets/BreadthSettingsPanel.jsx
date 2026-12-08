@@ -2,6 +2,7 @@
 // view color system (palette + intensity, consumed by the breadth views).
 // Sibling of FundamentalsSettingsPanel: same placement (side of the widget
 // facing the middle of the layout), same shared ColorPanel for swatches.
+import { useDockedPanel } from '../density/widgetDock'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ColorPanel from '../../../components/chart/ColorPanel'
@@ -48,6 +49,7 @@ const TILE_STYLE_CHOICES = [
 
 export default function BreadthSettingsPanel({ settings: s, onChange, onReset, onClose, gearEl, hostEl, themeVars = null, widgetType = 'breadth' }) {
   const panelRef = useRef(null)
+  const { docked, portalTarget } = useDockedPanel()   // drawn inside the Widget settings window
   const [pos, setPos] = useState(null)
   const [activeTarget, setActiveTarget] = useState(null)
   const [colorPos, setColorPos] = useState(null)
@@ -120,26 +122,26 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
       <div
         ref={panelRef}
         data-side={pos?.side}
+        data-docked={docked || undefined}
         className={styles.panel}
-        style={{ ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
+        style={docked ? undefined : { ...(themeVars || {}), ...(pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { visibility: 'hidden' }) }}
         onClick={e => e.stopPropagation()}
       >
         <div className={styles.head}>
-          <span className={styles.title}>Breadth settings</span>
+          {!docked && <span className={styles.title}>Breadth settings</span>}
           <div className={styles.headRight}>
-            <button className={styles.uReset} onClick={onReset} title="Restore breadth widget settings to defaults">Reset</button>
-            <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>
+            <button className={styles.uReset} onClick={onReset} title="Restore breadth widget settings to defaults">{docked ? 'Reset this widget' : 'Reset'}</button>
+            {!docked && <button className={styles.close} onClick={onClose} title="Close" aria-label="Close">✕</button>}
           </div>
         </div>
 
         <div className={styles.body}>
-          <div className={styles.sectionLabel}>Theme</div>
+          <div className={styles.sectionLabel}>Look</div>
           <Row label="UCT theme" hint="whole-widget look">
             <WidgetThemeSection widgetType={widgetType} currentSettings={s} onSettings={(next) => onChange(next)} themeVars={themeVars} buttonClass={styles.uBtn} buttonLabel="UCT themes" />
           </Row>
           <MatchChartRows Row={Row} styles={styles} />
           {/* Canvas */}
-          <div className={styles.sectionLabel}>Canvas</div>
           <Row label="Background">
             <ChoiceMenu ariaLabel="Background" value={s.bgMode}
               options={BG_MODES.map(m => ({ value: m.key, label: m.label }))} onChange={(v) => set({ bgMode: v })} />
@@ -155,22 +157,13 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
             </Row>
           )}
 
-          {/* Tiles — how each reading renders (numbers, or a woven-in trend line). */}
-          <div className={styles.sectionLabel}>Tiles</div>
-          <Row label="Tile style" hint="intraday / recent trend line">
-            <ChoiceMenu ariaLabel="How each breadth reading renders" title="How each breadth reading renders" value={s.tileStyle || 'values'}
-              options={TILE_STYLE_CHOICES.map(([v, l]) => ({ value: v, label: l }))}
-              onChange={(v) => set({ tileStyle: v })} />
-          </Row>
-
           {/* Text — two independent colors: headers sit ON the canvas, readings
               sit ON the dark tiles (one shared color fails on a light canvas). */}
-          <div className={styles.sectionLabel}>Text colors</div>
-          <Row label="Headers" hint="section names + date">{swatch('headerColor', 'Headers')}</Row>
-          <Row label="Readings" hint="values on the tiles">{swatch('valueColor', 'Readings')}</Row>
+          <Row label="Header text" hint="section names + date">{swatch('headerColor', 'Headers')}</Row>
+          <Row label="Reading text" hint="values on the tiles">{swatch('valueColor', 'Readings')}</Row>
 
           {/* View colors */}
-          <div className={styles.sectionLabel}>View colors</div>
+          <div className={styles.sectionLabel}>Colors</div>
           <Row label="Palette" hint="rings / meters / radar…">
             <ChoiceMenu ariaLabel="View color palette" title="View color palette" value={s.palette}
               options={PALETTE_CHOICES.map(([v, l]) => ({ value: v, label: l }))}
@@ -185,7 +178,6 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
           {/* Custom direction colors — set BOTH and every breadth reading
               recolors from these two hues (severity = darker/lighter shades),
               overriding the palette above. ↺ Reset returns to the palette. */}
-          <div className={styles.sectionLabel}>Up / down colors</div>
           <Row label="Up" hint="bullish readings">{swatch('upColor', 'Up color')}</Row>
           <Row label="Down" hint="bearish readings">{swatch('downColor', 'Down color')}</Row>
           {(!s.upColor || !s.downColor) && (
@@ -193,6 +185,13 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
               Set both to override the palette; severity shades derive automatically.
             </div>
           )}
+            {/* Tiles — how each reading renders (numbers, or a woven-in trend line). */}
+          <div className={styles.sectionLabel}>Tiles</div>
+          <Row label="Tile style" hint="intraday / recent trend line">
+            <ChoiceMenu ariaLabel="How each breadth reading renders" title="How each breadth reading renders" value={s.tileStyle || 'values'}
+              options={TILE_STYLE_CHOICES.map(([v, l]) => ({ value: v, label: l }))}
+              onChange={(v) => set({ tileStyle: v })} />
+          </Row>
         </div>
       </div>
 
@@ -207,5 +206,5 @@ export default function BreadthSettingsPanel({ settings: s, onChange, onReset, o
         </div>
       )}
     </>
-  ), document.body)
+  ), portalTarget)
 }

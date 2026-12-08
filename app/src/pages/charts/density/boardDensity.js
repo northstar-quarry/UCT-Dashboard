@@ -160,3 +160,26 @@ export function optionLabel(id, value) {
   const s = BY_ID[id]
   return s?.options.find(([v]) => v === value)?.[1] ?? value
 }
+
+/** Groups a single widget can override (Widget settings → a widget → Layout). Frame and Charts stay board-wide. */
+export const WIDGET_OVERRIDE_GROUPS = ['headers', 'rows']
+export const WIDGET_OVERRIDE_SETTINGS = SETTINGS.filter(s => WIDGET_OVERRIDE_GROUPS.includes(s.group))
+
+/** A widget's own overrides, cleaned: only known keys with a known value ("Follow board" = absent). */
+export function resolveWidgetDensity(own) {
+  if (!own || typeof own !== 'object') return {}
+  const out = {}
+  for (const s of WIDGET_OVERRIDE_SETTINGS) {
+    const v = own[s.id]
+    if (v != null && s.options.some(([o]) => o === v)) out[s.id] = v
+  }
+  return out
+}
+
+/** data-dn-* attributes for one widget's frame. Unlike the board's, a standard value IS stamped:
+ *  it is how a widget says "standard here" on a board that is not. */
+export function widgetDensityAttrs(own) {
+  const attrs = {}
+  for (const [k, v] of Object.entries(resolveWidgetDensity(own))) attrs[`data-dn-${k}`] = v
+  return attrs
+}

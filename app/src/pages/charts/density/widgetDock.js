@@ -42,3 +42,10 @@ export function useDockedSettingsState() {
   }, [dock, id, docked])
   return [docked || raw, set]
 }
+
+/** For a widget's ⚙ panel: docked = drawn inside the Widget settings window's settings column
+ *  (portalled into it, in the flow, no floating position), else portalled to <body> as before. */
+export function useDockedPanel() {
+  const slot = useDockSlot()
+  return { docked: !!slot, portalTarget: slot || (typeof document !== 'undefined' ? document.body : null) }
+}

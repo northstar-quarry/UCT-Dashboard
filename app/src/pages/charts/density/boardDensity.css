@@ -1,3 +1,6 @@
+/* Per-widget overrides (Widget settings → a widget → Layout): a widget frame that carries its own
+   data-dn-<key> wears that value instead of the board's — every rule below matches the board root's
+   value only on a frame WITHOUT its own, or the frame's own value. */
 /* Board density — reads the data-dn-* attributes the /charts board root carries (boardDensity.js
    `densityAttrs`; a standard setting stamps nothing, so with every setting standard NOTHING here
    applies). Widgets mark their chrome with stable hooks:
@@ -8,83 +11,83 @@
    hooks above, never through a module's hashed class name. */
 
 /* ── Widget header ─────────────────────────────────────────────────────────────────────── */
-[data-dn-header='roomy'] .uct-frame [data-uct-header] { height: 42px; min-height: 42px; flex-basis: 42px; }
-[data-dn-header='compact'] .uct-frame [data-uct-header] { height: 30px; min-height: 30px; flex-basis: 30px; }
-[data-dn-header='tight'] .uct-frame [data-uct-header] { height: 25px; min-height: 25px; flex-basis: 25px; font-size: 11px; }
-[data-dn-header='tight'] .uct-frame [data-uct-header] > :first-child { transform: scale(0.85); }
+:is([data-dn-header='roomy'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='roomy']) [data-uct-header] { height: 42px; min-height: 42px; flex-basis: 42px; }
+:is([data-dn-header='compact'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='compact']) [data-uct-header] { height: 30px; min-height: 30px; flex-basis: 30px; }
+:is([data-dn-header='tight'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='tight']) [data-uct-header] { height: 25px; min-height: 25px; flex-basis: 25px; font-size: 11px; }
+:is([data-dn-header='tight'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='tight']) [data-uct-header] > :first-child { transform: scale(0.85); }
 /* Show on hover: the header floats over the widget's top edge while the pointer (or focus) is on it. */
-[data-dn-header='hover'] .uct-frame { position: relative; }
-[data-dn-header='hover'] .uct-frame [data-uct-header] {
+:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) { position: relative; }
+:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) [data-uct-header] {
   position: absolute; top: 0; left: 0; right: 0; z-index: 30;
   opacity: 0; pointer-events: none;
   transition: opacity 0.12s ease 0.08s;
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
 }
-[data-dn-header='hover'] .uct-frame:is(:hover, :focus-within) [data-uct-header] { opacity: 1; pointer-events: auto; }
+:is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']):is(:hover, :focus-within) [data-uct-header] { opacity: 1; pointer-events: auto; }
 
 /* ── Second row (periods, Close / Open, a widget's tabs or picker row) ───────────────────── */
 /* The frame's own tab strip is one line: a fixed height. A widget's own second row can be two lines
    (Options Flow, Fundamentals), so it is trimmed by padding, never forced to one line. */
-[data-dn-subrow='compact'] .uct-frame [data-uct-subrow] { min-height: 28px !important; height: 28px; }
-[data-dn-subrow='tight'] .uct-frame [data-uct-subrow] { min-height: 23px !important; height: 23px; }
-[data-dn-subrow='compact'] .uct-frame [data-chrome='subrow'] { padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important; }
-[data-dn-subrow='tight'] .uct-frame [data-chrome='subrow'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; gap: 4px; }
-[data-dn-subrow='tight'] .uct-frame [data-chrome='subrow'] :is(button, [role='tab']) { min-height: 0; padding-top: 1px; padding-bottom: 1px; }
+:is([data-dn-subrow='compact'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='compact']) [data-uct-subrow] { min-height: 28px !important; height: 28px; }
+:is([data-dn-subrow='tight'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='tight']) [data-uct-subrow] { min-height: 23px !important; height: 23px; }
+:is([data-dn-subrow='compact'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='compact']) [data-chrome='subrow'] { padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important; }
+:is([data-dn-subrow='tight'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='tight']) [data-chrome='subrow'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; gap: 4px; }
+:is([data-dn-subrow='tight'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='tight']) [data-chrome='subrow'] :is(button, [role='tab']) { min-height: 0; padding-top: 1px; padding-bottom: 1px; }
 /* Show on hover: collapsed only while the widget is NOT pointed at, so its own padding comes back as is. */
-[data-dn-subrow='hover'] .uct-frame:not(:hover):not(:focus-within) :is([data-uct-subrow], [data-chrome='subrow']) {
+:is([data-dn-subrow='hover'] .uct-frame:not([data-dn-subrow]), .uct-frame[data-dn-subrow='hover']):not(:hover):not(:focus-within) :is([data-uct-subrow], [data-chrome='subrow']) {
   max-height: 0 !important; min-height: 0 !important; height: 0 !important; overflow: hidden !important;
   padding-top: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important;
 }
 
 /* ── Search and pickers ────────────────────────────────────────────────────────────────── */
-[data-dn-search='slim'] .uct-frame [data-chrome='search'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; }
-[data-dn-search='slim'] .uct-frame [data-chrome='search'] :is(input, button) { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0; }
-[data-dn-search='slim'] .uct-frame label[data-chrome='search'] { height: 24px !important; }
-[data-dn-search='hover'] .uct-frame:not(:hover):not(:focus-within) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) {
+:is([data-dn-search='slim'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='slim']) [data-chrome='search'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; }
+:is([data-dn-search='slim'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='slim']) [data-chrome='search'] :is(input, button) { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0; }
+:is([data-dn-search='slim'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='slim']) label[data-chrome='search'] { height: 24px !important; }
+:is([data-dn-search='hover'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hover']):not(:hover):not(:focus-within) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) {
   max-height: 0 !important; min-height: 0 !important; height: 0 !important; overflow: hidden !important;
   padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important;
   border-width: 0 !important;
 }
 /* A search row INSIDE another search row (Themes' box in its set row) keeps its own size. */
-[data-dn-search] .uct-frame [data-chrome='search'] [data-chrome='search'] { max-height: none; height: auto !important; min-height: 0 !important; }
-[data-dn-search='hidden'] .uct-frame [data-chrome='search']:not(:focus-within) { display: none !important; }
+:is([data-dn-search] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search]) [data-chrome='search'] [data-chrome='search'] { max-height: none; height: auto !important; min-height: 0 !important; }
+:is([data-dn-search='hidden'] .uct-frame:not([data-dn-search]), .uct-frame[data-dn-search='hidden']) [data-chrome='search']:not(:focus-within) { display: none !important; }
 
 /* ── Column headers ────────────────────────────────────────────────────────────────────── */
-[data-dn-colhead='slim'] .uct-frame [data-chrome='colhead'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; height: auto !important; font-size: 10px; }
-[data-dn-colhead='hidden'] .uct-frame [data-chrome='colhead'] { display: none !important; }
+:is([data-dn-colhead='slim'] .uct-frame:not([data-dn-colhead]), .uct-frame[data-dn-colhead='slim']) [data-chrome='colhead'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; height: auto !important; font-size: 10px; }
+:is([data-dn-colhead='hidden'] .uct-frame:not([data-dn-colhead]), .uct-frame[data-dn-colhead='hidden']) [data-chrome='colhead'] { display: none !important; }
 
 /* ── Footers ───────────────────────────────────────────────────────────────────────────── */
-[data-dn-footer='slim'] .uct-frame [data-chrome='footer'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; font-size: 9.5px; }
-[data-dn-footer='hover'] .uct-frame { position: relative; }
-[data-dn-footer='hover'] .uct-frame [data-chrome='footer'] {
+:is([data-dn-footer='slim'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='slim']) [data-chrome='footer'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; font-size: 9.5px; }
+:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) { position: relative; }
+:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) [data-chrome='footer'] {
   position: absolute !important; left: 0; right: 0; bottom: 0; z-index: 25;
   opacity: 0; pointer-events: none; transition: opacity 0.12s ease 0.08s;
   background: var(--uct-head-bg, var(--bg-elevated, #111214));
   box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.4);
 }
-[data-dn-footer='hover'] .uct-frame:is(:hover, :focus-within) [data-chrome='footer'] { opacity: 1; pointer-events: auto; }
-[data-dn-footer='hidden'] .uct-frame [data-chrome='footer'] { display: none !important; }
+:is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']):is(:hover, :focus-within) [data-chrome='footer'] { opacity: 1; pointer-events: auto; }
+:is([data-dn-footer='hidden'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hidden']) [data-chrome='footer'] { display: none !important; }
 
 /* ── Row height ────────────────────────────────────────────────────────────────────────── */
-[data-dn-rows='relaxed'] .uct-frame [data-chrome-row] { padding-top: 8px !important; padding-bottom: 8px !important; }
-[data-dn-rows='compact'] .uct-frame [data-chrome-row] { padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important; }
-[data-dn-rows='dense'] .uct-frame [data-chrome-row] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; }
+:is([data-dn-rows='relaxed'] .uct-frame:not([data-dn-rows]), .uct-frame[data-dn-rows='relaxed']) [data-chrome-row] { padding-top: 8px !important; padding-bottom: 8px !important; }
+:is([data-dn-rows='compact'] .uct-frame:not([data-dn-rows]), .uct-frame[data-dn-rows='compact']) [data-chrome-row] { padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important; }
+:is([data-dn-rows='dense'] .uct-frame:not([data-dn-rows]), .uct-frame[data-dn-rows='dense']) [data-chrome-row] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; }
 
 /* ── Text size (non-chart widgets: a chart's canvas maps the pointer itself) ──────────── */
-[data-dn-text='small'] .uct-frame [data-chrome='body']:not([data-widget-type='chart']) { zoom: 0.9; }
-[data-dn-text='large'] .uct-frame [data-chrome='body']:not([data-widget-type='chart']) { zoom: 1.1; }
+:is([data-dn-text='small'] .uct-frame:not([data-dn-text]), .uct-frame[data-dn-text='small']) [data-chrome='body']:not([data-widget-type='chart']) { zoom: 0.9; }
+:is([data-dn-text='large'] .uct-frame:not([data-dn-text]), .uct-frame[data-dn-text='large']) [data-chrome='body']:not([data-widget-type='chart']) { zoom: 1.1; }
 
 /* ── Logos ─────────────────────────────────────────────────────────────────────────────── */
-[data-dn-logos='small'] .uct-frame [data-chrome-row] img { width: 13px !important; height: 13px !important; }
-[data-dn-logos='hidden'] .uct-frame [data-chrome-row] img { display: none !important; }
+:is([data-dn-logos='small'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='small']) [data-chrome-row] img { width: 13px !important; height: 13px !important; }
+:is([data-dn-logos='hidden'] .uct-frame:not([data-dn-logos]), .uct-frame[data-dn-logos='hidden']) [data-chrome-row] img { display: none !important; }
 
 /* ── Row lines ─────────────────────────────────────────────────────────────────────────── */
-[data-dn-dividers='none'] .uct-frame [data-chrome-row] { border-bottom-color: transparent !important; border-top-color: transparent !important; }
+:is([data-dn-dividers='none'] .uct-frame:not([data-dn-dividers]), .uct-frame[data-dn-dividers='none']) [data-chrome-row] { border-bottom-color: transparent !important; border-top-color: transparent !important; }
 
 /* ── Theme index row: follows Row height (it was its own setting until 12-07) ─────────── */
-[data-dn-rows='compact'] .uct-frame [data-chrome='index'] { min-height: 0 !important; padding-top: 1px !important; padding-bottom: 1px !important; }
-[data-dn-rows='dense'] .uct-frame [data-chrome='index'] { min-height: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
-[data-dn-rows='dense'] .uct-frame [data-chrome='index-sub'] { display: none; }
+:is([data-dn-rows='compact'] .uct-frame:not([data-dn-rows]), .uct-frame[data-dn-rows='compact']) [data-chrome='index'] { min-height: 0 !important; padding-top: 1px !important; padding-bottom: 1px !important; }
+:is([data-dn-rows='dense'] .uct-frame:not([data-dn-rows]), .uct-frame[data-dn-rows='dense']) [data-chrome='index'] { min-height: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+:is([data-dn-rows='dense'] .uct-frame:not([data-dn-rows]), .uct-frame[data-dn-rows='dense']) [data-chrome='index-sub'] { display: none; }
 
 /* ── Corners ───────────────────────────────────────────────────────────────────────────── */
 [data-dn-corners='soft'] :is(.uct-frame, .uct-chart-frame) { border-radius: 5px !important; }
@@ -93,13 +96,13 @@
 [data-dn-corners='square'] .react-grid-item[data-uct-frame]::after { border-radius: inherit; }
 
 /* ── Widget icon ───────────────────────────────────────────────────────────────────────── */
-[data-dn-headerIcon='hidden'] .uct-frame [data-uct-icon] { display: none !important; }
+:is([data-dn-headerIcon='hidden'] .uct-frame:not([data-dn-headerIcon]), .uct-frame[data-dn-headerIcon='hidden']) [data-uct-icon] { display: none !important; }
 
 /* ── Numbers: even-width digits so prices line up in columns ───────────────────────────── */
-[data-dn-numbers='mono'] .uct-frame [data-chrome='body'] { font-variant-numeric: tabular-nums; }
+:is([data-dn-numbers='mono'] .uct-frame:not([data-dn-numbers]), .uct-frame[data-dn-numbers='mono']) [data-chrome='body'] { font-variant-numeric: tabular-nums; }
 
 /* ── Row stripes ───────────────────────────────────────────────────────────────────────── */
-[data-dn-stripes='on'] .uct-frame [data-chrome-row]:nth-of-type(even) { background-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 3.5%, transparent); }
+:is([data-dn-stripes='on'] .uct-frame:not([data-dn-stripes]), .uct-frame[data-dn-stripes='on']) [data-chrome-row]:nth-of-type(even) { background-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 3.5%, transparent); }
 
 /* ── Borders and shadows ───────────────────────────────────────────────────────────────── */
 [data-dn-borders='subtle'] :is(.uct-frame, .uct-chart-frame) { border-color: color-mix(in srgb, var(--border, #1f2937) 35%, transparent) !important; }
@@ -128,8 +131,8 @@
 [data-dn-rangeBar='hidden'] .uct-chart-frame [data-chrome='chart-range'] { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-dn-header='hover'] .uct-frame [data-uct-header],
-  [data-dn-footer='hover'] .uct-frame [data-chrome='footer'],
+  :is([data-dn-header='hover'] .uct-frame:not([data-dn-header]), .uct-frame[data-dn-header='hover']) [data-uct-header],
+  :is([data-dn-footer='hover'] .uct-frame:not([data-dn-footer]), .uct-frame[data-dn-footer='hover']) [data-chrome='footer'],
   [data-dn-chartHead='hover'] .uct-chart-frame [data-chrome='chart-head'],
   [data-dn-chartTools='hover'] .uct-chart-frame [data-chrome='chart-tools'],
   [data-dn-rangeBar='hover'] .uct-chart-frame [data-chrome='chart-range'] { transition: none; }

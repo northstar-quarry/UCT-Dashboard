@@ -1,26 +1,33 @@
-// Widget Settings — its own window (spike, 2026-12-07; owner: "its whole own section, like Canvas
-// and Chart settings, findable on a board with no charts").
+// Widget Settings — its own window (owner 2026-12-07: "its whole own section, like Canvas and Chart
+// settings, findable on a board with no charts").
 //
-// Same frame as Chart settings (its left rail, header and body styles are reused as-is), with two
-// kinds of page:
-//   · Whole board — Looks (the 14-look gallery) and the four groups of board-wide settings.
+// Chart settings' frame (its rail, header and body styles are reused as-is), with two kinds of page:
+//   · Whole board — Looks (the 14-look gallery + "Match the chart") and the board-wide groups.
 //   · One page per widget on this board — the real widget drawn live on the left (a look-only second
-//     render at its real size, scaled to fit), and on the right the widget's OWN ⚙ settings, docked
-//     into the window (density/widgetDock): same rows, same saved values, and the board changes too.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+//     render at its board size, scaled to fit), and on the right one column in the same order for
+//     every widget: its own ⚙ settings (Look, Colors, then its own options — drawn INSIDE the window,
+//     density/widgetDock), its Layout (Follow board, or its own spacing), and Copy look to….
+// "Show on board" folds the window into a side panel and outlines the real widget, so a change is
+// seen in place.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
+import Switch from '../../../components/ui/Switch'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
+import { WIDGET_CATEGORIES } from '../../../widgets/registry'
+import { useWorkspace } from '../WorkspaceContext'
 import WidgetSettingsSection from './WidgetSettingsSection'
-import { GROUPS, matchPreset, PRESETS, DEFAULT_DENSITY } from './boardDensity'
+import {
+  GROUPS, matchPreset, PRESETS, DEFAULT_DENSITY, WIDGET_OVERRIDE_SETTINGS, resolveWidgetDensity, optionLabel,
+} from './boardDensity'
+import { isWidgetCustomized, lookKeysFor, settingsAreOwn } from './widgetDefaults'
 import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import styles from './WidgetSettingsWindow.module.css'
 
-// Widget types whose ⚙ has settings to dock. The rest follow the board look only (said on the page).
+// Widget types whose ⚙ has settings to dock (drawn in the window's settings column).
 export const HAS_OWN_SETTINGS = new Set(['news', 'alerts', 'aisearch', 'calendar', 'notebook', 'optionsflow', 'profile',
   'tradeExchangeNews', 'researchLibrary', 'breadth', 'fundamentals', 'nhnl', 'nhnlPulse', 'scatter', 'volumescan',
-  'themes'])
-// Their ⚙ settings live inside the list picker (the rail); not docked into the window yet.
-const IN_PICKER = new Set(['watchlist', 'scanner'])
+  'themes', 'watchlist', 'scanner', 'indexes', 'marketcontext', 'periodsort'])
 
 const BOARD_PAGES = [
   ['looks', 'Looks', 'board'],
@@ -29,8 +36,10 @@ const BOARD_PAGES = [
   ['charts', 'Charts', 'chart'],
   ['frame', 'Frame', 'sliders'],
 ]
+const SEARCH_FROM = 9   // the widget list gets a search box once it is this long
+const CATEGORY_OF = Object.fromEntries(WIDGET_CATEGORIES.flatMap(c => c.items.map(id => [id, c.label])))
 
-/** The real widget at its board size, scaled down to fit the preview area. */
+/** The real widget at its board size, scaled to fit the preview area. */
 function LivePreview({ widget, size, renderPreview, densityDom, theme }) {
   const areaRef = useRef(null)
   const [scale, setScale] = useState(1)
@@ -38,9 +47,10 @@ function LivePreview({ widget, size, renderPreview, densityDom, theme }) {
     const el = areaRef.current
     if (!el) return undefined
     const fit = () => {
-      const pad = 28
+      const pad = 40
       const s = Math.min((el.clientWidth - pad) / size.w, (el.clientHeight - pad) / size.h)
-      setScale(Math.max(0.3, Math.min(1.3, s)))
+      const next = Math.max(0.3, Math.min(1.3, s))
+      setScale(prev => (Math.abs(prev - next) < 0.005 ? prev : next))
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -58,19 +68,139 @@ function LivePreview({ widget, size, renderPreview, densityDom, theme }) {
   )
 }
 
+/** Layout — this widget's own spacing, each row "Follow board" until set. */
+function LayoutSection({ widget, density, onOpts }) {
+  const own = resolveWidgetDensity(widget.opts?.density)
+  const set = (id, v) => {
+    const next = { ...own }
+    if (v === '') delete next[id]; else next[id] = v
+    onOpts({ ...(widget.opts || {}), density: Object.keys(next).length ? next : undefined })
+  }
+  const groups = GROUPS.filter(g => WIDGET_OVERRIDE_SETTINGS.some(s => s.group === g.id))
+  return (
+    <section className={styles.sec} data-testid="widget-layout-section">
+      <div className={styles.secHead}>
+        <span>Layout</span>
+        {Object.keys(own).length > 0 && (
+          <button type="button" className={styles.secAction} onClick={() => onOpts({ ...(widget.opts || {}), density: undefined })}>
+            Follow board for all
+          </button>
+        )}
+      </div>
+      {groups.map(g => (
+        <div key={g.id}>
+          <div className={styles.secSub}>{g.label}</div>
+          {WIDGET_OVERRIDE_SETTINGS.filter(s => s.group === g.id).map(s => (
+            <div key={s.id} className={styles.row}>
+              <div className={styles.rowLabel}>
+                {s.label}
+                {own[s.id] && <span className={styles.ownTag}>own</span>}
+              </div>
+              <ChoiceMenu ariaLabel={`${s.label} for this widget`} value={own[s.id] ?? ''}
+                options={[{ value: '', label: `Follow board (${optionLabel(s.id, density[s.id])})` },
+                  ...s.options.map(([v, l]) => ({ value: v, label: l }))]}
+                onChange={(v) => set(s.id, v)} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/** Copy look to… — this widget's background, text and up/down colours (and its Layout) onto others. */
+function CopySection({ current, items, onOptsFor }) {
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState(() => new Set())
+  const [done, setDone] = useState(null)
+  const src = current.w
+  const targets = items.filter(i => i.w.id !== src.id && settingsAreOwn(i.w.type))
+  if (!settingsAreOwn(src.type) || targets.length === 0) return null
+  const toggle = (id) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const apply = () => {
+    const from = src.opts?.settings || {}
+    for (const t of targets) {
+      if (!picked.has(t.w.id)) continue
+      const same = t.w.type === src.type
+      const keys = same ? Object.keys(from) : lookKeysFor(t.w.type).filter(k => k in from)
+      const look = Object.fromEntries(keys.map(k => [k, from[k]]))
+      const settings = same ? (src.opts?.settings ? { ...from } : null) : { ...(t.w.opts?.settings || {}), ...look }
+      onOptsFor(t.w.id, { ...(t.w.opts || {}), settings, density: src.opts?.density })
+    }
+    setDone(picked.size)
+    setPicked(new Set())
+    setOpen(false)
+  }
+  return (
+    <section className={styles.sec} data-testid="widget-copy-section">
+      <div className={styles.secHead}><span>Copy look to…</span></div>
+      {!open ? (
+        <div className={styles.copyIntro}>
+          <span>Give other widgets this one’s background, text and up / down colors, and its Layout.</span>
+          <button type="button" className={styles.ghostBtn} onClick={() => { setOpen(true); setDone(null) }}>Choose widgets</button>
+          {done != null && <span className={styles.copyDone}>Copied to {done} {done === 1 ? 'widget' : 'widgets'}.</span>}
+        </div>
+      ) : (
+        <div className={styles.copyList}>
+          {targets.map(t => (
+            <label key={t.w.id} className={styles.copyRow}>
+              <input type="checkbox" checked={picked.has(t.w.id)} onChange={() => toggle(t.w.id)} />
+              <span>{t.label}</span>
+            </label>
+          ))}
+          <div className={styles.copyBtns}>
+            <button type="button" className={styles.primaryBtn} disabled={picked.size === 0} onClick={apply}>
+              Copy to {picked.size || ''} {picked.size === 1 ? 'widget' : 'widgets'}
+            </button>
+            <button type="button" className={styles.ghostBtn} onClick={() => { setOpen(false); setPicked(new Set()) }}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** "Match the chart" — the board-wide switch, on the Looks page (a widget page keeps only its own exception). */
+function MatchChartRow() {
+  const ws = useWorkspace()
+  if (typeof ws?.setMatchChart !== 'function') return null
+  const on = !!ws.matchChart?.on
+  return (
+    <div className={styles.matchRow}>
+      <div>
+        <div className={styles.matchTitle}>Match the chart</div>
+        <div className={styles.matchHint}>Every widget wears your chart’s background, gradient and up / down colors, and follows it when it changes.</div>
+      </div>
+      <Switch checked={on} onClick={() => ws.setMatchChart(!on)} aria-label="All widgets match the chart"
+        className={ms.toggle} checkedClassName={ms.toggleOn} knobClassName={ms.toggleKnob} />
+    </div>
+  )
+}
+
 export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, labelOf, iconOf, density, setDensity,
-  densityDom, theme, renderPreview, setSlotEl }) {
+  densityDom, theme, renderPreview, setSlotEl, onOptsFor }) {
   const look = matchPreset(density)
   const lookLabel = look ? PRESETS.find(p => p.id === look)?.label : 'Your own mix'
   // Widgets on this board, charts excluded (they keep Chart settings); repeats numbered.
   const items = useMemo(() => {
+    const count = {}
+    for (const w of widgets) count[w.type] = (count[w.type] || 0) + 1
     const seen = {}
     return widgets.filter(w => w.type !== 'chart').map(w => {
       seen[w.type] = (seen[w.type] || 0) + 1
-      return { w, n: seen[w.type] }
-    }).map(({ w, n }) => ({ w, label: labelOf(w.type) + (widgets.filter(x => x.type === w.type).length > 1 ? ` ${n}` : '') }))
+      return { w, label: labelOf(w.type) + (count[w.type] > 1 ? ` ${seen[w.type]}` : '') }
+    })
   }, [widgets, labelOf])
   const charts = widgets.filter(w => w.type === 'chart').length
+  const [query, setQuery] = useState('')
+  const grouped = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const shown = q ? items.filter(i => i.label.toLowerCase().includes(q)) : items
+    const order = [...WIDGET_CATEGORIES.map(c => c.label), 'Other']
+    const by = {}
+    for (const i of shown) (by[CATEGORY_OF[i.w.type] || 'Other'] ||= []).push(i)
+    return order.filter(g => by[g]).map(g => [g, by[g]])
+  }, [items, query])
 
   const widgetId = page?.startsWith('w:') ? page.slice(2) : null
   const current = widgetId ? items.find(i => i.w.id === widgetId) : null
@@ -82,47 +212,122 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
     if (!widgetId) return
     const el = document.querySelector(`[data-widget-id="${CSS.escape(widgetId)}"]`)
     const r = el?.getBoundingClientRect()
-    if (r && r.width > 40 && r.height > 40) setSize({ w: Math.round(r.width), h: Math.round(r.height) })
+    if (r && r.width > 40 && r.height > 40) setSize(prev => (prev.w === Math.round(r.width) && prev.h === Math.round(r.height) ? prev : { w: Math.round(r.width), h: Math.round(r.height) }))
   }, [widgetId])
+
+  // Show on board: the window folds to a side panel and the real widget is outlined.
+  const [peek, setPeek] = useState(false)
+  const [peekLeft, setPeekLeft] = useState(false)   // the folded window sits on the side AWAY from the widget
+  useEffect(() => {
+    if (!peek || !widgetId) { setPeekLeft(false); return undefined }
+    const el = document.querySelector(`[data-widget-id="${CSS.escape(widgetId)}"]`)
+    const r = el?.getBoundingClientRect()
+    setPeekLeft(!!r && r.left + r.width / 2 > window.innerWidth / 2)
+    el?.setAttribute('data-ws-focus', '')
+    el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    return () => el?.removeAttribute('data-ws-focus')
+  }, [peek, widgetId])
 
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return
-      if (document.querySelector('[data-color-panel], [data-choice-menu]')) return   // close those first
+      // A colour picker, a choice list or the theme gallery closes first (each handles its own Escape).
+      if (document.querySelector('[data-color-panel], [data-choice-menu], [data-uct-theme-gallery]')) return
+      if (e.target?.closest?.('input, textarea')) { e.target.blur(); return }
       onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  // ↑ / ↓ move through the rail (board pages, then widgets) and open the page.
+  const railRef = useRef(null)
+  const onRailKey = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const tabs = [...(railRef.current?.querySelectorAll('[role="tab"]') || [])]
+    const at = tabs.indexOf(document.activeElement)
+    if (at < 0) return
+    e.preventDefault()
+    const next = tabs[Math.max(0, Math.min(tabs.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]
+    next.focus()
+    next.click()
+  }
+
+  // Drag by the header (like Chart settings): moved by direct style while dragging, committed once.
+  const winRef = useRef(null)
+  const [pos, setPos] = useState(null)
+  const startDrag = useCallback((e) => {
+    if (e.button !== 0 || e.target.closest?.('button, input, [data-choice-menu]')) return
+    const el = winRef.current
+    const r = el?.getBoundingClientRect(); if (!r) return
+    e.preventDefault()
+    const d = { sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, w: r.width, h: r.height }
+    let raf = 0, last = null, committed = null
+    const flush = () => {
+      raf = 0; if (!last) return
+      const nx = Math.max(8, Math.min(window.innerWidth - d.w - 8, d.ox + (last.clientX - d.sx)))
+      const ny = Math.max(8, Math.min(window.innerHeight - d.h - 8, d.oy + (last.clientY - d.sy)))
+      committed = { left: nx, top: ny }
+      el.style.position = 'fixed'; el.style.margin = '0'; el.style.left = `${nx}px`; el.style.top = `${ny}px`
+      last = null
+    }
+    const move = (ev) => { last = ev; if (!raf) raf = requestAnimationFrame(flush) }
+    const up = () => {
+      if (raf) cancelAnimationFrame(raf)
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+      if (committed) setPos(committed)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }, [])
+
   const title = current ? current.label : board ? board[1] : 'Widget settings'
   const sub = current
-    ? (HAS_OWN_SETTINGS.has(current.w.type) ? 'This widget only. Changes show here and on your board.' : 'Follows the board look.')
+    ? 'This widget only. Changes show here and on your board.'
     : page === 'looks' ? `Every widget on this board · ${lookLabel}` : 'Every widget on this board'
+  const winStyle = peek ? undefined : pos ? { position: 'fixed', margin: 0, left: pos.left, top: pos.top } : undefined
 
   return createPortal(
-    <div className={styles.backdrop} onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Widget settings" data-testid="widget-settings-window">
-      <div className={`${ms.panel} ${styles.win}`} onMouseDown={e => e.stopPropagation()}>
+    <div className={`${styles.backdrop}${peek ? ' ' + styles.backdropPeek : ''}${peek && peekLeft ? ' ' + styles.backdropPeekLeft : ''}`} onMouseDown={peek ? undefined : onClose}
+      role="dialog" aria-modal={peek ? 'false' : 'true'} aria-label="Widget settings" data-testid="widget-settings-window">
+      <div ref={winRef} className={`${ms.panel} ${styles.win}${peek ? ' ' + styles.winPeek : ''}`} style={winStyle}
+        onMouseDown={e => e.stopPropagation()}>
         <div className={ms.shell}>
           <aside className={`${ms.side} ${styles.side}`}>
-            <div className={ms.header}><span className={ms.title}>Widget settings</span></div>
-            <div className={`${ms.tabs} ${styles.rail}`} role="tablist" aria-orientation="vertical">
+            <div className={ms.header} onPointerDown={peek ? undefined : startDrag} style={peek ? undefined : { cursor: 'move' }}>
+              <span className={ms.title}>Widget settings</span>
+            </div>
+            <div className={`${ms.tabs} ${styles.rail}`} role="tablist" aria-orientation="vertical" ref={railRef} onKeyDown={onRailKey}>
               <div className={styles.railGroup}>Whole board</div>
               {BOARD_PAGES.map(([id, label, icon]) => (
-                <button key={id} type="button" role="tab" aria-selected={page === id}
+                <button key={id} type="button" role="tab" aria-selected={page === id} tabIndex={page === id ? 0 : -1}
                   className={`${ms.tab} ${page === id ? ms.tabActive : ''}`} onClick={() => setPage(id)}>
                   <UIcon name={icon} size={14} gold={false} aria-hidden="true" /><span>{label}</span>
                   {id === 'looks' && <span className={styles.railNote}>{lookLabel}</span>}
                 </button>
               ))}
               <div className={styles.railGroup}>On this board</div>
-              {items.length === 0 && <div className={styles.railEmpty}>No widgets yet</div>}
-              {items.map(({ w, label }) => (
-                <button key={w.id} type="button" role="tab" aria-selected={widgetId === w.id} data-ws-widget={w.type}
-                  className={`${ms.tab} ${widgetId === w.id ? ms.tabActive : ''}`} onClick={() => setPage(`w:${w.id}`)}>
-                  <UIcon name={iconOf(w.type)} size={14} gold={false} aria-hidden="true" /><span>{label}</span>
-                  {w.opts?.settings && <span className={styles.customDot} title="Customized" />}
-                </button>
+              {items.length >= SEARCH_FROM && (
+                <input className={styles.railSearch} type="search" placeholder="Find a widget" value={query}
+                  onChange={e => setQuery(e.target.value)} aria-label="Find a widget" />
+              )}
+              {items.length === 0 && <div className={styles.railEmpty}>No widgets yet. Add one with Add widget.</div>}
+              {items.length > 0 && grouped.length === 0 && <div className={styles.railEmpty}>No widget called “{query}”.</div>}
+              {grouped.map(([group, list]) => (
+                <div key={group} role="presentation">
+                  <div className={styles.railCat}>{group}</div>
+                  {list.map(({ w, label }) => {
+                    const custom = isWidgetCustomized(w, theme)
+                    return (
+                      <button key={w.id} type="button" role="tab" aria-selected={widgetId === w.id} data-ws-widget={w.type}
+                        tabIndex={widgetId === w.id ? 0 : -1}
+                        className={`${ms.tab} ${widgetId === w.id ? ms.tabActive : ''}`} onClick={() => setPage(`w:${w.id}`)}>
+                        <UIcon name={iconOf(w.type)} size={14} gold={false} aria-hidden="true" /><span>{label}</span>
+                        {custom && <span className={styles.customDot} title="Changed from its default" aria-label="changed" />}
+                      </button>
+                    )
+                  })}
+                </div>
               ))}
               {charts > 0 && <div className={styles.railHint}>{charts === 1 ? 'Your chart keeps its own Chart settings.' : `Your ${charts} charts keep their own Chart settings.`}</div>}
             </div>
@@ -133,35 +338,41 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
             </div>
           </aside>
           <div className={ms.main}>
-            <div className={styles.head}>
+            <div className={styles.head} onPointerDown={peek ? undefined : startDrag}>
               <div>
                 <div className={styles.headTitle}>{title}</div>
                 <div className={styles.headSub}>{sub}</div>
               </div>
-              <button type="button" className={ms.close} onClick={onClose} aria-label="Close">✕</button>
+              <div className={styles.headBtns}>
+                {(current || page === 'looks') && (
+                  <button type="button" className={`${styles.ghostBtn}${peek ? ' ' + styles.ghostOn : ''}`} aria-pressed={peek}
+                    onClick={() => setPeek(p => !p)} data-testid="widget-settings-peek"
+                    title={peek ? 'Back to the full window' : 'Fold this window to the side and see the change on your board'}>
+                    {peek ? 'Full window' : 'Show on board'}
+                  </button>
+                )}
+                <button type="button" className={ms.close} onClick={onClose} aria-label="Close">✕</button>
+              </div>
             </div>
             {current ? (
               <div className={styles.widgetPage}>
-                <LivePreview widget={current.w} size={size} renderPreview={renderPreview} densityDom={densityDom} theme={theme} />
-                <div className={styles.inspector}>
+                {!peek && <LivePreview widget={current.w} size={size} renderPreview={renderPreview} densityDom={densityDom} theme={theme} />}
+                <div className={styles.inspector} data-testid="widget-inspector">
                   {HAS_OWN_SETTINGS.has(current.w.type)
                     ? <div className={styles.slot} ref={setSlotEl} data-testid="widget-settings-slot" />
-                    : IN_PICKER.has(current.w.type) ? (
+                    : (
                       <div className={styles.noOwn}>
-                        <b>Settings are in its list picker</b>
-                        <span>{current.label}'s colours and columns open from the gear inside its list picker. Moving them into this window is next.</span>
-                      </div>
-                    ) : (
-                      <div className={styles.noOwn}>
-                        <b>No settings of its own yet</b>
-                        <span>{current.label} follows the board look. Change it under Looks or the board groups on the left.</span>
-                        <button type="button" onClick={() => setPage('looks')}>Open Looks</button>
+                        <b>No look settings of its own</b>
+                        <span>{current.label} follows the board look. Its Layout below can still differ from the board.</span>
                       </div>
                     )}
+                  <LayoutSection widget={current.w} density={density} onOpts={(o) => onOptsFor(current.w.id, o)} />
+                  <CopySection key={current.w.id} current={current} items={items} onOptsFor={onOptsFor} />
                 </div>
               </div>
             ) : (
               <div className={`${ms.body} ${styles.boardBody}`}>
+                {page === 'looks' && <MatchChartRow />}
                 <WidgetSettingsSection ms={ms} part={page === 'looks' ? 'looks' : GROUPS.find(g => g.id === page)?.id || 'looks'} />
               </div>
             )}
