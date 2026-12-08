@@ -205,7 +205,9 @@ export function markersFor({ column, times, marker, color,
  * what lets every engine test in this directory run without a canvas, and what
  * makes this module's own behaviour checkable with a two-line fake.
  */
-export function createMarkerLayer(createSeriesMarkers, series) {
+// ⭐ 3c: `attachGlyphs(primitive)` is binder's capability (only binder attaches a primitive: primitiveGate.test.js);
+// without it the extended shapes are not drawn, never attached from here.
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null) {
   let controller = null
   let last = null
   let glyphs = null
@@ -220,9 +222,9 @@ export function createMarkerLayer(createSeriesMarkers, series) {
       // ⭐ 3c: LWC's four shapes stay LWC markers; every other shape goes to the glyph primitive on the same series
       const markers = all.filter(isNative)
       const extended = all.filter((m) => !isNative(m))
-      if (extended.length && !glyphs && series && typeof series.attachPrimitive === 'function') {
+      if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
         glyphs = createGlyphPrimitive()
-        try { series.attachPrimitive(glyphs.primitive) } catch { glyphs = null }
+        try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
       if (glyphs) glyphs.setMarkers(extended)
       if (!controller) {

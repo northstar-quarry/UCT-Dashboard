@@ -21,6 +21,11 @@
      "file": "app/src/components/chart/engine/markerPrimitive.js",
      "from": "  diamond: 'diamond', triangleUp: 'triangleup',",
      "to": "  diamond: 'square', triangleUp: 'triangleup',",
-     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/renderRail/renderCompare.test.js", "expectRed": "failed"}
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/renderRail/renderCompare.test.js", "expectRed": "failed"},
+    {"id": "MG-5", "mutant": "binder no longer hands the layer its glyph capability (the eight shapes vanish on the chart)",
+     "file": "app/src/components/chart/engine/binder.js",
+     "from": "createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => markerHost.attachPrimitive(prim))",
+     "to": "createMarkerLayer(ctx.createSeriesMarkers, markerHost)",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerHost.test.js", "expectRed": "failed"}
   ]
 }
