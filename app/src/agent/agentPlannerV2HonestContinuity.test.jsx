@@ -10,6 +10,7 @@ import { registerBuiltins } from './builtins'
 import { setupPanel, TWO } from './testing/panelHarness'
 import { installStepServer } from './testing/stepServer'
 import { _resetAgentConfig } from './agentClient'
+import { resumedTurn } from './steps'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 // the transcript as it was when the board was read back, after a pause long enough for anything already pushed to render
@@ -185,4 +186,70 @@ describe('planner v2: honest completion and continuity', () => {
     expect(srv.results.map(r => r.status)).toEqual(['done', 'done'])
     expect(out2).toMatch(/Not done: .+ — the board doesn.t show it\./)
   }, 30000)
+
+  describe('VERIFIED COMPLETION: an APPROVED card is read back; a declined one never is', () => {
+    const boardRef = (c) => [].concat(c.body.context.board || [])[0]?.ref
+    const gridStep = (symbols) => (c) => ({ action: 'chartGrid.set', target: boardRef(c), mode: 'propose',
+      args: { symbols, timeframe: null, layout: null, new_charts: null, watchlist: null, replace: 'charts' } })
+    const MISS = /Not done: .+ — the board doesn.t show it\./
+
+    it('approved and STUCK: no line; approved and REVERTED before the reply: a Not-done line, read back before the reply', async () => {
+      let saved = null
+      srv = installStepServer(p, [
+        gridStep(['SPY', 'QQQ']),
+        { reply: 'SPY and QQQ are up.' },                                                                  // stuck
+        (c) => { saved = JSON.parse(JSON.stringify({ widgets: c.board.state.widgets, groupSyms: c.board.state.groupSyms })); return gridStep(['IWM', 'DIA'])(c) },
+        (c) => { Object.assign(c.board.state, saved); return { reply: 'IWM and DIA are up.' } },          // reverted after the card ran
+      ])
+      const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+      srv.board = board
+      await say('replace both charts with the index pair for me')
+      await settled()
+      expect(p.proposals()).toHaveLength(1)
+      const n0 = atReadBack.length
+      const out = await say('do it')
+      await settled()
+      expect(srv.resumes.map(r => r.status)).toEqual(['done'])
+      expect(atReadBack.length).toBeGreaterThan(n0)                                                       // the approved card was read back
+      expect(out).toContain('SPY and QQQ are up.')
+      expect(out).not.toMatch(/Not done:/)
+      await say('now replace both charts with the small and blue chip pair')
+      await settled()
+      const n1 = atReadBack.length
+      const out2 = await say('do it')
+      await settled()
+      expect(srv.resumes.map(r => r.status)).toEqual(['done', 'done'])
+      expect(atReadBack.length).toBeGreaterThan(n1)
+      expect(atReadBack[atReadBack.length - 1]).not.toContain('IWM and DIA are up.')                   // before the reply
+      expect(out2).toMatch(MISS)
+    }, 40000)
+
+    it('DECLINED: the card is never read back or listed', async () => {
+      srv = installStepServer(p, [
+        gridStep(['SPY', 'QQQ']),
+        { reply: 'Left as it was.' },
+      ])
+      const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+      srv.board = board
+      await say('replace both charts with the index pair for me')
+      await settled()
+      expect(p.proposals()).toHaveLength(1)
+      const n0 = atReadBack.length
+      const out = await say('no')
+      await settled()
+      expect(srv.resumes.map(r => r.status)).toEqual(['refused'])
+      expect(atReadBack.length).toBe(n0)
+      expect(out).toContain('Left as it was.')
+      expect(out).not.toMatch(/Not done:/)
+    }, 30000)
+  })
+
+  it('a card resumed by a runner that no longer holds the turn keeps its step log and board snapshot (resumedTurn)', () => {
+    const log = [{ action: 'chart.setScale', target: 'c1', args: { scale: 'log' } }]
+    const before = new Map([['c1', new Set()]])
+    const t = resumedTurn({ turnId: 'v2_x', changeSteps: 1, undoBefore: [], stepLog: log, before }, {})
+    expect(t.stepLog).toBe(log)
+    expect(t.before).toBe(before)
+    expect(resumedTurn({ turnId: 'v2_y', changeSteps: 1, undoBefore: [] }, {}).stepLog).toBeUndefined()
+  })
 })

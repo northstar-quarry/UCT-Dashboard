@@ -244,7 +244,9 @@ export function resumedTurn(p, deps) {
   const stack = (deps?.undoRef?.current || []).map(e => e.id)
   const undoBefore = Array.isArray(p?.undoBefore) ? [...p.undoBefore] : stack.slice(0, Math.max(0, stack.length - 1))
   return { turnId: p?.turnId ?? null, refMap: {}, sources: {}, voice: false, chain: Promise.resolve(),
-    changeSteps: Math.max(1, Number(p?.changeSteps) || 0), undoBefore }
+    changeSteps: Math.max(1, Number(p?.changeSteps) || 0), undoBefore,
+    // VERIFIED COMPLETION: the paused turn's step log and board snapshot, so its approved card is still read back
+    ...(Array.isArray(p?.stepLog) ? { stepLog: p.stepLog, before: p.before ?? null } : {}) }
 }
 
 /** review #782 (1): the outcome of EACH op of a plan group. The executor may commit only part of a plan — a deferred op
@@ -381,7 +383,10 @@ export function createStepRunner() {
         // the card waits: whatever the member does about it (approve / dismiss) is recorded for afterCard
         const al = run.map(r => r.al).filter(x => x?.kind).pop() || null
         paused = { turnId: last.ev.turnId, id: last.ev.id, memoryTurn: deps.memoryRef?.current?.currentTurn?.() ?? null, alias: al,
-          undoBefore: active.undoBefore, changeSteps: active.changeSteps }
+          undoBefore: active.undoBefore, changeSteps: active.changeSteps,
+          // VERIFIED COMPLETION: the turn's step log and its board snapshot ride the card, and the card's own steps wait in
+          // cardLog until the member decides — logged (so read back) only when the approved card ran
+          stepLog: active.stepLog || null, before: active.before || null, cardLog: [] }
         tapRef.current = []
       }
       const each = groupOutcomes(bodies, ops, res)
@@ -393,6 +398,7 @@ export function createStepRunner() {
           if (getCapability(r.op.action)?.query) return
           const real = bound.length === run.length ? bound[i] : (translateRefs([r.op], active.refMap)[0] || r.op)
           const ran = each[i]?.status === 'done'
+          if (each[i]?.status === 'proposed' && paused?.cardLog) { paused.cardLog.push({ action: real.action, target: real.target, args: real.args || {} }); return }
           active.stepLog.push({ action: real.action, target: real.target, args: real.args || {}, ...(ran ? {} : { refused: true }), ...(ran && run.length === 1 && lastKind === 'noop' ? { noop: true } : {}) })
         })
       }
@@ -514,6 +520,9 @@ export function createStepRunner() {
       const status = res.status === 'done' ? 'done' : (res.status === 'failed' ? 'failed' : 'refused')
       if (!active) active = resumedTurn(p, deps)
       active.chain = Promise.resolve()
+      // VERIFIED COMPLETION: an APPROVED card's steps join the turn's step log, so finish reads them back from the board before
+      // any reply about them; a declined (or failed) card is never read back — its outcome is already on the member's screen
+      if (status === 'done' && active.stepLog && Array.isArray(p.cardLog)) active.stepLog.push(...p.cardLog)
       const added = status === 'done' ? await newRefs(deps.host, deps.capCtx, active.refMap) : []
       if (status === 'done') bindAlias(active, p.alias, added)      // the approved creator's alias names what it made
       const r = await agentResumeV2({ turnId: p.turnId, id: p.id, status, receipt: res.receipt || null, refusal: res.refusal || null,
