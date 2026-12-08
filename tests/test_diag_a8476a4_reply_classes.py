@@ -74,7 +74,8 @@ def test_a_question_to_build_is_a_build(ask):
 
 
 @pytest.mark.parametrize("ask", ["what does the RSI line mean?", "why is the MACD line below zero?",
-                                 "what is a good length for an EMA?"])
+                                 "what is a good length for an EMA?",
+                                 "what is the rs line compared with the market?"])   # (S101 control)
 def test_CONTROL_a_question_about_meaning_stays_a_question(ask):
     assert not dc.build_question(ask)
 
