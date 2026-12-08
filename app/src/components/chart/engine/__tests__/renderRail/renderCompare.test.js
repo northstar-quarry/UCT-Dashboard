@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { paintObjects } from '../../objectCanvas'
 import { paintGlyphMarkers, GLYPH_OF } from '../../markerPrimitive'
 import { gradientFillStyle } from '../../fillPrimitive'
+import { HOUSE_SLOTS, houseColourOn } from '../../housePalette'
 import { gradientPointColour } from '../../pool'
 import {
   THEMES, newCanvas, fixtureBars, mappingFor, compareGolden, diffCount, pixelsOf, ALLOWED_DIFF_PX,
@@ -101,6 +102,14 @@ export const SCENES = {
     }
     ctx.restore()
   },
+  // ⭐ step 5: five house lines, each in its slot's variant for this canvas (the light goldens are the point)
+  'house.palette': (ctx, theme, tweak = {}) => {
+    paintCandles(ctx, bars, m, theme)
+    HOUSE_SLOTS.forEach((slot, i) => {
+      const color = tweak.raw ? slot : houseColourOn(slot, THEMES[theme].bg)
+      paintLineSeries(ctx, sma(bars, [10, 20, 40, 80, 120][i]), m, { color, lineWidth: 2 })
+    })
+  },
   'series.dotted': (ctx, theme) => {
     paintCandles(ctx, bars, m, theme)
     paintLineSeries(ctx, sma(bars, 20), m, { color: THEMES[theme].line, lineWidth: 2, lineStyle: 1 })
@@ -143,6 +152,12 @@ describe('render rail: the controls', () => {
 })
 
 describe('render rail: step 3c/4 controls', () => {
+  it('CONTROL 5: on the light canvas the house variants are not the raw slots (and on the dark one they are)', () => {
+    expect(diffCount(pixelsOf(draw('house.palette', 'light')), pixelsOf(draw('house.palette', 'light', { raw: true }))))
+      .toBeGreaterThan(ALLOWED_DIFF_PX * 4)
+    expect(diffCount(pixelsOf(draw('house.palette', 'dark')), pixelsOf(draw('house.palette', 'dark', { raw: true })))).toBe(0)
+  })
+
   it('CONTROL 4: an OKLab ramp is not a two-colour switch (the comparator sees the blend)', () => {
     const a = draw('series.ramp', 'dark')
     const b = draw('series.ramp', 'dark', { space: 'none' })
