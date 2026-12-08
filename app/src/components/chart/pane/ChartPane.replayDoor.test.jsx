@@ -1,9 +1,11 @@
-// chartReplay.playback, MOUNTED: the real ChartPane around the real StockChart (lightweight-charts and the live feeds
-// stubbed). The UCT Agent's door — ChartPane.viewDo('replay', …) → StockChart onDateNavApi.replay — runs the Replay /
-// Time Machine bar's OWN handlers, the toolbar's buttons and the door move the SAME state, and getDateMeta().replay
-// (the read-back the Agent's receipt waits on) sees each change only once StockChart's state has it.
+// The date replay's STEP BAR, MOUNTED (owner 12-08: it replaced the toolbar's index-based Replay / Time Machine bar): the
+// real ChartPane around the real StockChart (lightweight-charts and the live feeds stubbed), inside a stand-in for the
+// workspace's replay (pane/replayHostHarness.jsx: the same three days and doors ChartsWorkspace + ChartWidget hand it).
+// The step bar's buttons, ← / →, playback and the UCT Agent's door (ChartPane.viewDo('replay', …) → StockChart
+// onDateNavApi.replay) all move the SAME shared day, and getDateMeta().replay (the Agent's read-back) sees each change only
+// once the chart shows it.
 import { createRef } from 'react'
-import { render, cleanup, act, fireEvent, screen } from '@testing-library/react'
+import { render, cleanup, act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('lightweight-charts', async (importOriginal) => {
@@ -49,9 +51,12 @@ vi.mock('../../../hooks/useFundamentalSnapshot', () => ({ default: () => ({ data
 
 const { default: ChartPane } = await import('./ChartPane')
 
+const { ReplayHost } = await import('./replayHostHarness')
+
 // synthetic daily bars (no market values: flat placeholders)
 const N = 40
-const bars = Array.from({ length: N }, (_, i) => ({ t: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), o: 10, h: 11, l: 9, c: 10, v: 1000 }))
+const day = (i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)
+const bars = Array.from({ length: N }, (_, i) => ({ t: day(i), o: 10, h: 11, l: 9, c: 10, v: 1000 }))
 
 beforeEach(() => {
   cleanup()
@@ -59,24 +64,31 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-async function mount(stockChartProps = { showDrawingTools: true }) {
+async function mount(stockChartProps = { showDrawingTools: true }, extra = {}) {
   const pane = createRef()
-  render(<ChartPane ref={pane} sym="AAPL" tf="D" onTfChange={() => {}} stockChartProps={stockChartProps} />)
+  const state = { current: null }
+  render(<ReplayHost ref={pane} stockChartProps={stockChartProps} onState={(s) => { state.current = s }} {...extra} />)
   // the door is published once StockChart's date-nav API exists, and the replay reads its bars
   await vi.waitFor(() => expect(pane.current?.getDateMeta?.()?.replay?.total).toBe(N), { timeout: 8000 })
-  return pane
+  return { pane, state }
 }
 const meta = (pane) => pane.current.getDateMeta().replay
 const door = (pane, arg) => act(() => { expect(pane.current.viewDo('replay', arg)).toBe(true) })
+const bar = () => screen.queryByRole('toolbar', { name: 'Replay controls' })
+const click = (el) => act(async () => { fireEvent.click(el) })
+const key = (k, target = document.body) => act(async () => { fireEvent.keyDown(target, { key: k, code: k === ' ' ? 'Space' : k }) })
 
-describe('the Replay / Time Machine bar through ChartPane.viewDo("replay") on the real StockChart', () => {
-  it('enter, play, pause, step, jump, scrub to a date, speed and exit each land in StockChart state and are read back', async () => {
-    const pane = await mount()
+describe('the date replay through ChartPane.viewDo("replay") on the real StockChart', () => {
+  it('enter, play, pause, step, jump, scrub to a date, speed and exit each move the shared day and are read back', async () => {
+    const { pane, state } = await mount()
     expect(meta(pane)).toMatchObject({ can: true, mode: false, playing: false, speed: 1, index: null })
+    expect(bar()).toBeNull()
     await door(pane, { op: 'enter' })
-    // the toolbar's own toggle: on, paused, at 70% of the bars
-    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: true, playing: false, index: Math.floor(N * 0.7) }))
-    expect(screen.getByText(/^REPLAY \d+%$/)).toBeTruthy()          // the chart's own replay badge shows it
+    // the replay starts at the bar ~70% through the history, paused; the step bar is up
+    const start = Math.floor(N * 0.7)
+    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: true, playing: false, index: start }))
+    expect(state.current.replay).toEqual({ cutoff: day(start), load: day(start), origin: day(start) })
+    expect(bar()).toBeTruthy()
     await door(pane, { op: 'speed', speed: 5 })
     await vi.waitFor(() => expect(meta(pane).speed).toBe(5))
     await door(pane, { op: 'play' })
@@ -90,29 +102,18 @@ describe('the Replay / Time Machine bar through ChartPane.viewDo("replay") on th
     await vi.waitFor(() => expect(meta(pane)).toMatchObject({ index: 0, dateMs: Date.UTC(2026, 0, 1) }))
     await door(pane, { op: 'seekDate', ms: Date.UTC(2026, 0, 15) })
     await vi.waitFor(() => expect(meta(pane)).toMatchObject({ index: 14, dateMs: Date.UTC(2026, 0, 15), playing: false }))
+    // the day the replay STARTED at stays (the Scanner's chip keys on it); only the shown day moved
+    expect(state.current.replay).toMatchObject({ cutoff: day(14), origin: day(start) })
     await door(pane, { op: 'exit' })
     await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: false, playing: false, index: null }))
+    expect(bar()).toBeNull()
     // an exit's Undo re-enters at the exact bar it left
     await door(pane, { op: 'restore', index: 14 })
     await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: true, playing: false, index: 14 }))
   }, 30000)
 
-  it('the toolbar buttons and the door are ONE set of handlers: a click is read back the same way, and the door continues from it', async () => {
-    const pane = await mount()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Replay / Time Machine' })) })
-    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: true, index: Math.floor(N * 0.7) }))
-    await act(async () => { fireEvent.click(screen.getByTitle('Back 10')) })
-    await vi.waitFor(() => expect(meta(pane).index).toBe(Math.floor(N * 0.7) - 10))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '20×' })) })
-    await vi.waitFor(() => expect(meta(pane).speed).toBe(20))
-    await door(pane, { op: 'step', n: 1 })
-    await vi.waitFor(() => expect(meta(pane).index).toBe(Math.floor(N * 0.7) - 9))
-    await act(async () => { fireEvent.click(screen.getByText('Exit')) })
-    await vi.waitFor(() => expect(meta(pane).mode).toBe(false))
-  }, 30000)
-
   it('a play / pause / step outside replay does nothing (never enters it by accident); "play" never toggles the mode', async () => {
-    const pane = await mount()
+    const { pane } = await mount()
     for (const arg of [{ op: 'play' }, { op: 'pause' }, { op: 'step', n: 1 }, { op: 'speed', speed: 5 }, { op: 'exit' }]) await door(pane, arg)
     await new Promise(r => setTimeout(r, 50))
     expect(meta(pane)).toMatchObject({ mode: false, playing: false, index: null, speed: 1 })
@@ -120,69 +121,19 @@ describe('the Replay / Time Machine bar through ChartPane.viewDo("replay") on th
     await vi.waitFor(() => expect(meta(pane).mode).toBe(true))
     await door(pane, { op: 'play' })
     await vi.waitFor(() => expect(meta(pane).playing).toBe(true))
-    await door(pane, { op: 'play' })                                   // already playing: the play button is not pressed again
+    await door(pane, { op: 'play' })                                   // already playing: not pressed again
     await new Promise(r => setTimeout(r, 30))
-    expect(meta(pane)).toMatchObject({ mode: true, playing: true })
-    await door(pane, { op: 'enter' })                                  // already on: the toggle is not pressed (it would exit)
-    await new Promise(r => setTimeout(r, 30))
-    expect(meta(pane).mode).toBe(true)
-  }, 30000)
-
-  // AUDIT #1174 ruling 2: after the refactor (the inline arrows became replayToggle / replayPlayPause / replayStep /
-  // replayIndexChange), EVERY real button of the replay bar still makes the same change, read back the same way.
-  it('the REAL replay bar buttons after the refactor: Replay, ▶ / ⏸, ‹ › « », ⏮ ⏭, the scrubber, 1× / 5× / 20×, Exit', async () => {
-    const pane = await mount()
-    const click = (el) => act(async () => { fireEvent.click(el) })
-    await click(screen.getByRole('button', { name: 'Replay / Time Machine' }))
-    const start = Math.floor(N * 0.7)
-    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: true, playing: false, index: start }))
-    const playBtn = () => screen.getByTitle('Back 1').nextElementSibling          // the ▶ / ⏸ button (it has no title)
-    await click(playBtn())
-    await vi.waitFor(() => expect(meta(pane).playing).toBe(true))
-    await click(playBtn())
-    await vi.waitFor(() => expect(meta(pane).playing).toBe(false))
+    expect(meta(pane)).toMatchObject({ mode: true })
+    await door(pane, { op: 'pause' })
     const at = meta(pane).index
-    await click(screen.getByTitle('Fwd 1'))
-    await vi.waitFor(() => expect(meta(pane).index).toBe(at + 1))
-    await click(screen.getByTitle('Back 1'))
-    await vi.waitFor(() => expect(meta(pane).index).toBe(at))
-    await click(screen.getByTitle('Back 10'))
-    await vi.waitFor(() => expect(meta(pane).index).toBe(at - 10))
-    await click(screen.getByTitle('Fwd 10'))
-    await vi.waitFor(() => expect(meta(pane).index).toBe(at))
-    await click(screen.getByTitle('Restart from beginning'))
-    await vi.waitFor(() => expect(meta(pane).index).toBe(0))
-    await click(screen.getByTitle('Skip to end'))
-    await vi.waitFor(() => expect(meta(pane).index).toBe(N - 1))
-    await act(async () => { fireEvent.change(screen.getByTitle('Scrub timeline'), { target: { value: '12' } }) })
-    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ index: 12, dateMs: Date.UTC(2026, 0, 13) }))
-    // a step pauses a playing replay (the handler's own setReplayPlaying(false))
-    await click(playBtn())
-    await vi.waitFor(() => expect(meta(pane).playing).toBe(true))
-    await click(screen.getByTitle('Fwd 1'))
-    await vi.waitFor(() => expect(meta(pane).playing).toBe(false))
-    for (const s of [5, 20, 1]) {
-      await click(screen.getByRole('button', { name: `${s}×` }))
-      await vi.waitFor(() => expect(meta(pane).speed).toBe(s))
-    }
-    await click(screen.getByText('Exit'))
-    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ mode: false, playing: false, index: null }))
-    expect(screen.queryByTitle('Back 1')).toBeNull()                               // the replay bar is gone
+    await door(pane, { op: 'enter' })                                  // already on: nothing (it never re-starts the day)
+    await new Promise(r => setTimeout(r, 30))
+    expect(meta(pane)).toMatchObject({ mode: true, index: at })
   }, 30000)
 
-  // AUDIT #1174 ruling 5 — WHERE the Time Machine does not exist (so chartReplay.playback says "not available here"):
-  //  · Multi Chart cell: pages/charts/grid/GridChartCell.jsx:547 `showDrawingTools={false}` and :549 `hideReplay`; StockChart
-  //    mounts its primary ChartToolbar only inside `{showDrawingTools && (` (components/StockChart.jsx:20998), and the
-  //    toolbar draws the Replay button only when `{!hideReplay && onReplayToggle && (` (components/chart/ChartToolbar.jsx:1821).
-  //    The cell's Agent adapter (GridChartCell.jsx:266-291) has no `viewDo`, so host.charts.viewDo is false there too.
-  //  · Phone chart: pages/charts/mobile/MobileChartsApp.jsx:462 `mobileDrawBar: true` → StockChart passes
-  //    `hiddenHost={mobileDrawBar}` (StockChart.jsx:21064) → the toolbar renders `style={{ display: 'none' }}`
-  //    (ChartToolbar.jsx:1607): no visible Replay button. The phone ticker sheet passes `hideReplay: true`
-  //    (components/mobile/TickerHubSheet.jsx:154).
-  //  StockChart's replayCtlRef `can: !!showDrawingTools && !hideReplay && !mobileDrawBar` (StockChart.jsx:18507) encodes these.
-  it('no Replay button on this chart (a grid cell\'s profile, the phone shell): can is false and the door changes nothing', async () => {
+  it('no Replay door on this chart (a grid cell\'s profile, the phone shell, a page without the workspace): can is false and the door changes nothing', async () => {
     for (const props of [{ showDrawingTools: false }, { showDrawingTools: true, hideReplay: true }, { showDrawingTools: true, mobileDrawBar: true }]) {
-      const pane = await mount(props)
+      const { pane } = await mount(props)
       expect(meta(pane).can).toBe(false)
       await door(pane, { op: 'enter' })
       await new Promise(r => setTimeout(r, 50))
@@ -190,4 +141,94 @@ describe('the Replay / Time Machine bar through ChartPane.viewDo("replay") on th
       cleanup()
     }
   }, 40000)
+})
+
+describe('the step bar (owner 12-08: ‹ ▶ › speed │ date ✕)', () => {
+  it('‹ / › step ONE candle (the shared day moves to the previous / next loaded bar\'s own date); the date label follows', async () => {
+    const { pane, state } = await mount()
+    await door(pane, { op: 'seek', index: 0 })                          // (not on: ignored)
+    await door(pane, { op: 'enter' })
+    const start = Math.floor(N * 0.7)
+    await vi.waitFor(() => expect(bar()).toBeTruthy())
+    expect(within(bar()).getByText('Jan 29, 2026')).toBeTruthy()
+    await click(screen.getByRole('button', { name: 'Forward one candle' }))
+    await vi.waitFor(() => expect(meta(pane).index).toBe(start + 1))
+    expect(state.current.replay.cutoff).toBe(day(start + 1))
+    expect(within(bar()).getByText('Jan 30, 2026')).toBeTruthy()
+    await click(screen.getByRole('button', { name: 'Back one candle' }))
+    await click(screen.getByRole('button', { name: 'Back one candle' }))
+    await vi.waitFor(() => expect(meta(pane).index).toBe(start - 1))
+    expect(state.current.replay).toMatchObject({ cutoff: day(start - 1), load: day(start), origin: day(start) })
+    // ✕ exits the replay: every bar is back, the bar is gone
+    await click(screen.getByRole('button', { name: 'Exit replay' }))
+    await vi.waitFor(() => expect(meta(pane).mode).toBe(false))
+    expect(bar()).toBeNull()
+  }, 30000)
+
+  it('▶ plays one candle per tick at the chosen speed and STOPS at the newest bar there is; the speed is a dropdown', async () => {
+    const { pane } = await mount()
+    await door(pane, { op: 'enter' })
+    await vi.waitFor(() => expect(bar()).toBeTruthy())
+    // speed: the Signature dropdown (ChoiceMenu), 10 candles a second
+    await click(screen.getByRole('button', { name: 'Replay speed: 1x' }))
+    await click(screen.getByRole('option', { name: /10x/ }))
+    await vi.waitFor(() => expect(meta(pane).speed).toBe(10))
+    await door(pane, { op: 'seek', index: N - 4 })
+    await vi.waitFor(() => expect(meta(pane).index).toBe(N - 4))
+    await click(screen.getByRole('button', { name: 'Play' }))
+    await vi.waitFor(() => expect(meta(pane).playing).toBe(true))
+    await vi.waitFor(() => expect(meta(pane)).toMatchObject({ index: N - 1, playing: false }), { timeout: 4000 })
+    // at the newest bar: › and ▶ are off
+    expect(screen.getByRole('button', { name: 'Forward one candle' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Play' }).disabled).toBe(true)
+  }, 30000)
+
+  it('← / → step while replay is on; Space plays / pauses; a key typed in an input is not the replay\'s', async () => {
+    const { pane } = await mount()
+    await door(pane, { op: 'enter' })
+    const start = Math.floor(N * 0.7)
+    await vi.waitFor(() => expect(meta(pane).index).toBe(start))
+    await key('ArrowRight')
+    await vi.waitFor(() => expect(meta(pane).index).toBe(start + 1))
+    await key('ArrowLeft')
+    await key('ArrowLeft')
+    await vi.waitFor(() => expect(meta(pane).index).toBe(start - 1))
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    await key('ArrowRight', input)
+    await key('ArrowLeft', input)
+    await new Promise(r => setTimeout(r, 50))
+    expect(meta(pane).index).toBe(start - 1)
+    input.remove()
+    await key(' ')
+    await vi.waitFor(() => expect(meta(pane).playing).toBe(true))
+    await key(' ')
+    await vi.waitFor(() => expect(meta(pane).playing).toBe(false))
+  }, 30000)
+
+  it('outside replay ← / → are not the replay\'s (nothing starts)', async () => {
+    const { pane } = await mount()
+    await key('ArrowRight')
+    await key('ArrowLeft')
+    await new Promise(r => setTimeout(r, 50))
+    expect(meta(pane).mode).toBe(false)
+  }, 30000)
+})
+
+describe('the toolbar\'s Replay button (owner 12-08: "replace it")', () => {
+  it('opens the workspace\'s date replay (Tools → Replay\'s dialog); the old index-based controls are gone', async () => {
+    const onOpenReplay = vi.fn()
+    await mount({ showDrawingTools: true }, { onOpenReplay })
+    const btn = screen.getByRole('button', { name: 'Replay' })
+    await click(btn)
+    expect(onOpenReplay).toHaveBeenCalledTimes(1)
+    for (const t of ['Back 10', 'Fwd 10', 'Restart from beginning', 'Skip to end', 'Scrub timeline']) expect(screen.queryByTitle(t)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Replay / Time Machine' })).toBeNull()
+    expect(screen.queryByText(/^REPLAY \d+%$/)).toBeNull()
+  }, 30000)
+
+  it('no workspace replay (Model Book, a journal embed): no Replay button at all', async () => {
+    await mount({ showDrawingTools: true }, { onOpenReplay: null })
+    expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull()
+  }, 30000)
 })

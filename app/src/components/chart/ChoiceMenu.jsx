@@ -8,7 +8,9 @@ import { createPortal } from 'react-dom'
 import styles from './ChoiceMenu.module.css'
 
 // `ariaNote` (optional) is appended to the accessible name, e.g. "(coming soon)" on a disabled preview.
-export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, ariaNote, title, disabled = false, guide }) {
+// `btnClassName` (optional) adds a class to the button (a compact seat, e.g. the replay step bar); `heading` (optional)
+// is a small grey group label above the options (UCT Signature menus label groups instead of drawing dividers).
+export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, ariaNote, title, disabled = false, guide, btnClassName = '', heading = null }) {
   const cur = options.find((o) => String(o.value) === String(value)) || options[0] || { label: '' }
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState(null)
@@ -22,11 +24,11 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
     const doc = btnRef.current.ownerDocument
     const win = doc.defaultView || window
     const W = Math.max(160, Math.round(r.width))
-    const H = Math.min(320, options.length * 32 + 12)
+    const H = Math.min(320, options.length * 32 + 12 + (heading ? 26 : 0))
     const left = Math.max(6, Math.min(r.right - W, win.innerWidth - W - 6))
     const top = r.bottom + 4 + H > win.innerHeight - 6 ? Math.max(6, r.top - 4 - H) : r.bottom + 4
     setPos({ left: Math.round(left), top: Math.round(top), width: W, target: doc.body })
-  }, [open, options.length])
+  }, [open, options.length, heading])
 
   useEffect(() => {
     if (!open) return undefined
@@ -66,7 +68,7 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
       <button
         ref={btnRef}
         type="button"
-        className={`${styles.btn}${open ? ' ' + styles.btnOn : ''}`}
+        className={`${styles.btn}${open ? ' ' + styles.btnOn : ''}${btnClassName ? ' ' + btnClassName : ''}`}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onKeyDown}
         aria-haspopup="listbox"
@@ -95,6 +97,7 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
           data-chart-portal-popup="choice-menu"
           onKeyDown={onKeyDown}
         >
+          {heading && <div className={styles.heading} aria-hidden="true">{heading}</div>}
           {options.map((o, i) => {
             const on = String(o.value) === String(value)
             return (

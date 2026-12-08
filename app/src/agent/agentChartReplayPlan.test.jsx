@@ -49,7 +49,7 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 const { registerBuiltins } = await import('./builtins')
 const { setupPanel, ONE } = await import('./testing/panelHarness')
 const { REPLAY_ACTION } = await import('./capabilities/chartReplay')
-const { default: ChartPane } = await import('../components/chart/pane/ChartPane')
+const { ReplayHost } = await import('../components/chart/pane/replayHostHarness')
 const { AuthContext } = await import('../context/AuthContext')
 registerBuiltins()
 
@@ -66,10 +66,11 @@ afterEach(() => { vi.restoreAllMocks(); cleanup() })
 
 const R = (args) => ({ action: REPLAY_ACTION, target: 'c', args: { bars: null, date: null, speed: null, ...args } })
 
-/** The board's chart 'c' wired to a mounted REAL ChartPane (its view read-out and its view door), as ChartWidget's adapter is. */
+/** The board's chart 'c' wired to a mounted REAL ChartPane (its view read-out and its view door), as ChartWidget's adapter is,
+ *  inside the stand-in for the workspace's date replay (pane/replayHostHarness.jsx: the step bar's doors). */
 async function realChart(h) {
   const pane = createRef()
-  render(<AuthContext.Provider value={{ user: { id: 1, role: 'member' }, plan: 'free', isPaid: false, loading: false }}><ChartPane ref={pane} sym="NVDA" tf="D" onTfChange={() => {}} stockChartProps={{ showDrawingTools: true }} /></AuthContext.Provider>)
+  render(<AuthContext.Provider value={{ user: { id: 1, role: 'member' }, plan: 'free', isPaid: false, loading: false }}><ReplayHost ref={pane} sym="NVDA" tf="D" stockChartProps={{ showDrawingTools: true }} /></AuthContext.Provider>)
   await vi.waitFor(() => expect(pane.current?.getDateMeta?.()?.replay?.total).toBe(N), { timeout: 8000 })
   const base = h.charts, read = base.read, list = base.list
   const calls = []
@@ -99,15 +100,15 @@ describe('a multi-op replay plan on ONE chart, through the real panel and the re
       // BOTH: enter, then the step on the replay as it is NOW (on), read back at exactly 70% + 5
       expect(c.calls).toEqual([['replay', { op: 'enter' }], ['replay', { op: 'step', n: 5 }]])
       await vi.waitFor(() => expect(c.meta()).toMatchObject({ mode: true, playing: false, index: start + 5 }))
-      expect(text).toMatch(/Started the bar replay/)
+      expect(text).toMatch(/Started Replay/)
       expect(text).toMatch(/Stepped the bar replay forward 5 bars/)
     } else {
       // STOPPED after the first, honestly: the replay is on at its start bar, and the step is said not done
       expect(c.calls).toEqual([['replay', { op: 'enter' }]])
       expect(c.meta()).toMatchObject({ mode: true, index: start })
-      expect(text).toMatch(/Started the bar replay/)
+      expect(text).toMatch(/Started Replay/)
       expect(text).not.toMatch(/Stepped the bar replay/)
-      expect(text).toMatch(/one replay control at a time|isn’t in bar replay|didn’t|not done|couldn/i)
+      expect(text).toMatch(/one replay control at a time|Replay isn’t on|didn’t|not done|couldn/i)
     }
   }, 40000)
 
@@ -126,7 +127,7 @@ describe('a multi-op replay plan on ONE chart, through the real panel and the re
       expect(c.calls).toEqual([['replay', { op: 'enter' }]])
       expect(c.meta()).toMatchObject({ mode: true, speed: 1 })
       expect(text).not.toMatch(/Set the bar replay to 5×/)
-      expect(text).toMatch(/one replay control at a time|isn’t in bar replay|didn’t|not done|couldn/i)
+      expect(text).toMatch(/one replay control at a time|Replay isn’t on|didn’t|not done|couldn/i)
     }
   }, 40000)
   it('Undo of the two-op plan runs each step’s own way back, in reverse: the scrubber back, then the replay off', async () => {
@@ -148,8 +149,8 @@ describe('a multi-op replay plan on ONE chart, through the real panel and the re
     const realNow = Date.now
     let t = realNow()
     vi.spyOn(Date, 'now').mockImplementation(() => { t += 2000; return t })      // the 10s read-back wait passes at once
-    p.st.envelopes.push(p.env('apply', [R({ op: 'enter' }), R({ op: 'forward', bars: 5 }), R({ op: 'speed', speed: 20 })]))
-    await say('start the bar replay, step forward 5 bars and play at 20x')
+    p.st.envelopes.push(p.env('apply', [R({ op: 'enter' }), R({ op: 'forward', bars: 5 }), R({ op: 'speed', speed: 10 })]))
+    await say('start the bar replay, step forward 5 bars and play at 10x')
     await vi.waitFor(() => expect(c.meta().mode).toBe(true))
     expect(c.calls.map(([, a]) => a.op)).toEqual(['enter', 'step'])           // the speed after the failed step is never pressed
     expect(c.meta()).toMatchObject({ index: Math.floor(N * 0.7), speed: 1 })
@@ -158,7 +159,7 @@ describe('a multi-op replay plan on ONE chart, through the real panel and the re
     expect(text).toMatch(/did 1 of the 3 steps you asked for, then the next one did not take effect on the chart, so I stopped there/)
     expect(text).toMatch(/the bar replay is on, paused at 1×, bar 29 of 40/)
     expect(text).not.toMatch(/nothing was left changed/)
-    expect(text).not.toMatch(/Stepped the bar replay forward 5 bars \(now|Set the bar replay to 20×/)
+    expect(text).not.toMatch(/Stepped the bar replay forward 5 bars \(now|Set the bar replay to 10×/)
     // AUDIT partial-failure ruling — the runtime's EXISTING convention for a step whose own earlier part landed
     // (indicatorAuthoring.js:774-779 keptNote + unreverted; runtime.js:96-100 a failed plan is `undo: null`):
     // NO automatic rollback (the replay stays on: no exit was pressed), NO Undo, and the receipt says how to get back
