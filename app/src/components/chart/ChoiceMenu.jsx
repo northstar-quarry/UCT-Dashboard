@@ -37,8 +37,12 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
       if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return
       setOpen(false)
     }
+    // Escape closes the list even when focus never reached the button (a host such as the replay bar keeps
+    // focus on the chart so its arrow keys keep working).
+    const onEsc = (e) => { if (e.key === 'Escape') setOpen(false) }
     doc.addEventListener('mousedown', onDown, true)
-    return () => doc.removeEventListener('mousedown', onDown, true)
+    doc.addEventListener('keydown', onEsc)
+    return () => { doc.removeEventListener('mousedown', onDown, true); doc.removeEventListener('keydown', onEsc) }
   }, [open])
 
   const openMenu = () => {
