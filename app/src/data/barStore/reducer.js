@@ -51,6 +51,7 @@ import { isSaneLivePriceFor } from '../../components/chart/liveTickBaseline'
 import {
   mergePushBar, reconcileWithServerTail, foldPrice, provisionalOpen, isCompleteOhlc,
 } from '../../lib/liveBarMerge'
+import { seriesIsSigned } from './seriesDomain'
 import {
   ACTION, DEV_SRC, isDateTf, parseKey, dateLabelToUnix,
 } from './types'
@@ -159,7 +160,10 @@ function toBar(r, tf, extra) {
   if (!r || typeof r !== 'object') return null
   const t = normT(r.t ?? r.time, tf)
   const o = Number(r.o ?? r.open), h = Number(r.h ?? r.high), l = Number(r.l ?? r.low), c = Number(r.c ?? r.close)
-  if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c })) return null
+  // ⛔⛔ (2026-12-07, owner: NYAD never below zero) ANY FINITE SERVER ROW IS A BAR. Price sanity (a non-positive price
+  // dropped) is the server's (`bars_fetch._fmt_sqlite_bars`); a breadth count is signed, and the positive-only rule here
+  // dropped 3,307 of NYAD's 4,399 days. Not by registry: a row must not depend on whether the registry has landed.
+  if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) return null
   return { t, o, h, l, c, v: _vol(r.v ?? r.volume), ...extra }
 }
 
@@ -470,11 +474,16 @@ function ingestRows(raw, state, extra) {
 
 // ── identity (S7) ────────────────────────────────────────────────────────────
 
-function _cacheKeyParts(ck) {
+// ⛔⛔ (2026-12-06, owner: NSAD daily blank while the server sent 600 bars) THE TICKER IS THE MIDDLE, READ FROM BOTH
+// ENDS. The server's key is `<version>:<TICKER>:<tf>:<grid>` (`bar_contract.cache_key`), and a breadth or market-indicator
+// id carries its own colon (`NASDAQ:NA`, `US:MCO`). Reading `parts[1]` / `parts[2]` turned `b1:NASDAQ:NA:D:plain` into
+// ticker `NASDAQ`, tf `NA`, so every answer for a colon id was judged foreign and dropped. Version, tf and grid never
+// hold a colon, so they are the first part and the last two; everything between is the ticker.
+export function _cacheKeyParts(ck) {
   if (typeof ck !== 'string') return null
   const parts = ck.split(':')
   if (parts.length < 4) return null
-  return { ticker: parts[1].toUpperCase(), tf: parts[2], grid: parts.slice(3).join(':') }
+  return { ticker: parts.slice(1, -2).join(':').toUpperCase(), tf: parts[parts.length - 2], grid: parts[parts.length - 1] }
 }
 
 /** True when `obj` (payload/frame) names a different series than `state.key`. */
@@ -1067,7 +1076,7 @@ function applyRest(state, action, ctx, kind) {
   if (devIn) {
     if (!dev || devIn.t > dev.t) {
       if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
-      const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym })
+      const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
       dev = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
     } else if (devIn.t === dev.t) {
       const shown = dev   // the forming bar as painted before this answer
@@ -1081,7 +1090,7 @@ function applyRest(state, action, ctx, kind) {
         // unverified / delta-deadline / stale-swr serve): H/L merge monotonically (S4 — a
         // developing bar's high never falls, its low never rises), volume never falls. Only a
         // bar live ticks have touched since (`ticked`) keeps its close (Writer D's rule below).
-        const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym })
+        const nb = mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
         const srv = nb.kind === 'drop' ? null : fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
         const vt = numOrNull(p.verified_through)
         const covers = finite(dev.seenAt) && vt != null && vt >= dev.seenAt
@@ -1090,7 +1099,7 @@ function applyRest(state, action, ctx, kind) {
         })
       } else if (devIn.legacy && !finite(dev.rev)) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
-        const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym })
+        const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
         dev = fromChartDev(r.bar, dev.rev, dev.src === DEV_SRC.TICK || dev.src === DEV_SRC.LOCAL ? DEV_SRC.SERVER : dev.src)
       } else if (dev.provisional || dev.ticked || revOf(devIn.rev) > revOf(dev.rev)) {
         // ⛔ (2026-11-28, review of #2956, F2) AN ANSWER OLDER THAN THE LAST TICK NEVER MOVES THE CLOSE BACK. The edge
@@ -1098,7 +1107,7 @@ function applyRest(state, action, ctx, kind) {
         // time it was merged as newer and its close replaced the live one until the next tick. The answer's as-of time
         // (`_asOfMs`, utils/prefetchBars _chartLaneFetch) orders it against the bar's last trade (mergePushBar `older`).
         const asOf = numOrNull(p._asOfMs)
-        const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
+        const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym), ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
         // (review of #2967) `asOf` is serverNow() at the send, an ESTIMATE that can run ahead of the trade clock: it ORDERS
         // the answer and is never kept as the bar's trade time. Left on the bar, a real tick traded between the send and
         // the estimate was judged older and its close dropped. The bar keeps its last REAL trade time (the answer's own, if newer).
@@ -1292,7 +1301,7 @@ export function lakeCopyAddsNothing(state, raw) {
     if (!r || typeof r !== 'object') continue
     const t = normT(r.t ?? r.time, tf)
     const o = Number(r.o ?? r.open), h = Number(r.h ?? r.high), l = Number(r.l ?? r.low), c = Number(r.c ?? r.close)
-    if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c })) continue
+    if (!finite(t) || !isCompleteOhlc({ open: o, high: h, low: l, close: c }, { signed: true })) continue   // toBar's rule
     if (intraday && offGrid(t, tf)) return false
     let lo = 0, hi = held.length - 1, at = -1
     while (lo <= hi) {
@@ -1458,7 +1467,7 @@ function _applyLocal(state, action, ctx, source) {
   let st = { ...working, bars, sealedSpans: spans }
   if (devIn && (!dev || devIn.t > dev.t)) {
     if (dev) { ({ bars } = closeDeveloping(st, bars)); st = { ...st, bars } }
-    dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym }).bar, devIn.rev, DEV_SRC.LOCAL)
+    dev = fromChartDev(mergePushBar(null, toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) }).bar, devIn.rev, DEV_SRC.LOCAL)
     // When the copy was READ (the cache record's savedAt, unix s): what a server answer must be
     // verified through to replace its extremes (applyRest, restored forming bar).
     const seenMs = numOrNull(p.saved_at ?? p.savedAt)
@@ -1579,7 +1588,7 @@ function applyPush(state, action, ctx, isFinal) {
       const shut = closeDeveloping(st, bars)
       return finalize(state, { bars: mergeRows({ ...st, bars: shut.bars }, [row]), developing: null, ...closed }, ctx)
     }
-    const m = mergePushBar(toChartBar(dev, sym), inc, { sym, final, tradeTs: f.tradeTs })
+    const m = mergePushBar(toChartBar(dev, sym), inc, { sym, final, tradeTs: f.tradeTs, signed: seriesIsSigned(sym) })
     if (m.kind !== 'update') return state
     const rev = Math.max(revOf(dev.rev), revOf(f.rev))
     if (final) {
@@ -1595,7 +1604,7 @@ function applyPush(state, action, ctx, isFinal) {
     const row = { t: f.t, o: f.o, h: f.h, l: f.l, c: f.c, v: f.v, rev: f.rev, fin: true, src: 'final' }
     return finalize(state, { bars: mergeRows({ ...st, bars }, [row]), developing: null }, ctx)
   }
-  const m = mergePushBar(null, inc, { sym, tradeTs: f.tradeTs })
+  const m = mergePushBar(null, inc, { sym, tradeTs: f.tradeTs, signed: seriesIsSigned(sym) })
   if (m.kind !== 'new') return state
   return finalize(state, { bars, developing: fromChartDev(m.bar, f.rev, DEV_SRC.PUSH) }, ctx)
 }

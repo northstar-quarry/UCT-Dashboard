@@ -1,0 +1,86 @@
+{
+  "support": {
+    "color": "#3fb950",
+    "width": 1.25,
+    "opacity": 0.85,
+    "band_fill": 0.1
+  },
+  "resistance": {
+    "color": "#f0716b",
+    "width": 1.25,
+    "opacity": 0.85,
+    "band_fill": 0.1
+  },
+  "trend": {
+    "color": "#58a6ff",
+    "width": 1.5,
+    "channel_fill": 0.06,
+    "broken_dash": [
+      5,
+      3
+    ],
+    "broken_opacity": 0.5
+  },
+  "pattern": {
+    "color": "#d2a8ff",
+    "width": 1.25,
+    "base_dash": [
+      4,
+      3
+    ],
+    "fill": 0
+  },
+  "pivot": {
+    "color": "#e3b341",
+    "width": 1.25,
+    "dash": [
+      5,
+      3
+    ]
+  },
+  "setup": {
+    "color": "#e3b341",
+    "glyph": "triangle-up",
+    "at": "low"
+  },
+  "candle_bull": {
+    "color": "#3fb950",
+    "glyph": "triangle-up",
+    "at": "low"
+  },
+  "candle_bear": {
+    "color": "#f0716b",
+    "glyph": "triangle-down",
+    "at": "high"
+  },
+  "candle_now": {
+    "outline": "#ffffff",
+    "outline_width": 1
+  },
+  "cycle": {
+    "color": "#c9d1d9",
+    "glyph": "arrow"
+  },
+  "ema10": {
+    "color": "#c9d1d9",
+    "width": 1,
+    "opacity": 0.45
+  },
+  "ema20": {
+    "color": "#8b949e",
+    "width": 1,
+    "opacity": 0.45
+  },
+  "gap": {
+    "color": "#8b949e",
+    "fill": 0.15,
+    "target_line_opacity": 0.6,
+    "min_height_px": 3
+  },
+  "label": {
+    "size_px": 11,
+    "tag_size_px": 10.5,
+    "tag_weight": 600,
+    "halo": "#0d1117"
+  }
+}

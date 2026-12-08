@@ -89,6 +89,7 @@ export default function ColumnsMenu({
   openClassName = '',
   chevronClassName = '',
   columnTag = null,
+  onAddCustom = null,
 }) {
   const {
     activePreset, presetNames, hidden, isEdited, differsFromDefault,
@@ -358,6 +359,13 @@ export default function ColumnsMenu({
               )
             })}
           </div>
+          {onAddCustom && (
+            <button type="button" className={`${s.row} ${s.add}`} data-nav data-testid="breadth-add-custom-column"
+              onClick={() => { close(); onAddCustom() }}
+              title="Describe a breadth reading in plain English: it becomes a column with its history, live today">
+              <span className={s.chk} aria-hidden="true">+</span>Add your own column…
+            </button>
+          )}
           <div className={s.foot}>
             <button type="button" className={s.quiet} disabled={!differsFromDefault} onClick={resetActive}
               title={differsFromDefault ? 'Show the UCT Core columns again' : 'Already showing UCT Core'}>Reset to UCT Core</button>

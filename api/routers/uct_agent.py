@@ -231,6 +231,17 @@ def routing_v2_enabled() -> bool:
     return str(os.environ.get(ROUTING_V2_ENV) or "").strip().lower() not in ("0", "false", "off", "no")
 
 
+#: CARRY-OVER TOOLS (2026-12-07, app/src/agent/carryover.js): OFF unless set to 1/true/on/yes. On, the browser's planner-v1
+#: request also carries the tools the member's LAST turn planned or ran. It changes the tool set of follow-ups, so it is
+#: off by default and switched on only with the owner's authorization; off, the config body is byte for byte master's
+#: (the key is absent) and so is every request.
+CARRYOVER_ENV = "UCT_AGENT_CARRYOVER"
+
+
+def carryover_enabled() -> bool:
+    return str(os.environ.get(CARRYOVER_ENV) or "").strip().lower() in ("1", "true", "on", "yes")
+
+
 @router.get("/api/agent/config")
 def agent_config(user: dict = Depends(require_admin_dark)):
     """What the browser needs to know about this server's Agent: whether turns stream, and whether it serves
@@ -254,7 +265,12 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **_ledger_config(user),
             # Research S4-1: studies on for THIS admin (UCT_AGENT_STUDY=1 and listed in UCT_AGENT_STUDY_USERS): the key is
             # ABSENT otherwise, so this body is byte for byte master's for every other caller
-            **_study_config(user)}
+            **_study_config(user),
+            # carry-over tools (UCT_AGENT_CARRYOVER, default OFF): the key is ABSENT while off, so this body is master's
+            **({"carryover": True} if carryover_enabled() else {}),
+            # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
+            # browser sends no `choose` and the manifest is master's
+            **({"choose_lines": True} if turn.choose_lines_enabled() else {})}
 
 
 def _study_config(user: dict) -> dict:

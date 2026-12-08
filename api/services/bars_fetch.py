@@ -3797,23 +3797,50 @@ _OVERLAP_MIN_SHARED = 5
 _OVERLAP_RECENT_SESSIONS = 2
 
 
+# The newest bars of a payload that must agree with the stored anchor (see `_desc_chain_valid`).
+_ANCHOR_AGREE_BARS = 10
+
+
 def _desc_chain_valid(bars, anchor) -> bool:
-    """The chained per-bar check run NEWEST → OLDEST, seeded with `anchor` (the stored
-    tail's close). Each bar's CLOSE is compared to the next-newer bar's OPEN (the bar is
-    handed to `validate_bar` with o/c swapped, so the same rules apply mirrored), and the
-    reference walks back only across valid bars. ≥ `_PARTIAL_VALIDATION_THRESHOLD` valid
-    passes — the threshold `_payload_passes_validation` uses."""
+    """The chained per-bar check run NEWEST → OLDEST. Each bar's CLOSE is compared to the next-newer bar's OPEN
+    (the bar is handed to `validate_bar` with o/c swapped, so the same rules apply mirrored). ≥
+    `_PARTIAL_VALIDATION_THRESHOLD` valid passes — the threshold `_payload_passes_validation` uses.
+
+    ⭐ (2026-12-07) THE REFERENCE WALKS BACK ACROSS EVERY BAR, valid or not: each step is judged against its
+    NEIGHBOUR. It used to move only across valid bars, so one refused bar (a thin ticker's 300-share bar 6% from its
+    neighbour) froze the reference; the price then drifted away from it and every older bar failed against a price
+    weeks newer. Production 2026-12-07: the whole intraday history of thin tickers was refused on every fetch with
+    the newest bar EQUAL to the stored close (CDLR, GMM, QH, HCAI, EYPT, DOX 15m); on real bars the frozen walk
+    passed 38-43% of CDLR/DOX and the neighbour walk 100%.
+    "Agrees with today" is asked separately and first: at least half of the newest `_ANCHOR_AGREE_BARS` closes are
+    within the deviation limit (50%) of `anchor` (the stored close), so a payload on another price basis is still
+    refused whole, and one phantom newest bar is not. The 5% low-volume rule is a NEIGHBOUR rule and is not asked of
+    the anchor: the stored close can be days old, and a thin ticker 12% from it is an ordinary gap (production
+    2026-12-07: HOOC, MPWC, EHCC, CPU, CRUC refused all session for it)."""
+    rows = [b for b in bars if isinstance(b, dict)]
+    if not rows:
+        return False
+    if anchor is not None and anchor > 0:
+        head = rows[-_ANCHOR_AGREE_BARS:]
+        agree = 0
+        for b in head:
+            try:
+                if abs(float(b.get("c")) - anchor) / anchor <= _bar_validation._DEVIATION_THRESHOLD:
+                    agree += 1
+            except (TypeError, ValueError):
+                pass
+        if agree * 2 < len(head):
+            return False
     pc = anchor
-    valid = total = 0
-    for bar in reversed(bars):
-        if not isinstance(bar, dict):
-            continue
-        total += 1
+    valid = 0
+    for bar in reversed(rows):
         ok, _ = _bar_validation.validate_bar(dict(bar, o=bar.get("c"), c=bar.get("o")), prior_close=pc)
         if ok:
             valid += 1
-            pc = bar.get("o", pc)
-    return total > 0 and (valid / total) >= _PARTIAL_VALIDATION_THRESHOLD
+        nxt = bar.get("o")
+        if isinstance(nxt, (int, float)) and nxt > 0:
+            pc = nxt
+    return (valid / len(rows)) >= _PARTIAL_VALIDATION_THRESHOLD
 
 
 def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
@@ -3857,6 +3884,53 @@ def _overlap_disagrees(ticker: str, src_tf: str, bars) -> bool:
         return False
 
 
+# ⭐ (2026-12-07) THE ANCHOR MUST BE NEAR THE PAYLOAD'S NEWEST BAR. The chain below takes the stored tail's close as
+# "today". A tail weeks old is not today: once the price is 5% away from it every bar under 1,000 shares fails the
+# low-volume gate against it (50% away: every bar), the payload is refused, nothing is stored and the tail stays
+# stale, so every later fetch meets the same anchor. Production 2026-12-07: seven liquid tickers were served intraday
+# bars ending weeks to months ago beside a current daily, with "all sources failed validation" logged on every fetch.
+# A stored close this far (or less) before the payload's newest bar may speak for it: a long weekend plus a holiday.
+_ANCHOR_NEAR_S = int(float(_os.environ.get("BARS_ANCHOR_NEAR_DAYS", "5")) * 86400)
+
+
+def _payload_anchor(ticker: str, src_tf: str, anchor_tfs, bars):
+    """The stored close the backward chain starts from, or None: the newest stored row of `src_tf` (then of each of
+    `anchor_tfs`) when it is within `_ANCHOR_NEAR_S` of the payload's newest bar; else the stored DAILY's newest
+    close when its date is; else None (the chain starts at the payload's own newest bar, and `_overlap_disagrees`
+    still refuses another basis). Never raises."""
+    try:
+        newest = int(bars[-1]["t"])
+    except Exception:                      # noqa: BLE001
+        newest = None
+    t_up = str(ticker).upper()
+    for tf_ in (src_tf, *anchor_tfs):
+        try:
+            rows = _sqlite.get_bars(t_up, tf_, 1)
+        except Exception:                  # noqa: BLE001
+            rows = None
+        if not rows:
+            continue
+        try:
+            # (a payload that ends AT or BEFORE the stored tail, a deep scroll-back answer, keeps the tail as its anchor)
+            if newest is None or newest - int(rows[0][0]) <= _ANCHOR_NEAR_S:
+                return float(rows[0][4])
+        except Exception:                  # noqa: BLE001
+            return None
+        break                              # a stale tail: the daily below, never an older derived series
+    else:
+        return None                        # nothing stored at all: no anchor, as before
+    try:
+        day = _sqlite.get_bars(t_up, "D", 1)
+        if day:
+            ymd = int(day[0][0])
+            d_end = datetime(ymd // 10000, ymd // 100 % 100, ymd % 100, tzinfo=timezone.utc).timestamp() + 86400
+            if abs(newest - d_end) <= _ANCHOR_NEAR_S:
+                return float(day[0][4])
+    except Exception:                      # noqa: BLE001
+        pass
+    return None
+
+
 def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) -> bool:
     """THE validity question for an intraday provider payload (`fetch_with_validation`'s
     `validate_for`).
@@ -3876,14 +3950,27 @@ def _intraday_payload_valid(ticker: str, src_tf: str, payload, anchor_tfs=()) ->
     bars = [b for b in (bars or []) if isinstance(b, dict) and isinstance(b.get("t"), (int, float))]
     if not bars:
         return False
-    anchor = None
-    for tf_ in (src_tf, *anchor_tfs):
-        anchor = _last_known_close(ticker, tf_)
-        if anchor is not None:
-            break
+    anchor = _payload_anchor(ticker, src_tf, anchor_tfs, bars)
+    # (2026-12-07) a payload that HAD bars and is refused says which rule refused it: "all sources failed validation"
+    # alone could not tell a refusal from an empty answer (TCBI, KOYN: stale beside a current daily, cause not known)
     if not _desc_chain_valid(bars, anchor):
+        _note_refused(ticker, src_tf, "chain", bars, anchor)
         return False
-    return not _overlap_disagrees(ticker, src_tf, bars)
+    if _overlap_disagrees(ticker, src_tf, bars):
+        _note_refused(ticker, src_tf, "overlap", bars, anchor)
+        return False
+    return True
+
+
+def _note_refused(ticker, src_tf, rule, bars, anchor) -> None:
+    """One log line for a refused intraday payload. Never raises."""
+    try:
+        import logging as _lg
+        _lg.getLogger(__name__).warning(
+            "[bars-refused] %s tf=%s rule=%s bars=%d newest_t=%s newest_c=%s anchor=%s",
+            ticker, src_tf, rule, len(bars), bars[-1].get("t"), bars[-1].get("c"), anchor)
+    except Exception:                      # noqa: BLE001 - a log line only
+        pass
 
 
 def _fetch_intraday(ticker: str, tf: str, max_bars: int) -> list[dict]:
@@ -5143,9 +5230,44 @@ def read_newest(ticker: str, tf: str, n: int, with_raw: bool = False):
     called partial and refetched on every poll. The hole behind a cut is filled by the
     chart's own scroll-back (`to=`, `_fill_to_window`) and the background deepfill."""
     t = str(ticker).upper()
-    raw = _sqlite.get_bars(t, tf, n)
-    rows = _contiguous_tail(t, tf, raw)
-    return (rows, len(raw or ())) if with_raw else rows
+    # ⭐ (2026-12-07) THE NEWEST `n` ROWS THE SERVE PATH KEEPS. `_fmt_sqlite_bars` drops an equity's rows outside its
+    # extended session (20:00-04:00 ET, weekends, holidays), and the store holds such rows (overnight prints). Read
+    # first and clamped after, a small ask was emptied all night (production 2026-12-07 08:08Z: AAPL tf=5 bars=60 -> 0
+    # rows, MSFT -> 1; the chart's ~1,152-row ask lost ~90) while the depth test called the series whole. So the rows
+    # the clamp would drop are dropped HERE and the read goes deeper while the store has more (bounded:
+    # `_READ_NEWEST_CAP`). `stored_n` counts the kept rows: the depth a chart can draw. No off-session rows: one read.
+    clamp = False
+    if tf in _INTRADAY_TFS_SET and n > 0:
+        try:
+            clamp = not _clamp_exempt(t)       # the serve path's own switch (`_fmt_sqlite_bars`): one answer for both
+        except Exception:                  # noqa: BLE001 - a clamp that cannot be read: the read as it was
+            clamp = False
+    k, cap = n, _READ_NEWEST_CAP(n)
+    while True:
+        raw = _sqlite.get_bars(t, tf, k)
+        if not clamp or not raw:
+            kept = raw
+            break
+        try:
+            kept = [r for r in raw if in_extended_session(r[0])]
+        except Exception:                  # noqa: BLE001 - an unreadable stamp: the rows as read
+            kept = raw
+            break
+        if len(kept) == len(raw):
+            kept = raw                     # (the common case: the very list the store returned)
+            break
+        if len(kept) >= n or len(raw) < k or k >= cap:
+            break
+        k = min(cap, max(k * 2, k + (n - len(kept)) * 2))
+    if kept and len(kept) > n:
+        kept = kept[-n:]
+    rows = _contiguous_tail(t, tf, kept)
+    return (rows, len(kept or ())) if with_raw else rows
+
+
+def _READ_NEWEST_CAP(n: int) -> int:
+    """How deep `read_newest` may read for an ask of `n` while off-session rows stand in the way."""
+    return max(int(n) * 4, int(n) + 2000)
 
 
 def _et_day_bounds(ymd: str) -> tuple[int, int]:

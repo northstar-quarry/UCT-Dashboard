@@ -22,6 +22,7 @@ import { getExtSessionCached } from '../../utils/extSession'
 import { getSnapshot as getLivePriceStoreSnapshot } from '../../hooks/livePriceStore'
 import { _packStillIngesting, joinPendingBars } from '../../utils/prefetchBars'
 import { isCompleteOhlc } from '../../lib/liveBarMerge'
+import { seriesIsSigned } from '../../data/barStore/seriesDomain'
 import { idbGet, idbPut, mergeDelta, _closeMismatch, _findRecentBarByT, idbGetHistory } from '../../utils/barsIDB'
 import { prependOlder, PREFETCH_WINDOWS, HISTORY_PREFETCH_TARGET_BARS, historyReachesTail, historyLagsTail } from '../../utils/historyPrepend'
 import { memPeek, memPut, memPeekSavedAt } from '../../utils/barsMemCache'
@@ -1560,7 +1561,7 @@ export function useLegacyChartBars({
       const lb = lastBarRef.current
       const lt = (lb && lastBarSymRef.current === s0 && Number.isFinite(lb.time)) ? fromChartTime(lb.time) : null
       const tail = bars0[bars0.length - 1]
-      if (lt != null && isCompleteOhlc(lb) && tail && lt >= tail.t) {
+      if (lt != null && isCompleteOhlc(lb, { signed: seriesIsSigned(sym) }) && tail && lt >= tail.t) {
         const live = { t: lt, o: lb.open, h: lb.high, l: lb.low, c: lb.close, v: Number(lb.volume) || 0 }
         bars0 = lt === tail.t ? bars0.slice(0, -1).concat([{ ...live, v: Math.max(live.v, Number(tail.v) || 0) }]) : bars0.concat([live])
       }

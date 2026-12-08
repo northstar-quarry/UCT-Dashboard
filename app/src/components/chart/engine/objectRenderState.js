@@ -64,6 +64,10 @@ export const OBJECT_DEFAULTS = Object.freeze({
     position: 'top_right', bgcolor: 'transparent', frame_width: 0, border_width: 0,
   }),
   linefill: Object.freeze({ ...BASE_NAMED.linefill }),
+  // ⭐⭐ ENGINE 102 — Pine's `polyline.new` defaults: straight, open, solid, 1 px, no fill
+  polyline: Object.freeze({
+    xloc: 'bar_index', curved: false, closed: false, line_style: 'solid', line_width: 1, ...BASE_NAMED.polyline,
+  }),
 })
 
 const defaultsMemo = new Map()
@@ -79,7 +83,7 @@ export function objectDefaultsFor(pineVersion) {
   const hit = defaultsMemo.get(memoKey)
   if (hit) return hit
   const out = {}
-  for (const family of ['line', 'label', 'box', 'table', 'linefill', 'cell']) {
+  for (const family of ['line', 'label', 'box', 'table', 'linefill', 'polyline', 'cell']) {
     out[family] = Object.freeze({ ...(OBJECT_DEFAULTS[family] || {}), ...(named[family] || {}), ...(over[family] || {}) })
   }
   const frozen = Object.freeze(out)
@@ -337,6 +341,7 @@ const THEME_SLOTS = Object.freeze({
   box: Object.freeze(['border_color', 'bgcolor', 'text_color']),
   table: Object.freeze(['bgcolor', 'frame_color', 'border_color']),
   linefill: Object.freeze(['color']),
+  polyline: Object.freeze(['line_color', 'fill_color']),
 })
 /** A table cell's colour slots (painted below, in the cell rows). */
 const CELL_THEME_SLOTS = Object.freeze(['text_color', 'bgcolor'])
@@ -380,7 +385,8 @@ export function toRenderState(live, opts = {}) {
   const boxes = []
   const tables = []
   const fills = []
-  const dropped = { line: 0, label: 0, box: 0, table: 0, linefill: 0 }
+  const polylines = []
+  const dropped = { line: 0, label: 0, box: 0, table: 0, linefill: 0, polyline: 0 }
   // ⭐⭐ P2b — THE DROPS THAT ARE OURS, NOT THE SCRIPT'S. `dropped` also counts an
   // object whose coordinate is `na` — TradingView holds those and draws nothing
   // either (zero-lag's warming boxes, multi-tf S&D's 504 `box.new(na, …)`). What
@@ -388,7 +394,7 @@ export function toRenderState(live, opts = {}) {
   // here can place, or a text the run withheld: those, and only those, are counted
   // here, and they are what the member's drawing note discloses
   // (`objectRenderNotice.js`).
-  const unplaced = { line: 0, label: 0, box: 0, cell: 0, linefill: 0 }
+  const unplaced = { line: 0, label: 0, box: 0, cell: 0, linefill: 0, polyline: 0 }
   const unplacedIds = new Set()
   /** A finite coordinate the clock could not place (an `na` one is the script's). */
   const lost = (value, x) => x === null && num(value) !== null
@@ -544,6 +550,22 @@ export function toRenderState(live, opts = {}) {
         continue
       }
       fills.push({ id: o.id, a: a.id, b: b.id, color: p.color })
+    } else if (o.family === 'polyline') {
+      // ⭐⭐ ENGINE 102 — a polyline is its points, in the order the script gave them. ⛔ ONE POINT
+      // THIS CHART CANNOT PLACE DROPS THE WHOLE SHAPE: a path that skips a vertex (or a fill that
+      // closes across the gap) is a shape the author never drew. An `na` point is the script's.
+      const pts = Array.isArray(p.points) ? p.points : []
+      const placed = pts.map((q) => ({ x: xOf(q.x, p.xloc, clock), y: num(q.y), bx: barOf(q.x, p.xloc) }))
+      if (pts.length < 2 || placed.some((q) => q.x === null || q.y === null)) {
+        dropped.polyline += 1
+        if (pts.length >= 2 && pts.every((q, i) => num(q.y) !== null && num(q.x) !== null)
+            && placed.some((q, i) => lost(pts[i].x, q.x))) unplaced.polyline += 1
+        continue
+      }
+      polylines.push({
+        id: o.id, points: placed, curved: p.curved === true, closed: p.closed === true,
+        line_color: p.line_color, fill_color: p.fill_color, line_style: p.line_style, line_width: p.line_width,
+      })
     }
   }
 
@@ -559,6 +581,7 @@ export function toRenderState(live, opts = {}) {
     boxes,
     tables,
     fills,
+    polylines,
     frame,
     dropped,
     unplaced,
@@ -568,6 +591,7 @@ export function toRenderState(live, opts = {}) {
       box: boxes.length,
       table: tables.length,
       linefill: fills.length,
+      polyline: polylines.length,
     },
   }
 }

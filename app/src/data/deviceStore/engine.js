@@ -446,6 +446,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // older exists for a history join to add (source.js `wholeFrom`; the bar store skips the deep join). Today's
     // overlay only appends, so the flag survives _append below.
     const whole = isWhole(L.index, S)
+    // RTH_WHOLE (codec.rthWholeOf): the copy is every regular-session bar the server can serve of the symbol. Said only
+    // of a copy handed out complete (never a cut or behind one below); today's overlay only appends, so it survives.
+    const rthWhole = L.index.rthWhole?.has(S) === true
     // the seed is complete through the end of its as-of day (built after that day's 20:00 ET close)
     seed.through = Date.UTC(+asof.slice(0, 4), +asof.slice(5, 7) - 1, +asof.slice(8, 10)) / 1000 + 86400
     // ...unless its rows stop before that session's last bucket (_shortOfClose). Then:
@@ -468,6 +471,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       return { out: seed, why: 'seed-short' }
     }
     if (whole) seed.whole = true
+    if (rthWhole) seed.rthWhole = true
     if (PACK_TFS.includes(String(tf))) {
       seed.pack = true
       seed.asof = asof
@@ -489,6 +493,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     const out = add.cols ? _append(seed, add.cols) : seed
     out.through = Math.max(seed.through, add.through)
     if (whole) out.whole = true
+    if (rthWhole) out.rthWhole = true
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming
     return { out, why: 'ok' }
@@ -1045,6 +1050,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
         fields: [...SEED_FIELDS], grid: dt.grid, kind: 'ffseed', symbols, tf: dt.tf, tunit: dt.tunit, v: 1, via: 'delta',
         // the new build's whole / partial, exactly as its full pack says them (delta.parseDelta: the delta carries them)
         ...(dt.whole ? { whole: true, partial: [...dt.partial].sort() } : {}),
+        ...(dt.rthWhole.size ? { rth_whole: [...dt.rthWhole].sort() } : {}),
       }
       const tb = _enc.encode(JSON.stringify(tr))
       const tail = new Uint8Array(PACK_TAIL_BYTES)
@@ -1063,6 +1069,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const index = _indexOf(h, tf)
       if (index.whole !== (dt.whole === true) || index.partial.size !== dt.partial.size || [...dt.partial].some((x) => !index.partial.has(x))) {
         throw new IngestError('delta: the new file reads back another whole / partial')
+      }
+      if (index.rthWhole.size !== dt.rthWhole.size || [...dt.rthWhole].some((x) => !index.rthWhole.has(x))) {
+        throw new IngestError('delta: the new file reads back another rth_whole')
       }
       let buf = new Uint8Array(4096)
       for (const [sym, e] of Object.entries(symbols)) {

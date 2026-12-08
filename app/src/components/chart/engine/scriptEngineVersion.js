@@ -260,6 +260,15 @@
  *  table (_functions_hull). Measured by FRED's Q-HMA capture (AMEX:SPY 1D): n = 21 floor exact on 8,482/8,482 bars,
  *  round on none; 9 and 16 agree both ways. Changes engine output for every hma of a non-square length, so the number
  *  re-keys translation caches and saved indicators recompute with TradingView's values. */
+/** NUMBER PENDING = (engine NUMBER PENDING; poly/a-chart-point + poly/b-polyline + poly/c-polyline-grade, coverage item 5) A RUNTIME DOCUMENT DRAWS ITS
+ *  POLYLINES. `chart.point` is a built-in record the runtime lane carries (pineRuntimeFrontend.js chartPointType: time,
+ *  index, price; from_index / from_time / now lowered as chart.point.new with the fields they leave na), and `polyline` is a
+ *  family of the run's object store (objectStore.js: polyline.new copies its array<chart.point>, polyline.delete,
+ *  polyline.all, max_polylines_count's C7 collector), placed by the render state and painted (straight, curved, closed and
+ *  filled). A script that drew nothing because its polyline or chart.point was refused now builds and draws; the vendor
+ *  harness grades a polyline field by field (compare.mjs OBJECTS_V2_FIELDS.polylines). MATCH: the GAPS probe on AMEX:SPY 1D
+ *  (tests/fixtures/vendor/polyline/spy-1d-2026-12-06.json), x graded; ZIGZAG's 39 in-window points equal TradingView's.
+ *  Re-keys translation caches for every script that names chart.point or polyline. */
 /** 99 = (engine 99; feat/coverage-c-strategy-exits, coverage C audit item 6) THE TRAILING STOP AND THE PARTIAL EXITS SERVE. Six broker rules are pinned (brokerPins.lock.json 99): B-TRAIL and two readings W9-X1 witnesses (B-ROUND-TRAIL, a long's off-grid trailing level fills the tick below; B-TRAIL-PLACED, an exit placed on a bar whose close is past its activation starts trailing from that close), and B-EXIT-QTY with two readings W9-X2 witnesses (B-EXIT-QTY-BASE, qty_percent is of the trade's entry size; B-EXIT-GAP-ORDER, two take-profits one open gaps through fill the last-placed first). Both captures now MATCH every trade, fill and value (vendorHarness/strategyExitsX1X2.test.js). A strategy that used a trailing stop or a partial exit refused by name (runtime:strategy-unpinned) and now runs on the simulated broker. */
 /** 103 = (engine 103 train, #4090 + #4091 + #4097 + #4098; fix/coverage-b-udt-param-arity; reserved for coverage-b, the coordinator numbers the train) A FUNCTION PARAMETER IS `[qualifier] [type] name`: any word followed
  *  directly by another word in a parameter list is a qualifier or a type, never a name (pine.js functionParams). Only the
@@ -283,7 +292,20 @@
  *  (defaults counted) are pairwise disjoint, the call's count picks it (`sameTyByArity`, `resolveMethod`), where every
  *  such script refused `runtime:udt-method` (jason5480/chrono_utils/7 `init`; trailing-take-profit). Overlapping or
  *  equal counts and a count none takes still refuse by name. runtime/__tests__/methodOverloadArity.test.js. */
-export const SCRIPT_ENGINE_VERSION = 103
+/** 104 = (engine 104; coverage C audit item 8; feat/coverage-c-ta-range) `ta.range(source, length)` IS SERVED, both lanes: `ta.highest(source, length) - ta.lowest(source, length)` (pine.js BUILTIN_CALL_TREE `range`, modern spelling only), where it refused `pine:function` naming `ta.range`. Rail ast/taRangeBuiltin.test.js (every bar against the window's max - min). */
+/** NUMBER PENDING = (coverage C item 8; feat/coverage-c-item8) SERVED str.* AND timeframe.main_period REACH THE RUNTIME
+ *  LANE: a subtree calling a TEXT_FNS name (str.tonumber, substring, pos, lower, trim, replace_all ...) was routed to the
+ *  columnar lane, which refused it as pine:builtin; pineRuntimeFrontend.js containsServedText keeps it on the lane that
+ *  serves it (str.length / contains / startswith / endswith over literals keep their columnar fold). v6
+ *  timeframe.main_period reads the chart's own period text. Scripts move from refused to built; re-keys translation
+ *  caches. Rail: ast/coverageItem8Text.test.js (two mutants). */
+/** NUMBER PENDING = (engine train after e103; fix/coverage-b3-timestamp7, coverage-b3) A SEVEN-ARGUMENT `timestamp` READS
+ *  ITS FIRST ARGUMENT AS THE ZONE (Pine has no other 7-argument form), so a zone held by a `simple string` parameter
+ *  (jason5480/chrono_utils/7 `init`) is no longer refused `runtime:builtin-args`; a zone not fixed before bar 0 still
+ *  refuses `runtime:clock-zone`. AND a name bound once to a block-valued `if` whose arms are one expression each bounds
+ *  a history offset by the union of its arms (`blockArmDefs`; reees/TA/11 `iS[ix2]`). Tests + mutants:
+ *  runtime/__tests__/runtimeClockCalls.test.js, runtime/__tests__/blockIfOffsetRange.test.js. */
+export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

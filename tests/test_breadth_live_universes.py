@@ -65,7 +65,7 @@ def market(monkeypatch):
     monkeypatch.setattr(bl, "_session_dates", lambda conn, end, start, limit=0: [d for d in dates if d <= end])
     pos = {t: i for i, t in enumerate(tickers)}
 
-    def frame(conn, tks, ds):
+    def frame(conn, tks, ds, ranges=None):
         ix = [pos[t] for t in tks]
         cols = [dates.index(d) for d in ds]
         return closes[np.ix_(ix, cols)].copy(), vols[np.ix_(ix, cols)].copy()

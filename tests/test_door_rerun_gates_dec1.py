@@ -248,9 +248,12 @@ def test_THE_FINDING_S010_a_buy_on_every_stacked_bar_is_refused_with_the_transit
 def test_THE_FINDING_S101_a_request_that_is_a_question_by_its_mark_only_gets_the_standard_benchmark():
     words = "rs line slope up 20 days?"
     understood = dc.understand_turn(words, DAILY)
-    assert understood["terse_question"] and dc.door_question(understood, empty_view(0)) is None
-    message, _u, used = dc.standard_defaults(words, understood, empty_view(0), DAILY)
+    # (2026-12-07 diag a8476a4, `build_question`) a question that asks for something built is a build ask, no longer
+    # advisory: the benchmark is open until the standard fills it (was: door_question(...) is None)
+    assert understood["terse_question"] and dc.door_question(understood, empty_view(0)) == "benchmark"
+    message, filled, used = dc.standard_defaults(words, understood, empty_view(0), DAILY)
     assert [u[0] for u in used] == ["benchmark"] and "SPY" in message
+    assert dc.door_question(filled, empty_view(0)) is None                  # filled with the standard, never asked
     # CONTROL: a real question is still the assistant's to answer
     asked = dc.understand_turn("what is the rs line compared with the market?", DAILY)
     assert not asked["terse_question"]

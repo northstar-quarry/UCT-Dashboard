@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-06 exam follow-up classes Q, R, S (own asks): a JS answer with no usable tool call is repaired, never an internal error; an addition asked in the same pane is a change here; a move keeps the moved line. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "QRS-Q",
+   "mutant": "the JS lane reads a missing answer as a dict again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                     if isinstance(answer, dict) and answer.get(\"disposition\") == \"script\" else None)\n",
+   "to": "                     if answer.get(\"disposition\") == \"script\" else None)\n",
+   "rail": "python -m pytest tests/test_exam_followups_qrs_dec6.py -q -p no:cacheprovider -k test_Q_",
+   "expectRed": "test_Q_a_weekly_follow_up"
+  },
+  {
+   "id": "QRS-R",
+   "mutant": "the same-pane check is never run",
+   "file": "api/services/definition_conversation.py",
+   "from": "                check_same_pane_built(envelope, message, view)   # (exam R) \"in the same pane\" builds here\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest tests/test_exam_followups_qrs_dec6.py -q -p no:cacheprovider -k test_R_an_addition",
+   "expectRed": "test_R_an_addition_in_the_same_pane"
+  },
+  {
+   "id": "QRS-S",
+   "mutant": "a move's removal is kept",
+   "file": "api/services/definition_conversation.py",
+   "from": "                if o.get(\"op\") == \"remove_output\":\n                    lost = True\n                    continue\n",
+   "to": "                if o.get(\"op\") == \"remove_output\":\n                    lost = True\n",
+   "rail": "python -m pytest tests/test_exam_followups_qrs_dec6.py -q -p no:cacheprovider -k test_S_a_move",
+   "expectRed": "test_S_a_move_that_removed"
+  }
+ ]
+}

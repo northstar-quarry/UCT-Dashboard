@@ -33,6 +33,24 @@ export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
  *  never sends a body the server must refuse for size. */
 export const CONVERSE_LIMITS = Object.freeze({ maxMessage: 2000, maxSnippets: 6, maxSnippetChars: 1200 })
+/** ⭐⭐ (2026-12-08) the most JSON characters of the working formula an edit carries (`workingBlock`); the server's
+ *  `door_self_verify.WORKING_MAX_CHARS` is the same number. Over it the definition is not sent and the edit is not
+ *  run-checked (it is never cut: a cut definition is another one). */
+export const WORKING_MAX_CHARS = 48_000
+
+/**
+ * ⭐⭐ (2026-12-08) THE FULL WORKING FORMULA, FOR THE DOOR'S SELF-CHECK OF AN EDIT. The view is compact (what the model
+ * reads); the door's run (`door_self_verify.verify_formula`) applies the patch to the WHOLE definition, as this window
+ * will, on the chart's own bars. Every request path builds its body here (the dock's `useIndicatorConversation`, the
+ * builder's `ConverseBox`, the agent's draft `agentAuthoring`), so each carries it. null for a new build (nothing on
+ * the bench) and over `WORKING_MAX_CHARS`.
+ */
+export function workingBlock(working) {
+  if (!working || typeof working !== 'object' || Array.isArray(working)) return null
+  let text
+  try { text = JSON.stringify(working) } catch { return null }
+  return typeof text === 'string' && text.length <= WORKING_MAX_CHARS ? JSON.parse(text) : null
+}
 export const DISPOSITIONS = Object.freeze(['change', 'answer', 'clarify', 'unsupported'])
 
 /** From this share of the limit the composer shows the count. */
@@ -219,9 +237,15 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
   // and only while no formula is on the bench (then the formula is what the member is changing)
   // ⭐⭐ (2026-12-04, Set H HD033 / HD040) ...or when the script IS the bench written again (`replacesBench`): then the
   // member's next edit ("make the average 55") is about it, never the formula left on the bench
-  const carried = gateCtx && gateCtx.showsScripts === true && (!(state && state.working) || !!(script && script.replacesBench))
+  // ⭐ (2026-12-06, diag fc76b4b class V) ...or when the script is a COMPANION split off beside the bench: the door reads
+  // the member's words and edits it only when they name its outputs (the bench is never touched by it)
+  const carried = gateCtx && gateCtx.showsScripts === true
+    && (!(state && state.working) || !!(script && (script.replacesBench || script.companion)))
     ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
+  // ⭐⭐ (2026-12-08) an EDIT carries the whole working formula, so the door runs the patched definition and checks it
+  const whole = workingBlock(state && state.working)
+  if (whole) body.working = whole
   return body
 }
 
@@ -352,6 +376,9 @@ export function scriptOf(body) {
     // ⭐⭐ (2026-12-03, review of #3851) a SECOND indicator the door wrote beside the one being built carries the request
     // it was written from; a refusal of it echoes that request back, so its repair is written from it too
     ...requestOf(s.request),
+    // ⭐ (2026-12-06, diag fc76b4b class V) a COMPANION: split off beside the indicator on the bench, carried back so a
+    // follow-up naming its outputs reaches it (`workingScript.scriptCarrierBlock`)
+    ...(s.companion === true ? { companion: true } : {}),
   } }
 }
 
@@ -372,9 +399,17 @@ function requestOf(raw) {
 export function secondIndicatorOf(body) {
   const s = body && body.disposition === 'change' ? body.second_indicator : null
   if (!s || typeof s !== 'object') return {}
+  const reply = typeof s.reply === 'string' ? s.reply : ''
+  // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) A JAVASCRIPT COMPANION beside the change was DROPPED here (only a Pine answer
+  // was kept), so no entry carried it and the next turn's request had no `script`: the follow-up naming its setting
+  // never reached it. Kept as a JS answer, with its companion mark (`jsScriptOf`).
+  if (s.turn === 'js') {
+    const js = jsScriptOf(s).script
+    return js ? { secondIndicator: { ok: true, turn: 'js', disposition: 'answer', reply, script: js } } : {}
+  }
   const { script } = scriptOf(s)
   if (!script) return {}
-  return { secondIndicator: { ok: true, turn: 'script', disposition: 'answer', reply: typeof s.reply === 'string' ? s.reply : '', script } }
+  return { secondIndicator: { ok: true, turn: 'script', disposition: 'answer', reply, script } }
 }
 
 /**
@@ -394,6 +429,7 @@ export function jsScriptOf(body) {
     round: Number.isInteger(s.round) && s.round >= 0 ? s.round : 0,
     // ⭐⭐ (2026-12-04, Set H HD033) the bench written again with an edit a formula cannot hold: carried from now on
     ...(s.replaces_bench === true ? { replacesBench: true } : {}),
+    ...(s.companion === true ? { companion: true } : {}),
   } }
 }
 

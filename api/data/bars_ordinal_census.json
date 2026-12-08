@@ -260,6 +260,12 @@
           "function": "get_bars"
         },
         {
+          "function": "get_bars"
+        },
+        {
+          "function": "get_bars"
+        },
+        {
           "function": "get_bars_since"
         },
         {
@@ -387,6 +393,12 @@
     "api/services/ffseed_intraday.py": {
       "classification": "positional",
       "calls": [
+        {
+          "function": "get_bars_before"
+        },
+        {
+          "function": "get_bars_before"
+        },
         {
           "function": "get_bars_before"
         },

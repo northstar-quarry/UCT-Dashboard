@@ -64,6 +64,15 @@ _MI_WORDS = {
 }
 
 
+#: ⭐⭐ (2026-12-07) A RELEASE-STEPPED SERIES IS MARKED BY ITS TRUE CADENCE: `"release": "week"` on every weekly series
+#: (COT, AAII, NAAIM, and UCT's AAII spread, `_RELEASE_METRICS`), so the door's release-averaging rule
+#: (`definition_conversation._release_cadences`) reads it as one and an N-bar average of it gets the release note. A
+#: field, not words: a turn is handed only `words` (a bounded budget). A daily series (breadth, volatility) has none.
+_WEEKLY_RELEASE = "week"
+#: UCT's own breadth series that hold a weekly survey between releases
+_RELEASE_METRICS = {"aaii_spread": _WEEKLY_RELEASE}
+
+
 def _market_indicator_reads() -> List[Dict[str, Any]]:
     from api.services.market_indicators import registry as mi
     out = []
@@ -78,7 +87,8 @@ def _market_indicator_reads() -> List[Dict[str, Any]]:
         charts = ["D", "W"] if s.frequency == "weekly" else ["D"]
         shown = f" ({s.display_symbol})" if s.display_symbol else ""
         out.append({"ticker": s.id, "family": f"mi_{s.family}", "field": s.id, "period": None, "venue": "bars",
-                    "words": f"{s.display}{shown} ({_MI_WORDS.get(s.family, 'UCT market data')})", "charts": charts})
+                    "words": f"{s.display}{shown} ({_MI_WORDS.get(s.family, 'UCT market data')})", "charts": charts,
+                    **({"release": _WEEKLY_RELEASE} if s.frequency == "weekly" else {})})
     return out
 
 
@@ -320,6 +330,7 @@ def derive() -> List[Dict[str, Any]]:
                       f"{name} ({source}, each session's value as UCT published it that session, never a "
                       "reconstructed or rebuilt value)"),
             "charts": ["D"],
+            **({"release": _RELEASE_METRICS[metric]} if metric in _RELEASE_METRICS else {}),
         })
     have = {r["ticker"] for r in reads}
     reads.extend(r for r in _market_indicator_reads() if r["ticker"] not in have)

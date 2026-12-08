@@ -935,6 +935,364 @@
      }
     ]
    }
+  ],
+  "clarify-divergence-basis#1": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Marked bars where the close makes a lower low than the 20 bars before while RSI 14 makes a higher low, read on closing prices.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Bullish RSI divergence on closes",
+      "placement": "price",
+      "primary": "div",
+      "outputs": [
+       {
+        "key": "div",
+        "tree": {
+         "type": "op",
+         "name": "&&",
+         "args": [
+          {
+           "type": "op",
+           "name": "<",
+           "args": [
+            {
+             "type": "series",
+             "name": "close"
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                },
+                {
+                 "type": "num",
+                 "value": 20
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": ">",
+           "args": [
+            {
+             "type": "call",
+             "name": "rsi",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              },
+              {
+               "type": "num",
+               "value": 14
+              }
+             ]
+            },
+            {
+             "type": "offset",
+             "value": 1,
+             "args": [
+              {
+               "type": "call",
+               "name": "lowest",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "rsi",
+                 "args": [
+                  {
+                   "type": "series",
+                   "name": "close"
+                  },
+                  {
+                   "type": "num",
+                   "value": 14
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 20
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "clarify-anchor-point#1": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Added the average close anchored at the highest high of the past 252 bars.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Average close from the yearly high",
+      "placement": "price",
+      "primary": "anchored",
+      "outputs": [
+       {
+        "key": "anchored",
+        "tree": {
+         "type": "op",
+         "name": "/",
+         "args": [
+          {
+           "type": "op",
+           "name": "-",
+           "args": [
+            {
+             "type": "call",
+             "name": "cum",
+             "args": [
+              {
+               "type": "series",
+               "name": "close"
+              }
+             ]
+            },
+            {
+             "type": "call",
+             "name": "barsAgo",
+             "args": [
+              {
+               "type": "call",
+               "name": "cum",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "close"
+                }
+               ]
+              },
+              {
+               "type": "op",
+               "name": "+",
+               "args": [
+                {
+                 "type": "call",
+                 "name": "highestbars",
+                 "args": [
+                  {
+                   "type": "call",
+                   "name": "tieNewest",
+                   "args": [
+                    {
+                     "type": "series",
+                     "name": "high"
+                    }
+                   ]
+                  },
+                  {
+                   "type": "num",
+                   "value": 252
+                  }
+                 ]
+                },
+                {
+                 "type": "num",
+                 "value": 1
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 253
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "op",
+           "name": "+",
+           "args": [
+            {
+             "type": "call",
+             "name": "highestbars",
+             "args": [
+              {
+               "type": "call",
+               "name": "tieNewest",
+               "args": [
+                {
+                 "type": "series",
+                 "name": "high"
+                }
+               ]
+              },
+              {
+               "type": "num",
+               "value": 252
+              }
+             ]
+            },
+            {
+             "type": "num",
+             "value": 1
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "clarify-session-hours#0": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Marked the session high, regular trading hours only.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Session high",
+      "placement": "price",
+      "primary": "sessionHigh",
+      "outputs": [
+       {
+        "key": "sessionHigh",
+        "tree": {
+         "type": "series",
+         "name": "high"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "clarify-lookback-current-bar#0": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Marked closes above the highest high of the 20 bars before, not counting the current bar.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "Close above 20 bar high",
+      "placement": "price",
+      "primary": "breakout",
+      "outputs": [
+       {
+        "key": "breakout",
+        "tree": {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "offset",
+           "value": 1,
+           "args": [
+            {
+             "type": "call",
+             "name": "highest",
+             "args": [
+              {
+               "type": "series",
+               "name": "high"
+              },
+              {
+               "type": "num",
+               "value": 20
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "clarify-entry-price#1": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Marked bars where the close is more than 10% above your buy point. Your buy point is a setting you type in.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "10% above my buy point",
+      "placement": "price",
+      "primary": "above",
+      "inputs": [
+       {
+        "key": "buyPoint",
+        "label": "My buy point",
+        "default": 100
+       }
+      ],
+      "outputs": [
+       {
+        "key": "above",
+        "tree": {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "series",
+             "name": "buyPoint"
+            },
+            {
+             "type": "num",
+             "value": 1.1
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
   ]
  }
 }

@@ -122,9 +122,10 @@ import { readFunctionDefs } from './objectFnInline.js'
 import { OBJECT_OPS, ANY_METHODS, paramsOfAny, declaredCapsOf, isArmSafeObjectOp } from '../runtime/objectStore.js'
 import { historyHeldOf } from '../objectPool.js'
 import { DEFAULT_BUDGET, RECURRENCE_CLASS_BUDGET } from './budget.js'
-import { setterPineParams, setterPineParamsOfAny } from '../objectSetterParams.js'
+import { setterPineParams, setterPineParamsOfAny, drawingCollectionOf, drawingCollectionRefusal } from '../objectSetterParams.js'
 // ⭐⭐ ENGINE 54 — the source call a drawing is made at, as the host object pass names it
 import { objectSiteKey } from './objectProgram.js'
+import { pointFieldsOf } from './pineObjects.js'
 
 /** Array calls whose RESULT is one element of the array. ⭐ Used only to carry
  *  a collection's element KIND to the value that reads it out. */
@@ -724,6 +725,35 @@ function readTypeFields(toks) {
  * otherwise depend on walk order. Pine forbids the duplicate outright; keeping
  * the first is the stable answer, and it is recorded rather than assumed.
  */
+/** ⭐⭐ ENGINE 102 — the built-in `chart.point` record (see its registration in `buildRuntimeIr`). */
+export const CHART_POINT_TYPE = 'chart.point'
+const CHART_POINT_SHORTHANDS = new Set(['chart.point.from_index', 'chart.point.from_time', 'chart.point.now'])
+function chartPointType() {
+  const f = (name, type) => ({ name, type, typeArgs: null, def: null, tok: null })
+  return { name: CHART_POINT_TYPE, fields: [f('time', 'int'), f('index', 'int'), f('price', 'float')], tok: null, builtin: true }
+}
+function scriptNamesChartPoint(stmts) {
+  for (const st of stmts) {
+    for (const t of st.header || []) {
+      if (t && t.kind === 'ident' && /^chart\.point(\.|$)/.test(String(t.value))) return true
+      if (t && Array.isArray(t.typeArgs) && t.typeArgs.some((a) => /chart\.point/.test(JSON.stringify(a)))) return true
+    }
+    if (st.sub && st.sub.length && scriptNamesChartPoint(st.sub)) return true
+  }
+  return false
+}
+/** A `chart.point.from_index/from_time/now(…)` call → the same point as `chart.point.new(time=, index=,
+ *  price=)` (named), through `pineObjects.js::pointFieldsOf`, the table the host lane reads; any other
+ *  call is returned as it is; a shorthand whose arguments are not Pine's → null. */
+function chartPointAsNew(node) {
+  if (!node || !CHART_POINT_SHORTHANDS.has(String(node.name || ''))) return node
+  const f = pointFieldsOf(node)
+  if (!f) return null
+  const tok = node.tok
+  return { type: 'call', name: 'chart.point.new', tok,
+    args: ['time', 'index', 'price'].map((name) => ({ name, value: f[name], tok })) }
+}
+
 export function collectUdtTypes(stmts, out) {
   const acc = out || new Map()
   for (const st of stmts) {
@@ -2611,6 +2641,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ EVERY `type Foo` THIS SCRIPT DECLARES, collected before the walk — see
    *  `collectUdtTypes` for why the order matters. `typeName → {name, fields}`. */
   const udtTypes = collectUdtTypes(stmts)
+  // ⭐⭐ ENGINE 102 — `chart.point` IS A BUILT-IN RECORD: Pine's reference gives it three fields,
+  // `time` (int), `index` (int) and `price` (float), and every constructor is `.new` with some of
+  // them `na` (`chart.point.from_index` leaves `time` na, `from_time` leaves `index` na, `now` reads
+  // `time` / `bar_index`). Registered only when the script names it, so no other script's type
+  // table changes; a script's own `type` of the same name is not legal Pine and is never overwritten.
+  if (!udtTypes.has(CHART_POINT_TYPE) && scriptNamesChartPoint(stmts)) udtTypes.set(CHART_POINT_TYPE, chartPointType())
 
   // The resolver's environment holds ONLY pure bindings. A mutable name never
   // enters it — that is what keeps the two lanes from disagreeing about a name.
@@ -4907,6 +4943,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⛔ A BINDING WINS — the `if (bound)` above returns before this — for the
       // same reason `ownTimeframeOf` consults one first: `period = "60"` is a
       // legal v2/v3 line and means hourly.
+      if (node.name === 'timeframe.main_period') return true
       return OWN_TF_NAMES.has(node.name) && !legacyPeriodUndeclared(node.name, pineVersion)
     }
     // ⛔ A `str.*` THAT RETURNS A STRING IS TEXT; one that returns a NUMBER is
@@ -5589,10 +5626,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // taken arm. A drawing made in an arm would be made on every bar.
     // ⭐ WS-E — a GETTER makes nothing, so it may stand in an arm (`objectStore.isArmSafeObjectOp`).
     if (armDepth > 0 && !isArmSafeObjectOp(fn)) refuseObject(fn, DRAW_IN_ARM_WHY, tok)
-    if (/^polyline\./.test(fn) || /^chart\.point/.test(fn)) {
-      refuseObject(fn, 'the chart this lane draws on has no polyline, so a polyline is not drawn rather '
-        + 'than drawn as something else', tok)
-    }
     const method = fn.startsWith('any.') ? fn.slice(4) : null
     const spec = method ? null : OBJECT_OPS[fn]
     if (!method && !spec) refuseObject(fn, 'not a drawing operation this lane runs', tok)
@@ -5636,6 +5669,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (at >= params.length) refuseObject(fn, `more arguments than the ${params.length} it takes`, tok)
       if (slotsOf[at] !== null) refuseObject(fn, `\`${params[at]}\` is given twice`, tok)
+      const coll = drawingCollectionOf(v)
+      if (coll && scope.lookup(coll) === null) refuseObject(fn, drawingCollectionRefusal(coll, at === 0 ? null : params[at]), tok)
       if (v && v.type === 'call' && /^chart\.point\./.test(String(v.name || ''))) {
         refuseObject(fn, 'a `chart.point` coordinate is not one this lane carries', tok)
       }
@@ -5801,9 +5836,31 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const a of node.args || []) if (containsRunTostring(a && a.value !== undefined ? a.value : a, depth + 1)) return true
     return false
   }
+  /** ⭐ coverage C item 8 (2026-12-06) — A SERVED `str.*` THE COLUMNAR LANE CANNOT FOLD.
+   *  `TEXT_FNS` is served by this lane's call arm, but a subtree reading no slot was routed to the
+   *  columnar lane first, which refused `str.length(str.substring(…))` and `str.tonumber("1.5")`
+   *  as `pine:builtin` before the arm that serves them was reached. ⛔ The one case the columnar
+   *  lane DOES answer — `str.length` / `contains` / `startswith` / `endswith` over string literals,
+   *  folded statically — keeps its route, so no build it already served changes. */
+  const COLUMNAR_FOLDED_STR = new Set(['str.length', 'str.contains', 'str.startswith', 'str.endswith'])
+  const containsServedText = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 32) return false
+    // `timeframe.main_period` is text this lane serves and the columnar lane does not hold
+    if (node.type === 'name' && node.name === 'timeframe.main_period' && !env.has(node.name)) return true
+    if (node.type === 'call' && Object.prototype.hasOwnProperty.call(TEXT_FNS, node.name)
+        && !definedNames.has(node.name)) {
+      const given = (node.args || []).map((a) => (a && a.value !== undefined ? a.value : a))
+      if (!(COLUMNAR_FOLDED_STR.has(node.name) && given.every((g) => g && g.type === 'string'))) return true
+    }
+    for (const k of ['left', 'right', 'test', 'yes', 'no', 'arg', 'value', 'cond', 'recv']) {
+      if (containsServedText(node[k], depth + 1)) return true
+    }
+    for (const a of node.args || []) if (containsServedText(a && a.value !== undefined ? a.value : a, depth + 1)) return true
+    return false
+  }
   /** `<family>.all` — the family's live objects, oldest first. */
   const objectAllName = (node) => (objectsInRun && node && node.type === 'name'
-    && /^(line|label|box|table|linefill)\.all$/.test(String(node.name || '')) ? String(node.name) : null)
+    && /^(line|label|box|table|linefill|polyline)\.all$/.test(String(node.name || '')) ? String(node.name) : null)
 
   /** Does this subtree evaluate to a COLLECTION?
    *
@@ -5849,6 +5906,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  its own declaration is what Pine means too. */
   const udtCtorOf = (node) => {
     if (!node || node.type !== 'call') return null
+    if (CHART_POINT_SHORTHANDS.has(String(node.name || ''))) return udtTypes.get(CHART_POINT_TYPE) || null
     const split = splitMethodName(String(node.name || ''))
     if (!split || split.method !== 'new') return null
     return udtTypes.get(split.recv) || null
@@ -6009,7 +6067,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    * ⭐ A FIELD WITH NO DEFAULT IS `na`, which is Pine's own rule and the same
    * answer `var float x = na` already gives in this lane.
    */
-  const lowerRecordNew = (ctor, node, scope) => {
+  const lowerRecordNew = (ctor, nodeIn, scope) => {
+    const node = chartPointAsNew(nodeIn)
+    if (!node) {
+      note('runtime:udt')
+      throw new RuntimeRefusal('runtime:udt',
+        `\`${nodeIn.name}\` — its arguments are not the ones Pine's reference gives it`, locate(nodeIn.tok))
+    }
     const fields = ctor.fields
     if (!fields.length) {
       // ⛔ A TYPE WHOSE FIELDS THIS LANE COULD NOT READ IS REFUSED, NOT BUILT
@@ -8569,6 +8633,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       ? { yes: { lo: 0, hi: k.hi }, no: { lo: k.lo, hi: Infinity } }
       : { yes: { lo: k.lo, hi: Infinity }, no: { lo: 0, hi: k.hi } }
   }
+  /** coverage-b3: the arms of the `if` chain `list[from..to]` when each is ONE expression line
+   *  (no nested block), else `null`. `na` is true when no final `else` (an unmatched chain is `na`). */
+  const blockArmExprs = (list, from, to) => {
+    const exprs = []
+    let finalElse = false
+    for (let k = from; k <= to; k += 1) {
+      const st = list[k]
+      if (!st || !Array.isArray(st.sub) || st.sub.length !== 1) return null
+      const line = st.sub[0]
+      if (!line || !Array.isArray(line.header) || (line.sub && line.sub.length)) return null
+      if (k > from) {
+        const h = st.header || []
+        if (!(h[0] && h[0].kind === 'ident' && h[0].value === 'else')) return null
+        if (!(h[1] && h[1].kind === 'ident' && h[1].value === 'if')) finalElse = true
+      }
+      let e
+      try { e = parseWholeExpression(line.header) } catch { return null }
+      if (!e) return null
+      exprs.push(e)
+    }
+    return { exprs, na: !finalElse }
+  }
   const offsetRange = (e, at, scope, depth = 0, refine = null) => {
     if (!e || typeof e !== 'object' || depth > 32) return null
     if (e.type === 'number') return Number.isFinite(e.value) ? { lo: e.value, hi: e.value } : null
@@ -8605,6 +8691,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     if (e.type === 'name' && scope) {
       const s = scope.lookup(e.name)
+      // coverage-b3: a block-valued `if` binding is the union of its arms (an unmatched chain is `na`,
+      // which reads the current bar, C29). Test + mutant: runtime/__tests__/blockIfOffsetRange.test.js.
+      if (s !== null && blockArmDefs.has(s) && !loopRanges.has(s)) {
+        const def = blockArmDefs.get(s)
+        const rs = def.exprs.map((x) => offsetRange(x, at, def.scope, depth + 1, refine))
+        if (rs.some((r) => !r)) return null
+        const u = { lo: Math.min(...rs.map((r) => r.lo)), hi: Math.max(...rs.map((r) => r.hi)) }
+        return def.na ? { ...mayNa(u, ...rs), na: true } : mayNa(u, ...rs)
+      }
       // ⭐⭐ A1 — A PARAMETER ITS CALL SITE PASSES PER BAR may hold any number, or `na`: the whole
       // line, marked `series` so only `boundedSlotOffset`'s A1 branch can size a ring on it; a
       // frame local bound once to an expression over such parameters (`frameLocalDefs`, never
@@ -8910,6 +9005,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  function body binds `name = expr` (never `var`, never reassigned anywhere in
    *  the script; `/` and `%` are refused downstream by the fold: T17), and read only by `frameSubstitute`. */
   const frameLocalDefs = new Map()
+  /** coverage-b3: a name bound ONCE to a block-valued `if` whose every arm is one expression line
+   *  (`ix2 = if c1 \n i + p + 1 \n else \n i + p`, reees/TA/11 `div_bull`), by slot: the arms'
+   *  parse expressions, the scope they were written in, and whether no final `else` leaves it `na`.
+   *  Read only by `offsetRange` (the union of the arms' ranges). Never reassigned anywhere. */
+  const blockArmDefs = new Map()
 
   /** ⭐⭐ W4-T9 — THE FRAME'S NAMES, ANSWERED IN ONE PLACE (`constValueOf`'s and
    *  `foldConstNode`'s substitution, which were two copies). A parameter the call
@@ -9565,7 +9665,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         return num(ms)
       }
       const first = given[0]
-      const zoned = !!first && (first.type === 'string' || isExchangeZoneNode(first, scope)
+      // coverage-b3: seven arguments are always (zone, y, mo, d, h, mi, s). Pine has no
+      // other seven-argument form, so the zone need not be a shape this test can read
+      // (a `simple string` parameter, chrono_utils/7 `init`). `clockZoneOf` still refuses
+      // a zone not fixed before bar 0 by name. Test + mutant: runtimeClockCalls.test.js.
+      const zoned = !!first && (given.length === 7 || first.type === 'string' || isExchangeZoneNode(first, scope)
         || holdsText(first, scope) || typeof constantArgOf(first, scope).text === 'string')
       const zone = zoned ? clockZoneOf(first, scope, at, 'timestamp') : clockZoneOf(undefined, scope, at, 'timestamp')
       const parts = zoned ? given.slice(1) : given.slice()
@@ -9903,6 +10007,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // this run prints (`str.tostring`), which the columnar lane refuses.
         && !objectAllName(node)
         && !((objectsInRun || !atObjectDoor) && containsRunTostring(node))
+        // ⛔ not at the object door, which keeps master's route (objectDoorGate.test.js)
+        && !(!atObjectDoor && containsServedText(node))
         && !(objectsInRun && containsObjectEnum(node))
         // ⭐ AND A SORT DIRECTION IS A STRING, NOT A COLUMN — same reason as the
         // drawing enums one line up. Handling `order.*` in the name branch is
@@ -10167,6 +10273,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const atVersion = versionAt(node.tok, pineVersion)
           notePeriodRead('timeframe.period', atVersion)
           return str(periodTextOf(lanePeriod, atVersion))
+        }
+        // ⭐ coverage C item 8 (2026-12-06) — `timeframe.main_period` (v6) is THE CHART'S timeframe
+        // in every context, a requested one included: the same text `timeframe.period` reads on the
+        // chart, from the same reader. ⛔ v6 only — below v6 the name is not Pine's and stays refused.
+        if (node.name === 'timeframe.main_period' && versionAt(node.tok, pineVersion) >= 6
+            && scope.lookup(node.name) === null && !env.has(node.name)) {
+          const mainVersion = versionAt(node.tok, pineVersion)
+          notePeriodRead('timeframe.period', mainVersion)
+          return str(periodTextOf(lanePeriod, mainVersion))
         }
         const slot = scope.lookup(node.name)
         if (slot !== null) return read(slot)
@@ -16102,9 +16217,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // ⭐ THE CHAIN IS `lowerIfChainInto`'S — collection, source-ordered
           // lowering and the nested-never-flattened shape all live there, shared
           // with the function-body form. This site owns only the loop index.
+          const chainAt = i
           const chain = lowerIfChainInto(list, i, toks.slice(eqBlk + 2), scope, mkArm)
           i = chain.next
           blk = [chain.stmt]
+          if (!once && !mut.mutated.has(nameTok.value)) {
+            const armDef = blockArmExprs(list, chainAt, chain.next)
+            if (armDef) blockArmDefs.set(slot, { ...armDef, scope })
+          }
         } else {
           // ⭐ THE SWITCH IS `lowerSwitchInto`'S — shared with the `:=` form.
           blk = lowerSwitchInto(st.sub, toks.slice(eqBlk + 2), scope, mkArm,

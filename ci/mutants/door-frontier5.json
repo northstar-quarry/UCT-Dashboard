@@ -4,10 +4,10 @@
   "mutants": [
     {
       "id": "F5-R1",
-      "mutant": "the JavaScript lane is no longer told that an N-bar window of a release read is over its releases",
+      "mutant": "the JavaScript lane is no longer told that a window over a release read is over bars or releases as the member said",
       "file": "api/services/definition_conversation.py",
-      "from": "    parts.append(\n        \"AN N-BAR WINDOW OF A RELEASE READ",
-      "to": "    (lambda *_: None)(\n        \"AN N-BAR WINDOW OF A RELEASE READ",
+      "from": "    parts.append(\n        \"A WINDOW OVER A RELEASE READ",
+      "to": "    (lambda *_: None)(\n        \"A WINDOW OVER A RELEASE READ",
       "rail": "python -m pytest tests/test_js_lane_averages_releases.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_a_quarterly_read_is_told_its_window_is_over_releases"
     },
@@ -42,7 +42,7 @@
       "id": "F5-R5",
       "mutant": "the browser sends no working script while a formula is on the bench, whatever the script is",
       "file": "app/src/components/chart/builder/authoring/converseClient.js",
-      "from": "(!(state && state.working) || !!(script && script.replacesBench))",
+      "from": "(!(state && state.working) || !!(script && (script.replacesBench || script.companion)))",
       "to": "!(state && state.working)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.replacesBench.test.js",
       "expectRed": "THE CASE"

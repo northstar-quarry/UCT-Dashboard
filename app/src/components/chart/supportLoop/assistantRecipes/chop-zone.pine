@@ -1,0 +1,16 @@
+//@version=5
+indicator("Chop Zone", overlay=false)
+periods = 30
+avg = hlc3
+pi = math.atan(1) * 4
+span = 25 / (ta.highest(high, periods) - ta.lowest(low, periods)) * ta.lowest(low, periods)
+ema34 = ta.ema(close, 34)
+y2 = (ema34[1] - ema34) / avg * span
+c = math.sqrt(1 + y2 * y2)
+angle1 = math.round(180 * math.acos(1 / c) / pi)
+angle = y2 > 0 ? -angle1 : angle1
+zone = angle >= 5 ? 4 : angle >= 3.57 ? 3 : angle >= 2.14 ? 2 : angle >= 0.71 ? 1 : angle <= -5 ? -4 : angle <= -3.57 ? -3 : angle <= -2.14 ? -2 : angle <= -0.71 ? -1 : 0
+zoneColor = zone == 4 ? #26C6DA : zone == 3 ? #43A047 : zone == 2 ? #A5D6A7 : zone == 1 ? #009688 : zone == -4 ? #D50000 : zone == -3 ? #E91E63 : zone == -2 ? #FF6D00 : zone == -1 ? #FFB74D : #FDD835
+plot(zone, "Chop Zone", color=zoneColor, style=plot.style_columns)
+plot(angle, "EMA angle", display=display.data_window)
+plot(zone, "Zone (4 up .. -4 down, 0 chop)", display=display.data_window)

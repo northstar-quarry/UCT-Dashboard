@@ -1,5 +1,9 @@
 """Custom breadth metrics (owner 2026-12-04): a member describes a metric in plain English, it becomes a RULE
-over per-stock fields, and the rule is counted across the UCT universe every minute — today and every day after.
+over per-stock fields, and the rule is counted across a universe every minute — today and every day after.
+
+(owner 2026-12-06) Every universe, and more to measure: a metric counts UCT, US, NYSE or Nasdaq stocks (the member
+picks), may first narrow them (`among`: a sector, an industry, a market-cap band, any condition), and can read each
+stock's VWAP, 14-day RSI, market cap and an opening range of any length (1 to 390 minutes) besides the price levels.
 
 How it stays fast (the owner's priority: "get that card showing as fast as possible"):
 
@@ -28,6 +32,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import warnings
 import zlib
 from pathlib import Path
 from typing import Optional
@@ -39,14 +44,37 @@ _log = logging.getLogger(__name__)
 # ── the store ─────────────────────────────────────────────────────────────────────────────────────
 
 MIN_FRAME_SECONDS = 45          # 45: the open's fast first frame must not push 9:31 to 9:32; one frame a minute (the sampler runs each minute; a cache hit re-offers)
-RETENTION_SESSIONS = 5          # today plus a few: enough for "the session that just closed" and a weekend
+RETENTION_SESSIONS = 3          # today, the session before it and one spare (a minute now covers every universe, ~3x
+                                # the stocks of UCT alone, so fewer sessions are kept on disk)
 MAX_METRICS_PER_MEMBER = 12
 
 _lock = threading.Lock()
 _schema_ready = False
 
-# the raw per-stock arrays a frame keeps, in this order
-FRAME_KEYS = ("price", "day_open", "day_high", "day_low", "volume")
+# the raw per-stock arrays a frame keeps, in this order (a row added later is appended: an older stored frame reads
+# it as NaN, see `_unpack`)
+FRAME_KEYS = ("price", "day_open", "day_high", "day_low", "volume", "vwap", "prev_high", "prev_low", "pclose")
+#: The universes a metric can count (owner 2026-12-06). A stored minute holds every one of them at once. The index
+#: universes are the screener's membership flags (S&P 500, Nasdaq-100, Dow, Russell 2000), within U.S. stocks.
+UNIVERSES = ("uct", "us", "nyse", "nasdaq", "sp500", "ndx", "dow", "r2k")
+UNIVERSE_LABEL = {"uct": "UCT", "us": "U.S.", "nyse": "NYSE", "nasdaq": "Nasdaq", "sp500": "S&P 500",
+                  "ndx": "Nasdaq-100", "dow": "Dow", "r2k": "Russell 2000"}                    # the page's names
+_INDEX_COLUMN = {"sp500": "index_sp500", "ndx": "index_ndx", "dow": "index_dow", "r2k": "index_r2k"}
+#: Market ETFs a rule can compare a stock with ({"market": "SPY"}): kept in every minute, in no universe.
+MARKET_ETFS = ("SPY", "QQQ", "IWM", "DIA")
+#: Opening ranges a rule can read: the day's high / low as of 9:30 + N minutes.
+#: (owner 2026-12-06) an opening range of ANY whole number of minutes: or_high_<N> / or_low_<N>, N = 1 … 390 (the
+#: session). The day's high / low as of 9:30 + N. Common lengths, for the model's examples only:
+OR_MINUTES = (1, 5, 15, 30, 60)
+OR_MAX_MINUTES = 390
+_OR_FIELD = re.compile(r"or_(high|low)_([1-9][0-9]{0,2})")
+#: A stored minute this many seconds past an opening-range mark still stands for it (a missed minute does not).
+OR_GRACE_S = 150
+#: The per-stock categories a rule can filter on ({"is": [category, [names]]}).
+CATEGORIES = ("sector", "industry", "theme")      # theme: UCT's own taxonomy; most stocks have none
+#: What a metric can be split by on its card (owner 2026-12-06: a bar per sector, industry or theme).
+SPLITS = CATEGORIES
+RSI_N = 14
 # the session's reference levels a rule may need (per stock, float32)
 LEVEL_KEYS = ("prev_close", "ema20_prev", "max52", "min52", "max20", "min20", "vol_avg20")
 SMA_WINDOWS = (5, 10, 20, 40, 50, 100, 150, 200)
@@ -83,6 +111,10 @@ def _conn() -> sqlite3.Connection:
                        id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, rule TEXT NOT NULL,
                        text TEXT, created_at REAL NOT NULL)""")
         c.execute("CREATE INDEX IF NOT EXISTS idx_metric_owner ON metric(owner, created_at)")
+        # the category names a stored levels row's codes stand for (sector / industry), per ticker set
+        c.execute("""CREATE TABLE IF NOT EXISTS session_meta (
+                       session_date TEXT NOT NULL, fp TEXT NOT NULL, body TEXT NOT NULL,
+                       PRIMARY KEY (session_date, fp))""")
         c.commit()
         _schema_ready = True
     return c
@@ -95,6 +127,8 @@ def reset() -> None:
     _frames_cache.clear()
     _path_cache.clear()
     _last_frame_at.clear()
+    _wide_memo.update(key=None, levels=None)
+    _meta.update(at=0.0, rows=None, vocab={k: [] for k in CATEGORIES})
 
 
 def _fp(tickers: list) -> str:
@@ -105,16 +139,29 @@ def _pack(arrays: list) -> bytes:
     return zlib.compress(np.stack([np.asarray(a, dtype=np.float32) for a in arrays]).tobytes(), 3)
 
 
-def _unpack(blob: bytes, rows: int) -> np.ndarray:
+def _unpack(blob: bytes, rows: int, n: Optional[int] = None) -> np.ndarray:
+    """A stored block → (rows, n). A block written before a row was added has fewer rows: the missing ones are NaN."""
     flat = np.frombuffer(zlib.decompress(blob), dtype=np.float32)
-    return flat.reshape(rows, -1)
+    if n is None:
+        return flat.reshape(rows, -1)
+    have = flat.size // n if n else 0
+    arr = flat.reshape(have, n)
+    if have < rows:
+        arr = np.vstack([arr, np.full((rows - have, n), np.nan, dtype=np.float32)])
+    return arr[:rows]
 
 
+#: (owner 2026-12-06) appended to the levels: RSI state, market cap, sector / industry codes, universe membership.
+_EXTRA_LEVELS = ("rsi_ag14", "rsi_al14", "market_cap", "sector_code", "industry_code", "theme_code", "atr14",
+                 "adr_pct20", "earn_ord", "ipo_ord") + tuple(
+    f"in_{u}" for u in UNIVERSES)
 _LEVEL_ROWS = (list(LEVEL_KEYS) + [f"sma_sum_{w}" for w in SMA_WINDOWS] + [f"sma_ok_{w}" for w in SMA_WINDOWS]
-               + [f"back_{b}" for b in BACK_BARS])
+               + [f"back_{b}" for b in BACK_BARS] + list(_EXTRA_LEVELS))
 
 
 def _level_arrays(levels: dict) -> list:
+    if levels.get("_arr") is not None:                # already widened (`wide_levels`)
+        return list(levels["_arr"])
     n = len(levels["tickers"])
     nan = np.full(n, np.nan)
     out = []
@@ -129,7 +176,163 @@ def _level_arrays(levels: dict) -> list:
     out += [np.asarray(oks.get(w, np.zeros(n, bool)), dtype=np.float32) for w in SMA_WINDOWS]
     back = levels.get("back") or {}
     out += [back.get(b, nan) for b in BACK_BARS]
+    out += [nan if levels.get(k) is None else levels[k] for k in _EXTRA_LEVELS]
     return out
+
+
+# ── every universe in one minute (owner 2026-12-06) ───────────────────────────────────────────────
+#
+# The live read's levels cover the UCT universe. The US / NYSE / Nasdaq live rows keep their own levels over the
+# union of those three (`breadth_live_universes`, built once a session from the same `build_levels`). A stored
+# minute covers BOTH: UCT's rows first, then every union name UCT lacks, with a membership row per universe, and
+# each stock's sector, industry and market cap (the screener's nightly row). Off with BREADTH_CUSTOM_UNIVERSES=0
+# (UCT only, as before).
+
+WIDE_ENV = "BREADTH_CUSTOM_UNIVERSES"
+META_TTL_S = 3600
+_wide_memo: dict = {"key": None, "levels": None}
+_meta: dict = {"at": 0.0, "rows": None, "vocab": {k: [] for k in CATEGORIES}}
+
+
+def wide_enabled() -> bool:
+    return (os.environ.get(WIDE_ENV) or "").strip().lower() not in ("0", "off", "false", "no")
+
+
+def _static_meta(now: Optional[float] = None) -> dict:
+    """{"rows": {TICKER: {sector, industry, market_cap}}, "vocab": {category: [names]}} from the screener's
+    nightly rows, re-read hourly. A failed read keeps the last good one."""
+    now = now if now is not None else time.time()
+    if _meta["rows"] is not None and now - _meta["at"] < META_TTL_S:
+        return _meta
+    rows: dict = {}
+    try:
+        from api.services.screener import snapshot_db
+        path = snapshot_db.get_db_path()
+        if os.path.exists(path):
+            with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10) as c:
+                have = {r[1] for r in c.execute("PRAGMA table_info(screener_rows)")}
+                cols = [k for k in ("sector", "industry", "theme", "market_cap", "next_earnings_date", "ipo_date",
+                                    *_INDEX_COLUMN.values()) if k in have]
+                if cols:
+                    for t, *vals in c.execute(f"SELECT ticker, {', '.join(cols)} FROM screener_rows"):
+                        rows[str(t).upper()] = dict(zip(cols, vals))
+    except Exception as e:                       # noqa: BLE001 - no categories is an answer, not an error
+        _log.warning("[breadth_custom] screener meta unavailable: %s", e)
+        if _meta["rows"] is not None:
+            _meta["at"] = now
+            return _meta
+    vocab = {k: sorted({str(r[k]).strip() for r in rows.values() if isinstance(r.get(k), str) and r[k].strip()})
+             for k in CATEGORIES}
+    _meta.update(at=now, rows=rows, vocab=vocab)
+    return _meta
+
+
+def _day_ordinal(v) -> float:
+    """'2026-12-08' (or a datetime prefix) → the day's ordinal (float), else NaN."""
+    from datetime import date
+    try:
+        return float(date.fromisoformat(str(v)[:10]).toordinal()) if v else np.nan
+    except (TypeError, ValueError):
+        return np.nan
+
+
+def _universes_state():
+    if not wide_enabled():
+        return None
+    try:
+        from api.services import breadth_live_universes as blu
+        if not blu.serving():
+            return None
+        st = blu._state.get("value")
+        return st if st and st.get("levels_today") is not None else None
+    except Exception:                            # noqa: BLE001
+        return None
+
+
+def wide_levels(uct: dict) -> dict:
+    """UCT's levels widened to every universe, with membership and the screener's categories (memoized: the levels
+    change once a session, the categories hourly)."""
+    st = _universes_state()
+    meta = _static_meta()
+    key = (id(uct), id(st) if st else None, meta["at"])
+    if _wide_memo["key"] == key:
+        return _wide_memo["levels"]
+    t_u = list(uct["tickers"])
+    n_u = len(t_u)
+    arr = np.stack([np.asarray(a, dtype=np.float32) for a in _level_arrays(uct)])
+    tickers = list(t_u)
+    members = {}
+    if st:
+        from api.services.breadth_live_universes import _subset_levels
+        mine = set(t_u)
+        union = st["union"]
+        ix = np.array([i for i, t in enumerate(union) if t not in mine], dtype=int)
+        if ix.size:
+            extra = [union[i] for i in ix]
+            sub = _subset_levels(st["levels_today"], ix, extra)
+            arr = np.hstack([arr, np.stack([np.asarray(a, dtype=np.float32) for a in _level_arrays(sub)])])
+            tickers += extra
+        members = st.get("members") or {}
+    # ATR / ADR come from the universes' levels (they keep the daily high / low): UCT's own rows take them by name
+    if st and st["levels_today"].get("atr14") is not None:
+        upos = {t: i for i, t in enumerate(st["union"])}
+        src = np.array([upos.get(t, -1) for t in t_u])
+        ok = src >= 0
+        for k in ("atr14", "adr_pct20"):
+            vals = np.asarray(st["levels_today"][k], dtype=np.float32)
+            arr[_LI[k], :n_u] = np.where(ok, vals[np.maximum(src, 0)], np.nan)
+    # the market ETFs ride along (prices only; in no universe)
+    etfs = [t for t in MARKET_ETFS if t not in set(tickers)]
+    if etfs:
+        arr = np.hstack([arr, np.full((arr.shape[0], len(etfs)), np.nan, dtype=np.float32)])
+        tickers += etfs
+    n = len(tickers)
+    pos = {t: i for i, t in enumerate(tickers)}
+    flags = {u: np.zeros(n, dtype=np.float32) for u in UNIVERSES}
+    flags["uct"][:n_u] = 1.0
+    for u in ("us", "nyse", "nasdaq"):
+        hit = [pos[t] for t in members.get(u, ()) if t in pos]
+        flags[u][hit] = 1.0
+    for u in UNIVERSES:
+        arr[_LI[f"in_{u}"]] = flags[u]
+    vocab = meta["vocab"]
+    codes = {k: {name: i for i, name in enumerate(vocab[k])} for k in CATEGORIES}
+    cat_rows = {k: np.full(n, np.nan, dtype=np.float32) for k in CATEGORIES}
+    cap = np.full(n, np.nan, dtype=np.float32)
+    earn = np.full(n, np.nan, dtype=np.float32)
+    ipo = np.full(n, np.nan, dtype=np.float32)
+    for t, r in (meta["rows"] or {}).items():
+        i = pos.get(t)
+        if i is None or t in MARKET_ETFS:
+            continue
+        for k in CATEGORIES:
+            cat_rows[k][i] = codes[k].get(str(r.get(k) or "").strip(), np.nan)
+        m = r.get("market_cap")
+        if isinstance(m, (int, float)) and m > 0:
+            cap[i] = m
+        earn[i] = _day_ordinal(r.get("next_earnings_date"))
+        ipo[i] = _day_ordinal(r.get("ipo_date"))
+        # an index universe is a U.S. stock the screener marks as a member
+        if flags["us"][i] > 0.5 or i < n_u:
+            for u, col in _INDEX_COLUMN.items():
+                if r.get(col) in (1, True, "1", "true", "True"):
+                    flags[u][i] = 1.0
+    for k in CATEGORIES:
+        arr[_LI[f"{k}_code"]] = cat_rows[k]
+    arr[_LI["market_cap"]] = cap
+    arr[_LI["earn_ord"]], arr[_LI["ipo_ord"]] = earn, ipo
+    for u in UNIVERSES:
+        arr[_LI[f"in_{u}"]] = flags[u]
+    out = {"tickers": tickers, "_arr": arr, "vocab": {k: list(vocab[k]) for k in CATEGORIES}}
+    _wide_memo.update(key=key, levels=out)
+    return out
+
+
+def live_frame(lf: dict) -> tuple:
+    """The live read's last snapshot (`breadth_live.LAST_FRAME`) as (frame, levels) over every universe."""
+    levels = wide_levels(lf["levels"])
+    return build_frame(levels, lf["prices"], lf["opens"], lf["highs"], lf["lows"], lf["vols"],
+                       lf.get("vwaps"), lf.get("prev_highs"), lf.get("prev_lows"), lf.get("prev_closes")), levels
 
 
 # ── recording (the sampler) ───────────────────────────────────────────────────────────────────────
@@ -137,14 +340,23 @@ def _level_arrays(levels: dict) -> list:
 _last_frame_at: dict = {}
 
 
-def build_frame(levels: dict, prices: dict, opens: dict, highs: dict, lows: dict, vols: dict) -> dict:
+def build_frame(levels: dict, prices: dict, opens: dict, highs: dict, lows: dict, vols: dict,
+                vwaps: Optional[dict] = None, prev_highs: Optional[dict] = None, prev_lows: Optional[dict] = None,
+                prev_closes: Optional[dict] = None) -> dict:
     """The snapshot's per-stock arrays, aligned to the levels' tickers (NaN = no print)."""
     tickers = levels["tickers"]
 
     def arr(d):
         return np.array([(d.get(t) or np.nan) for t in tickers], dtype=np.float64)
     return {"tickers": tickers, "price": arr(prices), "day_open": arr(opens), "day_high": arr(highs),
-            "day_low": arr(lows), "volume": arr(vols)}
+            "day_low": arr(lows), "volume": arr(vols), "vwap": arr(vwaps or {}),
+            "prev_high": arr(prev_highs or {}), "prev_low": arr(prev_lows or {}), "pclose": arr(prev_closes or {})}
+
+
+def _frame_rows(frame: dict) -> list:
+    """The frame's rows in FRAME_KEYS order; a row the caller did not give (an older caller, a demo) is NaN."""
+    n = len(frame["tickers"])
+    return [frame[k] if frame.get(k) is not None else np.full(n, np.nan) for k in FRAME_KEYS]
 
 
 def record_frame(session_date: str, frame: dict, levels: dict, now: Optional[float] = None) -> bool:
@@ -157,7 +369,9 @@ def record_frame(session_date: str, frame: dict, levels: dict, now: Optional[flo
         return False
     try:
         tickers = list(frame["tickers"])
-        fp = _fp(tickers)
+        vocab = levels.get("vocab") or {}
+        # the categories are part of what a levels row means: a set that gains them later is a new row
+        fp = _fp_of(levels, tickers)
         with _lock, _conn() as c:
             row = c.execute("SELECT MAX(as_of) FROM frame WHERE session_date=?", (session_date,)).fetchone()
             if row and row[0] is not None and ts - row[0] < MIN_FRAME_SECONDS:
@@ -167,12 +381,16 @@ def record_frame(session_date: str, frame: dict, levels: dict, now: Optional[flo
                              (session_date, fp)).fetchone():
                 c.execute("INSERT OR REPLACE INTO session_levels VALUES (?,?,?,?)",
                           (session_date, fp, json.dumps(tickers), _pack(_level_arrays(levels))))
+                if vocab:
+                    c.execute("INSERT OR REPLACE INTO session_meta VALUES (?,?,?)",
+                              (session_date, fp, json.dumps({"vocab": vocab})))
             c.execute("INSERT OR REPLACE INTO frame VALUES (?,?,?,?)",
-                      (session_date, ts, fp, _pack([frame[k] for k in FRAME_KEYS])))
+                      (session_date, ts, fp, _pack(_frame_rows(frame))))
             keep = [r[0] for r in c.execute("SELECT DISTINCT session_date FROM frame ORDER BY session_date DESC")]
             for old in keep[RETENTION_SESSIONS:]:
                 c.execute("DELETE FROM frame WHERE session_date=?", (old,))
                 c.execute("DELETE FROM session_levels WHERE session_date=?", (old,))
+                c.execute("DELETE FROM session_meta WHERE session_date=?", (old,))
             c.commit()
         _last_frame_at[session_date] = ts
         return True
@@ -200,7 +418,7 @@ def _session(session_date: str) -> dict:
     with _lock:
         s = _frames_cache.get(session_date)
         if s is None:
-            if len(_frames_cache) >= 2:                      # today + the one before is plenty in memory
+            if len(_frames_cache) >= 1:                      # one session in memory (a minute is every universe)
                 _frames_cache.pop(next(iter(_frames_cache)))
             s = _frames_cache[session_date] = {"as_of": [], "fps": [], "frames": [], "levels": {}}
         since = s["as_of"][-1] if s["as_of"] else -1
@@ -213,17 +431,21 @@ def _session(session_date: str) -> dict:
                                    (session_date, fp)).fetchone()
                     if not lv:
                         continue
-                    s["levels"][fp] = (json.loads(lv[0]), _unpack(lv[1], len(_LEVEL_ROWS)))
+                    tk = json.loads(lv[0])
+                    meta = c.execute("SELECT body FROM session_meta WHERE session_date=? AND fp=?",
+                                     (session_date, fp)).fetchone()
+                    vocab = (json.loads(meta[0]).get("vocab") or {}) if meta else {}
+                    s["levels"][fp] = (tk, _unpack(lv[1], len(_LEVEL_ROWS), len(tk)), vocab)
                 s["as_of"].append(as_of)
                 s["fps"].append(fp)
-                s["frames"].append(_unpack(blob, len(FRAME_KEYS)))
+                s["frames"].append(_unpack(blob, len(FRAME_KEYS), len(s["levels"][fp][0])))
         return s
 
 
 # ── fields ────────────────────────────────────────────────────────────────────────────────────────
 
 def _field_specs() -> dict:
-    """name -> (label, unit). unit: 'price' | 'volume'."""
+    """name -> (label, unit). unit: 'price' | 'volume' | 'index' (0-100) | 'dollars'."""
     f = {
         "price": ("price now", "price"),
         "day_open": ("today's open", "price"),
@@ -242,19 +464,263 @@ def _field_specs() -> dict:
         f[f"sma_{w}"] = (f"the {w}-day average", "price")
     for b in BACK_BARS:
         f[f"close_{b}d_ago"] = (f"the close {b} trading days ago", "price")
+    # (owner 2026-12-06)
+    f["vwap"] = ("today's VWAP", "price")
+    f["rsi_14"] = ("the 14-day RSI", "index")
+    f["market_cap"] = ("market cap", "dollars")
+    # (owner 2026-12-06, round 2) price levels, volume pace, events
+    f["prev_high"] = ("yesterday's high", "price")
+    f["prev_low"] = ("yesterday's low", "price")
+    f["atr_14"] = ("the 14-day ATR", "price")
+    f["atr_pct"] = ("the 14-day ATR as a % of price", "pct")
+    f["adr_pct"] = ("the 20-day average daily range %", "pct")
+    f["rvol"] = ("volume vs its usual pace by this time of day", "ratio")
+    f["days_to_earnings"] = ("days until its next earnings report", "days")
+    f["days_since_ipo"] = ("days since its IPO", "days")
     return f
 
 
 FIELDS = _field_specs()
+
+
+def _or_minutes(name) -> Optional[int]:
+    m = _OR_FIELD.fullmatch(name) if isinstance(name, str) else None
+    return int(m.group(2)) if m and 1 <= int(m.group(2)) <= OR_MAX_MINUTES else None
+
+
+#: (owner 2026-12-06) time: a stock's price / day's high / day's low N minutes ago, or as of a time of day
+_TIME_FIELD = re.compile(r"(price|high|low)_(?:([1-9][0-9]{0,2})m_ago|at_([0-9]{4}))")
+
+
+def _time_field(name):
+    """("price"|"high"|"low", "ago"|"at", minutes) or None. "at" minutes are after 9:30 (10:00 → 30)."""
+    m = _TIME_FIELD.fullmatch(name) if isinstance(name, str) else None
+    if not m:
+        return None
+    if m.group(2):
+        n = int(m.group(2))
+        return (m.group(1), "ago", n) if 1 <= n <= OR_MAX_MINUTES else None
+    hh, mm = int(m.group(3)[:2]), int(m.group(3)[2:])
+    after = hh * 60 + mm - (9 * 60 + 30)
+    return (m.group(1), "at", after) if mm < 60 and 1 <= after <= OR_MAX_MINUTES else None
+
+
+def known(name) -> bool:
+    """A field a rule may read: a fixed one, an opening range of 1 … 390 minutes, or a time field."""
+    return name in FIELDS or _or_minutes(name) is not None or _time_field(name) is not None
+
+
+def _clock(after: int) -> str:
+    t = 9 * 60 + 30 + after
+    h, m = divmod(t, 60)
+    return f"{(h - 1) % 12 + 1}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def _span(m: int) -> str:
+    if m % 60 == 0:
+        return f"{m // 60}-hour"
+    return f"{m}-minute"
+
+
+def label(name: str) -> str:
+    if name in FIELDS:
+        return FIELDS[name][0]
+    tf = _time_field(name)
+    if tf:
+        what = {"price": "the price", "high": "the day's high", "low": "the day's low"}[tf[0]]
+        if tf[1] == "ago":
+            return f"{what} {tf[2]} minute{'s' if tf[2] != 1 else ''} ago"
+        return f"{what} at {_clock(tf[2])}" if tf[0] == "price" else f"{what} as of {_clock(tf[2])}"
+    m = _or_minutes(name)
+    return f"the {_span(m)} opening range {'high' if name.startswith('or_high') else 'low'}"
 _LI = {k: i for i, k in enumerate(_LEVEL_ROWS)}
 _FI = {k: i for i, k in enumerate(FRAME_KEYS)}
 
 
-def _field(name: str, fr: np.ndarray, lv: np.ndarray) -> np.ndarray:
+class Ctx:
+    """What a frame's evaluation needs beyond its own arrays: the session's stored minutes (opening ranges, time
+    fields, "for the last N minutes"), the category names, the population (ranks, group stats) and ticker positions.
+    `i` = this frame's index among the stored minutes (None for the live tip's in-memory frame)."""
+    __slots__ = ("s", "date", "fp", "tickers", "t", "vocab", "i", "pop", "_pos")
+
+    def __init__(self, s=None, date=None, fp=None, tickers=None, t=None, vocab=None, i=None):
+        self.s, self.date, self.fp, self.tickers, self.t, self.vocab = s, date, fp, tickers, t, vocab or {}
+        self.i, self.pop, self._pos = i, None, None
+
+    def position(self, ticker: str):
+        if self._pos is None:
+            self._pos = {t: k for k, t in enumerate(self.tickers or ())}
+        return self._pos.get(ticker)
+
+    def frame_ago(self, minutes: int):
+        """The stored minute nearest before now − `minutes` (within OR_GRACE_S), or None."""
+        if self.s is None or self.t is None or not self.s["as_of"]:
+            return None
+        import bisect
+        target = self.t - minutes * 60
+        k = bisect.bisect_right(self.s["as_of"], target) - 1
+        if k < 0 or self.s["as_of"][k] < target - OR_GRACE_S:
+            return None
+        return k
+
+    def frame_at(self, after: int):
+        """The first stored minute at or after 9:30 + `after` (within OR_GRACE_S), once now has passed it, or None."""
+        if self.s is None or self.t is None or not self.date:
+            return None
+        import bisect
+        mark = _open_epoch(self.date, after)
+        k = bisect.bisect_left(self.s["as_of"], mark)
+        if k >= len(self.s["as_of"]) or self.s["as_of"][k] > mark + OR_GRACE_S or self.t < self.s["as_of"][k]:
+            return None
+        return k
+
+    def row_from(self, k: int, key: str) -> np.ndarray:
+        """Stored minute k's frame row `key`, lined up with this frame's tickers (NaN where a stock is missing)."""
+        fr = self.s["frames"][k]
+        vals = fr[_FI[key]].astype(np.float64)
+        return _align(self.s, self.s["fps"][k], self.fp, self.tickers, vals, np.nan)
+
+    def opening_range(self, minutes: int):
+        """(high, low) per stock as of 9:30 + `minutes`, or None before then / when that minute was not recorded."""
+        if self.s is None or not self.date or self.t is None:
+            return None
+        got = _or_arrays(self.s, self.date, minutes, self.fp, self.tickers)
+        if got is None or self.t < got[0]:
+            return None
+        return got[1], got[2]
+
+
+_NO_CTX = Ctx()
+
+
+def _align(s: dict, src_fp: str, fp: str, tickers: list, vals: np.ndarray, fill):
+    """`vals` (per stock of `src_fp`'s tickers) lined up with `tickers`."""
+    if src_fp == fp or tickers is None:
+        return vals
+    at = {t: i for i, t in enumerate(s["levels"][src_fp][0])}
+    ix = np.array([at.get(t, -1) for t in tickers])
+    ok = ix >= 0
+    return np.where(ok, vals[np.maximum(ix, 0)], fill)
+
+
+_curve_memo: dict = {"at": 0.0, "curve": None}
+
+
+def _volume_share(ctx: Ctx):
+    """The usual share of a day's volume done by now (the screener's nightly time-of-day curve), or None."""
+    if ctx.t is None or not ctx.date:
+        return None
+    now = time.time()
+    if now - _curve_memo["at"] > 3600:
+        try:
+            from api.services.screener import volume_curve
+            _curve_memo["curve"] = volume_curve.latest_curve()
+        except Exception:                        # noqa: BLE001 - no curve: the pace reads blank
+            _curve_memo["curve"] = None
+        _curve_memo["at"] = now
+    curve = _curve_memo["curve"]
+    if not curve:
+        return None
+    try:
+        from api.services.screener import volume_curve
+        share = volume_curve.share_at(curve, (ctx.t - _open_epoch(ctx.date)) / 60.0)
+    except Exception:                            # noqa: BLE001
+        return None
+    return share if share and share > 0 else None
+
+
+def _today_ordinal(ctx: Ctx) -> float:
+    from datetime import date
+    return float(date.fromisoformat(ctx.date).toordinal()) if ctx.date else np.nan
+
+
+def _open_epoch(session_date: str, minutes: int = 0) -> float:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    y, m, d = (int(x) for x in session_date.split("-"))
+    return datetime(y, m, d, 9, 30, tzinfo=ZoneInfo("America/New_York")).timestamp() + minutes * 60
+
+
+def _or_arrays(s: dict, session_date: str, minutes: int, fp: str, tickers: list):
+    """(mark time, high, low) of the `minutes` opening range, aligned to `tickers`: the first stored minute at or after
+    9:30 + `minutes` (within OR_GRACE_S; a later one would hold a wider range → all NaN). None until that minute."""
+    cache = s.setdefault("or", {})
+    key = (minutes, fp)
+    if key in cache:
+        return cache[key]
+    mark = _open_epoch(session_date, minutes)
+    k = next((i for i, t in enumerate(s["as_of"]) if t >= mark), None)
+    if k is None:
+        return None                                  # not yet: asked again next minute
+    n = len(tickers)
+    if s["as_of"][k] > mark + OR_GRACE_S:
+        out = (s["as_of"][k], np.full(n, np.nan), np.full(n, np.nan))
+    else:
+        fr = s["frames"][k]
+        hi = fr[_FI["day_high"]].astype(np.float64)
+        lo = fr[_FI["day_low"]].astype(np.float64)
+        src = s["fps"][k]
+        if src != fp:                                # the ticker set changed since: line them up by name
+            at = {t: i for i, t in enumerate(s["levels"][src][0])}
+            ix = np.array([at.get(t, -1) for t in tickers])
+            ok = ix >= 0
+            hi = np.where(ok, hi[np.maximum(ix, 0)], np.nan)
+            lo = np.where(ok, lo[np.maximum(ix, 0)], np.nan)
+        out = (s["as_of"][k], hi, lo)
+    cache[key] = out
+    return out
+
+
+def _field(name: str, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> np.ndarray:
     """One field's per-stock values at one frame (NaN where it cannot be known)."""
     px = fr[_FI["price"]].astype(np.float64)
     if name in _FI:
         return fr[_FI[name]].astype(np.float64)
+    if name == "rsi_14":
+        ag, al = lv[_LI["rsi_ag14"]].astype(np.float64), lv[_LI["rsi_al14"]].astype(np.float64)
+        d = px - lv[_LI["prev_close"]].astype(np.float64)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            g = (ag * (RSI_N - 1) + np.maximum(d, 0.0)) / RSI_N
+            lo_ = (al * (RSI_N - 1) + np.maximum(-d, 0.0)) / RSI_N
+            rsi = np.where(lo_ > 0, 100.0 - 100.0 / (1.0 + g / lo_), np.where(g > 0, 100.0, 50.0))
+        return np.where(np.isnan(ag) | np.isnan(al) | np.isnan(d), np.nan, rsi)
+    if name == "atr_14":
+        return lv[_LI["atr14"]].astype(np.float64)
+    if name == "atr_pct":
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.where(px > 0, lv[_LI["atr14"]].astype(np.float64) / px * 100.0, np.nan)
+    if name == "adr_pct":
+        return lv[_LI["adr_pct20"]].astype(np.float64)
+    if name == "rvol":
+        share = _volume_share(ctx)
+        if share is None:
+            return np.full(fr.shape[1:], np.nan)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            avg = lv[_LI["vol_avg20"]].astype(np.float64)
+            return np.where(avg > 0, fr[_FI["volume"]].astype(np.float64) / (avg * share), np.nan)
+    if name == "days_to_earnings":
+        return lv[_LI["earn_ord"]].astype(np.float64) - _today_ordinal(ctx)
+    if name == "days_since_ipo":
+        return _today_ordinal(ctx) - lv[_LI["ipo_ord"]].astype(np.float64)
+    tf = _time_field(name)
+    if tf:
+        k = ctx.frame_ago(tf[2]) if tf[1] == "ago" else ctx.frame_at(tf[2])
+        if k is None:
+            return np.full(fr.shape[1:], np.nan)
+        return ctx.row_from(k, {"price": "price", "high": "day_high", "low": "day_low"}[tf[0]])
+    if name == "market_cap":
+        cap = lv[_LI["market_cap"]].astype(np.float64)
+        prev = lv[_LI["prev_close"]].astype(np.float64)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            moved = np.where((prev > 0) & ~np.isnan(px), cap * px / prev, cap)   # last night's cap, at today's price
+        return moved
+    if _or_minutes(name):
+        side = "high" if name.startswith("or_high") else "low"
+        got = ctx.opening_range(_or_minutes(name))
+        n = fr.shape[1]
+        if got is None:
+            return np.full(n, np.nan)
+        return got[0] if side == "high" else got[1]
     if name == "prev_close":
         return lv[_LI["prev_close"]].astype(np.float64)
     if name == "avg_volume_20d":
@@ -289,7 +755,10 @@ def _field(name: str, fr: np.ndarray, lv: np.ndarray) -> np.ndarray:
 #         | {"times": [name, k]}                          k times the field (volume vs its average)
 
 OPS = {">": np.greater, ">=": np.greater_equal, "<": np.less, "<=": np.less_equal}
-MEASURES = ("count", "pct", "net")
+MEASURES = ("count", "pct", "net", "ratio", "median", "mean")
+#: (owner 2026-12-06) a share or ratio can be weighted by market cap or by today's volume
+WEIGHTS = ("market_cap", "volume")
+STATS = ("median", "mean")
 MAX_CONDS = 8
 
 
@@ -303,22 +772,40 @@ def _num(x, what: str) -> float:
     return float(x)
 
 
-def _check_term(t) -> dict:
+def _check_term(t, depth: int = 0) -> dict:
     if not isinstance(t, dict):
         raise RuleError("a term must be an object")
+    if depth > 2:
+        raise RuleError("terms nest too deeply")
     if "num" in t:
         return {"num": _num(t["num"], "num")}
+    if "diff" in t:
+        a = t["diff"]
+        if not (isinstance(a, list) and len(a) == 2 and all(known(x) for x in a)):
+            raise RuleError("diff needs two known fields")
+        return {"diff": [a[0], a[1]]}
+    if "market" in t:
+        if t["market"] not in MARKET_ETFS:
+            raise RuleError(f"market is one of {', '.join(MARKET_ETFS)}")
+        return {"market": t["market"]}
+    if "group" in t:
+        a = t["group"]
+        if not (isinstance(a, list) and len(a) == 3 and a[0] in CATEGORIES and a[1] in STATS):
+            raise RuleError("group is [sector|industry|theme, median|mean, term]")
+        return {"group": [a[0], a[1], _check_term(a[2], depth + 1)]}
+    if "rank" in t:
+        return {"rank": _check_term(t["rank"], depth + 1)}
     if "change_pct" in t:
         a = t["change_pct"]
-        if not (isinstance(a, list) and len(a) == 2 and all(x in FIELDS for x in a)):
+        if not (isinstance(a, list) and len(a) == 2 and all(known(x) for x in a)):
             raise RuleError("change_pct needs two known fields")
         return {"change_pct": [a[0], a[1]]}
     if "times" in t:
         a = t["times"]
-        if not (isinstance(a, list) and len(a) == 2 and a[0] in FIELDS):
+        if not (isinstance(a, list) and len(a) == 2 and known(a[0])):
             raise RuleError("times needs a known field and a number")
         return {"times": [a[0], _num(a[1], "times")]}
-    if t.get("field") in FIELDS:
+    if known(t.get("field")):
         out = {"field": t["field"]}
         if "pct" in t and t["pct"] not in (None, 0):
             p = _num(t["pct"], "pct")
@@ -346,20 +833,98 @@ def _check_cond(c, budget: list) -> dict:
         if not (isinstance(v, list) and len(v) == 3 and v[1] in OPS):
             raise RuleError("cmp is [term, op, term]")
         return {"cmp": [_check_term(v[0]), v[1], _check_term(v[2])]}
+    if k == "is":
+        return {"is": _check_is(v)}
+    if k == "for":
+        if not (isinstance(v, list) and len(v) == 2 and isinstance(v[0], int) and not isinstance(v[0], bool)
+                and 1 <= v[0] <= 120):
+            raise RuleError("for is [minutes 1-120, condition]")
+        return {"for": [v[0], _check_cond(v[1], budget)]}
     raise RuleError(f"unknown condition {k!r}")
 
 
+MAX_NAMES = 30
+
+
+def _check_within(w) -> dict:
+    """(owner 2026-12-06) one of the member's own lists or saved scans: {"list": id, "name"} | {"scan": id, "name",
+    "owner"}. That it is THEIRS is checked where the member is known (the routes, `bind_refs`)."""
+    if not isinstance(w, dict):
+        raise RuleError("within is a list or a scan")
+    name = " ".join(str(w.get("name") or "").split())[:60]
+    for k in ("list", "scan"):
+        v = w.get(k)
+        if v is not None:
+            if not isinstance(v, (str, int)) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(v)):
+                raise RuleError(f"{k} id is not valid")
+            out = {k: str(v), "name": name}
+            if k == "scan":
+                out["owner"] = str(w.get("owner") or "")[:64]
+            return out
+    raise RuleError("within is a list or a scan")
+
+
+def _check_is(v) -> list:
+    """["sector" | "industry", [names]] → the names as the screener spells them. A name matches case-insensitively;
+    a word that is no name matches every name containing it ("semiconductor" → both semiconductor industries)."""
+    if not (isinstance(v, list) and len(v) == 2 and v[0] in CATEGORIES and isinstance(v[1], list) and v[1]):
+        raise RuleError("is needs a category (sector or industry) and a list of names")
+    cat, names = v
+    vocab = _static_meta()["vocab"].get(cat) or []
+    out: list = []
+    for raw in names[:MAX_NAMES]:
+        if not isinstance(raw, str) or not raw.strip():
+            raise RuleError(f"{cat} names must be text")
+        want = " ".join(raw.split())
+        if not vocab:                                # no categories known here: kept as written
+            hits = [want]
+        else:
+            low = want.lower()
+            hits = [n for n in vocab if n.lower() == low] or [n for n in vocab if low in n.lower()]
+            if not hits:
+                raise RuleError(f"there is no {cat} called {want!r}")
+        out += [h for h in hits if h not in out]
+    return [cat, out]
+
+
 def validate(rule) -> dict:
-    """The rule, normalised; raises RuleError on anything outside the grammar."""
+    """The rule, normalised; raises RuleError on anything outside the grammar.
+
+    (owner 2026-12-06) `universe` (uct / us / nyse / nasdaq; UCT is left out, so a rule saved before keeps its key)
+    and `among` (a condition that narrows the stocks first: a sector, a market-cap band; `pct` is then out of them)."""
     if not isinstance(rule, dict):
         raise RuleError("a rule must be an object")
     measure = rule.get("measure", "count")
     if measure not in MEASURES:
-        raise RuleError("measure is count, pct or net")
+        raise RuleError("measure is count, pct, net, ratio, median or mean")
+    universe = rule.get("universe") or "uct"
+    if universe not in UNIVERSES:
+        raise RuleError(f"universe is one of {', '.join(UNIVERSES)}")
     budget = [0]
-    out = {"measure": measure, "when": _check_cond(rule.get("when"), budget)}
-    if measure == "net":
+    if measure in STATS:
+        # (owner 2026-12-06) "the median stock's % change": `of` the term, optionally only where `when`
+        out = {"measure": measure, "of": _check_term(rule.get("of"))}
+        if rule.get("when") is not None:
+            out["when"] = _check_cond(rule["when"], budget)
+    else:
+        out = {"measure": measure, "when": _check_cond(rule.get("when"), budget)}
+    if measure in ("net", "ratio"):
         out["minus"] = _check_cond(rule.get("minus"), budget)
+    if rule.get("weight") is not None:
+        if rule["weight"] not in WEIGHTS or measure not in ("pct", "ratio"):
+            raise RuleError("weight is market_cap or volume, on a pct or ratio")
+        out["weight"] = rule["weight"]
+    if rule.get("within") is not None:
+        out["within"] = _check_within(rule["within"])
+    if universe != "uct":
+        out["universe"] = universe
+    if rule.get("among") is not None:
+        out["among"] = _check_cond(rule["among"], budget)
+    # (owner 2026-12-06, the by-sector card) the same metric, split by sector: one bar per sector
+    if rule.get("by") is not None:
+        if rule["by"] not in SPLITS:
+            raise RuleError("by is sector, industry or theme")
+        out["by"] = rule["by"]
     # (owner 2026-12-05) the member's own "good when": kept only when they chose it; else it is read off the rule
     if rule.get("better") in BETTER:
         out["better"] = rule["better"]
@@ -374,7 +939,7 @@ def validate(rule) -> dict:
 
 BETTER = ("higher", "lower")
 #: How "now" a term is: the stock's price (or its move) outranks the day's high / low, which outrank fixed levels.
-_NOW_RANK = {"price": 2, "day_high": 1, "day_low": 1}
+_NOW_RANK = {"price": 2, "day_high": 1, "day_low": 1, "rsi_14": 2}
 #: A rule that measures price against the day's own high / low starts this many minutes after the open.
 LATE_START_MIN = 5
 _DAY_RANGE = ("day_high", "day_low")
@@ -393,6 +958,10 @@ def _lean(c: dict) -> int:
         return sum(_lean(x) for x in v)
     if k == "not":
         return -_lean(v)
+    if k == "is":
+        return 0
+    if k == "for":
+        return _lean(v[1])
     left, op, right = v
     hi, lo = (left, right) if op in (">", ">=") else (right, left)
     return _rank(hi) - _rank(lo)
@@ -402,7 +971,7 @@ def better_of(rule: dict) -> str:
     """"higher" or "lower": the member's choice, else read off the rule. A net (strong minus weak) reads higher."""
     if rule.get("better") in BETTER:
         return rule["better"]
-    if rule.get("measure") == "net":
+    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS or not rule.get("when"):
         return "higher"
     return "lower" if _lean(rule["when"]) < 0 else "higher"
 
@@ -413,75 +982,374 @@ def _range_cmp(c: dict) -> bool:
         return any(_range_cmp(x) for x in v)
     if k == "not":
         return _range_cmp(v)
+    if k == "is":
+        return False
+    if k == "for":
+        return _range_cmp(v[1])
     fields = [t.get("field") for t in (v[0], v[2])]
     return all(f in ("price",) + _DAY_RANGE for f in fields) and any(f in _DAY_RANGE for f in fields)
 
 
+def _conds(rule: dict) -> list:
+    out = [rule["when"]] if rule.get("when") else []
+    out += [rule["minus"]] if rule.get("minus") else []
+    out += [rule["among"]] if rule.get("among") else []
+    if rule.get("of"):
+        out.append({"cmp": [rule["of"], ">", {"num": 0}]})          # its fields, for the start / session checks
+    return out
+
+
+def _term_fields(t: dict):
+    if "field" in t:
+        yield t["field"]
+    for f in (t.get("change_pct") or ()):
+        yield f
+    for f in (t.get("diff") or ()):
+        yield f
+    if "times" in t:
+        yield t["times"][0]
+    if "group" in t:
+        yield from _term_fields(t["group"][2])
+    if "rank" in t:
+        yield from _term_fields(t["rank"])
+
+
+def _fields_in(c: dict):
+    (k, v), = c.items()
+    if k in ("all", "any"):
+        for x in v:
+            yield from _fields_in(x)
+    elif k == "not":
+        yield from _fields_in(v)
+    elif k == "for":
+        yield from _fields_in(v[1])
+    elif k == "cmp":
+        for t in (v[0], v[2]):
+            yield from _term_fields(t)
+
+
+def start_minutes(rule: dict) -> int:
+    """Minutes after 9:30 the line starts. A rule measuring price against the day's own high / low starts at 9:35
+    ("new 52-week lows today" compares the day's low with a fixed level: not mechanical, starts at the open); one
+    reading an opening range starts once that range is set (9:45 for the 15-minute range)."""
+    ranged = (rule.get("when") and _range_cmp(rule["when"])) or (rule.get("minus") and _range_cmp(rule["minus"]))
+    m = LATE_START_MIN if ranged else 0
+    for c in _conds(rule):
+        for f in _fields_in(c):
+            if _or_minutes(f):
+                m = max(m, _or_minutes(f))
+            tf = _time_field(f)
+            if tf:
+                m = max(m, tf[2])
+            if f == "rvol":
+                m = max(m, 15)                     # the volume curve is blank for the first 15 minutes
+        m = max(m, _for_minutes(c))
+    return m
+
+
+def _for_minutes(c: dict) -> int:
+    (k, v), = c.items()
+    if k in ("all", "any"):
+        return max((_for_minutes(x) for x in v), default=0)
+    if k == "not":
+        return _for_minutes(v)
+    if k == "for":
+        return max(v[0], _for_minutes(v[1]))
+    return 0
+
+
+def needs_session(rule: dict) -> bool:
+    """Does the rule read earlier stored minutes (opening ranges, time fields, "for the last N minutes")?"""
+    for c in _conds(rule):
+        if _for_minutes(c):
+            return True
+        if any(_or_minutes(f) or _time_field(f) for f in _fields_in(c)):
+            return True
+    return False
+
+
 def late_start(rule: dict) -> bool:
-    """Does the rule measure price against the day's own high / low (a line that only means something at 9:35)?
-    "New 52-week lows today" compares the day's low with a fixed level: not mechanical, starts at the open."""
-    return _range_cmp(rule["when"]) or (rule.get("measure") == "net" and _range_cmp(rule["minus"]))
+    return start_minutes(rule) > 0
 
 
-def _start_epoch(session_date: str) -> float:
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    y, m, d = (int(x) for x in session_date.split("-"))
-    return datetime(y, m, d, 9, 30 + LATE_START_MIN, tzinfo=ZoneInfo("America/New_York")).timestamp()
+def _start_epoch(session_date: str, minutes: int = LATE_START_MIN) -> float:
+    return _open_epoch(session_date, minutes)
+
+
+#: what the member reads it as, not what it counts: flipping "Good when" keeps the same values (and history)
+_PRESENTATION_KEYS = ("better",)
 
 
 def rule_key(rule: dict) -> str:
-    return hashlib.sha1(json.dumps(rule, sort_keys=True).encode()).hexdigest()[:16]
+    counted = {k: v for k, v in rule.items() if k not in _PRESENTATION_KEYS}
+    return hashlib.sha1(json.dumps(counted, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _term(t: dict, fr, lv) -> np.ndarray:
+def _rank_1d(vals: np.ndarray, pop: np.ndarray) -> np.ndarray:
+    sample = np.sort(vals[pop & ~np.isnan(vals)])
+    if sample.size < 2:
+        return np.full(vals.shape, np.nan)
+    r = np.searchsorted(sample, vals, side="right") / sample.size * 100.0
+    return np.where(np.isnan(vals), np.nan, r)
+
+
+def _term(t: dict, fr, lv, ctx: Ctx = _NO_CTX) -> np.ndarray:
     if "num" in t:
         return np.float64(t["num"])
+    if "diff" in t:
+        return _field(t["diff"][0], fr, lv, ctx) - _field(t["diff"][1], fr, lv, ctx)
+    if "market" in t:
+        k = ctx.position(t["market"]) if ctx.tickers else None
+        if k is None:
+            return np.float64(np.nan)
+        px, pc = float(fr[_FI["price"]][k]), float(fr[_FI["pclose"]][k])
+        return np.float64((px / pc - 1.0) * 100.0 if pc > 0 and px == px else np.nan)
+    if "group" in t:
+        cat, stat, inner = t["group"]
+        shp = fr.shape[1:]
+        vals = np.broadcast_to(_term(inner, fr, lv, ctx), shp).astype(np.float64)
+        codes = np.broadcast_to(lv[_LI[f"{cat}_code"]], shp)
+        pop = ctx.pop if ctx.pop is not None else ~np.isnan(fr[_FI["price"]])
+        out = np.full(shp, np.nan)
+        ok = pop & ~np.isnan(vals) & ~np.isnan(codes)
+        for code in np.unique(codes[ok]):
+            sel = ok & (codes == code)
+            if vals.ndim == 1:
+                out[codes == code] = np.median(vals[sel]) if stat == "median" else vals[sel].mean()
+                continue
+            masked = np.where(sel, vals, np.nan)                 # a block of days: each day's own stat
+            with np.errstate(invalid="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                v = np.nanmedian(masked, axis=0) if stat == "median" else np.nanmean(masked, axis=0)
+            out = np.where(codes == code, v, out)
+        return out
+    if "rank" in t:
+        vals = np.broadcast_to(_term(t["rank"], fr, lv, ctx), fr.shape[1:]).astype(np.float64)
+        pop = np.broadcast_to(ctx.pop if ctx.pop is not None else ~np.isnan(fr[_FI["price"]]), vals.shape)
+        if vals.ndim == 2:                                          # a block of days: rank within each day
+            out = np.full(vals.shape, np.nan)
+            for j in range(vals.shape[1]):
+                out[:, j] = _rank_1d(vals[:, j], pop[:, j])
+            return out
+        return _rank_1d(vals, pop)
     if "change_pct" in t:
-        a, b = _field(t["change_pct"][0], fr, lv), _field(t["change_pct"][1], fr, lv)
+        a, b = _field(t["change_pct"][0], fr, lv, ctx), _field(t["change_pct"][1], fr, lv, ctx)
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.where(a > 0, (b / a - 1.0) * 100.0, np.nan)
     if "times" in t:
-        return _field(t["times"][0], fr, lv) * t["times"][1]
-    v = _field(t["field"], fr, lv)
+        return _field(t["times"][0], fr, lv, ctx) * t["times"][1]
+    v = _field(t["field"], fr, lv, ctx)
     return v * (1.0 + t["pct"] / 100.0) if "pct" in t else v
 
 
-def _mask(c: dict, fr, lv) -> np.ndarray:
+def _mask(c: dict, fr, lv, ctx: Ctx = _NO_CTX) -> np.ndarray:
     (k, v), = c.items()
     if k == "all":
-        out = _mask(v[0], fr, lv)
+        out = _mask(v[0], fr, lv, ctx)
         for x in v[1:]:
-            out = out & _mask(x, fr, lv)
+            out = out & _mask(x, fr, lv, ctx)
         return out
     if k == "any":
-        out = _mask(v[0], fr, lv)
+        out = _mask(v[0], fr, lv, ctx)
         for x in v[1:]:
-            out = out | _mask(x, fr, lv)
+            out = out | _mask(x, fr, lv, ctx)
         return out
     if k == "not":
-        return ~_mask(v, fr, lv)
+        return ~_mask(v, fr, lv, ctx)
+    if k == "is":
+        cat, names = v
+        vocab = ctx.vocab.get(cat) or []
+        want = [i for i, n in enumerate(vocab) if n in names]
+        codes = lv[_LI[f"{cat}_code"]]
+        return np.isin(codes, np.array(want, dtype=np.float32)) if want else np.zeros(fr.shape[1:], dtype=bool)
+    if k == "for":
+        return _for_mask(v[0], v[1], fr, lv, ctx)
     left, op, right = v
-    a, b = _term(left, fr, lv), _term(right, fr, lv)
+    a, b = _term(left, fr, lv, ctx), _term(right, fr, lv, ctx)
     with np.errstate(invalid="ignore"):
         return OPS[op](a, b) & ~np.isnan(a) & ~np.isnan(b)
 
 
-def evaluate(rule: dict, fr: np.ndarray, lv: np.ndarray) -> dict:
-    """One frame: the value plus the count behind it. `pct` is out of the stocks that printed."""
-    have = ~np.isnan(fr[_FI["price"]])
-    hit = _mask(rule["when"], fr, lv) & have
-    count = int(hit.sum())
+MASK_CACHE_MAX = 3000
+
+
+def _past_mask(cond: dict, k: int, ctx: Ctx) -> np.ndarray:
+    """The condition at stored minute k, lined up with ctx's tickers (cached per session: a "for 30 minutes" line
+    reads each earlier minute once, not 30 times)."""
+    s = ctx.s
+    cache = s.setdefault("mc", {})
+    key = (json.dumps(cond, sort_keys=True), k)
+    got = cache.get(key)
+    if got is None:
+        fp = s["fps"][k]
+        tk, lv_k, voc = s["levels"][fp]
+        got = (fp, _mask(cond, s["frames"][k], lv_k, Ctx(s, ctx.date, fp, tk, s["as_of"][k], voc, i=k)))
+        if len(cache) > MASK_CACHE_MAX:
+            cache.clear()
+        cache[key] = got
+    return _align(s, got[0], ctx.fp, ctx.tickers, got[1], False).astype(bool)
+
+
+def _for_mask(minutes: int, cond: dict, fr, lv, ctx: Ctx) -> np.ndarray:
+    """The condition now AND at every stored minute of the last `minutes`. False when the window reaches back
+    before the first recorded minute (the line starts at 9:30 + minutes)."""
+    import bisect
+    n = fr.shape[1]
+    if ctx.s is None or ctx.t is None or not ctx.s["as_of"]:
+        return np.zeros(n, dtype=bool)
+    as_of = ctx.s["as_of"]
+    t0 = ctx.t - minutes * 60
+    if t0 < as_of[0] - 90:
+        return np.zeros(n, dtype=bool)
+    out = _mask(cond, fr, lv, ctx)
+    lo = bisect.bisect_right(as_of, t0)              # after now − N minutes: N samples, this one included
+    hi = bisect.bisect_left(as_of, ctx.t)            # stored minutes strictly before this one
+    if ctx.i is not None:
+        hi = min(hi, ctx.i)
+    for k in range(lo, hi):
+        out = out & _past_mask(cond, k, ctx)
+    return out
+
+
+_within_cache: dict = {}
+WITHIN_TTL_S = {"list": 60, "scan": 300}
+SCAN_MAX_ROWS = 3000
+
+
+def _within_tickers(w: dict) -> frozenset:
+    """The tickers of a member's list (re-read each minute) or saved scan (re-run every 5 minutes)."""
+    kind = "list" if "list" in w else "scan"
+    key = (kind, w[kind])
+    now = time.time()
+    hit = _within_cache.get(key)
+    if hit and now - hit[0] < WITHIN_TTL_S[kind]:
+        return hit[1]
+    try:
+        if kind == "list":
+            from api.services import watchlist_service
+            wl = watchlist_service.get_watchlist(w["list"]) or {}
+            syms = frozenset(str(it.get("sym") or "").upper() for it in wl.get("items") or () if it.get("sym"))
+        else:
+            from api.services.screener import query, saved_screens
+            rec = saved_screens.get(w["scan"], w.get("owner") or "") or {}
+            out, page = set(), 1
+            while rec.get("spec") is not None and len(out) < SCAN_MAX_ROWS:
+                res = query.run_scan({**rec["spec"], "page": page, "page_size": 500}, user_id=w.get("owner"))
+                rows = res.get("rows") or []
+                out.update(str(r.get("ticker") or "").upper() for r in rows if r.get("ticker"))
+                if len(rows) < 500 or len(out) >= (res.get("total") or 0):
+                    break
+                page += 1
+            syms = frozenset(out)
+    except Exception as e:                       # noqa: BLE001 - keep the last good set, else none
+        _log.warning("[breadth_custom] %s %s unavailable: %s", kind, w[kind], e)
+        syms = hit[1] if hit else frozenset()
+    if len(_within_cache) > 500:
+        _within_cache.clear()
+    _within_cache[key] = (now, syms)
+    return syms
+
+
+def _within_mask(w: dict, ctx: Ctx, n: int) -> np.ndarray:
+    syms = _within_tickers(w)
+    if not syms or not ctx.tickers:
+        return np.zeros(n, dtype=bool)
+    return np.fromiter((t in syms for t in ctx.tickers), dtype=bool, count=n)
+
+
+def refs(rule: dict) -> dict:
+    """The member-owned things a rule points at: {"list": id} / {"scan": id}, or {}."""
+    w = rule.get("within") or {}
+    return {k: w[k] for k in ("list", "scan") if w.get(k)}
+
+
+def _universe_mask(rule: dict, lv: np.ndarray) -> np.ndarray:
+    """The stocks of the rule's universe in one levels block. A block stored before 2026-12-06 has no membership
+    rows (NaN): it is all UCT, and no other universe."""
+    u = rule.get("universe") or "uct"
+    row = lv[_LI[f"in_{u}"]]
+    if u == "uct" and np.isnan(row).all():
+        return np.ones(row.shape[0], dtype=bool)
+    with np.errstate(invalid="ignore"):
+        return row > 0.5
+
+
+def _population(rule: dict, fr, lv, ctx: Ctx = _NO_CTX) -> np.ndarray:
+    have = ~np.isnan(fr[_FI["price"]]) & _universe_mask(rule, lv)
+    if rule.get("within"):
+        have &= _within_mask(rule["within"], ctx, fr.shape[1])
+    ctx.pop = have                                   # a rank / group stat inside `among` reads the universe
+    if rule.get("among"):
+        have = have & _mask(rule["among"], fr, lv, ctx)
+    ctx.pop = have
+    return have
+
+
+def _measure(rule: dict, fr, lv, ctx: Ctx, have: np.ndarray, hit=None, minus=None) -> dict:
+    """The rule's value over the stocks `have` (the population, or one bar of a split card)."""
     of = int(have.sum())
-    if rule["measure"] == "pct":
-        value = round(100.0 * count / of, 1) if of else None
-    elif rule["measure"] == "net":
-        minus = int((_mask(rule["minus"], fr, lv) & have).sum())
-        value = count - minus
-        return {"value": value, "count": count, "minus": minus, "of": of}
-    else:
-        value = count
-    return {"value": value, "count": count, "of": of}
+    m = rule["measure"]
+    if m in STATS:
+        sel = have & _mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
+        vals = np.broadcast_to(_term(rule["of"], fr, lv, ctx), (fr.shape[1],)).astype(np.float64)
+        v = vals[sel & ~np.isnan(vals)]
+        value = round(float(np.median(v) if m == "median" else v.mean()), 2) if v.size else None
+        return {"value": value, "count": int(v.size), "of": of}
+    if hit is None:
+        hit = _mask(rule["when"], fr, lv, ctx)
+    hit = hit & have
+    count = int(hit.sum())
+    w = None
+    if rule.get("weight"):
+        w = np.nan_to_num(_field(rule["weight"], fr, lv, ctx), nan=0.0)
+    if m in ("net", "ratio"):
+        if minus is None:
+            minus = _mask(rule["minus"], fr, lv, ctx)
+        mm = minus & have
+        if m == "net":
+            return {"value": count - int(mm.sum()), "count": count, "minus": int(mm.sum()), "of": of}
+        a = float(w[hit].sum()) if w is not None else float(count)
+        b = float(w[mm].sum()) if w is not None else float(mm.sum())
+        return {"value": round(a / b, 2) if b > 0 else None, "count": count, "minus": int(mm.sum()), "of": of}
+    if m == "pct":
+        if w is not None:
+            tot = float(w[have].sum())
+            return {"value": round(100.0 * float(w[hit].sum()) / tot, 1) if tot > 0 else None, "count": count,
+                    "of": of}
+        return {"value": round(100.0 * count / of, 1) if of else None, "count": count, "of": of}
+    return {"value": count, "count": count, "of": of}
+
+
+def evaluate(rule: dict, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> dict:
+    """One frame: the value plus the count behind it. `pct` is out of the stocks that printed (in the universe, and
+    `among` them). No stock of the universe in the frame → value None (not zero: that universe was not recorded)."""
+    have = _population(rule, fr, lv, ctx)
+    if not have.any() and (rule.get("universe") or "uct") != "uct" and not (_universe_mask(rule, lv)).any():
+        return {"value": None, "count": 0, "of": 0}
+    if have.any() and _unknown_field(rule, fr, lv, ctx, have):
+        return {"value": None, "count": 0, "of": 0}
+    return _measure(rule, fr, lv, ctx, have)
+
+
+def _unknown_field(rule: dict, fr: np.ndarray, lv: np.ndarray, ctx: Ctx, have: np.ndarray) -> Optional[str]:
+    """(owner 2026-12-07) A daily field the rule reads that no stock of the population has (the levels it comes from
+    were not stored) is no reading, not zero: "RSI below 30" said 0 the day the RSI state was missing. Returns
+    that field's name, else None. Intraday marks (the opening range, VWAP) keep their own rule: one not yet
+    recorded counts nobody (test_breadth_lab_universes)."""
+    from api.services.breadth_custom_daily import DAILY_FIELDS, _terms
+    seen = set()
+    for t in _terms(rule):
+        name = t.get("field")
+        if not name or name in seen or name not in DAILY_FIELDS:
+            continue
+        seen.add(name)
+        try:
+            v = _field(name, fr, lv, ctx)
+        except Exception:                        # noqa: BLE001 - a field that cannot be read here is checked elsewhere
+            continue
+        if np.ndim(v) == 1 and len(v) == len(have) and np.isnan(v[have]).all():
+            return name
+    return None
 
 
 _path_cache: dict = {}
@@ -500,15 +1368,18 @@ def path(rule: dict, session_date: Optional[str] = None) -> dict:
     start = hit["n"] if hit and hit["n"] <= n else 0
     last = hit["last"] if hit and hit["n"] <= n else None
     for i in range(start, n):
-        tickers, lv = s["levels"][s["fps"][i]]
-        r = evaluate(rule, s["frames"][i], lv)
+        fp = s["fps"][i]
+        tickers, lv, vocab = s["levels"][fp]
+        ctx = Ctx(s, session_date, fp, tickers, s["as_of"][i], vocab, i=i)
+        r = evaluate(rule, s["frames"][i], lv, ctx)
         pts.append({"t": s["as_of"][i], "v": r["value"]})
         last = dict(r, t=s["as_of"][i])
     if len(_path_cache) > 256:
         _path_cache.clear()
     _path_cache[key] = {"n": n, "points": pts, "last": last}
-    if late_start(rule):
-        start_t = _start_epoch(session_date)
+    m = start_minutes(rule)
+    if m:
+        start_t = _start_epoch(session_date, m)
         pts = [p for p in pts if p["t"] >= start_t]
     return {"session": session_date, "points": pts, "last": last}
 
@@ -526,13 +1397,65 @@ def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS
     if not s["as_of"]:
         return {"tickers": [], "total": 0}
     fr = s["frames"][-1]
-    tickers, lv = s["levels"][s["fps"][-1]]
-    have = ~np.isnan(fr[_FI["price"]])
-    hit = _mask(rule["when"], fr, lv) & have
+    fp = s["fps"][-1]
+    tickers, lv, vocab = s["levels"][fp]
+    ctx = Ctx(s, session_date, fp, tickers, s["as_of"][-1], vocab, i=len(s["as_of"]) - 1)
+    have = _population(rule, fr, lv, ctx)
+    hit = (_mask(rule["when"], fr, lv, ctx) & have) if rule.get("when") else have
     idx = np.flatnonzero(hit)
     vol = np.nan_to_num(fr[_FI["volume"]][idx].astype(np.float64), nan=0.0)
     order = idx[np.argsort(-vol, kind="stable")][:max(0, limit)]
     return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
+
+
+def _split_at(rule: dict, s: dict, session_date: str, i: int, cat: str) -> dict:
+    """{name: {"value", "count", "of"}} per category at stored minute i."""
+    fp = s["fps"][i]
+    tickers, lv, vocab = s["levels"][fp]
+    return _split(rule, s["frames"][i], lv, Ctx(s, session_date, fp, tickers, s["as_of"][i], vocab, i=i), vocab, cat)
+
+
+def _split(rule: dict, fr, lv, ctx: Ctx, vocab: dict, cat: str) -> dict:
+    """{name: {"value", "count", "of"}} per category: every measure, each bar out of its own stocks. The masks are
+    computed once over the whole population (a rank or group stat reads the whole population, not one bar)."""
+    have = _population(rule, fr, lv, ctx)
+    hit = _mask(rule["when"], fr, lv, ctx) if rule.get("when") and rule["measure"] not in STATS else None
+    minus = _mask(rule["minus"], fr, lv, ctx) if rule.get("minus") else None
+    codes = lv[_LI[f"{cat}_code"]]
+    out = {}
+    for code, name in enumerate(vocab.get(cat) or []):
+        sel = have & (codes == code)
+        if not sel.any():
+            continue
+        out[name] = _measure(rule, fr, lv, ctx, sel, hit=hit, minus=minus)
+    return out
+
+
+def breakdown(rule: dict, session_date: Optional[str] = None) -> dict:
+    """The metric per sector (its `by`) at the latest stored minute, with each sector's value when the line started
+    (the open, or 9:30 + its start minutes), so the card shows the change. {"session", "t", "rows": [...]}."""
+    cat = rule.get("by") or "sector"
+    session_date = session_date or latest_session()
+    if not session_date:
+        return {"session": None, "t": None, "rows": []}
+    s = _session(session_date)
+    n = len(s["as_of"])
+    if not n:
+        return {"session": session_date, "t": None, "rows": []}
+    now_ = _split_at(rule, s, session_date, n - 1, cat)
+    m = start_minutes(rule)
+    start_t = _start_epoch(session_date, m) if m else 0
+    k = next((i for i, t in enumerate(s["as_of"]) if t >= start_t), None)
+    first = _split_at(rule, s, session_date, k, cat) if k is not None else {}
+    rows = [{"name": name, "value": v["value"], "of": v["of"], "count": v["count"],
+             "open": (first.get(name) or {}).get("value")} for name, v in now_.items()]
+    return {"session": session_date, "t": s["as_of"][-1], "rows": rows}
+
+
+def in_category(rule: dict, cat: str, name: str) -> dict:
+    """The rule narrowed to one sector / industry / theme (a bar's stocks)."""
+    one = {"is": [cat, [name]]}
+    return {**rule, "among": {"all": [rule["among"], one]} if rule.get("among") else one}
 
 
 #: Most distinct saved rules the 5-second tip evaluates (each is a few vector ops over the universe).
@@ -556,37 +1479,99 @@ def all_rules() -> dict:
     return out
 
 
-def live_values(rules: dict, frame: dict, levels: dict) -> dict:
-    """{rule_key: value} for an in-memory frame (`build_frame`), at float32 like a stored minute, so the
-    5-second tip and the minute it later becomes read the same number."""
-    if not rules or not frame or not levels:
+def live_splits(rules: dict, frame: dict, levels: dict, session_date: Optional[str] = None,
+                now: Optional[float] = None) -> dict:
+    """(owner 2026-12-06: "everything should be 2-second ticks") {rule_key: {sector: value}} for every rule split by a
+    category, on the same in-memory frame as `live_values`, so a by-sector card's bars tick with the tip."""
+    split = {k: r for k, r in (rules or {}).items() if r.get("by")}
+    if not split or not frame or not levels:
         return {}
-    fr = np.stack([np.asarray(frame[k], dtype=np.float32) for k in FRAME_KEYS])
+    fr = np.stack([np.asarray(a, dtype=np.float32) for a in _frame_rows(frame)])
     if _tip_levels.get("ref") is not levels:
         _tip_levels["ref"] = levels
         _tip_levels["lv"] = np.stack([np.asarray(a, dtype=np.float32) for a in _level_arrays(levels)])
     lv = _tip_levels["lv"]
+    t_now = now if now is not None else time.time()
+    tickers = list(frame["tickers"])
+    vocab = levels.get("vocab") or {}
     out = {}
-    early = None
+    for k, r in split.items():
+        try:
+            m = start_minutes(r)
+            if m and session_date and t_now < _start_epoch(session_date, m):
+                continue
+            ctx = Ctx(_session(session_date) if (needs_session(r) and session_date) else None, session_date,
+                      _fp_of(levels, tickers), tickers, t_now, vocab)
+            out[k] = {name: v["value"] for name, v in _split(r, fr, lv, ctx, vocab, r["by"]).items()}
+        except Exception:                        # noqa: BLE001 - a rule that cannot run has no bars this tick
+            continue
+    return out
+
+
+def live_values(rules: dict, frame: dict, levels: dict, session_date: Optional[str] = None,
+                now: Optional[float] = None) -> dict:
+    """{rule_key: value} for an in-memory frame (`build_frame`), at float32 like a stored minute, so the
+    2-second tip and the minute it later becomes read the same number. An opening-range rule reads the range from
+    the session's stored minutes (`session_date`)."""
+    if not rules or not frame or not levels:
+        return {}
+    fr = np.stack([np.asarray(a, dtype=np.float32) for a in _frame_rows(frame)])
+    if _tip_levels.get("ref") is not levels:
+        _tip_levels["ref"] = levels
+        _tip_levels["lv"] = np.stack([np.asarray(a, dtype=np.float32) for a in _level_arrays(levels)])
+    lv = _tip_levels["lv"]
+    t_now = now if now is not None else time.time()
+    ctx = None
+    out = {}
     for k, r in rules.items():
         try:
-            if late_start(r):
-                if early is None:
+            m = start_minutes(r)
+            if m:
+                if session_date:
+                    early = t_now < _start_epoch(session_date, m)
+                else:
                     from api.services import breadth_live as live
                     n = live._now_et()
-                    early = (n.hour, n.minute) < (9, 30 + LATE_START_MIN)
+                    early = n.hour * 60 + n.minute < 9 * 60 + 30 + m
                 if early:
-                    continue                     # its line starts at 9:35: no forming end before it
-            out[k] = evaluate(r, fr, lv)["value"]
+                    continue                     # its line starts at 9:30 + m: no forming end before it
+            if ctx is None:
+                s = _session(session_date) if session_date and needs_session(r) else None
+                tickers = list(frame["tickers"])
+                ctx = Ctx(s, session_date, _fp_of(levels, tickers), tickers, t_now, levels.get("vocab"))
+            elif ctx.s is None and session_date and needs_session(r):
+                ctx.s = _session(session_date)
+            out[k] = evaluate(r, fr, lv, ctx)["value"]
         except Exception:                        # noqa: BLE001 - a rule that cannot run reads as no value
             out[k] = None
     return out
 
 
-def now(rule: dict) -> dict:
-    """The value at the latest stored minute (what the read-back shows before the card is added)."""
-    p = path(rule)
-    return {"session": p["session"], **(p["last"] or {})}
+def _fp_of(levels: dict, tickers: list) -> str:
+    vocab = levels.get("vocab") or {}
+    return _fp(tickers + [f"#vocab={len(vocab.get('sector') or ())}/{len(vocab.get('industry') or ())}"]) \
+        if vocab else _fp(tickers)
+
+
+def now(rule: dict, session_date: Optional[str] = None) -> dict:
+    """The value at the latest stored minute (what the read-back shows before the card is added; a past session's:
+    its close). Only that minute is counted (owner 2026-12-07: the builder's choices must answer in a moment), not
+    the whole session's line."""
+    session_date = session_date or latest_session()
+    if not session_date:
+        return {"session": None}
+    s = _session(session_date)
+    n = len(s["as_of"])
+    if not n:
+        return {"session": session_date}
+    hit = _path_cache.get((rule_key(rule), session_date))
+    if hit and hit["n"] == n:
+        return {"session": session_date, **(hit["last"] or {})}
+    i = n - 1
+    fp = s["fps"][i]
+    tickers, lv, vocab = s["levels"][fp]
+    r = evaluate(rule, s["frames"][i], lv, Ctx(s, session_date, fp, tickers, s["as_of"][i], vocab, i=i))
+    return {"session": session_date, **dict(r, t=s["as_of"][i])}
 
 
 # ── the read-back (written from the rule, never by a model) ──────────────────────────────────────
@@ -598,32 +1583,50 @@ def _fmt_num(x: float) -> str:
     return f"{x:g}"
 
 
+def _fmt_money(x: float) -> str:
+    for div, unit in ((1e12, "T"), (1e9, "B"), (1e6, "M")):
+        if abs(x) >= div:
+            return f"${x / div:g}{unit}"
+    return f"${x:,.0f}"
+
+
 def _say_term(t: dict) -> str:
     if "num" in t:
         return _fmt_num(t["num"])
+    if "diff" in t:
+        return f"({label(t['diff'][0])} minus {label(t['diff'][1])})"
+    if "market" in t:
+        return f"{t['market']}'s % change today"
+    if "group" in t:
+        cat, stat, inner = t["group"]
+        return f"the {stat} of {_say_term(inner)} in its {cat}"
+    if "rank" in t:
+        return f"its percentile rank (0-100) by {_say_term(t['rank'])}"
     if "change_pct" in t:
         a, b = t["change_pct"]
-        return f"the % change from {FIELDS[a][0]} to {FIELDS[b][0]}"
+        return f"the % change from {label(a)} to {label(b)}"
     if "times" in t:
         f, k = t["times"]
-        return f"{_fmt_num(k)}x {FIELDS[f][0]}"
-    label = FIELDS[t["field"]][0]
+        return f"{_fmt_num(k)}x {label(f)}"
+    name = label(t["field"])
     if "pct" in t:
         p = t["pct"]
-        return f"{_fmt_num(abs(p))}% {'below' if p < 0 else 'above'} {label}"
-    return label
+        return f"{_fmt_num(abs(p))}% {'below' if p < 0 else 'above'} {name}"
+    return name
 
 
 def _say_cmp(v: list) -> str:
     left, op, right = v
+    if "num" in right and left.get("field") == "market_cap" and "pct" not in left:
+        return f"market cap {_OP_WORDS[op]} {_fmt_money(right['num'])}"
     if "change_pct" in left and "num" in right:
         a, b = left["change_pct"]
         n = right["num"]
         if b == "price":
             if op in (">", ">=") and n >= 0:
-                return f"price now is up {_fmt_num(n)}% or more from {FIELDS[a][0]}"
+                return f"price now is up {_fmt_num(n)}% or more from {label(a)}"
             if op in ("<", "<=") and n <= 0:
-                return f"price now is down {_fmt_num(abs(n))}% or more from {FIELDS[a][0]}"
+                return f"price now is down {_fmt_num(abs(n))}% or more from {label(a)}"
     return f"{_say_term(left)} {_OP_WORDS[op]} {_say_term(right)}"
 
 
@@ -633,19 +1636,61 @@ def _say_cond(c: dict) -> str:
         return _say_cmp(v)
     if k == "not":
         return f"it is not true that {_say_cond(v)}"
+    if k == "for":
+        return f"{_say_cond(v[1])}, at every minute of the last {v[0]} minute{'s' if v[0] != 1 else ''}"
+    if k == "is":
+        cat, names = v
+        if len(names) == 1:
+            return f"its {cat} is {names[0]}"
+        return f"its {cat} is {', '.join(names[:-1])} or {names[-1]}"
     joiner = " and " if k == "all" else " or "
     parts = [_say_cond(x) for x in v]
     return joiner.join(parts) if len(parts) <= 2 else ", ".join(parts[:-1]) + joiner + parts[-1]
 
 
 def readback(rule: dict) -> str:
-    when = _say_cond(rule["when"])
+    out = _readback(rule)
+    return out[:-1] + f", split by {rule['by']}." if rule.get("by") else out
+
+
+def _readback(rule: dict) -> str:
+    """UCT reads as before ("stocks"); another universe names itself ("US stocks"). `among` narrows first:
+    "Each minute, among US stocks where its sector is Technology, the % where price now is above today's VWAP." """
+    when = _say_cond(rule["when"]) if rule.get("when") else None
+    u = rule.get("universe") or "uct"
+    pop = "stocks" if u == "uct" else f"{UNIVERSE_LABEL[u]} stocks"
+    w = rule.get("within") or {}
+    if w:
+        where = f"on your list “{w.get('name') or 'list'}”" if "list" in w else f"in your scan “{w.get('name') or 'scan'}”"
+        pop = f"{pop} {where}"
+    m = rule["measure"]
+    if m in STATS:
+        what = f"the {m} of {_say_term(rule['of'])} across {pop}"
+        if rule.get("among"):
+            what += f" where {_say_cond(rule['among'])}"
+        return f"Each minute, {what}{f', counting only stocks where {when}' if when else ''}."
+    if m == "ratio":
+        unit = {"volume": "the volume of", "market_cap": "the market cap of"}.get(rule.get("weight"), "the number of")
+        head = f"Each minute, among {pop} where {_say_cond(rule['among'])}, " if rule.get("among") else "Each minute, "
+        return f"{head}{unit} {pop if not rule.get('among') else 'stocks'} where {when}, divided by {unit} those where " \
+               f"{_say_cond(rule['minus'])}."
+    if m == "pct" and rule.get("weight"):
+        unit = "volume" if rule["weight"] == "volume" else "market cap"
+        head = f"among {pop} where {_say_cond(rule['among'])}" if rule.get("among") else f"of {pop}"
+        return f"Each minute, the share of the {unit} {head} that is in stocks where {when}."
+    if rule.get("among"):
+        head = f"Each minute, among {pop} where {_say_cond(rule['among'])}, the "
+        if rule["measure"] == "pct":
+            return f"{head}% where {when}."
+        if rule["measure"] == "net":
+            return f"{head}number where {when}, minus the number where {_say_cond(rule['minus'])}."
+        return f"{head}number where {when}."
     if rule["measure"] == "pct":
-        return f"Each minute, the % of stocks where {when}."
+        return f"Each minute, the % of {pop} where {when}."
     if rule["measure"] == "net":
-        return (f"Each minute, the number of stocks where {when}, minus the number where "
+        return (f"Each minute, the number of {pop} where {when}, minus the number where "
                 f"{_say_cond(rule['minus'])}.")
-    return f"Each minute, the number of stocks where {when}."
+    return f"Each minute, the number of {pop} where {when}."
 
 
 # ── plain English → rule ──────────────────────────────────────────────────────────────────────────
@@ -664,23 +1709,64 @@ def _cmp(left, op, right) -> dict:
     return {"cmp": [left, op, right]}
 
 
+#: (owner 2026-12-06) words that narrow or combine: such an ask is the model's, a template would answer half of it
+#: ("tech stocks above the 50-day" is not "above the 50-day").
+_NARROWS = re.compile(r"\b(sectors?|industr(?:y|ies)|caps?|capitali[sz]ation|large|small|mid|mega|micro|rsi|"
+                      r"oversold|overbought|opening|range|orb|tech|technology|semis?|semiconductors?|biotech|"
+                      r"banks?|energy|utilities|healthcare|financials?|themes?|per|by|lists?|watchlists?|scans?|minutes?|ago|"
+                      r"atrs?|adr|earnings|ipos?|median|(?<!moving )average|mean|weighted|ratio|spy|qqq|iwm|percentile|rank|top|"
+                      r"bottom|rvol|relative|pace|after|before|since|s&p|sp500|russell|dow|nasdaq-100|ndx|and|but|or|while|with|without)\b")
+_NAMED_UNIVERSE = re.compile(r"\b(nasdaq|nyse|us|u\.s\.?)\s+(?:listed\s+)?(?:stocks|names|issues)\b")
+
+
+#: (owner 2026-12-07) inside / outside days, the whole ask and nothing else ("% of stocks with an inside day")
+_INSIDE_OUTSIDE = re.compile(
+    r"(?P<share>(?:the\s+)?(?:percent(?:age)?|share|%)\s+of\s+)?(?:(?:the\s+)?(?:number|count)\s+of\s+)?"
+    r"(?:all\s+)?(?:stocks|names)?\s*(?:with|having|making|that\s+(?:are|had|have|made|is)|on|in)?\s*(?:an?\s+)?"
+    r"(?P<kind>inside|outside)\s+(?:days?|bars?)(?:\s+today)?")
+
+
+def _inside_outside(t: str) -> Optional[dict]:
+    m = _INSIDE_OUTSIDE.fullmatch(t.strip(" .?!"))
+    if not m:
+        return None
+    inside = m.group("kind") == "inside"
+    hi = _cmp({"field": "day_high"}, "<" if inside else ">", {"field": "prev_high"})
+    lo = _cmp({"field": "day_low"}, ">" if inside else "<", {"field": "prev_low"})
+    return {"rule": {"measure": "pct" if m.group("share") else "count", "when": {"all": [hi, lo]}},
+            "name": "Inside day" if inside else "Outside day"}
+
+
 def template(text: str) -> Optional[dict]:
     """The common asks, compiled instantly. Returns {"rule", "name"} or None."""
     t = " ".join((text or "").lower().replace("’", "'").split())
+    hit = _inside_outside(t)
+    if hit:
+        return hit
+    narrow = _NARROWS.search(t)
+    if narrow and not (narrow.group(1) in ("or",) and re.search(r"high(s)? of (the )?day.*low(s)? of (the )?day", t)):
+        return None
+    if re.search(r"yesterday'?s (?:high|low)", t):
+        return None
+    vocab = _static_meta()["vocab"]
+    if any(re.search(rf"\b{re.escape(n.lower())}\b", t) for c in CATEGORIES for n in vocab.get(c) or ()):
+        return None
+    named = _NAMED_UNIVERSE.search(t)
+    universe = None if not named else ("us" if named.group(1).startswith("u") else named.group(1))
     # "% of stocks …" asks for a share; "within 1% of the high" does not
     measure = "pct" if re.search(r"(?:\b(?:percent(?:age)?|share)|%)\s+of\s+(?:all\s+|the\s+)?"
-                                 r"(?:stocks|names|the market|the universe)\b", t) else "count"
+                                 r"(?:(?:nasdaq|nyse|us|u\.s\.?)\s+)?(?:stocks|names|the market|the universe)\b",
+                                 t) else "count"
 
-    def done(cond, name):
-        return {"rule": {"measure": measure, "when": cond}, "name": name}
+    def done(cond, name, measure=measure, **more):
+        rule = {"measure": measure, "when": cond, **more}
+        return {"rule": {**rule, "universe": universe} if universe else rule, "name": name}
 
     # highs of the day minus lows of the day
     if re.search(r"high(s)? of (the )?day.*(minus|vs\.?|versus|less|net).*low(s)? of (the )?day", t):
         p = AT_EXTREME_PCT
-        return {"rule": {"measure": "net",
-                         "when": _cmp({"field": "price"}, ">=", {"field": "day_high", "pct": -p}),
-                         "minus": _cmp({"field": "price"}, "<=", {"field": "day_low", "pct": p})},
-                "name": "Highs vs lows of day"}
+        return done(_cmp({"field": "price"}, ">=", {"field": "day_high", "pct": -p}), "Highs vs lows of day",
+                    measure="net", minus=_cmp({"field": "price"}, "<=", {"field": "day_low", "pct": p}))
     m = re.search(r"(?:within|near)\s+(\d+(?:\.\d+)?)\s*%\s+of\s+(?:the |their |its )?(high|low)\s+of\s+(?:the )?day", t) \
         or re.search(r"(?:within|near)\s+(\d+(?:\.\d+)?)\s*%\s+of\s+(?:the |their |its )?(?:day'?s|today'?s)\s+(high|low)", t)
     at = re.search(r"\bat\s+(?:the |their |its )?(high|low)\s+of\s+(?:the )?day\b", t) \
@@ -710,9 +1796,13 @@ def template(text: str) -> Optional[dict]:
     if m and int(m.group(2)) in SMA_WINDOWS:
         above = m.group(1) in ("above", "over")
         w = int(m.group(2))
-        if not re.search(r"\b(and|but|or)\b", t):
-            return done(_cmp({"field": "price"}, ">" if above else "<", {"field": f"sma_{w}"}),
-                        f"{'Above' if above else 'Below'} {w}-day")
+        return done(_cmp({"field": "price"}, ">" if above else "<", {"field": f"sma_{w}"}),
+                    f"{'Above' if above else 'Below'} {w}-day")
+    m = re.search(r"\b(above|below|over|under)\s+(?:the |their |its |today'?s )?vwap\b", t)
+    if m:
+        above = m.group(1) in ("above", "over")
+        return done(_cmp({"field": "price"}, ">" if above else "<", {"field": "vwap"}),
+                    f"{'Above' if above else 'Below'} VWAP")
     if re.search(r"\bnew\s+(?:intraday\s+)?52[- ]?(?:week|wk|w)\s+highs?\b", t):
         return done(_cmp({"field": "day_high"}, ">=", {"field": "high_52w"}), "New 52w highs today")
     if re.search(r"\bnew\s+(?:intraday\s+)?52[- ]?(?:week|wk|w)\s+lows?\b", t):
@@ -720,27 +1810,68 @@ def template(text: str) -> Optional[dict]:
     return None
 
 
-MODEL = "claude-opus-5-5"
+#: (owner 2026-12-07: "it should take 1 to 2 seconds to be built") the fast model first, thinking off; the strong one
+#: only when the fast one's rule is rejected (the second try). Env overrides for a rollback without a deploy.
+MODEL = os.environ.get("BREADTH_CUSTOM_MODEL", "claude-haiku-5-5")
+FIX_MODEL = os.environ.get("BREADTH_CUSTOM_FIX_MODEL", "claude-opus-5-5")
 EFFORT = "low"
 MAX_TOKENS = 1200
 
-_SYSTEM = """You turn a trader's plain-English description of a stock-market BREADTH metric into a JSON rule.
-A breadth metric counts how many stocks in the universe meet a condition right now (each minute of the session).
+_SYSTEM_HEAD = """You turn a trader's plain-English description of a stock-market BREADTH metric into a JSON rule.
+A breadth metric measures a universe of stocks right now (re-read every few seconds through the session).
 
-Fields (per stock, live each minute): """ + ", ".join(f"{k} ({v[0]})" for k, v in FIELDS.items()) + """.
+Fields (per stock, live): """ + ", ".join(f"{k} ({v[0]})" for k, v in FIELDS.items()) + """.
+market_cap is in dollars (2 billion = 2000000000). rsi_14 is 0-100. atr_pct and adr_pct are percents. rvol is today's
+volume over its usual volume by this time of day (1.5 = 50% more than usual). days_to_earnings is 0 on the report day.
+Opening range: or_high_N / or_low_N = the high / low of the first N minutes, ANY whole N from 1 to 390 (or_high_3,
+or_high_45; 1 hour = or_high_60).
+Time: price_Nm_ago / high_Nm_ago / low_Nm_ago = the price / the day's high / the day's low N minutes ago (N 1-390);
+price_at_HHMM / high_at_HHMM / low_at_HHMM = the price at / the day's high as of a time today, 24-hour ET, 0931-1600
+(price_at_1000, high_at_1400).
 
 Grammar:
-  rule := {"measure": "count"|"pct"|"net", "when": cond, "minus": cond (net only)}
-    count = number of stocks; pct = % of stocks trading today; net = stocks meeting `when` minus stocks meeting `minus`.
+  rule := {"measure": M, "when": cond, "minus": cond (net / ratio), "of": term (median / mean),
+           "universe": U (optional), "among": cond (optional), "within": W (optional),
+           "weight": "market_cap"|"volume" (pct / ratio only, optional), "by": "sector"|"industry"|"theme" (optional)}
+    M: count = number of stocks; pct = % of stocks; net = `when` minus `minus`; ratio = `when` divided by `minus`
+       (with weight volume: up volume / down volume); median / mean = the median / average of `of` across the stocks
+       (`when` optional: only those stocks). pct with a weight = the share of market cap / volume in stocks meeting it.
+    U: set it ONLY when the trader names one: "us" (U.S. stocks), "nyse", "nasdaq", "sp500" (S&P 500), "ndx"
+       (Nasdaq-100), "dow", "r2k" (Russell 2000). Otherwise leave it out.
+    among: narrows the stocks first (a sector, a market-cap band); pct, median, ranks are then out of those stocks.
+    W: one of the member's own lists or saved scans, by id, from the list below: {"list": ID} or {"scan": ID}.
+    by: split the metric into one bar per sector / industry / theme ("… by sector", "per theme").
   cond := {"all":[cond,...]} | {"any":[cond,...]} | {"not":cond} | {"cmp":[term, op, term]}   op: ">" ">=" "<" "<="
+        | {"is":["sector"|"industry"|"theme", [NAME, ...]]} (names from the lists below; a word like "semiconductor"
+          matches every industry containing it)
+        | {"for":[N, cond]} (true now AND at every minute of the last N minutes, N 1-120: "above VWAP for 30 minutes")
   term := {"field":NAME} | {"num":X} | {"field":NAME,"pct":P} (the field moved by P percent, -1 = 1% below it)
         | {"change_pct":[FROM_FIELD, TO_FIELD]} (percent change from FROM to TO, e.g. ["day_open","price"])
-        | {"times":[NAME, K]} (K times the field, e.g. ["avg_volume_20d", 1.5])
+        | {"times":[NAME, K]} (K times the field, e.g. ["atr_14", 2])
+        | {"diff":[FIELD_A, FIELD_B]} (A minus B in dollars, e.g. ["price","prev_close"] vs {"times":["atr_14",1]})
+        | {"market":"SPY"|"QQQ"|"IWM"|"DIA"} (that ETF's % change today: "beating SPY" = change_pct prev_close→price
+          above it)
+        | {"group":["sector"|"industry"|"theme", "median"|"mean", term]} (the stock's sector's median of the term:
+          "beating its sector")
+        | {"rank": term} (the stock's percentile 0-100 among the stocks: "top 10% by 1-month return" = rank of
+          change_pct close_21d_ago→price >= 90)
 
-Rules: use only the fields listed. "At the high of the day" means price within 0.25% of day_high. Percent thresholds
-are in percent units (3 means 3%). If the request cannot be measured with these fields (news, options, earnings,
-sectors, individual tickers, anything not per-stock price/volume), set "ok": false and say why in "reason" in one
-short plain sentence. Give a short card name (2-5 words, Title case only on the first word)."""
+Rules: use only these fields. "At the high of the day" = price within 0.25% of day_high. Percent thresholds are in
+percent units (3 means 3%). "Above VWAP" = price > vwap. "Up 1% in the last 15 minutes" = change_pct
+price_15m_ago→price >= 1. "New high of day after 2pm" = day_high > high_at_1400. "Up more than 1 ATR" = diff
+price−prev_close > times atr_14 1. "Gapped up" = day_open > prev_close (a % gap: change_pct prev_close→day_open).
+"Gap filled" (up gap) = day_low <= prev_close. If it cannot be measured (news, options, individual tickers,
+anything not in these fields), set "ok": false and say why in "reason" in one short plain sentence. Give a short card
+name (2-5 words, Title case only on the first word)."""
+
+
+def _system() -> str:
+    vocab = _static_meta()["vocab"]
+    out = _SYSTEM_HEAD
+    for cat in CATEGORIES:
+        if vocab.get(cat):
+            out += f"\n\n{cat.title()} names: " + "; ".join(vocab[cat]) + "."
+    return out
 
 _SCHEMA = {
     "type": "object",
@@ -762,14 +1893,27 @@ def _client():
                                                             llm_timeouts.REQUEST_PATH), max_retries=0)
 
 
-def _ask_claude(text: str, client=None, fix: Optional[str] = None) -> dict:
+def _ask_claude(text: str, client=None, fix: Optional[str] = None, mine: Optional[dict] = None,
+                model: Optional[str] = None) -> dict:
     client = client or _client()
+    model = model or MODEL
     content = "Metric: " + text.strip()
+    for kind in ("lists", "scans"):
+        rows = (mine or {}).get(kind) or []
+        if rows:
+            content += f"\n\nThe member's {kind} (id: name): " + "; ".join(
+                f"{r['id']}: {r['name']}" for r in rows[:60])
     if fix:
         content += f"\n\nYour previous rule was rejected: {fix} Correct it."
+    kw = {}
+    if "haiku" in model:
+        kw["thinking"] = {"type": "disabled"}      # a short JSON answer: thinking only adds seconds
     resp = client.messages.create(
-        model=MODEL, max_tokens=MAX_TOKENS, system=_SYSTEM, messages=[{"role": "user", "content": content}],
-        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": _SCHEMA}},
+        model=model, max_tokens=MAX_TOKENS,
+        # the long field / grammar / vocabulary prompt is the same for every member: cached, so only the ask is new
+        system=[{"type": "text", "text": _system(), "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": content}],
+        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": _SCHEMA}}, **kw,
     )
     if getattr(resp, "stop_reason", None) in ("refusal", "max_tokens"):
         return {"ok": False, "reason": "That one could not be turned into a metric."}
@@ -777,11 +1921,65 @@ def _ask_claude(text: str, client=None, fix: Optional[str] = None) -> dict:
     return out
 
 
+# ── compiled asks, remembered (the same words build the same rule: instant the second time) ─────────────────
+
+def _cache_key(text: str, universe: Optional[str], mine: Optional[dict]) -> str:
+    t = " ".join((text or "").lower().replace("’", "'").split())
+    names = sorted(f"{k}:{r['id']}:{r['name']}" for k in ("lists", "scans") for r in (mine or {}).get(k) or [])
+    return hashlib.sha256(json.dumps([t, universe or "", names, MODEL]).encode()).hexdigest()[:32]
+
+
+def _cached(key: str) -> Optional[dict]:
+    try:
+        with _conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS compile_cache (key TEXT PRIMARY KEY, body TEXT NOT NULL, at REAL)")
+            r = c.execute("SELECT body FROM compile_cache WHERE key=?", (key,)).fetchone()
+        return json.loads(r[0]) if r else None
+    except Exception:                            # noqa: BLE001 - a cache miss, never an error
+        return None
+
+
+def _remember(key: str, out: dict) -> None:
+    try:
+        with _lock, _conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS compile_cache (key TEXT PRIMARY KEY, body TEXT NOT NULL, at REAL)")
+            c.execute("INSERT OR REPLACE INTO compile_cache VALUES (?,?,?)",
+                      (key, json.dumps({"rule": out["rule"], "name": out["name"]}), time.time()))
+            c.commit()
+    except Exception:                            # noqa: BLE001
+        pass
+
+
 MAX_TEXT = 300
 
 
-def compile_text(text: str, client=None) -> dict:
-    """Plain English → {"ok", "rule", "name", "readback", "source"} or {"ok": False, "reason"}."""
+def _in_universe(rule: dict, universe: Optional[str]) -> dict:
+    """The member's universe (the builder's dropdown) unless the wording named one."""
+    if universe in UNIVERSES and not rule.get("universe") and universe != "uct":
+        rule = {**rule, "universe": universe}
+    return rule
+
+
+def bind_refs(rule: dict, owner: str, mine: Optional[dict]) -> dict:
+    """The member's list / scan, named and owned: a rule may only point at the member's OWN lists and scans (the
+    ids they were offered). Raises RuleError otherwise."""
+    w = rule.get("within")
+    if not w:
+        return rule
+    kind = "list" if "list" in w else "scan"
+    names = {str(r["id"]): r["name"] for r in (mine or {}).get(f"{kind}s") or []}
+    if w[kind] not in names:
+        raise RuleError(f"That {kind} isn't one of yours.")
+    bound = {kind: w[kind], "name": names[w[kind]]}
+    if kind == "scan":
+        bound["owner"] = str(owner)
+    return {**rule, "within": bound}
+
+
+def compile_text(text: str, client=None, universe: Optional[str] = None, mine: Optional[dict] = None,
+                 owner: Optional[str] = None) -> dict:
+    """Plain English → {"ok", "rule", "name", "readback", "source"} or {"ok": False, "reason"}. `mine` = the member's
+    own lists and scans ({"lists": [{id, name}], "scans": [...]}) the wording may name."""
     text = (text or "").strip()
     if not text:
         return {"ok": False, "reason": "Describe what to count."}
@@ -789,23 +1987,39 @@ def compile_text(text: str, client=None) -> dict:
         return {"ok": False, "reason": f"Keep it under {MAX_TEXT} characters."}
     hit = template(text)
     if hit:
-        rule = validate(hit["rule"])
+        rule = validate(_in_universe(hit["rule"], universe))
         return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule), "source": "template"}
     if client is None and not os.environ.get("ANTHROPIC_API_KEY"):
         return {"ok": False, "reason": "Only the common forms work right now (for example: at the high of the day, "
-                                       "up 3% from the open, above the 50-day)."}
+                                       "up 3% from the open, above the 50-day, above VWAP)."}
+    ck = _cache_key(text, universe, mine)
+    hit = _cached(ck)
+    if hit:
+        try:
+            rule = validate(bind_refs(validate(hit["rule"]), owner or "", mine))
+            return {"ok": True, "rule": rule, "name": hit["name"], "readback": readback(rule), "source": "cache"}
+        except RuleError:
+            pass                                 # the member's list went away: build it again
     fix = None
     try:
-        for _ in range(2):
-            out = _ask_claude(text, client=client, fix=fix)
+        for attempt in range(2):
+            try:
+                out = _ask_claude(text, client=client, fix=fix, mine=mine, model=FIX_MODEL if attempt else MODEL)
+            except Exception as e:               # noqa: BLE001 - the fast model failing is not the member's problem
+                if attempt:
+                    raise
+                _log.warning("[breadth_custom] fast build failed, asking %s: %s", FIX_MODEL, type(e).__name__)
+                continue
             if not out.get("ok"):
                 return {"ok": False, "reason": out.get("reason") or "That can't be measured with the data we have."}
             try:
-                rule = validate(json.loads(out.get("rule") or "{}"))
+                rule = validate(_in_universe(json.loads(out.get("rule") or "{}"), universe))
+                rule = validate(bind_refs(rule, owner or "", mine))
             except (RuleError, json.JSONDecodeError) as e:
                 fix = str(e)
                 continue
             name = (out.get("name") or "Custom metric").strip()[:40]
+            _remember(ck, {"rule": rule, "name": name})
             return {"ok": True, "rule": rule, "name": name, "readback": readback(rule), "source": "claude"}
     except Exception as e:                        # noqa: BLE001 - the member gets a plain answer, never a stack
         _log.warning("[breadth_custom] compile failed: %s", e)
@@ -824,7 +2038,9 @@ def list_metrics(owner: str) -> list:
         r = json.loads(rule)
         out.append({"id": mid, "key": f"custom:{mid}", "name": name, "rule": r, "text": text,
                     "measure": r["measure"], "readback": readback(r), "created_at": at,
-                    "better": better_of(r), "late_start": late_start(r)})
+                    "better": better_of(r), "late_start": late_start(r), "start_min": start_minutes(r),
+                    "universe": r.get("universe") or "uct", "by": r.get("by"),
+                    "within": r.get("within")})
     return out
 
 

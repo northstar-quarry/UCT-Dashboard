@@ -1769,6 +1769,7 @@ const PHASE1_MODERN_SPELLING = Object.freeze({
   alma: 'ta.alma',
   rci: 'ta.rci',
   swma: 'ta.swma',
+  range: 'ta.range',
   tsi: 'ta.tsi',
   acos: 'math.acos',
   // keyed as `normaliseName` reads a name: lower case, underscores dropped
@@ -2846,6 +2847,14 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   //     x[3] * 1 / 6 + x[2] * 2 / 6 + x[1] * 2 / 6 + x[0] * 1 / 6
   // (`* 1` is dropped: multiplying by one is exact, so the number is the same).
   // `na` anywhere in the four bars is `na`, by plain arithmetic, as there.
+  // ⭐ COVERAGE C (2026-12-06, audit item 8) — `ta.range(source, length)`, TradingView's reference: "Returns the
+  // difference between the min and max values in a series", i.e. `ta.highest(source, length) - ta.lowest(source,
+  // length)`, the table's own `highest` / `lowest` (window, `na` hold and warm-up theirs). Rail
+  // ast/taRangeBuiltin.test.js (each bar against the window's own max - min).
+  range: (a) => {
+    if (a.length !== 2) return null
+    return cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+  },
   swma: (a) => {
     if (a.length !== 1) return null
     const x = a[0]
@@ -33390,7 +33399,7 @@ function activePaletteVersion() {
  *  the arrow that points the same way, not to a circle: a member reading a
  *  "labeldown" as an up-arrow would be reading the opposite signal, which is
  *  worse than reading a different glyph. */
-const PINE_MARKER_SHAPES = Object.freeze({
+export const PINE_MARKER_SHAPES = Object.freeze({
   'shape.circle': { shape: 'circle', approx: false },
   'shape.square': { shape: 'square', approx: false },
   'shape.arrowup': { shape: 'arrowUp', approx: false },
@@ -33413,7 +33422,7 @@ const PINE_MARKER_SHAPES = Object.freeze({
  *  because the BAR is the fact the member reads and the height is the styling.
  *  `location.absolute` is `inBar`: the marker sits at the series' own value,
  *  which is exactly what "absolute" means. */
-const PINE_MARKER_LOCATIONS = Object.freeze({
+export const PINE_MARKER_LOCATIONS = Object.freeze({
   'location.abovebar': { position: 'aboveBar', approx: false },
   'location.belowbar': { position: 'belowBar', approx: false },
   'location.absolute': { position: 'inBar', approx: false },

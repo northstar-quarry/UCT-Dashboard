@@ -48,7 +48,7 @@ import { stampSemantics } from '../engine/definitionSemantics'
 import { memberError, memberSaveError, conversationEditability, memberRefusal, chartRefusalWords } from './authoring/memberWords'
 import { logStudioAction, definitionKinds, clientFailureOf } from './authoring/studioTelemetry'
 import { outputNamer } from './authoring/readback'
-import { nameFromAssistant, settingTurn } from './authoring/authoringSession'
+import { nameFromAssistant, settingTurn, typedUndoTurn } from './authoring/authoringSession'
 import { settingsOf } from './authoring/derivedSettings'
 import SettingsFields from './studio/SettingsFields'
 import { keepAssistantName, keepAssistantLabel } from './authoring/readableName'
@@ -87,6 +87,10 @@ const S = {
   button: { minHeight: 28, padding: '0 12px', background: 'rgba(248,247,243,.06)', color: '#ededed', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
   primary: { minHeight: 28, padding: '0 12px', background: 'rgba(248,247,243,.08)', color: '#f8f7f3', border: 0, borderRadius: 7, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' },
   flips: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 },
+  card: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'left', maxWidth: 240,
+    padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border, #444)', background: 'transparent',
+    color: 'inherit', cursor: 'pointer', font: 'inherit' },
+  cardPreview: { fontSize: '0.85em', opacity: 0.75 },
   picture: { display: 'flex', flexDirection: 'column', gap: 4, padding: 6, background: '#0f1012', border: '1px solid #26282c', borderRadius: 7 },
 }
 const dim = (style, disabled) => (disabled ? { ...style, opacity: 0.45, cursor: 'not-allowed' } : style)
@@ -106,6 +110,19 @@ function FlipPicture({ caption, outputs, testId }) {
 }
 
 /** Deterministic words for the engine's own disclosures (not model prose). */
+/** ⭐ 2026-12-07 — the door's choice cards ({label, preview}), only well-shaped ones; [] shows the plain buttons. */
+export function choiceCards(cards) {
+  if (!Array.isArray(cards)) return []
+  return cards.filter((c) => c && typeof c.label === 'string' && c.label.trim())
+    .map((c) => ({ label: c.label, preview: typeof c.preview === 'string' ? c.preview : '' })).slice(0, 6)
+}
+
+/** ⭐ LEARNING LOOP P2 — what the door learned from the member's repeated edits this turn (its own sentences). */
+export function learnedLines(res) {
+  const learned = res && Array.isArray(res.learned) ? res.learned : []
+  return learned.map((l) => (l && typeof l.said === 'string' ? l.said.trim() : '')).filter(Boolean)
+}
+
 function changeLine(c) {
   switch (c.kind) {
     case 'type-changed': return `${c.output} is now ${c.to} (was ${c.from}).`
@@ -313,7 +330,8 @@ export default function ConverseBox({
     // once claimed "Its name still says 'EMA 20'" beside a readback of EMA 50).
     const reply = typeof extra.reply === 'string' ? extra.reply.trim() : ''
     if (result.status === 'question') {
-      say({ role: 'uct', kind: 'question', questions: out.state.questions, reply, lines: out.readback.questions })
+      const cards = Array.isArray(extra.cards) && extra.cards.length ? { cards: extra.cards } : {}
+      say({ role: 'uct', kind: 'question', questions: out.state.questions, reply, lines: out.readback.questions, ...cards })
       return
     }
     const disclosed = (result.changes || []).map(changeLine).filter(Boolean)
@@ -381,13 +399,23 @@ export default function ConverseBox({
       setPartial(null)
       return
     }
+    // ⭐ (2026-12-06, diag fc76b4b class U) a typed "undo" restores the previous build here, never asks the writer
+    const typedUndo = typedUndoTurn(before, words, gateCtx)
+    if (typedUndo) {
+      if (typedUndo.state) commit(typedUndo.state)
+      setPartial(null)
+      for (const e of typedUndo.entries) say(e)
+      return
+    }
     setBusy(true)
     setMarkHold(null)
     try {
       // ⭐⭐ H5 — the check is loaded before the turn lands, so the turn's marks are never "still loading"
       if (marksOf(before.working).length) await loadMarkCompute().catch(() => LOAD_FAILED)
       // ⭐⭐ (2026-12-02) the editor's script rides with the turn and its repairs while no formula is on the bench
-      const carried = !before.working && opensScripts && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
+      // ⭐ (2026-12-06, diag fc76b4b class V) ...and a companion split off beside the bench rides with it too
+      const carried = (!before.working || (workingScript && workingScript.companion)) && opensScripts
+        && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
       let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
@@ -455,16 +483,20 @@ export default function ConverseBox({
         return
       }
       if (gaps.length) say({ role: 'uct', kind: 'gaps', lines: gaps })
+      // ⭐ LEARNING LOOP P2 — a change the member made twice is now their preference: said once, here
+      const learned = learnedLines(res)
+      if (learned.length) say({ role: 'uct', kind: 'learned', lines: learned })
       // ⭐ 2026-11-17 — THE ASSISTANT'S NAME, HERE TOO. The turn that CREATES the indicator keeps the
       // assistant's name when the derived one is unreadable (`readableName.js`, the dock's rule): a
       // member read "EMA 10 · EMA 21 +2" on the chart for "EMA 10/21 Trend". The host shows it in its
       // name field, where the member can change it before saving.
       applyEnvelope(offeredEnvelope(turn, words), turn.outcome === OUTCOMES.CHANGE
-        ? { updated: true, flips: (res && res.flips) || null } : { reply: turn.reply })
+        ? { updated: true, flips: (res && res.flips) || null }
+        : { reply: turn.reply, cards: (res && res.choice_cards) || null })
     } finally {
       setBusy(false)
     }
-  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk])
+  }, [busy, transcript, converse, gateCtx, sym, tf, say, applyEnvelope, offeredEnvelope, opensScripts, setPicture, workingScript, onAsk, commit])
 
   const applyValidPart = useCallback(() => {
     if (!partial) return
@@ -670,6 +702,8 @@ export default function ConverseBox({
 
   const lastQuestions = transcript.length && transcript[transcript.length - 1].kind === 'question'
     ? transcript[transcript.length - 1].questions : null
+  // ⭐ 2026-12-07 — the door's own question comes with a short preview of each choice: shown as cards
+  const lastCards = lastQuestions ? choiceCards(transcript[transcript.length - 1].cards) : []
   const canUndo = state.history.length > 0 && !busy && !saving
   const needsAck = rb.needsAck || []
   const canSave = !!state.working && unsaved && !busy && !saving && !disabled && (!needsAck.length || acked)
@@ -803,7 +837,19 @@ export default function ConverseBox({
         ))}
       </ol>
 
-      {lastQuestions && lastQuestions.some((q) => Array.isArray(q.choices) && q.choices.length) && (
+      {lastCards.length > 0 && (
+        <div style={S.row} data-testid="converse-choice-cards">
+          {lastCards.map((c) => (
+            <button key={c.label} type="button" style={S.card} disabled={busy} onClick={() => send(c.label)}
+              data-testid="converse-choice-card">
+              <strong>{c.label}</strong>
+              {c.preview && <span style={S.cardPreview}>{c.preview}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!lastCards.length && lastQuestions && lastQuestions.some((q) => Array.isArray(q.choices) && q.choices.length) && (
         <div style={S.row} data-testid="converse-choices">
           {lastQuestions.flatMap((q) => (q.choices || []).map((c) => (
             <button key={`${q.id}:${c}`} type="button" style={S.button} disabled={busy} onClick={() => send(c)}>{c}</button>

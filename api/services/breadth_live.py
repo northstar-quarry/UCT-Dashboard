@@ -802,6 +802,10 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
     else:
         lv["vol_avg20"] = np.full(len(tickers), np.nan)
 
+    # (owner 2026-12-06, Breadth Lab RSI) Wilder's 14-day average gain / loss as of the last close: today's RSI is
+    # one more Wilder step with (price now − prev close), so the live value needs only these two numbers.
+    lv["rsi_ag14"], lv["rsi_al14"] = wilder_state(closes, RSI_N)
+
     net_adv = _net_advance_series(closes)
     e19 = e39 = None
     for v in net_adv:
@@ -810,6 +814,104 @@ def build_levels(tickers: list[str], closes: np.ndarray, volumes: np.ndarray,
     lv["mcc_ema19"], lv["mcc_ema39"] = e19, e39
 
     return lv
+
+
+#: the code's own build, kept by reference: the schema is what THIS code builds, even where a caller swaps it
+_REAL_BUILD_LEVELS = build_levels
+
+
+def _levels_shape(lv: dict) -> set:
+    """The fields a levels dict carries: top-level keys, and each nested dict's own keys (the SMA windows, the
+    back-bars)."""
+    out = set()
+    for k, v in lv.items():
+        out.add(k)
+        if isinstance(v, dict):
+            out |= {(k, kk) for kk in v}
+    return out
+
+
+_LEVELS_SCHEMA: dict = {}
+
+
+def levels_schema() -> set:
+    """Every field `build_levels` produces today, read off a one-stock build (its fields do not depend on history
+    length). Memoized per process."""
+    if "s" not in _LEVELS_SCHEMA:
+        c = np.linspace(10.0, 20.0, 30)[None, :]
+        _LEVELS_SCHEMA["s"] = _levels_shape(_REAL_BUILD_LEVELS(["A"], c, np.full_like(c, 1e5), 0))
+    return _LEVELS_SCHEMA["s"]
+
+
+def levels_current(lv: Optional[dict]) -> bool:
+    """(owner 2026-12-07) A cached levels dict built by older code lacks the fields added since. The RSI state
+    (2026-12-06) was missing from Monday's levels because Friday's snapshot predated it: every stock's RSI read
+    unknown and the RSI<30 column said 0. The same failure class as the 2026-10-11 SMA-20 incident, which only
+    the SMA window set guarded. A cache missing any field a build makes now is a different schema: rebuild."""
+    if not lv:
+        return False
+    missing = levels_schema() - _levels_shape(lv)
+    if missing:
+        print(f"[breadth-live] cached levels lack {sorted(map(str, missing))[:6]}; rebuilding")
+    return not missing
+
+
+RSI_N = 14
+
+
+def wilder_state(closes: np.ndarray, n: int = RSI_N) -> tuple:
+    """(average gain, average loss) after the last column, Wilder-smoothed, per row. A row starts at its first close:
+    the seed is the mean of its first `n` changes, then avg = (avg·(n−1) + x) / n. A gap (no close) skips that day.
+    NaN for a row with fewer than `n` changes."""
+    rows = closes.shape[0]
+    ag = np.full(rows, np.nan)
+    al = np.full(rows, np.nan)
+    seen = np.zeros(rows, dtype=np.int32)
+    sum_g = np.zeros(rows)
+    sum_l = np.zeros(rows)
+    last = np.full(rows, np.nan)
+    with np.errstate(invalid="ignore"):
+        for j in range(closes.shape[1]):
+            c = closes[:, j]
+            ok = ~np.isnan(c) & ~np.isnan(last)
+            d = np.where(ok, c - last, 0.0)
+            g, l_ = np.maximum(d, 0.0), np.maximum(-d, 0.0)
+            seeding = ok & (seen < n)
+            sum_g[seeding] += g[seeding]
+            sum_l[seeding] += l_[seeding]
+            seen[ok] += 1
+            just = seeding & (seen == n)
+            ag[just], al[just] = sum_g[just] / n, sum_l[just] / n
+            run = ok & ~seeding
+            ag[run] = (ag[run] * (n - 1) + g[run]) / n
+            al[run] = (al[run] * (n - 1) + l_[run]) / n
+            last = np.where(np.isnan(c), last, c)
+    return ag, al
+
+
+def range_state(highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, n: int = 14, adr_n: int = 20) -> tuple:
+    """(ATR(n) Wilder, average daily range % over `adr_n`) as of the last column, per row. True range =
+    max(high, prev close) − min(low, prev close). NaN where there is too little data."""
+    prev = np.concatenate([np.full((closes.shape[0], 1), np.nan), closes[:, :-1]], axis=1)
+    with np.errstate(invalid="ignore"):
+        tr = np.fmax(highs, prev) - np.fmin(lows, prev)
+        atr = np.full(closes.shape[0], np.nan)
+        seen = np.zeros(closes.shape[0], dtype=np.int32)
+        acc = np.zeros(closes.shape[0])
+        for j in range(tr.shape[1]):
+            x = tr[:, j]
+            ok = ~np.isnan(x)
+            seeding = ok & (seen < n)
+            acc[seeding] += x[seeding]
+            seen[ok] += 1
+            just = seeding & (seen == n)
+            atr[just] = acc[just] / n
+            run = ok & ~seeding
+            atr[run] = (atr[run] * (n - 1) + x[run]) / n
+        rng = (highs[:, -adr_n:] / lows[:, -adr_n:] - 1.0) * 100.0
+        cnt = np.count_nonzero(~np.isnan(rng), axis=1)
+        adr = np.where(cnt >= adr_n // 2, np.nansum(rng, axis=1) / np.maximum(cnt, 1), np.nan)
+    return atr, adr
 
 
 def build_index_levels(series: dict[str, list[float]]) -> dict:
@@ -1405,6 +1507,8 @@ def _load_persisted_levels(as_of_ts: int) -> Optional[dict]:
                   f"({blob.get('sma_windows')!r} vs {list(_SMA_WINDOWS)!r}); rebuilding")
             return None
         lv = blob.get("levels")
+        if lv is not None and not levels_current(lv):
+            return None
         if lv is not None and not _adopt_basis(lv.get("dividend_basis")):
             return None
         return lv
@@ -2004,9 +2108,14 @@ def _compute_fresh(now: float, snap: Optional[dict] = None, data_at: Optional[fl
     highs = {t: d["day_high"] for t, d in snap.items() if d.get("day_high")}
     lows = {t: d["day_low"] for t, d in snap.items() if d.get("day_low")}
     # (2026-12-04) custom breadth metrics: the sampler keeps this snapshot's per-stock arrays (breadth_custom)
+    # (owner 2026-12-06) + each stock's VWAP for the Breadth Lab (the vendor's day.vw; absent on an older row)
     global LAST_FRAME
     LAST_FRAME = {"at": now, "levels": levels, "prices": prices, "opens": opens, "highs": highs, "lows": lows,
-                  "vols": vols}
+                  "vols": vols, "vwaps": {t: d["day_vw"] for t, d in snap.items() if d.get("day_vw")},
+                  # (owner 2026-12-06) yesterday's high / low / close per stock, from the vendor's prevDay
+                  "prev_highs": {t: d["prev_high"] for t, d in snap.items() if d.get("prev_high")},
+                  "prev_lows": {t: d["prev_low"] for t, d in snap.items() if d.get("prev_low")},
+                  "prev_closes": {t: d["prev_close"] for t, d in snap.items() if d.get("prev_close")}}
 
     # Share of the BREADTH universe that has actually traded today — the
     # holiday tell, and a cheap read on how far into the session we are.
