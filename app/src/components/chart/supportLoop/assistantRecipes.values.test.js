@@ -785,18 +785,24 @@ const CHECKS = {
   },
 
   'rob-booker-ziv-ghost-pivots': () => {
-    const b = BARS.daily, c = C(b), n = b.length
+    // UCT's reading (TradingView gives no formula): a swing is the extreme of the 11 bars centred on it, ties
+    // count (unlike `pivot()` above, which refuses a tie), known 5 bars late; each new swing casts a ghost at
+    // 2 x swing - previous swing of its side, held until a close reaches it
+    const b = BARS.daily, c = C(b), h = H(b), l = L(b), n = b.length, span = 5, w = 2 * span + 1
     const wantHi = [], wantLo = []
-    let gh = NAN, gl = NAN, cleared = 0
+    let prevTop = NAN, prevBottom = NAN, gh = NAN, gl = NAN, cast = 0, reached = 0
     for (let i = 0; i < n; i += 1) {
-      const ph = pivot(H(b), 5, 5, i, true), pl = pivot(L(b), 5, 5, i, false)
-      if (ok(ph)) gh = ph
-      if (ok(pl)) gl = pl
-      if (ok(gh) && c[i] > gh) { gh = NAN; cleared += 1 }
-      if (ok(gl) && c[i] < gl) { gl = NAN; cleared += 1 }
+      const top = i >= w - 1 && h[i - span] === maxOf(h, i, w) ? h[i - span] : NAN
+      const bottom = i >= w - 1 && l[i - span] === minOf(l, i, w) ? l[i - span] : NAN
+      if (ok(top)) { gh = ok(prevTop) ? 2 * top - prevTop : NAN; prevTop = top; if (ok(gh)) cast += 1 }
+      if (ok(bottom)) { gl = ok(prevBottom) ? 2 * bottom - prevBottom : NAN; prevBottom = bottom; if (ok(gl)) cast += 1 }
+      if (ok(gh) && c[i] >= gh) { gh = NAN; reached += 1 }
+      if (ok(gl) && c[i] <= gl) { gl = NAN; reached += 1 }
       wantHi.push(gh); wantLo.push(gl)
     }
-    expect(cleared).toBeGreaterThan(20)
+    expect(cast).toBeGreaterThan(20)
+    expect(reached).toBeGreaterThan(10)
+    expect(reached).toBeLessThan(cast)                // and some ghosts are still waiting when the next swing replaces them
     const [gotHi, gotLo] = engineColumns('rob-booker-ziv-ghost-pivots')
     same(gotHi, wantHi, 'ghost pivot high')
     same(gotLo, wantLo, 'ghost pivot low')

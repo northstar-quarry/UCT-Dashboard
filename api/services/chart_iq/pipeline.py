@@ -211,3 +211,33 @@ def _analyze_v5(ticker, asof, opts):
             "clean": r["clean"], "card": r["card"], "thesis": r["thesis"], "read": r["read"], "context": "", "rs": [],
             "candles": [], "cycle": _v5_cycle(r["read"], w[0]["t"]), "buydays": [], "gaps": [], "watches": _v5_watches(r["read"]),
             "market": "", "raw": [], "timing": {}, "engine": "v5", "version": r["version"], "built_s": round(time.time() - t0, 2)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# v6 (api/services/chart_iq/v6): the rebuild, the DEFAULT engine for everyone (BUILD-PLAN 1.2). Six areas through one composer,
+# one JSON contract (v6/contract.py). Same point-in-time read as v5 (the last 520 daily bars up to the day); no 120-bar floor:
+# under 30 bars the payload is valid and empty with a notice. Never raises.
+
+def analyze_v6(ticker, asof=None, opts=None):
+    try:
+        return _analyze_v6(ticker.upper().strip(), asof, opts)
+    except Exception as e:  # noqa: BLE001  one chart never takes the caller down
+        logger.exception("chart_iq v6 analyze failed for %s %s", ticker, asof)
+        return {"error": "%s: %s" % (ticker, type(e).__name__)}
+
+
+def _analyze_v6(ticker, asof, opts):
+    from .v6 import compose as V6
+    latest = asof is None
+    asof = asof or latest_day()
+    if not asof:
+        return {"error": "no daily bars available"}
+    bars = _daily(ticker, asof)
+    if not bars:
+        return {"error": "%s: no daily bars as of %s" % (ticker, asof)}
+    last = bars[-1]["t"]
+    if latest and _days(last, asof) > STALE_LATEST_DAYS:
+        return {"error": "%s: no daily bars since %s" % (ticker, last)}
+    # The payload is the contract's whole (v6/contract.py): `bars` stays the full read, because marks anchored before the
+    # visible window (an S/R level's first test, a trendline's origin) are sessions of THESE bars and validate against them.
+    return V6.analyze(ticker, asof=asof, bars=bars, opts=opts)

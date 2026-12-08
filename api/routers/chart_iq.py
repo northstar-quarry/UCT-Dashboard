@@ -9,9 +9,12 @@ Gates, read per call (docs/feature_flags.json):
   * CHART_IQ_ENABLED=1          the route answers at all; admins only. Unset: 404 for everyone.
   * CHART_IQ_MEMBERS_ENABLED=1  paid members too (only while CHART_IQ_ENABLED is also on).
 
-?engine=v5 serves the rebuilt engine (api/services/chart_iq/v5) to everyone the route admits (owner, 2026-12-05: there are no
-members, so nothing is admin-only); the app asks for it by default. No parameter is v4 and its nightly pack. v5 never reads or
-writes the nightly pack, and its cache keys are its own.
+Engines (BUILD-PLAN 1.2; owner rule: nothing is admin-only, the new thing is the default):
+  * no parameter, or ?engine=v6  the v6 rebuild (api/services/chart_iq/v6), for everyone the route admits. Its payload is
+                                 v6/contract.py's, passed through whole (`_V6_FIELDS`).
+  * ?engine=v5                   the v5 engine, kept as an explicit override for comparison until the owner signs v6 off (U10).
+  * ?engine=v4                   the old default (v4 and its nightly pack), the same kind of override.
+Any other value is v6. Only v4 reads the nightly pack; each engine has its own cache keys (`chart_iq:<engine>:...`).
 
 The web pod is one process on one event loop: the engine runs in a worker thread, at most CHART_IQ_MAX_CONCURRENT (2) at once,
 each bounded by a timeout, and every answer is cached (a past day for a day, the latest session for 15 minutes).
@@ -41,6 +44,23 @@ _TIMEOUT_S = 25.0
 _SEMS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "thesis", "context", "rs", "candles", "cycle",
                   "buydays", "gaps", "watches", "market", "version", "built_s", "engine", "read")
+# v6: the whole contract payload (v6/contract.py PAYLOAD_KEYS + the optional keys it allows), never its `debug`.
+# tests/test_chart_iq_router.py holds this equal to the contract, so the two cannot drift.
+_V6_FIELDS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state", "cycle_now",
+              "candle_now", "notes", "card", "budget", "series", "areas", "validated", "requested", "built_s", "notice")
+ENGINES = ("v6", "v5", "v4")
+DEFAULT_ENGINE = "v6"
+
+
+def engine_of(engine):
+    """The engine a request asks for: 'v5' / 'v4' only when named; anything else (none, 'v6', junk) is v6."""
+    e = (engine or "").strip().lower()
+    return e if e in ENGINES else DEFAULT_ENGINE
+
+
+def cache_key(engine, sym, date, style=None):
+    """One namespace per engine (and per v5 style), so no engine is ever answered from another's read."""
+    return "chart_iq:%s:%s%s:%s" % (engine, "%s:" % style if style else "", sym, date or "latest")
 
 
 def enabled() -> bool:
@@ -151,7 +171,7 @@ async def chart_iq_feedback(sym: str, body: FeedbackIn, user: dict = Depends(req
 
 @router.get("/{sym}")
 async def chart_iq(sym: str, date: str | None = Query(default=None, description="YYYY-MM-DD; default the latest session"),
-                   engine: str | None = Query(default=None, description="v5: the rebuilt engine (the app's default)"),
+                   engine: str | None = Query(default=None, description="v6 (default) | v5 | v4: the old engines, for comparison"),
                    style: str | None = Query(default=None, description="v5 only: chart like a style (team, kell, minervini, "
                                                                          "qullamaggie, drendel, swing); default all"),
                    user: dict = Depends(require_paid)):
@@ -160,14 +180,17 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
     if date is not None and not _DATE.match(date):
         raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
     from api.services.chart_iq import pipeline   # lazy: the engine loads on first use, never at boot
-    v5 = engine == "v5"
-    from api.services.chart_iq.v5 import styles as _styles
-    style = style if v5 and style in _styles.STYLES and style != "all" else None    # anything else: every style's drawings
-    key = "chart_iq:%s%s%s:%s" % ("v5:" if v5 else "", "%s:" % style if style else "", sym, date or "latest")
+    eng = engine_of(engine)
+    if eng == "v5":
+        from api.services.chart_iq.v5 import styles as _styles
+        style = style if style in _styles.STYLES and style != "all" else None    # anything else: every style's drawings
+    else:
+        style = None
+    key = cache_key(eng, sym, date, style)
     res = _CACHE.get(key)
     t_req = time.perf_counter(); served = "cache" if res is not None else None
-    if res is None and not v5:
-        # The nightly pack (api/services/chart_iq/pack.py): every stock's latest-session read computed after the close, so a
+    if res is None and eng == "v4":
+        # The nightly pack (api/services/chart_iq/pack.py): every stock's latest-session v4 read computed after the close, so a
         # latest-session ask is one lookup. A past date, a ticker the pack lacks, or a stale pack takes the live path below.
         from api.services.chart_iq import pack
         hit = await run_in_threadpool(pack.get, sym)
@@ -180,7 +203,9 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
             res = _CACHE.get(key)
             if res is None:
                 try:
-                    if v5:
+                    if eng == "v6":
+                        res = await asyncio.wait_for(run_in_threadpool(pipeline.analyze_v6, sym, date), timeout=_TIMEOUT_S)
+                    elif eng == "v5":
                         res = await asyncio.wait_for(run_in_threadpool(pipeline.analyze_v5, sym, date,
                                                                        {"style": style} if style else None), timeout=_TIMEOUT_S)
                     else:
@@ -191,16 +216,19 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
                     _CACHE.set(key, res, ttl=900 if date is None else 86400)
     if "error" in res:
         raise HTTPException(status_code=404, detail=res["error"])
-    out = {k: res[k] for k in _MEMBER_FIELDS if k in res}
+    out = {k: res[k] for k in (_V6_FIELDS if eng == "v6" else _MEMBER_FIELDS) if k in res}
+    if eng == "v4":
+        out.setdefault("engine", "v4")       # the panel names an old-engine compare by this
     from api.services.chart_iq import prewarm
     prewarm.record_view(sym)   # in-memory, batched to disk by a background thread: never blocks the read
     # how this read was served, per ET day (admin pack status): a past date always computes live
     prewarm.record_ask(served or ("live_past" if date else "live_latest"), time.perf_counter() - t_req)
-    if not admin:   # members see no performance numbers yet (tracked privately, not displayed): drop each buy day's run since
+    if not admin and "buydays" in out:   # members see no performance numbers (tracked privately, not displayed)
         out["buydays"] = [{k: v for k, v in b.items() if k != "run"} for b in out.get("buydays") or []]
     from api.services.chart_iq import feedback
     out["my_feedback"] = await run_in_threadpool(feedback.mine, str(user.get("id")), sym, out.get("asof") or "")
     if admin:
-        out["raw"] = res.get("raw", [])            # every level / line the engines found, not only the drawn ones (admin debugging)
+        if eng != "v6":
+            out["raw"] = res.get("raw", [])        # every level / line the old engines found, not only the drawn ones
         out["timing"] = dict(res.get("timing") or {}, served=served or "live", request_s=round(time.perf_counter() - t_req, 3))
     return out

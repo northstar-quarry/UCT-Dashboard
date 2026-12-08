@@ -495,7 +495,7 @@
    "status": "covered",
    "recipe": "rob-booker-ziv-ghost-pivots",
    "capture": "needed",
-   "note": "new recipe 2026-12-07: reference-checked, capture pending"
+   "note": "recipe redesigned 2026-12-08 (own swing helper and ghost projection; it had shared 0.71 of market-structure's tokens): reference-checked, capture pending"
   },
   {
    "slug": "rsi-divergence-indicator",

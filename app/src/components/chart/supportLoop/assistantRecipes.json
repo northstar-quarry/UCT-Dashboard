@@ -1101,21 +1101,21 @@
     "rob booker ziv ghost pivots",
     "rob booker ghost pivots"
    ],
-   "shows": "UCT's reading (TradingView's page gives no formula): the last confirmed pivot high and pivot low (5 bars either side, known 5 bars late) are held as levels in `var` until a close goes through them, then the level is cleared until the next pivot. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "shows": "UCT's reading: TradingView gives no formula for this built-in, so the rules are UCT's, not TradingView's. A swing high (low) is a bar whose high (low) is the highest (lowest) of the 5 bars either side (`ta.highest`/`ta.lowest` over 11 bars, ties count), known 5 bars late. Each new swing casts a ghost: 2 x this swing minus the previous swing of its side (where the next swing lands if the step repeats), held in `var` until a close reaches it. Plotted as circles. TradingView's built-in of this name, reference-checked against a hand calculation, capture pending (no TradingView equality claimed until a capture grades it)",
    "chart": "daily",
-   "source": "//@version=5\nindicator(\"Rob Booker - Ziv Ghost Pivots\", shorttitle=\"Ghost Pivots\", overlay=true)\nleft = input.int(5, \"Pivot bars left\", minval=1)\nright = input.int(5, \"Pivot bars right\", minval=1)\nph = ta.pivothigh(high, left, right)\npl = ta.pivotlow(low, left, right)\nvar float ghostHigh = na\nvar float ghostLow = na\nif not na(ph)\n    ghostHigh := ph\nif not na(pl)\n    ghostLow := pl\nif not na(ghostHigh) and close > ghostHigh\n    ghostHigh := na\nif not na(ghostLow) and close < ghostLow\n    ghostLow := na\nplot(ghostHigh, \"Ghost pivot high\", color=color.red, style=plot.style_linebr)\nplot(ghostLow, \"Ghost pivot low\", color=color.green, style=plot.style_linebr)\n",
+   "source": "//@version=5\nindicator(\"Rob Booker - Ziv Ghost Pivots\", shorttitle=\"Ghost Pivots\", overlay=true)\n// UCT's reading. TradingView gives no formula for this built-in, so these are UCT's rules, not TradingView's maths:\n// a swing is a bar whose high (low) is the highest (lowest) of `span` bars either side, known `span` bars late.\n// Each new swing casts a GHOST: where the next swing lands if the step from the previous swing repeats\n// (2 x this swing - the one before). A ghost is shown until a close reaches it, then waits for the next swing.\nspan = input.int(5, \"Swing bars either side\", minval=1)\nswingAt(src, n, wantTop) =>\n    edge = wantTop ? ta.highest(src, 2 * n + 1) : ta.lowest(src, 2 * n + 1)\n    src[n] == edge ? src[n] : na\ntop = swingAt(high, span, true)\nbottom = swingAt(low, span, false)\nvar float prevTop = na\nvar float prevBottom = na\nvar float ghostUp = na\nvar float ghostDown = na\nif not na(top)\n    ghostUp := na(prevTop) ? na : 2 * top - prevTop\n    prevTop := top\nif not na(bottom)\n    ghostDown := na(prevBottom) ? na : 2 * bottom - prevBottom\n    prevBottom := bottom\nif close >= ghostUp\n    ghostUp := na\nif close <= ghostDown\n    ghostDown := na\nplot(ghostUp, \"Ghost high\", color=color.new(color.red, 30), style=plot.style_circles, linewidth=2)\nplot(ghostDown, \"Ghost low\", color=color.new(color.green, 30), style=plot.style_circles, linewidth=2)\n",
    "lane": "runtime",
    "state": "runs-with-notes",
-   "headline": "Runs on the chart and in alerts, with 1 note",
+   "headline": "Runs on the chart, with 1 note",
    "draws": false,
    "runs": {
     "fromListing": {
      "ok": true,
-     "values": 1419
+     "values": 1226
     },
     "offListing": {
      "ok": true,
-     "values": 1244
+     "values": 1088
     }
    },
    "member": {

@@ -161,6 +161,9 @@ describe('🔴 every chart key handler actually CONSULTS it', () => {
     'components/chart/BoardsToolButton.jsx':
       "the boards popover's own Escape, registered only while it is open",
     'components/chart/KeyboardHelpOverlay.jsx': "the shortcut sheet's own Escape",
+    // Same class as BoardsToolButton: the effect opens with `if (!open) return`, so the listener exists only while the
+    // Chart IQ panel is open, and all it does is close that panel. (Classified 2026-12-07 with the v6 panel.)
+    'components/chart/chartIq/ChartIqPanel.jsx': "the Chart IQ panel's own Escape, registered only while it is open",
     'components/chart/SymbolSearch.jsx': "the ticker box's own dropdown navigation",
     'components/chart/PatternSidePanel.jsx': "the side panel's own Escape",
     // ⭐ NARROWER THAN `isModalOpen`, NOT LOOSER. This one claims Escape only
