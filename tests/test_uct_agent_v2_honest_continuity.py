@@ -205,7 +205,7 @@ def test_the_RESEARCH_and_STUDY_DATES_server_refusals_are_noted(monkeypatch):
     st["researched"] = True
     item = v2._prepare(st, {"id": "u1", "name": "chart__setTimeframe", "input": {"target": "c1", "args": {"timeframe": "W"}}}, None)
     assert item[0] == "result" and item[1]["is_error"] is True
-    assert st["server_refused"][-1] == {"at": 0, "action": "chart.setTimeframe", "target": "c1", "why": v2.NOT_DONE_RESEARCH}
+    assert st["server_refused"][-1] == {"at": 0, "round": 0, "action": "chart.setTimeframe", "target": "c1", "why": v2.NOT_DONE_RESEARCH}
     from api.services.uct_agent import date_bounds
     monkeypatch.setattr(date_bounds, "plan_problem", lambda *a, **k: "your words name a period the study does not cover")
     st = _state()
@@ -367,3 +367,26 @@ def test_H23_a_group_timeout_keeps_a_PROPOSED_member_proposed_and_never_lists_it
     assert statuses(out) == [("chart.setTimeframe", "c1", "proposed"), ("chart.setType", "c1", "timeout"), ("chart.setTimeframe", "c2", "sent")]
     assert out["envelope"]["not_done"] == [f"Not done: Change the chart type — {v2.NOT_DONE_TIMEOUT}.",
                                            f"Not done: Change the timeframe — {v2.NOT_DONE_TIMEOUT}."]
+
+
+# ── AUDIT-2 HOLD S1 (12-09): a retry is a LATER round, never a parallel call ───────────────────
+def test_S1_a_bad_ref_beside_a_done_call_of_the_same_action_in_the_SAME_round_is_listed():
+    # "weekly on A and B": B named no real ref (server refusal), A done, both in ONE round, and no retry: B is not done
+    c = model(load("chart__setTimeframe"),
+              R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 1), step("chart__setTimeframe", "c7", {"timeframe": "W"}, 2)),
+              R(tx("Both weekly.")))
+    out = run(c, waiter(DONE))
+    assert statuses(out) == [("chart.setTimeframe", "c1", "done")]
+    assert out["envelope"]["not_done"] == [f"Not done: Change the timeframe — {v2.NOT_DONE_TARGET}."]
+
+
+def test_S1_a_bad_ref_retried_in_the_NEXT_round_is_decided_by_the_retry():
+    # done retry → no line
+    out = run(model(load("chart__setTimeframe"), R(step("chart__setTimeframe", "c7", {"timeframe": "W"}, 1)),
+                    R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 2)), R(tx("Weekly."))), waiter(DONE))
+    assert "not_done" not in out["envelope"]
+    # browser-refused retry → ONE line, the browser's reason (the H12 pin covers the indicator case too)
+    out = run(model(load("chart__setTimeframe"), R(step("chart__setTimeframe", "c7", {"timeframe": "W"}, 1)),
+                    R(step("chart__setTimeframe", "c1", {"timeframe": "W"}, 2)), R(tx("Weekly."))),
+              waiter({"status": "refused", "refusal": "that chart is locked"}))
+    assert out["envelope"]["not_done"] == ["Not done: Change the timeframe — that chart is locked."]

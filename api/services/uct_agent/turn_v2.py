@@ -459,7 +459,7 @@ def undo_claim_unbacked(steps: list[dict], text: str) -> bool:
 
 def _note_refused(state: dict, cap: dict, target: Any, why: str) -> None:
     """A capability call the SERVER refused (no step, nothing shown to the member): kept for the turn's Not-done lines."""
-    state.setdefault("server_refused", []).append({"at": len(state["steps"]), "action": cap["name"],
+    state.setdefault("server_refused", []).append({"at": len(state["steps"]), "round": state.get("round", 0), "action": cap["name"],
                                                    "target": target if isinstance(target, str) else None, "why": why})
 
 
@@ -470,20 +470,23 @@ def not_done_lines(state: dict) -> list[str]:
       * the LATEST attempt on an (action, target) decides: done / query / a card still waiting or declined by the member
         → no line; refused / failed / timed out / never reported back → a line with ITS reason;
       * an attempt whose target was no ref at all (the server refused it as an unknown target) is the model correcting
-        itself: ANY later attempt of the same action supersedes it, and that attempt's own outcome is what counts.
+        itself when it RETRIES: a later attempt of the same action in a LATER round supersedes it, and that attempt's own
+        outcome is what counts (a parallel call in the same round is another thing asked for).
     Never the model's words."""
     steps = state.get("steps") or []
     valid = set(state.get("valid_refs") or ()) | set(state.get("aliases") or ())
-    attempts = []                                   # (order, action, target, why | None)
+    attempts = []                                   # (order, action, target, why | None, round)
     for i, s in enumerate(steps):
         missed = s.get("status") in ("refused", "failed", "timeout", "sent") and not s.get("declined")
-        attempts.append(((i, 1), s["action"], s.get("target"), (s.get("why") or NOT_DONE_TIMEOUT) if missed else None))
+        attempts.append(((i, 1), s["action"], s.get("target"), (s.get("why") or NOT_DONE_TIMEOUT) if missed else None, s.get("round", 0)))
     for r in state.get("server_refused") or []:    # refused before the step it would have been (`at` steps existed then)
-        attempts.append(((r["at"], 0), r["action"], r["target"], r["why"]))
+        attempts.append(((r["at"], 0), r["action"], r["target"], r["why"], r.get("round", 0)))
     attempts.sort(key=lambda a: a[0])
     final: dict = {}
-    for k, (_, action, target, why) in enumerate(attempts):
-        if why is not None and target not in valid and any(a[1] == action for a in attempts[k + 1:]):
+    for k, (_, action, target, why, rnd) in enumerate(attempts):
+        # (AUDIT-2 S1) a RETRY is a later attempt in a LATER round: the model only sees the unknown-target error in the next
+        # round, so a parallel call of the same action in the SAME round is another thing asked for, never a correction
+        if why is not None and target not in valid and any(a[1] == action and a[4] > rnd for a in attempts[k + 1:]):
             why = None                              # a no-ref attempt, superseded by the model's retry of the same action
         final[(action, target)] = why               # the latest attempt on this (action, target) decides (first-seen order kept)
     out = []
