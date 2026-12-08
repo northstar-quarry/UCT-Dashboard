@@ -53,6 +53,13 @@ function _load() {
           metricOrder: new Map((lib.metric_order || []).map((m, i) => [m, i])),
         },
       }
+      // (2026-12-08) the bar store's keys follow the same mapping (`barStore/types.installSymbolIds`): one entry, one
+      // fetch, per series. Installed when the registry lands — never at import (a load-time side effect the member
+      // door's worker graph would not repeat: memberDoorWorkerGraph rail).
+      installSymbolIds({
+        canonical: (s) => canonicalBreadthSymbol(s, breadthRecord(s)),
+        isBreadth: (s) => symbolFamily(s) === 'breadth',
+      })
       _subs.forEach(fn => fn(_cache))
       return _cache
     })
@@ -130,12 +137,6 @@ export function canonicalBreadthSymbol(sym, rec) {
   if (!sym || !rec || !rec.symbol) return sym
   return String(rec.symbol).toUpperCase() === String(sym).toUpperCase() ? sym : String(rec.symbol)
 }
-
-// (2026-12-08) the bar store's keys follow the same mapping (`barStore/types.installSymbolIds`): one entry, one fetch, per series
-installSymbolIds({
-  canonical: (s) => canonicalBreadthSymbol(s, breadthRecord(s)),
-  isBreadth: (s) => symbolFamily(s) === 'breadth',
-})
 
 /**
  * The LIBRARY row for a symbol (`unit`, `domain`, `presentation`, `description`…), or null.
