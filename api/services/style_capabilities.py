@@ -85,8 +85,8 @@ _SHAPE_TOKEN = re.compile(r"\bshape\.(\w+)")
 _LOCATION_TOKEN = re.compile(r"\blocation\.(\w+)")
 _TITLE = re.compile(r"""\btitle\s*=\s*["']([^"'\n]{1,60})["']""")
 _POSITION_WORDS = {"aboveBar": "above", "belowBar": "below", "inBar": "on"}
-_FILL_CALL = re.compile(r"fill\s*\(")
-_GRADIENT_NAMES = re.compile(r"(?:top_color|bottom_color|top_value|bottom_value)\s*=")
+_FILL_CALL = re.compile(r"\bfill\s*\(")
+_GRADIENT_NAMES = re.compile(r"\b(?:top_color|bottom_color|top_value|bottom_value)\s*=")
 
 
 def _top_level_args(text: str) -> int:
