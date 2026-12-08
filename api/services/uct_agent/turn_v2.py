@@ -118,7 +118,7 @@ TURN_DEADLINE = "I stopped there: that request ran too long. What is done is sho
 TRUNCATED = "That reply ran long and was cut off; what is done is shown above."
 NO_CHANGE_AFTER_RESEARCH = "no changes after a web lookup in the same turn: ask for the change on its own"
 #: a turn that hit the round cap while its last steps were REFUSED (the model kept retrying): the real reason, not "more steps"
-ROUND_LIMIT_REFUSED = "I stopped there: a step kept being refused, so it was not done (see below). What is done is shown above."
+ROUND_LIMIT_REFUSED = "I stopped there: a step kept being refused, so it was not done. What is done is shown above."
 # ⭐ HONEST COMPLETION (V2-FUNDAMENTALS-1208 gap 6): a step that did not happen is said by UCT in a FIXED sentence, one per
 # action and target ("Not done: <the action's summary> — <why>"), never by the model. A browser refusal/failure gives its own
 # outcome text (UCT's executor wrote it); a call the SERVER refused (the member never saw it) gives one of these fixed reasons.
