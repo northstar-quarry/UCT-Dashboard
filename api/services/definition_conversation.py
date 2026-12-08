@@ -15406,6 +15406,8 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                            cancelled=cancelled, can_add=can_add_built_ins(accepts, addable),
                                            carried=script, kept=refused_patch_rule(browser_refusal))),
                 cancelled)
+            # ⭐⭐ (2026-12-08 maint1, 4) a MOVE never adopts a replacement of the indicator on the bench
+            result = move_keeps_the_bench(result, message, view)
             if result is None:
                 # ⭐ THE CEILING PASSED. The member is answered now and their slot is freed as this
                 # block ends. The turn's own thread may still be inside a model call: what is
@@ -16647,6 +16649,34 @@ def as_companion(answer: Dict[str, Any]) -> Dict[str, Any]:
     if not answer.get("ok") or not isinstance(script, Mapping):
         return answer
     return {**answer, "script": {**script, "companion": True}}
+
+
+#: said when a move's script is kept beside the bench instead of replacing it (`move_keeps_the_bench`)
+MOVE_BESIDE_LINE = ("Your indicator is kept as it was: the line you moved is drawn in a pane of its own beside it, "
+                    "and nothing was removed.")
+
+
+def move_keeps_the_bench(result: Any, message: Any, view: Any) -> Any:
+    """⭐⭐ (2026-12-08 maint1, 4) A MOVE CHANGES WHERE A LINE DRAWS, NEVER WHICH INDICATOR IS WORKED ON. Measured (Set D;
+    Set H 4f75960 #5): "move <the added line> to its own pane" on a formula with two outputs was answered by the
+    JavaScript lane with a NEW standalone script of that line, carried as the working script, so the formula's primary
+    was dropped from the conversation. #4185's companion guard covered "add X in its own pane" only. Any script answer
+    to a MOVE ask (`move_target`) while an indicator is on the bench is marked a COMPANION (never `replaces_bench`), so
+    the browser keeps the member's indicator as the working one, and the reply says so. Never raises."""
+    try:
+        if not isinstance(result, Mapping) or not result.get("ok") or not isinstance(result.get("script"), Mapping):
+            return result
+        if move_target(message) is None or _view_is_empty(view):
+            return result
+        script = {k: v for k, v in result["script"].items() if k != "replaces_bench"}
+        if script.get("companion") is True and "replaces_bench" not in result["script"]:
+            return result
+        from api.services import script_conversation as sc
+        return {**result, "script": {**script, "companion": True},
+                "reply": sc.said_with_line(result.get("reply"), MOVE_BESIDE_LINE)}
+    except Exception:                              # noqa: BLE001 -- the answer as it came
+        logger.exception("[converse] the move guard failed")
+        return result
 
 
 def _bench_output_words(view: Any) -> set:
