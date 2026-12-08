@@ -12,11 +12,12 @@ import { installStepServer } from './testing/stepServer'
 import { _resetAgentConfig } from './agentClient'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
-// the transcript as it was when the board was read back (VERIFIED COMPLETION: the read-back runs BEFORE the reply is shown)
+// the transcript as it was when the board was read back, after a pause long enough for anything already pushed to render
+// (VERIFIED COMPLETION: the read-back runs BEFORE the reply is shown)
 const atReadBack = vi.hoisted(() => [])
 vi.mock('./nlm1/stepPlans', async (orig) => {
   const real = await orig()
-  return { ...real, readBackStepPlan: async (...a) => { atReadBack.push(document.querySelector('[data-testid="agent-transcript"]')?.textContent || ''); return real.readBackStepPlan(...a) } }
+  return { ...real, readBackStepPlan: async (...a) => { await new Promise(r => setTimeout(r, 60)); atReadBack.push(document.querySelector('[data-testid="agent-transcript"]')?.textContent || ''); return real.readBackStepPlan(...a) } }
 })
 registerBuiltins()
 
