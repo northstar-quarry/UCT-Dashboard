@@ -190,3 +190,54 @@ describe('T20: the config reader turns the check on ONLY for "apply" / "card" (t
     expect(agentClient.serverV2TargetCheck()).toBe(want)
   })
 })
+
+describe('T24: a step that writes NO chart never meets the chart rails', () => {
+  it('FOUR board, a watchlist add with words naming no chart → runs, no challenge', async () => {
+    on()
+    srv = installStepServer(p, [(c) => ({ action: 'watchlist.add', target: (c.body.context.watchlists || [])[0]?.ref, args: { symbols: ['AAPL'] } }),
+      (c) => tf(refAt(c, 0)), { reply: 'ok' }])
+    const { say } = p.mount(...FOUR(), { watchlists: [{ id: 'wl1', name: 'Swing', symbols: ['MSFT'] }] })
+    await say('tune my swing list for me')
+    await settled()
+    expect(statuses()[0]).toBe('done')
+    // …and it used up no challenge: the chart step after it still gets the FIRST challenge's sentence, not the cap
+    expect(refusals()[1]).not.toContain('no more target retries')
+  }, 30000)
+})
+
+describe('T24b: words that point ("this stock") with a step that writes NO chart → the chart rails never judge it', () => {
+  it('FOUR board, no click, "add this stock to my swing list", a watchlist add → runs (the chart check has nothing to check)', async () => {
+    on()
+    srv = installStepServer(p, [(c) => ({ action: 'watchlist.add', target: (c.body.context.watchlists || [])[0]?.ref, args: { symbols: ['SPY'] } }), { reply: 'ok' }])
+    const { say } = p.mount(...FOUR(), { watchlists: [{ id: 'wl1', name: 'Swing', symbols: ['MSFT'] }] })
+    await say('add this stock to my swing list')
+    await settled()
+    expect(statuses()).toEqual(['done'])
+  }, 30000)
+})
+
+describe('a symbol the step WRITES is a destination, never a reference to a chart (AUDIT-2 12-08)', () => {
+  const sym = (target, symbol) => ({ action: 'chart.setSymbol', target, args: { symbol } })
+  it.each([
+    ['switch to AAPL'], ['show me AAPL'], ['flip the panel over to AAPL for me'], ['retune this panel onto AAPL please'],
+  ])('ONE (QQQ): "%s", setSymbol AAPL on the only chart → runs', async (msg) => {
+    on()
+    srv = installStepServer(p, [(c) => sym(refAt(c, 0), 'AAPL'), { reply: 'ok' }])
+    const { say, board } = p.mount(...ONE('QQQ'))
+    await say(msg)
+    await settled()
+    expect(srv.results.every(r => r.status === 'done')).toBe(true)
+    expect(Object.values(board.state.groupSyms)).toContain('AAPL')
+  }, 30000)
+  it.each([
+    ['change the QQQ chart to AAPL'], ['flip the QQQ panel over to AAPL for me'],
+  ])('TWO (QQQ, AMD): "%s", setSymbol AAPL on the QQQ chart → runs', async (msg) => {
+    on()
+    srv = installStepServer(p, [(c) => sym(refOf(c, 'QQQ'), 'AAPL'), { reply: 'ok' }])
+    const { say, board } = p.mount(...TWO('QQQ', 'AMD'))
+    await say(msg)
+    await settled()
+    expect(srv.results.every(r => r.status === 'done')).toBe(true)
+    expect(Object.values(board.state.groupSyms)).toContain('AAPL')
+  }, 30000)
+})
