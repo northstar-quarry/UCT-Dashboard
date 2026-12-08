@@ -123,12 +123,17 @@ jobs:
             sleep 6   # politeness: up to 5 jobs fetch their 8 libraries at once
           done < "$RUNNER_TEMP/libs.txt"
           python3 tools/pine_library/promotion_check.py check --store "$S" --exact | tail -1
-      - name: TradingView's reference examples (shard 1 only; a fresh extract, kept only where the sha256 matches)
-        if: matrix.shard == 1
+      # Every shard extracts the reference: the clear summary's sole counts need its inventory (coverage_map.Inventory).
+      # Only shard 1 measures the examples from it.
+      - name: TradingView's reference (examples on shard 1 only; a fresh extract, kept only where the sha256 matches)
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p "$RUNNER_TEMP/ref"
           if node tools/pine_survey/pine_reference_extract.js --out "$RUNNER_TEMP/ref/ref.json" --cache "$RUNNER_TEMP/ref/chunks" > "$RUNNER_TEMP/ref/extract.log" 2>&1; then
-            echo "EXAMPLES_REF=$RUNNER_TEMP/ref/ref.json" >> "$GITHUB_ENV"; echo "reference extracted"
+            echo "CENSUS_REF=$RUNNER_TEMP/ref/ref.json" >> "$GITHUB_ENV"
+            if [ "$SHARD" = 1 ]; then echo "EXAMPLES_REF=$RUNNER_TEMP/ref/ref.json" >> "$GITHUB_ENV"; fi
+            echo "reference extracted"
           else
             echo "::warning::the reference extract failed; this run measures no examples"
           fi
@@ -169,11 +174,20 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           W="$RUNNER_TEMP/census"
+          # per-reason SOLE-blocker counts in the clear (integers and op keys only: census_full.clear_summary);
+          # computed before sealing, so a future run needs no unsealing for them. Its own errors go to a sealed log.
+          if [ -n "${CENSUS_REF:-}" ] && [ -f "$W/items.json" ]; then
+            python3 tools/pine_coverage/census_full.py clear-summary --items "$W/items.json" --ref "$CENSUS_REF" \
+              --keys-out "$W/sole_keys.json" --lanes "$W/prod" "$W/rt" > "$W/clear_summary.md" 2> "$W/clear_summary.err" || echo "clear summary failed (sealed log)" > "$W/clear_summary.md"
+          else
+            echo "clear summary skipped (no reference or no items)" > "$W/clear_summary.md"
+          fi
           python3 tools/pine_coverage/census_full.py seal --pubkey ci/census-full/pubkey.pem --root "$W" \
             --out "$RUNNER_TEMP/out/shard-$SHARD" "$W/fetch_report.json" "$W/items.json" "$W/shard.log" \
             "$W/prod.log" "$W/rt.log" \
             "$W/prod/census.jsonl" "$W/prod/lane.jsonl" "$W/prod/library_store.json" "$W/prod/watchdog.json" "$W/prod/current.txt" \
-            "$W/rt/census.jsonl" "$W/rt/lane.jsonl" "$W/rt/library_store.json" "$W/rt/watchdog.json" "$W/rt/current.txt"
+            "$W/rt/census.jsonl" "$W/rt/lane.jsonl" "$W/rt/library_store.json" "$W/rt/watchdog.json" "$W/rt/current.txt" \
+            "$W/clear_summary.err" "$W/sole_keys.json"
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           import json, os
           W = os.path.join(os.environ["RUNNER_TEMP"], "census")
@@ -186,6 +200,7 @@ jobs:
               rep.get("ok"), rep.get("rows"), len(rep.get("mismatch", [])), len(rep.get("unfetched", [])), rep.get("refusals"), rep.get("stopped"),
               json.dumps(rep.get("examples")), n("prod/census.jsonl"), n("rt/census.jsonl")))
           EOF
+          echo >> "$GITHUB_STEP_SUMMARY"; cat "$W/clear_summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
