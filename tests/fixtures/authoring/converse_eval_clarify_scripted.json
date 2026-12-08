@@ -1241,6 +1241,58 @@
      }
     ]
    }
+  ],
+  "clarify-entry-price#1": [
+   {
+    "contract": "uct.authoring.patch/1",
+    "baseRevision": 0,
+    "disposition": "change",
+    "reply": "Marked bars where the close is more than 10% above your buy point. Your buy point is a setting you type in.",
+    "ops": [
+     {
+      "op": "create",
+      "name": "10% above my buy point",
+      "placement": "price",
+      "primary": "above",
+      "inputs": [
+       {
+        "key": "buyPoint",
+        "label": "My buy point",
+        "default": 100
+       }
+      ],
+      "outputs": [
+       {
+        "key": "above",
+        "tree": {
+         "type": "op",
+         "name": ">",
+         "args": [
+          {
+           "type": "series",
+           "name": "close"
+          },
+          {
+           "type": "op",
+           "name": "*",
+           "args": [
+            {
+             "type": "series",
+             "name": "buyPoint"
+            },
+            {
+             "type": "num",
+             "value": 1.1
+            }
+           ]
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
   ]
  }
 }
