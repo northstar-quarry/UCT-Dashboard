@@ -386,7 +386,10 @@ export function useBarSnapshotBars({
   const _replayCovered = !!replayCutoff && typeof tailT === 'string'
     && tailT.slice(0, 10) >= String(replayCutoff).slice(0, 10)
   const _dailyLocalRefused = resolvedTf === 'D' && _localOnly && !!all?.length && !_replayCovered && (
-    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }) !== 'ok'
+    // (the SERVER'S time, 2026-12-08: `savedAt` is a server-clock stamp, persist's `now` or a device copy's `through`, and
+    // the device's own rule reads the same clock, deviceStore/fresh.js: on the member's clock a copy read 48 s older or
+    // younger than it was on a clock that far off, and the two rules disagreed)
+    dailyCachePaintVerdict(tailT, savedAt, { hasSeed: !!_dailyTodaySeed, breadth: !!breadthSeries }, serverNow()) !== 'ok'
     || lastDailyBarInsane(all))
 
   // ── stale-but-sound history: CONTEXT, minus its last (cached-while-forming) candle ──
@@ -942,7 +945,7 @@ export function useBarSnapshotBars({
   idbBarsRef.current = all?.length ? all : null
   const dailyRepairTodayRef = useRef(false)
   dailyRepairTodayRef.current = resolvedTf === 'D' && !!bars && bars === all && _localOnly
-    && isDailyTodayBarStaleForPaint(tailT, savedAt)
+    && isDailyTodayBarStaleForPaint(tailT, savedAt, serverNow())
   const paintSymRef = useRef(null)
   // ⭐ DELAYED = THE STORE'S CATCH-UP BUDGET SPENT. The store owns the budget (network.js
   // nextTailPollMs, per key); `network.tailExhausted` exposes "spent" and a flip re-renders this
@@ -982,8 +985,8 @@ export function useBarSnapshotBars({
   // legacy `provisionalStaleRef` belongs to the legacy writers and is not written here.
   const _barsTailT = (Array.isArray(bars) && bars.length && typeof bars[bars.length - 1]?.t === 'number')
     ? bars[bars.length - 1].t : null
-  // eslint-disable-next-line react-hooks/purity -- the tail's age is a wall-clock question (as legacy)
-  const _devFrozen = isIntraday && ((_barsTailT != null && (Date.now() / 1000 - _barsTailT) > PRIOR_SESSION_S)
+  // (the tail's age on the SERVER'S clock, as every other age rule of this hook)
+  const _devFrozen = isIntraday && ((_barsTailT != null && (serverNow() / 1000 - _barsTailT) > PRIOR_SESSION_S)
     || (!!bars && bars === _staleContext))
   // What the channel callback needs from this render (the view's freeze and custom spec).
   const _devViewRef = useRef(null)

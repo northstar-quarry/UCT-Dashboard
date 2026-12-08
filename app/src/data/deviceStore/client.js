@@ -111,6 +111,7 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
+import { serverSkewMs } from '../../lib/serverClock'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -194,6 +195,7 @@ export function createDeviceClient({
   onStop = noteDeviceStoreStopped,
   firstSeedNow = _firstSeedNow,
   extPacks = _extPacks,
+  skew = serverSkewMs,
 } = {}) {
   let worker = null
   let dead = false
@@ -334,7 +336,12 @@ export function createDeviceClient({
           resolve(null)
         }, timeoutMs)
       }
-      try { w.postMessage({ ...msg, id }) } catch { pending.delete(id); done(null) }
+      // ⭐ (2026-12-08) THE SERVER'S CLOCK RIDES EVERY ASK (lib/serverClock.serverSkewMs: the server's time minus this
+      // member's clock, learned from this page's answers): the worker has no samples of its own, and its minute feed and
+      // ET day read the server's time with it (workerCore). Not known yet: nothing is sent and the worker keeps its own.
+      let k = null
+      try { k = skew() } catch { k = null }
+      try { w.postMessage({ ...msg, id, ...(Number.isFinite(k) ? { skew: k } : {}) }) } catch { pending.delete(id); done(null) }
     })
   }
 

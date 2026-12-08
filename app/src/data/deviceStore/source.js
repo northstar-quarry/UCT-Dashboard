@@ -24,6 +24,7 @@ import { SERVED_TFS, PACK_TFS } from './tfs'
 import { composeServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
 import { afterFirstChartPaint } from '../../lib/barsPackClient'
+import { serverNow } from '../../lib/serverClock'
 
 const _TFS = new Set(SERVED_TFS)
 const _PACK = new Set(PACK_TFS)
@@ -108,8 +109,8 @@ const _hit = (cols) => {
 }
 
 /** A source over any client-shaped object ({peekBars, getBars}); `load` resolves it. `now`: W / M's clock (the period in
- *  progress, resample.periodKnown). */
-export function createDeviceSource({ load = _load, current = () => _client, now = () => Date.now(), tfs = _TFS, packTfs = _PACK } = {}) {
+ *  progress, resample.periodKnown, and whether a W / M row is still forming): the SERVER'S (lib/serverClock.serverNow). */
+export function createDeviceSource({ load = _load, current = () => _client, now = serverNow, tfs = _TFS, packTfs = _PACK } = {}) {
   // ⭐ ONE JOIN PER (PACK COPY, D COPY) AND MINUTE: the store peeks a held key on every warm and press. The client's
   // copies are frozen objects, so the pack copy itself is the key; the answer is kept while the D copy is the same
   // object and for the minute it was made in (the period rules move at most at a minute's edge).

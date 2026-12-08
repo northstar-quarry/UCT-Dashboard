@@ -14,6 +14,8 @@
 //                                         within MANIFEST_RECHECK_MIN_MS of the last manifest ask) | 'no-room' (M5)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
+//   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
+//                                         the leader keeps the newest and reads the server's time with it (`clock`)
 //   `ext: false` on a read / readMany / why / ingest: this page's browser switched the EXT packs off (client.js
 //                                         EXT_PACKS_KEY): the read looks only in the main pack, the ingest asks for none
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
@@ -33,6 +35,7 @@ import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
 import { workerServesTf, PACK_TFS, FIRST_SEED_TFS, EXT_TFS, extSlot, isExtSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
+import { OFFSET_MAX_MS } from '../../lib/serverClock'
 
 /**
  * ⭐ A LONG-LIVED PAGE RE-CHECKS THE SEED (review of #2537, M2). Each page asks for an ingest when it loads, and while
@@ -132,6 +135,21 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let overlay = null         // the feed's overlay (live.js)
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
+  let skew = 0               // the server's time minus this browser's clock, as the newest ask that knew it said (ms)
+
+  /**
+   * ⭐ (2026-12-08) THE SERVER'S CLOCK, IN THE WORKER. A worker hears no answer's `Date` header of the page's, so its pages
+   * post what they learned (`skew`, lib/serverClock.serverSkewMs) with every ask, and the leader keeps the newest. The
+   * minute feed asks for the minute the SERVER has published by it, and the engine's ET day (the split guard, the absent
+   * list) is the server's: on a member clock 48 s fast the feed asked every minute ~41 s before it ended and retried every
+   * 2 s until it existed; 48 s slow, it read each minute 48 s late, so the copy's `through` lagged the server's buckets
+   * (refused by the page's rule, which reads the server's clock). Until a page knows it: 0, the member's clock, as before.
+   * The local durations (the manifest re-check, the quiet page, the visibility window) keep `now` / `quietClock`.
+   */
+  const clock = () => now() + skew
+  function _noteSkew(k) {
+    if (typeof k === 'number' && Number.isFinite(k) && Math.abs(k) <= OFFSET_MAX_MS) skew = k
+  }
 
   /** Tell every page of the site that a minute file is in the browser's cache (lib/minuteFrames/applied.js): only for
    *  a frame the feed read as its own minute file, never for one replayed from today.bin. It changes nothing here: the
@@ -187,7 +205,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const nameOf = (sym) => engine.seedName(sym)
       overlay = createLiveOverlay({ nameOf })
       engine.attachLive(overlay)
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, ...liveOpts })
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, clock, ...liveOpts })
     }
     feed.visible(!!visible)
     _feedCheck()
@@ -292,6 +310,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   // The leader's handler: this worker's own page and every follower tab come through here.
   async function serve(req) {
+    _noteSkew(req?.skew)   // (every ask that knew the server's clock: this page's and every follower tab's)
     // ⛔ NEVER A TIMEFRAME THE DEVICE DOES NOT SERVE (review of #2549, P2-L2): W / M from the device's D window lack the
     // period in progress and the depth (tfs.SERVED_TFS). The page stopped asking, but this is the LEADER: any tab asks it,
     // a tab still on the previous client (the deploy overlap) included. Its reads answer null, its diagnostics 'tf'.
@@ -340,7 +359,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         const io = await makeIO()
         if (!io) { post({ type: 'status', role: 'leader', supported: false }); return }
         engine = createDeviceEngine({
-          io, fetchFn, ...engineOpts,
+          io, fetchFn, now: clock, ...engineOpts,
           onEvent: (ev) => { xt.broadcast(ev); post({ type: 'event', event: ev }) },
         })
       })()
@@ -363,7 +382,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       if (id == null) return
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent') {
-          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}) })
+          const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })

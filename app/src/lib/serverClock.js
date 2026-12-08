@@ -139,6 +139,19 @@ export function serverNow() {
   return _last
 }
 
+/**
+ * ⭐ (2026-12-08, the device path's clock) `serverNow()` minus the member's wall clock, NOW (ms), or null while no sample
+ * is held (nothing learned yet, or a sleep dropped them): "not known", so a reader keeps what it had, and one that never
+ * had one reads the member's clock exactly as before. What a context without this module's samples adds to its own
+ * `Date.now()` to read the server's clock: the device store's worker (its client posts it with every request,
+ * deviceStore/client.js; workerCore reads its minute feed and its ET day with it). Read THROUGH `serverNow()`, so the
+ * sleep check and the never-backwards hold count; `serverClockOffset` reads neither.
+ */
+export function serverSkewMs() {
+  const s = serverNow()
+  return _samples.length ? s - _wall() : null
+}
+
 /** The server's clock minus the member's (ms; 0 while nothing is learned): diagnostics. */
 export function serverClockOffset() { return _samples.length ? _mono() + _offset - _wall() : 0 }
 
