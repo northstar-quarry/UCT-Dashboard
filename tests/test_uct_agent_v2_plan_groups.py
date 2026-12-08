@@ -83,7 +83,8 @@ def test_GROUP_a_query_a_guarded_step_or_the_undo_breaks_the_group(breaker, firs
                       tool_use("chart__setTimeframe", {"target": "c1", "args": {"timeframe": "D"}}, "t2")), resp(text("")))
     go(c, browser({"status": "done", "receipt": "ok"}, first, {"status": "done", "receipt": "ok"}), ev)
     steps = [e for e in ev if e["t"] == "step"]
-    assert len(steps) == 3 and all("group" not in s for s in steps)
+    # QUERY FIRST (S7, test_uct_agent_v2_query_first): a change after the query in the same response is held back
+    assert len(steps) == (2 if breaker.name == "screener__run" else 3) and all("group" not in s for s in steps)
 
 
 def test_GROUP_a_refused_member_is_told_and_the_rest_still_run_as_one_group():

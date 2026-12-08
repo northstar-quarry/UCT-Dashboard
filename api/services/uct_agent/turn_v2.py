@@ -117,6 +117,9 @@ STEP_TIMEOUT = "I stopped there: a step did not report back in time. What is don
 TURN_DEADLINE = "I stopped there: that request ran too long. What is done is shown above; ask for the rest on its own."
 TRUNCATED = "That reply ran long and was cut off; what is done is shown above."
 NO_CHANGE_AFTER_RESEARCH = "no changes after a web lookup in the same turn: ask for the change on its own"
+#: QUERY FIRST (S7): a change sent in the same response as a query is not run; the model calls it again after the result
+AFTER_QUERY = ("not run: this change came in the same response as a query, before the query's result existed. "
+               "Read the query result above, then call the change again if it still applies.")
 ISOLATED_NOTE = ("[UCT showed the member this result on their screen. Its values are shown ONLY to the member and are "
                  "never given to you: do not state, estimate or repeat any value from it.]")
 
@@ -409,7 +412,7 @@ def _call_cost(model_id: str, resp: Any) -> float:
 
 def new_rails() -> dict:
     return {"args_normalized": 0, "args_refused": 0, "tool_search_calls": 0, "tool_search_misses": 0, "unknown_actions": 0,
-            "rounds": 0, "usd": 0.0, "worst_round_usd": 0.0, "paused": 0, "resumed": 0, "study_dates": 0}
+            "rounds": 0, "usd": 0.0, "worst_round_usd": 0.0, "paused": 0, "resumed": 0, "study_dates": 0, "after_query": 0}
 
 
 def _rails(state: dict) -> dict:
@@ -708,6 +711,16 @@ def _run_pending_steps(state: dict, on_event, wait_step, meter=None) -> dict | N
         if item[0] == "result":
             state["results"].append(item[1])
             continue
+        if item[3]["mode"] != "query" and state.get("query_round") == item[3]["round"]:
+            # QUERY FIRST (V2 fundamentals S7): a change the model planned in the SAME response as a query was planned
+            # before that query's result existed. It is not run; the model is told to call it again after reading the
+            # result (the refused-step path: one extra round, only in this pattern)
+            rails = _rails(state)
+            rails["after_query"] = int(rails.get("after_query") or 0) + 1
+            state["results"].append(_tool_result(item[1], AFTER_QUERY, True))
+            continue
+        if item[3]["mode"] == "query":
+            state["query_round"] = item[3]["round"]
         group = [item[1:]]
         creator = _creator_head(item[3])
         if state.get("step_groups") and (_plannable(item[3]) or creator):
