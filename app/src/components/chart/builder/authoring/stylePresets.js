@@ -30,7 +30,7 @@ export const PRESET_WORDS = Object.freeze({
     'deuteranopia', 'protanopia', 'tritanopia', 'cvd safe'],
 })
 
-const escape = (w) => w.replace(/[.*+?^${}()|[\]\]/g, '\$&')
+const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The preset a sentence names, or null when it names none or more than one (never a guess between two). */
 export function presetFromWords(text) {
