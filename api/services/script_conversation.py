@@ -257,6 +257,19 @@ def _is_init_guard(cond: str) -> bool:
     return bool(_INIT_GUARD.fullmatch(c) or _BOOKKEEPING.fullmatch(c))
 
 
+def _last_argument(cond: str) -> str:
+    """The part of ``cond`` after its last top-level comma and any `color =` (a fill / bgcolor site's own arguments)."""
+    depth, cut = 0, 0
+    for i, ch in enumerate(cond):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            cut = i + 1
+    return re.sub(r"^\s*\w*colou?r\s*=\s*\(?", "", cond[cut:]).strip()
+
+
 def _without_bookkeeping(cond: str) -> str:
     """``cond`` with its top-level bookkeeping / init-guard conjuncts dropped ("" when nothing else is left)."""
     if " or " in cond or "||" in cond:
@@ -265,7 +278,9 @@ def _without_bookkeeping(cond: str) -> str:
     if any(p.count("(") != p.count(")") for p in parts):
         return "" if _is_init_guard(cond) else cond
     kept = [p.strip() for p in parts if not _is_init_guard(p)]
-    return " and ".join(kept)
+    if len(kept) == len(parts):
+        return cond                                # nothing dropped: the condition as written
+    return (" && " if "&&" in cond else " and ").join(kept)
 
 
 def _if_block(text: str, m: "re.Match[str]") -> str:
@@ -299,7 +314,7 @@ def key_rule(src: Any) -> str:
     try:
         text = str(src or "")
         for m in _rule_candidates(text):
-            cond = m.group(1).strip()
+            cond = _last_argument(m.group(1).strip())   # (empty-reply class) `fill(a, b, color = X ? ...)` is X
             if _is_init_guard(cond):
                 continue                           # (diag a8476a4) a state-initialisation guard, never the rule
             if cond.count("(") != cond.count(")"):

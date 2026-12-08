@@ -26,7 +26,7 @@ GUARDED = ('//@version=6\nindicator("Cross marks", overlay=true)\nvar float ext 
            'bull = ta.crossover(close, ta.ema(close, 20))\nplotshape(barstate.isconfirmed and bull, "Up", shape.triangleup)\n')
 LAST_ONLY = ('//@version=6\nindicator("Last", overlay=true)\nif barstate.islast and bar_index > 10\n'
              '    label.new(bar_index, high, "x")\nbgcolor(close > open ? color.new(color.green, 80) : na)\n')
-QUIET_FIRST = ('//@version=6\nindicator("Fill", overlay=true)\nvar int n = 0\nif bar_index > 5\n    n += 1\n'
+QUIET_FIRST = ('//@version=6\nindicator("Fill", overlay=true)\nvar int n = 0\nif close > open\n    n += 1\n'
                'a = plot(ta.ema(close, 9))\nb = plot(ta.ema(close, 21))\n'
                'fill(a, b, color = ta.ema(close, 9) > ta.ema(close, 21) ? color.green : color.red)\n')
 HTF = '//@version=6\nindicator("W")\nw = request.security(syminfo.tickerid, "W", close)\nplot(w)\n'
@@ -97,6 +97,16 @@ class _Client:
         return _B(content=[_B(type="text", text=self.text)], stop_reason="end_turn",
                   usage=_B(input_tokens=500, output_tokens=40, cache_read_input_tokens=0,
                            cache_creation_input_tokens=0))
+
+
+@pytest.fixture(autouse=True)
+def caps_open(monkeypatch):
+    from api.services.catalyst import cost_guard
+    from api.services import definition_concierge as dc
+    monkeypatch.setattr(cost_guard, "may_member_spend", lambda *a, **k: True)
+    monkeypatch.setattr(dc, "spend_for", lambda *a, **k: 0.0)
+    monkeypatch.setattr(cost_guard, "record", lambda *a, **k: 0.001)
+    monkeypatch.setattr(dc, "_record_spend", lambda *a, **k: None)
 
 
 @pytest.fixture
