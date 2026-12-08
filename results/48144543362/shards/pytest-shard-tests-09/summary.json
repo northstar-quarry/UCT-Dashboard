@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 4717,
+  "passed": 4689,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 22,
+  "wall_s": 638.29,
+  "failed_files": [
+    "tests/test_d3_realtime_topology_rail.py",
+    "tests/test_daily_basis_rewrite.py",
+    "tests/test_diag_262168a_d.py",
+    "tests/test_diag_a8476a4.py",
+    "tests/test_diag_fc76b4b.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 4689 passed, 22 skipped, 219 warnings in 638.29s (0:10:38)",
+  "ok": true
+}

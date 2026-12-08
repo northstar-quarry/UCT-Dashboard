@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1415,
+  "passed": 1414,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 365.85,
+  "failed_files": [
+    "tests/test_fmp_guard_census.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1414 passed, 14 warnings in 365.85s (0:06:05)",
+  "ok": true
+}

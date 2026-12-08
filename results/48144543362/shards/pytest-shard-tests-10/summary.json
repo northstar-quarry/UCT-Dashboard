@@ -1,0 +1,18 @@
+{
+  "suite": "pytest",
+  "collected": 5358,
+  "passed": 5350,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 476.4,
+  "failed_files": [
+    "tests/test_door_each_guard_says_what_happened.py",
+    "tests/test_door_formula_data_reads.py",
+    "tests/test_door_frontier_routing_gates.py",
+    "tests/test_e2e_sandbox_guard.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 5350 passed, 106 warnings in 476.40s (0:07:56)",
+  "ok": true
+}

@@ -1,0 +1,298 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [ 10%]
+.............F.......................................................... [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+................................................................F....... [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 83%]
+........................................................................ [ 87%]
+.........................................F.............................. [ 90%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+.......................................................                  [100%]
+=================================== FAILURES ===================================
+________________ test_the_real_tree_matches_the_ratchet_exactly ________________
+
+    def test_the_real_tree_matches_the_ratchet_exactly():
+        counts = cen.counts(cen.census(BASE))
+        baseline = cen.load_baseline(BASE)
+        grew, new, slack = cen.compare(counts, baseline)
+>       assert new == [], (
+            "a NEW file reaches a vendor outside its adapter -- route it through the "
+            f"adapter (api/services/massive_adapter.py for Massive): {new}")
+E       AssertionError: a NEW file reaches a vendor outside its adapter -- route it through the adapter (api/services/massive_adapter.py for Massive): [('fmp', 'api/services/member_series.py', 0, 1), ('massive', 'api/flow_print_conditions.py', 0, 2), ('massive', 'api/services/breadth_custom_backfill.py', 0, 4), ('massive', 'api/services/reseal_cleanup.py', 0, 3), ('massive', 'api/services/ticker_logos.py', 0, 2), ('polygon_direct', 'api/services/breadth_custom_backfill.py', 0, 1), ('polygon_direct', 'api/services/ticker_logos.py', 0, 1)]
+E       assert [('fmp', 'api...', 0, 1), ...] == []
+E         
+E         Left contains 7 more items, first extra item: ('fmp', 'api/services/member_series.py', 0, 1)
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     (
+E         +         'fmp',
+E         +         'api/services/member_series.py',
+E         +         0,
+E         +         1,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/flow_print_conditions.py',
+E         +         0,
+E         +         2,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/services/breadth_custom_backfill.py',
+E         +         0,
+E         +         4,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/services/reseal_cleanup.py',
+E         +         0,
+E         +         3,
+E         +     ),
+E         +     (
+E         +         'massive',
+E         +         'api/services/ticker_logos.py',
+E         +         0,
+E         +         2,
+E         +     ),
+E         +     (
+E         +         'polygon_direct',
+E         +         'api/services/breadth_custom_backfill.py',
+E         +         0,
+E         +         1,
+E         +     ),
+E         +     (
+E         +         'polygon_direct',
+E         +         'api/services/ticker_logos.py',
+E         +         0,
+E         +         1,
+E         +     ),
+E         + ]
+
+tests/test_vendor_callsite_census.py:58: AssertionError
+_ test_a_request_with_more_in_it_is_the_assistants_even_when_the_browser_can_add[vwap bands and mark closes above the upper band] _
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x78084bc01ee0>
+words = 'vwap bands and mark closes above the upper band'
+
+    @pytest.mark.parametrize("words", ["VWAP with 2.5 standard deviation bands", "vwap bands and mark closes above the upper band"])
+    def test_a_request_with_more_in_it_is_the_assistants_even_when_the_browser_can_add(conv, clean_env, model, words):
+        client = model([emits(env(0, [], disposition="answer", reply="Session VWAP in the Indicators list draws them."))])
+        r = ask(conv, words, accepts=OFFERS, addable=["vwap"])
+>       assert "offer" not in r and len(client.calls) == 1, words
+E       AssertionError: vwap bands and mark closes above the upper band
+E       assert ('offer' not in {'allowance_left': 0.0, 'gate': 'model:transport', 'not_understood': [], 'ok': False, ...} and 2 == 1)
+E        +  where 2 = len([{'max_tokens': 8192, 'messages': [{'content': "The blocks below are delimited by tags. Each block's body is a JSON va...u_1', 'type': 'tool_result'}], 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}])
+E        +    where [{'max_tokens': 8192, 'messages': [{'content': "The blocks below are delimited by tags. Each block's body is a JSON va...u_1', 'type': 'tool_result'}], 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}] = <tests.test_p2_truth_server.FakeClient object at 0x78084c6a5c70>.calls
+
+tests/test_vwap_bands_offer.py:199: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-08 21:00:56,302 INFO api.services.definition_conversation: [converse] repair after attempt=1 gate=envelope:build-answered-in-words
+2026-12-08 21:00:56,309 WARNING api.services.definition_conversation: [converse] model call failed: model called 2 times; armed fewer
+2026-12-08 21:00:56,317 INFO api.services.definition_conversation: [converse] usage {"admin": false, "browser_codes": null, "calls": 1, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:build-answered-in-words", "usd": 0.0045, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.services.definition_conversation:definition_conversation.py:18785 [converse] repair after attempt=1 gate=envelope:build-answered-in-words
+WARNING  api.services.definition_conversation:definition_conversation.py:18502 [converse] model call failed: model called 2 times; armed fewer
+INFO     api.services.definition_conversation:definition_conversation.py:15221 [converse] usage {"admin": false, "browser_codes": null, "calls": 1, "cap_usd": 0.75, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 300, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "model:transport", "output_tokens": 120, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}], "repair_gate": "envelope:build-answered-in-words", "usd": 0.0045, "user": "u1"}
+___ test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal ____
+
+    def test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal():
+        s = web_roles.bind_loopback_socket(0)
+        try:
+            host, port = s.getsockname()
+            assert host == "127.0.0.1" and port > 0
+            if os.name != "nt":                        # Windows lets SO_REUSEADDR share a bound port
+>               assert web_roles.bind_loopback_socket(port) is None
+E               AssertionError: assert <socket.socket fd=30, family=2, type=1, proto=0, laddr=('127.0.0.1', 37631)> is None
+E                +  where <socket.socket fd=30, family=2, type=1, proto=0, laddr=('127.0.0.1', 37631)> = <function bind_loopback_socket at 0x78084f26cd60>(37631)
+E                +    where <function bind_loopback_socket at 0x78084f26cd60> = web_roles.bind_loopback_socket
+
+tests/test_web_roles.py:167: AssertionError
+=============================== warnings summary ===============================
+<unknown>:964
+<unknown>:964
+tests/test_visibility_flag_ledger.py::test_the_derivation_finds_the_flag_this_file_was_written_for
+tests/test_visibility_flag_ledger.py::test_every_visibility_flag_is_declared
+tests/test_web_jobs_census.py::test_every_registered_job_has_a_line_and_every_line_a_job
+tests/test_web_push.py::TestSubscriptions::test_table_has_no_name_column
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+<unknown>:7
+<unknown>:7
+tests/test_visibility_flag_ledger.py::test_the_derivation_finds_the_flag_this_file_was_written_for
+tests/test_visibility_flag_ledger.py::test_every_visibility_flag_is_declared
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_vendor_callsite_census.py::test_the_real_tree_matches_the_ratchet_exactly
+tests/test_vendor_callsite_census.py::test_the_census_is_not_blind_on_the_real_tree
+tests/test_vendor_callsite_census.py::test_the_census_sees_what_the_literal_census_is_blind_to
+tests/test_vendor_callsite_census.py::test_the_census_sees_what_the_literal_census_is_blind_to
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_voice_cost_summary.py: 10 warnings
+tests/test_voice_router.py: 39 warnings
+tests/test_voice_usage.py: 222 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/voice_usage.py:20: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow().strftime("%Y-%m")
+
+tests/test_voice_usage.py::test_first_record_creates_row
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_voice_usage.py:24: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    assert usage["year_month"] == datetime.utcnow().strftime("%Y-%m")
+
+tests/test_web_drain_503.py::test_a_hand_off_cancelled_by_the_drain_is_a_retryable_503
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_web_drain_503.py::test_a_hand_off_cancelled_by_the_drain_is_a_retryable_503
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_web_leader_diagnostics.py::test_f1_the_leader_going_down_turns_leader_ok_false_within_the_stale_window
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-207 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 179, in <lambda>
+      t = threading.Thread(target=lambda: loop.run_until_complete(main()) if True else None, daemon=True)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+      return future.result()
+             ^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 177, in main
+      await holder["server"].serve_forever()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 370, in serve_forever
+      await self._serving_forever_fut
+  asyncio.exceptions.CancelledError
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_web_leader_diagnostics.py::test_f2_a_follower_carries_the_leaders_boot_and_bg_lane_with_their_age
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-208 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 179, in <lambda>
+      t = threading.Thread(target=lambda: loop.run_until_complete(main()) if True else None, daemon=True)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+      return future.result()
+             ^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 177, in main
+      await holder["server"].serve_forever()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 370, in serve_forever
+      await self._serving_forever_fut
+  asyncio.exceptions.CancelledError
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_weekly_flow.py::test_render_returns_png
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/weekly_flow.py:604: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+tests/test_widget_embed_builders_declared_attrs.py::test_every_server_widget_embed_builder_writes_only_declared_attributes
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+FAILED tests/test_vendor_callsite_census.py::test_the_real_tree_matches_the_ratchet_exactly - AssertionError: a NEW file reaches a vendor outside its adapter -- route it through the adapter (api/services/massive_adapter.py for Massive): [('fmp', 'api/services/member_series.py', 0, 1), ('massive', 'api/flow_print_conditions.py', 0, 2), ('massive', 'api/services/breadth_custom_backfill.py', 0, 4), ('massive', 'api/services/reseal_cleanup.py', 0, 3), ('massive', 'api/services/ticker_logos.py', 0, 2), ('polygon_direct', 'api/services/breadth_custom_backfill.py', 0, 1), ('polygon_direct', 'api/services/ticker_logos.py', 0, 1)]
+assert [('fmp', 'api...', 0, 1), ...] == []
+  
+  Left contains 7 more items, first extra item: ('fmp', 'api/services/member_series.py', 0, 1)
+  
+  Full diff:
+  - []
+  + [
+  +     (
+  +         'fmp',
+  +         'api/services/member_series.py',
+  +         0,
+  +         1,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/flow_print_conditions.py',
+  +         0,
+  +         2,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/services/breadth_custom_backfill.py',
+  +         0,
+  +         4,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/services/reseal_cleanup.py',
+  +         0,
+  +         3,
+  +     ),
+  +     (
+  +         'massive',
+  +         'api/services/ticker_logos.py',
+  +         0,
+  +         2,
+  +     ),
+  +     (
+  +         'polygon_direct',
+  +         'api/services/breadth_custom_backfill.py',
+  +         0,
+  +         1,
+  +     ),
+  +     (
+  +         'polygon_direct',
+  +         'api/services/ticker_logos.py',
+  +         0,
+  +         1,
+  +     ),
+  + ]
+FAILED tests/test_vwap_bands_offer.py::test_a_request_with_more_in_it_is_the_assistants_even_when_the_browser_can_add[vwap bands and mark closes above the upper band] - AssertionError: vwap bands and mark closes above the upper band
+assert ('offer' not in {'allowance_left': 0.0, 'gate': 'model:transport', 'not_understood': [], 'ok': False, ...} and 2 == 1)
+ +  where 2 = len([{'max_tokens': 8192, 'messages': [{'content': "The blocks below are delimited by tags. Each block's body is a JSON va...u_1', 'type': 'tool_result'}], 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}])
+ +    where [{'max_tokens': 8192, 'messages': [{'content': "The blocks below are delimited by tags. Each block's body is a JSON va...u_1', 'type': 'tool_result'}], 'role': 'user'}], 'model': 'claude-opus-5', 'output_config': {'effort': 'medium'}, ...}] = <tests.test_p2_truth_server.FakeClient object at 0x78084c6a5c70>.calls
+FAILED tests/test_web_roles.py::test_the_loopback_socket_is_loopback_only_and_a_taken_port_is_not_fatal - AssertionError: assert <socket.socket fd=30, family=2, type=1, proto=0, laddr=('127.0.0.1', 37631)> is None
+ +  where <socket.socket fd=30, family=2, type=1, proto=0, laddr=('127.0.0.1', 37631)> = <function bind_loopback_socket at 0x78084f26cd60>(37631)
+ +    where <function bind_loopback_socket at 0x78084f26cd60> = web_roles.bind_loopback_socket
+3 failed, 2140 passed, 294 warnings in 808.91s (0:13:28)

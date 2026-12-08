@@ -1,0 +1,427 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+................................F....................................... [  2%]
+........................................................................ [  4%]
+........................................................................ [  7%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 14%]
+.............................F.......................................... [ 16%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 28%]
+.....................................F.................................. [ 31%]
+........................................................................ [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 38%]
+.......................................F................................ [ 41%]
+........................................................................ [ 43%]
+.............................................................F.......... [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+.....................s.s................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+.......................................................................F [ 96%]
+........................................................................ [ 98%]
+................................                                         [100%]
+=================================== FAILURES ===================================
+_______________ test_every_expected_site_is_guarded_exactly_once _______________
+
+    def test_every_expected_site_is_guarded_exactly_once():
+        names = [n for n, _ in GUARDS]
+        assert sorted(set(names)) == sorted(names), "a name is used by two guards"
+>       assert set(names) == EXPECTED
+E       AssertionError: assert {'apscheduler...-seeder', ...} == {'apscheduler...-seeder', ...}
+E         
+E         Extra items in the left set:
+E         'crypto-preload'
+E         
+E         Full diff:
+E           {
+E               'apscheduler-jobs',
+E               'bars-bydate-index-builder',
+E               'bars-continuous-audit',
+E               'bars-prewarm',
+E               'bars-reconciliation',
+E               'bars-seeder',
+E               'boot-probe',
+E               'breadth-bars-warm',
+E               'breadth-numeric-backfill',
+E               'breadth-self-heal',
+E               'breadth-sentiment-seed',
+E               'breadth-series-warmer',
+E               'calendar-enrichment-warmer',
+E               'calendar-weekly-rewarm',
+E               'chart-health-bootstrap',
+E               'chart-renderer-warmer',
+E               'cold-preload',
+E               'cot-catchup',
+E               'cot-seed',
+E         +     'crypto-preload',
+E               'daily-tracker-snapshot',
+E               'darkpool-db-seed',
+E               'darkpool-prewarm-warmer',
+E               'dashboard-cache-warm',
+E               'dashboard-warmer',
+E               'deploy-smoke',
+E               'disk-watchdog',
+E               'flow-db-seed',
+E               'flow-integrity-probe',
+E               'fundamentals-monitor',
+E               'gap-fill-startup-check',
+E               'hot-tier-warmer',
+E               'index-bars-warm',
+E               'indicator-alert-evaluator',
+E               'industry-map-warmer',
+E               'intraday-offgrid-sweep',
+E               'logo-hires-startup',
+E               'market-indicator-jobs',
+E               'massive-ws-consumer',
+E               'member-series-fetch',
+E               'memory-prewarm',
+E               'modelbook-stats-warm',
+E               'naaim-series-seed',
+E               'nhnl-live',
+E               'period-preset-warm',
+E               'pine-seed-jobs',
+E               'prebuilt-watchlists-seed',
+E               'price-alert-evaluator',
+E               'provider-coverage-monitor',
+E               'research-panel-warmer',
+E               'reuse-map-warm',
+E               'rs-rankings-warmer',
+E               'scanner-warmer',
+E               'screener-deal-gate-warm',
+E               'short-data-warm',
+E               'sqlite-integrity',
+E               'startup-priority-audit',
+E               'study-hard-pool-warm',
+E               'study-weekly-close-catchup',
+E               'substack-initial-poll',
+E               'theme-index-prewarm',
+E               'thread-burst-watch',
+E               'ticker-logos-prewarm',
+E               'ticker-meta-name-heal',
+E               'ticker-names-prewarm',
+E               'voice-kb-seed',
+E               'volume-live',
+E               'web-memwatch',
+E               'weekly-key-purge',
+E           }
+
+tests/test_local_light_mode.py:142: AssertionError
+___ test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker ___
+
+    def test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker():
+        """⚰️ THE THIRD SEAM. Both doors branched correctly and members still saw blank
+        charts, because `/api/bars-history` PROXIES to the bars worker when
+        BARS_HISTORY_PROXY_ENABLED=1 — a pod holding the deep `bars.db` and none of the
+        market-indicator stores. It answered `bars: []` with a 200.
+    
+        ⛔ A capability that depends on WHICH POD serves it must be excluded at EVERY
+        routing decision, not only the ones named "route".
+        """
+        import inspect
+        from api.routers import bars as barsmod
+        src = inspect.getsource(barsmod.get_bars_history)
+        assert "_is_market_indicator(ticker)" in src, (
+            "the history proxy must exclude market indicators")
+        i = src.index("BARS_HISTORY_PROXY_ENABLED")
+>       j = src.index("_proxy_bars_history_to_worker")
+E       ValueError: substring not found
+
+tests/test_market_indicators_edge_routing.py:121: ValueError
+________________ test_real_repo_has_zero_unexempted_violations _________________
+
+    def test_real_repo_has_zero_unexempted_violations():
+        base = census_mod.repo_root()
+        hits = census_mod.census(base)
+>       assert hits == [], f"unexempted api.massive.com hits: {hits}"
+E       AssertionError: unexempted api.massive.com hits: [UrlLiteralHit(path='api/flow_print_conditions.py', line=57, col=43, snippet='BASE = os.environ.get("MASSIVE_REST_BASE", "https://api.massive.com").rstrip("/")')]
+E       assert [UrlLiteralHi...rstrip("/")')] == []
+E         
+E         Left contains one more item: UrlLiteralHit(path='api/flow_print_conditions.py', line=57, col=43, snippet='BASE = os.environ.get("MASSIVE_REST_BASE", "https://api.massive.com").rstrip("/")')
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     UrlLiteralHit(
+E         +         path='api/flow_print_conditions.py',
+E         +         line=57,
+E         +         col=43,
+E         +         snippet='BASE = os.environ.get("MASSIVE_REST_BASE", '
+E         +                 '"https://api.massive.com").rstrip("/")',
+E         +     ),
+E         + ]
+
+tests/test_massive_guard_census.py:15: AssertionError
+___________ test_the_promotion_workflow_has_no_window_catch_up_cron ____________
+
+    def test_the_promotion_workflow_has_no_window_catch_up_cron():
+        # owner ruling 2026-11-27: no time hold, so no catch-up crons; the backup resume is hourly, in its own workflow
+        wf = (ROOT / ".github" / "workflows" / "promote-production.yml").read_text(encoding="utf-8")
+        assert "python tools/deploy_freeze.py" in wf
+        assert "cron:" not in wf
+        hourly = (ROOT / ".github" / "workflows" / "promote-resume-hourly.yml").read_text(encoding="utf-8")
+>       assert "cron: '17 * * * *'" in hourly
+E       assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+
+tests/test_measurement_window.py:293: AssertionError
+______________ test_no_module_but_the_store_reads_the_keys_table _______________
+
+    def test_no_module_but_the_store_reads_the_keys_table():
+        """So no export, share, log line or model prompt can carry a key: only the store and the erasure name it."""
+        allowed = {"api/services/member_series.py", "api/services/member_store_erasure.py"}
+        found = set()
+        for p in (ROOT / "api").rglob("*.py"):
+            rel = p.relative_to(ROOT).as_posix()
+            if "member_series_keys" in p.read_text(encoding="utf-8", errors="replace"):
+                found.add(rel)
+>       assert found == allowed
+E       AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+E         
+E         Extra items in the left set:
+E         'api/services/address_space.py'
+E         
+E         Full diff:
+E           {
+E         +     'api/services/address_space.py',
+E               'api/services/member_series.py',
+E               'api/services/member_store_erasure.py',
+E           }
+
+tests/test_member_keys.py:301: AssertionError
+___________ test_no_tracked_text_file_is_staged_with_cr_line_endings ___________
+
+    def test_no_tracked_text_file_is_staged_with_cr_line_endings():
+        offenders = _offenders(_rows())
+>       assert not offenders, (
+            "these tracked files would be committed with CR line endings, which makes "
+            "`git blame` attribute the whole file to one commit and turns any "
+            "concurrent edit into a whole-file conflict:\n  " + "\n  ".join(offenders)
+        )
+E       AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+E           app/src/agent/agentTerminalDataWave14.test.js
+E       assert not ['app/src/agent/agentTerminalDataWave14.test.js']
+
+tests/test_no_cr_in_tracked_text_blobs.py:74: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-08 20:24:03,958 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+2026-12-08 20:24:03,973 WARNING api.services.finnhub_client: FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+------------------------------ Captured log call -------------------------------
+WARNING  api.services.finnhub_client:finnhub_client.py:412 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+WARNING  api.services.finnhub_client:finnhub_client.py:412 FINNHUB_API_KEY not set — Finnhub call skipped (/stock/profile2)
+=============================== warnings summary ===============================
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+<unknown>:964
+tests/test_member_store_erasure.py::test_the_store_census_reads_each_store_from_the_modules_that_open_it
+tests/test_no_schwab_in_production_code.py::test_no_production_code_calls_schwab_or_imports_a_schwab_client
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+tests/test_node_vocabulary_parity.py::test_the_search_FINDS_the_copies_it_is_supposed_to_guard
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:186: SyntaxWarning: invalid escape sequence '\['
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:968: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:262: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:55: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:3: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:150: SyntaxWarning: invalid escape sequence '\.'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:1347: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_main_reload_leaves_no_leak.py::test_only_tests_mainreload_reloads_api_main
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:627: SyntaxWarning: invalid escape sequence '\w'
+
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamentals_point_in_time_through_the_real_pipeline
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+tests/test_market_intel_event_study.py::test_fundamental_is_unknown_between_period_end_and_filing
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2370) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_massive_guard_census.py::test_real_repo_has_zero_unexempted_violations
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_modelbook_catalog.py::test_the_lists_carry_the_gallery_not_the_write_ups
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4793: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_modelbook_catalog.py::test_the_lists_carry_the_gallery_not_the_write_ups
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:4796: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_mutation_harness_hygiene.py::test_the_guard_has_exactly_one_definition_and_it_is_not_copy_pasted
+tests/test_no_shadowed_definitions.py::test_the_sweep_actually_reads_the_whole_repo
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_mobile_audit_route_validity.py:35: mobile_audit import failed: No module named 'playwright'
+SKIPPED [2] tests/test_nb_gate_stdout.py:90: the stripped env reproduces cp1252 only where the locale is cp1252; the forced-cp1252 case carries this rail on this platform
+FAILED tests/test_local_light_mode.py::test_every_expected_site_is_guarded_exactly_once - AssertionError: assert {'apscheduler...-seeder', ...} == {'apscheduler...-seeder', ...}
+  
+  Extra items in the left set:
+  'crypto-preload'
+  
+  Full diff:
+    {
+        'apscheduler-jobs',
+        'bars-bydate-index-builder',
+        'bars-continuous-audit',
+        'bars-prewarm',
+        'bars-reconciliation',
+        'bars-seeder',
+        'boot-probe',
+        'breadth-bars-warm',
+        'breadth-numeric-backfill',
+        'breadth-self-heal',
+        'breadth-sentiment-seed',
+        'breadth-series-warmer',
+        'calendar-enrichment-warmer',
+        'calendar-weekly-rewarm',
+        'chart-health-bootstrap',
+        'chart-renderer-warmer',
+        'cold-preload',
+        'cot-catchup',
+        'cot-seed',
+  +     'crypto-preload',
+        'daily-tracker-snapshot',
+        'darkpool-db-seed',
+        'darkpool-prewarm-warmer',
+        'dashboard-cache-warm',
+        'dashboard-warmer',
+        'deploy-smoke',
+        'disk-watchdog',
+        'flow-db-seed',
+        'flow-integrity-probe',
+        'fundamentals-monitor',
+        'gap-fill-startup-check',
+        'hot-tier-warmer',
+        'index-bars-warm',
+        'indicator-alert-evaluator',
+        'industry-map-warmer',
+        'intraday-offgrid-sweep',
+        'logo-hires-startup',
+        'market-indicator-jobs',
+        'massive-ws-consumer',
+        'member-series-fetch',
+        'memory-prewarm',
+        'modelbook-stats-warm',
+        'naaim-series-seed',
+        'nhnl-live',
+        'period-preset-warm',
+        'pine-seed-jobs',
+        'prebuilt-watchlists-seed',
+        'price-alert-evaluator',
+        'provider-coverage-monitor',
+        'research-panel-warmer',
+        'reuse-map-warm',
+        'rs-rankings-warmer',
+        'scanner-warmer',
+        'screener-deal-gate-warm',
+        'short-data-warm',
+        'sqlite-integrity',
+        'startup-priority-audit',
+        'study-hard-pool-warm',
+        'study-weekly-close-catchup',
+        'substack-initial-poll',
+        'theme-index-prewarm',
+        'thread-burst-watch',
+        'ticker-logos-prewarm',
+        'ticker-meta-name-heal',
+        'ticker-names-prewarm',
+        'voice-kb-seed',
+        'volume-live',
+        'web-memwatch',
+        'weekly-key-purge',
+    }
+FAILED tests/test_market_indicators_edge_routing.py::test_the_history_proxy_never_sends_a_market_indicator_to_the_bars_worker - ValueError: substring not found
+FAILED tests/test_massive_guard_census.py::test_real_repo_has_zero_unexempted_violations - AssertionError: unexempted api.massive.com hits: [UrlLiteralHit(path='api/flow_print_conditions.py', line=57, col=43, snippet='BASE = os.environ.get("MASSIVE_REST_BASE", "https://api.massive.com").rstrip("/")')]
+assert [UrlLiteralHi...rstrip("/")')] == []
+  
+  Left contains one more item: UrlLiteralHit(path='api/flow_print_conditions.py', line=57, col=43, snippet='BASE = os.environ.get("MASSIVE_REST_BASE", "https://api.massive.com").rstrip("/")')
+  
+  Full diff:
+  - []
+  + [
+  +     UrlLiteralHit(
+  +         path='api/flow_print_conditions.py',
+  +         line=57,
+  +         col=43,
+  +         snippet='BASE = os.environ.get("MASSIVE_REST_BASE", '
+  +                 '"https://api.massive.com").rstrip("/")',
+  +     ),
+  + ]
+FAILED tests/test_measurement_window.py::test_the_promotion_workflow_has_no_window_catch_up_cron - assert "cron: '17 * * * *'" in '# promotion-gate: no — a timer that only re-dispatches `promote to production` (a PENDING SHA, or a catch-up); it gat...n          else\n            echo "nothing pending; catch-up: $REASON" | tee -a "$GITHUB_STEP_SUMMARY"\n          fi\n'
+FAILED tests/test_member_keys.py::test_no_module_but_the_store_reads_the_keys_table - AssertionError: assert {'api/service...e_erasure.py'} == {'api/service...e_erasure.py'}
+  
+  Extra items in the left set:
+  'api/services/address_space.py'
+  
+  Full diff:
+    {
+  +     'api/services/address_space.py',
+        'api/services/member_series.py',
+        'api/services/member_store_erasure.py',
+    }
+FAILED tests/test_no_cr_in_tracked_text_blobs.py::test_no_tracked_text_file_is_staged_with_cr_line_endings - AssertionError: these tracked files would be committed with CR line endings, which makes `git blame` attribute the whole file to one commit and turns any concurrent edit into a whole-file conflict:
+    app/src/agent/agentTerminalDataWave14.test.js
+assert not ['app/src/agent/agentTerminalDataWave14.test.js']
+6 failed, 2976 passed, 3 skipped, 40 warnings in 467.83s (0:07:47)

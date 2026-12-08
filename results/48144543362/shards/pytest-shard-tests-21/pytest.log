@@ -1,0 +1,303 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  2%]
+........................................................................ [  4%]
+..............FF.....FFF................................................ [  5%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+.....ssss............................................................... [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 56%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+........................................................................ [ 66%]
+..........x..x.x........................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+............................................................             [100%]
+=================================== FAILURES ===================================
+__________ test_vi_every_route_of_the_REAL_app_is_declared_or_exempt ___________
+
+app = <fastapi.applications.FastAPI object at 0x7ea35cab0560>
+
+    def test_vi_every_route_of_the_REAL_app_is_declared_or_exempt(app):
+        res = rlp.census(app)
+        assert res["routes"] > 500, f"the census examined almost nothing: {res['routes']}"
+>       assert not res["unclassified"], (
+            "these routes are in NO declared rate-limit family and are not exempt. "
+            "Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to "
+            "EXEMPT with a reason:\n  " + "\n  ".join(res["unclassified"]))
+E       AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+E           /api/alert-receipt
+E           /api/indicator-demand/report
+E           /api/positioning/overview
+E           /api/positioning/series
+E           /flow/alert
+E       assert not ['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert']
+
+tests/test_rate_limit_policy.py:364: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-08 20:34:38,223 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-08 20:34:38,490 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+___________ test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME ____________
+
+app = <fastapi.applications.FastAPI object at 0x7ea35cab0560>
+
+    def test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME(app):
+        a = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+        a.router.routes.extend(app.routes)
+        a.get("/api/zz-brand-new-family/{x}")(lambda x: x)
+        res = rlp.census(a)
+>       assert res["unclassified"] == ["/api/zz-brand-new-family/{x}"], _fmt(res)
+E       AssertionError: unclassified=['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/api/zz-brand-new-family/{x}', '/flow/alert'] stale=[] dist_only_undeclared=[]
+E       assert ['/api/alert-...'/flow/alert'] == ['/api/zz-bra...w-family/{x}']
+E         
+E         At index 0 diff: '/api/alert-receipt' != '/api/zz-brand-new-family/{x}'
+E         Left contains 5 more items, first extra item: '/api/indicator-demand/report'
+E         
+E         Full diff:
+E           [
+E         +     '/api/alert-receipt',
+E         +     '/api/indicator-demand/report',
+E         +     '/api/positioning/overview',
+E         +     '/api/positioning/series',
+E               '/api/zz-brand-new-family/{x}',
+E         +     '/flow/alert',
+E           ]
+
+tests/test_rate_limit_policy.py:381: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-08 20:34:38,494 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-08 20:34:38,516 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+_ test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy _
+
+app = <fastapi.applications.FastAPI object at 0x7ea35cab0560>
+
+    def test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy(app):
+        res = rlp.census(_production_shape(app))
+>       assert res["ok"], _fmt(res)
+E       AssertionError: unclassified=['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert'] stale=[] dist_only_undeclared=[]
+E       assert False
+
+tests/test_rate_limit_policy.py:562: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-08 20:34:38,877 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-08 20:34:39,232 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+________ test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt _________
+
+app = <fastapi.applications.FastAPI object at 0x7ea35cab0560>
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_vi_with_a_BUILT_bundle_ev0')
+
+    def test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt(app, tmp_path):
+        whole, built = _app_with_a_built_dist(app, tmp_path / "dist")
+        paths = {getattr(r, "path", None) for r in built.routes}
+        # non-vacuity: the executed block really registered the bundle's routes
+        assert rlp.SPA_CATCH_ALL in paths and "/live-trading-room" in paths, sorted(p for p in paths if p)
+        res = rlp.census(whole)
+        assert res["dist_served"] is True, res
+>       assert not res["unclassified"], _fmt(res)
+E       AssertionError: unclassified=['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert'] stale=[] dist_only_undeclared=[]
+E       assert not ['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert']
+
+tests/test_rate_limit_policy.py:604: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-08 20:34:39,237 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-08 20:34:39,419 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+_ test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one _
+
+app = <fastapi.applications.FastAPI object at 0x7ea35cab0560>
+
+    def test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one(app):
+        # bare checkout: the dist-only declarations are excused
+>       assert rlp.census(app)["ok"] is True
+E       assert False is True
+
+tests/test_rate_limit_policy.py:610: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+2026-12-08 20:34:39,423 INFO slowapi: Storage has been reset and all limits cleared
+------------------------------ Captured log setup ------------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-08 20:34:39,442 INFO slowapi: Storage has been reset and all limits cleared
+---------------------------- Captured log teardown -----------------------------
+INFO     slowapi:extension.py:360 Storage has been reset and all limits cleared
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+<unknown>:964: 1 warning
+tests/test_rate_limit_policy.py: 1 warning
+tests/test_regime_at_write.py: 1 warning
+tests/test_regime_authority.py: 1 warning
+tests/test_regime_vocabulary.py: 1 warning
+tests/test_requirement_consumers.py: 1 warning
+tests/test_review_drafts.py: 1 warning
+tests/test_rollout.py: 2 warnings
+tests/test_rs_screens_u10_owner_only.py: 1 warning
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_repo_hygiene.py:150
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_repo_hygiene.py:150: SyntaxWarning: invalid escape sequence '\.'
+    ("a.mjs", b"const RE = /\x08[a-z]+\.outcome\x08/g\n"),
+
+tests/test_reconcile_detect_only_daily.py::test_detect_drift_records_and_alerts_but_never_deletes
+tests/test_reconcile_detect_only_daily.py::test_closed_bar_drift_still_fires_when_today_also_drifts
+tests/test_reconcile_detect_only_daily.py::test_the_warn_count_is_on_the_audit_scale_not_the_alert_scale
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:124: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "at": datetime.utcnow().isoformat() + "Z",
+
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:740: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+tests/test_render_token_never_logged.py::test_scrub_removes_a_token_from_a_real_playwright_error
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/services/chart_renderer/app.py:847: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("shutdown")
+
+tests/test_rs_screens_u10_owner_only.py::test_the_gate_is_still_one_the_ledger_index_can_see
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_restore_drill_wrapper.py:145: the wrapper is a Windows batch file
+SKIPPED [1] tests/test_restore_drill_wrapper.py:156: the wrapper is a Windows batch file
+SKIPPED [1] tests/test_restore_drill_wrapper.py:164: the wrapper is a Windows batch file
+SKIPPED [1] tests/test_restore_drill_wrapper.py:174: the wrapper is a Windows batch file
+XFAIL tests/test_rs_phase3_parity.py::test_clenow_shipped_figure_is_not_the_page_figure_raw - convention, measured: the page annualises over 260 bars and the product over 252, so the shipped clenowAnnual on the page's inputs is 13.42 %, 3.3 % below its 13.88 %. Strict, so changing the exponent turns this red for a review
+XFAIL tests/test_rs_phase3_parity.py::test_vars_matches_the_published_sign_changes - OANDA publishes its VARS only as chart images: no dated zero-line crossings and no price series as text (rs_parity_vars.json `not_published`), so its sign changes cannot be reproduced
+XFAIL tests/test_rs_phase3_parity.py::test_rrg_quadrant_agreement_with_stockcharts - awaiting owner StockCharts readings
+FAILED tests/test_rate_limit_policy.py::test_vi_every_route_of_the_REAL_app_is_declared_or_exempt - AssertionError: these routes are in NO declared rate-limit family and are not exempt. Add their prefix to a family in api/rate_limit_policy.py FAMILIES, or to EXEMPT with a reason:
+    /api/alert-receipt
+    /api/indicator-demand/report
+    /api/positioning/overview
+    /api/positioning/series
+    /flow/alert
+assert not ['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert']
+FAILED tests/test_rate_limit_policy.py::test_vi_a_NEW_undeclared_route_fails_the_census_BY_NAME - AssertionError: unclassified=['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/api/zz-brand-new-family/{x}', '/flow/alert'] stale=[] dist_only_undeclared=[]
+assert ['/api/alert-...'/flow/alert'] == ['/api/zz-bra...w-family/{x}']
+  
+  At index 0 diff: '/api/alert-receipt' != '/api/zz-brand-new-family/{x}'
+  Left contains 5 more items, first extra item: '/api/indicator-demand/report'
+  
+  Full diff:
+    [
+  +     '/api/alert-receipt',
+  +     '/api/indicator-demand/report',
+  +     '/api/positioning/overview',
+  +     '/api/positioning/series',
+        '/api/zz-brand-new-family/{x}',
+  +     '/flow/alert',
+    ]
+FAILED tests/test_rate_limit_policy.py::test_vi_the_census_holds_in_the_PRODUCTION_shape_with_dist_and_the_flow_proxy - AssertionError: unclassified=['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert'] stale=[] dist_only_undeclared=[]
+assert False
+FAILED tests/test_rate_limit_policy.py::test_vi_with_a_BUILT_bundle_every_route_is_declared_or_exempt - AssertionError: unclassified=['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert'] stale=[] dist_only_undeclared=[]
+assert not ['/api/alert-receipt', '/api/indicator-demand/report', '/api/positioning/overview', '/api/positioning/series', '/flow/alert']
+FAILED tests/test_rate_limit_policy.py::test_vi_a_dist_only_entry_is_NOT_stale_without_a_bundle_and_IS_stale_with_one - assert False is True
+5 failed, 5304 passed, 4 skipped, 3 xfailed, 21 warnings in 1008.20s (0:16:48)

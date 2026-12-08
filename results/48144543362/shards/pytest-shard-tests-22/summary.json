@@ -1,0 +1,19 @@
+{
+  "suite": "pytest",
+  "collected": 3972,
+  "passed": 3960,
+  "failed": 8,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 785.02,
+  "failed_files": [
+    "tests/test_runtime_server_stage.py",
+    "tests/test_sample_notebook_trade_exclusion.py",
+    "tests/test_scan_gainers.py",
+    "tests/test_scan_ipo.py",
+    "tests/test_scan_script_lane.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "8 failed, 3960 passed, 4 skipped, 22 warnings in 785.02s (0:13:05)",
+  "ok": true
+}
