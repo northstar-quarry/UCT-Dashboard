@@ -19,7 +19,7 @@ const TIMES = FIX.bars.map((b) => b.t)
 const CANDLES = FIX.bars.map((b) => ({ time: b.t, high: b.h, low: b.l }))
 const X = (t) => { const k = TIMES.indexOf(t); return k < 0 ? null : 10 + k * 8 }
 
-function mount(top = 130) {
+function mount(top = 130, payload = FIX) {
   const setVisibleRange = vi.fn()
   const chart = {
     timeScale: () => ({ timeToCoordinate: X, options: () => ({ barSpacing: 8 }), subscribeVisibleTimeRangeChange: vi.fn(),
@@ -36,7 +36,7 @@ function mount(top = 130) {
   Object.defineProperty(el, 'clientWidth', { value: 800 })   // desktop: the overlay treats <= 640 px as a phone
   Object.defineProperty(el, 'clientHeight', { value: 400 })
   const r = render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }}
-    plan={buildPlan(FIX, TIMES, defaultAreas())} candles={CANDLES} />)
+    plan={buildPlan(payload, TIMES, defaultAreas())} candles={CANDLES} />)
   return { ...r, setVisibleRange }
 }
 
@@ -69,11 +69,21 @@ describe('Chart IQ marks stay on the price pane', () => {
   })
 
   it('a sloped line crossing the pane edge keeps its visible part, clipped to the price pane', () => {
-    const { container } = mount()
+    // v9+: a trendline is drawn to its last pivot plus a short projection (PROJ_MAX_BARS), no longer to the right edge,
+    // so the line itself must cross the edge: 90 (y 400, volume) on bar 2 rising to 110 (y 200, on the pane) on bar 30
+    const p = JSON.parse(JSON.stringify(FIX))
+    const tr = p.areas.trend.find((m) => m.type === 'line')
+    tr.pts = [{ d: TIMES[2], p: 90 }, { d: TIMES[30], p: 110 }]
+    const { container } = mount(130, p)
     const line = container.querySelector('[data-chart-iq-line="line"]')
-    expect(line).not.toBeNull()                               // starts at 90 (y 400, volume) and rises onto the pane
+    expect(line).not.toBeNull()
     const rect = container.querySelector('clipPath rect')
     expect(Number(rect.getAttribute('height'))).toBe(PANE_H)
     expect(line.getAttribute('clip-path')).toMatch(/^url\(#/)
+  })
+
+  it('a line wholly below the pane (pivots and projection all in the volume pane) draws nothing', () => {
+    const { container } = mount()                             // the fixture's line: 90 -> 98.4, y 400 -> 316, all > 300
+    expect(container.querySelector('[data-chart-iq-line="line"]')).toBeNull()
   })
 })

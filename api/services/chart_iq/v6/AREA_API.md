@@ -27,10 +27,10 @@ clock, no database (the gap area's confirmed earnings dates are the one exceptio
 **`S`** (`common.Series`, the v5 series re-exported; bars already cleaned, last bar = the as-of session):
 `S.bars` (`[{"t": "YYYY-MM-DD", "o","h","l","c","v"}]`), `S.o S.h S.l S.c S.v`, `S.e9 S.e10 S.e20` (EMA),
 `S.s50 S.s200` (SMA, `None` while warming up), `S.atr` (Wilder 14), `S.av50`, `S.n`, `S.t(k)` (date of bar k),
-`S.idx()` (date -> k). Up to 520 bars. **No index past `S.n - 1` exists**, so there is no lookahead unless you build it.
+`S.idx()` (date -> k). Up to 1260 bars (`C.N_BARS`, five years). **No index past `S.n - 1` exists**, so there is no lookahead unless you build it.
 
 **`ctx`** (`common.Ctx`): `ticker`, `asof` (= `S.t(ctx.k)`), `k` (as-of index, `S.n - 1`), `w0` (first bar of the
-180-bar visible window), `window` (180), `regime` (`common.regime(S)`: `state` up|down|sideways, `label`, `downtrend`,
+252-bar visible window), `window` (252), `regime` (`common.regime(S)`: `state` up|down|sideways, `label`, `downtrend`,
 `stage4`, `s50_rising`), `atr` (`S.atr[k]`), `close`, `is_prev` (True on the yesterday run), `opts` (empty in production),
 `ctx.in_window(j)`.
 
@@ -67,14 +67,14 @@ Your area is skipped (returns `[]`) under its floor: `C.FLOORS` = sr 30, trend 4
 | `label` | the closed vocabulary below, at most 18 characters, no %, no x-volume, no dates (gap labels carry M/D) |
 | `tag` | True only for S/R and the pattern pivot (C7); `K.mark` sets it |
 | `priority` | int 0-100; the composer keeps the highest within your budget, the client drops the lowest first |
-| `yields_to` | ids whose visibility hides this mark's text (C3: EP and plain-gap candles yield to the gap id `gap:<date>`) |
+| `yields_to` | ids whose visibility hides this mark's text (C3: plain-gap candles, and a PEG / ER Gapper / HVE catalyst whose gap prints the same word, yield to the gap id `gap:<date>`) |
 | geometry | level/pivot: `price`, `d0` · band: `lo <= hi`, `d0` (`d_fill` = latest test, C7) · line: `pts` >= 2 · channel: `pts` + `pts2` · box: `pts` >= 2 corners · bowl: `pts` >= 3 (support envelope) · w: exactly 5 `pts` · marker: `d0`, `at` low/high. `d1` null = to the right edge; broken trend: `status` broken, `dash` True, `ext_to` date. |
 | dates | `YYYY-MM-DD`, a real session, never after `ctx.asof` |
 | hover | `title` (<= 48 chars) required, `text` <= 160 chars; facts allowed (prices, dates, % moves, volume multiples) |
 | text | never: odds, record, n=, random, score, ATR, R multiples, stop, target, size, position, persona names. Say "a close under X ends it". |
 
-**Budget (desktop, `C.BUDGET`)**: sr 4, trend 2 lines OR 1 channel, pattern 3, candle 4 (3 history + 1 now), cycle 6,
-gap 3. Over it the composer keeps your highest `priority`; return what you mean to draw, ranked.
+**Budget (desktop, `C.BUDGET`)**: see `C.BUDGET` (v7: sr 10, trend 4 with at most 2 channels, pattern 4, candle 8,
+cycle 12, gap 50). Over it the composer keeps your highest `priority`; return what you mean to draw, ranked.
 
 **Vocabulary** (`C.LABEL_RES`): S/R `R 433.23` / `S 338.30–342.99` (en dash) · pivot `Pivot 360.83` · trend
 `C.TREND_LABELS` · pattern `Flat base Nw`, `Cup Nw`, `Cup w/ handle Nw`, `Double bottom Nw`, `Flag Nd|Nw`,
@@ -109,15 +109,26 @@ python -c "from api.services.chart_iq.v6 import compose; p = compose.analyze('TS
 After the per-area cap the composer applies C1-C5 (see the compose.py docstring). It may: remove an S/R mark absorbed
 into the pivot (C1, evidence in the pivot's `detail.absorbed` + hover); drop a trend mark inside a named pattern or
 reduce a channel to `Uptrend line` / `Downtrend line` with the same id (C2a/b); add `yields_to` (C2c Base box -> channel,
-C3 EP / plain-gap candle -> gap, C4 gap -> S/R band, C5 cycle / candle / trend text); append a sentence to a hover; turn
+C3 catalyst / plain-gap candle -> gap, C5 cycle / candle / trend text); append a sentence to a hover; turn
 a box given as top rail `pts` + bottom rail `pts2` into 4 corners (pattern: emit the corners yourself); split a shared
 `Gaps M/D + M/D` label into two `Gap M/D` when the pair is no longer two drawn bands. Your area test should compare
 marks by id / geometry, not whole dicts, when it runs through the composer.
+
+v11 (judge 12/08 defects 2-5) adds, after C1: C14 hygiene (two same-direction trend marks within 1 ATR at the right edge
+are one; a trend line at a level's price drops the unstructural level; a level the last 15 bars made within 0.25 ATR of
+the close goes unless `detail.structural` is a hold kind or it has 3+ tests; two horizontals within 0.5 ATR are one tag)
+and C15 (a pivot the close has left 3+ ATR and 8% below is not drawn; an unnamed range box over 100 sessions or 30% deep
+is not drawn). Inside the areas: trend.find passes every line through `trend.line_geometry` (3+ touches or 15+ bars, or
+the short trigger line off the latest swing high; never a rising line on the last 3 bars); sr.find tags
+`detail.structural` (`sr.tag_structural`) and adds the prior-day / inside-day high trigger (`sr.trigger_level`,
+`detail.trigger`); pattern brackets put their top at the shelf (`pattern.shelf_top`), not a 1-2 day spike. The
+projection reach is `compose.PROJ_MAX_BARS` = 10.
 
 ## Settled (lead, U7)
 
 - Gap labels carry M/D without a year, also for an earlier year; the year is in the hover (`C.md(d, ref=ctx.asof)`). The
   label sits at the band's left end, on the gap day, so the chart's own date axis places it.
 - `Breakaway gap 11/24` / `Breakdown gap 12/31` stay at 19 characters (`C.GAP_LABEL_MAX`).
-- The EP keeps the lowest pattern priority and counts against the pattern budget of 3; with gaps on it is hidden behind
-  its gap anyway (C3), and its words are in the gap's hover.
+- v7 (12/07): the word "EP" is gone from the vocabulary and refused by `C.check`; catalysts are `PEG`, `ER Gapper`,
+  `ER gap down`, `HVE`. C4 is retired: every unfilled gap is drawn (Deepvue); an S/R band over a gap only names it in its
+  hover. Confirmed earnings dates reach `ctx.opts["earnings"]` from `pipeline.earnings_dates` (calendar_dates.db).

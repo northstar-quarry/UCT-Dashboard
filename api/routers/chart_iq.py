@@ -47,7 +47,8 @@ _MEMBER_FIELDS = ("ticker", "asof", "requested", "window", "clean", "card", "the
 # v6: the whole contract payload (v6/contract.py PAYLOAD_KEYS + the optional keys it allows), never its `debug`.
 # tests/test_chart_iq_router.py holds this equal to the contract, so the two cannot drift.
 _V6_FIELDS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state", "cycle_now",
-              "candle_now", "notes", "card", "budget", "series", "areas", "validated", "requested", "built_s", "notice")
+              "candle_now", "notes", "card", "budget", "series", "areas", "validated", "requested", "built_s", "notice",
+              "context", "plan")
 ENGINES = ("v6", "v5", "v4")
 DEFAULT_ENGINE = "v6"
 
@@ -59,7 +60,11 @@ def engine_of(engine):
 
 
 def cache_key(engine, sym, date, style=None):
-    """One namespace per engine (and per v5 style), so no engine is ever answered from another's read."""
+    """One namespace per engine (and per v5 style), so no engine is ever answered from another's read. v6 keys carry the
+    engine build (v6.VERSION), so a new build is never answered from an older build's cached read."""
+    if engine == "v6":
+        from api.services.chart_iq.v6 import VERSION as v6_version
+        engine = "v6@%s" % v6_version
     return "chart_iq:%s:%s%s:%s" % (engine, "%s:" % style if style else "", sym, date or "latest")
 
 
@@ -113,6 +118,9 @@ class FeedbackIn(BaseModel):
     vote: str = Field(..., description="useful | partly | noise")
     note: str = Field(default="", max_length=4000)
     version: str = Field(default="", max_length=40)
+    # The marks on screen when the member voted (ChartIqPanel posts visibleIds), so a "No" can name what was wrong.
+    # Optional: an older client that sends none still saves. feedback.save cleans and caps the list (MARK_IDS_MAX).
+    mark_ids: list[str] = Field(default_factory=list, max_length=500)
 
 
 @router.get("/feedback/export")
@@ -162,7 +170,9 @@ async def chart_iq_feedback(sym: str, body: FeedbackIn, user: dict = Depends(req
         raise HTTPException(status_code=400, detail="asof must be YYYY-MM-DD")
     from api.services.chart_iq import feedback
     try:
-        return await run_in_threadpool(feedback.save, str(user.get("id")), sym, body.asof, body.vote, body.note, body.version, admin)
+        from api.services.chart_iq.v6 import VERSION as engine_version   # the engine build serving at vote time
+        return await run_in_threadpool(feedback.save, str(user.get("id")), sym, body.asof, body.vote, body.note, body.version,
+                                       admin, mark_ids=body.mark_ids, engine_version=engine_version)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except feedback.CapReached:
