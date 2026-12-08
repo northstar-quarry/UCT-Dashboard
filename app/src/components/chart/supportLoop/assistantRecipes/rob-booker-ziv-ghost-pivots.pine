@@ -1,0 +1,18 @@
+//@version=5
+indicator("Rob Booker - Ziv Ghost Pivots", shorttitle="Ghost Pivots", overlay=true)
+left = input.int(5, "Pivot bars left", minval=1)
+right = input.int(5, "Pivot bars right", minval=1)
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var float ghostHigh = na
+var float ghostLow = na
+if not na(ph)
+    ghostHigh := ph
+if not na(pl)
+    ghostLow := pl
+if not na(ghostHigh) and close > ghostHigh
+    ghostHigh := na
+if not na(ghostLow) and close < ghostLow
+    ghostLow := na
+plot(ghostHigh, "Ghost pivot high", color=color.red, style=plot.style_linebr)
+plot(ghostLow, "Ghost pivot low", color=color.green, style=plot.style_linebr)

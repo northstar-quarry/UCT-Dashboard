@@ -413,18 +413,24 @@ def record_closes(now_et=None) -> int:
     with bc._conn() as c:
         _schema(c)
         sessions = [r[0] for r in c.execute("SELECT DISTINCT session_date FROM frame ORDER BY session_date")]
-        have = {(k, d) for k, d in c.execute("SELECT rule_key, date FROM metric_daily")}
+        marks = ",".join("?" * len(sessions))
+        have = {(k, d) for k, d in c.execute(
+            f"SELECT rule_key, date FROM metric_daily WHERE date IN ({marks})", sessions)} if sessions else set()
     rules = bc.all_rules()
     for d in sessions:
         if not _session_over(d, now_et):
             continue
         for key, rule in rules.items():
-            if (key, d) in have:
+            if (key, d) in have or (key, d) in _closes_tried:
                 continue
+            _closes_tried.add((key, d))          # once per process: a value-less close is not asked again each poll
             try:
-                last = bc.path(rule, d).get("last") or {}
+                last = bc.now(rule, d)          # the last stored minute only, not the session's whole line
             except Exception:                    # noqa: BLE001 - one rule never stops the rest
                 continue
             if last.get("value") is not None:
                 done += put(key, [(d, float(last["value"]))], "close")
     return done
+
+
+_closes_tried: set = set()

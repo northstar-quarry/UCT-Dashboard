@@ -1501,3 +1501,20 @@ def test_the_cyber_cycle_restarted_400_bars_back_is_ehlers_carried_from_his_firs
     assert wrong != tree
     with pytest.raises(AssertionError):
         _compare(_engine(wrong, _bars(11)), cyber_cycle(_bars(11)), "the sweep's coefficients")
+
+
+# ── ⭐ 2026-12-07 -- KLINGER'S TIE BAR: a typical price EQUAL to the bar before's counts as buying (`>=`) ──
+
+def test_klinger_counts_a_tie_bar_as_buying_in_the_engine_and_in_the_reference():
+    """Random bars never repeat a typical price, so only a hand-made tie holds the `>=` edge. Flat bars (h = l = c)
+    with closes 10, 10, 11, 11, 10, 10, 12: bars 1, 3 and 5 TIE the bar before and are signed +volume, bar 4 falls
+    (-volume), bars 2 and 6 rise (+volume). With `>` the ties would read -volume."""
+    from tests.named_indicators_values_builtin_gaps import _klinger_sv
+    closes = [10.0, 10.0, 11.0, 11.0, 10.0, 10.0, 12.0]
+    bars = [{"o": c, "h": c, "l": c, "c": c, "v": float(100 + i)} for i, c in enumerate(closes)]
+    want = [101.0, 102.0, 103.0, -104.0, 105.0, 106.0]
+    assert _klinger_sv(bars)[1:] == want
+    kvo = next(o for o in ENTRIES["klinger_oscillator"]["outputs"] if o["key"] == "kvo")["tree"]
+    signed = kvo["args"][0]["args"][0]                     # ema(<signed volume>, fast): the signed volume itself
+    assert signed["name"] == "?:" and signed["args"][0]["name"] == ">="
+    assert [float(v) for v in _engine(signed, bars)[1:]] == want
