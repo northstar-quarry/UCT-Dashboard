@@ -295,15 +295,22 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate) {
     const intraday = INTRADAY.has(String(tf))
     const vtf = intraday ? fetchTf(tf) : tf
     const v = storePrefetch.deviceVerdict(sym, vtf, intraday ? sess : {})
+    // (2026-12-08) `join`: the rule that last kept a device copy from taking the key (persist `_joinRefused`'s reason, or
+    // 'reducer'); `k.served`: whether the device is ever asked for the key this chart reads (never the extended 60m grid)
+    let k = null
+    try { k = storePrefetch.deviceDiagOf?.(sym, vtf, intraday ? sess : {}) ?? null } catch { k = null }
     // queue: the device client's reads in flight at this commit (a held arrow's backlog, if any)
     let queue = null
     try { queue = deviceSource()?.inFlight?.() ?? null } catch { queue = null }
     // `gate` (2026-11-23): the key handler's decision for this chart: null = it could show it in the key task;
     // 'settle' | 'route:daily-hold' | 'route:prepare' | 'columns' = the gate it failed (decisionGateFor); 'unasked' = an
     // earlier chart of the group failed first, so this one was not asked
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate })
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), at: performance.now(), outcome, painted: v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, join: k?.join ?? null })
     // (`pack`, which file holds the symbol: of a device paint from the copy the page already holds, no worker question)
     if (v.held === 'device') { try { rec.pack = deviceSource()?.packOf?.(sym, vtf) ?? null } catch { rec.pack = null } }
+    // a key the device is never asked for (an extended 60m chart reads '60e'): the worker's rule for the plain key ('ext:ok')
+    // says nothing about it, so it is not asked
+    else if (k && !k.served) rec.why = `not-served:${k.cacheTf}`
     else deviceWhy(sym, vtf).then((w) => { rec.why = w; rec.pack = packOfWhy(w) }, () => { rec.why = 'error' })
   } catch { /* diagnostics only */ }
 }

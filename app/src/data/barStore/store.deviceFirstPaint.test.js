@@ -513,6 +513,7 @@ describe('a saved answer already held when the member asks (no device read in fl
     expect(s.cacheKey).toBe('b1:NEWB:D:day')                    // the saved identity stays (S2b)
     expect(s.bars.length).toBe(62)                              // its 60 sessions and the device's Thursday and Friday
     expect(pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: true, reason: 'paints' })
+    expect(store.persist.joinRefusalOf(key)).toBe(null)        // (diagnostics) nothing kept it out
     store.dispose()
   })
 
@@ -537,6 +538,7 @@ describe('a saved answer already held when the member asks (no device read in fl
     await vi.advanceTimersByTimeAsync(30)
     expect(deep.read.mock.calls.length).toBe(reads + 1)         // asked...
     expect(a.store.peek(key).source).toBe('idb')                // ...and refused by _joinRefused ('stamped')
+    expect(a.store.persist.joinRefusalOf(key)).toBe('stamped')  // (diagnostics) the rule, for the switch's record
     expect(a.store.peek(key).bars.length).toBe(60)
     expect(a.pf.deviceVerdict('NEWB', 'D')).toMatchObject({ paints: false, reason: 'held:idb' })
     a.store.dispose()
@@ -546,6 +548,7 @@ describe('a saved answer already held when the member asks (no device read in fl
     await vi.advanceTimersByTimeAsync(30)
     expect(b.store.peek(key).source).toBe('idb')                // the reducer's basis proof refuses it
     expect(scales(b.store.peek(key))).toEqual([2])
+    expect(b.store.persist.joinRefusalOf(key)).toBe('reducer')   // (diagnostics) the reducer's basis proof refused it
     expect(b.store.peek(key).bars.length).toBe(60)
     b.store.dispose()
   })

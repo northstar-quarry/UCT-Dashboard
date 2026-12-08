@@ -10,7 +10,7 @@ import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { displayable: true, lake: false, deep: false, device: true, held: true, verdict: null }
+const st = { displayable: true, lake: false, deep: false, device: true, held: true, verdict: null, diag: null }
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.displayable,
   lakePending: () => st.lake,
@@ -18,6 +18,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   holdsBars: () => st.held,
   devicePaints: () => st.device,
   deviceVerdict: () => st.verdict,
+  deviceDiagOf: (...a) => st.diag?.(...a),
   prepareForDisplay: () => new Promise(() => {}),
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
@@ -52,7 +53,7 @@ const switchTo = (tf, to = 'B') => {
 }
 
 beforeEach(() => {
-  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' } })
+  Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, diag: null })
   sw.on = true
   why.mockClear()
 })
@@ -79,6 +80,25 @@ describe('the switch records whether the device painted it', () => {
     const [rec] = window.__uctDeviceDiag.log()
     expect(rec).toMatchObject({ sym: 'B', tf: '60', painted: 'idb', reason: 'held:idb', why: 'split' })
     expect(why).toHaveBeenCalledWith('B', '60')
+  })
+
+  // (2026-12-08) the record names the rule that last kept a device copy out (persist `_joinRefused`, the reducer), and a key
+  // the device is never asked for (an extended 60m chart: '60e') reads 'not-served', never the plain key's 'ext:ok'
+  it('J1 the record carries the join refusal; a key the device never serves is not asked of the worker', async () => {
+    st.verdict = { paints: false, reason: 'held:idb', held: 'idb' }
+    st.device = false
+    st.diag = (sym, tf) => ({ key: `${sym}:${tf}`, cacheTf: tf, served: true, join: 'stamped' })
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(window.__uctDeviceDiag.log()[0]).toMatchObject({ sym: 'B', tf: '5', reason: 'held:idb', join: 'stamped', why: 'split' })
+    why.mockClear()
+    diag.clearDeviceDiag()
+    st.diag = (sym) => ({ key: `${sym}:60e`, cacheTf: '60e', served: false, join: null })
+    switchTo('60')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(window.__uctDeviceDiag.log()[0]).toMatchObject({ sym: 'B', tf: '60', why: 'not-served:60e', join: null })
+    expect(why).not.toHaveBeenCalled()
   })
 
   it('D: the device poll lands the switch: still ONE record', async () => {

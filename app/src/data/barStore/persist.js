@@ -587,6 +587,15 @@ export function createPersist({
   // key -> the entry (frozen state) and the device copy the reducer last answered with that same entry. Both held WEAKLY
   // (a memo never keeps the store's rows or the device's columns alive, persist.reuse R5); bounded like `devThrough`.
   const _sameAnswer = new Map()
+  /** (2026-12-08) DIAGNOSTICS ONLY: key -> the rule that last kept a device copy from taking the key (`_joinRefused`'s
+   *  reason, or 'reducer': the reducer answered without making it the device's, its basis proof). Forgotten when a copy
+   *  takes the key. Bounded like `devThrough`. Read by no decision (joinRefusalOf: the switch's device record). */
+  const joinRefusal = new Map()
+  const _noteRefusal = (key, why) => {
+    joinRefusal.delete(key)
+    joinRefusal.set(key, why)
+    if (joinRefusal.size > 1000) joinRefusal.delete(joinRefusal.keys().next().value)
+  }
   const _WR = typeof WeakRef === 'function' ? WeakRef : null
   /** Dispatch a device copy; true when it changed the entry. Its saved time is the moment it is complete
    *  up to (`savedAt`, from `through`): what every local-copy age rule reads, the daily gate included.
@@ -621,7 +630,8 @@ export function createPersist({
       idle(() => _runWaiting(key, job))
       return false
     }
-    if (_joinRefused(before, p, got, ownDev)) return false
+    const refused = _joinRefused(before, p, got, ownDev)
+    if (refused) { _noteRefusal(key, refused); return false }
     // ⚡ (2026-12-06, the device-hit counter on /charts: 3,604 of 21,524 calls in one 166-press run dispatched a copy the
     // reducer answered with the SAME entry, each one building every row and ingesting it, up to 113 ms in one task beside
     // a press) THE SAME COPY ON THE SAME ENTRY IN THE SAME MINUTE IS NOT DISPATCHED AGAIN. The reducer's answer is a
@@ -646,6 +656,8 @@ export function createPersist({
       _sameAnswer.set(key, { entry: new _WR(before), of: new _WR(got.of), minute, sym: p.sym, ownDev })
       if (_sameAnswer.size > 1000) _sameAnswer.delete(_sameAnswer.keys().next().value)
     } else if (after !== before) _sameAnswer.delete(key)
+    if (after?.source === 'device') joinRefusal.delete(key)
+    else if (before && before.source !== 'device') _noteRefusal(key, 'reducer')
     if (after === before || after?.source !== 'device') {
       if (was.dev) _noteDev(key, was.through); else devThrough.delete(key)
       if (was.saved) _noteSaved(key, was.savedAt); else savedAt.delete(key)
@@ -994,6 +1006,8 @@ export function createPersist({
     savedAtOf(key) { return savedAt.get(key) ?? null },
     /** `through` (unix s) of the device copy `key` holds, or null. */
     deviceThroughOf(key) { return devThrough.get(key) ?? null },
+    /** DIAGNOSTICS ONLY: the rule that last kept a device copy from taking `key` (`joinRefusal`), or null. */
+    joinRefusalOf(key) { return joinRefusal.get(key) ?? null },
     /**
      * Bring a held DEVICE copy (no server answer yet) forward to the device's newest: synchronously
      * from the device's recent-read cache, else one worker read. The switch calls it on every peek of

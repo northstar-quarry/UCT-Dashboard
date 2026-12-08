@@ -1594,6 +1594,19 @@ export function createPrefetch(o = {}) {
     return _deviceRefusal(S().peek(key), showExtended)
   }
 
+  /** (2026-12-08) DIAGNOSTICS ONLY (the switch's device record, hooks/useSymbolHandoff noteDeviceFor): the key (sym, tf)
+   *  reads, its cache-tf, whether the device is ever asked for it (`served`: never the extended 60m grid '60e', W / M
+   *  without their packs, a window), and the rule that last kept a device copy from taking it (persist.joinRefusalOf).
+   *  Starts nothing; read by no decision. null when there is no key. */
+  function deviceDiagOf(sym, tf, { showExtended, viewWindow = null } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const p = key ? parseKey(key) : null
+    if (!p) return null
+    let join = null
+    try { join = S().persist?.joinRefusalOf?.(key) ?? null } catch { join = null }
+    return { key, cacheTf: p.cacheTf, served: !p.window && deviceServesTf(p.cacheTf), join }
+  }
+
   /** ...and while it holds, THE bars request for that key, now (the chart's own when it is shown, which then joins it): the
    *  prepare's request, at `visible` rank, never a warm. Resolves with the snapshot; never rejects. */
   function askForDisplay(sym, tf, { showExtended, viewWindow = null, signal = null } = {}) {
@@ -3025,7 +3038,7 @@ export function createPrefetch(o = {}) {
 
   return {
     keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, devicePaints, deviceVerdict, deviceWarm, watch,
-    deviceHold, askForDisplay, noDataNow,
+    deviceHold, askForDisplay, noDataNow, deviceDiagOf,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, createNeighborHold, abortUrgentFamily, edgeWarmList,
@@ -3062,6 +3075,8 @@ export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym,
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
+/** DIAGNOSTICS ONLY: the key (sym, tf) reads, whether the device serves it, its last join refusal (createPrefetch `deviceDiagOf`) */
+export function deviceDiagOf(sym, tf, opts = {}) { return _f().deviceDiagOf(sym, tf, opts) }
 export function askForDisplay(sym, tf, opts = {}) { return _f().askForDisplay(sym, tf, opts) }
 /** Does the chart of (sym, tf) say "no data" now (the server's word, or the build's proof)? (createPrefetch `noDataNow`) */
 export function noDataNow(sym, tf, opts = {}) { return _f().noDataNow(sym, tf, opts) }
