@@ -595,6 +595,9 @@ GUARD_REFUSALS: Mapping[str, str] = {
         "offered to apply"),
     "envelope:replayed": (
         "the assistant sent again the change the app had already refused, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-08 maint1, 9) a build ask answered in words only
+    "envelope:build-answered-in-words": (
+        "the assistant answered in words what you asked to have built, so nothing was offered to apply"),
     # ⭐⭐ U-DAILY (e96) -- `check_daily_reads`: a daily read is for a chart below a day, and is one way, not two
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
@@ -17343,6 +17346,32 @@ def build_question(message: Any) -> bool:
     return bool(_BUILD_WORDS.search(words))
 
 
+#: ⭐⭐ (2026-12-08 maint1, 9) THE WORDS-ONLY ANSWER TO A BUILD ASK, BY ANY SHAPE. `build_question` reads only
+#: question-shaped asks and only steers the prompt; a build ask the model still answered in words went out as words.
+#: Any `answer` to an ask holding a build VERB and an indicator OBJECT is sent back once to be built.
+BUILD_ANSWERED_GATE = "envelope:build-answered-in-words"
+_BUILD_ASK_VERB = re.compile(r"\b(?:build|make|create|add|plot|draw|show|chart|overlay|put|give\s+me|code|write|"
+                             r"marks?|highlights?|shades?)\b",
+                             re.I)
+_INDICATOR_OBJECT = re.compile(r"\b(?:indicators?|lines?|histograms?|oscillators?|(?:moving\s+)?averages?|bands?|"
+                               r"levels?|ema|sma|wma|rsi|macd|vwap|atr|adx|studies|study|channels?|clouds?|"
+                               r"markers?|signals?|ribbons?)\b", re.I)
+
+
+def build_ask(message: Any) -> bool:
+    """Does the ask hold a build verb AND an indicator object (and not only ask what a thing means or how it works,
+    nor a value read)? Never raises."""
+    try:
+        words = str(message or "")
+        if not (_BUILD_ASK_VERB.search(words) and _INDICATOR_OBJECT.search(words)):
+            return False
+        if _EXPLAIN_ONLY.search(words) or value_read_ask(words):
+            return False
+        return True
+    except Exception:                              # noqa: BLE001
+        return False
+
+
 #: What the formula turn is told when the member asks about their own trades: the journal series ARE readable here.
 OWN_DATA_REQUEST_RULE = (
     "the member is asking about their OWN trades or journal. Build it from `own_data_reads` (read as sym(<ticker>, "
@@ -18645,6 +18674,14 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if replayed and replays_refused_patch(own_ops, refused_by_browser, replayed[0]):
                 raise _Refused("envelope:replayed",
                                f"this is the patch the app already refused ({replayed[1]}); change it")
+            # ⭐⭐ (2026-12-08 maint1, 9) a build ask (a build verb AND an indicator object) answered in words only is
+            # asked again as a build, whatever the ask's shape; the last attempt ships as it is (`build_ask`)
+            # never on a picture turn: a picture's answer is the picture turn's own one-call reply (G1)
+            if (envelope.get("disposition") == "answer" and not soft_final and not picture
+                    and build_ask(message)):
+                raise _Refused(BUILD_ANSWERED_GATE,
+                               "the member asked for something to be BUILT (a build verb and an indicator object) and "
+                               "this answer builds nothing. " + BUILD_QUESTION_RULE)
         except _Refused as refused:
             last = refused
             refusals.append({"attempt": attempts, "gate": refused.gate,
