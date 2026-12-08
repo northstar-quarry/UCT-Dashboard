@@ -5,16 +5,31 @@
 import NhnlSettingsPanel from '../widgets/NhnlSettingsPanel'
 import { mergeNhnlSettings, nhnlDefaultsForTheme } from '../widgets/nhnlSettings'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
-import { useDockedSettingsState } from './widgetDock'
+import { useContext } from 'react'
+import UIcon from '../../../components/ui/UIcon'
+import UctCtrlPortal from '../UctCtrlPortal'
+import { useUctControlsSlot } from '../uctHeaderSlot'
+import gearStyles from '../widgets/NewHighsLowsWidget.module.css'
+import { useDockedSettingsState, WidgetDockContext } from './widgetDock'
 
 /** The widget's settings, drawn only while the Widget settings window has this widget open. */
 export default function BasicLookSettings({ widgetType, title, opts, onOptsChange }) {
-  const [open] = useDockedSettingsState()
+  const [open, setOpen] = useDockedSettingsState()
   const placedTheme = usePlacedTheme(opts?.placedTheme)
-  if (!open || typeof onOptsChange !== 'function') return null
+  const headerSlot = useUctControlsSlot()
+  const dock = useContext(WidgetDockContext)
+  if (typeof onOptsChange !== 'function') return null
+  // The ⚙ in the widget's header, like every other widget's: it opens the Widget settings window here.
+  const gear = headerSlot && dock ? (
+    <UctCtrlPortal><button type="button" className={`${gearStyles.gear} ${open ? gearStyles.gearOn : ''}`}
+      data-guide="widget.settings" onClick={() => setOpen(true)} title={title} aria-label={title}>
+      <UIcon name="gear" size={13} gold={false} />
+    </button></UctCtrlPortal>
+  ) : null
+  if (!open) return gear
   const s = mergeNhnlSettings(opts?.settings || nhnlDefaultsForTheme(placedTheme))
   return (
-    <NhnlSettingsPanel
+    <>{gear}<NhnlSettingsPanel
       settings={s}
       onChange={(patch) => onOptsChange({ ...(opts || {}), settings: { ...s, ...patch } })}
       onReset={() => onOptsChange({ ...(opts || {}), settings: null })}
@@ -22,6 +37,6 @@ export default function BasicLookSettings({ widgetType, title, opts, onOptsChang
       widgetType={widgetType}
       title={title}
       upLabel="Up" upHint="rising readings" downLabel="Down" downHint="falling readings"
-    />
+    /></>
   )
 }
