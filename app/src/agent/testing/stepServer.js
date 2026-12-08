@@ -10,9 +10,11 @@
 //
 //   const srv = installStepServer(p, [ { action, target: (c) => c.body.context.charts[0].ref, args, mode }, { reply: 'Done.' } ])
 //   … say('…') …  srv.results  srv.bodies  srv.resumes
-export function installStepServer(harness, script, { planner = 'v2', board = null } = {}) {
+// `pauseError`: the stream that showed a card ends in an ERROR event instead of the paused final (the browser then drops
+// the turn it was serving; "do it" resumes the card from what the card itself carries — steps.js resumedTurn)
+export function installStepServer(harness, script, { planner = 'v2', board = null, pauseError = false } = {}) {
   const prev = globalThis.fetch
-  const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board, turnSteps: [] }
+  const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board, turnSteps: [], pauseError }
   const enc = new TextEncoder()
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
 
@@ -75,7 +77,8 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       if (w.left > 0) return json({ ok: true })              // more results of this plan group to come
       if (w.proposed) {
         srv.stream.emit({ t: 'paused', turnId: srv.turnId, id: body.id })
-        srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: null, usage: {},
+        if (srv.pauseError) srv.stream.emit({ t: 'error', status: 500, detail: 'The connection dropped.' })
+        else srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: null, usage: {},
           envelope: { disposition: 'answer', reply: '', question: null, ops: [], unsupported_category: null, planner: 'v2', paused: true } })
         srv.stream.close()
       } else {

@@ -224,6 +224,23 @@ describe('planner v2: honest completion and continuity', () => {
       expect(out2).toMatch(MISS)
     }, 40000)
 
+    it('the paused stream ended in an error (the runner dropped the turn): the approved card is still read back', async () => {
+      let saved = null
+      srv = installStepServer(p, [
+        (c) => { saved = JSON.parse(JSON.stringify({ widgets: c.board.state.widgets, groupSyms: c.board.state.groupSyms })); return gridStep(['SPY', 'QQQ'])(c) },
+        (c) => { Object.assign(c.board.state, saved); return { reply: 'SPY and QQQ are up.' } },          // reverted after the card ran
+      ], { pauseError: true })
+      const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+      srv.board = board
+      await say('replace both charts with the index pair for me')
+      await settled()
+      expect(p.proposals()).toHaveLength(1)
+      const out = await say('do it')
+      await settled()
+      expect(srv.resumes.map(r => r.status)).toEqual(['done'])
+      expect(out).toMatch(MISS)
+    }, 40000)
+
     it('DECLINED: the card is never read back or listed', async () => {
       srv = installStepServer(p, [
         gridStep(['SPY', 'QQQ']),
