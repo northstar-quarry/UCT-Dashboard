@@ -21,6 +21,15 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('barspack.version') })
 
+// (2026-12-08) a background join now builds its rows in tasks of their own before it lands (reducer `preIngestLocal`),
+// through the lake's `nextTask`: a real MessageChannel message, which the fake clock does not run. The tests that watch
+// a typed warm's join land by advancing that clock put `nextTask` on it (as network.lakeJoinQuiet.test.js does).
+const itOnFakeYield = (name, fn) => it(name, async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
+  Object.defineProperty(globalThis, 'scheduler', { configurable: true, value: { yield: () => new Promise((resolve) => setTimeout(resolve, 0)) } })
+  try { await fn() } finally { if (had) Object.defineProperty(globalThis, 'scheduler', had); else delete globalThis.scheduler }
+})
+
 const rows = (end, n) => Array.from({ length: n }, (_, i) => ({ t: end - 300 * (n - 1 - i), o: 100, h: 101, l: 99, c: 100.5, v: 10 }))
 function lakeOf(lakeRows, { known = ['COLD', 'REAL'] } = {}) {
   return {
@@ -86,7 +95,7 @@ describe('ONE paint, the whole chart (owner 2026-11-17: "a good chunk, then the 
     expect(w.store.peek(w.k('COLD', '5')).bars[0].t).toBe(OPEN - 300 * 60) // and the depth still joins
   })
 
-  it('the typed warm joins the lake\'s whole depth to its answer BEFORE Enter; then nothing is due', async () => {
+  itOnFakeYield('the typed warm joins the lake\'s whole depth to its answer BEFORE Enter; then nothing is due', async () => {
     const w = await boot({ lake: lakeOf(likeServer(OPEN - 300 * 60, OPEN + 600), { known: ['REAL', 'COLD'] }) })
     const key = w.k('REAL', '5')
     w.pf.warmTypedSymbol('REAL', '5')
@@ -101,7 +110,7 @@ describe('ONE paint, the whole chart (owner 2026-11-17: "a good chunk, then the 
   })
 
   // (review of #2868) the pane names the typed ticker for preparation only once its lake join has landed
-  it('lakeJoined resolves only after the typed warm lake load has joined (and at once when none runs)', async () => {
+  itOnFakeYield('lakeJoined resolves only after the typed warm lake load has joined (and at once when none runs)', async () => {
     const w = await boot({ lake: slowLake(likeServer(OPEN - 300 * 60, OPEN + 600), 300) })
     const key = w.k('REAL', '5')
     await expect(w.pf.lakeJoined('REAL', '5')).resolves.toBe(false)          // nothing in flight
@@ -120,7 +129,7 @@ describe('ONE paint, the whole chart (owner 2026-11-17: "a good chunk, then the 
   // ⭐ (2026-11-26, typed vs arrow on a board with a list) A typed LIST member is already held: the list's warm answered it
   // (~500-1,100 bars), and the typed warm returned at once, so its lake depth joined only AFTER Enter (pieces asked +31 ms,
   // the whole chart drawn again +85-400 ms), where an arrow onto the next row paints the whole depth in its first frame.
-  it('a typed ticker already HELD shallow (the list warm answered it) has the lake\'s whole depth joined BEFORE Enter', async () => {
+  itOnFakeYield('a typed ticker already HELD shallow (the list warm answered it) has the lake\'s whole depth joined BEFORE Enter', async () => {
     const lake = lakeOf(likeServer(OPEN - 300 * 60, OPEN + 600), { known: ['REAL'] })
     const w = await boot({ lake })
     const key = w.k('REAL', '5')
