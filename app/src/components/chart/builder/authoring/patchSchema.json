@@ -82,7 +82,8 @@
         { "$ref": "#/$defs/op_set_color_rule" }, { "$ref": "#/$defs/op_set_calculation_timeframe" },
         { "$ref": "#/$defs/op_set_table" }, { "$ref": "#/$defs/op_remove_table" },
         { "$ref": "#/$defs/op_set_input" }, { "$ref": "#/$defs/op_remove_input" },
-        { "$ref": "#/$defs/op_set_color_states" }
+        { "$ref": "#/$defs/op_set_color_states" },
+        { "$ref": "#/$defs/op_set_style_preset" }
       ]
     },
     "op_create": {
@@ -164,6 +165,11 @@
     "op_set_placement": {
       "type": "object", "additionalProperties": false, "required": ["op", "target"],
       "properties": { "op": { "const": "set_placement" }, "target": { "enum": ["pane", "price"] } }
+    },
+    "op_set_style_preset": {
+      "description": "VISUAL STEP 6 — restyle every visible line at once to a named look: minimal (thin, gold then greys), neon (bright, width 2), terminal (green phosphor, thin), print (black and greys, told apart by dash), colourblind (the Okabe-Ito palette). Use it when the member asks for a look in plain words (\"make it neon\", \"print friendly\", \"colour-blind safe\"); set_style after it changes one line.",
+      "type": "object", "additionalProperties": false, "required": ["op", "preset"],
+      "properties": { "op": { "const": "set_style_preset" }, "preset": { "enum": ["minimal", "neon", "terminal", "print", "colourblind"] } }
     },
     "op_set_style": {
       "type": "object", "additionalProperties": false, "required": ["op", "output"],
