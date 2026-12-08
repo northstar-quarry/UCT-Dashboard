@@ -1,0 +1,16 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Style presets by plain words (2026-12-08 visual plan step 6).",
+  "mutants": [
+    {"id": "SP-1", "mutant": "two looks named at once picks the first (a guess)",
+     "file": "app/src/components/chart/builder/authoring/stylePresets.js",
+     "from": "  return hits.length === 1 ? hits[0] : null\n",
+     "to": "  return hits.length >= 1 ? hits[0] : null\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/stylePresets.test.js", "expectRed": "failed"},
+    {"id": "SP-2", "mutant": "a look restyles a yes/no output too",
+     "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+     "from": "      .filter((r) => isNumberLine(r) && !r.marker",
+     "to": "      .filter((r) => !r.hidden && !!r.ast && !r.marker",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/stylePresets.test.js", "expectRed": "failed"}
+  ]
+}
