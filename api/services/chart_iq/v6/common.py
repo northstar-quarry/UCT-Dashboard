@@ -340,18 +340,18 @@ _N = r"[1-9]\d{0,2}"
 TREND_LABELS = ("Uptrend line", "Downtrend line", "Support line", "Resistance line", "Rising channel", "Falling channel")
 PATTERN_NAMES = ("Flat base", "Cup", "Cup w/ handle", "Double bottom", "Flag", "High tight flag", "PEG flag", "Base")
 SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivot")   # v7: the old EP word is gone
-CANDLE_LABELS = ("Key reversal", "Oops reversal", "Engulfing", "Kicker", "Gap reversal", "Hammer", "Shooting star", "Doji",
-                 "Gap & go", "Gap up", "Gap down", "Big volume", "Heavy selling", "Shakeout")
-# v7 candle library (owner 12/07: "much much better and more"): additive, every label <= 18 characters
-CANDLE_LABELS = CANDLE_LABELS + (
+# One binding (tests/test_no_shadowed_definitions.py): the v6 words, then the v7 library (owner 12/07: "much much better
+# and more", every label <= 18 characters), v8's inside day (a candle read on the now bar; also a pattern setup label,
+# C5 dedupes), and the fix round's setup-bar reads (with the trigger price).
+CANDLE_LABELS = (
+    "Key reversal", "Oops reversal", "Engulfing", "Kicker", "Gap reversal", "Hammer", "Shooting star", "Doji",
+    "Gap & go", "Gap up", "Gap down", "Big volume", "Heavy selling", "Shakeout",
     "Upside reversal", "Downside reversal", "Outside day", "Piercing line", "Dark cloud cover", "Morning star",
     "Evening star", "Tweezer bottom", "Tweezer top", "Hanging man", "Inverted hammer", "Harami", "Harami cross",
     "Dragonfly doji", "Gravestone doji", "Long-legged doji", "Marubozu", "3 white soldiers", "3 black crows",
-    "Undercut & reclaim", "HVE")
-# v8 (candle seat 12/07): the team's inside day is a candle read on the now bar (also a pattern setup label; C5 dedupes)
-CANDLE_LABELS = CANDLE_LABELS + ("Inside day",)
-# fix round (candle seat 12/07): the setup-bar reads on the now bar, with the trigger price
-CANDLE_LABELS = CANDLE_LABELS + ("Red day", "Undercut")
+    "Undercut & reclaim", "HVE",
+    "Inside day",
+    "Red day", "Undercut")
 CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
                 "Bear crossback")
 GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island",
