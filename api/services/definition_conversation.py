@@ -17207,7 +17207,8 @@ def build_question(message: Any) -> bool:
 #: question-shaped asks and only steers the prompt; a build ask the model still answered in words went out as words.
 #: Any `answer` to an ask holding a build VERB and an indicator OBJECT is sent back once to be built.
 BUILD_ANSWERED_GATE = "envelope:build-answered-in-words"
-_BUILD_ASK_VERB = re.compile(r"\b(?:build|make|create|add|plot|draw|show|chart|overlay|put|give\s+me|code|write)\b",
+_BUILD_ASK_VERB = re.compile(r"\b(?:build|make|create|add|plot|draw|show|chart|overlay|put|give\s+me|code|write|"
+                             r"marks?|highlights?|shades?)\b",
                              re.I)
 _INDICATOR_OBJECT = re.compile(r"\b(?:indicators?|lines?|histograms?|oscillators?|(?:moving\s+)?averages?|bands?|"
                                r"levels?|ema|sma|wma|rsi|macd|vwap|atr|adx|studies|study|channels?|clouds?|"
