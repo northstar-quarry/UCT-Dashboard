@@ -7,6 +7,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { waitFor, screen, cleanup } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { mountCase, resolveTarget } from './qa/capabilityRegression/testing/harness'
+import * as agentClient from './agentClient'
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { installStepServer } from './testing/stepServer'
 import { setupPanel, TWO } from './testing/panelHarness'
@@ -46,6 +47,26 @@ describe('one question a turn', () => {
     await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 15000 })
     expect(srv.results.map(r => r.asked)).toEqual([undefined])
     expect(srv.endedByAsk).toBeUndefined()
+    srv.uninstall?.()
+  }, 30000)
+
+  // AUDIT-2 B3 (12-09): only a QUESTION to the member ends the turn — never a refusal. A v2 target-check refusal (kind `refused`)
+  // must reach the model so it can re-aim or ask (ask_member); it carries no `asked`, and the turn goes on
+  it('a TARGET-CHECK refusal (ask and target check on, two charts) carries NO `asked`: the turn continues to the model', async () => {
+    _resetAgentConfig()
+    vi.spyOn(agentClient, 'serverV2TargetCheck').mockImplementation(() => 'card')
+    const p = setupPanel()
+    const srv = installStepServer(p, [(c) => ({ action: 'chart.setTimeframe', target: c.body.context.charts[1].ref, args: { timeframe: 'W' } }),
+      { reply: 'Which chart do you mean, NVDA or AMD?' }], { askEndsTurn: true })
+    const { say } = p.mount(...TWO())
+    await say('tune the cadence for me')
+    await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 15000 })
+    expect(srv.results).toHaveLength(1)
+    expect(srv.results[0].status).toBe('refused')
+    expect(srv.results[0].refusal).toMatch(/^Target check: /)
+    expect(srv.results[0].asked).toBeUndefined()
+    expect(srv.endedByAsk).toBeUndefined()
+    expect(p.transcript()).toContain('Which chart do you mean, NVDA or AMD?')     // the model's next round was reached
     srv.uninstall?.()
   }, 30000)
 })
