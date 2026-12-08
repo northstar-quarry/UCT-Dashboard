@@ -68,8 +68,8 @@ def _js(source: str) -> List[str]:
     for key, body in _OUTPUT_ENTRY.findall(source[opened.end():end - 1]):
         kind = (_OUTPUT_TYPE.search(body) or [None, "line"])[1]       # an output with no type is a line
         style = _OUTPUT_STYLE.search(body)
-        if (kind in ("line", "histogram") and style and style.group(1).lower() != "solid"
-                and (kind == "histogram" or not drawn("line.dash", "js")
+        if (kind in ("line", "step", "histogram", "area") and style and style.group(1).lower() != "solid"
+                and (kind in ("histogram", "area") or not drawn("line.dash", "js")
                      or style.group(1) not in table()["lineStyles"])):
             out.append(_say("line.dash", name=key, value=style.group(1)))
         shape = _OUTPUT_SHAPE.search(body)
@@ -85,6 +85,16 @@ _SHAPE_TOKEN = re.compile(r"\bshape\.(\w+)")
 _LOCATION_TOKEN = re.compile(r"\blocation\.(\w+)")
 _TITLE = re.compile(r"""\btitle\s*=\s*["']([^"'\n]{1,60})["']""")
 _POSITION_WORDS = {"aboveBar": "above", "belowBar": "below", "inBar": "on"}
+_FILL_CALL = re.compile(r"\bfill\s*\(")
+_GRADIENT_NAMES = re.compile(r"\b(?:top_color|bottom_color|top_value|bottom_value)\s*=")
+
+
+def _top_level_args(text: str) -> int:
+    depth, n = 0, 1
+    for ch in text:
+        depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(ch, 0)
+        n += ch == "," and depth == 0
+    return n
 
 
 def _call_text(source: str, start: int) -> str:
@@ -114,6 +124,12 @@ def _pine(source: str) -> List[str]:
                 if hit and hit["approx"]:
                     out.append(_say("marker.location", name=name, value=tok,
                                     drawn=_POSITION_WORDS[hit["position"]]))
+    if not drawn("fill.gradient", "pine"):
+        for call in _FILL_CALL.finditer(source):
+            text = _call_text(source, call.end())
+            if _GRADIENT_NAMES.search(text) or _top_level_args(text) >= 6:
+                title = _TITLE.search(text)
+                out.append(_say("fill.gradient", name=title.group(1) if title else "gradient"))
     return list(dict.fromkeys(out))
 
 

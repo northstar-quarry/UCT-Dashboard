@@ -37,6 +37,21 @@
      "said": "The {name} markers are drawn as {drawn}, not {value}: the chart's marker shapes are {shapes}."},
     {"id": "marker.location", "feature": "a marker pinned to the top or bottom of the pane",
      "formula": "Y", "pine": "P", "js": "Y",
-     "said": "The {name} markers sit {drawn} each bar, not at the {value} of the pane: the chart anchors a marker to its bar."}
+     "said": "The {name} markers sit {drawn} each bar, not at the {value} of the pane: the chart anchors a marker to its bar."},
+    {"id": "plot.area", "feature": "a shaded area under a plotted value",
+     "formula": "Y", "pine": "Y", "js": "Y",
+     "said": "The {name} area is drawn as a line: a shaded area is not drawn here."},
+    {"id": "plot.step", "feature": "a stepped line",
+     "formula": "Y", "pine": "Y", "js": "Y",
+     "said": "The {name} line is drawn straight, not stepped: a stepped line is not drawn here."},
+    {"id": "hline.style", "feature": "a horizontal level's dashed, dotted or solid style",
+     "formula": "Y", "pine": "Y", "js": "Y",
+     "said": "The {name} level is drawn dashed, not {value}: a level's style is not drawn here."},
+    {"id": "paint.barcolor", "feature": "recolouring the chart's own candles (barcolor)",
+     "formula": "Y", "pine": "Y", "js": "N",
+     "said": "The {name} candle colours are not drawn: recolouring the chart's candles is not drawn in this lane; a coloured line or background can show the same state."},
+    {"id": "fill.gradient", "feature": "a gradient fill between two plots (top and bottom colours)",
+     "formula": "N", "pine": "P", "js": "P",
+     "said": "The {name} fill is drawn in one colour, not as a gradient from top to bottom: a gradient fill is not drawn here."}
   ]
 }
