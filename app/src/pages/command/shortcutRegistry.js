@@ -218,6 +218,14 @@ export const SHORTCUTS = Object.freeze([
       + 'modal layer above the chart, and stops propagation when it acts.',
   }),
   decl({
+    // Chart IQ roadmap items 8/9 (2026-12-08): the click-to-pin mark card's Escape, a surface Escape (SURFACE_ESCAPES)
+    id: 'chartIq.markCardEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the pinned Chart IQ mark card. Bound only while a card is pinned. Window capture; it acts only '
+      + 'with no modal layer above the chart, and stops propagation when it acts.',
+  }),
+  decl({
     id: 'widgetSettings.windowEscape',
     chord: { keys: ['Escape'] },
     target: 'document', capture: false, inEditable: true, repeat: true,
@@ -641,7 +649,7 @@ const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
 const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
-  'chartIq.panelEscape', 'widgetSettings.windowEscape']
+  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -656,6 +664,7 @@ const SURFACE_WHAT = {
   'breadth.popoverEscape': 'The open Breadth popover or menu closes on it.',
   'breadth.chartsMeasureKeys': 'The Breadth Charts measure selection clears on it.',
   'chartIq.panelEscape': 'The open Chart IQ panel closes on it.',
+  'chartIq.markCardEscape': 'The pinned Chart IQ mark card closes on it.',
   'widgetSettings.windowEscape': 'The Charts Widget settings window closes on it (or a text field in it blurs).',
 }
 
@@ -760,13 +769,17 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   // the screener's Charts view): both are surface Escapes in window capture, so the one bound first answers and stops
   // propagation, and one press closes one thing; the next press closes the other.
   ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
-    'breadth.chartsMeasureKeys'].map((other) => ack([other, 'chartIq.panelEscape'], 'layer',
+    'breadth.chartsMeasureKeys'].flatMap((other) => ['chartIq.panelEscape', 'chartIq.markCardEscape'].map((ciq) => ack([other, ciq], 'layer',
     'Escape matches both. Each is a surface Escape in the window capture phase that acts only with no modal layer above '
-      + 'it and stops propagation when it acts, so one press is answered by one of them; the next press by the other.')),
+      + 'it and stops propagation when it acts, so one press is answered by one of them; the next press by the other.'))),
+  ack(['chartIq.markCardEscape', 'chartIq.panelEscape'], 'layer',
+    'Escape matches both on one chart: the panel open and a mark card pinned. Each is a surface Escape in the window '
+      + 'capture phase that stops propagation when it acts, so one press closes one of them (the one bound first); the '
+      + 'next press closes the other.'),
   // The Charts Widget settings window binds Escape on document in the BUBBLE phase; every surface Escape above is in the
   // window CAPTURE phase and stops propagation when it acts, so it answers first and the window never sees that press.
   ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
-    'breadth.chartsMeasureKeys', 'chartIq.panelEscape'].map((other) => ack([other, 'widgetSettings.windowEscape'], 'propagation',
+    'breadth.chartsMeasureKeys', 'chartIq.panelEscape', 'chartIq.markCardEscape'].map((other) => ack([other, 'widgetSettings.windowEscape'], 'propagation',
     'Escape matches both. The other is a surface Escape in the window capture phase that stops propagation when it acts; '
       + 'the Widget settings window listens on document in the bubble phase, so one press closes one of them and the next '
       + 'press the other.')),

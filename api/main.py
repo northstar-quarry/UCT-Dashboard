@@ -304,6 +304,7 @@ from api.routers import rare_preview as rare_preview_router  # rare-pattern admi
 from api.routers import patterns as patterns_router
 from api.routers import admin_patterns as admin_patterns_router
 from api.routers import chart_iq as chart_iq_router   # Chart IQ (pattern recognition on the chart): gated per call, CHART_IQ_ENABLED / CHART_IQ_MEMBERS_ENABLED
+from api.routers import chart_iq_daily as chart_iq_daily_router   # Chart IQ daily loop: setups at a trigger + what changed overnight (v6 state table)
 from api.routers import tweets as tweets_router
 from api.routers import admin_twitter as admin_twitter_router
 from api.routers import admin_purge as admin_purge_router
@@ -4563,23 +4564,39 @@ def _pattern_vision_contract_line() -> str:
 
 
 def register_chart_iq_pack_jobs(scheduler):
-    """Chart IQ nightly pack (api/services/chart_iq/pack.py): every stock's latest-session read, so a member's read is one lookup.
-    The lab PC builds it (fast local disk, ~10 min) and uploads one file to R2; this pod pulls it every 15 minutes (sync_from_r2).
-    The server-side build is the FALLBACK: 23:00 ET and 06:30 ET weekdays, and only when the installed pack is behind the latest
-    session (build_if_behind), so a missing upload never leaves the pack stale. Gate: CHART_IQ_PACK_ENABLED=1. Returns True if
-    registered."""
+    """Chart IQ nightly packs, v4 (api/services/chart_iq/pack.py) and v6 (pack_v6.py): every stock's latest-session read, so a
+    member's read is one lookup. The build PC builds each and uploads it to R2; this pod pulls them every 15 minutes
+    (sync_from_r2). ONE set of job ids serves both engines (tests/test_web_jobs_census.py: the leader's job count only goes
+    down), each engine's step gated by its own flag:
+      * chart_iq_pack_sync (every 15 min): v4 sync if CHART_IQ_PACK_ENABLED=1; v6 sync if CHART_IQ_V6_PACK_ENABLED=1, then
+        the v6 behind check, which pages ops at most once per window (pack_v6.maybe_alert: after the v6 build PC's nightly
+        23:50 CT run and its 06:20 CT catch-up; the v6 pack is NEVER built on the pod).
+      * chart_iq_pack_behind_evening / _morning: the v4 behind alert (00:20 / 07:35 ET).
+      * chart_iq_pack_evening / _morning: the v4 in-pod FALLBACK build, only when server_build_allowed() (off: the in-pod
+        build took the pod down 2026-11-02).
+    Returns True if anything was registered."""
     import os
-    if os.environ.get("CHART_IQ_PACK_ENABLED", "").strip() != "1":
+    v4_on = os.environ.get("CHART_IQ_PACK_ENABLED", "").strip() == "1"
+    v6_on = os.environ.get("CHART_IQ_V6_PACK_ENABLED", "").strip() == "1"
+    if not (v4_on or v6_on):
         return False
     from apscheduler.triggers.cron import CronTrigger
     from apscheduler.triggers.interval import IntervalTrigger
 
     def _sync():
-        try:
-            from api.services.chart_iq import pack
-            pack.sync_from_r2()
-        except Exception as exc:  # noqa: BLE001
-            logging.getLogger(__name__).warning("[chart_iq_pack] sync job error: %s", exc)
+        if v4_on:
+            try:
+                from api.services.chart_iq import pack
+                pack.sync_from_r2()
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning("[chart_iq_pack] sync job error: %s", exc)
+        if v6_on:
+            try:
+                from api.services.chart_iq import pack_v6
+                pack_v6.sync_from_r2()
+                pack_v6.maybe_alert()
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).warning("[chart_iq_pack_v6] sync job error: %s", exc)
 
     def _fallback():
         try:
@@ -4588,13 +4605,20 @@ def register_chart_iq_pack_jobs(scheduler):
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).warning("[chart_iq_pack] fallback job error: %s", exc)
 
-    try:   # boot: page the installed pack in now, so the first member after a deploy is not the one who waits on the disk
+    try:   # boot: page the installed packs in now, so the first member after a deploy is not the one who waits on the disk
         from api.services.chart_iq import pack as _ciq_pack
-        _ciq_pack.warm_file(_ciq_pack._path())
+        if v4_on:
+            _ciq_pack.warm_file(_ciq_pack._path())
+        if v6_on:
+            from api.services.chart_iq import pack_v6 as _ciq_pack_v6
+            _ciq_pack.warm_file(_ciq_pack_v6._path())
     except Exception:  # noqa: BLE001
         pass
     scheduler.add_job(_sync, trigger=IntervalTrigger(minutes=15), id="chart_iq_pack_sync", max_instances=1,
                       replace_existing=True, coalesce=True, misfire_grace_time=600)
+    if not v4_on:
+        return True
+
     def _behind_alert():
         try:
             from api.services.chart_iq import pack
@@ -9212,7 +9236,7 @@ async def lifespan(app: FastAPI):
             # UCT RS Discord post (2b-08): one fingerprint, never the URL.
             print(_rs_discord_post_boot_line(_scheduler))
             if register_chart_iq_pack_jobs(_scheduler):
-                logging.getLogger(__name__).info("[startup] chart-iq pack: R2 sync every 15 min; fallback build 23:00 / 06:30 ET if behind")
+                logging.getLogger(__name__).info("[startup] chart-iq packs (v4 and/or v6, each by its flag): R2 sync every 15 min")
             if register_chart_iq_prewarm_jobs(_scheduler):
                 logging.getLogger(__name__).info("[startup] chart-iq group pre-warm: 18:30 / 07:00 ET weekdays")
             if register_call_recap_warm_jobs(_scheduler):
@@ -13102,6 +13126,7 @@ app.include_router(rare_preview_router.router)
 app.include_router(patterns_router.router)
 app.include_router(admin_patterns_router.router)
 app.include_router(chart_iq_router.router)
+app.include_router(chart_iq_daily_router.router)   # /api/chart-iq/daily/*: two segments, never captured by /api/chart-iq/{sym}
 # TERM-053: the GEX family is gated at its MOUNT, not per route. OI-17 put
 # `get_current_user` on `/data` and `/compare` four lines below it stayed
 # anonymous (ARCH-06 §2.2) — the omission class recurring one route apart. A
