@@ -578,6 +578,9 @@ const _stats = { flips: 0, switches: 0, why: {}, retargets: 0, presses: {}, pend
 /** lib/interactionSpeed.js `INTERACTION_GLOBAL` (pinned equal by interactionSpeed.test): the page's interaction counts. */
 const INTERACTION_GLOBAL = '__uctInteractionSpeed'
 export function doubleBufferStats() { return _stats }
+/** (2026-12-08) The decisions `log` keeps, newest last: 64 held ~a minute of a member's clicks, too few to read a warm
+ *  miss beside the presses before it. ~250 B an entry (~1.3 KB with a view refusal's `view`): <= ~330 KB, one per page. */
+export const DB_LOG_CAP = 256
 /** One press's decision: `extra.sinceSet` / `extra.sinceReport`: ms since the hidden pane was set to its row / since its
  *  chart last reported (null: never), so a live A/B can tell a slow retarget from a slow chart. */
 export function noteDecision(d, sym, extra = {}) {
@@ -602,7 +605,7 @@ export function noteDecision(d, sym, extra = {}) {
   // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
   // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
   _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}) })
-  if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
+  if (_stats.log.length > DB_LOG_CAP) _stats.log.splice(0, _stats.log.length - DB_LOG_CAP)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
   // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
   // type; a reason and a count, never the symbol)

@@ -3,9 +3,9 @@
 // the decision is unchanged, nothing leaves the page, and the log stays bounded.
 //   V1 viewDetail reports both frames, locks, rows, plot widths, pins and the frame the front's lock gives the next symbol
 //   V2 noteDecision keeps a refusal's `view` in doubleBufferStats().log; a decision without one adds no `view` key
-//   V3 the log is bounded: 64 entries, whatever is logged
+//   V3 the log is bounded: DB_LOG_CAP (256) entries, whatever is logged
 import { describe, it, expect } from 'vitest'
-import { viewDetail, viewParity, noteDecision, doubleBufferStats } from './doubleBuffer'
+import { viewDetail, viewParity, noteDecision, doubleBufferStats, DB_LOG_CAP } from './doubleBuffer'
 
 const meta = (frame, extra = {}) => ({ frame: { locked: false, lock: null, ...frame }, activeRange: null, priceAuto: true, replay: { mode: false }, plotWidthPx: 402, rows: 6000, replayLock: null, ...extra })
 const lock = { anchorFrac: 0.99, width: 4019, tf: '1' }
@@ -33,11 +33,13 @@ describe('view refusal detail (log only)', () => {
     expect('view' in log[log.length - 1]).toBe(false)
   })
 
-  it('V3 the log stays at 64 entries', () => {
+  it('V3 the log stays at DB_LOG_CAP (256) entries', () => {
+    expect(DB_LOG_CAP).toBe(256)
     const view = viewDetail(locked(10, -2), locked(12, -2), { tf: 'D' })
-    for (let i = 0; i < 200; i++) noteDecision({ flip: false, why: 'view-frame' }, `S${i}`, { view })
+    for (let i = 0; i < 600; i++) noteDecision({ flip: false, why: 'view-frame' }, `S${i}`, { view })
     const log = doubleBufferStats().log
-    expect(log.length).toBe(64)
-    expect(log[63].sym).toBe('S199')
+    expect(log.length).toBe(256)
+    expect(log[0].sym).toBe('S344')
+    expect(log[255].sym).toBe('S599')
   })
 })
