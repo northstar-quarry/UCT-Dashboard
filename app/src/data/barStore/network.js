@@ -42,7 +42,7 @@ import { lastPress, ensurePressClock, PRESS_OR_TYPE } from '../../lib/pressClock
 import { historyWindowUrl, prependOlder, etDateOf, HISTORY_WINDOW_BARS, LAKE_WINDOW_BARS, lakeTargetBars } from '../../utils/historyPrepend'
 import {
   nextTailPollMs, createTailPollState, intradayDedupMs, INTRADAY_POLL_MS, REPAIR_DEDUP_MS,
-  tailRetriesExhausted, livePollOf,
+  tailRetriesExhausted, livePollOf, onBeat,
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
@@ -1855,7 +1855,8 @@ export function createNetwork({
     // pair-shaped symbol may follow it: a stock's daily cadence never moves, whatever an answer carries.
     if (!isIntradayTf(p.tf) || p.window) {
       if (p.window) return Infinity
-      return (pairCandidate(p.sym) && livePollOf(res?.livePollMs)) || dailyPollMs
+      const live = pairCandidate(p.sym) && livePollOf(res?.livePollMs)
+      return live ? onBeat(live, now()) : dailyPollMs      // (2026-12-06) on the shared beat: see `onBeat`
     }
     const tailT = s.developing ? s.developing.t : (s.bars.length ? s.bars[s.bars.length - 1].t : null)
     const spent0 = _exhausted(r)
@@ -1863,7 +1864,10 @@ export function createNetwork({
     const ms = nextTailPollMs(r.pollSt, r.key, { tailT, tf: p.tf, tailStatus: s.tailStatus, retryAfterSec: res?.retryAfterSec ?? null, livePollMs })
     _noteBudget(r.key, spent0, _exhausted(r))
     const floor = intradayDedupMs({ tailClass: tailT ? classifyIntradayTail(tailT, p.tf) : null, tailStatus: s.tailStatus, livePollMs })
-    return Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
+    const out = Math.max(ms, Math.min(floor, INTRADAY_POLL_MS))
+    // (2026-12-06) a live pair asks on the shared beat, so its other panes and its header move in the same instant
+    const live = pairCandidate(p.sym) && livePollOf(livePollMs)
+    return live && out === live ? onBeat(live, now()) : out
   }
 
   const offVisible = onVisible(() => {

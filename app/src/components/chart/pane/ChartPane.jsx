@@ -59,7 +59,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols, { canonicalBreadthSymbol } from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { PAIR_QUOTE_POLL_MS, pairQuoteView, pairSourceLine, pairSourceName, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairQuoteView, pairSourceName, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -1728,8 +1728,8 @@ function ChartPane({
             text: pairView.kind === 'price'
               ? `${pairView.price}${pairView.pct ? ` ${pairView.pct}` : ''} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
               : `${pair.source || 'FMP'} bars`,
-            // (2026-12-04) the newest candle follows CoinGecko's price while the server holds one (api/crypto_live.py)
-            title: `${pairSourceLine(pairView)}. Trades around the clock: every hour of every day is charted, weekends included. The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows CoinGecko's price within seconds while CoinGecko prices the pair (Data provided by CoinGecko).`,
+            // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
+            title: pairSourceTitle(pairView),
           } : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
