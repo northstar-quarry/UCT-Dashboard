@@ -875,8 +875,11 @@ def test_focus_draws_the_base_pivot_trigger_structure_and_nearest_levels_and_nev
 
 
 def test_focus_is_selectable_and_the_default_view_is_unchanged():
-    areas(sr=lambda S, ctx: [sr("support", ctx.close - 2 * ctx.atr), sr("resistance", ctx.close + 2 * ctx.atr),
-                             sr("support", ctx.close - 5 * ctx.atr), sr("resistance", ctx.close + 5 * ctx.atr)],
+    # a level needs its d0 (contract): every level here starts 40-70 sessions back
+    areas(sr=lambda S, ctx: [sr("support", ctx.close - 2 * ctx.atr, d0=S.t(ctx.k - 40)),
+                             sr("resistance", ctx.close + 2 * ctx.atr, d0=S.t(ctx.k - 50)),
+                             sr("support", ctx.close - 5 * ctx.atr, d0=S.t(ctx.k - 60)),
+                             sr("resistance", ctx.close + 5 * ctx.atr, d0=S.t(ctx.k - 70))],
           trend=lambda S, ctx: [line(S, ctx.k - 60, ctx.close - 9, ctx.k - 5, ctx.close - 3)])
     p = run()
     assert compose.VIEWS == ("full", "focus")
