@@ -1911,11 +1911,14 @@ export function invalidate(state, reason, ctx = {}) {
  * ⛔ IT IS NOT A SERVER ANSWER: `restSeen` stays false, so every request still leaves and nothing is persisted, and the
  * server's answer always wins (rows replace it, finalize; its own no_data confirms it and records its reason, applyError).
  * ⛔ ONLY AN ENTRY THAT KNOWS NOTHING: no answer, no row, no developing bar, no error of any kind. Anything else: unchanged.
+ * (2026-12-08) `action.reason`: the server's own no-data reason the list names for the symbol (`delisted`, as the server's
+ * answer spells it: the manifest carries it, deviceStore engine `reasons`), so the note is the one its answer will keep.
  */
 function applyAbsent(state, action, ctx) {
   if (action.gen != null && action.gen !== state.gen) return state
   if (state.restSeen || state.bars.length || state.developing || state.error != null) return state
-  return finalize(state, { error: 'no_data', noDataReason: 'no_provider_data', absentProvisional: true }, ctx)
+  const noDataReason = typeof action.reason === 'string' && action.reason ? action.reason : 'no_provider_data'
+  return finalize(state, { error: 'no_data', noDataReason, absentProvisional: true }, ctx)
 }
 
 function applyError(state, action, ctx) {

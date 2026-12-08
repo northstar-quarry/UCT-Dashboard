@@ -215,14 +215,28 @@ function _splitsOf(m) {
  * (2026-12-06) THE ABSENT LIST of the manifest, as the engine keeps it: {asof, tfs: Set, symbols: string[]} or null.
  * `absent: {asof, tfs, symbols}` names the symbols the nightly build PROVED have no intraday bars at the provider (about
  * one in ten of its universe), as of its session `asof`, for the timeframes `tfs`. A malformed field is no list at all.
+ * (2026-12-08) `reasons: {reason: symbols[]}` (optional): symbols the server answers with ANOTHER no-data reason, by that
+ * reason, exactly as its answer spells it (`delisted`: a registered dead entity, api/services/ffseed.py _absent_reasons).
+ * Kept as `reasons`, apart from `symbols`. A reason that is not a plain word, or a malformed list, is dropped; a symbol
+ * named in two lists is claimed by neither (the build never does that: a list that does is not believed).
  */
 export const ABSENT_FILE = 'absent.json'
 function _absentOf(m) {
   const a = m?.absent
   if (!a || typeof a.asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.asof) || !Array.isArray(a.tfs) || !Array.isArray(a.symbols)) return null
-  const symbols = a.symbols.filter((x) => typeof x === 'string' && x).map((x) => x.toUpperCase())
+  const up = (list) => list.filter((x) => typeof x === 'string' && x).map((x) => x.toUpperCase())
+  const lists = [['', up(a.symbols)]]
+  if (a.reasons && typeof a.reasons === 'object' && !Array.isArray(a.reasons)) {
+    for (const r of Object.keys(a.reasons).sort()) if (/^[a-z][a-z_]*$/.test(r) && Array.isArray(a.reasons[r])) lists.push([r, up(a.reasons[r])])
+  }
+  const seen = new Map()
+  for (const [, l] of lists) for (const s of new Set(l)) seen.set(s, (seen.get(s) || 0) + 1)
+  const once = (l) => l.filter((s) => seen.get(s) === 1)
+  const symbols = once(lists[0][1])
+  const reasons = {}
+  for (const [r, l] of lists.slice(1)) { const k = once(l); if (k.length) reasons[r] = k }
   const tfs = new Set(a.tfs.map(String))
-  return symbols.length && tfs.size ? { asof: a.asof, tfs, symbols } : null
+  return (symbols.length || Object.keys(reasons).length) && tfs.size ? { asof: a.asof, tfs, symbols, reasons } : null
 }
 
 /** `codeId`: the client code running this engine (deviceStore.worker.js passes its own chunk's path; '' unknown). */
@@ -599,11 +613,15 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *  Tells the page (`{type: 'absent'}`) only when the list held changed. */
     async setAbsent(manifest) {
       const a = _absentOf(manifest)
-      const same = (!a && !absent) || (!!a && !!absent && a.asof === absent.asof && a.symbols.length === absent.symbols.length
-        && a.tfs.size === absent.tfs.size && a.symbols.every((x, i) => x === absent.symbols[i]) && [...a.tfs].every((t) => absent.tfs.has(t)))
+      const sameList = (x, y) => x.length === y.length && x.every((s, i) => s === y[i])
+      const rk = (v) => Object.keys(v.reasons)
+      const same = (!a && !absent) || (!!a && !!absent && a.asof === absent.asof && sameList(a.symbols, absent.symbols)
+        && a.tfs.size === absent.tfs.size && [...a.tfs].every((t) => absent.tfs.has(t))
+        && sameList(rk(a), rk(absent)) && rk(a).every((r) => sameList(a.reasons[r], absent.reasons[r])))
       absent = a
       if (same) return
-      try { await _writeJson(ABSENT_FILE, a ? { asof: a.asof, tfs: [...a.tfs], symbols: a.symbols } : null) } catch { /* memory still holds it */ }
+      const file = a ? { asof: a.asof, tfs: [...a.tfs], symbols: a.symbols, ...(rk(a).length ? { reasons: a.reasons } : {}) } : null
+      try { await _writeJson(ABSENT_FILE, file) } catch { /* memory still holds it */ }
       try { onEvent?.({ type: 'absent' }) } catch { /* listener */ }
     },
 
@@ -629,9 +647,14 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
       const until = absentProofUntil(absent.asof)
       if (!(until > now())) return null
       const X = EXT_TFS.includes(T) ? live.get(extSlot(T)) : null
-      const symbols = absent.symbols.filter((s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null))
-      if (!symbols.length) return null
-      return { asof: absent.asof, until, symbols }
+      const unheld = (s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null)
+      const symbols = absent.symbols.filter(unheld)
+      // (2026-12-08) the reason lists under the same guards, apart (`reasons`: a page that does not read it claims none)
+      const reasons = {}
+      for (const r of Object.keys(absent.reasons || {})) { const k = absent.reasons[r].filter(unheld); if (k.length) reasons[r] = k }
+      const anyReason = Object.keys(reasons).length > 0
+      if (!symbols.length && !anyReason) return null
+      return { asof: absent.asof, until, symbols, ...(anyReason ? { reasons } : {}) }
     },
     /** (2026-12-06) `absentFor` of every timeframe the list covers, as the page keeps it: {tfs: {tf: {asof, until,
      *  symbols}}} (a timeframe that claims nothing is left out), or null with no list. */
