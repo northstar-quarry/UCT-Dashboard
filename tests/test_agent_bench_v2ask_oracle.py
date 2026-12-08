@@ -48,3 +48,41 @@ def test_the_flag_is_allowlisted_popped_always_and_set_only_when_given():
     env = {"UCT_AGENT_V2_ASK_ENABLED": "1"}
     assert ab.apply_server_flags(env, [])["UCT_AGENT_V2_ASK_ENABLED"] == "off" and "UCT_AGENT_V2_ASK_ENABLED" not in env
     assert ab.apply_server_flags(env, ["UCT_AGENT_V2_ASK_ENABLED"])["UCT_AGENT_V2_ASK_ENABLED"] == "1" and env["UCT_AGENT_V2_ASK_ENABLED"] == "1"
+
+
+# ── follow-on (v2 target check): re-send ONCE on a "Target check" refusal ─────────────────────────────────────
+OPS = {"disposition": "apply", "ops": [{"action": "chart.setTimeframe", "target": "c2", "args": {"timeframe": "W"}}], "reply": "Done."}
+
+
+def _round(refusal):
+    use = {"type": "tool_use", "id": "x", "name": "chart__setTimeframe", "input": {"target": "c2", "args": {"timeframe": "W"}}}
+    res = {"type": "tool_result", "tool_use_id": "x", "content": refusal, "is_error": True}
+    return [{"role": "assistant", "content": [use]}, {"role": "user", "content": [res]}]
+
+
+def _kw_msgs(*rounds):
+    msgs = [{"role": "user", "content": "q"}, {"role": "assistant", "content": [{"type": "tool_use", "id": "l", "name": "load_actions", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "l", "content": "loaded"}]}]
+    for r in rounds:
+        msgs += r
+    return {"model": "claude-haiku-4-5", "messages": msgs, "tools": [{"name": "load_actions"}]}
+
+
+def test_a_target_check_refusal_is_answered_by_the_same_steps_once():
+    r = _model(OPS).oracle_v2_reply(_kw_msgs(_round("refused: Target check: the member's words point at c1, not c2.")))
+    assert r.stop_reason == "tool_use" and [b.name for b in r.content] == ["chart__setTimeframe"]
+    assert r.content[0].input == {"target": "c2", "args": {"timeframe": "W"}}
+
+
+def test_a_second_target_check_refusal_ends_in_text():
+    r = _model(OPS).oracle_v2_reply(_kw_msgs(_round("refused: Target check: x"), _round("refused: Target check: y")))
+    assert r.stop_reason == "end_turn" and r.content[0].type == "text"
+
+
+def test_any_other_refusal_is_not_re_sent():
+    r = _model(OPS).oracle_v2_reply(_kw_msgs(_round("refused: That indicator isn't on Chart (AMD)")))
+    assert r.stop_reason == "end_turn"
+
+
+def test_the_target_check_flag_is_allowlisted():
+    assert "UCT_AGENT_V2_TARGET_CHECK_ENABLED" in ab.SERVER_FLAG_ALLOW

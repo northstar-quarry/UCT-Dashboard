@@ -1758,6 +1758,26 @@ class Model:
                 return [b.get("name") for b in c if isinstance(b, dict) and b.get("type") == "tool_use"] if isinstance(c, list) else []
         return []
 
+    @staticmethod
+    def _v2_target_checked(kw: dict) -> bool:
+        """follow-on (v2 target check): did the latest tool results of THIS request carry a "Target check" refusal?"""
+        for m in reversed(kw.get("messages") or []):
+            if m.get("role") == "user":
+                c = m.get("content")
+                return isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_result"
+                                                    and "Target check:" in json.dumps(b.get("content"), ensure_ascii=False) for b in c)
+        return False
+
+    @staticmethod
+    def _v2_step_rounds(kw: dict, step_names: list) -> int:
+        """follow-on (v2 target check): how many assistant messages of THIS request called the plan's step tools."""
+        n = 0
+        for m in kw.get("messages") or []:
+            c = m.get("content") if m.get("role") == "assistant" else None
+            if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in step_names for b in c):
+                n += 1
+        return n
+
     def v2_stub_reply(self, kw: dict, measured):
         """STUB for planner v2, for COST only: round 1 loads one action (load_actions, as a model would), round 2 calls it on
         no target (refused, nothing changes), round 3 answers in text: the typical load, act, reply shape of a v2 turn.
@@ -1787,6 +1807,13 @@ class Model:
         if ops and not last:
             names = list(dict.fromkeys(o["action"].replace(".", "__") for o in ops))
             return _O(content=[_O(type="tool_use", id=f"toolu_or{n}", name="load_actions", input={"names": names})], stop_reason="tool_use", usage=zero)
+        # follow-on (v2 target check): the oracle plan is CORRECT by construction, so on a "Target check" refusal it re-sends the
+        # same step calls ONCE (a confident, correct model insisting); a second refusal ends the turn in text, as before
+        step_names = [o["action"].replace(".", "__") for o in ops]
+        if ops and last and set(last) <= set(step_names) and self._v2_target_checked(kw) and self._v2_step_rounds(kw, step_names) == 1:
+            uses = [_O(type="tool_use", id=f"toolu_or{n}_r{i}", name=o["action"].replace(".", "__"), input={"target": o.get("target") or "", "args": o.get("args") or {}})
+                    for i, o in enumerate(ops)]
+            return _O(content=uses, stop_reason="tool_use", usage=zero)
         if ops and last == ["load_actions"]:
             uses = [_O(type="tool_use", id=f"toolu_or{n}_{i}", name=o["action"].replace(".", "__"), input={"target": o.get("target") or "", "args": o.get("args") or {}})
                     for i, o in enumerate(ops)]
@@ -2140,8 +2167,9 @@ def git_head(root: str | None = None) -> str:
 # batch 8g (#4149): + UCT_AGENT_CARRYOVER (carry-over tools) and UCT_AGENT_CHOOSE_LINES (tool-choice catalog lines), both
 # default OFF in the product; the same rules: popped always, "1" only when given, recorded in server_flags_set.
 # follow-on (v2 structured ask, #V2ASK): + UCT_AGENT_V2_ASK_ENABLED (planner v2's ask_member tool), default OFF, the same rules
+# follow-on (v2 target check): + UCT_AGENT_V2_TARGET_CHECK_ENABLED, the same rules
 SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
-                     "UCT_AGENT_V2_ASK_ENABLED")
+                     "UCT_AGENT_V2_ASK_ENABLED", "UCT_AGENT_V2_TARGET_CHECK_ENABLED")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 
