@@ -16,6 +16,8 @@
  * The shape/derivation half lives in ./indexesModel.js — the live board and a
  * frozen note embed resolve through the same functions.
  */
+import BasicLookSettings from '../density/BasicLookSettings'
+import { basicLookStyle } from '../density/basicLookStyle'
 import { useCallback, useMemo, useState } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { fetchSnapshot } from './widgetSnapshotFetcher'
@@ -94,8 +96,9 @@ export default function IndexesWidget({
   }))
 
   return (
-    <div className={styles.root}>
-      <div className={styles.bar}>
+    <div className={styles.root} style={frozen ? undefined : basicLookStyle(opts?.settings) || undefined}>
+      {!frozen && !readOnly && <BasicLookSettings widgetType="indexes" title="Indexes settings" opts={opts} onOptsChange={onOptsChange} />}
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Indexes</span>
         <span className={styles.spacer} />
         {!readOnly && hidden.size > 0 && (
@@ -175,7 +178,7 @@ export default function IndexesWidget({
         </div>
       )}
 
-      <div className={styles.footer}>
+      <div className={styles.footer} data-chrome="footer">
         <span className={styles.footerUpdated}>{updated ? `Updated ${updated}` : 'Live'}</span>
         <CoinGeckoCredit source={rows.some((r) => r.source === COINGECKO_SOURCE) ? COINGECKO_SOURCE : null} className={styles.footerCredit} />
       </div>

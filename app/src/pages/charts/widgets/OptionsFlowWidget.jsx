@@ -19,6 +19,7 @@
  * blob; an uncustomized widget follows the app theme (light → white canvas + dark
  * text, OLED → black canvas + light text).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useWorkspace, useLinkedSym } from '../WorkspaceContext'
 import usePreferences from '../../../hooks/usePreferences'
@@ -187,7 +188,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
     () => mergeOptionsFlowWidgetSettings(opts?.settings ?? optionsFlowDefaultsForTheme(placedTheme)),
     [opts?.settings, prefs.theme],
   )
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const settingsBtnRef = useRef(null)
   const rootRef = useRef(null)
   const patchSettings = useCallback(
@@ -288,6 +289,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
       <div
         key={r.id}
         className={`${styles.row}${flash.has(r.id) ? ' ' + styles.flash : ''}`}
+        data-chrome-row=""
         onClick={() => goToSym(r.ticker)}
         title={`Show ${r.ticker} on the linked chart`}
       >
@@ -440,11 +442,12 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
           className={`${styles.gearBtn}${settingsOpen ? ' ' + styles.gearBtnActive : ''}`}
           data-guide="widget.settings" onClick={() => setSettingsOpen(o => !o)}
           title="Options Flow widget settings"
+          aria-label="Options Flow widget settings"
         ><UIcon name="gear" size={13} /></button></UctCtrlPortal>
       </div>
 
       {/* Controls: scope · lead · filter funnel */}
-      <div className={styles.controls}>
+      <div className={styles.controls} data-chrome="subrow">
         <span className={styles.seg}>
           <button
             type="button"

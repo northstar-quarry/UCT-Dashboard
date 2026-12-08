@@ -177,7 +177,7 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   }
 
   const scanFooter = result && !result.refused ? (
-    <div className={styles.footer}>
+    <div className={styles.footer} data-chrome="footer">
       <span className={styles.footText}>{symbols.length.toLocaleString()} {symbols.length === 1 ? 'stock' : 'stocks'} · {fmtDay(result.session)}</span>
     </div>
   ) : null

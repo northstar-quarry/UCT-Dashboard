@@ -10,6 +10,7 @@
  *
  * Data: GET /api/nhnl/series (the nhnl_live accumulator's intraday time series).
  */
+import { useDockedSettingsState } from '../density/widgetDock'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
@@ -123,7 +124,7 @@ export default function NhnlPulseWidget({ opts, onOptsChange }) {
 
   const rootRef = useRef(null)
   const gearRef = useRef(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useDockedSettingsState()   // Widget Settings window (density/widgetDock)
   const patchSettings = useCallback(
     (p) => onOptsChange?.({ ...opts, settings: { ...settings, ...p } }),
     [opts, onOptsChange, settings])

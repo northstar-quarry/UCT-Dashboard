@@ -246,7 +246,7 @@ export default function CalendarTimeline({
         </div>
       )}
 
-      <div className={styles.tabs} data-guide="calendar.days">
+      <div className={styles.tabs} data-guide="calendar.days" data-chrome="subrow">
         <button type="button" className={styles.arr} onClick={() => setSelected(addDays(selected, -7))} aria-label="Previous week" title="Previous week"><UIcon name="chevronLeft" size={13} gold={false} /></button>
         <div className={styles.tabRow} role="tablist" aria-label="Days this week">
           {weekDays.map((iso) => {
@@ -275,7 +275,7 @@ export default function CalendarTimeline({
         {items.length > 0 && <div className={styles.tl}>{rows}</div>}
       </div>
 
-      <div className={styles.foot}>
+      <div className={styles.foot} data-chrome="footer">
         <span className={styles.count}><b>{items.length}</b> {items.length === 1 ? 'event' : 'events'}{reporting > 0 && show.earn ? <> · <b>{reporting}</b> reporting</> : null}</span>
         <span className={styles.sp} />
         <a className={styles.fbtn} href={`/calendar?week=${selected}`} target="_blank" rel="noreferrer"><UIcon name="popOut" size={11} gold={false} /> Full calendar</a>

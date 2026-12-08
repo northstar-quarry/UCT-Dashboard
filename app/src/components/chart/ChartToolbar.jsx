@@ -1794,7 +1794,7 @@ function ChartToolbar({
 
   return (
     <>
-    <div className={`${styles.toolbar} ${collapsed ? styles.collapsed : ''}`} style={hiddenHost ? { display: 'none' } : prominent ? { opacity: 1 } : undefined}>
+    <div data-chrome="chart-tools" className={`${styles.toolbar} ${collapsed ? styles.collapsed : ''}`} style={hiddenHost ? { display: 'none' } : prominent ? { opacity: 1 } : undefined}>
       {/* ── Tool buttons ── */}
       {/* ⭐ GROUP HAIRLINES (owner 11-16, UCT Signature): a 1px divider sits between
           TOOLS' own groups (its 'sep' markers — lines · shapes · studies · annotation
