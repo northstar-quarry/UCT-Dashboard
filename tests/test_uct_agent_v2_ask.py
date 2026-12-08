@@ -211,3 +211,17 @@ def test_the_v2_telemetry_says_clarify_and_clarified_only_for_a_clarify(monkeypa
     t_clarify, t_answer = tasks[0][2], tasks[1][2]
     assert (t_clarify["disposition"], t_clarify["clarified"]) == ("clarify", True)
     assert (t_answer["disposition"], t_answer["clarified"]) == ("answer", False)
+
+
+def test_a_query_step_the_browser_reports_done_is_still_no_change_for_the_claim_rule(monkeypatch):
+    """review P15: a step's status comes from the browser (a query step may come back "done"); only a NON-query step that is
+    done counts as a change, so a claiming question after it still follows v1's claim rule."""
+    _on(monkeypatch)
+    claim = "I changed the screen to weekly. Which list should I save it to?"
+    c = scripted(resp(tool_use("load_actions", {"names": ["screener__run"]}, "t0")),
+                 resp(tool_use("screener__run", {"target": "sc", "args": {"show": None}}, "t1")),
+                 resp(_ask(claim, [], "t2")))
+    out = run(c, wait_step=waiter({"status": "done", "receipt": "3 rows"}), message="run my screen")
+    env = out["envelope"]
+    assert [(s["mode"], s["status"]) for s in env["steps"]] == [("query", "done")]
+    assert env["question"]["text"] == turn._honest_question(claim) != claim
