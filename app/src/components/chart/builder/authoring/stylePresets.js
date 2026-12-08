@@ -52,6 +52,19 @@ export function presetOps(name, lines) {
   }))
 }
 
+/** A sentence that ASKS FOR A LOOK: a look word plus a restyling frame, and nothing that builds or changes maths.
+ *  ⛔ "simple moving average", "clean up the formula", "print the RSI above 70" name a look word and ask for no look:
+ *  the frame and the maths words keep them on the ordinary path (the model), never a restyle. */
+const LOOK_FRAME = /(^|[^a-z])(make|turn|give|use|keep|go|switch|style|restyle|theme|look|looks|colou?rs?|palette|friendly|safe|mode|scheme|preset)([^a-z]|$)/
+const MATHS_WORDS = /(^|[^a-z])(average|ma|ema|sma|wma|rsi|macd|atr|vwap|bollinger|band|bands|cross|crosses|above|below|when|if|period|length|add|plot|signal|alert|formula|code|script|volume|price|close|open|high|low|marker|markers|condition)([^a-z]|$)/
+export function presetAskOf(text) {
+  const preset = presetFromWords(text)
+  if (!preset) return null
+  const t = text.toLowerCase()
+  if (/[0-9]/.test(t) || MATHS_WORDS.test(t) || !LOOK_FRAME.test(t)) return null
+  return preset
+}
+
 /** Plain-words restyling: the preset a sentence names and its ops for `lines`, or null. */
 export function restyleFromWords(text, lines) {
   const preset = presetFromWords(text)
