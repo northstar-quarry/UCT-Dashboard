@@ -389,9 +389,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "labelUp",
        "pineShape": "shape.labelup",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 0.8
       },
@@ -408,9 +407,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "labelDown",
        "pineShape": "shape.labeldown",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 0.8
       },
@@ -427,9 +425,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "square",
+       "shape": "xcross",
        "pineShape": "shape.xcross",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 0.5
       },
@@ -446,9 +443,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "square",
+       "shape": "xcross",
        "pineShape": "shape.xcross",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 0.5
       },

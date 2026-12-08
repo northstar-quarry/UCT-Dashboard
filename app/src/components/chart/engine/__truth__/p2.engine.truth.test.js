@@ -253,7 +253,7 @@ describe('P2 engine — type authority and gates (items 6, 9, 10, 11, 12, 13, 14
     expect(bad.errors[0].code).toBe('paint:refused')
     const good = applyPatch(d, env({ revision: 0 }, [{ op: 'set_paint', output: 'value', channel: 'bgcolor', color: '#123456' }]))
     expect(good.definition.paints).toEqual(signalPaintsFor('value', { bgcolor: '#123456' }))
-    const shape = applyPatch(d, env({ revision: 0 }, [{ op: 'set_marker', output: 'value', shape: 'cross' }]))
+    const shape = applyPatch(d, env({ revision: 0 }, [{ op: 'set_marker', output: 'value', shape: 'star' }]))   // 3c: cross draws now; Pine has no star
     expect(shape.errors[0].code).toBe('schema:enum')
   })
 

@@ -35985,7 +35985,9 @@ function fillGradientOf(f, ctx) {
     if (node.type === 'call' && node.name === 'color.new') {
       const base = staticColourOf(((node.args || [])[0] || {}).value, env, 0, ctx)
       const tNode = ((node.args || [])[1] || {}).value
-      const t = tNode === undefined ? 0 : alphaNumberOf(tNode, env, ctx)
+      // ⛔ LITERAL TRANSPARENCIES ONLY (no `resolver`): a stop's alpha is never folded through the Resolver, whose
+      // walk spends `budgetSteps` and would move every corpus script's budget (pineProbeReplay.test.js)
+      const t = tNode === undefined ? 0 : alphaNumberOf(tNode, env, ctx ? { ...ctx, resolver: null } : null)
       if (typeof base !== 'string' || !/^#[0-9a-f]{6}$/i.test(base) || !Number.isFinite(t) || t < 0 || t > 100) return null
       return base.toUpperCase() + Math.round(((100 - t) * 255) / 100).toString(16).padStart(2, '0').toUpperCase()
     }
