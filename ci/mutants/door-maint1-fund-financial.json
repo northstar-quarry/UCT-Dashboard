@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (6): a JS company-figure read of the chart's own symbol on a fund is refused at build time by name.",
+  "mutants": [
+    {
+      "id": "MF-1",
+      "mutant": "a fund is never seen",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if not ticker_search_index.is_fund(sym):",
+      "to": "        if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_fund_financial.py",
+      "expectRed": "test_an_own_symbol_financial_read_on_a_fund_is_refused_by_name"
+    },
+    {
+      "id": "MF-2",
+      "mutant": "another symbol's read is refused too",
+      "file": "api/services/script_js_conversation.py",
+      "from": "_OWN_FINANCIAL_ID = re.compile(r\"^EV-F[A-Z]{2}-(?:[QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$\")",
+      "to": "_OWN_FINANCIAL_ID = re.compile(r\"^EV-F[A-Z]{2}-\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_fund_financial.py",
+      "expectRed": "test_control_a_company_or_another_symbols_read_is_left"
+    },
+    {
+      "id": "MF-3",
+      "mutant": "the check is not run in the JS turn",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                problem = fund_financial_problem(source, chart)",
+      "to": "                pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_fund_financial.py",
+      "expectRed": "test_the_check_runs_in_the_js_turn"
+    }
+  ]
+}
