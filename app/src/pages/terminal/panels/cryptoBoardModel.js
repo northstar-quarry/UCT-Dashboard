@@ -17,6 +17,21 @@ export const CRYPTO_WHAT = 'The crypto market board'
 export const CRYPTO_URL = '/api/crypto/markets'
 // (2026-12-06) Every 10 s, was 60 s: with the server's 60 s hold a price could be two minutes old.
 export const CRYPTO_POLL_MS = 10_000
+// (2026-12-08) THE CATCH-UP READ. The server never waits on FMP: a board opened after a quiet spell is answered with
+// the prices it holds (minutes or hours old, or the coin list's own before FMP's first answer) and starts a fresh
+// read in the background, which lands in about a second. The panel showed those old prices for a whole poll (10 s).
+// It now reads once more `CRYPTO_CATCH_UP_MS` after an answer whose prices are older than `CRYPTO_OLD_S`, at most
+// `CRYPTO_CATCH_UP_MAX` times in a row (FMP down: the 10 s poll carries on as before).
+export const CRYPTO_CATCH_UP_MS = 1500
+export const CRYPTO_OLD_S = 25
+export const CRYPTO_CATCH_UP_MAX = 2
+/** Pure: did this answer carry OLD prices (none from FMP yet, or FMP's from more than `CRYPTO_OLD_S` before the
+ *  answer arrived)? `receivedAtMs`: when the answer arrived. A board with no coins has nothing to catch up. */
+export function cryptoPricesOld(board, receivedAtMs) {
+  if (!board || !Array.isArray(board.rows) || !board.rows.length) return false
+  if (board.quotesAsOf == null) return true
+  return Number.isFinite(receivedAtMs) && receivedAtMs / 1000 - board.quotesAsOf > CRYPTO_OLD_S
+}
 export const CRYPTO_MAX_QUERY = 30
 export const CRYPTO_SOURCE = 'CoinGecko (which coins, rank, market value, 24h volume) and FMP (price, move since 00:00 UTC)'
 export const TODAY_TITLE = 'The move since 00:00 UTC (crypto trades around the clock), from FMP'

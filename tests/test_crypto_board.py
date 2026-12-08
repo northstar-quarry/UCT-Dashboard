@@ -135,6 +135,18 @@ def test_a_failed_read_keeps_the_held_batch_and_waits_before_trying_again(monkey
     assert len(cb._spawned_jobs) == 1
 
 
+def test_a_board_opened_before_anything_else_loads_the_pair_list_itself(monkeypatch, fmp, keyed):
+    """Seen on the local preview, 2026-12-08: the board matches each coin to its FMP pair but never asked for FMP's
+    list of pairs. Opened first after a restart (before any chart, search or preload), it showed one coin."""
+    from api import crypto_bars
+    top(monkeypatch, fmp)                                 # both lists read once: the pair list is on disk now
+    with crypto_bars._lock:                               # a new process: nothing has loaded it into memory
+        crypto_bars._listed.clear()
+        crypto_bars._list_state.update({"saved_at": None, "loaded": False, "failed_at": None, "inflight": False})
+    batch(monkeypatch, [])
+    assert [r["pair"] for r in cb.board()["rows"]] == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD", "1INCHUSD"]
+
+
 def test_without_a_top_list_the_board_is_empty_not_an_error(monkeypatch, fmp, keyed):
     batch(monkeypatch, [])
     b = cb.board()

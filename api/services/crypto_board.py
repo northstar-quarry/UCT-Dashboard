@@ -168,11 +168,26 @@ def _live_price(pair: str, q: dict):
     return p, (round((p - opened) / opened * 100.0, 4) if opened else None), src
 
 
+def _ensure_pair_list() -> None:
+    """FMP's list of pairs, loaded for the board itself (from disk once; a background read when it is missing or a
+    day old; never a vendor wait here).
+    ⭐ (2026-12-08, seen on the local preview) The board matches each coin of the top list to its FMP pair, and it
+    never asked for that list: it relied on a chart, a search or the preload having loaded it. Opened first after
+    a restart, the board showed ONE coin (Bitcoin, the built-in pair) until somebody opened a coin's chart."""
+    try:
+        from api import crypto_bars
+        if crypto_bars.enabled():
+            crypto_bars._ensure_list()
+    except Exception as e:                        # noqa: BLE001 - the board answers with what is held
+        logger.warning("[crypto_board] pair list ensure failed: %s", type(e).__name__)
+
+
 def board() -> dict:
     """The board: every matched coin of the top list, biggest first. Never waits on a vendor."""
     from api.services import crypto_markets as cm
     now = _now()
     cm.ensure()
+    _ensure_pair_list()
     _kick(now)
     by_pair = cm.mapping()["by_pair"]
     with _lock:
