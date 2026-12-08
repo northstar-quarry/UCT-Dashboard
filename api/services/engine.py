@@ -3122,7 +3122,7 @@ def get_uct20_portfolio_warm() -> dict | None:
         `/data/wire_data.json` (23h TTL), and `_load_wire_data()` above falls
         back to reading that same file. So `wire_data` is warm on a fresh pod.
       * NOTHING warms `uct20_portfolio` itself. It is absent from `main.py`'s
-        `_warm_dashboard_caches` roster, and `/api/push` INVALIDATES it on every
+        boot dashboard warm chain, and `/api/push` INVALIDATES it on every
         morning wire push (see push.py's `INVALIDATE_KEYS`) while re-setting
         `wire_data`. So the key is cold on a fresh pod AND cold again after
         every wire run, until some unrelated request happens to call the

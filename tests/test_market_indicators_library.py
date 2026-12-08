@@ -751,7 +751,7 @@ def test_disabling_the_cboe_refresh_does_not_disable_the_availability_warm():
     import api.main as main
     src = inspect.getsource(main)
     i = src.index("_market_indicator_jobs")
-    block = src[i:i + 1400]
+    block = src[i:i + 1600]   # 1400 until the quiet-start line (2026-12-08) moved the warm past it
     w = block.index("warm_availability")
     c = block.index('MARKET_INDICATORS_CBOE_REFRESH')
     # the warm must sit OUTSIDE the cboe flag's block — i.e. after it, not nested under
