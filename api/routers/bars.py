@@ -1690,11 +1690,11 @@ def _serve_bars_impl(
             # resolve to None here, so a symbol whose inputs do not exist yet cannot be
             # charted no matter what a stale client asks for.
             from api.services import breadth_symbols as _breadth_syms
-            from api.services import delisted_registry as _delisted
             _is_breadth = _breadth_syms.is_breadth_symbol(ticker)
             _is_mkt_ind = (not _is_breadth) and _is_market_indicator(ticker)
             _is_seed = (not _is_breadth) and (not _is_mkt_ind) and _is_pine_seed(ticker)
-            _drec = None if (_is_breadth or _is_mkt_ind or _is_seed) else _delisted.resolve(ticker)
+            # (a dead record for a symbol that trades again is no record: bars_fetch.delisted_serve_record)
+            _drec = None if (_is_breadth or _is_mkt_ind or _is_seed) else _bars_fetch.delisted_serve_record(ticker)
             if not (_is_breadth or _is_mkt_ind or _is_seed or _drec):
                 # Bar contract: the series meta is read BEFORE the rows, so an answer's
                 # rows are never older than the `series_rev` they carry.
