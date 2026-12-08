@@ -18722,7 +18722,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                                "this answer builds nothing. " + BUILD_QUESTION_RULE)
             # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW answered in words only is asked again as a built
             # readout (`LIVE_VALUE_RULE`); the last attempt ships as it is
-            if (envelope.get("disposition") == "answer" and not soft_final and not picture
+            if (envelope.get("disposition") == "answer" and not picture and not soft_final
                     and live_value_ask(message)):
                 raise _Refused(LIVE_VALUE_GATE, "the member asked what a value is NOW and this answer builds nothing. "
                                + LIVE_VALUE_RULE)
