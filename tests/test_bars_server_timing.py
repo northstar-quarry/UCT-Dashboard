@@ -66,8 +66,10 @@ def test_layer_sqlite_on_fresh_stored_rows(fresh, monkeypatch):
     by test_layer_stale_swr_on_daily_rows below). This test previously stored a
     daily row and asserted 'sqlite', which that policy made impossible.
     """
-    import time
-    now = int(time.time())
+    # (2026-12-08) bars_fetch's clock pinned in session (`tests/bars_pinned_clock.py`): overnight the stored row is
+    # no longer fresh by the hour and the layer read "cold-bg" on every merge-queue run
+    from tests.bars_pinned_clock import pin_bars_clock
+    now = int(pin_bars_clock(monkeypatch))
     rows = [{"t": now, "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 10}]
     bars_sqlite.put_bars("AAPL", "5", rows)
     monkeypatch.setattr(bars_fetch, "_needs_fresh", lambda *a, **k: False)

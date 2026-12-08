@@ -26,6 +26,7 @@
       "app/src/components/chart/builder/authoring/crossContext.json",
       "app/src/components/chart/builder/authoring/patchSchema.json",
       "app/src/components/chart/builder/authoring/preflightRules.json",
+      "app/src/components/chart/builder/authoring/styleCapabilities.json",
       "app/src/components/chart/engine/ast/barIndexShift.js",
       "app/src/components/chart/engine/ast/budget.js",
       "app/src/components/chart/engine/ast/callExpansions.js",

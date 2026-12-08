@@ -2597,6 +2597,8 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
     while not rules and time.monotonic() < deadline:
         await asyncio.sleep(1.0)
         rules = await asyncio.to_thread(bcd.queued)
+    # one at a time (owner 2026-12-07): the runner asks again after each, so a column kept meanwhile goes next
+    rules = rules[:1]
     out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
     if meta and rules:
         m = await asyncio.to_thread(bc._static_meta)
@@ -2608,6 +2610,7 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
 @router.post("/api/breadth-monitor/custom/internal/history")
 async def post_breadth_custom_internal_history(request: Request, _auth: None = Depends(require_push_secret)):
     """The runner posts a metric's history a year at a time, and its state. PUSH_SECRET-gated."""
+    import asyncio
     from api.services import breadth_custom_daily as bcd
     body = await _json_body(request)
     key = str(body.get("key") or "")
@@ -2616,6 +2619,10 @@ async def post_breadth_custom_internal_history(request: Request, _auth: None = D
     st = bcd.status(key)
     if not st.get("state"):
         raise HTTPException(status_code=404, detail="unknown metric")
+    if body.get("state") == "running" and await asyncio.to_thread(bcd.yield_to_kept, key):
+        # (owner 2026-12-07) a history the builder started early, nobody kept yet, while a kept column waits: stop
+        # it. The runner's error path posts "failed" (now an unknown key, ignored) and asks the queue again.
+        raise HTTPException(status_code=409, detail="superseded")
     rows = []
     for r in body.get("rows") or []:
         if (isinstance(r, list) and len(r) == 2 and isinstance(r[0], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[0])

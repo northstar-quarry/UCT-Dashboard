@@ -6273,9 +6273,10 @@ def check_mixed_scale(envelope: Mapping[str, Any]) -> None:
 SELF_VERIFY_GATE = next(g for g in GUARD_REFUSALS if g.endswith(":self-verify"))
 
 
-def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> None:
-    """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line."""
-    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any, working: Any = None) -> None:
+    """The run's findings, sent back once (the repair names them); on the last attempt the patch ships with the line.
+    A new build and (2026-12-08) an edit that carried the browser's whole working formula (``working``) alike."""
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
     if not verdict.findings:
         return
     refused = _Refused("envelope:self-verify",
@@ -6286,9 +6287,10 @@ def check_self_verify(envelope: Mapping[str, Any], message: Any, chart: Any, vie
     raise refused
 
 
-def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any) -> List[str]:
+def self_verified_notes(envelope: Mapping[str, Any], message: Any, chart: Any, view: Any,
+                        working: Any = None) -> List[str]:
     """The factual line of a CLEAN run (counts and dates from the run, never the model), or nothing."""
-    verdict = door_self_verify.verify_formula(envelope, message, chart, view)
+    verdict = door_self_verify.verify_formula(envelope, message, chart, view, working=working)
     line = door_self_verify.line_for(verdict) if verdict.ok else None
     return [line] if line else []
 
@@ -15167,8 +15169,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
              conversation_id: Any = None, examples: Any = False,
              browser_refusal: Any = None, memory: Any = None, accepts: Any = None,
              saved: Any = None, addable: Any = None, script_refusal: Any = None,
-             image: Any = None, readings: Any = None, script: Any = None) -> Dict[str, Any]:
+             image: Any = None, readings: Any = None, script: Any = None, working: Any = None) -> Dict[str, Any]:
     """One conversational turn. NEVER raises.
+
+    ⭐⭐ (2026-12-08) ``working`` is the browser's WHOLE working formula (untrusted, bounded by
+    `door_self_verify.working_of`): an edit's patch is applied to it and run on the chart's bars like a new build.
 
     ⭐⭐ (2026-12-02) ``script`` is the WORKING SCRIPT a follow-up changes (``{lane: "pine"|"js", source, name}``,
     untrusted): the script answer this conversation last gave, or a saved script indicator opened to be changed. It is
@@ -15242,7 +15247,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
                                           trace=trace, admin=admin, examples=examples is True,
                                           refused_by_browser=browser_refusal, memory=memory, cancelled=cancelled,
                                           saved=saved, can_add=can_add_built_ins(accepts, addable), image=image,
-                                          readings=readings)
+                                          readings=readings, working=working)
 
             carried_picture = None
             if image is not None and _view_is_empty(view):
@@ -17932,7 +17937,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                    admin: bool = False, examples: bool = False,
                    refused_by_browser: Any = None, memory: Any = None,
                    cancelled: Optional[threading.Event] = None, saved: Any = None,
-                   can_add: frozenset = frozenset(), image: Any = None, readings: Any = None) -> Dict[str, Any]:
+                   can_add: frozenset = frozenset(), image: Any = None, readings: Any = None,
+                   working: Any = None) -> Dict[str, Any]:
     trace = trace if trace is not None else {}
     try:
         message, view, state, turns = _bounded_inputs(message, view, authoring, snippets)
@@ -18405,12 +18411,12 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             if scale_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *scale_softened) if x)
             verify_softened: List[str] = []                     # ⭐⭐ (2026-12-07) run on the chart's own bars
-            envelope = fail_soft(envelope, check_self_verify, message, chart, view,
+            envelope = fail_soft(envelope, check_self_verify, message, chart, view, working,
                                  final=soft_final or verify_repaired, softened=verify_softened)
             if verify_softened:
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), *verify_softened) if x)
             else:
-                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view))
+                envelope = _with_soft_notes(envelope, self_verified_notes(envelope, message, chart, view, working))
             if final and door_readings.asked_about(envelope, message):
                 trace["softened"] = ",".join(x for x in (trace.get("softened"), door_readings.GATE) if x)
             door_readings.check_questions(envelope, message,     # a word with one stated reading is built, not asked
@@ -18562,7 +18568,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             "model": dc.MODEL,
             **({"softened": trace["softened"].split(",")} if trace.get("softened") else {}),
             **({"verified": verified_facts} if (verified_facts := door_self_verify.public_facts(
-                door_self_verify.verify_formula(envelope, message, chart, view))) else {}),
+                door_self_verify.verify_formula(envelope, message, chart, view, working=working))) else {}),
         }
 
     refused = last or _Refused("model:no-tool", "no patch in the answer")
