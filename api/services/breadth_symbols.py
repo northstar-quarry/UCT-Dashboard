@@ -1408,7 +1408,8 @@ def _kick_series_refresh(sym: str, metric: str,
             _bg_inflight.discard(key)
 
 
-def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional[int] = None) -> dict:
+def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional[int] = None,
+                       to: Optional[str] = None) -> dict:
     """Serve close-to-close OHLC candles for a breadth pseudo-ticker — CACHE-FIRST.
 
     Returns {ticker, tf, bars:[{t,o,h,l,c,v}]} with `t` a 'YYYY-MM-DD' string. The SEALED
@@ -1441,7 +1442,7 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional
         sym = (row.get("symbol") or sym).upper()
 
     if intraday_min:
-        return _intraday_response(req_sym, tf, universe, metric, intraday_min, bars, since)
+        return _intraday_response(req_sym, tf, universe, metric, intraday_min, bars, since, to=to)
 
     cache = _breadth_cache
     now = time.time()
@@ -1526,18 +1527,20 @@ def build_breadth_bars(sym: str, tf: str = "D", bars: int = 400, since: Optional
 
 
 def _intraday_response(req_sym: str, tf: str, universe: str, metric: str, minutes: int, bars: int,
-                       since: Optional[int]) -> dict:
+                       since: Optional[int], to: Optional[str] = None) -> dict:
     """⭐ (2026-12-04, owner) INTRADAY CANDLES FOR A BREADTH SERIES: 1m from the minute record
     (`breadth_minute_bars`, every live tip reading folded into its minute), 5/15/30/60 aggregated from it.
 
-    Going forward only: a session the record did not see has no intraday bars (no backfill). `t` is unix SECONDS,
+    (2026-12-07, owner) PAST SESSIONS come from the published intraday history (`breadth_minute_history`, the
+    frozen history's own minute path), merged by `breadth_minute_bars.merged_series`; `to` (the chart's scroll-back
+    window, YYYY-MM-DD) ends the answer at that date so scrolling left reaches it. `t` is unix SECONDS,
     the bucket start, exactly what every other intraday lane of `/api/bars` emits. `since` (the client's tail poll)
     returns only bars at/after it, marked `delta`. `live` says whether the newest candle is forming right now
     ('live'), forming but no longer fed ('stale') or done ('closed'); the chart ticks only on 'live'.
     `adv_decline_cum` has no minute record of its own and serves none."""
     from api.services import breadth_minute_bars as _bmb
     from api.services import breadth_tip as _tip
-    got = _bmb.bars(universe, metric, minutes, limit=bars or 400)
+    got = _bmb.bars(universe, metric, minutes, limit=bars or 400, to=to)
     out = got["bars"]
     res = {"ticker": req_sym, "tf": tf, "bars": out, "live": got["live"], "provisional": got["provisional"],
            "intraday_as_of": got["as_of"], "newest_bar_is_forming": got["live"] == "live"}

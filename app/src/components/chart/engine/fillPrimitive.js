@@ -220,6 +220,23 @@ function groupsAt(upper, lower, colors, from, to, xAt, yUAt, yLAt) {
 // and therefore every on-canvas pixel — is unchanged. A run that does not cross
 // the cut is not touched at all, and the destination-out erase of a polygon that
 // is entirely off-canvas cleared nothing.
+/**
+ * ⭐⭐ VISUAL STEP 4 (2026-12-08) — PINE'S GRADIENT FILL, AS A CANVAS GRADIENT. `fill(p1, p2, top_value, bottom_value,
+ * top_color, bottom_color)` paints `top_color` at the price `top_value` and `bottom_color` at `bottom_value`, blended
+ * between and held flat beyond (a canvas gradient pads its end colours, as Pine does). Null when a price has no pixel.
+ * @param {{topValue:number, bottomValue:number, topColor:string, bottomColor:string}} g
+ */
+export function gradientFillStyle(ctx, g, priceToY) {
+  if (!g || typeof ctx.createLinearGradient !== 'function') return null
+  const y0 = priceToY(g.topValue)
+  const y1 = priceToY(g.bottomValue)
+  if (!Number.isFinite(y0) || !Number.isFinite(y1) || y0 === y1) return null
+  const grad = ctx.createLinearGradient(0, y0, 0, y1)
+  grad.addColorStop(0, g.topColor)
+  grad.addColorStop(1, g.bottomColor)
+  return grad
+}
+
 export const EDGE_PAD_PX = 8
 export const EDGE_BARS = 3
 
@@ -723,6 +740,11 @@ export function createFillPrimitive(initial) {
     const dynamic = !!(colors && colors.length)
     ctx.save()
     if (!dynamic) ctx.fillStyle = fillPaint(opts.color, opts.opacity) || opts.color
+    // ⭐⭐ visual step 4 — a Pine gradient fill: one vertical gradient for the whole frame, between its two prices
+    if (!dynamic && opts.gradient && series) {
+      const g = gradientFillStyle(ctx, opts.gradient, (p) => { try { return series.priceToCoordinate(p) } catch { return null } })
+      if (g) ctx.fillStyle = g
+    }
     for (const group of groups) {
       if (dynamic) ctx.fillStyle = group.color
       const style = ctx.fillStyle

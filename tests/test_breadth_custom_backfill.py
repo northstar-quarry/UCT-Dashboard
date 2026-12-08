@@ -275,3 +275,22 @@ def test_saving_a_metric_queues_its_history(root, monkeypatch):
     monkeypatch.setattr(rm, "_custom_mine", lambda uid: {})
     m = asyncio.run(rm.post_breadth_custom(Req(), {"id": 7}))
     assert bcd.status(bc.rule_key(m["rule"]))["state"] == "queued"
+
+
+def test_the_newest_windows_are_small_so_the_rows_on_screen_land_first():
+    """(owner 2026-12-08) the last quarter, then the last year, then big blocks; every session once, newest first."""
+    w = cbf._windows(10, 4772, 1000)
+    assert w[0] == (4772 - 63, 4772) and w[1] == (4772 - 63 - 250, 4772 - 63)
+    assert all(e - s == 1000 for s, e in w[2:-1]) and w[-1][0] == 10
+    assert [e for _, e in w[1:]] == [s for s, _ in w[:-1]]               # contiguous, no gap, no overlap
+    assert cbf._windows(10, 40, 1000) == [(10, 40)]                       # a short history is one window
+    assert cbf._windows(10, 10, 1000) == []
+
+
+def test_a_failed_poll_says_which_status_and_what_the_website_answered():
+    """(owner 2026-12-08) "poll failed: HTTPError" an hour apart all night said nothing to act on."""
+    import io
+    import urllib.error
+    e = urllib.error.HTTPError("https://x/api", 502, "Bad Gateway", {}, io.BytesIO(b'{"detail":"upstream"}'))
+    assert cbf._why(e) == 'HTTP 502 Bad Gateway {"detail":"upstream"}'
+    assert cbf._why(TimeoutError("timed out")) == "TimeoutError: timed out"

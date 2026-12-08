@@ -1,7 +1,7 @@
 // ⭐⭐ (2026-12-04, capability matrix B0060) A JAVASCRIPT INDICATOR'S MARKER TAKES ITS OWN SHAPE. The formula lane draws a
 // circle, a square or an arrow; a JavaScript marker was always the arrow at the bar, so "put a blue dot when ..." as a
-// JavaScript indicator drew an arrow. `shape` is one of the four the chart draws (a triangle is drawn as an arrow, and
-// the lane's contract says so); any other spelling keeps the arrow.
+// JavaScript indicator drew an arrow. `shape` is one of the twelve the chart draws (3c, 2026-12-08: the glyph primitive
+// draws the eight LWC cannot, and the lane's contract lists all twelve); any other spelling keeps the arrow.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import fs from 'fs'
 import path from 'path'
@@ -42,7 +42,7 @@ describe('a JavaScript marker draws the shape it declares', () => {
     expect('shape' in markerOf('triangle').meta).toBe(false)
   })
 
-  it('the four shapes are the chart\'s own list, and the lane is told them', () => {
+  it('the shapes are the chart\'s own list, and the lane is told them', () => {
     expect([...MARKER_SHAPES]).toEqual([...SCHEMA_SHAPES])
     for (const s of MARKER_SHAPES) expect(CONTRACT).toContain(`'${s}'`)
     expect(plotsFromScriptMeta({ outputs: { m: { type: 'marker', position: 'above', shape: 'square' } } },
