@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { installSymbolIds } from '../data/barStore/types'
 
 // Catalog of the UCT breadth pseudo-tickers (UCTA50 = % above 50-day MA, etc.).
 // Fetched once from /api/breadth-symbols and cached module-wide, so the chart can
@@ -129,6 +130,12 @@ export function canonicalBreadthSymbol(sym, rec) {
   if (!sym || !rec || !rec.symbol) return sym
   return String(rec.symbol).toUpperCase() === String(sym).toUpperCase() ? sym : String(rec.symbol)
 }
+
+// (2026-12-08) the bar store's keys follow the same mapping (`barStore/types.installSymbolIds`): one entry, one fetch, per series
+installSymbolIds({
+  canonical: (s) => canonicalBreadthSymbol(s, breadthRecord(s)),
+  isBreadth: (s) => symbolFamily(s) === 'breadth',
+})
 
 /**
  * The LIBRARY row for a symbol (`unit`, `domain`, `presentation`, `description`…), or null.
