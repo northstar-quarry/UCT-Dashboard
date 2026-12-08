@@ -72,6 +72,16 @@
     "its payload key is an explicit false when off (tests/test_feature_status.py)."
   ],
   "flags": {
+    "UCT_AGENT_TARGET_ROLES_ENABLED": {
+      "repo": "uct-dashboard",
+      "read_at": "api/services/uct_agent/turn.py::target_roles_enabled (via agent_config `target_roles`; exactly '1' is on)",
+      "kind": "config",
+      "status": "pending",
+      "where": [],
+      "since": "2026-12-08",
+      "default": "unset (off)",
+      "note": "Both planners. When '1', /api/agent/config carries `target_roles: true` and the browser checks a model plan's chart writes against the chart ROLES the existing readers already read (conversation.chartRoles: MATCH_RE / MATCH2_RE / COPY_RE and their own chart resolution) and the plan's own structure (a capability's argRefs.from IS the reference); no new words (app/src/agent/targetRoles.js). R1: a source-taking op whose target chart is its own `from` (a copy onto itself). R2: the whole message is a match sentence and the plan writes the chart named only as the reference. R3: a copy op whose target is not a destination the words name, or whose `from` is one. v1 model path: R1 refused, R2/R3 asked (targets first, a pick re-aims the plan). v2 (with UCT_AGENT_V2_TARGET_CHECK_ENABLED too): the role verdict comes first in the target check; R1 and a unique target are HARD, else SOFT. Bare 'like' / 'the same as' are NOT covered (no existing reader). Unset or any other value: the key is ABSENT and both planners are unchanged. PENDING: built dark. Rails: tests/test_uct_agent_target_roles.py, app/src/agent/agentTargetRoles.test.jsx. ARM: railway variables --service web --set UCT_AGENT_TARGET_ROLES_ENABLED=1. OFF: delete the variable, then redeploy and confirm from the pod."
+    },
     "UCT_AGENT_V2_TARGET_CHECK_ENABLED": {
       "repo": "uct-dashboard",
       "read_at": "api/services/uct_agent/turn_v2.py::target_check_mode (exactly '1' is on; UCT_AGENT_V2_TARGET_CHECK_INSIST exactly 'apply' = apply, else card)",

@@ -249,6 +249,14 @@ def schema_problems(node: Any, path: str = "args", depth: int = 0) -> list[str]:
 #: entry's `choose` ("Use it for: … Not for: …") is kept and printed on the action's catalog line (planner v1, v2, lean). It
 #: changes model-facing text, so it is off by default; off, validate_manifest drops `choose` and every catalog line is master's.
 CHOOSE_LINES_ENV = "UCT_AGENT_CHOOSE_LINES"
+#: TARGET vs REFERENCE (2026-12-08, C:/w/pl-notes/TARGET-VS-REFERENCE-1208.md): the browser's role check on a model plan's chart
+#: writes (R1 a copy onto itself; R2 a "make X match Y" plan that writes Y; R3 a copy op that misses the named destination) —
+#: v1's model path asks / refuses, v2's target check refuses the step. Exactly "1" = on; off, the config key is ABSENT.
+TARGET_ROLES_ENV = "UCT_AGENT_TARGET_ROLES_ENABLED"
+
+
+def target_roles_enabled() -> bool:
+    return os.environ.get(TARGET_ROLES_ENV, "") == "1"
 
 
 def choose_lines_enabled() -> bool:
