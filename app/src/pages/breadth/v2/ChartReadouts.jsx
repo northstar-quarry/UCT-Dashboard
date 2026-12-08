@@ -43,7 +43,8 @@ function useViewOr(store, fallback) {
 const tone = v => (!isNum(v) || v === 0 ? sig.flat : v > 0 ? sig.up : sig.down)
 
 /** The legend row. `items`: [{key, label, colour, price}] — price rows read % changes. */
-export function ChartLegend({ items, valuesByKey, viewStore, fallback, hoverStore, hoverN = 5, hidden, onToggle, windowDelta = true }) {
+export function ChartLegend({ items, valuesByKey, viewStore, fallback, hoverStore, hoverN = 5, hidden, onToggle, windowDelta = true,
+  editing = null, onEditStyle = null, renderEditor = null }) {
   const view = useViewOr(viewStore, fallback)
   const hover = useStore(hoverStore)
   const end = view?.end ?? -1
@@ -73,7 +74,7 @@ export function ChartLegend({ items, valuesByKey, viewStore, fallback, hoverStor
           }
         }
         const off = hidden.has(item.key)
-        return (
+        const button = (
           <button
             key={item.key}
             type="button"
@@ -83,7 +84,7 @@ export function ChartLegend({ items, valuesByKey, viewStore, fallback, hoverStor
             className={`${styles.legendItem} ${off ? styles.legendOff : ''}`}
             onClick={() => onToggle(item.key)}
           >
-            <span className={styles.swatch} style={{ background: item.colour }} aria-hidden="true" />
+            {!onEditStyle && <span className={styles.swatch} style={{ background: item.colour }} aria-hidden="true" />}
             <span className={styles.legendName}>{item.label}</span>
             <span className={styles.legendValue}>{point ? formatValue(Math.round(point.value * 100) / 100) : '—'}</span>
             {delta !== null && (
@@ -92,6 +93,19 @@ export function ChartLegend({ items, valuesByKey, viewStore, fallback, hoverStor
               </span>
             )}
           </button>
+        )
+        if (!onEditStyle) return button
+        // (owner 2026-12-08) the color dot opens the line's look; the name still hides / shows it
+        return (
+          <span key={item.key} className={styles.legendSlot}>
+            <button type="button" className={styles.swatchBtn} aria-label={`${item.label} line style`}
+                    aria-expanded={editing === item.key} title="Color, opacity, line style, area"
+                    data-testid={`v2-style-${item.key}`} onClick={() => onEditStyle(editing === item.key ? null : item.key)}>
+              <span className={styles.swatch} style={{ background: item.colour }} aria-hidden="true" />
+            </button>
+            {button}
+            {editing === item.key && renderEditor?.(item)}
+          </span>
         )
       })}
     </div>
