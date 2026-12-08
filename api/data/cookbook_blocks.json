@@ -93,7 +93,12 @@
     "avwap",
     "vwap from",
     "vwap since",
-    "vwap anchored"
+    "vwap anchored",
+    "earnings vwap",
+    "earnings avwap",
+    "vwap from the last earnings",
+    "vwap from earnings",
+    "avwap from earnings"
    ],
    "structure": [
     "sum from an anchor",
@@ -104,8 +109,8 @@
      "type": "date|condition"
     }
    },
-   "contract": "Volume-weighted average of hlc3 summed from the anchor BAR itself (a pivot anchor is summed from the pivot bar, not the confirmation bar).",
-   "formula": "avwap(<epoch ms>) for a date; vwapAnchor(hlc3, <condition>, volume) for an event",
+   "contract": "hlc3 x volume summed from the anchor BAR itself. 'The last/latest earnings' = ONE anchor: the first bar EV-FRL-D0 is known (nothing drawn before it); 'each earnings' restarts where EV-FRD-D0 falls. Bands: one 0/1 show setting per band pair. Say the anchor: a before-the-open report anchors on its own session, any other on the session after.",
+   "formula": "avwap(<epoch ms>) for a date; vwapAnchor(hlc3, <condition>, volume) for an event; latest earnings: vwapAnchor(hlc3, !na(sym('EV-FRL-D0', close)) && na(sym('EV-FRL-D0', close)[1]), volume), band show1 > 0 ? avw + 1 * vwapAnchorDev(<same args>) : na",
    "pine_recipe": "anchored-vwap-date",
    "js": "const s = bar.state, src = (bar.high + bar.low + bar.close) / 3\nif (anchorHit) { s.pv = 0; s.v = 0 }\nif (s.v !== undefined) { s.pv += src * bar.volume; s.v += bar.volume }\nconst avwap = s.v ? s.pv / s.v : null"
   },

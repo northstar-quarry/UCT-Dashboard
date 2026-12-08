@@ -1,0 +1,62 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "h2h 2026-12-08 H12: an anchored VWAP from the LAST earnings anchors one report (EV-FRL-D0, `latest_report_day`), and a report the earnings calendar gives as before the open anchors on its own session (`ANCHOR_SERIES`), every other report and read on the session after. Each break must turn tests/test_h2h_earnings_anchor.py red.",
+ "mutants": [
+  {
+   "id": "EA1",
+   "mutant": "a before-the-open report anchors on the session after (the timing is ignored)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "bmo = series in ANCHOR_SERIES and str(hours.get(d.isoformat()) or \"\").strip().lower() == \"bmo\"",
+   "to": "bmo = False",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA2",
+   "mutant": "every report read (the reported EPS too) moves to the report session",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "bmo = series in ANCHOR_SERIES and str(hours.get(d.isoformat()) or \"\").strip().lower() == \"bmo\"",
+   "to": "bmo = str(hours.get(d.isoformat()) or \"\").strip().lower() == \"bmo\"",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA3",
+   "mutant": "the latest read keeps every report (restarts at each)",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "    if series in LATEST_ONLY and out:",
+   "to": "    if False and out:",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA4",
+   "mutant": "the latest read keeps the file's last row, not the newest report",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        out.sort(key=lambda p: p[\"periodEnd\"])\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA5",
+   "mutant": "the field never hands the calendar sessions to the read",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        pts = report_points(s, earn, hours)",
+   "to": "        pts = report_points(s, earn)",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA6",
+   "mutant": "an after-the-close or during-session report is treated as before the open",
+   "file": "api/services/pine_financial_uct.py",
+   "from": ".strip().lower() == \"bmo\"",
+   "to": ".strip().lower() in (\"bmo\", \"amc\", \"dmh\")",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA7",
+   "mutant": "the cookbook stops handing the one-anchor latest-earnings formula",
+   "file": "api/data/cookbook_blocks.json",
+   "from": "latest earnings: vwapAnchor(hlc3, !na(sym('EV-FRL-D0', close))",
+   "to": "latest earnings: vwapAnchor(hlc3, !na(sym('EV-FRD-D0', close))",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  }
+ ]
+}

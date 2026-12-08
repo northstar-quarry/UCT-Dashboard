@@ -511,7 +511,11 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
         earn = docs.get("earnings")
         if isinstance(earn, dict) and earn.get("notReported"):
             return finish(block, [], "a fund reports no earnings")
-        pts = report_points(s, earn)
+        # ⭐⭐ (2026-12-08 h2h H12) the calendar's session of each past report (`pine_financial_more.read_timing`): a
+        # report made BEFORE THE OPEN is known on its own session by the anchor reads (``ANCHOR_SERIES``)
+        timing = (docs.get("more") or {}).get("timing") if isinstance(docs.get("more"), dict) else None
+        hours = timing.get("hours") if isinstance(timing, dict) and isinstance(timing.get("hours"), dict) else None
+        pts = report_points(s, earn, hours)
     else:
         pts = []
     return finish(block, pts, _why(kind))
@@ -574,6 +578,14 @@ SCHEDULE_MAX_AGE_S = 36 * 3600
 #: chart derives the days since it and the move across it from its own daily bars (`pineFinancial.js::deriveReportField`)
 REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate"}
 _EPOCH = date(1970, 1, 1)
+#: ⭐⭐ (2026-12-08 h2h H12) The reads an earnings ANCHOR is drawn from (the days since a report). Their report is known
+#: on its OWN session when UCT's earnings calendar says it came before the open (``bmo``): it was public before that
+#: session's first trade, so the session after would anchor one session late. Any other report (after the close,
+#: during the session, or no session given) stays known from the session AFTER its date.
+ANCHOR_SERIES = frozenset({"report_day", "latest_report_day"})
+#: ⭐⭐ (2026-12-08 h2h H12) ``latest_report_day``: the LATEST reported quarter only, so a line anchored on it starts at
+#: that report and draws nothing before it (an "anchored VWAP from the last earnings" anchors ONE report, never each).
+LATEST_ONLY = frozenset({"latest_report_day"})
 
 
 def read_earnings(sym: str) -> Optional[dict]:
@@ -589,14 +601,19 @@ def read_earnings(sym: str) -> Optional[dict]:
     return fam if isinstance(fam, dict) else None
 
 
-def report_points(series: str, earn: Optional[dict]) -> list[dict]:
+def report_points(series: str, earn: Optional[dict], hours: Optional[dict] = None) -> list[dict]:
     """One point per REPORTED quarter, oldest first: known from the session after its report date (``_after_day``: the
     time of day is not held), carried until the next report (no ``staleFrom``: a report stays the latest until another
     is made, as `request.earnings` carries it). ``v`` is the row's value (a report with no estimate held is a GAP for the
-    estimate series), or the report date's day number for a derived series."""
+    estimate series), or the report date's day number for a derived series.
+
+    ⭐⭐ (2026-12-08 h2h H12) An anchor read (``ANCHOR_SERIES``) whose report ``hours`` (the earnings calendar's session
+    per report date, `pine_financial_more.read_timing`) gives as before the open (``bmo``) is known from that date's
+    OWN session (its close instant, `_close_instant`). ``latest_report_day`` keeps the newest report only."""
     if not isinstance(earn, dict) or earn.get("state") not in ("ok", "unavailable"):
         return []
     pf = _pf()
+    hours = hours if isinstance(hours, dict) else {}
     out = []
     for r in earn.get("rows") or []:
         if not isinstance(r, dict):
@@ -604,13 +621,17 @@ def report_points(series: str, earn: Optional[dict]) -> list[dict]:
         d = _day(r.get("date"))
         if d is None:
             continue
-        t = _after_day(d)
+        bmo = series in ANCHOR_SERIES and str(hours.get(d.isoformat()) or "").strip().lower() == "bmo"
+        t = _close_instant(d) if bmo else _after_day(d)
         kf = pf.known_from(t)
         if kf is None:
             continue
         v = _num(r.get(REPORT_VALUES[series])) if series in REPORT_VALUES else float((d - _EPOCH).days)
         out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": d.isoformat(),
                     "method": "gap" if v is None else "direct", "staleFrom": None})
+    if series in LATEST_ONLY and out:
+        out.sort(key=lambda p: p["periodEnd"])
+        return out[-1:]
     return out
 
 
