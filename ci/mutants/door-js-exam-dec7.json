@@ -42,8 +42,8 @@
       "id": "JX-5",
       "mutant": "the drawing cap is never said",
       "file": "api/services/script_js_conversation.py",
-      "from": "    if not cap or re.search(",
-      "to": "    if True or re.search(",
+      "from": "        return text if said_n else (",
+      "to": "        return text if True else (",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_lane_exam_dec7.py",
       "expectRed": "a_drawing_cap_that_cuts_history_is_said"
     },
