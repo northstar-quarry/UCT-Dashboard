@@ -24,6 +24,7 @@ from api.services import data_catalogue
 from api.services import cookbook
 from api.services import door_self_verify
 from api.services import output_budget
+from api.services import script_reply
 from api.services import own_data_units
 from api.services import style_capabilities
 
@@ -56,9 +57,15 @@ TOOL = {
                                             "and send no source; the program stays exactly as it is, and a change the "
                                             "member did not ask for is offered, never made. unsupported: it cannot be "
                                             "built here.")},
+            # ⭐⭐ (2026-12-07, empty-reply class) `reply` BEFORE the code: written last, after a long script, it came back
+            # empty; generated first, the model states the rule before it spends its budget on code
+            "reply": {"type": "string", "minLength": 1,
+                      "description": ("REQUIRED and never empty; write it FIRST, before the program. Two or three plain "
+                                      "sentences for the member: what it draws, the key rule it follows (when it marks, "
+                                      "fills, groups or resets), whether it repaints or reads another timeframe with "
+                                      "look-ahead, and any ambiguity resolved.")},
             "name": {"type": "string", "description": "a short indicator name"},
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
-            "reply": {"type": "string", "description": "two or three plain sentences for the member"},
             # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
             "estimates": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": ("EVERY number this build estimates, models or stands in for instead of "
@@ -249,30 +256,69 @@ DRAWING_CAP_NOTE = ("It keeps only the newest {n} {noun} on the chart: older one
                     "history further back is not marked.")
 
 
-def drawing_cap_of(source: Any) -> Optional[Tuple[int, str]]:
-    """``(n, noun)`` when the program keeps at most n drawings by removing the oldest, else None. Never raises."""
+#: ⭐⭐ (2026-12-08 exam) A CAP SET BY AN INPUT IS A CAP TOO: ``labels.length > bar.input.maxLabels`` (or a const holding
+#: it) with the oldest removed dropped drawings past the input's default and nothing said so. Its number is the input's
+#: declared default, and the reply names the setting.
+_CAP_INPUT_TEST = re.compile(r"\b(\w*)\s*\.\s*length\s*>=?\s*(?:bar\s*\.\s*input\s*\.\s*([A-Za-z_]\w*)|([A-Za-z_]\w*))\b(?!\s*[.(\[])")
+DRAWING_CAP_INPUT_NOTE = ("It keeps only the newest {n} {noun} on the chart (setting: {setting}): older ones are removed as "
+                          "new ones are drawn, so history further back is not marked.")
+
+
+def _cap_noun(name: str) -> str:
+    name = (name or "").lower()
+    return ("labels" if "label" in name or "lbl" in name else "lines" if "line" in name
+            else "boxes" if "box" in name else "drawings")
+
+
+def _input_default(code: str, setting: str) -> Optional[int]:
+    m = re.search(r"\b" + re.escape(setting) + r"\s*:\s*\{[^{}]*?\bdefault\s*:\s*(\d{1,5})\b", code)
+    return int(m.group(1)) if m else None
+
+
+def drawing_cap_setting(source: Any) -> Optional[Tuple[int, str, Optional[str]]]:
+    """``(n, noun, setting)`` when the program keeps at most n drawings by removing the oldest: ``setting`` is the
+    input that sets n (its declared default), or None for a literal n. Never raises."""
     try:
         code = _code_views(source)[1] if isinstance(source, str) else ""
         for m in _CAP_TEST.finditer(code):
+            if _REMOVAL.search(code[m.end():m.end() + 160]):
+                return int(m.group(2)), _cap_noun(m.group(1) or ""), None
+        for m in _CAP_INPUT_TEST.finditer(code):
             if not _REMOVAL.search(code[m.end():m.end() + 160]):
                 continue
-            name = (m.group(1) or "").lower()
-            noun = ("labels" if "label" in name or "lbl" in name else "lines" if "line" in name
-                    else "boxes" if "box" in name else "drawings")
-            return int(m.group(2)), noun
+            setting = m.group(2)
+            if not setting:
+                held = re.search(r"\b(?:const|let|var)\s+" + re.escape(m.group(3))
+                                 + r"\s*=\s*(?:Math\s*\.\s*\w+\s*\(\s*)?bar\s*\.\s*input\s*\.\s*([A-Za-z_]\w*)", code)
+                setting = held.group(1) if held else None
+            n = _input_default(code, setting) if setting else None
+            if n is not None:
+                return n, _cap_noun(m.group(1) or ""), setting
         return None
     except Exception:                              # noqa: BLE001
         return None
 
 
+def drawing_cap_of(source: Any) -> Optional[Tuple[int, str]]:
+    """``(n, noun)`` when the program keeps at most n drawings by removing the oldest, else None. Never raises."""
+    cap = drawing_cap_setting(source)
+    return (cap[0], cap[1]) if cap else None
+
+
 def with_drawing_cap_note(reply: Any, source: Any) -> str:
     """The reply, with `DRAWING_CAP_NOTE` after it when the program caps its drawings and the reply does not say that
-    number. Never raises."""
+    number (an input's cap: `DRAWING_CAP_INPUT_NOTE`, unless the reply names both the number and the setting). Never
+    raises."""
     text = str(reply or "")
-    cap = drawing_cap_of(source)
-    if not cap or re.search(r"(?<![\w.])" + str(cap[0]) + r"(?![\w.])", text):
+    cap = drawing_cap_setting(source)
+    if not cap:
         return text
-    return (text.rstrip() + " " + DRAWING_CAP_NOTE.format(n=cap[0], noun=cap[1])).strip()
+    said_n = re.search(r"(?<![\w.])" + str(cap[0]) + r"(?![\w.])", text)
+    if cap[2] is None:
+        return text if said_n else (text.rstrip() + " " + DRAWING_CAP_NOTE.format(n=cap[0], noun=cap[1])).strip()
+    if said_n and re.search(r"\b" + re.escape(cap[2]) + r"\b", text):
+        return text
+    return (text.rstrip() + " " + DRAWING_CAP_INPUT_NOTE.format(n=cap[0], noun=cap[1], setting=cap[2])).strip()
 
 
 # ⭐⭐ (2026-12-04, capability sweep T164) A DRAWING FOR A FUTURE DATE SITS ON THE NEWEST BAR. The sandbox refuses a
@@ -702,7 +748,8 @@ def drawn_line(source: Any) -> str:
 def door_reply(source: Any) -> str:
     """(F040) The reply the door writes when the model wrote none: what the program draws, from its declarations."""
     from api.services import script_conversation as _rules     # (diag 614fe0d) the key rule, read off the program
-    return " ".join(x for x in ("Here is the indicator.", drawn_line(source), _rules.key_rule(source)) if x)
+    said = " ".join(x for x in ("Here is the indicator.", drawn_line(source), _rules.key_rule(source)) if x)
+    return script_reply.with_notes(said, source)               # (empty-reply class) fixed repaint / look-ahead lines
 
 
 def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
@@ -1008,6 +1055,35 @@ def _js_shadowed_param(name: str, code: str) -> bool:
                           r"|(?<![\w$.])" + n + r"\s*=>", code))
 
 
+#: a financial read of the chart's own symbol (no `@SYMBOL`): `pineFinancial.js::FINANCIAL_TICKER`
+_OWN_FINANCIAL_ID = re.compile(r"^EV-F[A-Z]{2}-(?:[QTYHD][01]|X[SCAP]|[QT]B[1-8]|YB[1-3]|DB[1-7])$")
+FUND_FINANCIAL_WHY = ("{sym} is a fund: UCT holds no company filings for it, so {ids} (read as a company figure of the "
+                      "chart's own symbol) gives no value on this chart and the indicator would stop when it runs")
+
+
+def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
+    """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
+    program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
+    a legal read, the chart ran it and stopped with `other-symbol:financial-none` (the fund has no filings), and the
+    member was told nothing. On a chart whose symbol is a fund (`ticker_search_index.is_fund`), any own-symbol financial
+    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). Never raises."""
+    try:
+        sym = (str(chart.get("sym") or chart.get("symbol") or "").strip().upper()
+               if isinstance(chart, Mapping) else "")
+        if not sym or not isinstance(source, str):
+            return None
+        ids = [d for d in declared_data(source) if _OWN_FINANCIAL_ID.match(str(d).strip().upper())]
+        if not ids:
+            return None
+        from api.services import ticker_search_index
+        if not ticker_search_index.is_fund(sym):
+            return None
+        return (FUND_FINANCIAL_WHY.format(sym=sym, ids=", ".join(ids[:5]))
+                + ". Read an economic series by its own data id instead, or say in the reply that it cannot be read here.")
+    except Exception:                              # noqa: BLE001
+        return None
+
+
 def shape_problem(source: Any) -> Optional[str]:
     """Why this source cannot be handed to the sandbox, or None."""
     if not isinstance(source, str) or not source.strip():
@@ -1241,7 +1317,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
     trace = trace if trace is not None else {}
     rnd = int((refused or {}).get("round") or 0)
     trace["js"] = {"round": rnd}
-    extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0}
+    extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0, "last_call_s": 0.0}
     extra = lambda: {"tokens": dict(extra_state["tokens"]), "cost_usd": round(extra_state["cost"], 6),  # noqa: E731
                      "attempts": extra_state["attempts"], "model": dc.MODEL}
     try:
@@ -1279,6 +1355,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
+            # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
+            # the template (with its fixed repaint / look-ahead sentences) only when that call is not made or says nothing
+            if not reply and source:
+                got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
+                                               user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                               trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                extra_state["cost"] += got["usd"]
+                extra_state["tokens"]["input"] += got["input"]
+                extra_state["tokens"]["output"] += got["output"]
+                reply = got["reply"]
             said = reply or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
@@ -1307,6 +1393,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             bench = dconv.chart_is_benchmark_line(relative_symbols(source), chart)
             if bench and bench not in said:
                 said = f"{said} {bench}".strip()
+            said = dconv.with_daily_only_note(said, declared_data(source), chart)   # (X) once a day, every lane
             said = _sc.with_kept_line(said, prior, source)
             steps = reply_claims.js_step_line(source)      # (2026-12-06) loops likely to meet the run's deadline: said
             if steps and steps not in said:
@@ -1344,6 +1431,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
                 last_call_s = time.monotonic() - call_started
                 dc.note_model_answered()
+                extra_state["last_call_s"] = last_call_s
             except Exception as exc:                   # noqa: BLE001 -- never raises out
                 gate = dc.model_failure_gate(exc)
                 logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
@@ -1425,6 +1513,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             answered = isinstance(answer, dict) and answer.get("disposition") == "answer"
             source = answer.get("source") if isinstance(answer, dict) and not declined and not answered else None
             problem = None if answered else shape_problem(source)
+            if problem is None and not answered:   # ⭐⭐ (2026-12-08 maint1, 6) never a silent runtime failure
+                problem = fund_financial_problem(source, chart)
             # (F025) an answer stopped at the output limit is a fragment whatever it holds: said so, for its repair
             from api.services import script_conversation as _scut
             cut = _scut.cut_problem(msg, "program")

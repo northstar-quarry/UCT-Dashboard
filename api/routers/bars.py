@@ -1704,7 +1704,7 @@ def _serve_bars_impl(
                 # Coarse label now; build_breadth_bars refines it to breadth-cache vs
                 # breadth-build once the bars-layer cache lands (Phase 2).
                 _mark_serve("breadth")
-                response = PayloadResponse(content=_breadth_syms.build_breadth_bars(ticker, tf, bars, since=since))
+                response = PayloadResponse(content=_breadth_syms.build_breadth_bars(ticker, tf, bars, since=since, to=to or None))
             elif _is_mkt_ind:
                 from api.services.market_indicators import series as _mseries
                 _mark_serve("market-indicator")

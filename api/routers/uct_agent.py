@@ -193,6 +193,10 @@ class TurnIn(BaseModel):
     # M1 PR2b: the browser's ledger mode for this turn. Honoured ONLY when the server's own ledger_mode for this user is
     # `on` too (ON-2: an ADMIN on UCT_AGENT_LEDGER_USERS while UCT_AGENT_LEDGER=on) — otherwise ignored entirely.
     ledger: Optional[str] = None
+    # PLAN REPAIR a3k (12-07; blind review F1): per short ref in `context`, the offered target adapters that accept it
+    # ({ref: [kind…]}), beside the context and never shown to the model; turn.bounded_ref_targets bounds it and turn.plan_faults
+    # reads it under UCT_AGENT_PLAN_REPAIR. Absent (an older browser) or malformed: no a3k fault.
+    refTargets: Optional[dict] = None
 
 
 class RecordIn(BaseModel):
@@ -271,6 +275,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             # tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF; turn.choose_lines_enabled): ABSENT while off, so the
             # browser sends no `choose` and the manifest is master's
             **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
+            # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
+            # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
             # v2 target check (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; turn_v2.target_check_mode): "apply" | "card" — ABSENT
             # while off, so the browser's v2 step path is unchanged
             **({"v2_target_check": turn_v2.target_check_mode()} if turn_v2.target_check_mode() else {})}
@@ -757,7 +764,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
-                                 headline=headline, answer_only=answer_only, v2=v2,
+                                 headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:
         # refused BEFORE a paid call: nothing was sent, nothing changed; the day's count is given back

@@ -1,0 +1,16 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The theme-aware house palette (2026-12-08 visual plan step 5).",
+  "mutants": [
+    {"id": "HP-1", "mutant": "a house colour is never adapted to the canvas",
+     "file": "app/src/components/chart/engine/housePalette.js",
+     "from": "  if (contrastRatio(base, surfaceHex) >= HOUSE_MIN_CONTRAST) return base\n",
+     "to": "  if (true) return base\n",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/housePalette.test.js", "expectRed": "failed"},
+    {"id": "HP-2", "mutant": "the pool draws every document's house colours as written",
+     "file": "app/src/components/chart/engine/pool.js",
+     "from": "  if (house && plot && theme && typeof theme.bg === 'string'",
+     "to": "  if (false && plot && theme && typeof theme.bg === 'string'",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/housePalette.test.js", "expectRed": "failed"}
+  ]
+}

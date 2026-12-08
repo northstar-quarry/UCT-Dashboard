@@ -1,21 +1,22 @@
 // COINS (2026-12-05): the crypto market board. The biggest coins by market value, each with its price, the move
 // since 00:00 UTC, market value and 24h volume; a coin opens its chart.
 //
-//   GET /api/crypto/markets   (the crypto switch and the chart-data gate) read once a minute while the panel shows
+//   GET /api/crypto/markets   (the crypto switch and the chart-data gate) read every 10 s while the panel shows
 //                             (useMarketRead's SWR poll, which pauses while the desk or tab is hidden)
 // Through the terminal's one reader (marketRead.js). The pure half is cryptoBoardModel.js. The table sorts by any
 // header (the shared PanelTable header and Columns menu: kept with the board); Biggest / Gainers / Losers are quick
 // sorts; the search box matches a symbol's start or words in a name. A coin opens its board through the kit.
 // The rank, market value, volume and logos are CoinGecko's, so its credit shows under the table.
-import { useId, useMemo } from 'react'
+import { useEffect, useId, useMemo, useRef } from 'react'
 import { PanelSkeleton, PanelState, PanelSymbol, panelAsOf, useInTerminalPanel, usePanelFreshness } from '../../../components/terminal'
 import { PanelColumns, PanelTableHead, usePanelTable } from '../../../components/terminal/PanelTable'
 import CoinGeckoCredit, { COINGECKO_SOURCE } from '../../../components/attribution/CoinGeckoCredit'
 import Input from '../../../components/ui/Input'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
 import {
-  CRYPTO_CODE, CRYPTO_COLUMNS, CRYPTO_MAX_QUERY, CRYPTO_ORDERS, CRYPTO_POLL_MS, CRYPTO_SOURCE, CRYPTO_URL, CRYPTO_WHAT,
-  TODAY_TITLE, cryptoBoard, cryptoCountLine, cryptoFilter, moneyWords, orderOf, pctWords, priceWords,
+  CRYPTO_CATCH_UP_MAX, CRYPTO_CATCH_UP_MS, CRYPTO_CODE, CRYPTO_COLUMNS, CRYPTO_MAX_QUERY, CRYPTO_ORDERS, CRYPTO_POLL_MS,
+  CRYPTO_SOURCE, CRYPTO_URL, CRYPTO_WHAT,
+  TODAY_TITLE, cryptoBoard, cryptoCountLine, cryptoFilter, cryptoPricesOld, moneyWords, orderOf, pctWords, priceWords,
 } from './cryptoBoardModel'
 import styles from './marketPanels.module.css'
 import form from './panelForm.module.css'
@@ -33,6 +34,17 @@ export default function CryptoBoardPanel() {
   const matched = useMemo(() => (board ? cryptoFilter(board.rows, q) : []), [board, q])
   const sorted = useMemo(() => table.apply(matched), [matched, table.apply]) // eslint-disable-line react-hooks/exhaustive-deps
   usePanelFreshness(board ? panelAsOf(CRYPTO_SOURCE, board.quotesAsOf ?? board.listAsOf) : null)
+  // The catch-up read (cryptoBoardModel `CRYPTO_CATCH_UP_MS`): an answer with old prices is followed by one more read.
+  const retryRef = useRef(read.retry)
+  retryRef.current = read.retry
+  const catchUps = useRef(0)
+  const pricesOld = cryptoPricesOld(board, Date.parse(read.receivedAt))
+  useEffect(() => {
+    if (!pricesOld) { catchUps.current = 0; return undefined }
+    if (catchUps.current >= CRYPTO_CATCH_UP_MAX) return undefined
+    const t = setTimeout(() => { catchUps.current += 1; retryRef.current() }, CRYPTO_CATCH_UP_MS)
+    return () => clearTimeout(t)
+  }, [pricesOld, read.receivedAt])
   const id = useId()
   const wrap = (state, body) => <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-crypto" data-state={state}>{body}</div>
 

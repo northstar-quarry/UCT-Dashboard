@@ -12,7 +12,7 @@ vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import { PanelFreshnessContext, PanelListContext } from '../../../components/terminal'
 import CryptoBoardPanel from './CryptoBoardPanel'
-import { CRYPTO_URL } from './cryptoBoardModel'
+import { CRYPTO_CATCH_UP_MAX, CRYPTO_CATCH_UP_MS, CRYPTO_URL } from './cryptoBoardModel'
 import { colourLiteralsIn } from '../__tests__/themeScope'
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 
@@ -134,6 +134,44 @@ describe('COINS board', () => {
     fireEvent.click(screen.getByTestId('panel-symbol-QZBUSD'))
     expect(run).toHaveBeenCalledWith('$QZBUSD')
   })
+})
+
+describe('COINS catch-up read', () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const nowS = () => Math.floor(Date.now() / 1000)
+  it('an answer with old prices is read again about a second and a half later, and the fresh prices show', async () => {
+    let n = 0
+    jsonFetcher.mockImplementation(() => {
+      n += 1
+      return Promise.resolve(n === 1
+        ? { ...BOARD, quotes_as_of: nowS() - 3600 }
+        : { ...BOARD, rows: [C(1, 'QZA', 1.5, { price: 123.45 }), ...BOARD.rows.slice(1)], quotes_as_of: nowS() })
+    })
+    renderPanel()
+    expect(await screen.findAllByTestId('terminal-crypto-row')).toHaveLength(3)
+    expect(n).toBe(1)
+    await wait(CRYPTO_CATCH_UP_MS + 600)
+    expect(n).toBe(2)
+    expect(screen.getAllByTestId('terminal-crypto-row')[0].textContent).toContain('123.45')
+    await wait(CRYPTO_CATCH_UP_MS + 600)
+    expect(n).toBe(2)                                     // fresh now: the 10 s poll carries on, no third read
+  }, 15000)
+
+  it('prices that stay old are chased only so many times; fresh prices are never chased', async () => {
+    let n = 0
+    jsonFetcher.mockImplementation(() => { n += 1; return Promise.resolve({ ...BOARD, quotes_as_of: null }) })
+    renderPanel()
+    await screen.findAllByTestId('terminal-crypto-row')
+    await wait((CRYPTO_CATCH_UP_MAX + 1.6) * CRYPTO_CATCH_UP_MS)
+    expect(n).toBe(1 + CRYPTO_CATCH_UP_MAX)
+    cleanup()
+    n = 0
+    jsonFetcher.mockImplementation(() => { n += 1; return Promise.resolve({ ...BOARD, quotes_as_of: nowS() }) })
+    renderPanel()
+    await screen.findAllByTestId('terminal-crypto-row')
+    await wait(CRYPTO_CATCH_UP_MS + 800)
+    expect(n).toBe(1)
+  }, 20000)
 })
 
 describe('COINS follows the member\'s theme and is accessible', () => {

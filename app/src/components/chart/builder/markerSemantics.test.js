@@ -191,20 +191,16 @@ const CLASS = {
   'shape.square': 'EXACT',
   'shape.arrowup': 'EXACT',
   'shape.arrowdown': 'EXACT',
-  // a different glyph carrying the SAME direction, at the same bar and anchor
-  'shape.triangleup': 'CLOSE_APPROXIMATION',
-  'shape.triangledown': 'CLOSE_APPROXIMATION',
-  'shape.labelup': 'CLOSE_APPROXIMATION',
-  'shape.labeldown': 'CLOSE_APPROXIMATION',
-  'shape.diamond': 'CLOSE_APPROXIMATION',
-  // ⛔ MATERIAL: the rendered glyph says something the author did not.
-  // A flag is NOT directional in Pine; drawing it as an up-arrow ADDS a
-  // direction. A cross/xcross is an open mark; a filled square reads as a
-  // solid block and is the shape most likely to be misread as a different
-  // signal on a busy chart.
-  'shape.flag': 'MATERIAL_APPROXIMATION',
-  'shape.cross': 'MATERIAL_APPROXIMATION',
-  'shape.xcross': 'MATERIAL_APPROXIMATION',
+  // ⭐ 3c (2026-12-08): the glyph primitive (`markerPrimitive.createGlyphPrimitive`) draws the other eight as themselves, so
+  // they moved from CLOSE / MATERIAL approximation to EXACT. Before it, LWC's four shapes stood in for them.
+  'shape.triangleup': 'EXACT',
+  'shape.triangledown': 'EXACT',
+  'shape.labelup': 'EXACT',
+  'shape.labeldown': 'EXACT',
+  'shape.diamond': 'EXACT',
+  'shape.flag': 'EXACT',
+  'shape.cross': 'EXACT',
+  'shape.xcross': 'EXACT',
 }
 
 describe('C3A-CLOSE — the shape approximation matrix', () => {

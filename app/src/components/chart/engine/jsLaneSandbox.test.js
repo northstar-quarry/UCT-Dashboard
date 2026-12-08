@@ -106,3 +106,22 @@ describe('a marker that shows a value', () => {
     expect(r.meta.outputs.v.type).toBe('value')
   })
 })
+
+// ⭐⭐ (2026-12-08 exam) bar.past on a name set LATER on the same bar threw "unknown series" on the first bar.
+describe('a past read before the set on the same bar', () => {
+  it('reads no value on the first bar, the prior bar after', () => {
+    const r = run(`indicator({ outputs: { p: {} }, compute(bar) {
+      const prev = bar.past('cl2', 1); bar.set('cl2', bar.close * 2); return { p: prev } } })`)
+    const p = vals(r.columns.p)
+    expect(p[0]).toBe(null)
+    expect(p[1]).toBe(20)
+    expect(p[5]).toBe(28)
+  })
+  it('a name never set anywhere still throws unknown series', () => {
+    expect(() => run(`indicator({ outputs: { p: {} }, compute(bar) { return { p: bar.past('nevr', 1) } } })`)).toThrow(/unknown series 'nevr'/)
+  })
+  it('a run after a pending-name run starts clean (no stale pending name)', () => {
+    run(`indicator({ outputs: { p: {} }, compute(bar) { const q = bar.past('aa', 1); bar.set('aa', 1); return { p: q } } })`)
+    expect(() => run(`indicator({ outputs: { p: {} }, compute(bar) { return { p: bar.close } } })`)).not.toThrow()
+  })
+})

@@ -24,8 +24,8 @@
    "id": "TY-3",
    "mutant": "the door never reads a misspelt name",
    "file": "api/services/definition_conversation.py",
-   "from": "    plain, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)",
-   "to": "    typos = []",
+   "from": "    read, typos = named_indicators.typo_reading(plain, dc._lexicon_vocabulary(CHART_LEXICON), _lexicon_term_of)",
+   "to": "    read, typos = plain, []",
    "rail": "python -m pytest tests/test_typo_names.py -q -p no:cacheprovider",
    "expectRed": "test_the_door_reads_the_name_and_says_what_it_read"
   },
