@@ -91,6 +91,46 @@ describe('CustomMetricBuilder', () => {
     expect(await screen.findByTestId('custom-metric-readback')).toBeInTheDocument()
   })
 
+  it('a choice shows at once, and the newest choice wins over a slower answer (owner 2026-12-07)', async () => {
+    const answers = []
+    const fetchMock = vi.fn((url, init) => {
+      if (url.endsWith('/custom/preview')) {
+        return new Promise(resolve => answers.push({ resolve, rule: JSON.parse(init.body).rule }))
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => route(url, init), headers: new Headers() })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <CustomMetricBuilder onClose={vi.fn()} onCreated={vi.fn()} forColumn />
+      </SWRConfig>,
+    )
+    fireEvent.change(screen.getByTestId('custom-metric-text'), { target: { value: 'stocks at the high of the day' } })
+    fireEvent.click(screen.getByTestId('custom-metric-build'))
+    await screen.findByTestId('custom-metric-readback')
+
+    fireEvent.click(screen.getByTestId('custom-metric-show'))
+    fireEvent.click(screen.getByRole('option', { name: /% of stocks/ }))
+    // the dropdown shows the choice before the server answers; the controls stay usable, Add waits
+    expect(screen.getByTestId('custom-metric-show')).toHaveTextContent('% of stocks')
+    expect(screen.getByTestId('custom-metric-show')).not.toBeDisabled()
+    expect(screen.getByTestId('custom-metric-add')).toBeDisabled()
+    expect(screen.getByTestId('custom-metric-add')).toHaveTextContent('Add column')
+
+    fireEvent.click(screen.getByTestId('custom-metric-show'))
+    fireEvent.click(screen.getByRole('option', { name: /Count/ }))
+    expect(screen.getByTestId('custom-metric-show')).toHaveTextContent('Count')
+    const reply = (a, value) => a.resolve({ ok: true, status: 200, headers: new Headers(), json: async () => ({
+      ok: true, rule: a.rule, readback: `reads ${a.rule.measure}`, now: { session: '2026-12-04', value, count: 412, of: 2400 } }) })
+    reply(answers[1], 412)                                        // the newest answers first…
+    await waitFor(() => expect(screen.getByTestId('custom-metric-readback')).toHaveTextContent('reads count'))
+    reply(answers[0], 17.2)                                       // …and the older, slower one is ignored
+    await new Promise(r => setTimeout(r, 0))
+    expect(screen.getByTestId('custom-metric-readback')).toHaveTextContent('reads count')
+    expect(screen.getByTestId('custom-metric-show')).toHaveTextContent('Count')
+    expect(screen.getByTestId('custom-metric-add')).not.toBeDisabled()
+  })
+
   it('Escape closes it', () => {
     const onClose = vi.fn()
     mount({ onClose, onCreated: vi.fn() })

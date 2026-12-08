@@ -51,7 +51,7 @@ function harness(defs, paneIndex) {
       return { setMarkers: (m) => layer.sets.push(m) }
     },
   })
-  return { run, layers, PRICE }
+  return { run, layers, PRICE, fake }
 }
 
 const inst = (defId) => ({ instanceId: `inst:${defId}:1`, defId, inputs: {} })
@@ -87,6 +87,26 @@ describe('a marker on the price pane rides the candles', () => {
     expect(last(h.layers[0]).length).toBe(2)
     h.run([])
     expect(last(h.layers[0])).toEqual([])
+  })
+})
+
+describe('3c: binder hands the marker layer its glyph capability', () => {
+  it('⭐ a diamond (a shape LWC cannot draw) attaches ONE glyph primitive, through binder, to the series it rides', () => {
+    const def = markerDef('m', 'aboveBar')
+    def.plots[0].marker.shape = 'diamond'
+    const h = harness(new Map([['m', def]]), 1)
+    h.run([inst('m')])
+    const attached = h.fake.callsOf('attachPrimitive')
+    expect(attached).toHaveLength(1)
+    expect(typeof attached[0].args[0].paneViews).toBe('function')
+    h.run([inst('m')])
+    expect(h.fake.callsOf('attachPrimitive')).toHaveLength(1)
+  })
+
+  it('CONTROL: an arrow (an LWC shape) attaches no primitive', () => {
+    const h = harness(new Map([['m', markerDef('m', 'aboveBar')]]), 1)
+    h.run([inst('m')])
+    expect(h.fake.callsOf('attachPrimitive')).toHaveLength(0)
   })
 })
 

@@ -387,15 +387,50 @@ def request_history(rule: dict) -> dict:
     return status(key)
 
 
+def saved_keys() -> set:
+    """The rule keys some member keeps as a column (a history the builder queued early may be one nobody kept)."""
+    import json
+    with bc._conn() as c:
+        out = set()
+        for (r,) in c.execute("SELECT rule FROM metric"):
+            try:
+                out.add(bc.rule_key(json.loads(r)))
+            except Exception:                    # noqa: BLE001 - one bad row never stops the queue
+                continue
+        return out
+
+
 def queued(limit: int = 20) -> list:
-    """[(rule_key, rule)] waiting for a backfill (a failed one again after RETRY_FAILED_S), oldest first."""
+    """[(rule_key, rule)] waiting for a backfill (a failed one again after RETRY_FAILED_S). (owner 2026-12-07: "3 to
+    5 minutes … way too long") A column someone kept goes first, the newest first; then the histories the builder
+    queued early while the member was still choosing, the newest first (the one they are looking at)."""
     import json
     import time
     with bc._conn() as c:
         _schema(c)
-        return [(k, json.loads(r)) for k, r in c.execute(
-            "SELECT rule_key, rule FROM metric_history WHERE state='queued' OR (state='failed' AND updated_at < ?) "
-            "ORDER BY updated_at LIMIT ?", (time.time() - RETRY_FAILED_S, limit))]
+        rows = [(k, json.loads(r), at) for k, r, at in c.execute(
+            "SELECT rule_key, rule, updated_at FROM metric_history "
+            "WHERE state='queued' OR (state='failed' AND updated_at < ?)", (time.time() - RETRY_FAILED_S,))]
+    kept = saved_keys() if rows else set()
+    rows.sort(key=lambda x: (x[0] not in kept, -x[2]))
+    return [(k, r) for k, r, _ in rows[:limit]]
+
+
+def yield_to_kept(rule_key: str) -> bool:
+    """A history queued early (no column keeps it yet) gives way the moment a kept column is waiting: it goes back
+    to unqueued, and the runner moves to the kept one (owner 2026-12-07). True if it gave way."""
+    waiting = [k for k, _ in queued()]
+    if not waiting:
+        return False
+    kept = saved_keys()
+    if rule_key in kept or waiting[0] not in kept:
+        return False
+    with bc._lock, bc._conn() as c:
+        _schema(c)
+        c.execute("DELETE FROM metric_history WHERE rule_key=?", (rule_key,))
+        c.execute("DELETE FROM metric_daily WHERE rule_key=? AND source='history'", (rule_key,))
+        c.commit()
+    return True
 
 
 def _session_over(session_date: str, now_et=None) -> bool:
@@ -413,18 +448,24 @@ def record_closes(now_et=None) -> int:
     with bc._conn() as c:
         _schema(c)
         sessions = [r[0] for r in c.execute("SELECT DISTINCT session_date FROM frame ORDER BY session_date")]
-        have = {(k, d) for k, d in c.execute("SELECT rule_key, date FROM metric_daily")}
+        marks = ",".join("?" * len(sessions))
+        have = {(k, d) for k, d in c.execute(
+            f"SELECT rule_key, date FROM metric_daily WHERE date IN ({marks})", sessions)} if sessions else set()
     rules = bc.all_rules()
     for d in sessions:
         if not _session_over(d, now_et):
             continue
         for key, rule in rules.items():
-            if (key, d) in have:
+            if (key, d) in have or (key, d) in _closes_tried:
                 continue
+            _closes_tried.add((key, d))          # once per process: a value-less close is not asked again each poll
             try:
-                last = bc.path(rule, d).get("last") or {}
+                last = bc.now(rule, d)          # the last stored minute only, not the session's whole line
             except Exception:                    # noqa: BLE001 - one rule never stops the rest
                 continue
             if last.get("value") is not None:
                 done += put(key, [(d, float(last["value"]))], "close")
     return done
+
+
+_closes_tried: set = set()

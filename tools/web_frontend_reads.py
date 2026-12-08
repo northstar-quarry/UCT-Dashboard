@@ -57,6 +57,7 @@ DECLARED_READS = {
     "app/src/components/chart/builder/authoring/colourWords.json": "api/services/definition_conversation.py",
     "app/src/components/chart/builder/authoring/crossContext.json": "api/services/conversation_preflight.py, definition_conversation.py",
     "app/src/components/chart/builder/authoring/patchSchema.json": "api/services/definition_conversation.py",
+    "app/src/components/chart/builder/authoring/styleCapabilities.json": "api/services/style_capabilities.py (visual P0): which styles each lane draws, said in the reply",
     "app/src/components/chart/builder/authoring/builtInNames.json": "api/services/named_indicators.py (H34): which built-ins the native registry calls UCT's own (`uctOwn`), said in the door's answers",
     "app/src/components/chart/builder/authoring/checkedLibrary.json":"api/services/trader_terms.py (G4): the checked formula a trader term cites, handed to the conversation",
     "app/src/components/chart/house/houseIndicators.json": "api/services/trader_terms.py (G4): the house formula a trader term cites, handed to the conversation",

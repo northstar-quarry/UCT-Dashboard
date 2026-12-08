@@ -1,0 +1,22 @@
+//@version=5
+indicator("Volatility Stop", shorttitle="VStop", overlay=true)
+length = input.int(20, "Length", minval=2)
+factor = input.float(2.0, "Multiplier", minval=0.25)
+src = close
+atrM = nz(ta.atr(length) * factor, ta.tr)
+var float hi = na
+var float lo = na
+var float trend = na
+var float stop = na
+wasUp = nz(trend[1], 1)
+h0 = na(hi[1]) ? src : math.max(hi[1], src)
+l0 = na(lo[1]) ? src : math.min(lo[1], src)
+s0 = nz(wasUp == 1 ? math.max(stop[1], h0 - atrM) : math.min(stop[1], l0 + atrM), src)
+t0 = src - s0 >= 0.0 ? 1 : -1
+flip = t0 != wasUp
+hi := flip ? src : h0
+lo := flip ? src : l0
+stop := flip ? (t0 == 1 ? src - atrM : src + atrM) : s0
+trend := t0
+plot(stop, "Volatility Stop", color=trend == 1 ? color.teal : color.red, style=plot.style_cross)
+plot(trend, "Trend (1 up, -1 down)", display=display.data_window)

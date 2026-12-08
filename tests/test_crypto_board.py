@@ -40,14 +40,17 @@ def board_reset(monkeypatch, clock):
 
 
 def batch(monkeypatch, rows, fill=60):
+    """FMP's quote of NAMED pairs (`fmp_client.get_crypto_quotes`), answered the way FMP answers it: a row for each
+    asked pair it prices and nothing else. `calls`: one `{pairs, short, timeout}` per read. (`fill` is unused: it
+    padded the whole-list batch the board read until 2026-12-07.)"""
     from api.services import fmp_client
     calls = []
-    extra = [{"symbol": f"FILL{i}USD", "price": 1.0, "change": 0.0, "volume": 1.0} for i in range(fill)]
 
-    def fake(timeout=None):
-        calls.append(timeout)
-        return SimpleNamespace(value=rows + extra)
-    monkeypatch.setattr(fmp_client, "get_crypto_quotes_batch", fake)
+    def fake(pairs, *, short=False, timeout=None):
+        asked = [str(p).upper() for p in pairs]
+        calls.append({"pairs": asked, "short": short, "timeout": timeout})
+        return SimpleNamespace(value=[r for r in rows if str(r.get("symbol", "")).upper() in asked])
+    monkeypatch.setattr(fmp_client, "get_crypto_quotes", fake)
     return calls
 
 
@@ -132,6 +135,18 @@ def test_a_failed_read_keeps_the_held_batch_and_waits_before_trying_again(monkey
     assert len(cb._spawned_jobs) == 1
 
 
+def test_a_board_opened_before_anything_else_loads_the_pair_list_itself(monkeypatch, fmp, keyed):
+    """Seen on the local preview, 2026-12-08: the board matches each coin to its FMP pair but never asked for FMP's
+    list of pairs. Opened first after a restart (before any chart, search or preload), it showed one coin."""
+    from api import crypto_bars
+    top(monkeypatch, fmp)                                 # both lists read once: the pair list is on disk now
+    with crypto_bars._lock:                               # a new process: nothing has loaded it into memory
+        crypto_bars._listed.clear()
+        crypto_bars._list_state.update({"saved_at": None, "loaded": False, "failed_at": None, "inflight": False})
+    batch(monkeypatch, [])
+    assert [r["pair"] for r in cb.board()["rows"]] == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD", "1INCHUSD"]
+
+
 def test_without_a_top_list_the_board_is_empty_not_an_error(monkeypatch, fmp, keyed):
     batch(monkeypatch, [])
     b = cb.board()
@@ -159,3 +174,52 @@ def test_admin_mode_keeps_the_board_from_members(app, as_caller, monkeypatch, fm
     assert _get(app, "/api/crypto/markets").status_code == 404
     as_caller(ADMIN)
     assert _get(app, "/api/crypto/markets").status_code == 200
+
+
+# ── (2026-12-07) the board reads ITS OWN pairs, never FMP's whole list ───────────────────────────────────────────
+# Measured with the production key: `/stable/batch-crypto-quotes` answers 4,773 pairs in ~344 KB. Read every 10 s
+# while a board is open that is ~3 GB a day against a plan that meters bandwidth (150 GB / 30 days; the account was
+# cut off on 2026-11-13). The same prices for the board's own coins, as short rows, are ~15 KB.
+
+def test_the_board_asks_for_its_own_pairs_in_short_rows_and_never_the_whole_list(monkeypatch, fmp, keyed):
+    from api.services import fmp_client
+    top(monkeypatch, fmp)
+    calls = batch(monkeypatch, [{"symbol": "BTCUSD", "price": 44000.0, "change": -1000.0},
+                                {"symbol": "ETHUSD", "price": 2000.0, "change": 100.0}])
+    whole = []
+    monkeypatch.setattr(fmp_client, "get_crypto_quotes_batch", lambda timeout=None: whole.append(1))
+    cb.board()
+    run_spawned()
+    assert whole == []
+    assert len(calls) == 1 and calls[0]["short"] is True
+    assert calls[0]["pairs"] == ["BTCUSD", "ETHUSD", "SOLUSD", "DOGEUSD", "1INCHUSD"]      # the board's rows, in rank order
+    assert {r["pair"]: r["price_source"] for r in cb.board()["rows"]}["BTCUSD"] == "fmp"
+
+
+def test_each_board_read_is_counted_against_the_live_feeds_day(monkeypatch, fmp, keyed, clock):
+    from api.services import crypto_fmp_live
+    top(monkeypatch, fmp)
+    batch(monkeypatch, [{"symbol": "BTCUSD", "price": 44000.0, "change": -1000.0},
+                        {"symbol": "ETHUSD", "price": 2000.0, "change": 100.0}])
+    charged = []
+    monkeypatch.setattr(crypto_fmp_live, "charge", lambda nbytes, now=None: charged.append(nbytes))
+    cb.board()
+    run_spawned()
+    assert charged == [cb.CALL_BYTES + 2 * cb.SHORT_ROW_BYTES]
+
+
+def test_an_answer_pricing_almost_none_of_the_board_is_not_taken(monkeypatch, fmp, keyed, clock):
+    top(monkeypatch, fmp)
+    monkeypatch.setattr(cb, "_board_pairs", lambda: [f"C{i}USD" for i in range(40)])
+    batch(monkeypatch, [{"symbol": f"C{i}USD", "price": 1.0, "change": 0.0} for i in range(40)])
+    assert cb.refresh() is True
+    held = cb._held["quotes"]
+    batch(monkeypatch, [{"symbol": f"C{i}USD", "price": 9.0, "change": 0.0} for i in range(9)])    # 9 of 40: under a quarter
+    assert cb.refresh() is False and cb._held["quotes"] is held
+    batch(monkeypatch, [{"symbol": f"C{i}USD", "price": 9.0, "change": 0.0} for i in range(10)])   # a quarter: taken
+    assert cb.refresh() is True and cb._held["quotes"]["C0USD"]["price"] == 9.0
+
+
+def test_before_the_top_list_is_held_nothing_is_asked_of_fmp(monkeypatch, fmp, keyed):
+    calls = batch(monkeypatch, [{"symbol": "BTCUSD", "price": 1.0, "change": 0.0}])
+    assert cb.refresh() is False and calls == []

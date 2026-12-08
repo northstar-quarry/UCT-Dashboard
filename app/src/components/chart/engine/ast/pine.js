@@ -9330,6 +9330,9 @@ export class Resolver {
      *  the chain's SEED object (every binding of one `var` shares it — see
      *  `reassignState` and `foldIfChain`). Read only by `partialStateRead`. */
     this.stateBuilds = []
+    /** ⭐ pinecov — `{ seed, depth }` while `partialStateRead` resolves a chain's
+     *  partial update OUTSIDE that chain's build (`selfOffsetLag`), else null. */
+    this.partialSelf = null
   }
 
   /** The LAST binding of the `var` whose binding in scope is `bound`, when
@@ -9544,16 +9547,21 @@ export class Resolver {
     try {
       const column = this.resolveBinding(finalState, tok, name)
       const prevReads = this.selfReads
+      const prevPartial = this.partialSelf
       let update
       try {
         this.env = bound.updateEnv || prevEnv
         // ⛔ NOT counted against an enclosing build's `varSeedOf`: this `self` is
         // THIS chain's, and it is about to be replaced by `E[1]`.
         this.selfReads = null
+        // ⭐ pinecov — the chain's own `v[k]` in this update is `self[k - 1]`,
+        // which `previousBarOf` below turns into `E[k]` (`selfOffsetLag`).
+        this.partialSelf = { seed: bound.seed, depth: this.stateBuilds.length }
         update = this.resolve(bound.update)
       } finally {
         this.env = prevEnv
         this.selfReads = prevReads
+        this.partialSelf = prevPartial
       }
       tree = previousBarOf(update, column, this.table)
     } catch (error) {
@@ -10387,6 +10395,7 @@ export class Resolver {
     if (hit && hit.env === this.env && hit.stack === this.stack && hit.frames === this.frames
       && hit.framesLength === this.frames.length && hit.selfReads === this.selfReads
       && hit.paramMint === this.paramMint && hit.objectPass === this.objectPass
+      && hit.partialSelf === this.partialSelf
       && !(this.maxSteps > 0 && this.budgetSteps + hit.steps > this.maxSteps)) {
       const before = this.budgetSteps
       this.budgetSteps += hit.steps
@@ -10403,6 +10412,7 @@ export class Resolver {
     const selfReads = this.selfReads
     const paramMint = this.paramMint
     const objectPass = this.objectPass
+    const partialSelf = this.partialSelf
     const before = this.budgetSteps
     const mark = this.firstTimeMark()
     const tree = this.resolve(node)
@@ -10416,7 +10426,7 @@ export class Resolver {
     if (this.firstTimeMark() === mark) {
       probed.set(node, {
         tree, steps: this.budgetSteps - before,
-        env, stack, frames, framesLength, selfReads, paramMint, objectPass,
+        env, stack, frames, framesLength, selfReads, paramMint, objectPass, partialSelf,
       })
     }
     return tree
@@ -13048,6 +13058,24 @@ export class Resolver {
     if (bound && bound.kind === 'state' && this.stateBuilds.length
         && bound.seed === this.stateBuilds[this.stateBuilds.length - 1]) return node.n - 1
     if (!bound || bound.kind !== 'expr') return null
+    // ⭐⭐ pinecov (2026-12-08) — `v[k]` IN A LATER, GUARDED REASSIGNMENT. In
+    // `if a` / `v := high` then `if b` / `v := high > v[1] ? high : v[1]`, the
+    // second `:=` reads `v` through `reassignState`'s inner binding, whose node is
+    // the FIRST block's update (a `?:`), not a `selfref`. The read answered null
+    // and fell through to "the whole accumulator, offset", which re-entered the
+    // build it sat in until `pine:timeout` (a drawing's `update:props` drop).
+    // TradingView commits history at the END of a bar, so `v[k]` is still the
+    // value k bars back, whatever this bar wrote before: `self[k - 1]`.
+    // ⭐ The same read in a partial update `partialStateRead` resolves outside the
+    // chain's build (a drawing reading `v` mid-chain): `self` there is about to
+    // become `E[1]`, so `v[k]` is `self[k - 1]` too — but only at the depth it
+    // was opened, never under another `var`'s accumulator nested inside it.
+    const of = bound.stateOf
+    if (of && of.kind === 'state' && this.stateBuilds.length
+        && of.seed === this.stateBuilds[this.stateBuilds.length - 1]) return node.n - 1
+    const ps = this.partialSelf
+    if (of && of.kind === 'state' && ps && of.seed === ps.seed
+        && this.stateBuilds.length === ps.depth) return node.n - 1
     return bound.node && bound.node.type === 'selfref' ? node.n - 1 : null
   }
 
@@ -33383,6 +33411,10 @@ function activePaletteVersion() {
  *  crosses and call it fidelity. */
 /** ⭐⭐ C3A — PINE'S MARKER SHAPES, AND WHAT THIS RENDERER CAN ACTUALLY DRAW.
  *
+ *  ⭐⭐ VISUAL STEP 3c (2026-12-08): ALL TWELVE ARE NOW DRAWN AS WRITTEN — LWC's four natively, the other eight by
+ *  the glyph primitive (`markerPrimitive.createGlyphPrimitive`). No entry is approximate any more; `approx` stays as
+ *  the channel for a future shape the renderer cannot draw. The history below is kept for why `approx` exists.
+ *
  *  Lightweight-charts 5.2 draws FOUR marker shapes: circle, square, arrowUp,
  *  arrowDown. Pine names twelve. So every entry here carries BOTH: the shape
  *  the author asked for and the shape that will be drawn.
@@ -33399,19 +33431,19 @@ function activePaletteVersion() {
  *  the arrow that points the same way, not to a circle: a member reading a
  *  "labeldown" as an up-arrow would be reading the opposite signal, which is
  *  worse than reading a different glyph. */
-const PINE_MARKER_SHAPES = Object.freeze({
+export const PINE_MARKER_SHAPES = Object.freeze({
   'shape.circle': { shape: 'circle', approx: false },
   'shape.square': { shape: 'square', approx: false },
   'shape.arrowup': { shape: 'arrowUp', approx: false },
   'shape.arrowdown': { shape: 'arrowDown', approx: false },
-  'shape.triangleup': { shape: 'arrowUp', approx: true },
-  'shape.triangledown': { shape: 'arrowDown', approx: true },
-  'shape.labelup': { shape: 'arrowUp', approx: true },
-  'shape.labeldown': { shape: 'arrowDown', approx: true },
-  'shape.flag': { shape: 'arrowUp', approx: true },
-  'shape.diamond': { shape: 'square', approx: true },
-  'shape.cross': { shape: 'square', approx: true },
-  'shape.xcross': { shape: 'square', approx: true },
+  'shape.triangleup': { shape: 'triangleUp', approx: false },
+  'shape.triangledown': { shape: 'triangleDown', approx: false },
+  'shape.labelup': { shape: 'labelUp', approx: false },
+  'shape.labeldown': { shape: 'labelDown', approx: false },
+  'shape.flag': { shape: 'flag', approx: false },
+  'shape.diamond': { shape: 'diamond', approx: false },
+  'shape.cross': { shape: 'cross', approx: false },
+  'shape.xcross': { shape: 'xcross', approx: false },
 })
 
 /** Pine's `location.*` against LWC's three marker positions.
@@ -33422,7 +33454,7 @@ const PINE_MARKER_SHAPES = Object.freeze({
  *  because the BAR is the fact the member reads and the height is the styling.
  *  `location.absolute` is `inBar`: the marker sits at the series' own value,
  *  which is exactly what "absolute" means. */
-const PINE_MARKER_LOCATIONS = Object.freeze({
+export const PINE_MARKER_LOCATIONS = Object.freeze({
   'location.abovebar': { position: 'aboveBar', approx: false },
   'location.belowbar': { position: 'belowBar', approx: false },
   'location.absolute': { position: 'inBar', approx: false },
@@ -35961,6 +35993,48 @@ function resolvePaints(paints, ctx) {
   return out
 }
 
+/** ⭐⭐ VISUAL STEP 4 (2026-12-08) — A GRADIENT `fill(p1, p2, top_value, bottom_value, top_color, bottom_color)`,
+ *  READ. Pine paints the band with a vertical gradient: `top_color` at the price `top_value`, `bottom_color` at
+ *  `bottom_value`. Carried when both values are numbers this door can fold and both colours are static (a
+ *  `color.new(c, t)` keeps its `t` as the colour's alpha byte); anything else answers null and the band stays flat,
+ *  which the style table says (`style_capabilities._pine`). */
+function fillGradientOf(f, ctx) {
+  const args = f.args || []
+  const positional = args.filter((a) => !a.name)
+  const named = args.some((a) => a.name && FILL_GRADIENT_ARGS.includes(a.name))
+  if (positional.length < 6 && !named) return null
+  const at = (name, i) => {
+    const n = args.find((a) => a.name === name)
+    return n ? n.value : (positional[i] ? positional[i].value : undefined)
+  }
+  const env = f.env || (ctx && ctx.env)
+  const colourOf = (node) => {
+    if (!node) return null
+    if (node.type === 'call' && node.name === 'color.new') {
+      const base = staticColourOf(((node.args || [])[0] || {}).value, env, 0, ctx)
+      const tNode = ((node.args || [])[1] || {}).value
+      // ⛔ LITERAL TRANSPARENCIES ONLY (no `resolver`): a stop's alpha is never folded through the Resolver, whose
+      // walk spends `budgetSteps` and would move every corpus script's budget (pineProbeReplay.test.js)
+      const t = tNode === undefined ? 0 : alphaNumberOf(tNode, env, ctx ? { ...ctx, resolver: null } : null)
+      if (typeof base !== 'string' || !/^#[0-9a-f]{6}$/i.test(base) || !Number.isFinite(t) || t < 0 || t > 100) return null
+      return base.toUpperCase() + Math.round(((100 - t) * 255) / 100).toString(16).padStart(2, '0').toUpperCase()
+    }
+    const c = staticColourOf(node, env, 0, ctx)
+    return typeof c === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c) ? c.toUpperCase() : null
+  }
+  const num = (n) => (n && n.type === 'unary' && n.op === '-'
+    ? (numberValue(n.arg) === null ? null : -numberValue(n.arg)) : numberValue(n))
+  const topValue = num(at('top_value', 2))
+  const bottomValue = num(at('bottom_value', 3))
+  // ⛔ stops that are not numbers end it HERE, before a colour is read: a colour read can walk the Resolver
+  // (budgetSteps), and a band with no stops has no gradient to spend it on (pineProbeReplay.test.js, artemis)
+  if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue) return null
+  const topColor = colourOf(at('top_color', 4))
+  const bottomColor = colourOf(at('bottom_color', 5))
+  if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue || !topColor || !bottomColor) return null
+  return { topValue, bottomValue, topColor, bottomColor }
+}
+
 function resolveFillHandles(fills, outputs, resolved, ctx) {
   if (!fills.length) return []
   const byHandle = new Map()
@@ -36077,9 +36151,12 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
       ? (stated ? { value: null, via: 'none' }
         : (pres.transparency && Number.isFinite(pres.opacity) ? { ...pres.transparency } : null))
       : null
+    let gradient = null
+    try { gradient = fillGradientOf(f, ctx) } catch { gradient = null }
     out.push({
       a: ai,
       b: bi,
+      ...(gradient ? { gradient } : {}),
       ...(pres.color ? { color: pres.color } : {}),
       ...(staticInput ? { colorInput: { ...staticInput } } : {}),
       ...(Number.isFinite(staticOpacity) ? { opacity: staticOpacity } : {}),

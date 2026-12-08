@@ -1,5 +1,5 @@
-// app/src/components/chart/chartIq/ChartIqToolbarButton.jsx — the chart toolbar's Chart IQ switch (pattern recognition
-// drawn on the chart). Same `.btn` / `.active` styling as its peers. The engine reads daily bars, so on another timeframe the
+// app/src/components/chart/chartIq/ChartIqToolbarButton.jsx — the chart toolbar's Chart IQ switch (support/resistance,
+// trendlines, patterns, candles, cycle and gaps drawn on the chart). Same `.btn` / `.active` styling as its peers. The engine reads daily bars, so on another timeframe the
 // button says so and switching it on waits for the daily chart.
 import styles from '../ChartToolbar.module.css'
 import UIcon from '../../ui/UIcon'
@@ -7,7 +7,7 @@ import UIcon from '../../ui/UIcon'
 export default function ChartIqToolbarButton({ active, onToggle, daily = true }) {
   const title = !daily
     ? (active ? 'Chart IQ: ON (shows on the Daily timeframe)' : 'Chart IQ reads daily charts: switch to 1D to see it')
-    : (active ? 'Chart IQ: ON (click to hide)' : 'Chart IQ: pattern recognition on this chart (click to show)')
+    : (active ? 'Chart IQ: ON (click to hide)' : 'Chart IQ: support/resistance, trendlines, patterns, candles, cycle, gaps')
   return (
     <button
       type="button"

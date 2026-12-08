@@ -48,10 +48,13 @@ PLOT_STYLES = ("line", "stepline", "histogram", "area", "baseline", "hlines",
 OHLC_DEF_STYLES = ("candles", "ohlcBars")
 OHLC_COLOUR_PARTS = {"candles": ("body", "wick", "border"), "ohlcBars": ("body",)}
 RESERVED_PLOT_STYLES = ("zones", "bgband", "barcolor", "fill", "cross")
-MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown")
+MARKER_SHAPES = ("circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown")
 #: e98 E1 -- a plot's line styles (`defSchema.js` PLOT_LINE_STYLES), held equal by the shared fixture.
 PLOT_LINE_STYLES = ("solid", "dashed", "dotted", "largeDashed")
 MARKER_POSITIONS = ("aboveBar", "belowBar", "inBar")
+#: visual step 4 -- a gradient's blend: Pine's own (the default, absent) or OKLab (a conversation colour ramp);
+#: `defSchema.js` GRADIENT_SPACES.
+GRADIENT_SPACES = ("oklab",)
 MARKER_SIZE_RANGE = {"min": 0.25, "max": 4}
 MARKER_TEXT_MAX = 24
 PAINT_KINDS = ("bgcolor", "barcolor")
@@ -244,6 +247,9 @@ def _check_plot_colour_fields(plot: Mapping, path: str, fp: str, out: list) -> N
                                           and 0 <= g["transparency"] <= 100):
             _err(out, f"{path}.colorGradient.transparency", "plot-colour-field",
                  f"{path}.colorGradient.transparency: expected a whole number 0-100", fp)
+        elif "space" in g and g["space"] not in GRADIENT_SPACES:
+            _err(out, f"{path}.colorGradient.space", "plot-colour-field",
+                 f"{path}.colorGradient.space: expected one of {', '.join(GRADIENT_SPACES)}", fp)
         elif not column_mode:
             _err(out, f"{path}.colorGradient", "plot-colour-field",
                  f"{path}.colorGradient: a gradient is read through a column", fp)

@@ -123,15 +123,13 @@ describe('TradingView vendor observation — marker semantics on the vendor own 
     expect(OBS.vendor.plotStyles.UP.size).toBe('small')
   })
 
-  it('⛔ AND THE SHAPE APPROXIMATIONS ARE DECLARED, not quietly claimed as exact', () => {
-    // The vendor draws a TRIANGLE; lightweight-charts has four shapes and no
-    // triangle, so we draw the arrow that points the same way and SAY SO.
+  it('⭐ THE VENDOR TRIANGLE IS DRAWN AS A TRIANGLE (step 3c, the glyph primitive), never an approximation', () => {
     expect(OBS.vendor.plotStyles.UP.plottype).toBe('shape_triangle_up')
-    expect(byTitle('UP').presentation.marker.shape).toBe('arrowUp')
-    expect(byTitle('UP').presentation.marker.shapeApprox).toBe(true)
+    expect(byTitle('UP').presentation.marker.shape).toBe('triangleUp')
+    expect(byTitle('UP').presentation.marker.shapeApprox).toBeUndefined()
     expect(OBS.vendor.plotStyles.DN.plottype).toBe('shape_triangle_down')
-    expect(byTitle('DN').presentation.marker.shape).toBe('arrowDown')
-    expect(byTitle('DN').presentation.marker.shapeApprox).toBe(true)
+    expect(byTitle('DN').presentation.marker.shape).toBe('triangleDown')
+    expect(byTitle('DN').presentation.marker.shapeApprox).toBeUndefined()
     // A circle IS a circle — an EXACT row, so the matrix is not uniformly "approx".
     expect(OBS.vendor.plotStyles.ABS.plottype).toBe('shape_circle')
     expect(byTitle('ABS').presentation.marker.shape).toBe('circle')

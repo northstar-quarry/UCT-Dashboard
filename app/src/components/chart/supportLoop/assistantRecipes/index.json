@@ -9,7 +9,8 @@
     "zig zag",
     "connect swings",
     "swing lines",
-    "swings of at least"
+    "swings of at least",
+    "zigzag indicator"
    ],
    "shows": "a state machine kept in `var`: the running extreme, its bar, and the direction; a leg is confirmed when price reverses by the input percent, and ONE line per confirmed leg is drawn from the last confirmed swing to the new one",
    "chart": "daily",
@@ -67,7 +68,8 @@
     "bullish divergence",
     "bearish divergence",
     "rsi divergence",
-    "hidden divergence"
+    "hidden divergence",
+    "rsi divergence indicator"
    ],
    "shows": "a divergence is read from one confirmed pivot of the oscillator to the one before it (`ta.valuewhen(found, x, 1)`): price makes a lower low while the oscillator makes a higher low; the pivot is known `right` bars late, so the mark is offset back to the pivot's own bar",
    "chart": "daily",
@@ -83,7 +85,10 @@
     "lower lows",
     "market structure",
     "hh hl",
-    "swing structure"
+    "swing structure",
+    "pivot points high low",
+    "pivot points high/low",
+    "pivots high low"
    ],
    "shows": "each confirmed pivot is compared with the pivot of the same kind before it (kept in `var`) and labelled HH, LH, HL or LL at the pivot's own bar; the labels are kept in an ARRAY and the oldest deleted past the input count, so the run owns them and the chart never fills (at most two are added on a bar, so two `if` trim it); the trend state is plotted as 1, -1 or 0 so it can be screened and alerted on, and so is the size of the label list, a value taken from the list the drawings are in",
    "chart": "daily",
@@ -97,7 +102,9 @@
     "unfilled gaps",
     "open gaps",
     "gap fill",
-    "gaps that have not filled"
+    "gaps that have not filled",
+    "gaps indicator",
+    "gaps"
    ],
    "shows": "a gap is a bar whose low is above the high before it (or the reverse) by the input percent; its box is extended right and deleted on the bar that trades back through the far side of it; the number of gaps still open is plotted, a value taken from the lists the boxes are in",
    "chart": "daily",
@@ -124,7 +131,8 @@
     "regression channel",
     "linear regression channel",
     "linreg channel",
-    "regression bands"
+    "regression bands",
+    "linear regression channel indicator"
    ],
    "shows": "the channel's bands are the deviation of price AROUND THE LINE (the root-mean-square residual over the window, by a loop), never a deviation of the close; `ta.linreg(src, n, 0)` minus `ta.linreg(src, n, 1)` is the line's slope per bar; no `fill` (a script with a loop is run bar by bar, and that run does not draw a fill between plots yet)",
    "chart": "daily",
@@ -269,7 +277,8 @@
     "volume so far today",
     "intraday relative volume",
     "cumulative volume versus its average",
-    "relative volume at time"
+    "relative volume at time",
+    "relative volume at time indicator"
    ],
    "shows": "today's running volume divided by the average, over the last N FINISHED days, of the running volume at the same bar of the day. Each finished day is one row of a flat array (`array.push` a fixed number of values per day, a short day padded with its own total; the oldest row trimmed with `array.shift` in a counted loop), today's row is rebuilt from `array.clear` at each day change, and nothing is drawn until N whole days are stored. The bars before the first day change may be part of a day and are never stored. An intraday chart only",
    "chart": "intraday",
@@ -299,6 +308,92 @@
    "shows": "a state kept across bars in `var` variables (is an attempt live, which day of it this is, the low it started on), with the order of the two steps written out: FIRST the ending test and the day count of a live attempt, THEN the start test, so a new attempt may start on the bar the old one ended. The signal is one condition over that state, drawn as ONE `plotshape` under the bar and nothing else",
    "chart": "daily",
    "file": "follow-through-day.pine"
+  },
+  {
+   "id": "bollinger-bars",
+   "title": "Bollinger Bars (candles coloured by the bands)",
+   "asks": [
+    "bollinger bars",
+    "bollinger bar",
+    "candles outside the bollinger bands",
+    "color candles outside bollinger bands"
+   ],
+   "shows": "the chart's own candles redrawn with `plotcandle`, coloured by where the close sits against 20-bar Bollinger Bands at 2 deviations: above the upper band green, below the lower red, inside gray; the bands are plotted and the state is a data-window column. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "file": "bollinger-bars.pine"
+  },
+  {
+   "id": "chop-zone",
+   "title": "Chop Zone",
+   "asks": [
+    "chop zone",
+    "chop zone indicator",
+    "chopzone"
+   ],
+   "shows": "the angle of the 34-bar EMA, scaled by the 30-bar range against hlc3 (TradingView's published script form), rounded to whole degrees and sorted into nine colour zones (4 steep up .. -4 steep down, 0 the chop); one column per bar in the zone's colour, the angle and the zone as data-window columns. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "file": "chop-zone.pine"
+  },
+  {
+   "id": "price-momentum-oscillator",
+   "title": "Price Momentum Oscillator (PMO)",
+   "asks": [
+    "price momentum oscillator",
+    "pmo",
+    "decisionpoint pmo"
+   ],
+   "shows": "the one-bar rate of change smoothed twice with a custom average whose weight is 2 / length (not the EMA's 2 / (length + 1)), 35 then 20, times 10 between the two; the signal is a 10-bar EMA of it; each custom average is ONE running value in `var`. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "file": "price-momentum-oscillator.pine"
+  },
+  {
+   "id": "rob-booker-adx-breakout",
+   "title": "Rob Booker ADX Breakout",
+   "asks": [
+    "adx breakout",
+    "rob booker adx breakout",
+    "rob booker adx"
+   ],
+   "shows": "a quiet box while the 14-bar ADX is below 18: the highest high and lowest low of the 20 bars BEFORE this one, drawn only while quiet; a breakout is a close outside the box on the bar after a quiet bar. The thresholds are UCT's reading of a page that gives the period only. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "file": "rob-booker-adx-breakout.pine"
+  },
+  {
+   "id": "rob-booker-ziv-ghost-pivots",
+   "title": "Rob Booker Ziv Ghost Pivots",
+   "asks": [
+    "ziv ghost pivots",
+    "ghost pivots",
+    "rob booker ziv ghost pivots",
+    "rob booker ghost pivots"
+   ],
+   "shows": "UCT's reading: TradingView gives no formula for this built-in, so the rules are UCT's, not TradingView's. A swing high (low) is a bar whose high (low) is the highest (lowest) of the 5 bars either side (`ta.highest`/`ta.lowest` over 11 bars, ties count), known 5 bars late. Each new swing casts a ghost: 2 x this swing minus the previous swing of its side (where the next swing lands if the step repeats), held in `var` until a close reaches it. Plotted as circles. TradingView's built-in of this name, reference-checked against a hand calculation, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "file": "rob-booker-ziv-ghost-pivots.pine"
+  },
+  {
+   "id": "time-weighted-average-price",
+   "title": "Time Weighted Average Price (TWAP)",
+   "asks": [
+    "twap",
+    "time weighted average price",
+    "time-weighted average price"
+   ],
+   "shows": "the plain average of ohlc4 over every bar of the session so far: a running sum and a count kept in `var`, both restarted on the day's first bar (TradingView's defaults: source ohlc4, anchored to the session, offset 0). TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "intraday",
+   "file": "time-weighted-average-price.pine"
+  },
+  {
+   "id": "volatility-stop",
+   "title": "Volatility Stop",
+   "asks": [
+    "volatility stop",
+    "vstop",
+    "volatility stop indicator"
+   ],
+   "shows": "a stop-and-reverse kept in `var`: in an uptrend the stop is the highest close since the trend began minus 2 x ATR(20), never lowered; in a downtrend the lowest close plus 2 x ATR(20), never raised; a close through it flips the trend and restarts the extreme from that close (TradingView's published script form). TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "chart": "daily",
+   "file": "volatility-stop.pine"
   }
  ]
 }

@@ -41,6 +41,7 @@ import { renamePatch, withMemberName } from './memberNamePatch'
 import { validateUserDefinitions } from '../../engine/nativeRegistry'
 import { saveReceipt } from '../studio/saveOutcomeReceipt'
 import { scriptOfDefinition, isUndoAsk, scriptUndoEntry } from './workingScript'
+import { presetAskOf } from './stylePresets'
 
 /** The member-facing type word for an output, keyed by the P1 type authority's own values. */
 const TYPE_WORDS = Object.freeze({
@@ -260,9 +261,41 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
     if (typedUndo.ok) logStudioAction(before.lineage, 'undone', { surface: 'studio' })
     return typedUndo
   }
+  // ⭐⭐ VISUAL STEP 6: "make it neon", "minimal look" restyle the bench here, with no call: the ordinary
+  // `set_style_preset` op, so the same words give the same look on every lane, whatever the model would have said
+  const look = presetTurn(before, words, gateCtx)
+  if (look) return look
   const soleName = before.working ? soleCueName(words) : null
   if (!soleName) return null
   return renameTurn(before, soleName, { gateCtx, memberWords: words })
+}
+
+/** Said when a look was applied (the preset's own name, as the member would say it). */
+export const LOOK_WORDS = Object.freeze({ minimal: 'minimal', neon: 'neon', terminal: 'terminal', print: 'print-friendly',
+  colourblind: 'colour-blind safe' })
+
+/**
+ * ⭐⭐ VISUAL STEP 6 (2026-12-08) — A PLAIN-WORDS LOOK, DETERMINISTIC. A sentence that only asks for a look
+ * (`stylePresets.presetAskOf`) is the ordinary `set_style_preset` op through the engine door: one revision, one Undo
+ * step, no model call. Shared by every door (`localTurn`: the studio and the agent; `ConverseBox`).
+ * @returns null when the words ask for no look or nothing is on the bench, else a `localTurn` result.
+ */
+export function presetTurn(before, words, gateCtx = {}) {
+  if (!before || !before.working) return null
+  const preset = presetAskOf(words)
+  if (!preset) return null
+  const patch = { contract: PATCH_CONTRACT, baseRevision: before.revision, disposition: 'change',
+    ops: [{ op: 'set_style_preset', preset }], assumptions: [] }
+  const out = applyTurn(before, patch, { gateCtx, memberWords: words })
+  if (out.result.status !== 'applied') {
+    const errors = out.result.errors || []
+    return { ok: false, state: null, changed: false, errors, preset,
+      entries: [{ role: 'uct', kind: 'refusal', codes: errors.map((e) => e.code),
+        lines: [...errors.map((e) => errorWords(e, before.working)), NOTHING_CHANGED] }] }
+  }
+  return { ok: true, state: out.state, changed: true, preset, changes: (out.result.changes || []).map((c) => ({ ...c })),
+    entries: [{ role: 'uct', kind: 'patched', revision: out.state.revision, updated: true,
+      lines: [`Changed to the ${LOOK_WORDS[preset] || preset} look.`] }] }
 }
 
 /** Said when a typed "undo" finds no earlier build to go back to (the indicator on the bench stays). */

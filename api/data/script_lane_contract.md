@@ -35,8 +35,9 @@ indicator({
 ```
 
 Output types: `line`, `histogram` (a number per bar), `marker` (true/false per bar: a marker is drawn on the true bars,
-`position` `'above'` or `'below'`; `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'` (the only four
-the chart draws: a triangle is drawn as an arrow, and the reply says so; with no shape, an arrow pointing at the bar);
+`position` `'above'` or `'below'`; `shape`, one of `'circle'`, `'square'`, `'arrowUp'`, `'arrowDown'`, `'triangleUp'`, `'triangleDown'`,
+`'diamond'`, `'cross'`, `'xcross'`, `'flag'`, `'labelUp'`, `'labelDown'` (the twelve the chart draws; with no shape, an
+arrow pointing at the bar);
 `text: '<key>'` writes that output's value on each marker, compactly, as 1.2M), and
 `value` (a number per bar that is NOT drawn: the source of a marker's text). A volume label over the day it happened:
 `outputs: { big: { type: 'marker', position: 'above', text: 'vol' }, vol: { type: 'value' } }`, returning
@@ -63,6 +64,9 @@ More output types, each drawn by the chart:
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`.
   Return a colour, `true` (its declared `color`), or `null` / `false` (no shading on this bar).
 - `hline`: a horizontal level at a fixed price, nothing returned for it: `ob: { type: 'hline', price: 70, color: '#787b86' }`.
+- `area`: a line with the area under it shaded; `step`: a stepped line. Both are returned like a `line`.
+- A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
+  `style` too (with none it is drawn dashed).
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
 
@@ -115,6 +119,8 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
 - `bar.past(source, k = 1)`: the value of a series `k` bars ago, or `null` before the history starts.
 - `bar.set(name, value)`: records `value` as this bar's value of a series called `name` (letters, digits, `_`), so the
   helpers and `bar.past` can read its history. Set it on every bar you read it on, BEFORE reading it on that bar.
+  Set before reading past values: call `bar.set(name, ...)` on a bar before `bar.past(name, k)` on that bar (a
+  `bar.past` of a name not set yet reads `null`; a name never set anywhere is an error).
   Booleans are stored as 1 / 0.
 - `bar.state`: one object kept from bar to bar, for running values: `bar.state.hi = Math.max(bar.state.hi ?? bar.high,
   bar.high)`. It is never reset by UCT; reset it yourself on the event that restarts it.

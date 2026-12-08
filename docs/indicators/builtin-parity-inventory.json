@@ -1,5 +1,5 @@
 {
- "_": "TradingView built-ins (docs/pine/census-full/population.json, population=builtin) against UCT's named catalogue (api/data/named_indicators.json), native built-ins (builtInNames.json), recipes and the cookbook, 2026-12-07. formula-gap: expressible today, defaults from TradingView's public documentation, NOT yet value-checked (capture needed before an entry is added). tests/test_builtin_parity_inventory.py keeps every census slug classified.",
+ "_": "TradingView built-ins (docs/pine/census-full/population.json, population=builtin) against UCT's named catalogue (api/data/named_indicators.json), native built-ins (builtInNames.json), recipes and the cookbook, 2026-12-07. formula-gap: expressible today, defaults from TradingView's public documentation, NOT yet value-checked (capture needed before an entry is added). tests/test_builtin_parity_inventory.py keeps every census slug classified. A `covered` built-in with `recipe` resolves to that assistant recipe's asks (assistantRecipes/index.json); `capture: needed` on one marks it reference-checked, capture pending.",
  "version": 1,
  "builtins": [
   {
@@ -112,9 +112,10 @@
   },
   {
    "slug": "bollinger-bars",
-   "status": "script-gap",
-   "via": "script: candles",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "bollinger-bars",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
   },
   {
    "slug": "bull-bear-power",
@@ -146,9 +147,10 @@
   },
   {
    "slug": "chop-zone",
-   "status": "script-gap",
-   "via": "script: EMA-34 angle colour bands",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "chop-zone",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
   },
   {
    "slug": "choppiness-index",
@@ -227,9 +229,10 @@
   },
   {
    "slug": "gaps",
-   "status": "script-gap",
-   "via": "recipe gap-zones + cookbook gap_detection",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "gap-zones",
+   "as": "gaps",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
   },
   {
    "slug": "greedy-strategy",
@@ -284,9 +287,9 @@
   },
   {
    "slug": "linear-regression-channel",
-   "status": "script-gap",
-   "via": "recipe regression-channel",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "regression-channel",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
   },
   {
    "slug": "macd-strategy",
@@ -392,9 +395,10 @@
   },
   {
    "slug": "pivot-points-high-low",
-   "status": "script-gap",
-   "via": "cookbook pivots_swings",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "market-structure",
+   "as": "pivot points high low",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
   },
   {
    "slug": "pivot-points-standard",
@@ -414,9 +418,10 @@
   },
   {
    "slug": "price-momentum-oscillator",
-   "status": "script-gap",
-   "via": "script: 35/20 custom-alpha smoothing, signal 10",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "price-momentum-oscillator",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
   },
   {
    "slug": "price-oscillator",
@@ -474,27 +479,30 @@
   },
   {
    "slug": "relative-volume-at-time",
-   "status": "script-gap",
-   "via": "recipe time-of-day-volume",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "time-of-day-volume",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
   },
   {
    "slug": "rob-booker-adx-breakout",
-   "status": "script-gap",
-   "via": "script",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "rob-booker-adx-breakout",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
   },
   {
    "slug": "rob-booker-ziv-ghost-pivots",
-   "status": "script-gap",
-   "via": "script",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "rob-booker-ziv-ghost-pivots",
+   "capture": "needed",
+   "note": "recipe redesigned 2026-12-08 (own swing helper and ghost projection; it had shared 0.71 of market-structure's tokens): reference-checked, capture pending"
   },
   {
    "slug": "rsi-divergence-indicator",
-   "status": "script-gap",
-   "via": "recipe rsi-divergence + cookbook divergence",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "rsi-divergence",
+   "as": "rsi divergence indicator",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
   },
   {
    "slug": "rsi-strategy",
@@ -568,9 +576,10 @@
   },
   {
    "slug": "time-weighted-average-price",
-   "status": "script-gap",
-   "via": "script: session-reset average of ohlc4",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "time-weighted-average-price",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
   },
   {
    "slug": "trading-sessions",
@@ -623,9 +632,10 @@
   },
   {
    "slug": "volatility-stop",
-   "status": "script-gap",
-   "via": "script: ATR 20 x 2 stop-and-reverse (recursive)",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "volatility-stop",
+   "capture": "needed",
+   "note": "new recipe 2026-12-07: reference-checked, capture pending"
   },
   {
    "slug": "volume-delta",
@@ -677,9 +687,9 @@
   },
   {
    "slug": "zigzag",
-   "status": "script-gap",
-   "via": "recipe zigzag-percent",
-   "capture": "needed"
+   "status": "covered",
+   "recipe": "zigzag-percent",
+   "note": "existing recipe; TradingView's name added to its asks 2026-12-07"
   }
  ]
 }

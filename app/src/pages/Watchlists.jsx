@@ -185,6 +185,7 @@ import useSWR from 'swr'
 import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
+import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
 import useLongPress from '../components/mobile/useLongPress'
@@ -541,6 +542,8 @@ const FlashCell = React.memo(function FlashCell({ value, display, className, tin
   )
 })
 
+// (2026-12-07) A row writes a price in cents, except a currency pair (BTCUSD, PEPEUSD), which reads by
+// `cryptoPairs.pairPriceDigits` (`pxDigits` here) so a coin worth a fraction of a cent is not "0.00".
 // Memoized columnar ticker row: Flag(star) | Symbol(logo) | Price | Volume | % Change.
 // PERF: this is the single hottest render path — with 4 watchlist widgets × ~150 rows,
 // a naive re-render on every arrow-key selection change reconciles ~600 rows per keypress
@@ -667,7 +670,7 @@ const WatchRow = React.memo(function WatchRow({
     }
     if (key === 'price') return (
       <FlashCell key="price" value={price} className={styles.priceCell} flashEnabled={tintEnabled}
-        display={price != null ? price.toFixed(2) : '—'} />
+        display={price != null ? price.toFixed(pxDigits(sym, price)) : '—'} />
     )
     if (key === 'vol') return (
       <FlashCell key="vol" value={volume} className={styles.volCell} flashEnabled={tintEnabled} display={fmtVol(volume)} />
@@ -688,7 +691,7 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'dchg') return (
       <FlashCell key="dchg" value={dchg} tint={tintEnabled} flashEnabled={tintEnabled}
         className={`${styles.changeCell} ${dchg != null ? (dchg >= 0 ? styles.gain : styles.loss) : ''}`}
-        display={dchg != null ? `${dchg >= 0 ? '+' : ''}${dchg.toFixed(2)}` : '—'} />
+        display={dchg != null ? `${dchg >= 0 ? '+' : ''}${dchg.toFixed(pxDigits(sym, price))}` : '—'} />
     )
     if (key === 'fromopen') return pctCell('fromopen', fromOpen)
     if (key === 'fromhigh') return pctCell('fromhigh', fromHigh)
@@ -3126,7 +3129,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       const signed = live ? live.signed : FACT_COLUMNS[key].signed
       return { sym, text: live ? live.fmt(v) : factText(key, v), sign: signed && typeof v === 'number' ? Math.sign(v) : 0 }
     }
-    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: q.price.toFixed(2) }
+    if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: q.price.toFixed(pxDigits(sym, q.price)) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: `${q.change_pct >= 0 ? '+' : ''}${q.change_pct.toFixed(2)}%`, sign: Math.sign(q.change_pct) }
     if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }

@@ -66,13 +66,15 @@ def _freeze(monkeypatch, when):
     monkeypatch.setattr(main, "datetime", _Clock)
 
 
-def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None):
+def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None):
     import api.main as main
     from api.services.screener import snapshot_builder, snapshot_db
     calls = []
     behind = list(behind_seq)
     _freeze(monkeypatch, when)
     monkeypatch.delenv("SCREENER_SNAPSHOT_RESUME_ENABLED", raising=False)
+    # `table` = (rows on the session, all rows); None = the table cannot be read.
+    monkeypatch.setattr(snapshot_db, "count_rows_on_session", lambda ymd: table)
     monkeypatch.setattr(snapshot_db, "count_rows_built_before",
                         lambda cutoff: behind.pop(0) if len(behind) > 1 else behind[0])
     monkeypatch.setattr(snapshot_builder, "build_in_flight", lambda: False)
@@ -135,6 +137,53 @@ def test_CONTROL_a_catch_up_on_current_prices_archives(monkeypatch):
                        result={"built": 9230, "skipped": 0, "errors": 0, "targets": 9230,
                                "settled_bars": {"session": 20261110, "current_rows": 9200}})
     assert post == ["dist", "curve", "membership:resume", "archive:resume"]
+
+
+# 12-08: deploys killed the 03:00 build twice; the last resume pass built 7,018 rows of which
+# 6,638 were current (94.6%) -- the ~380 always-stale names all land in the last pass -- while
+# the TABLE had 10,765 of 11,219 current (96%). The pass's share skipped a good archive.
+_DEC8_PASS = {"built": 7018, "skipped": 1, "errors": 1, "targets": 7019,
+              "settled_bars": {"session": 20261207, "current_rows": 6638}}
+
+
+def test_a_catch_up_is_judged_on_the_whole_tables_freshness_not_the_last_pass(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [7019, 1], settled=date(2026, 12, 7),
+                       result=_DEC8_PASS, table=(10765, 11219))
+    assert calls == [(7019, 20261207)]
+    assert post == ["dist", "curve", "membership:resume", "archive:resume"]
+
+
+def test_CONTROL_the_last_pass_alone_would_have_skipped_the_archive(monkeypatch):
+    # Without a readable table the pass's own numbers stand -- the 12-08 behaviour.
+    calls, post = _job(monkeypatch, _et(5, 0), [7019, 1], settled=date(2026, 12, 7),
+                       result=_DEC8_PASS, table=None)
+    assert post == ["dist", "curve"]
+
+
+def test_a_table_on_old_prices_still_does_not_archive(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [7019, 1], settled=date(2026, 12, 7),
+                       result={**_DEC8_PASS, "settled_bars": {"session": 20261207, "current_rows": 7000}},
+                       table=(5000, 11219))
+    assert post == ["dist", "curve"]
+
+
+def test_the_table_never_overrides_a_failed_settled_fetch(monkeypatch):
+    calls, post = _job(monkeypatch, _et(5, 0), [7019, 1], settled=date(2026, 12, 7),
+                       result={**_DEC8_PASS, "settled_bars": {"session": 20261207, "error": "timeout"}},
+                       table=(11000, 11219))
+    assert post == ["dist", "curve"]
+
+
+def test_rows_on_a_session_are_counted_over_the_whole_table(tmp_path, monkeypatch):
+    bars = [{"t": 20260100 + i, "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1000}
+            for i in range(60)]
+    b, db = _builder(tmp_path, monkeypatch, ["AAA", "BBB", "CCC"], bars)
+    b.run_build()
+    with db.connect() as conn:
+        conn.execute("UPDATE screener_rows SET bars_asof = '20260150' WHERE ticker = 'CCC'")
+        conn.commit()
+    assert db.count_rows_on_session(20260159) == (2, 3)
+    assert db.count_rows_on_session(20260150) == (1, 3)
 
 
 def test_the_archive_runs_in_its_own_process_and_honours_its_switch(monkeypatch):

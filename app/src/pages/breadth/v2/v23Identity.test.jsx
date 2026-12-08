@@ -211,7 +211,7 @@ describe('the option itself carries no empty chrome', () => {
     expect(withArea[0].id).toBe('breadth_score')
   })
 
-  it('not-recorded and reconstructed use DIFFERENT inks — two facts, two colours', () => {
+  it('only "not recorded" is shaded; reconstructed sessions are not boxed (owner 2026-12-08)', () => {
     const coverage = {
       regions: { breadth_score: { fromIndex: 0, toIndex: 2 } },
       runs: [{ fromIndex: 5, toIndex: 8 }],
@@ -220,8 +220,6 @@ describe('the option itself carries no empty chrome', () => {
     }
     const o = buildOption(DATES, CLEAN.series, CLEAN.keys, { coverage })
     const areas = o.series.find(sr => sr.id === 'breadth_score').markArea.data
-    const inks = areas.map(pair => pair[0].itemStyle.color)
-    expect(new Set(inks).size, 'one ink would merge "never recorded" with "reconstructed"')
-      .toBe(2)
+    expect(areas.map(pair => [pair[0].xAxis, pair[1].xAxis])).toEqual([[DATES[0], DATES[2]]])
   })
 })

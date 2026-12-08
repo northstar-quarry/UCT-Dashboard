@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 final exam: a past read before its set runs; a drawing cap set by an input is said; the once-a-day sentence is in the reply on every lane. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "D8-1",
+      "mutant": "a name set later on the bar throws again",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  if (!a && __running && typeof src === \"string\"",
+      "to": "  if (!a && false && typeof src === \"string\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_exam_dec8_three.py",
+      "expectRed": "a_past_read_before_its_set_on_the_same_bar_runs"
+    },
+    {
+      "id": "D8-2",
+      "mutant": "a name never set is let through",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "  for (var pn in __pending) if (!__S[pn]",
+      "to": "  for (var pn in __pending) if (false && !__S[pn]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_exam_dec8_three.py",
+      "expectRed": "a_name_never_set_anywhere_still_throws"
+    },
+    {
+      "id": "D8-3",
+      "mutant": "an input cap is not read",
+      "file": "api/services/script_js_conversation.py",
+      "from": "            n = _input_default(code, setting) if setting else None",
+      "to": "            n = None",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_exam_dec8_three.py",
+      "expectRed": "an_input_cap_is_said_with_its_default_and_setting"
+    },
+    {
+      "id": "D8-4",
+      "mutant": "the once-a-day sentence is never added to a reply",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if line not in text:\n            text = f\"{text.rstrip()} {line}\".strip()",
+      "to": "        if False:\n            text = f\"{text.rstrip()} {line}\".strip()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_exam_dec8_three.py",
+      "expectRed": "the_daily_only_sentence_is_in_the_reply"
+    }
+  ]
+}

@@ -16,7 +16,7 @@
 import { astHash } from '../../engine/ast/parse'
 import { outputTreeOf } from '../../engine/outputType'
 import { declaredInputs } from '../../engine/ast/lint'
-import { STATES_SUFFIX, PAINT_STATE_KEYS, statesFrom, decomposeStateTree, RELATION_WORDS } from './colorStates'
+import { STATES_SUFFIX, PAINT_STATE_KEYS, statesFrom, decomposeStateTree, RELATION_WORDS, decomposeRampTree } from './colorStates'
 import { describeTree, conditionWords } from './expansionWords'
 
 export const COLOR_HELPER_SUFFIX = '_c'
@@ -68,6 +68,11 @@ export function helpersOfDefinition(def) {
       const h = plotOf(def, sk)
       if (h && h.hidden === true && statesFrom({ helperTree: outputTreeOf(def, sk), palette: p.colorPalette })) out.set(sk, { owner: p.key, kind: 'states' })
     }
+    // ⭐ visual step 4 — a colour ramp's hidden POSITION column (`colorStates.rampTree`)
+    if (p.colorMode === `column:${sk}` && p.colorGradient && !Array.isArray(p.colorPalette)) {
+      const h = plotOf(def, sk)
+      if (h && h.hidden === true && decomposeRampTree(outputTreeOf(def, sk), own)) out.set(sk, { owner: p.key, kind: 'ramp' })
+    }
   }
   // ⭐ BATCH 2 — the candles' / background's STATE column.
   for (const paint of (def && def.paints) || []) {
@@ -111,6 +116,11 @@ export function plotColorRule(def, plot, helpers = helpersOfDefinition(def)) {
     const read = statesWithWords(def, statesFrom({ helperTree: outputTreeOf(def, sk), palette: plot.colorPalette,
       ownerTree: outputTreeOf(def, plot.key) }))
     if (read) return { rule: 'states', ...read }
+  }
+  // ⭐ visual step 4 — a colour ramp: the value on a gradient
+  if (plot.colorMode === `column:${sk}` && helpers.get(sk) && helpers.get(sk).kind === 'ramp' && plot.colorGradient) {
+    const r = decomposeRampTree(outputTreeOf(def, sk))
+    if (r) return { rule: 'ramp', from: plot.colorGradient.from, to: plot.colorGradient.to, low: r.low, high: r.high }
   }
   if (plot.colorMode === 'sign' && plot.colorUp && plot.colorDown) return { rule: 'sign', up: plot.colorUp, down: plot.colorDown }
   if (String(plot.colorMode).startsWith('column:') && plot.colorUp && plot.colorDown

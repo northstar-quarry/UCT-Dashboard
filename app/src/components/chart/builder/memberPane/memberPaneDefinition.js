@@ -1191,6 +1191,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       // author's own hiding: TradingView draws nothing, and neither does this
       if (f.hidden === true) continue
       row.fill = { with: kb }
+      // ⭐⭐ visual step 4 — a Pine gradient fill's two prices and two colours (`pine.js::fillGradientOf`)
+      if (f.gradient) row.fill.gradient = { ...f.gradient }
       // ⭐ e97 U7 — drawn as the member's settings decide (`binder.fillActiveFor` → `knobBind.js::plotHiddenAt`)
       if (f.hiddenWhen) row.fill.hiddenWhen = f.hiddenWhen
       if (typeof f.color === 'string') row.fillColor = f.color

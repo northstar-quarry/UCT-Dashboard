@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (2): a bare \"it\" style edit is pinned to the primary output unless another output is named.",
+  "mutants": [
+    {
+      "id": "MI-1",
+      "mutant": "the style op keeps the output the model chose",
+      "file": "api/services/definition_conversation.py",
+      "from": "        out[\"ops\"] = [({**o, \"output\": primary} if isinstance(o, Mapping) and o.get(\"op\") in _BARE_IT_STYLE_OPS",
+      "to": "        out[\"ops\"] = [(o if isinstance(o, Mapping) and o.get(\"op\") in _BARE_IT_STYLE_OPS",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_bare_it.py",
+      "expectRed": "test_a_bare_it_recolour_goes_to_the_primary_output"
+    },
+    {
+      "id": "MI-2",
+      "mutant": "a named other output is not seen",
+      "file": "api/services/definition_conversation.py",
+      "from": "                    return candidate, False                    # the member named another output",
+      "to": "                    pass",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_bare_it.py",
+      "expectRed": "test_control_a_named_output_is_left_as_it_came"
+    },
+    {
+      "id": "MI-3",
+      "mutant": "the mend is not called in the turn",
+      "file": "api/services/definition_conversation.py",
+      "from": "        candidate, bare_it = mend_bare_it_to_primary(candidate, message, view)",
+      "to": "        bare_it = False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_bare_it.py",
+      "expectRed": "test_the_mend_runs_in_the_turn"
+    }
+  ]
+}

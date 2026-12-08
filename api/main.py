@@ -2252,6 +2252,28 @@ def _snapshot_resume_plan(now, behind, in_flight, rate):
     return min(behind, room), None
 
 
+def _resume_gate_stats(stats: dict, through: int) -> dict:
+    """The stats `_nightly_shortfall` judges a resume catch-up by: this pass's receipt (crash,
+    refusal, errors, settled-bars fetch error), with the CURRENT-PRICES share measured over the
+    whole TABLE instead of this pass. A killed nightly's rows are split across passes, and the
+    names that are always behind (delisted, halted, outside the catch-up window; ~300 a night)
+    all land in the last pass, so one pass's share understates the table. 12-08: the pass had
+    6,638 of 7,018 rows current (94.6%, skipped) while the table had 10,765 of 11,219 (96%).
+    When the table cannot be read the pass's own numbers stand."""
+    sb = stats.get("settled_bars")
+    if not isinstance(sb, dict) or sb.get("current_rows") is None:
+        return stats
+    try:
+        from api.services.screener import snapshot_db
+        table = snapshot_db.count_rows_on_session(through)
+    except Exception:  # noqa: BLE001
+        table = None
+    if not table or not table[1]:
+        return stats
+    on, total = table
+    return {**stats, "built": total, "settled_bars": {**sb, "current_rows": on}}
+
+
 def _run_snapshot_resume() -> None:
     """The resume job. Never raises. Off with SCREENER_SNAPSHOT_RESUME_ENABLED=0."""
     try:
@@ -2301,7 +2323,7 @@ def _run_snapshot_resume() -> None:
             # touched; the nightly's own test also refuses OLD prices (a failed settled-bars fetch,
             # under 95% of rows on the session), which would record membership on stale prices and
             # archive the previous session over its good file. So the same test gates them here.
-            short = _nightly_shortfall(stats)
+            short = _nightly_shortfall(_resume_gate_stats(stats, through))
             if short is None:
                 _record_screen_membership("resume")
                 _archive_screener_history("resume")

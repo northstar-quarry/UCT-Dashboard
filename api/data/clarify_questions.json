@@ -56,7 +56,15 @@
       },
       "title": "Kind of moving average",
       "standard": "Simple (SMA)",
-      "standard_said": "Using {choice}, UCT's standard when no kind is named. Name another kind to change it."
+      "standard_said": "Using {choice}, UCT's standard when no kind is named. Name another kind to change it.",
+      "previews": {
+        "Simple (SMA)": "Every bar counts the same: smooth, slower to turn.",
+        "Exponential (EMA)": "Recent bars count more: turns sooner.",
+        "Weighted (WMA)": "Weights fall in a straight line: between SMA and EMA.",
+        "Hull (HMA)": "Very smooth with little lag.",
+        "Volume-weighted (VWMA)": "Bars with more volume count more.",
+        "Kaufman adaptive (KAMA)": "Speeds up in trends, flattens in chop."
+      }
     },
     {
       "id": "average_length",
@@ -94,7 +102,11 @@
       },
       "title": "When a cross counts",
       "standard": "When the bar closes across it",
-      "standard_said": "A cross counts {choice}, UCT's standard. Say otherwise to change it."
+      "standard_said": "A cross counts {choice}, UCT's standard. Say otherwise to change it.",
+      "previews": {
+        "When the bar closes across it": "Counts only on a close past the line: fewer false signals.",
+        "As soon as price trades through it": "Counts the moment a wick touches through: earliest signal."
+      }
     },
     {
       "id": "acronym_dmi",
@@ -148,7 +160,11 @@
         "Accumulation Distribution Line": "the Accumulation Distribution Line",
         "Advance Decline Line": "the Advance Decline Line"
       },
-      "title": "What ADL means"
+      "title": "What ADL means",
+      "previews": {
+        "Accumulation Distribution Line": "This stock's buying and selling pressure.",
+        "Advance Decline Line": "Market breadth: advancing minus declining stocks."
+      }
     },
     {
       "id": "acronym_ad",
@@ -174,7 +190,11 @@
         "Accumulation Distribution Line": "the Accumulation Distribution Line",
         "Advance Decline Line": "the Advance Decline Line"
       },
-      "title": "What AD means"
+      "title": "What AD means",
+      "previews": {
+        "Accumulation Distribution Line": "This stock's buying and selling pressure.",
+        "Advance Decline Line": "Market breadth: advancing minus declining stocks."
+      }
     },
     {
       "id": "benchmark",
@@ -266,7 +286,133 @@
       },
       "title": "Slow or fast Stochastic",
       "standard": "Slow Stochastic (14, 3, 3)",
-      "standard_said": "Using the {choice}, UCT's standard. Say fast to change it."
+      "standard_said": "Using the {choice}, UCT's standard. Say fast to change it.",
+      "previews": {
+        "Slow Stochastic (14, 3, 3)": "Smoothed %K: fewer whipsaws.",
+        "Fast Stochastic (14, 1, 3)": "Raw %K: quicker, noisier."
+      }
+    },
+    {
+      "id": "divergence_basis",
+      "open_when": "the request asks for a divergence and does not say whether price is read on its closes or its highs and lows",
+      "text": "Should the divergence compare closing prices or highs and lows?",
+      "choices": [
+        "On closing prices",
+        "On highs and lows (wicks)"
+      ],
+      "remember": "default",
+      "values": {
+        "On closing prices": "closes",
+        "On highs and lows (wicks)": "wicks"
+      },
+      "as_before": "The divergence compares {choice}, as you chose before. Say otherwise to change it.",
+      "said": {
+        "On closing prices": "closing prices",
+        "On highs and lows (wicks)": "highs and lows"
+      },
+      "title": "What a divergence compares",
+      "previews": {
+        "On closing prices": "Swing points read on closes: fewer, cleaner signals.",
+        "On highs and lows (wicks)": "Swing points include the wicks: earlier, more signals."
+      }
+    },
+    {
+      "id": "anchor_point",
+      "open_when": "the request anchors a line and does not say where the anchor is",
+      "text": "Where should it be anchored?",
+      "choices": [
+        "From the last earnings report",
+        "From the yearly high",
+        "From the start of the year"
+      ],
+      "remember": "offer",
+      "values": {
+        "From the last earnings report": "earnings",
+        "From the yearly high": "year_high",
+        "From the start of the year": "ytd"
+      },
+      "title": "Where an anchored line starts",
+      "previews": {
+        "From the last earnings report": "Restarts at each earnings bar.",
+        "From the yearly high": "Starts at the highest bar of the past year.",
+        "From the start of the year": "Starts at the first bar of the calendar year."
+      }
+    },
+    {
+      "id": "session_hours",
+      "open_when": "the request reads a session's high, low, open or range and does not say regular or extended hours",
+      "text": "Which hours count as the session?",
+      "choices": [
+        "Regular trading hours only",
+        "Including pre-market and after-hours"
+      ],
+      "remember": "default",
+      "values": {
+        "Regular trading hours only": "rth",
+        "Including pre-market and after-hours": "eth"
+      },
+      "as_before": "The session is {choice}, as you chose before. Say otherwise to change it.",
+      "said": {
+        "Regular trading hours only": "regular trading hours only",
+        "Including pre-market and after-hours": "including pre-market and after-hours"
+      },
+      "title": "Session hours",
+      "standard": "Regular trading hours only",
+      "standard_said": "The session is {choice}, UCT's standard. Say otherwise to change it.",
+      "previews": {
+        "Regular trading hours only": "9:30 to 4:00 ET.",
+        "Including pre-market and after-hours": "Adds the extended-hours bars."
+      }
+    },
+    {
+      "id": "lookback_current_bar",
+      "open_when": "the request compares price with the highest or lowest of the last N bars and does not say whether the current bar is one of them",
+      "text": "Should the lookback count the current bar?",
+      "choices": [
+        "Not counting the current bar",
+        "Including the current bar"
+      ],
+      "remember": "default",
+      "values": {
+        "Not counting the current bar": "exclusive",
+        "Including the current bar": "inclusive"
+      },
+      "as_before": "The lookback is {choice}, as you chose before. Say otherwise to change it.",
+      "said": {
+        "Not counting the current bar": "not counting the current bar",
+        "Including the current bar": "including the current bar"
+      },
+      "title": "Current bar in a lookback",
+      "standard": "Not counting the current bar",
+      "standard_said": "The lookback is {choice}, UCT's standard. Say otherwise to change it.",
+      "previews": {
+        "Not counting the current bar": "Compares with the bars before this one, so a breakout can fire.",
+        "Including the current bar": "This bar is in the window, so it can never close above it."
+      }
+    },
+    {
+      "id": "entry_price",
+      "open_when": "the request draws or tests against the member's own entry, buy point or cost basis (a price only the member knows: the journal serves counts, never a trade's price) and gives no price",
+      "text": "What price is your entry?",
+      "choices": [
+        "Make it a setting I type in",
+        "Start it at the last close"
+      ],
+      "also": {
+        "Make it a setting I type in": [
+          "setting",
+          "input"
+        ],
+        "Start it at the last close": [
+          "last close"
+        ]
+      },
+      "title": "Your entry price",
+      "remember": "offer",
+      "values": {
+        "Make it a setting I type in": "setting",
+        "Start it at the last close": "last_close"
+      }
     }
   ]
 }

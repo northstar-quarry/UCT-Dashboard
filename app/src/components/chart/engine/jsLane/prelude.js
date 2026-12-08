@@ -48,7 +48,7 @@ function __pack(hex) {
   return tb * 16777216 + b * 65536 + g * 256 + r;
 }
 var __BUILTIN = ["open", "high", "low", "close", "volume", "hl2", "hlc3", "ohlc4"];
-var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline"];
+var __OUT_TYPES = ["line", "histogram", "marker", "value", "candles", "fill", "background", "hline", "area", "step"];
 // ⭐⭐ (gap #2) each declared output, checked once at indicator(): what it draws and the columns it fills
 function __checkOutputs(outs) {
   var keys = Object.keys(outs);
@@ -67,8 +67,8 @@ function __checkOutputs(outs) {
       if (!Array.isArray(bt) || bt.length !== 2 || bt[0] === bt[1]) __refuse("script:output", who + ": a fill needs between: [<edge>, <edge>], two different outputs or built-in series");
       for (var e = 0; e < 2; e++) {
         var edge = bt[e], eo = outs[edge];
-        var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
-        if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram or value output nor one of " + __BUILTIN.join(", "));
+        var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value", "area", "step"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
+        if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram, area, step or value output nor one of " + __BUILTIN.join(", "));
       }
     }
   }
@@ -90,14 +90,23 @@ function indicator(def) {
   __checkOutputs(def.outputs);
   __def = def;
 }
+// ⭐⭐ (2026-12-07 exam: "unknown series 'comm'") A DECLARED DATA READ IS A SERIES BY ITS CATALOGUE NAME. A program
+// averaging bar.ta.sma('COT:A6:COMM', 20), or the id's last part ('comm') when one declared read ends in it, threw at run
+// time: only bar.set names were series. Read-only, and never in place of a built-in or a bar.set name (__src).
+var __dataSeries = null;
 var __S = Object.create(null);      // series name -> array of values (the chart's own, and the member's from bar.set)
+var __running = false, __pending = Object.create(null);
 var __memo = Object.create(null);   // recursive helper memo: key -> {i, v, ...}
 var __i = 0;
 var __n = 0;
 function __num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
 function __src(src) {
   if (typeof src === "number") return null;
-  var a = __S[src];
+  var a = __S[src] || (__dataSeries && __dataSeries[src]);
+  // ⭐⭐ (2026-12-08 exam) A NAME SET LATER ON THIS BAR IS NOT UNKNOWN: bar.past('x', 1) before bar.set('x', ...) threw on
+  // the first bar. While compute runs, a plain name not yet set reads as no value; the run's end throws for any such
+  // name that bar.set never wrote (__pending), so a misspelled name still fails.
+  if (!a && __running && typeof src === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(src)) { __pending[src] = true; return []; }
   if (!a) throw new Error("unknown series '" + src + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set before this line");
   return a;
 }
@@ -287,8 +296,8 @@ var __LABEL_STYLES = { down: "label_down", up: "label_up", left: "label_left", r
 var __LINE_STYLES = ["solid", "dashed", "dotted"];
 var __EXTENDS = ["none", "left", "right", "both"];
 var __SIZES = ["tiny", "small", "normal", "large", "huge"];
-// the four marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
-var __SHAPES = ["circle", "square", "arrowUp", "arrowDown"];
+// the marker shapes the chart draws (defSchema.MARKER_SHAPES); any other spelling keeps the arrow at the bar
+var __SHAPES = ["circle", "square", "arrowUp", "arrowDown", "triangleUp", "triangleDown", "diamond", "cross", "xcross", "flag", "labelUp", "labelDown"];
 var __POSITIONS = ["top_left", "top_center", "top_right", "middle_left", "middle_center", "middle_right",
   "bottom_left", "bottom_center", "bottom_right"];
 function __oid(id, who) {
@@ -422,6 +431,17 @@ function __run(IN) {
   var data = IN.data || {};
   var declaredData = Array.isArray(__def.data) ? __def.data : [];
   var userSet = Object.create(null);
+  __pending = Object.create(null); __running = false;
+  __dataSeries = Object.create(null);
+  var __tails = Object.create(null);
+  for (var dq = 0; dq < declaredData.length; dq++) {
+    var did = String(declaredData[dq]), dcol = data[did];
+    if (!Array.isArray(dcol)) continue;
+    __dataSeries[did] = dcol.map(function (x) { return __num(x); });
+    var tail = did.split(":").pop().toLowerCase();
+    __tails[tail] = __tails[tail] === undefined ? did : null;
+  }
+  for (var tl in __tails) if (__tails[tl] && !__dataSeries[tl]) __dataSeries[tl] = __dataSeries[__tails[tl]];
   var __gap = Infinity; for (var g = 1; g < Math.min(n, 6); g++) if (t[g] - t[g - 1] > 0) __gap = Math.min(__gap, t[g] - t[g - 1]);
   var __daily = n > 1 ? __gap >= 72000000 : (typeof t[0] === "number" && t[0] % 86400000 === 0);
   var __sess = [];
@@ -480,12 +500,15 @@ function __run(IN) {
       return __readAt("", f, src);
     }
   };
+  __running = true;
   for (__i = 0; __i < n; __i++) {
     var r = __def.compute(bar);
     if (r !== undefined && (r === null || typeof r !== "object")) throw new Error("compute(bar) must return an object of outputs (or nothing)");
     for (var k2 = 0; k2 < keys.length; k2++) __put(keys[k2], r ? r[keys[k2]] : undefined, false);
     for (var k4 = 0; k4 < keys.length; k4++) __put(keys[k4], r ? r[keys[k4]] : undefined, true);
   }
+  __running = false;
+  for (var pn in __pending) if (!__S[pn] && !(__dataSeries && __dataSeries[pn])) throw new Error("unknown series '" + pn + "': use open, high, low, close, volume, hl2, hlc3, ohlc4, or a name set with bar.set");
   // one output's value on this bar into its columns; fills second ('late'), as their edges are this bar's outputs
   function __put(key, val, late) {
     var od = __def.outputs[key] || {}, t = typeOf[key], who = "outputs." + key;
@@ -529,6 +552,11 @@ function __run(IN) {
     if (od.barColor === true) m3.barColor = true;
     // (2026-12-04, capability matrix B0060) a marker's own shape: one of the four the chart draws
     if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
+    // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
+    var ls3 = od.style !== undefined ? od.style : od.lineStyle;
+    // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
+    if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "step" || t3 === "hline")) m3.lineStyle = String(ls3);
+    if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");

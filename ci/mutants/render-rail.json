@@ -1,0 +1,16 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The render-and-compare rail (2026-12-07 visual plan step 2) must go red when a drawn style breaks in the product's painter.",
+  "mutants": [
+    {"id": "RR-1", "mutant": "the dash table is flipped: a dashed drawn line is drawn dotted",
+     "file": "app/src/components/chart/engine/objectCanvas.js",
+     "from": "solid: [], dashed: [6, 4], dotted: [2, 3],",
+     "to": "solid: [], dashed: [2, 3], dotted: [6, 4],",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/renderRail", "expectRed": "differs from its golden"},
+    {"id": "RR-2", "mutant": "a box border stops being drawn",
+     "file": "app/src/components/chart/engine/objectCanvas.js",
+     "from": "    if (b.border_width > 0 && b.border_color) {",
+     "to": "    if (false && b.border_width > 0 && b.border_color) {",
+     "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/renderRail", "expectRed": "differs from its golden"}
+  ]
+}
