@@ -2067,6 +2067,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
+import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
@@ -2525,7 +2526,10 @@ export function timeAxisFormattersFor(h24, zoneId, study = false) {
 }
 
 // TERM-066: the ladder this grammar already had (M one decimal, K none), passed to the one formatter.
+// (2026-12-07) B joins the ladder: a currency pair's day volume is in the billions, and the legend read "2113.9M"
+// beside an axis tag reading "2.11B" (`formatVolumeAxis`).
 const VOLUME_TIERS = Object.freeze([
+  Object.freeze({ at: 1e9, suffix: 'B', decimals: 2 }),
   Object.freeze({ at: 1e6, suffix: 'M', decimals: 1 }),
   Object.freeze({ at: 1e3, suffix: 'K', decimals: 0 }),
 ])
@@ -4694,8 +4698,21 @@ function StockChartBody({
   // Price decimals: a member's 0–4 is a plain lightweight-charts priceFormat; Auto (absent) is no format at all,
   // exactly as before. A host's own format still wins.
   const _memberDecimals = priceDecimalsOf(cs)
-  const memberPriceFormat = useMemo(() => (_memberDecimals == null ? null : priceFormatForDecimals(_memberDecimals)), [_memberDecimals])
+  // (2026-12-07) A CURRENCY PAIR reads its decimals from its own price (`lib/priceDecimals`): PEPEUSD trades at
+  // 0.0000036 and every number on its chart read "0.00". `_pairDecimals` is set from the newest candle (an effect
+  // after `displayBars`); null until bars arrive and always null for a stock. The member's setting still decides for
+  // a coin worth a dollar or more; under a dollar it can ask for MORE decimals than the price needs, never fewer.
+  const [_pairDecimals, _setPairDecimals] = useState(null)
+  const _priceDecimals = (!roundTheClock || _pairDecimals == null) ? _memberDecimals
+    : _memberDecimals == null ? (_pairDecimals > 2 ? _pairDecimals : null)
+      : (_pairDecimals > 4 ? Math.max(_memberDecimals, _pairDecimals) : _memberDecimals)
+  const memberPriceFormat = useMemo(() => (_priceDecimals == null ? null : priceFormatForDecimals(_priceDecimals)), [_priceDecimals])
   const priceFormat = hostPriceFormat || memberPriceFormat
+  // The decimals the chart's own TEXT writes a pair's prices with (legend O/H/L/C, averages, change, measure): the
+  // scale's, never fewer than cents. A stock's text stays at cents, as before.
+  const legendDigits = (roundTheClock && priceFormat?.type === 'price' && priceFormat.precision > 2) ? priceFormat.precision : 2
+  const legendDigitsRef = useRef(legendDigits)
+  legendDigitsRef.current = legendDigits
   // Read by the series-creation block, whose callback does not list priceFormat as a dependency.
   const priceFormatRef = useRef(priceFormat)
   priceFormatRef.current = priceFormat
@@ -7285,7 +7302,7 @@ function StockChartBody({
     return {
       // Chart time, like the hover path's param.time (legend formatters read it as such).
       time: typeof last.t === 'number' ? toChartTime(last.t) : last.t, open: o, high: h, low: l, close: c, volume: vol,
-      change: change.toFixed(2), changePct: changePct == null ? '' : changePct.toFixed(2),
+      change: change.toFixed(legendDigitsRef.current), changePct: changePct == null ? '' : changePct.toFixed(2),
       volAvg: (vma && vma.length) ? vma[vma.length - 1].value : null,
       volMaPeriod: volMaPeriodEff || null,
       // ⭐ THE CHIPS THE OFF-CURSOR LEGEND NOW PRINTS. This line read
@@ -8569,7 +8586,7 @@ function StockChartBody({
 
     // Price-level + picker helpers (used by the price area / axis regions).
     const hasPrice = Number.isFinite(clickPrice)
-    const fmtPrice = (p) => (p >= 1 ? p.toFixed(2) : p.toFixed(4))
+    const fmtPrice = (p) => p.toFixed(Math.max(legendDigitsRef.current, p >= 1 ? 2 : 4))
     const drawLineItem = hasPrice ? {
       id: 'draw-hline',
       label: <><UIcon name="ruler" size={13} style={{ verticalAlign: '-2px', marginRight: 6 }} />{`Draw line at $${fmtPrice(clickPrice)}`}</>,
@@ -9003,7 +9020,7 @@ function StockChartBody({
     const swingLabels = (ts && series ? (swingPointsRef.current || []) : []).map((p) => {
       const x = ts.timeToCoordinate(p.time)
       const y = series.priceToCoordinate?.(p.price)
-      return (x != null && y != null) ? { x, y, label: Number(p.price).toFixed(2), type: p.type } : null
+      return (x != null && y != null) ? { x, y, label: Number(p.price).toFixed(legendDigitsRef.current), type: p.type } : null
     }).filter(Boolean)
     // Effective chart background so the header/footer blend with the canvas.
     const bgColor = canvasTheme === 'sunrise'
@@ -9401,7 +9418,7 @@ function StockChartBody({
   useEffect(() => {
     if (activeTool === 'position' && !positionTool.entry) {
       const lastBar = __heavy.filteredBars?.at(-1)
-      if (lastBar) setPositionTool(p => ({ ...p, entry: lastBar.c.toFixed(2) }))
+      if (lastBar) setPositionTool(p => ({ ...p, entry: lastBar.c.toFixed(legendDigitsRef.current) }))
     }
   }, [activeTool]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -11168,6 +11185,13 @@ function StockChartBody({
     return cs.heikinAshi ? toHeikinAshi(__heavy.sessionAppliedBars) : __heavy.sessionAppliedBars
   }, [sessionAppliedBars, cs.heikinAshi])  // eslint-disable-line react-hooks/exhaustive-deps
   __heavy.put('displayBars', displayBars)
+  // A pair's decimals follow its newest candle's close (see `_pairDecimals`). Steady on a step of the rule.
+  useEffect(() => {
+    if (!roundTheClock) return
+    const c = displayBars?.length ? Number(displayBars[displayBars.length - 1]?.c) : NaN
+    if (!(c > 0)) return
+    _setPairDecimals((was) => steadyPriceDecimals(c, was))
+  }, [roundTheClock, displayBars])
   barCountRef.current = displayBars?.length || 0
   heldNewestTRef.current = displayBars?.length ? displayBars[displayBars.length - 1].t : null
   // ⭐⭐ (e91) the trading sessions the displayed bars span (0 for a daily chart's ISO dates), read by the held-sessions
@@ -17589,7 +17613,7 @@ function StockChartBody({
         time: param.time,
         open: o, high: h, low: l, close: c,
         volume: vol,
-        change: change.toFixed(2),
+        change: change.toFixed(legendDigitsRef.current),
         changePct: changePct == null ? '' : changePct.toFixed(2),
         volAvg,
         volMaPeriod: volMaPeriodEff || null,
@@ -18079,11 +18103,11 @@ function StockChartBody({
     try {
       const r = await fetch('/api/watchlist-alerts', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sym, target_price: Number(price.toFixed(2)), direction }),
+        body: JSON.stringify({ sym, target_price: Number(price.toFixed(legendDigitsRef.current)), direction }),
       })
       // Refresh every watchlist-alerts cache so the Alerts widget shows it instantly.
       if (r.ok) globalMutate((k) => typeof k === 'string' && k.startsWith('/api/watchlist-alerts'))
-      showChartToast(r.ok ? `Alert ${direction} ${price.toFixed(2)}` : 'Alert failed')
+      showChartToast(r.ok ? `Alert ${direction} ${price.toFixed(legendDigitsRef.current)}` : 'Alert failed')
     } catch { showChartToast('Alert failed') }
   }, [sym, showChartToast])
   altActionsRef.current = {
@@ -22710,7 +22734,15 @@ function StockChartBody({
         // ⚰️ IT USED TO PRINT EVERY CHIP ON THE CHART, so an RSI in its own pane
         // was named twice — once here and once six pixels above its own plot — and
         // the two could differ (the strip abbreviates, the pane spells out).
-        const priceChips = indChips.filter((c) => chipPaneHost(c) == null)
+        // (2026-12-07) A PAIR priced under ten dollars: a chip on the PRICE pane is a price (an average, a band),
+        // so it reads with the scale's decimals ("EMA 9 0.000003512", not "0.00"). The resolved text travels on the
+        // chip (`readout.chipValueText` prints a `valueText` first). A plot that declared its own unit or decimals
+        // keeps them; a stock's chips are untouched (`legendDigits` is 2).
+        const priceChips = indChips.filter((c) => chipPaneHost(c) == null).map((c) => (
+          legendDigits > 2 && c && typeof c.valueText !== 'string' && !c.format && c.compact !== true
+            && c.valueHidden !== true && (c.decimals == null || c.decimals === 2)
+            && typeof c.value === 'number' && Number.isFinite(c.value)
+            ? { ...c, valueText: c.value.toFixed(legendDigits) } : c))
         const studyOverlays = liveLegendOverlays(crosshairData.overlays)
         // ⭐⭐ §13/§14 — VOLUME PRINTS LAST.
         //
@@ -22901,25 +22933,25 @@ function StockChartBody({
                 {barShows('open') && (
                   <span className={styles.barField} style={legBase}>
                     <span className={styles.barKey}>O</span>
-                    <span className={styles.barVal}>{crosshairData.open?.toFixed(2)}</span>
+                    <span className={styles.barVal}>{crosshairData.open?.toFixed(legendDigits)}</span>
                   </span>
                 )}
                 {barShows('high') && (
                   <span className={styles.barField} style={legBase}>
                     <span className={styles.barKey}>H</span>
-                    <span className={styles.barVal}>{crosshairData.high?.toFixed(2)}</span>
+                    <span className={styles.barVal}>{crosshairData.high?.toFixed(legendDigits)}</span>
                   </span>
                 )}
                 {barShows('low') && (
                   <span className={styles.barField} style={legBase}>
                     <span className={styles.barKey}>L</span>
-                    <span className={styles.barVal}>{crosshairData.low?.toFixed(2)}</span>
+                    <span className={styles.barVal}>{crosshairData.low?.toFixed(legendDigits)}</span>
                   </span>
                 )}
                 {barShows('close') && (
                   <span className={styles.barField} style={legBase}>
                     <span className={styles.barKey}>C</span>
-                    <span className={styles.barVal}>{crosshairData.close?.toFixed(2)}</span>
+                    <span className={styles.barVal}>{crosshairData.close?.toFixed(legendDigits)}</span>
                   </span>
                 )}
                 {/* ⭐ THE TWO CHANGE FIGURES CARRY NO LABEL AND KEEP THEIR
@@ -23049,7 +23081,7 @@ function StockChartBody({
                         vertical
                         rowId={`ma:${ov.csIndex}`}
                         label={ov.label}
-                        value={ov.value != null ? ov.value.toFixed(2) : ''}
+                        value={ov.value != null ? ov.value.toFixed(legendDigits) : ''}
                         color={opaqueColor(ov.color)}
                         baseColor={legendColor || undefined}
                         hidden={!!ov.hidden}
@@ -23106,10 +23138,10 @@ function StockChartBody({
           ) : (
           <>
           <span className={styles.legendTime} style={legBase}>{formatLegendTime(crosshairData.time)}</span>
-          <span className={styles.legendLabel} style={legBase}>O <span className={styles.legendVal} style={legBase}>{crosshairData.open?.toFixed(2)}</span></span>
-          <span className={styles.legendLabel} style={legBase}>H <span className={styles.legendVal} style={legBase}>{crosshairData.high?.toFixed(2)}</span></span>
-          <span className={styles.legendLabel} style={legBase}>L <span className={styles.legendVal} style={legBase}>{crosshairData.low?.toFixed(2)}</span></span>
-          <span className={styles.legendLabel} style={legBase}>C <span className={styles.legendVal} style={legBase}>{crosshairData.close?.toFixed(2)}</span></span>
+          <span className={styles.legendLabel} style={legBase}>O <span className={styles.legendVal} style={legBase}>{crosshairData.open?.toFixed(legendDigits)}</span></span>
+          <span className={styles.legendLabel} style={legBase}>H <span className={styles.legendVal} style={legBase}>{crosshairData.high?.toFixed(legendDigits)}</span></span>
+          <span className={styles.legendLabel} style={legBase}>L <span className={styles.legendVal} style={legBase}>{crosshairData.low?.toFixed(legendDigits)}</span></span>
+          <span className={styles.legendLabel} style={legBase}>C <span className={styles.legendVal} style={legBase}>{crosshairData.close?.toFixed(legendDigits)}</span></span>
           {/* The volume pane's row — same three verbs as every other layout. See
               the flat branch for why this is inlined rather than shared. */}
           {volLegendRowVisible && (legendRowHandlers ? (
@@ -23168,7 +23200,7 @@ function StockChartBody({
               key={ov.csIndex >= 0 ? `ma:${ov.csIndex}` : `ma-syn:${i}`}
               rowId={`ma:${ov.csIndex}`}
               label={ov.label}
-              value={ov.value != null ? ov.value.toFixed(2) : ''}
+              value={ov.value != null ? ov.value.toFixed(legendDigits) : ''}
               color={opaqueColor(ov.color)}
               baseColor={legendColor || undefined}
               hidden={!!ov.hidden}
@@ -23413,7 +23445,7 @@ function StockChartBody({
               readout is a measurement OF the candles, so a custom candle palette
               carries through instead of a hardcoded green/red. */}
           <div style={{ fontWeight: 700, color: measureReadout.pct >= 0 ? measureColors.up : measureColors.down }}>
-            {measureReadout.dollar >= 0 ? '+' : '-'}${Math.abs(measureReadout.dollar).toFixed(2)}
+            {measureReadout.dollar >= 0 ? '+' : '-'}${Math.abs(measureReadout.dollar).toFixed(legendDigits)}
             <span style={{ marginLeft: 8 }}>
               ({measureReadout.pct >= 0 ? '+' : ''}{measureReadout.pct.toFixed(2)}%)
             </span>

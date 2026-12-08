@@ -6,7 +6,8 @@
 //     count, list_as_of, quotes_as_of, sources: { list, price } }
 // Which coins, their rank, name, logo, market value and 24h volume: CoinGecko's top list, read once a day
 // (`list_as_of`). The price and the move since 00:00 UTC: FMP's crypto quotes, read at most every 10 s
-// (`quotes_as_of`); a coin a chart is streaming carries that live CoinGecko price (`price_source: 'coingecko_live'`).
+// (`quotes_as_of`); a coin with a live price right now carries it (`price_source: 'fmp_live'`, FMP's own quote feed since
+// 2026-12-07, or `'coingecko_live'`, CoinGecko's stream, the fallback).
 // Before FMP has answered, a row carries the top list's own price (`price_source: 'coingecko_list'`) and no move: the panel says so rather than show a day-old price as today's.
 
 import { formatCompact, formatCurrency, formatPercent } from '../../../lib/presentation/presentationPrimitives'

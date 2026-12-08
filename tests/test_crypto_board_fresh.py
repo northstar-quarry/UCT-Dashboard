@@ -43,6 +43,17 @@ def test_a_streamed_coin_shows_its_live_price_and_the_move_from_the_same_open(mo
     assert watched == []                                   # the board never starts a stream
 
 
+def test_a_live_price_from_fmps_own_feed_says_so(monkeypatch, fmp, keyed):
+    """(2026-12-07) The first live source is FMP's own quote feed (`crypto_fmp_live`); its rows carry `source: "FMP"`.
+    The board must not credit CoinGecko for them."""
+    loaded(monkeypatch, fmp)
+    monkeypatch.setattr(crypto_live, "latest", lambda pair, *a, **k: (
+        {"price": 45500.0, "as_of": 1.0, "source": "FMP"} if pair == "BTCUSD" else None))
+    rows = {r["pair"]: r for r in cb.board()["rows"]}
+    assert rows["BTCUSD"]["price"] == 45500.0 and rows["BTCUSD"]["price_source"] == "fmp_live"
+    assert rows["BTCUSD"]["change_today_pct"] == pytest.approx(500.0 / 45000.0 * 100, abs=1e-3)
+
+
 def test_a_live_price_far_off_fmps_is_refused(monkeypatch, fmp, keyed):
     loaded(monkeypatch, fmp)
     streaming(monkeypatch, {"BTCUSD": 60000.0})            # 36% off: a wrong coin or a bad print

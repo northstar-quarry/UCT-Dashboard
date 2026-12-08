@@ -1,4 +1,10 @@
-"""crypto_live.py — live prices for the currency pairs a member is looking at, from CoinGecko's stream.
+"""crypto_live.py — live prices for the currency pairs a member is looking at.
+
+⭐ (2026-12-07) FMP's OWN QUOTE IS THE FIRST LIVE SOURCE NOW (`api/services/crypto_fmp_live.py`: measured 1-2 s
+old, every pair, one call for all viewed pairs, read every 2 s). `latest()` / `ticks()` / `connecting()` here answer
+from that feed first; CoinGecko's stream (everything below) is asked only while FMP's feed is not answering
+(`crypto_bars._live_watch`), so its daily allowance is kept for that. The folds (`overlay_intraday`,
+`overlay_daily`) are unchanged and serve both sources. What follows describes CoinGecko's stream, the fallback.
 
 WHY (owner, 2026-12-04): "We need prices and a source that will update our charts properly and
 quickly and want them to do exactly what the stock charts do perfectly." FMP's intraday bars (the
@@ -70,8 +76,9 @@ MAX_JUMP = 0.10
 #: this far away is refused: still far wider than any wrong-coin match it exists to catch (they are off by multiples).
 STALE_REF_BAND = 0.50
 #: The bars poll cadence the server directs while the price is live (intraday / D-W-M).
-LIVE_POLL_MS = 3000
-LIVE_POLL_DAILY_MS = 3000          # (2026-12-06) was 5 s: the day chart moves on the same 3 s beat as the 1-minute chart and the header
+#: (2026-12-07) 2 s, from 3: FMP's own quote now prices every viewed pair every 2 s (`crypto_fmp_live.TICK_S`).
+LIVE_POLL_MS = 2000
+LIVE_POLL_DAILY_MS = 2000          # the day chart moves on the same beat as the 1-minute chart and the header
 #: (2026-12-05) A coin first watched this recently with no price yet is CONNECTING (`connecting`): the answer still
 #: carries the live cadence, so the chart asks again in seconds and picks up the first price the moment it lands
 #: (it waited the ordinary 30 s before). A coin still unpriced after this long falls back to the ordinary cadence.
@@ -406,6 +413,9 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         from api import crypto_bars
         from api.services import coingecko
         t = _now() if now is None else now
+        feed = _fmp_feed()
+        if feed and feed.connecting(crypto_bars.normalize(pair), t):
+            return True                           # FMP's first read of this pair is in flight
         if not active() or coingecko.stream_allowance(t) <= 0:
             return False
         p = crypto_bars.normalize(pair)
@@ -422,31 +432,70 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         return False
 
 
+def _fmp_feed():
+    """FMP's own live quote feed (`crypto_fmp_live`), the FIRST source since 2026-12-07; None if it cannot load."""
+    try:
+        from api.services import crypto_fmp_live
+        return crypto_fmp_live
+    except Exception:                             # noqa: BLE001
+        return None
+
+
 def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
-    """The newest price of `pair`'s coin when it is fresh, else None. Never starts anything."""
+    """The newest live price of `pair` when it is fresh, else None: FMP's own quote feed first (`source: "FMP"`),
+    else CoinGecko's stream (`source: "CoinGecko"`). Never starts anything."""
     from api import crypto_bars
     p = crypto_bars.normalize(pair)
+    feed = _fmp_feed()
+    row = feed.latest(p) if feed else None
+    if row:
+        return row
     coin = _FIXED.get(p)
     if coin is None:
         with _lock:
             coin = _pair_coin.get(p)
-    return latest_coin(coin, max_age_s) if coin else None
+    row = latest_coin(coin, max_age_s) if coin else None
+    if row:
+        row["source"] = SOURCE
+    return row
 
 
 def ticks(pair: str, since: float) -> List[Tuple[float, float]]:
-    """[(t, price)] of `pair`'s coin at or after `since`, oldest first (empty when none)."""
+    """[(t, price)] of `pair` at or after `since`, oldest first (empty when none): FMP's own quote feed's and
+    CoinGecko's stream's, in time order. The stream runs only while FMP's feed is not healthy, so the two
+    overlap for seconds at a hand-over and never for long."""
+    from api import crypto_bars
+    p = crypto_bars.normalize(pair)
+    feed = _fmp_feed()
+    own = feed.ticks(p, since) if feed else []
+    coin = _FIXED.get(p)
+    with _lock:
+        if coin is None:
+            coin = _pair_coin.get(p)
+        rows = list(_ticks.get(coin) or ()) if coin else []
+    stream = [(t, px) for t, px, _r in rows if t >= since]
+    if not stream:
+        return own
+    if not own:
+        return stream
+    return sorted(own + stream, key=lambda r: r[0])
+
+
+def is_live(pair: str) -> bool:
+    return latest(pair) is not None
+
+
+def stream_priced(pair: str, since: float) -> bool:
+    """Did CoinGecko's STREAM give `pair` a price at or after `since`? (Whose prices rebuilt a candle: the
+    credit CoinGecko's plan requires travels with a candle only when its stream priced it.)"""
     from api import crypto_bars
     p = crypto_bars.normalize(pair)
     coin = _FIXED.get(p)
     with _lock:
         if coin is None:
             coin = _pair_coin.get(p)
-        rows = list(_ticks.get(coin) or ()) if coin else []
-    return [(t, px) for t, px, _r in rows if t >= since]
-
-
-def is_live(pair: str) -> bool:
-    return latest(pair) is not None
+        rows = _ticks.get(coin) if coin else None
+        return bool(rows) and rows[-1][0] >= since
 
 
 # ── folding prices into bars ─────────────────────────────────────────────────────────────────
@@ -515,12 +564,15 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
 
 
 def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400, ref: Optional[float] = None,
-                  band: Optional[float] = None) -> Tuple[List[dict], Optional[int]]:
+                  band: Optional[float] = None, day: Optional[dict] = None) -> Tuple[List[dict], Optional[int]]:
     """FMP's daily `series` (one row per UTC day, `t` = its midnight) with today's live prices
-    folded into today's row (or a provisional row opened from yesterday's close when FMP has not
-    started today yet). Volume stays FMP's (0 on a provisional row). Input never mutated.
+    folded into today's row (or a provisional row when FMP has not started today yet). Volume stays FMP's
+    (0 on a provisional row). Input never mutated.
     ⛔ (2026-12-06) The reference is the caller's (`ref` / `band`): the newest daily close is YESTERDAY's until FMP
-    starts today, so against it `MAX_JUMP` refused every price on a 10%+ day and the day candle froze."""
+    starts today, so against it `MAX_JUMP` refused every price on a 10%+ day and the day candle froze.
+    ⭐ (2026-12-07) `day` = today's own `{o, h, l, c}` from FMP's quote (`crypto_bars._live_day`): the provisional
+    row opens at the day's real open (not yesterday's close) and the candle's high and low are the whole day's,
+    not only the prices seen since somebody opened the chart. Its numbers pass the same band as a live price."""
     if not series:
         return series, None
     today = int(now) - int(now) % day_s
@@ -528,15 +580,20 @@ def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400,
         ref, band = series[-1].get("c"), (STALE_REF_BAND if band is None else band)
     band = MAX_JUMP if band is None else band
     pxs = [px for _t, px in ticks(pair, float(today)) if _sane(px, ref, band)]
-    if not pxs:
+    if day and not all(_sane(day[k], ref, STALE_REF_BAND) for k in ("o", "h", "l", "c")):
+        day = None
+    if not pxs and not day:
         return series, None
+    close = pxs[-1] if pxs else day["c"]
+    highs = pxs + ([day["h"]] if day else [])
+    lows = pxs + ([day["l"]] if day else [])
     last = series[-1]
     if last["t"] == today:
-        bar = {**last, "h": max(last["h"], max(pxs)), "l": min(last["l"], min(pxs)), "c": pxs[-1]}
+        bar = {**last, "h": max(last["h"], max(highs)), "l": min(last["l"], min(lows)), "c": close}
         return series[:-1] + [bar], today
     if last["t"] == today - day_s:
-        o = last["c"]
-        bar = {"t": today, "o": o, "h": max(o, max(pxs)), "l": min(o, min(pxs)), "c": pxs[-1], "v": 0.0}
+        o = day["o"] if day else last["c"]
+        bar = {"t": today, "o": o, "h": max(o, max(highs)), "l": min(o, min(lows)), "c": close, "v": 0.0}
         return list(series) + [bar], today
     return series, None
 

@@ -18,6 +18,7 @@
 import useSWR from 'swr'
 import jsonFetcher from '../utils/jsonFetcher'
 import { onBeat } from '../utils/intradayTailPoll'
+import { priceDecimalsFor } from './priceDecimals'
 
 /** The pairs named in the server's own table (`crypto_bars.PAIRS`); every other FMP pair is asked about by shape. */
 export const PAIR_CANDIDATES = Object.freeze(['BTCUSD'])
@@ -30,8 +31,10 @@ export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'
 /** How often a visible pair price is read again. (2026-12-04) 10 s, from 30: while a pair is viewed the server lays
  *  CoinGecko's price (about every 10 s) over FMP's quote from memory, so a read costs no vendor call; without it the
  *  server still holds FMP's quote 15 s, whoever asks. (2026-12-06) 3 s, the pair's candle cadence (`live_poll_ms`):
- *  on production the header's price trailed the candle under it by up to 10 s (46,060 over a 46,073 candle). */
-export const PAIR_QUOTE_POLL_MS = 3 * 1000
+ *  on production the header's price trailed the candle under it by up to 10 s (46,060 over a 46,073 candle).
+ *  (2026-12-07) 2 s: the server now reads FMP's own quote every 2 s for a viewed pair (`crypto_fmp_live`, measured
+ *  1 to 2 s behind the market), so a faster ask shows a newer price; it is still a read from the server's memory. */
+export const PAIR_QUOTE_POLL_MS = 2 * 1000
 /** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
 export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
 /** The words a surface shows for a quote's source: CoinGecko's own credit for a CoinGecko price, else the name. */
@@ -100,9 +103,14 @@ const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 export function pairPrice(v) {
   const n = fin(v)
   if (n == null || n <= 0) return null
-  const digits = n >= 1 ? 2 : 6
+  const digits = priceDecimalsFor(n)      // cents for 10 and up, four significant digits under a dollar
   return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
+
+/** The decimals a LIST ROW writes `sym`'s price with (a watchlist row has no quote, only the symbol and a number):
+ *  cents for everything, except a symbol shaped like a pair, which reads by `priceDecimalsFor` so a coin worth a
+ *  fraction of a cent is not "0.00". (A pair-shaped stock priced over ten dollars still reads in cents.) */
+export const pairPriceDigits = (sym, price) => (PAIR_SHAPE.test(String(sym || '')) ? priceDecimalsFor(price) : 2)
 
 /** `+1.20%` / `−0.45%`, or null. */
 export function pairPct(v) {
@@ -150,4 +158,12 @@ export function pairSourceLine(view) {
   if (!view || view.kind !== 'price') return lead
   if (!view.asOf) return `${lead}, which sent no time for this price`
   return `${lead}, price as of ${view.asOf}${view.failed ? ' (the last read failed)' : ''}`
+}
+
+/** The hover text of a pair chart's source note: whose price it is and when, that a pair trades around the clock,
+ *  and how the newest candle is kept. (2026-12-07) It no longer names CoinGecko for every pair: the price is FMP's own
+ *  quote first, and CoinGecko's credit (`pairSourceLine` leads with it) shows only when CoinGecko priced it. */
+export function pairSourceTitle(view) {
+  return `${pairSourceLine(view)}. Trades around the clock: every hour of every day is charted, weekends included. `
+    + `The price is read again every ${PAIR_QUOTE_POLL_MS / 1000} seconds, and the newest candle follows it.`
 }

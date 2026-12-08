@@ -7,8 +7,8 @@ TWO SOURCES, NEITHER NEW:
   * WHICH COINS AND THEIR SIZE: `crypto_markets`' top list (CoinGecko's biggest coins by market
     value, read once a day, mapped to FMP's pairs by symbol AND name). Rank, name, logo, market
     value and 24h volume come from it, as of `list_as_of`. No CoinGecko call is added here.
-  * THE PRICE AND TODAY'S MOVE: FMP's batch crypto quote (`fmp_client.get_crypto_quotes_batch`,
-    every pair in ONE call; rows `{symbol, price, change, volume}`), held in memory for `HOLD_S`
+  * THE PRICE AND TODAY'S MOVE: FMP's quote of the board's own pairs (`fmp_client.get_crypto_quotes`,
+    short rows `{symbol, price, change, volume}`, ONE call for all of them), held in memory for `HOLD_S`
     and read again in the BACKGROUND when a board is asked for after that. FMP's `change` is
     measured from the pair's 00:00 UTC open, so `change_today_pct` is "since 00:00 UTC", never
     "24h". Until FMP has answered once, a row shows the top list's own price
@@ -33,8 +33,9 @@ logger = logging.getLogger(__name__)
 HOLD_S = 10
 #: After a failed FMP read, the next is not started before this.
 RETRY_S = 30
-#: Fewer usable rows than this is a refusal or a stub, never the batch.
-MIN_ROWS = 50
+#: An answer pricing fewer than this share of the pairs asked for (and always: none of them) is a refusal or a
+#: stub, never the board: the copy held stays. (Was `MIN_ROWS = 50` while the read was FMP's whole list.)
+MIN_ANSWER_SHARE = 0.25
 FMP_TIMEOUT_S = 20
 SOURCES = {"list": "CoinGecko (rank, market value, 24h volume, logo; read daily)",
            "price": "FMP (price and the move since 00:00 UTC)"}
@@ -68,17 +69,41 @@ def parse_quotes(raw) -> Dict[str, dict]:
     return out
 
 
+#: The estimate of one short quote row, and of one call's request line and headers (`crypto_fmp_live.charge`).
+SHORT_ROW_BYTES = 80
+CALL_BYTES = 700
+
+
+def _board_pairs() -> list:
+    """The pairs the board shows (the matched coins of the top list), biggest first."""
+    from api.services import crypto_markets as cm
+    by_pair = cm.mapping()["by_pair"]
+    return [r["pair"] for r in sorted(by_pair.values(), key=lambda x: x["rank"])]
+
+
 def refresh() -> bool:
-    """One FMP batch read -> memory. False when it got nothing usable (the copy held stays)."""
+    """One FMP read of THE BOARD'S OWN PAIRS -> memory. False when it got nothing usable (the copy held stays).
+    ⛔ (2026-12-07) Never the whole-list batch here: `/stable/batch-crypto-quotes` answers all ~4,800 pairs
+    (~344 KB) and this runs every `HOLD_S` while a board is open: 3 GB a day against a plan that meters
+    bandwidth. The named short rows are ~15 KB for 200 coins. Counted against the live feed's day."""
     from api.services import fmp_client
     now = _now()
+    pairs = _board_pairs()
+    if not pairs:
+        return False                              # the top list is not held yet: nothing to price
     try:
-        quotes = parse_quotes(fmp_client.get_crypto_quotes_batch(timeout=FMP_TIMEOUT_S).value)
+        raw = fmp_client.get_crypto_quotes(pairs, short=True, timeout=FMP_TIMEOUT_S).value
+        quotes = parse_quotes(raw)
+        try:
+            from api.services import crypto_fmp_live
+            crypto_fmp_live.charge(CALL_BYTES + SHORT_ROW_BYTES * len(raw if isinstance(raw, list) else ()), now)
+        except Exception:                         # noqa: BLE001 - the count never breaks a board
+            pass
     except Exception as e:                        # noqa: BLE001 - recorded; the copy held stays
-        logger.warning("[crypto_board] FMP batch quote read failed: %s", type(e).__name__)
+        logger.warning("[crypto_board] FMP board quote read failed: %s", type(e).__name__)
         quotes = {}
     with _lock:
-        if len(quotes) < MIN_ROWS:
+        if len(quotes) < max(1, int(len(pairs) * MIN_ANSWER_SHARE)):
             _held["failed_at"] = now
             return False
         _held["quotes"], _held["at"], _held["failed_at"] = quotes, now, None
@@ -125,9 +150,11 @@ def _list_as_of() -> Optional[float]:
 
 
 def _live_price(pair: str, q: dict):
-    """(price, move since 00:00 UTC, "coingecko_live") for a coin a chart is streaming RIGHT NOW (`crypto_bars.live_now`,
-    the same price its chart and header show), else None. It never starts a stream (no `watch`): a board of 200 coins
-    would spend the live feed's day allowance. A live price more than `crypto_bars.LIVE_MAX_JUMP` off FMP's is refused."""
+    """(price, move since 00:00 UTC, whose) for a coin with a live price RIGHT NOW (`crypto_bars.live_now`, the same
+    price its chart and header show), else None. `whose` is "fmp_live" (FMP's own quote feed, `crypto_fmp_live`) or
+    "coingecko_live" (CoinGecko's stream, the fallback). It never starts a feed (no `watch`): a board of 200 coins
+    would spend the live feed's day allowance. A live price more than `crypto_bars.LIVE_MAX_JUMP` off the board's own
+    is refused."""
     from api import crypto_bars
     row = crypto_bars.live_now(pair)
     fmp = _num(q.get("price"))
@@ -136,7 +163,9 @@ def _live_price(pair: str, q: dict):
         return None
     pct = _num(q.get("change_pct"))
     opened = None if pct is None or pct <= -100 else fmp / (1.0 + pct / 100.0)
-    return p, (round((p - opened) / opened * 100.0, 4) if opened else None), "coingecko_live"
+    # whose live price: FMP's own quote feed (`crypto_fmp_live`, the first source), or CoinGecko's stream
+    src = "coingecko_live" if row.get("source", "CoinGecko") == "CoinGecko" else "fmp_live"
+    return p, (round((p - opened) / opened * 100.0, 4) if opened else None), src
 
 
 def board() -> dict:
