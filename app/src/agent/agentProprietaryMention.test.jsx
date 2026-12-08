@@ -52,3 +52,20 @@ describe('the config reader', () => {
     expect(agentClient.serverProprietaryMention()).toBe(want)
   })
 })
+
+describe('"strongest" does not NAME a proprietary field (owner 12-09 follow-up)', () => {
+  it.each(['show me my strongest stocks', 'what are the strongest names', 'strongest stocks'])('"%s": flag OFF claimed as an RS Rank sort; flag ON left to the planner', (t) => {
+    vi.spyOn(agentClient, 'serverProprietaryMention').mockImplementation(() => false)
+    expect(fast(t)?.sort_field).toBe('rs_rank')
+    vi.restoreAllMocks()
+    vi.spyOn(agentClient, 'serverProprietaryMention').mockImplementation(() => true)
+    expect(fast(t)).toBe(null)
+  })
+  it.each(['show me the rs leaders', 'highest rs rank stocks', 'rank them by rs rank'])('"%s" NAMES RS: claimed (an actual use, refused) with the flag on or off', (t) => {
+    for (const on of [false, true]) {
+      vi.spyOn(agentClient, 'serverProprietaryMention').mockImplementation(() => on)
+      expect(fast(t)?.sort_field).toBe('rs_rank')
+      vi.restoreAllMocks()
+    }
+  })
+})
