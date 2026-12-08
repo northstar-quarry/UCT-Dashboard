@@ -7439,6 +7439,58 @@ def check_data_reads(envelope: Mapping[str, Any], chart: Any) -> None:
                 f"{said if said else 'not said'}.{hint} Build it for a chart it is served on, or without that read.")
 
 
+#: the mend's name in `usage.mended`: a data read below a day placed inside the last finished day
+MEND_DATA_READ_DAILY = "data-read-into-daily"
+
+
+def _daily_served_read(node: Mapping[str, Any], data: Mapping[str, Any], code: Any) -> bool:
+    """Is this `sym` node a read served on DAILY charts and not on this chart's timeframe?"""
+    v = node.get("value")
+    if _own_ticker(v):
+        charts = ["D"]
+    elif v in data:
+        charts = list(data[v].get("charts") or [])
+    else:
+        return False
+    return "D" in charts and code not in charts
+
+
+def mend_data_read_into_daily(candidate: Any, chart: Any) -> Tuple[Any, bool]:
+    """⭐⭐ (2026-12-08 maint1, 3) THE READ IS PLACED WHERE THE GATE REQUIRES, BY THE DOOR. On a chart below a day a data
+    read served on daily charts only fails `envelope:data-read-placement` unless it sits inside the last finished day
+    (`tf(<read>, 'D')`). The repair asked the model to place it so; it placed it the same way again (71 such repairs
+    in one set) and the member read "couldn't produce a valid change". Every such read outside a daily read is wrapped
+    in one here, before the gate. A read served on no daily chart is left to the gate. ``(answer, mended)``. Never
+    raises."""
+    try:
+        tf = chart.get("tf") if isinstance(chart, Mapping) else None
+        if not isinstance(candidate, Mapping) or not ast_interpret.is_below_a_day(tf):
+            return candidate, False
+        if candidate.get("disposition") not in (None, "change"):
+            return candidate, False
+        data = formula_data_reads()
+        code = _data_chart_code(chart)
+        hits = [0]
+
+        def wrap(node: Any, under: bool) -> Any:
+            if isinstance(node, list):
+                return [wrap(x, under) for x in node]
+            if not isinstance(node, Mapping):
+                return node
+            if node.get("type") == "sym" and not under and _daily_served_read(node, data, code):
+                hits[0] += 1
+                return {"type": "tf", "value": ast_interpret.DAILY_READ, "args": [dict(node)]}
+            inside = under or ast_interpret.is_daily_read(node)
+            return {k: (wrap(v, inside) if k == "args" else (wrap(v, under) if isinstance(v, (list, Mapping))
+                                                              else v)) for k, v in node.items()}
+
+        work = wrap(copy.deepcopy(dict(candidate)), False)
+        return (work, True) if hits[0] else (candidate, False)
+    except Exception:                              # noqa: BLE001 -- the answer as it came; the gate still judges it
+        logger.exception("[converse] the data-read placement mend failed")
+        return candidate, False
+
+
 def _nodes_in_daily_reads(tree: Any) -> set:
     """⭐⭐ E107 -- the ids of every node strictly inside a daily read (`tf` of D). The browser twin is
     ``applyPatch.js::nodesInDailyReads``."""
@@ -18317,6 +18369,7 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         candidate, shortened = mend_choice_phrases(candidate, bars_phrases(message, chart))
         # BEFORE `mend`: an operator named after a function is a schema error, and `mend` leaves those alone
         candidate, respelled = mend_operator_named_function(candidate)
+        candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)   # (maint1 3) a daily-only read below a day
         candidate, unwrapped_daily = mend_daily_read_on_days(candidate, chart, message)   # a daily read on a daily chart is the value
         candidate, prior_day = mend_prior_day_offset(candidate, message, chart)   # tf(high[1], D) for "the prior day" (V016)
         candidate, cut_assumptions = mend_assumption_lengths(candidate)          # an over-long assumption is shortened (S020)
@@ -18343,6 +18396,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             mended = list(mended) + [MEND_OPERATOR_FUNCTION]
         if unwrapped_daily:
             mended = list(mended) + [MEND_DAILY_READ_ON_DAYS]
+        if read_into_daily:
+            mended = list(mended) + [MEND_DATA_READ_DAILY]
         if prior_day:
             mended = list(mended) + [MEND_PRIOR_DAY_OFFSET]
         if cut_assumptions:

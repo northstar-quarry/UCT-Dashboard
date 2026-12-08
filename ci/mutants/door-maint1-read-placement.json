@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (3): a daily-only data read below a day is placed inside the last finished day by the door, before envelope:data-read-placement.",
+  "mutants": [
+    {
+      "id": "MP-1",
+      "mutant": "the read is left where the model placed it",
+      "file": "api/services/definition_conversation.py",
+      "from": "                return {\"type\": \"tf\", \"value\": ast_interpret.DAILY_READ, \"args\": [dict(node)]}",
+      "to": "                return dict(node)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_read_placement.py",
+      "expectRed": "test_a_daily_only_read_below_a_day_is_wrapped_and_passes_the_gate"
+    },
+    {
+      "id": "MP-2",
+      "mutant": "a read already inside a daily read is wrapped again",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if node.get(\"type\") == \"sym\" and not under and _daily_served_read(node, data, code):",
+      "to": "            if node.get(\"type\") == \"sym\" and _daily_served_read(node, data, code):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_read_placement.py",
+      "expectRed": "test_control_a_read_already_inside_a_daily_read_or_a_daily_chart_is_left"
+    },
+    {
+      "id": "MP-3",
+      "mutant": "the mend is not run in the turn",
+      "file": "api/services/definition_conversation.py",
+      "from": "        candidate, read_into_daily = mend_data_read_into_daily(candidate, chart)",
+      "to": "        read_into_daily = False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_read_placement.py",
+      "expectRed": "test_the_mend_runs_before_the_gate_in_the_turn"
+    }
+  ]
+}
