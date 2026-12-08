@@ -453,9 +453,22 @@ function _sameBar(a, b) {
 /** Sort + dedupe (last wins) + fold off-grid strays (intraday) — ONCE, at ingest. */
 function ingestRows(raw, state, extra) {
   if (!Array.isArray(raw) || raw.length === 0) return []
+  // (preIngestLocal) the same rows, built ahead of this dispatch in tasks of their own: used once, only for the very
+  // series, grid and stamps they were built for
+  const pre = _preIngested.get(raw)
+  if (pre) {
+    _preIngested.delete(raw)
+    if (pre.sig === _ingestSig(state, extra)) return pre.rows
+  }
+  const rows = []
+  _toBars(raw, 0, raw.length, state.tf, extra, rows)
+  return _finishRows(rows, state)
+}
+function _toBars(raw, from, to, tf, extra, rows) {
+  for (let i = from; i < to; i++) { const b = toBar(raw[i], tf, extra); if (b) rows.push(b) }
+}
+function _finishRows(rows, state) {
   const tf = state.tf
-  let rows = []
-  for (const r of raw) { const b = toBar(r, tf, extra); if (b) rows.push(b) }
   if (!isDateTf(tf)) {
     const p = parseKey(state.key)
     rows = foldOffGridBars(rows, tf, { showExtended: _gridFor(state) === 'clock' || p?.session === 'eth' })
@@ -471,6 +484,37 @@ function ingestRows(raw, state, extra) {
   }
   return out
 }
+
+// ⚡ (2026-12-08, production: a walk's key pressed while a background lake join ran waited 26-37 ms for it; CPU profile
+// of 30 presses: 662 ms inside the joins' dispatches, 703 ms of all dispatches in `ingestRows`) A BACKGROUND JOIN'S ROWS
+// ARE BUILT BEFORE ITS DISPATCH, IN SHORT TASKS. `ingestRows` is a pure function of the raw rows, the entry's series
+// (key, timeframe, grid) and the stamps a local copy carries, and it was about 70% of a join's one task. A caller with a
+// copy nothing waits on (network.lakeSeed) builds it here first, PRE_INGEST_CHUNK rows a task (`yieldTask`: the lake
+// load's own, which stops yielding the moment a press waits on the load), then the fold, the clamp and the sort in one
+// more task; the dispatch that follows finds the rows made (`_preIngested`, keyed by the raw array itself, used once)
+// and only merges them. A copy whose entry changed series, grid or stamp meanwhile is built again in the dispatch,
+// exactly as before: the signature decides, never the caller.
+export const PRE_INGEST_CHUNK = 2000
+const _preIngested = new WeakMap()   // raw rows -> { sig, rows }
+const _ingestSig = (state, extra) =>
+  `${state.key}|${state.tf}|${_gridFor(state)}|${extra?.rev ?? ''}|${extra?.fin ? 1 : 0}|${extra?.src ?? ''}|${extra?.ab ?? ''}`
+/** Build a LOCAL copy's rows (a lake load, a saved copy) ahead of its dispatch. Resolves true when they were built. */
+export async function preIngestLocal(raw, state, yieldTask = null) {
+  if (!Array.isArray(raw) || raw.length === 0 || !state) return false
+  // exactly the stamps `_applyLocal` gives a payload that carries none ({ sym, bars }: a lake load)
+  const extra = { rev: null, fin: false, src: 'local' }
+  const sig = _ingestSig(state, extra)
+  const rows = []
+  for (let i = 0; i < raw.length; i += PRE_INGEST_CHUNK) {
+    if (i > 0 && yieldTask) await yieldTask()
+    _toBars(raw, i, Math.min(raw.length, i + PRE_INGEST_CHUNK), state.tf, extra, rows)
+  }
+  if (yieldTask) await yieldTask()
+  _preIngested.set(raw, { sig, rows: _finishRows(rows, state) })
+  return true
+}
+/** Tests: whether a raw array has rows built and waiting. */
+export function __preIngestedFor(raw) { return _preIngested.has(raw) }
 
 // ── identity (S7) ────────────────────────────────────────────────────────────
 

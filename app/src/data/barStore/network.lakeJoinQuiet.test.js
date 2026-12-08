@@ -45,12 +45,12 @@ function rows5(days) {
 const LAKE = rows5(20)
 const TAIL = LAKE.slice(-3 * 78)
 
-async function world() {
+async function world(lake = LAKE) {
   const clock = { press: -Infinity, input: -Infinity }
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
   const request = vi.fn(async () => ({ ticker: 'SIM', tf: '5', bars: TAIL }))
   let release = null
-  const history = { olderBars: vi.fn(() => new Promise((resolve) => { release = () => resolve({ bars: LAKE }) })), prime: () => {} }
+  const history = { olderBars: vi.fn(() => new Promise((resolve) => { release = () => resolve({ bars: lake }) })), prime: () => {} }
   const net = createNetwork({ registry, request, history, isHidden: () => false, onVisible: () => () => {}, lastPress: () => clock.press, lastInput: () => clock.input })
   const key = keyOf({ sym: 'SIM', tf: '5' })
   await net.fetchOnce(key)
@@ -64,15 +64,39 @@ async function world() {
 }
 
 describe('a background lake join is a task of its own, in input-quiet time', () => {
-  it('Q1 the rows arrive: nothing is dispatched in that task; the next task dispatches them', async () => {
+  // (2026-12-08) "the next tasks": the rows are built first, in tasks of their own (reducer `preIngestLocal`), then one
+  // task merges them; with no press and no input there is no quiet wait, so a few task turns, never TYPED_JOIN_QUIET_MS
+  it('Q1 the rows arrive: nothing is dispatched in that task; the next tasks build and dispatch them, with no quiet wait', async () => {
     const w = await world()
     w.net.lakeSeed(w.key)
     await vi.advanceTimersByTimeAsync(0)
     expect(w.history.olderBars, 'NON-VACUITY: the load was asked').toHaveBeenCalledTimes(1)
     await w.arrive()
     expect(w.rows(), 'the join ran inside the task its rows arrived in').toBe(TAIL.length)
-    await vi.advanceTimersByTimeAsync(1)
+    let turns = 0
+    while (w.rows() < LAKE.length && turns < 8) { turns += 1; await vi.advanceTimersByTimeAsync(1) }
     expect(w.rows()).toBe(LAKE.length)
+    expect(turns, 'a few task turns, not the quiet time').toBeLessThan(8)
+    expect(w.lakeDispatches().length, 'still ONE dispatch: never a half-joined series').toBe(1)
+  })
+
+  // (2026-12-08) THE WIRING: a background load's rows are built BEFORE the quiet gate, so the task that joins them (the
+  // one that can land in front of a press) reads no raw row's price; an awaited load builds them in its dispatch
+  it('Q7 a held join builds its rows while it waits: the dispatch task reads no raw price', async () => {
+    const reads = { n: 0 }
+    const counted = LAKE.map((r) => { const c = { t: r.t, h: r.h, l: r.l, c: r.c, v: r.v }; Object.defineProperty(c, 'o', { enumerable: true, get() { reads.n += 1; return r.o } }); return c })
+    const w = await world(counted)
+    w.clock.press = Date.now() - 50
+    w.net.lakeSeed(w.key)
+    await vi.advanceTimersByTimeAsync(0)
+    await w.arrive()
+    await vi.advanceTimersByTimeAsync(TYPED_JOIN_QUIET_MS - 50 - 20)   // still inside the quiet time: built, not joined
+    expect(w.rows()).toBe(TAIL.length)
+    expect(reads.n, 'NON-VACUITY: the rows were built while the join waited').toBeGreaterThanOrEqual(LAKE.length)
+    reads.n = 0
+    await vi.advanceTimersByTimeAsync(40)
+    expect(w.rows()).toBe(LAKE.length)
+    expect(reads.n, 'the join task built rows again').toBe(0)
   })
 
   it('Q2 the member pressed 50 ms ago: the join waits out the quiet time, then lands', async () => {
