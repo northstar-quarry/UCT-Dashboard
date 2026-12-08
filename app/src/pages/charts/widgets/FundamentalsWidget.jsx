@@ -251,7 +251,7 @@ export default function FundamentalsWidget({
           themeVars={fwMenuVars}
         />
       )}
-      <div className={styles.header}>
+      <div className={styles.header} data-chrome="subrow">
         <div className={styles.company}>
           <span className={styles.companySym}>{sym}</span>
           {company && <span className={styles.companyName}>{company}</span>}

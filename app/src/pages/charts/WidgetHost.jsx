@@ -628,7 +628,7 @@ function WidgetHost({ widget: widgetProp, onRemove, onColorChange, onOptsChange,
     <PlacedThemeContext.Provider value={frozenTheme}>
       <div
         ref={widgetRootRef}
-        className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
+        className={`${styles.widget}${merged ? ' ' + styles.widgetMerged : ''}${integrated ? ' ' + styles.widgetIntegrated + ' uct-chart-frame' : ''}${uct && !integrated ? ' ' + styles.widgetUct + ' uct-frame' : ''}${mounted && active.type === 'chart' ? ' ' + styles.widgetHasChart : ''}${
           frozenLightOn
             ? ' ' + styles.widgetFrozenLight            /* UNCUSTOMIZED light placement → force light chrome regardless of app theme */
             : (themeFollow && !ctxTheme ? ' ' + styles.widgetThemeFollow : '')  /* loading/sunrise: live fallback */

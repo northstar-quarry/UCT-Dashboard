@@ -22818,6 +22818,7 @@ function StockChartBody({
              SUBTREE: they fire as the pointer moves onto and off its rows. */
           onPointerEnter={(e) => legendHoldRef.current.enter(e)}
           onPointerLeave={() => legendHoldRef.current.leave()}
+          data-chrome="chart-legend"
           className={`${styles.legend}${legendV2 ? ' ' + styles.legendV2 : ''}${compactLegend && legendV2 ? ' ' + styles.legendCompact : ''}${stackDrawnOpen(legendV2, chipsExpanded, studyCanFold) ? ' ' + styles.legendStackOpen : ''}${legendFlush ? ' ' + styles.legendFlush : toolbarCollapsed ? ' ' + styles.legendToolbarHidden : ''}`}
           /* Drop below the index pane so the legend never covers it; reserve the
              right price-axis width so the BAR INFO strip wraps before it. */
@@ -22993,7 +22994,7 @@ function StockChartBody({
                   46 pixel-parity baselines. Asserted from the AST in
                   `parityGateBlindness.test.js`, which is also why this JSX is
                   inline and not hoisted into a helper. */}
-              <div className={styles.studyStack} ref={studyStackRef}>
+              <div className={styles.studyStack} ref={studyStackRef} data-chrome="chart-studies">
                 {/* ⭐ VOLUME IS A STUDY ROW — last, below the moving averages and every
                     price-pane indicator, where its overlaid bars sit (owner 11-16).
                     ⛔ ITS PANE OWNERSHIP, SIZING AND RENDERING ARE UNTOUCHED. This
@@ -23425,7 +23426,7 @@ function StockChartBody({
       )}
       {showRangeSelector && chartReady && filteredBars?.length > 1
         && !rangeBarYieldsToLegend(compactLegend, legendV2 && chipsExpanded) && (
-        <div ref={rangeBarRefCb} data-guide="chart.range" className={styles.rangeBar}>
+        <div ref={rangeBarRefCb} data-guide="chart.range" data-chrome="chart-range" className={styles.rangeBar}>
           {RANGE_OPTS.map(([label, val], i) => (
             <button
               key={label + i}

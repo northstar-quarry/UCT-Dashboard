@@ -36,3 +36,17 @@ describe('Chart settings → Widgets (owner 12-07: 12-14 looks, then customize)'
     expect(setDensity).toHaveBeenCalledWith({ ...DEFAULT_DENSITY })
   })
 })
+
+describe('Customize is folded away on a ready-made look, open on your own mix', () => {
+  it('a look: dropdowns hidden until Customize is pressed', () => {
+    mount({ density: presetValues('focus'), setDensity: vi.fn() })
+    expect(document.querySelector('[data-setting="rows"]')).toBeNull()
+    fireEvent.click(screen.getByTestId('widget-customize'))
+    expect(document.querySelector('[data-setting="rows"]')).not.toBeNull()
+    expect(document.querySelector('[data-setting="legend"]')).not.toBeNull()   // the Charts group is there
+  })
+  it('your own mix: open from the start', () => {
+    mount({ density: { ...DEFAULT_DENSITY, rows: 'dense', legend: 'price' }, setDensity: vi.fn() })
+    expect(document.querySelector('[data-setting="rows"]')).not.toBeNull()
+  })
+})

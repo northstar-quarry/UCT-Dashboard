@@ -134,7 +134,7 @@ function NoteEditorInner({ note, update, journalUrl, onBack, board = false, meta
             ? <EditorContent editor={editor} className={styles.editorBody} />
             : <div className={styles.empty}>Loading…</div>}
         </div>
-        <div className={styles.uFoot}>
+        <div className={styles.uFoot} data-chrome="footer">
           <button type="button" className={styles.uFootBtn} onClick={onBack}>
             <UIcon name="chevronLeft" size={12} gold={false} /> Notes
           </button>
@@ -275,7 +275,7 @@ function fmtShort(iso) {
 }
 function UFolderRow({ id, name, depth, open, canOpen, on, count, onClick }) {
   return (
-    <button type="button" className={`${styles.uRow} ${styles.uFolder}${on ? ' ' + styles.uRowOn : ''}`}
+    <button type="button" data-chrome-row="" className={`${styles.uRow} ${styles.uFolder}${on ? ' ' + styles.uRowOn : ''}`}
       style={{ paddingLeft: 6 + depth * 14 }} onClick={onClick} aria-expanded={canOpen ? open : undefined}
       data-folder-id={id}>
       <span className={styles.uChev} aria-hidden="true">{canOpen && <Chevron open={open} />}</span>
@@ -289,7 +289,7 @@ function UFolderRow({ id, name, depth, open, canOpen, on, count, onClick }) {
 function UNoteRow({ note, depth, onOpen }) {
   const t = note.title?.trim() || 'Untitled note'
   return (
-    <button type="button" className={`${styles.uRow} ${styles.uNote}`} style={{ paddingLeft: 22 + depth * 14 }}
+    <button type="button" data-chrome-row="" className={`${styles.uRow} ${styles.uNote}`} style={{ paddingLeft: 22 + depth * 14 }}
       onClick={() => onOpen(note.id)} title={t}>
       <UIcon name="document" size={12} gold={false} />
       <span className={styles.uName}>{t}</span>
@@ -554,7 +554,7 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
           </EditorBoundary>
         ) : (
           <>
-            <div className={styles.uSearchRow}>
+            <div className={styles.uSearchRow} data-chrome="search">
               <label className={styles.uSearch}>
                 <UIcon name="search" size={13} gold={false} />
                 <input placeholder="Search notes…" aria-label="Search notes" value={q} onChange={e => setQ(e.target.value)} />
@@ -627,7 +627,7 @@ export default function NotebookWidget({ opts, onOptsChange }) {   // `color` un
               )}
             </div>
 
-            <div className={styles.uFoot}>
+            <div className={styles.uFoot} data-chrome="footer">
               <span className={styles.uFootCount}><b>{noteCount}</b> {noteCount === 1 ? 'note' : 'notes'}{!q.trim() && ` · ${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`}</span>
               <span className={styles.spacer} />
               <a className={styles.uFootBtn} href={journalUrl} target="_blank" rel="noreferrer">

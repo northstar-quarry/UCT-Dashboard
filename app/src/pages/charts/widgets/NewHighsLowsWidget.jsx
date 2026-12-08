@@ -59,6 +59,7 @@ function StockRow({ e, tone, maxCount, onPick, nested }) {
     <button
       type="button"
       role="listitem"
+      data-chrome-row=""
       className={`${styles.row}${nested ? ' ' + styles.subRow : ''}`}
       onClick={() => onPick(e.sym)}
       title={`${e.sym} — ${e.count} ${tone === 'up' ? 'new high' : 'new low'}${e.count === 1 ? '' : 's'} today`}
@@ -269,7 +270,7 @@ export default function NewHighsLowsWidget({ color, opts, onOptsChange }) {
           themeVars={panelThemeVars}
         />
       )}
-      <div className={styles.toolbar}>
+      <div className={styles.toolbar} data-chrome="subrow">
         {/* Universe TAB strip (switch / delete) + a ＋ that opens the grouped menu —
             identical to the Market Map widget. */}
         <div className={styles.uniTabs} data-guide="nhnl.universes">

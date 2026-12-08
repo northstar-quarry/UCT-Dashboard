@@ -108,7 +108,7 @@ export default function MarketContextWidget({
 
   return (
     <div className={styles.root}>
-      <div className={styles.bar}>
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Market Context</span>
         <span className={styles.spacer} />
         {journalDoor && !readOnly && readings && (
@@ -169,7 +169,7 @@ export default function MarketContextWidget({
             const d = r.delta ? readings[r.delta] : null
             const dirCls = finite(d) == null || d === 0 ? '' : (d > 0 ? styles.pos : styles.neg)
             return (
-              <div key={r.key} className={styles.row}>
+              <div key={r.key} className={styles.row} data-chrome-row="">
                 <span className={styles.rowLabel}>{r.label}</span>
                 {!missing && finite(d) != null && d !== 0 && (
                   <span className={`${styles.rowDelta} ${dirCls}`}>{d > 0 ? `+${d}` : String(d)}</span>
@@ -184,7 +184,7 @@ export default function MarketContextWidget({
           {SOURCED_ROWS.filter((r) => preset.sourced.includes(r.key) && readings[r.key] !== undefined).map((r) => {
             const s = sourcedText(r.key, readings[r.key])
             return (
-              <div key={r.key} className={styles.row}>
+              <div key={r.key} className={styles.row} data-chrome-row="">
                 <span className={styles.rowLabel}>{r.label}</span>
                 <span className={styles.sourced}>
                   <span className={`${styles.rowValue} ${s.missing ? styles.dash : ''}`}>{s.text}</span>

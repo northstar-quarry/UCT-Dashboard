@@ -95,7 +95,7 @@ export default function IndexesWidget({
 
   return (
     <div className={styles.root}>
-      <div className={styles.bar}>
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.title}>Indexes</span>
         <span className={styles.spacer} />
         {!readOnly && hidden.size > 0 && (

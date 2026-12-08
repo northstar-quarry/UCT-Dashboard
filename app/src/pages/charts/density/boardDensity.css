@@ -22,26 +22,29 @@
 }
 [data-dn-header='hover'] .uct-frame:is(:hover, :focus-within) [data-uct-header] { opacity: 1; pointer-events: auto; }
 
-/* ── Second row (periods, Close / Open, a tabbed widget's controls) ─────────────────────── */
-[data-dn-subrow='compact'] .uct-frame :is([data-uct-subrow], [data-chrome='subrow']) { min-height: 28px !important; height: 28px; }
-[data-dn-subrow='tight'] .uct-frame :is([data-uct-subrow], [data-chrome='subrow']) { min-height: 23px !important; height: 23px; }
-[data-dn-subrow='tight'] .uct-frame [data-chrome='subrow'] button { min-height: 0; padding-top: 0; padding-bottom: 0; }
-[data-dn-subrow='hover'] .uct-frame [data-uct-subrow] {
-  max-height: 0; min-height: 0 !important; overflow: hidden; border-bottom-width: 0 !important;
-  transition: max-height 0.14s ease 0.08s;
+/* ── Second row (periods, Close / Open, a widget's tabs or picker row) ───────────────────── */
+/* The frame's own tab strip is one line: a fixed height. A widget's own second row can be two lines
+   (Options Flow, Fundamentals), so it is trimmed by padding, never forced to one line. */
+[data-dn-subrow='compact'] .uct-frame [data-uct-subrow] { min-height: 28px !important; height: 28px; }
+[data-dn-subrow='tight'] .uct-frame [data-uct-subrow] { min-height: 23px !important; height: 23px; }
+[data-dn-subrow='compact'] .uct-frame [data-chrome='subrow'] { padding-top: 3px !important; padding-bottom: 3px !important; min-height: 0 !important; }
+[data-dn-subrow='tight'] .uct-frame [data-chrome='subrow'] { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0 !important; gap: 4px; }
+[data-dn-subrow='tight'] .uct-frame [data-chrome='subrow'] :is(button, [role='tab']) { min-height: 0; padding-top: 1px; padding-bottom: 1px; }
+/* Show on hover: collapsed only while the widget is NOT pointed at, so its own padding comes back as is. */
+[data-dn-subrow='hover'] .uct-frame:not(:hover):not(:focus-within) :is([data-uct-subrow], [data-chrome='subrow']) {
+  max-height: 0 !important; min-height: 0 !important; height: 0 !important; overflow: hidden !important;
+  padding-top: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important;
 }
-[data-dn-subrow='hover'] .uct-frame:is(:hover, :focus-within) [data-uct-subrow] { max-height: 44px; border-bottom-width: 1px !important; }
 
 /* ── Search and pickers ────────────────────────────────────────────────────────────────── */
-[data-dn-search='slim'] .uct-frame [data-chrome='search'] { height: 26px !important; min-height: 26px !important; padding-top: 0 !important; padding-bottom: 0 !important; }
-[data-dn-search='slim'] .uct-frame [data-chrome='search'] input { padding-top: 2px !important; padding-bottom: 2px !important; }
-[data-dn-search='slim'] .uct-frame [data-chrome='search'] button { padding-top: 1px; padding-bottom: 1px; min-height: 0; height: auto; }
-[data-dn-search='hover'] .uct-frame [data-chrome='search'] {
-  max-height: 0; min-height: 0 !important; height: auto !important; overflow: hidden;
-  padding-top: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important;
-  transition: max-height 0.14s ease 0.08s;
+[data-dn-search='slim'] .uct-frame [data-chrome='search'] { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; }
+[data-dn-search='slim'] .uct-frame [data-chrome='search'] :is(input, button) { padding-top: 1px !important; padding-bottom: 1px !important; min-height: 0; }
+[data-dn-search='slim'] .uct-frame label[data-chrome='search'] { height: 24px !important; }
+[data-dn-search='hover'] .uct-frame:not(:hover):not(:focus-within) [data-chrome='search']:not([data-chrome='search'] [data-chrome='search']) {
+  max-height: 0 !important; min-height: 0 !important; height: 0 !important; overflow: hidden !important;
+  padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important;
+  border-width: 0 !important;
 }
-[data-dn-search='hover'] .uct-frame:is(:hover, :focus-within) [data-chrome='search'] { max-height: 44px; overflow: visible; border-bottom-width: 1px !important; }
 /* A search row INSIDE another search row (Themes' box in its set row) keeps its own size. */
 [data-dn-search] .uct-frame [data-chrome='search'] [data-chrome='search'] { max-height: none; height: auto !important; min-height: 0 !important; }
 [data-dn-search='hidden'] .uct-frame [data-chrome='search']:not(:focus-within) { display: none !important; }
@@ -78,14 +81,14 @@
 /* ── Row lines ─────────────────────────────────────────────────────────────────────────── */
 [data-dn-dividers='none'] .uct-frame [data-chrome-row] { border-bottom-color: transparent !important; border-top-color: transparent !important; }
 
-/* ── Theme index row ───────────────────────────────────────────────────────────────────── */
-[data-dn-index='slim'] .uct-frame [data-chrome='index'] { min-height: 0 !important; padding-top: 1px !important; padding-bottom: 1px !important; }
-[data-dn-index='slim'] .uct-frame [data-chrome='index-sub'] { display: none; }
-[data-dn-index='hidden'] .uct-frame [data-chrome='index'] { display: none !important; }
+/* ── Theme index row: follows Row height (it was its own setting until 12-07) ─────────── */
+[data-dn-rows='compact'] .uct-frame [data-chrome='index'] { min-height: 0 !important; padding-top: 1px !important; padding-bottom: 1px !important; }
+[data-dn-rows='dense'] .uct-frame [data-chrome='index'] { min-height: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+[data-dn-rows='dense'] .uct-frame [data-chrome='index-sub'] { display: none; }
 
 /* ── Corners ───────────────────────────────────────────────────────────────────────────── */
-[data-dn-corners='soft'] .uct-frame { border-radius: 5px !important; }
-[data-dn-corners='square'] .uct-frame { border-radius: 0 !important; box-shadow: none !important; }
+[data-dn-corners='soft'] :is(.uct-frame, .uct-chart-frame) { border-radius: 5px !important; }
+[data-dn-corners='square'] :is(.uct-frame, .uct-chart-frame) { border-radius: 0 !important; }
 [data-dn-corners='soft'] .react-grid-item[data-uct-frame]::after,
 [data-dn-corners='square'] .react-grid-item[data-uct-frame]::after { border-radius: inherit; }
 
@@ -99,13 +102,35 @@
 [data-dn-stripes='on'] .uct-frame [data-chrome-row]:nth-of-type(even) { background-color: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 3.5%, transparent); }
 
 /* ── Borders and shadows ───────────────────────────────────────────────────────────────── */
-[data-dn-borders='subtle'] .uct-frame { border-color: color-mix(in srgb, var(--border, #1f2937) 35%, transparent) !important; }
-[data-dn-borders='none'] .uct-frame { border-color: transparent !important; }
-[data-dn-shadows='none'] .uct-frame { box-shadow: none !important; }
+[data-dn-borders='subtle'] :is(.uct-frame, .uct-chart-frame) { border-color: color-mix(in srgb, var(--border, #1f2937) 35%, transparent) !important; }
+[data-dn-borders='none'] :is(.uct-frame, .uct-chart-frame) { border-color: transparent !important; }
+[data-dn-shadows='none'] :is(.uct-frame, .uct-chart-frame) { box-shadow: none !important; }
+
+/* ── Charts (the chart widget's own header and the tools drawn over the candles) ────────── */
+/* "Show on hover" follows the POINTER only: a chart keeps keyboard focus after a click (type-to-search),
+   so :focus-within would hold every hover control open for good. */
+[data-dn-chartHead='compact'] .uct-chart-frame [data-chrome='chart-head'] { height: 26px !important; min-height: 26px !important; flex-basis: 26px !important; }
+[data-dn-chartHead='compact'] .uct-chart-frame [data-chrome='chart-head'] > * { transform: scale(0.94); transform-origin: left center; }
+[data-dn-chartHead='hover'] .uct-chart-frame { position: relative; }
+[data-dn-chartHead='hover'] .uct-chart-frame [data-chrome='chart-head'] {
+  position: absolute !important; top: 0; left: 0; right: 0; z-index: 30;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease 0.08s;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
+}
+[data-dn-chartHead='hover'] .uct-chart-frame:hover [data-chrome='chart-head'] { opacity: 1; pointer-events: auto; }
+[data-dn-chartTools='hover'] .uct-chart-frame [data-chrome='chart-tools'] { opacity: 0 !important; transition: opacity 0.12s ease 0.08s; }
+[data-dn-chartTools='hover'] .uct-chart-frame:hover [data-chrome='chart-tools'] { opacity: 1 !important; }
+[data-dn-chartTools='hidden'] .uct-chart-frame [data-chrome='chart-tools'] { display: none !important; }
+[data-dn-legend='price'] .uct-chart-frame [data-chrome='chart-studies'] { display: none !important; }
+[data-dn-legend='hidden'] .uct-chart-frame [data-chrome='chart-legend'] { display: none !important; }
+[data-dn-rangeBar='hover'] .uct-chart-frame [data-chrome='chart-range'] { opacity: 0; transition: opacity 0.12s ease 0.08s; }
+[data-dn-rangeBar='hover'] .uct-chart-frame:hover [data-chrome='chart-range'] { opacity: 1; }
+[data-dn-rangeBar='hidden'] .uct-chart-frame [data-chrome='chart-range'] { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   [data-dn-header='hover'] .uct-frame [data-uct-header],
   [data-dn-footer='hover'] .uct-frame [data-chrome='footer'],
-  [data-dn-search='hover'] .uct-frame [data-chrome='search'],
-  [data-dn-subrow='hover'] .uct-frame [data-uct-subrow] { transition: none; }
+  [data-dn-chartHead='hover'] .uct-chart-frame [data-chrome='chart-head'],
+  [data-dn-chartTools='hover'] .uct-chart-frame [data-chrome='chart-tools'],
+  [data-dn-rangeBar='hover'] .uct-chart-frame [data-chrome='chart-range'] { transition: none; }
 }

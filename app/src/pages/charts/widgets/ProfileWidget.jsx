@@ -171,7 +171,7 @@ export default function ProfileWidget({ color, opts, onOptsChange }) {
 
       {/* Header: logo + ticker + company name + gear.
           `headerShow` (⚙) chooses ticker / company / both. */}
-      <div className={styles.bar}>
+      <div className={styles.bar} data-chrome="subrow">
         <span className={styles.symWrap}>
           {sym && <CompanyLogo sym={sym} size={18} name={company} round />}
           {settings.headerShow !== 'company' && <span className={styles.sym}>{sym || '—'}</span>}

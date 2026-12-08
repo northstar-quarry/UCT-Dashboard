@@ -446,7 +446,7 @@ export default function OptionsFlowWidget({ color, opts, onOptsChange }) {
       </div>
 
       {/* Controls: scope · lead · filter funnel */}
-      <div className={styles.controls}>
+      <div className={styles.controls} data-chrome="subrow">
         <span className={styles.seg}>
           <button
             type="button"

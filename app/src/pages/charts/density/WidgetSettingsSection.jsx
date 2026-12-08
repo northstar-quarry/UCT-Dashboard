@@ -5,7 +5,7 @@
 //
 // Rendered inside ChartSettingsModal; it reuses that modal's section / card / field styles (`ms`) so
 // it reads as one more section of the same window (UCT Signature: gold only on what is chosen).
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import UIcon from '../../../components/ui/UIcon'
 import { GROUPS, SETTINGS, PRESETS, DEFAULT_DENSITY, presetValues, matchPreset } from './boardDensity'
@@ -58,9 +58,11 @@ function LookPreview({ v }) {
 
 export default function WidgetSettingsSection({ ms }) {
   const look = useWidgetLook()
+  const [customOpen, setCustomOpen] = useState(null)   // null = follow the board (open on your own mix)
   if (!look) return null
   const { density, setDensity } = look
   const current = matchPreset(density)
+  const showCustom = customOpen ?? !current
   const changed = SETTINGS.filter(s => density[s.id] !== DEFAULT_DENSITY[s.id]).length
 
   return (
@@ -87,7 +89,14 @@ export default function WidgetSettingsSection({ ms }) {
         </div>
       </section>
 
-      {GROUPS.map(g => (
+      <button type="button" className={styles.customToggle} aria-expanded={showCustom} data-testid="widget-customize"
+        onClick={() => setCustomOpen(!showCustom)}>
+        <span>Customize</span>
+        <span className={styles.customSub}>{current ? 'Fine-tune any look, setting by setting' : `Your own mix · ${changed} change${changed === 1 ? '' : 's'} from Standard`}</span>
+        <UIcon name="chevronDown" size={13} gold={false} className={showCustom ? styles.chevOpen : styles.chev} />
+      </button>
+
+      {showCustom && GROUPS.map(g => (
         <section key={g.id} className={ms.section}>
           <div className={ms.sectionLabel}>{g.label}</div>
           <div className={ms.card}>

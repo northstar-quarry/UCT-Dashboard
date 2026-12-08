@@ -309,7 +309,7 @@ export default function AlertsWidget({
       {/* Quick-add — any ticker, a level, above/below. Hidden in a frozen
           embed: it is a REAL POST. */}
       {!readOnly && (
-      <div className={styles.quickAdd} data-guide="alerts.quickAdd">
+      <div className={styles.quickAdd} data-guide="alerts.quickAdd" data-chrome="subrow">
         <Input aria-label="Ticker"
           className={styles.tickerInput}
           type="text"

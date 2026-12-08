@@ -489,7 +489,7 @@ export default function BreadthWidget({
       {/* Single top row (no "Breadth Monitor" title): the Heatmap/Ratio Bars view
           tabs (flat, like the Watchlist/Scanner pickers) + the journal/add/⚙ buttons
           on the right. */}
-      <div className={styles.tabBar}>
+      <div className={styles.tabBar} data-chrome="subrow">
         {currentRow && (
           <>
             <button

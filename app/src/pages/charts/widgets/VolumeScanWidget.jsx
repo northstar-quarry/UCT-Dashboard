@@ -281,7 +281,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange }) {
       {/* Toolbar: LIVE + time on the left, gear on the right, the scope pill CENTERED
           between two flex spacers — so it sits mid-toolbar when wide and packs back
           toward LIVE as the widget narrows. */}
-      <div className={chrome.toolbar}>
+      <div className={chrome.toolbar} data-chrome="subrow">
         <span className={`${chrome.live} ${isActive ? chrome.liveOn : ''}`}>
           <span className={chrome.dot} aria-hidden="true" />{stamp}
         </span>

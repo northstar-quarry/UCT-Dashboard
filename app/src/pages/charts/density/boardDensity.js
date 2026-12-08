@@ -12,6 +12,7 @@ import { MARGIN_Y } from '../rowHeight'
 export const GROUPS = [
   { id: 'headers', label: 'Headers and controls' },
   { id: 'rows', label: 'Rows and text' },
+  { id: 'charts', label: 'Charts' },
   { id: 'frame', label: 'Frame' },
 ]
 
@@ -42,8 +43,15 @@ export const SETTINGS = [
     options: [['standard', 'Show'], ['none', 'Hide']] },
   { id: 'stripes', group: 'rows', label: 'Row stripes', hint: 'Every other row a shade lighter',
     options: [['standard', 'Off'], ['on', 'On']] },
-  { id: 'index', group: 'rows', label: 'Theme index row', hint: '“Shipping Index · Equal weight” in an open theme',
-    options: [['standard', 'Standard'], ['slim', 'Slim'], ['hidden', 'Hidden']] },
+
+  { id: 'chartHead', group: 'charts', label: 'Chart header', hint: 'Ticker, timeframe and session row on top of each chart',
+    options: [['standard', 'Standard'], ['compact', 'Compact'], ['hover', 'Show on hover']] },
+  { id: 'chartTools', group: 'charts', label: 'Drawing tools', hint: 'The tool row drawn over the top of the candles',
+    options: [['standard', 'Show'], ['hover', 'Show on hover'], ['hidden', 'Hide']] },
+  { id: 'legend', group: 'charts', label: 'Legend', hint: 'Price line plus each moving average and study',
+    options: [['standard', 'Full'], ['price', 'Price only'], ['hidden', 'Hide']] },
+  { id: 'rangeBar', group: 'charts', label: 'Range buttons', hint: '3M · 6M · YTD · 1Y · 5Y at the bottom of a chart',
+    options: [['standard', 'Show'], ['hover', 'Show on hover'], ['hidden', 'Hide']] },
 
   { id: 'gap', group: 'frame', label: 'Space between widgets', hint: 'The gutter around each widget',
     options: [['standard', 'Standard'], ['roomy', 'Roomy'], ['tight', 'Tight'], ['hairline', 'Hairline']] },
@@ -64,7 +72,7 @@ export const DEFAULT_DENSITY = Object.freeze(Object.fromEntries(SETTINGS.map(s =
 export const PRESETS = [
   { id: 'standard', label: 'Standard', blurb: 'The UCT look as it ships.', values: {} },
   { id: 'presentation', label: 'Presentation', blurb: 'Large and calm. Search and footers out of the way.',
-    values: { header: 'roomy', rows: 'relaxed', text: 'large', search: 'hidden', footer: 'hidden', gap: 'roomy', borders: 'subtle' } },
+    values: { header: 'roomy', rows: 'relaxed', text: 'large', search: 'hidden', footer: 'hidden', gap: 'roomy', borders: 'subtle', chartTools: 'hover', rangeBar: 'hover' } },
   { id: 'bigscreen', label: 'Big screen', blurb: 'Larger text and roomy rows for big monitors.',
     values: { header: 'roomy', rows: 'relaxed', text: 'large', gap: 'roomy' } },
   { id: 'comfortable', label: 'Comfortable', blurb: 'More air between rows and widgets.',
@@ -72,23 +80,23 @@ export const PRESETS = [
   { id: 'balanced', label: 'Balanced', blurb: 'Slimmer headers and footers, rows untouched.',
     values: { header: 'compact', search: 'slim', footer: 'slim' } },
   { id: 'compact', label: 'Compact', blurb: 'Every row a little shorter, nothing hidden.',
-    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', index: 'slim', gap: 'tight' } },
+    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', gap: 'tight', chartHead: 'compact' } },
   { id: 'snug', label: 'Snug', blurb: 'Compact, with smaller text and logos.',
-    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', text: 'small', logos: 'small', index: 'slim', gap: 'tight' } },
+    values: { header: 'compact', subrow: 'compact', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'compact', text: 'small', logos: 'small', gap: 'tight', chartHead: 'compact' } },
   { id: 'focus', label: 'Focus', blurb: 'Controls appear when you point at a widget.',
-    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', gap: 'tight' } },
+    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', gap: 'tight', chartTools: 'hover', rangeBar: 'hover' } },
   { id: 'clean', label: 'Clean', blurb: 'Focus, without row lines, shadows or heavy borders.',
-    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', dividers: 'none', borders: 'subtle', shadows: 'none', gap: 'tight' } },
+    values: { header: 'hover', subrow: 'compact', search: 'hover', colhead: 'slim', footer: 'hover', dividers: 'none', borders: 'subtle', shadows: 'none', gap: 'tight', chartTools: 'hover', legend: 'price', rangeBar: 'hover' } },
   { id: 'minimal', label: 'Minimal', blurb: 'Just the data. The rest shows on hover.',
-    values: { header: 'hover', headerIcon: 'hidden', subrow: 'hover', search: 'hidden', colhead: 'hidden', footer: 'hidden', logos: 'hidden', dividers: 'none', borders: 'none', shadows: 'none', corners: 'soft', gap: 'tight' } },
+    values: { header: 'hover', headerIcon: 'hidden', subrow: 'hover', search: 'hidden', colhead: 'hidden', footer: 'hidden', logos: 'hidden', dividers: 'none', borders: 'none', shadows: 'none', corners: 'soft', gap: 'tight', chartHead: 'compact', chartTools: 'hover', legend: 'price', rangeBar: 'hidden' } },
   { id: 'maxrows', label: 'Max rows', blurb: 'The most rows in small widgets, controls on hover.',
-    values: { header: 'tight', subrow: 'tight', search: 'hover', colhead: 'hidden', footer: 'hover', rows: 'compact', logos: 'small', index: 'hidden', gap: 'tight' } },
+    values: { header: 'tight', subrow: 'tight', search: 'hover', colhead: 'hidden', footer: 'hover', rows: 'compact', logos: 'small', gap: 'tight', chartHead: 'compact', chartTools: 'hover', rangeBar: 'hover' } },
   { id: 'dense', label: 'Dense', blurb: 'Tight rows and small text, nothing hidden.',
-    values: { header: 'tight', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'dense', text: 'small', logos: 'small', index: 'slim', gap: 'tight' } },
+    values: { header: 'tight', subrow: 'tight', search: 'slim', colhead: 'slim', footer: 'slim', rows: 'dense', text: 'small', logos: 'small', gap: 'tight', chartHead: 'compact' } },
   { id: 'terminal', label: 'Terminal', blurb: 'Dense, square, edge to edge, even-width numbers.',
-    values: { header: 'tight', subrow: 'tight', search: 'hidden', colhead: 'hidden', footer: 'hidden', rows: 'dense', text: 'small', numbers: 'mono', logos: 'hidden', dividers: 'none', index: 'hidden', gap: 'hairline', corners: 'square', borders: 'subtle', shadows: 'none' } },
+    values: { header: 'tight', subrow: 'tight', search: 'hidden', colhead: 'hidden', footer: 'hidden', rows: 'dense', text: 'small', numbers: 'mono', logos: 'hidden', dividers: 'none', gap: 'hairline', corners: 'square', borders: 'subtle', shadows: 'none', chartHead: 'compact', chartTools: 'hover', legend: 'price', rangeBar: 'hidden' } },
   { id: 'datawall', label: 'Data wall', blurb: 'Striped dense rows that tile into one surface.',
-    values: { header: 'tight', headerIcon: 'hidden', subrow: 'tight', search: 'hidden', colhead: 'slim', footer: 'hidden', rows: 'dense', numbers: 'mono', dividers: 'none', stripes: 'on', index: 'hidden', gap: 'hairline', corners: 'square', shadows: 'none' } },
+    values: { header: 'tight', headerIcon: 'hidden', subrow: 'tight', search: 'hidden', colhead: 'slim', footer: 'hidden', rows: 'dense', numbers: 'mono', dividers: 'none', stripes: 'on', gap: 'hairline', corners: 'square', shadows: 'none', chartHead: 'compact', chartTools: 'hover', rangeBar: 'hover' } },
 ]
 
 export function presetValues(id) {

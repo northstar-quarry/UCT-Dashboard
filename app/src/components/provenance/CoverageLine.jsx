@@ -121,7 +121,7 @@ export default function CoverageLine({ coverage = null, max = 12, maxCauses = 4,
     && answered + dropped + notComputable === evaluated
 
   return (
-    <div className={styles.wrap} data-density={density}>
+    <div className={styles.wrap} data-density={density} data-chrome={density === 'widget' ? 'footer' : undefined}>
       {!closes && (
         <p className={styles.broken} role="alert" data-testid="coverage-broken">
           <UIcon name="warning" size={14} />
