@@ -43,6 +43,8 @@ def test_every_census_builtin_is_classified_once():
 
 
 RECIPES = json.loads((ROOT / "app/src/components/chart/supportLoop/assistantRecipes/index.json").read_text(encoding="utf-8"))
+SERVED = {r["id"] for r in json.loads((ROOT / "app/src/components/chart/supportLoop/assistantRecipes.json")
+                                      .read_text(encoding="utf-8"))["recipes"] if r.get("served") is True}
 
 
 def _recipe_asks():
@@ -59,6 +61,7 @@ def test_a_covered_builtin_resolves_to_a_name_uct_holds():
         name = _norm(o.get("as") or o["slug"])
         if o.get("recipe"):
             assert name in asks.get(o["recipe"], set()), o           # the recipe exists AND its asks name it
+            assert o["recipe"] in SERVED, o                          # ... and is served (a withheld one covers nothing)
         else:
             assert name in held, o
 
@@ -66,7 +69,9 @@ def test_a_covered_builtin_resolves_to_a_name_uct_holds():
 def test_a_recipe_covered_builtin_that_is_new_says_its_capture_is_pending():
     """The seven recipes written for TradingView built-ins on 2026-12-07 are reference-checked, capture pending."""
     new = [o for o in INV["builtins"] if o.get("recipe") and o.get("capture") == "needed"]
-    assert len(new) == 7, [o["slug"] for o in new]
+    # (2026-12-08) 6, was 7: ghost pivots' recipe is withheld (assistantRecipes/index.json `withheld`), so its
+    # built-in is a script gap again until a distinct design is served
+    assert len(new) == 6, [o["slug"] for o in new]
     for o in new:
         assert "capture pending" in o["note"], o
         r = next(r for r in RECIPES["recipes"] if r["id"] == o["recipe"])

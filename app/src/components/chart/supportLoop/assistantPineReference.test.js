@@ -291,7 +291,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
         })
       }
       expect(r.draws, r.id).toBe(drawsObjects(r.source))
-      expect(r.served, r.id).toBe(true)
+      expect(r.served, r.id).toBe(!r.withheld)            // (a recipe the index withholds, with its reason)
     }
     // the generator left the grant as it found it
     expect(runtimeAllowList()).toEqual(['*'])
@@ -304,7 +304,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     const made = { made: 3, lost: false, withheld: null, partial: false }
     const withMember = (memberOfFake) => recipes({ verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 3, drawings: made }), memberOf: memberOfFake, stopProbes: {} }).recipes
     const honest = (_s, _c, _h, waits) => ({ forming: waits ? 'waits' : 'runs', finished: 'runs' })
-    expect(withMember(honest).every((r) => r.served === true)).toBe(true)
+    expect(withMember(honest).every((r) => r.served === !r.withheld)).toBe(true)
     // no proof given at all: nothing is served
     const none = buildAssistantRecipes({ recipes: RECIPES, verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 3, drawings: made }), stopProbes: {} }).recipes
     expect(none.every((r) => r.served === false && r.member.fromListing.forming === MEMBER_ANSWER.NOT_PROVEN)).toBe(true)
@@ -317,12 +317,12 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     // ⛔ an UNDECLARED recipe that waits is not served (a member would read "does not run" all session) ...
     const everyoneWaits = withMember(() => ({ forming: 'waits', finished: 'runs' }))
     expect(everyoneWaits.filter((r) => r.finishedBarsOnly !== true).every((r) => r.served === false)).toBe(true)
-    expect(everyoneWaits.filter((r) => r.finishedBarsOnly === true).every((r) => r.served === true)).toBe(true)
+    expect(everyoneWaits.filter((r) => r.finishedBarsOnly === true).every((r) => r.served === !r.withheld)).toBe(true)
     // ... and a DECLARED one that does not wait is not served either (the member would be told it waits)
     const nobodyWaits = withMember(() => ({ forming: 'runs', finished: 'runs' }))
     expect(nobodyWaits.filter((r) => r.finishedBarsOnly === true).length).toBeGreaterThan(0)
     expect(nobodyWaits.filter((r) => r.finishedBarsOnly === true).every((r) => r.served === false)).toBe(true)
-    expect(nobodyWaits.filter((r) => r.finishedBarsOnly !== true).every((r) => r.served === true)).toBe(true)
+    expect(nobodyWaits.filter((r) => r.finishedBarsOnly !== true).every((r) => r.served === !r.withheld)).toBe(true)
     // the rule itself, by hand
     const both = (forming, finished) => ({ fromListing: { forming, finished }, offListing: { forming, finished } })
     expect(memberProofStands(both('runs', 'runs'), false)).toBe(true)

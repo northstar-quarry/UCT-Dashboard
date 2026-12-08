@@ -369,7 +369,8 @@
    ],
    "shows": "UCT's reading (TradingView's page gives no formula): the last confirmed pivot high and pivot low (5 bars either side, known 5 bars late) are held as levels in `var` until a close goes through them, then the level is cleared until the next pivot. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
    "chart": "daily",
-   "file": "rob-booker-ziv-ghost-pivots.pine"
+   "file": "rob-booker-ziv-ghost-pivots.pine",
+   "withheld": "shares pivot boilerplate with market-structure, pending a distinct design"
   },
   {
    "id": "time-weighted-average-price",
