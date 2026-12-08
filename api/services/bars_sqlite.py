@@ -2966,7 +2966,7 @@ def has_daily_trade_after(ticker: str, after_ymd: int) -> bool:
     trade in it (v > 0)? One index seek, at most a few rows walked. A zero-volume row is a
     vendor's ghost print after a halt (ROKU 2026-11-09, EA 2026-08-10), never a trade."""
     row = _conn().execute(
-        "SELECT 1 FROM ohlcv WHERE ticker=? AND tf='D' AND ts>? AND v>0 LIMIT 1",
+        "SELECT 1 FROM ohlcv WHERE ticker=? AND tf='D' AND ts>? LIMIT 1",
         (ticker.upper(), int(after_ymd)),
     ).fetchone()
     return row is not None
