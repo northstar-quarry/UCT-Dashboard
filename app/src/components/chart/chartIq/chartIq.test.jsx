@@ -9,6 +9,7 @@ import FIX from './__fixtures__/syntheticV6.json'
 import {
   AREAS, defaultAreas, defaultLayers, loadAreas, saveAreas, AREAS_KEY, selectMarks, visibleIds, buildMarks, buildPlan, levelsOnly,
   planLabels, capArea, globalCap, readLine, px, CHART_IQ_TFS, STYLE,
+  gapViewMarks, defaultViewBars, shapeGeometry, DEFAULT_VIEW_BARS, VIEW_MAX_BARS, VIEW_PAD_BARS, PROJ_MAX_BARS, EDGE_BARS,
 } from './chartIqPlan'
 import { chartIqAllowed } from './chartIqGate'
 import { chartIqKey, chartIqRetry, getChartIqEngine, CHART_IQ_ENGINE } from '../../../hooks/useChartIq'
@@ -48,11 +49,12 @@ describe('budget (C8), read from the payload', () => {
     const phone = selectMarks(FIX, only('sr'), { phone: true })
     expect(phone).toHaveLength(FIX.budget.phone.sr)
   })
-  it('trend draws 2 lines OR 1 channel', () => {
+  it('trend (v7) draws its highest-priority marks up to the cap, at most 2 channels, in the engine order', () => {
     const line = (id, pr) => ({ id, area: 'trend', type: 'line', priority: pr })
     const chan = (id, pr) => ({ id, area: 'trend', type: 'channel', priority: pr })
-    expect(capArea('trend', [line('a', 50), chan('c', 90), line('b', 40)], 2).map((m) => m.id)).toEqual(['c'])
+    expect(capArea('trend', [line('a', 50), chan('c', 90), line('b', 40)], 2).map((m) => m.id)).toEqual(['a', 'c'])
     expect(capArea('trend', [line('a', 50), chan('c', 30), line('b', 40)], 2).map((m) => m.id)).toEqual(['a', 'b'])
+    expect(capArea('trend', [chan('c1', 90), chan('c2', 80), chan('c3', 70), line('a', 10)], 4).map((m) => m.id)).toEqual(['c1', 'c2', 'a'])
   })
   it('the global cap holds with all six areas on and drops the OLDEST candle first', () => {
     const sel = selectMarks(FIX, ALL)
@@ -77,9 +79,9 @@ describe('budget (C8), read from the payload', () => {
 })
 
 describe('yields_to (C3, C4): hidden only while the winner is visible', () => {
-  it('the EP marker hides behind its gap band and comes back when Gaps is switched off', () => {
-    expect(visibleIds(FIX, defaultAreas())).not.toContain('pattern:2026-11-10:ep')
-    expect(visibleIds(FIX, { ...defaultAreas(), gap: false })).toContain('pattern:2026-11-10:ep')
+  it('the PEG marker hides behind the gap band that prints PEG and comes back when Gaps is switched off', () => {
+    expect(visibleIds(FIX, defaultAreas())).not.toContain('pattern:2026-11-10:peg')
+    expect(visibleIds(FIX, { ...defaultAreas(), gap: false })).toContain('pattern:2026-11-10:peg')
   })
   it('a plain-gap candle keeps its glyph but loses its text while the gap is drawn', () => {
     const on = selectMarks(FIX, { ...defaultAreas(), candle: true }).find((x) => x.m.id === 'candle:2026-11-10')
@@ -116,12 +118,22 @@ describe('label rules (C5, C6)', () => {
     expect(L.some((l) => l.text === 'Wedge pop')).toBe(true)
     expect(L.some((l) => l.text === 'Shooting star')).toBe(true)
   })
-  it('labels on the last 5 bars are flagged edge; a gap in the last 8 bars is labelled in the gutter', () => {
+  it('labels on the last 10 bars are flagged edge; a gap in the last 8 bars is labelled in the gutter', () => {
     const L = planLabels(sel(FIX, ALL), (d) => k(d), TIMES.length)
     expect(L.find((l) => l.text === 'Doji').zone).toBe('edge')
     const p = clone()
     p.areas.gap[0].d0 = TIMES[56]
     expect(planLabels(sel(p, only('gap')), (d) => k(d), TIMES.length)[0].zone).toBe('gutter')
+  })
+  it('v11: two trend lines with the same words write them once (compose.view_labels mirrors it)', () => {
+    const p = clone()
+    const tr = p.areas.trend.find((x) => x.type === 'line')
+    const twin = { ...tr, id: `${tr.id}:twin`, priority: (tr.priority ?? 50) - 1,
+      pts: [{ d: TIMES[8], p: tr.pts[0].p - 5 }, { d: TIMES[18], p: tr.pts[0].p - 6 }] }
+    p.areas.trend = [tr, twin]
+    const L = planLabels(sel(p, only('trend')), (d) => k(d), TIMES.length).filter((l) => l.area === 'trend')
+    expect(L.length).toBe(1)
+    expect(L[0].id).toBe(tr.id)
   })
   it('S/R and the pivot are tags, never at-mark labels; on a phone only the pattern name is written', () => {
     const L = planLabels(sel(FIX, ALL), (d) => k(d), TIMES.length)
@@ -139,18 +151,22 @@ describe('buildMarks / buildPlan', () => {
     expect(m.shapes.map((s) => s.kind)).toEqual(['box'])
     expect(m.lines.map((l) => l.kind).sort()).toEqual(['level', 'level', 'level', 'line', 'pivot'])
     expect(m.bands.map((b) => b.kind).sort()).toEqual(['gap', 'zone'])
-    expect(m.bands.find((b) => b.kind === 'zone')).toMatchObject({ t0: TIMES[40], tLine: TIMES[10] })   // fill from d_fill (C7)
+    // v7 lab visual spec (render7.area_sr): a zone is filled from its FIRST counted test (d0), not from d_fill
+    const zone = m.bands.find((b) => b.kind === 'zone')
+    expect(FIX.areas.sr.find((x) => x.id === zone.id).d_fill).toBe(TIMES[40])
+    expect(zone).toMatchObject({ t0: TIMES[10], halfBar: false, lo: 112, hi: 113.5 })
+    expect(zone.t0).not.toBe(TIMES[40])
     expect(m.markers).toEqual([])
     expect(m.series).toEqual([])
     expect(m.read).toBe(FIX.read_line)
   })
   it('colours come from chartIqStyle.json (C11)', () => {
     const m = buildMarks(FIX, TIMES, ALL)
-    expect(m.tags.find((t) => t.role === 'support').color).toBe(STYLE.support.color)
-    expect(m.tags.find((t) => t.role === 'pivot').color).toBe(STYLE.pivot.color)
+    expect(m.tags.find((t) => t.role === 'support').color).toBe(STYLE.sr.support)
+    expect(m.tags.find((t) => t.role === 'pivot').color).toBe(STYLE.pattern.pivot)
     expect(m.lines.find((l) => l.kind === 'line').color).toBe(STYLE.trend.color)
-    expect(buildMarks(FIX, TIMES, only('candle')).markers.find((x) => x.role === 'bear').color).toBe(STYLE.candle_bear.color)
-    expect(m.markers.find((x) => x.id === 'candle:2026-11-20').outline).toBe(STYLE.candle_now.outline)
+    expect(buildMarks(FIX, TIMES, only('candle')).markers.find((x) => x.role === 'bear').color).toBe(STYLE.candle_mark.bear)
+    expect(m.markers.find((x) => x.id === 'candle:2026-11-20').outline).toBe(STYLE.candle_mark.pending_ring)
     expect(m.series.map((s) => s.key)).toEqual(['ema10', 'ema20'])
   })
   it('phone tags show the price only', () => {
@@ -377,5 +393,76 @@ describe('found on the live site 2026-11-02', () => {
     const { default: PatternToolbarButton } = await import('../PatternToolbarButton')
     render(<PatternToolbarButton active={false} onToggle={() => {}} />)
     expect(screen.getByRole('button', { name: /pattern/i }).style.width).toBe('auto')
+  })
+})
+
+// v9 display round (judge 12/08; owner: Deepvue's full gap set in the Gaps view, only the key gaps in the All view)
+describe('v9 display rules (compose.py "View" + C13 are the reference)', () => {
+  const withKeys = () => {
+    const p = clone()
+    const g = p.areas.gap[0]
+    const far = { ...JSON.parse(JSON.stringify(g)), id: 'gap:2026-10-01', d0: TIMES[20], detail: { ...g.detail, key: false } }
+    g.detail = { ...g.detail, key: true, key_why: 'near' }
+    p.areas.gap = [g, far]
+    return p
+  }
+  it('the All view draws only the key gaps; the Gaps view alone draws the full Deepvue set', () => {
+    const p = withKeys()
+    expect(idsOf(selectMarks(p, defaultAreas())).filter((id) => id.startsWith('gap:'))).toEqual([p.areas.gap[0].id])
+    expect(idsOf(selectMarks(p, only('gap'))).filter((id) => id.startsWith('gap:')).sort()).toEqual(p.areas.gap.map((m) => m.id).sort())
+    expect(gapViewMarks(p.areas.gap, only('sr', 'gap')).map((m) => m.id)).toEqual([p.areas.gap[0].id])
+  })
+  it('a payload whose gaps carry no key field (an older engine) keeps them all', () => {
+    const p = withKeys()
+    for (const g of p.areas.gap) delete g.detail.key
+    expect(gapViewMarks(p.areas.gap, defaultAreas())).toHaveLength(2)
+  })
+  it('the default frame is 126 sessions, widened to hold the current pattern, at most 200, never more than the bars', () => {
+    expect([DEFAULT_VIEW_BARS, VIEW_MAX_BARS, VIEW_PAD_BARS, PROJ_MAX_BARS, EDGE_BARS]).toEqual([126, 200, 8, 10, 10])   // v11: projection 15 -> 10
+    const day = (k) => new Date(Date.UTC(2020, 0, 1) + k * 86400000).toISOString().slice(0, 10)
+    const bars = Array.from({ length: 400 }, (_, k) => ({ t: day(k), o: 1, h: 1, l: 1, c: 1 }))
+    const base = (start, current = true) => ({ id: 'pattern:x:box', area: 'pattern', type: 'box', detail: { start: day(start), current } })
+    expect(defaultViewBars({ bars, areas: { pattern: [] } })).toBe(126)
+    expect(defaultViewBars({ bars, areas: { pattern: [base(400 - 150)] } })).toBe(158)        // 150 sessions + 8
+    expect(defaultViewBars({ bars, areas: { pattern: [base(10)] } })).toBe(200)               // capped
+    expect(defaultViewBars({ bars, areas: { pattern: [base(10, false)] } })).toBe(126)        // a past base never widens it
+    expect(defaultViewBars({ bars: bars.slice(0, 60), areas: {} })).toBe(60)
+    expect(buildMarks(FIX, TIMES, defaultAreas()).viewBars).toBe(TIMES.length)
+  })
+  const P = (list) => (Array.isArray(list) ? list.map((q) => ({ t: q.d, p: q.p })) : [])
+  it('a base is a box, never the zigzag of its legs', () => {
+    const legs = [{ d: TIMES[10], p: 110 }, { d: TIMES[14], p: 100 }, { d: TIMES[18], p: 108 }, { d: TIMES[22], p: 101 }, { d: TIMES[26], p: 110 }]
+    const g = shapeGeometry({ type: 'box', pts: legs.slice(0, 2), detail: { draw: 'legs', path: legs, start: TIMES[10], end: TIMES[26], low: 99, pivot: 110 } }, P)
+    expect(g.draw).toBe('box')
+    expect(g.paths).toHaveLength(1)
+    expect(g.paths[0]).toEqual([{ t: TIMES[10], p: 99 }, { t: TIMES[10], p: 110 }, { t: TIMES[26], p: 110 }, { t: TIMES[26], p: 99 }, { t: TIMES[10], p: 99 }])
+  })
+  it('a double bottom (W) is a box too; an H&S keeps its neckline inside the box', () => {
+    const w = [{ d: TIMES[10], p: 110 }, { d: TIMES[14], p: 100 }, { d: TIMES[18], p: 106 }, { d: TIMES[22], p: 100 }, { d: TIMES[26], p: 109 }]
+    expect(shapeGeometry({ type: 'w', pts: w, detail: { draw: 'w', path: w } }, P).draw).toBe('box')
+    const neck = [{ d: TIMES[12], p: 106 }, { d: TIMES[24], p: 107 }]
+    const hs = shapeGeometry({ type: 'w', pts: w, detail: { draw: 'lines', lines: [neck] } }, P)
+    expect(hs.draw).toBe('box'); expect(hs.paths).toHaveLength(2); expect(hs.paths[1]).toHaveLength(2)
+  })
+  it('a flag / wedge / triangle is its two rails, each one straight line', () => {
+    const top = [{ d: TIMES[40], p: 110 }, { d: TIMES[45], p: 108 }, { d: TIMES[50], p: 107 }]
+    const bot = [{ d: TIMES[40], p: 104 }, { d: TIMES[50], p: 103 }]
+    const g = shapeGeometry({ type: 'box', pts: top, detail: { draw: 'lines', lines: [top, bot] } }, P)
+    expect(g.draw).toBe('rails')
+    expect(g.paths).toEqual([[{ t: TIMES[40], p: 110 }, { t: TIMES[50], p: 107 }], [{ t: TIMES[40], p: 104 }, { t: TIMES[50], p: 103 }]])
+  })
+  it('a cup is an arc: left lip, bottom, right lip', () => {
+    const cup = [{ d: TIMES[5], p: 120 }, { d: TIMES[15], p: 104 }, { d: TIMES[25], p: 100 }, { d: TIMES[35], p: 106 }, { d: TIMES[45], p: 119 }]
+    const g = shapeGeometry({ type: 'bowl', pts: cup, detail: { draw: 'u' } }, P)
+    expect(g.draw).toBe('arc'); expect(g.paths).toEqual([])
+    expect(g.arc).toEqual({ l: { t: TIMES[5], p: 120 }, m: { t: TIMES[25], p: 100 }, r: { t: TIMES[45], p: 119 } })
+  })
+  it('the plan never asks the overlay for pivot dots, and caps a projection at PROJ_MAX_BARS', () => {
+    const m = buildMarks(FIX, TIMES, ALL)
+    expect(m.shapes.every((s) => s.dots === false)).toBe(true)
+    const p = clone()
+    const tr = p.areas.trend.find((x) => x.type === 'line')
+    tr.detail = { ...(tr.detail || {}), extend_bars: 60 }
+    expect(buildMarks(p, TIMES, ALL).lines.find((l) => l.kind === 'line').extendBars).toBe(PROJ_MAX_BARS)
   })
 })

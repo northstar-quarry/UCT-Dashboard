@@ -30,9 +30,17 @@ def _inventory_names():
     return {r["slug"] for r in rows if r["status"] != "needs-data"}
 
 
-def test_the_builtin_names_file_is_the_inventory_less_unserved_data():
+def _census_builtins():
+    rows = json.loads((ROOT / "docs/pine/census-full/population.json").read_text(encoding="utf-8"))["rows"]
+    return {r["key"].split(":", 1)[1].split("__")[0] for r in rows if r.get("population") == "builtin"}
+
+
+def test_the_builtin_names_file_covers_every_census_builtin():
+    """(2026-12-08 maint1, 7) every census built-in, those on data UCT does not serve included: the model says what
+    it cannot read, never the door's unknown-name refusal."""
     held = json.loads((ROOT / "api/data/tradingview_builtin_names.json").read_text(encoding="utf-8"))["names"]
-    assert {n["slug"] for n in held} == _inventory_names()
+    assert {n["slug"] for n in held} == _census_builtins()
+    assert _inventory_names() <= _census_builtins()
 
 
 def _library_spellings():

@@ -1,0 +1,130 @@
+// app/src/components/chart/chartIq/ChartIqPlanCard.jsx — "The chart's levels" card, the now chip and the Focus | Full view.
+//
+// Owner rulings 12/08: D1 the plan card is a SEPARATE card labelled "The chart's levels": trigger / fails below / stop
+// distance / size at the member's own risk % / room to the first resistance, "no trigger" when there is none, no win
+// rates, "Education only". It never writes into mark text. D2 Focus is a selectable view; the default stays Full.
+// Roadmap item 13: the now chip is one line of facts (base anatomy, Kell cycle now, today's candle).
+//
+// The engine owns the numbers (payload.plan, v6/plan.py); chartIqPlan.planRows turns them into rows at the member's
+// risk %, which lives on the member's device (uct.chartIq.riskPct, 1% default, 2% max). Nothing here is sent anywhere.
+import { useEffect, useId, useState } from 'react'
+import { STYLE, planRows, loadRisk, saveRisk, clampRisk, RISK_MAX, saveView, viewOf } from './chartIqPlan'
+
+const TH = STYLE.theme
+const sub = { color: 'var(--text-muted, #8b949e)', fontSize: 11 }
+const gold = 'var(--gold, #e3b341)'
+export const CARD_OPEN_KEY = 'uct.chartIq.planCardOpen'
+
+function loadOpen(phone) {
+  try {
+    const v = window.localStorage.getItem(CARD_OPEN_KEY)
+    return v == null ? !phone : v === '1'
+  } catch { return !phone }
+}
+
+/** The member's account risk %, kept on this device. Returns [risk, setRisk]. */
+export function useMemberRisk() {
+  const [risk, setRisk] = useState(loadRisk)
+  const set = (x) => { const r = clampRisk(x); setRisk(r); saveRisk(r) }
+  return [risk, set]
+}
+
+/** "The chart's levels": a small collapsible card. `plan` = payload.plan; nothing renders without one. */
+export function ChartIqPlanCard({ plan, phone = false, style = null }) {
+  const [open, setOpen] = useState(() => loadOpen(phone))
+  const [risk, setRisk] = useMemberRisk()
+  const [draft, setDraft] = useState(String(risk))
+  const uid = useId()
+  useEffect(() => { setDraft(String(risk)) }, [risk])
+  if (!plan) return null
+  const card = planRows(plan, risk)
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    try { window.localStorage.setItem(CARD_OPEN_KEY, next ? '1' : '0') } catch { /* does not stick */ }
+  }
+  const commit = () => setRisk(draft)
+  return (
+    <section data-testid="chart-iq-plan-card" aria-label={card.title} onPointerDown={(e) => e.stopPropagation()}
+      style={{ pointerEvents: 'auto', width: phone ? 'min(300px, calc(100vw - 24px))' : 270, boxSizing: 'border-box', fontSize: 12,
+        lineHeight: 1.35, color: TH.text, background: 'var(--bg-elevated, #161a1f)', border: '1px solid var(--border, #2a2f36)',
+        borderRadius: 6, boxShadow: '0 4px 16px rgba(0,0,0,0.35)', ...(style || {}) }}>
+      <button type="button" onClick={toggle} aria-expanded={open} data-testid="chart-iq-plan-toggle"
+        style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: phone ? 44 : 28, padding: '4px 8px',
+          background: 'none', border: 0, color: 'inherit', font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ color: gold, fontWeight: 700 }}>{card.title}</span>
+        {!open && plan.trigger ? <span style={sub}>trigger {card.rows[0] && card.rows[0].v}</span> : null}
+        {!open && !plan.trigger ? <span style={sub}>{card.none}</span> : null}
+        <span aria-hidden="true" style={{ marginLeft: 'auto', ...sub }}>{open ? '▾' : '▸'}</span>
+      </button>
+      {open ? (
+        <div style={{ padding: '0 8px 8px' }}>
+          {card.none ? <div data-testid="chart-iq-plan-none" style={{ padding: '2px 0 4px' }}>{card.none}</div> : null}
+          <dl style={{ margin: 0 }}>
+            {card.rows.map((r, i) => (
+              <div key={`${r.k}${i}`} data-plan-row={r.k} style={{ display: 'grid', gridTemplateColumns: '92px 1fr', gap: '0 8px', padding: '2px 0',
+                borderTop: i ? '1px solid var(--border-subtle, #20252c)' : 0 }}>
+                <dt style={sub}>{r.k}</dt>
+                <dd style={{ margin: 0, fontVariantNumeric: 'tabular-nums' }}>
+                  <span style={{ fontWeight: 600 }}>{r.v}</span>
+                  {r.note ? <span style={{ ...sub, display: 'block' }}>{r.note}</span> : null}
+                  {r.warn ? <span data-plan-warn="" style={{ display: 'block', fontSize: 11, color: '#e8a33d' }}>{r.warn}</span> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {plan.trigger ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
+              <label htmlFor={`${uid}-risk`} style={sub}>My risk per trade</label>
+              <input id={`${uid}-risk`} data-testid="chart-iq-plan-risk" type="number" inputMode="decimal" min="0.1" max={RISK_MAX} step="0.25"
+                value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+                onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') commit() }}
+                style={{ width: 56, minHeight: phone ? 36 : 22, fontSize: 12, padding: '1px 4px', borderRadius: 4, color: 'inherit',
+                  background: 'var(--bg, #0d1117)', border: '1px solid var(--border, #2a2f36)' }} />
+              <span style={sub}>% of the account (max {RISK_MAX}%)</span>
+            </div>
+          ) : null}
+          <div style={{ ...sub, marginTop: 6 }}>{card.foot}</div>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/** The now chip: one line of facts (base anatomy · Kell: cycle now · today: candle now). */
+export function ChartIqNowChip({ text, style = null }) {
+  if (!text) return null
+  return (
+    <div data-testid="chart-iq-now-chip" title={text}
+      style={{ pointerEvents: 'auto', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        fontSize: 11, lineHeight: '18px', padding: '0 8px', borderRadius: 9, color: TH.text, background: TH.chip_bg,
+        border: `1px solid ${TH.axis_line}`, ...(style || {}) }}>
+      {text}
+    </div>
+  )
+}
+
+/** Focus | Full: one control for the panel. Writes `view` through the host's onLayer (StockChart keeps it with the
+ * switches) and remembers it on this device. Full is the default (owner ruling D2). */
+export function ChartIqViewToggle({ layers, onLayer, sheet = false }) {
+  const view = viewOf(layers)
+  const pick = (v) => {
+    if (v === view) return
+    onLayer?.('view', v)
+    saveView(v)
+  }
+  const btn = (v, label) => (
+    <button key={v} type="button" aria-pressed={view === v} data-view={v} onClick={() => pick(v)}
+      style={{ flex: 1, minHeight: sheet ? 44 : 26, fontSize: 12, cursor: 'pointer', borderRadius: 4, color: view === v ? gold : 'inherit',
+        fontWeight: view === v ? 700 : 400, background: view === v ? 'rgba(227,179,65,0.10)' : 'none',
+        border: `1px solid ${view === v ? gold : 'var(--border, #2a2f36)'}` }}>{label}</button>
+  )
+  return (
+    <div role="group" aria-label="Chart IQ view" data-testid="chart-iq-view" style={{ display: 'flex', gap: 4, padding: '2px 4px 6px' }}>
+      {btn('focus', 'Focus')}
+      {btn('full', 'Full')}
+    </div>
+  )
+}
+
+export default ChartIqPlanCard

@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-08 maint1 (9): an answer to an ask holding a build verb and an indicator object is asked again as a build, by any shape.",
+  "mutants": [
+    {
+      "id": "MA-1",
+      "mutant": "the indicator object is not required",
+      "file": "api/services/definition_conversation.py",
+      "from": "        if not (_BUILD_ASK_VERB.search(words) and _INDICATOR_OBJECT.search(words)):",
+      "to": "        if not _BUILD_ASK_VERB.search(words):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_build_answer.py",
+      "expectRed": "test_control_a_question_about_a_thing_or_no_object_is_not"
+    },
+    {
+      "id": "MA-2",
+      "mutant": "a build ask is never seen",
+      "file": "api/services/definition_conversation.py",
+      "from": "        return True\n    except Exception:                              # noqa: BLE001\n        return False\n\n\n#: What the formula turn is told",
+      "to": "        return False\n    except Exception:                              # noqa: BLE001\n        return False\n\n\n#: What the formula turn is told",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_build_answer.py",
+      "expectRed": "test_a_build_ask_is_a_build_ask_by_any_shape"
+    },
+    {
+      "id": "MA-3",
+      "mutant": "the turn lets a words-only answer to a build ask through",
+      "file": "api/services/definition_conversation.py",
+      "from": "            if (envelope.get(\"disposition\") == \"answer\" and not soft_final and not picture\n                    and build_ask(message)):",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_build_answer.py",
+      "expectRed": "test_the_turn_sends_a_words_only_answer_back_as_a_build"
+    },
+    {
+      "id": "MA-4",
+      "mutant": "the gate fires on a picture turn",
+      "file": "api/services/definition_conversation.py",
+      "from": "and not soft_final and not picture\n",
+      "to": "and not soft_final\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maint1_build_answer.py tests/test_ai_edit_script_indicators.py",
+      "expectRed": "test_a_picture_for_a_new_indicator_is_the_picture_turn"
+    }
+  ]
+}

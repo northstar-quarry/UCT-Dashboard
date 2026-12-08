@@ -1,12 +1,12 @@
 // Chart IQ v6 overlay rails (BUILD-PLAN U8): the marks really render through the chart's own coordinates, the tag column
-// never hides a tag, no at-mark text over the last 5 bars or under the tag column, yields_to follows the switches, log
+// never hides a tag, no at-mark text over the last 10 bars (v9; was 5) or under the tag column, yields_to follows the switches, log
 // mode hides trend, phone shows price-only tags, hover cards carry the engine's words, widths stay 1-1.5 px, and no
 // plan/odds words reach the DOM. The payload is SYNTHETIC (__fixtures__/syntheticV6.json).
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import FIX from './__fixtures__/syntheticV6.json'
-import ChartIqOverlay, { layoutTags, layoutLabels, monotonePath, textWidth, TAG_GAP } from './ChartIqOverlay'
-import { buildPlan, defaultAreas, AREAS, STYLE } from './chartIqPlan'
+import ChartIqOverlay, { layoutTags, layoutLabels, monotonePath, textWidth, TAG_GAP, arcPath, clipToPane, frameRange } from './ChartIqOverlay'
+import { buildPlan, defaultAreas, AREAS, STYLE, EDGE_BARS, PROJ_MAX_BARS } from './chartIqPlan'
 
 beforeAll(() => {
   globalThis.ResizeObserver = globalThis.ResizeObserver || class { observe() {} disconnect() {} }
@@ -20,11 +20,14 @@ const X = (t) => { const k = TIMES.indexOf(t); return k < 0 ? null : 10 + k * SP
 const PANE_H = 300
 const SCALE_W = 60
 
-function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) => (130 - p) * 6 } = {}) {
+function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) => (130 - p) * 6, payload = FIX } = {}) {
   const setVisibleRange = vi.fn()
+  const setVisibleLogicalRange = vi.fn()
+  const ts = { timeToCoordinate: X, options: () => ({ barSpacing: SPACING }), subscribeVisibleTimeRangeChange() {},
+    subscribeVisibleLogicalRangeChange() {}, unsubscribeVisibleTimeRangeChange() {}, unsubscribeVisibleLogicalRangeChange() {},
+    setVisibleLogicalRange }
   const chart = {
-    timeScale: () => ({ timeToCoordinate: X, options: () => ({ barSpacing: SPACING }), subscribeVisibleTimeRangeChange() {},
-      subscribeVisibleLogicalRangeChange() {}, unsubscribeVisibleTimeRangeChange() {}, unsubscribeVisibleLogicalRangeChange() {} }),
+    timeScale: () => ts,
     priceScale: () => ({ width: () => SCALE_W }),
   }
   const series = {
@@ -36,9 +39,9 @@ function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) =
   const el = document.createElement('div')
   Object.defineProperty(el, 'clientWidth', { value: width })
   Object.defineProperty(el, 'clientHeight', { value: 400 })
-  const plan = buildPlan(FIX, TIMES, areas)
+  const plan = buildPlan(payload, TIMES, areas)
   const r = render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={CANDLES} />)
-  return { ...r, setVisibleRange, width }
+  return { ...r, setVisibleRange, setVisibleLogicalRange, width, plan, chart, series, el }
 }
 
 function labelBoxes(root) {
@@ -61,17 +64,20 @@ describe('the overlay draws v6 marks through the chart', () => {
     expect(container.querySelectorAll('[data-chart-iq-marker]')).toHaveLength(0)
     expect(container.querySelectorAll('[data-chart-iq-series]')).toHaveLength(0)
     const pivot = container.querySelector('[data-chart-iq-line="pivot"] path')
-    expect(pivot.getAttribute('stroke')).toBe(STYLE.pivot.color)
-    expect(pivot.getAttribute('stroke-dasharray')).toBe('5 3')
+    expect(pivot.getAttribute('stroke')).toBe(STYLE.pattern.pivot)
+    expect(pivot.getAttribute('stroke-dasharray')).toBe('6 3')
+    expect(container.querySelector('[data-chart-iq-buyzone]')).not.toBeNull()       // the pivot's 5% buy zone
+    expect(container.querySelector('[data-chart-iq-band="gap"]').getAttribute('data-gap-state')).toBe('untagged')
+    expect(container.querySelector('[data-chart-iq-event="PEG"]')).not.toBeNull()   // the gap-day word
   })
   it('a level is drawn at the chart\'s own y for its price and runs to the price scale', () => {
     const { container } = mount()
     const d = container.querySelector('[data-mark-id="sr:104.00"] path').getAttribute('d')
     expect(d).toBe(`M ${X(FIX.areas.sr[0].d0)} ${(130 - 104) * 6} H ${800 - SCALE_W}`)
   })
-  it('the trendline runs 3 bars past the last bar', () => {
+  it('the trendline projection runs 3 bars past the last bar', () => {
     const { container } = mount()
-    const d = container.querySelector('[data-chart-iq-line="line"] path').getAttribute('d')
+    const d = container.querySelector('[data-chart-iq-line="line"] path[data-proj]').getAttribute('d')
     const xs = [...d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]))
     expect(Math.max(...xs)).toBe(X(TIMES[TIMES.length - 1]) + 3 * SPACING)
   })
@@ -81,11 +87,11 @@ describe('the overlay draws v6 marks through the chart', () => {
     expect(container.querySelectorAll('[data-chart-iq-series]')).toHaveLength(2)
     expect(container.querySelectorAll('[data-mark-id]').length).toBeLessThanOrEqual(FIX.budget.desktop.global)
     const now = container.querySelector('[data-mark-id="candle:2026-11-20"] path')
-    expect(now.getAttribute('stroke')).toBe(STYLE.candle_now.outline)
+    expect(now.getAttribute('stroke')).toBe(STYLE.candle_mark.pending_ring)
   })
   it('line widths stay 1-1.5 px', () => {
     const { container } = mount({ areas: ALL })
-    const drawn = [...container.querySelectorAll('[data-chart-iq-line] path, [data-chart-iq-shape] path, [data-chart-iq-band] line, [data-chart-iq-series]')]
+    const drawn = [...container.querySelectorAll('[data-chart-iq-line] path, [data-chart-iq-shape] path, [data-chart-iq-band] path, [data-chart-iq-series]')]
       .filter((p) => p.getAttribute('stroke') && p.getAttribute('stroke') !== 'transparent' && p.getAttribute('stroke') !== 'none')
     expect(drawn.length).toBeGreaterThan(5)
     for (const p of drawn) {
@@ -97,9 +103,10 @@ describe('the overlay draws v6 marks through the chart', () => {
 
 describe('label placement (C5, C6)', () => {
   for (const [name, areas] of [['default', defaultAreas()], ['all six', ALL]]) {
-    it(`${name}: no label over the last 5 bars or under the tag column, and no two labels overlap`, () => {
+    it(`${name}: no label over the last 10 bars or under the tag column, and no two labels overlap`, () => {
       const { container, width } = mount({ areas })
-      const edge0 = X(TIMES[TIMES.length - 5]) - SPACING / 2
+      expect(EDGE_BARS).toBe(10)
+      const edge0 = X(TIMES[TIMES.length - EDGE_BARS]) - SPACING / 2
       const edge1 = X(TIMES[TIMES.length - 1]) + SPACING / 2
       const tagLeft = Math.min(...[...container.querySelectorAll('[data-chart-iq-tag] rect')].map((r) => Number(r.getAttribute('x'))))
       const boxes = labelBoxes(container)
@@ -134,12 +141,12 @@ describe('label placement (C5, C6)', () => {
 })
 
 describe('yields_to follows the switches (C3)', () => {
-  it('the EP marker is hidden while Gaps is on and reappears when it is switched off', () => {
+  it('the PEG marker is hidden while Gaps (which prints PEG) is on and reappears when it is switched off', () => {
     const on = mount({ areas: { ...defaultAreas() } })
-    expect(on.container.querySelector('[data-mark-id="pattern:2026-11-10:ep"]')).toBeNull()
+    expect(on.container.querySelector('[data-mark-id="pattern:2026-11-10:peg"]')).toBeNull()
     on.unmount()
     const off = mount({ areas: { ...defaultAreas(), gap: false } })
-    expect(off.container.querySelector('[data-mark-id="pattern:2026-11-10:ep"]')).not.toBeNull()
+    expect(off.container.querySelector('[data-mark-id="pattern:2026-11-10:peg"]')).not.toBeNull()
     expect(off.container.querySelector('[data-chart-iq-band="gap"]')).toBeNull()
   })
 })
@@ -227,11 +234,194 @@ describe('bowl curve', () => {
   })
 })
 
-describe('chartIqStyle.json is the C11 table', () => {
-  it('names the plan\'s colours', () => {
-    expect(STYLE.support.color).toBe('#3fb950'); expect(STYLE.resistance.color).toBe('#f0716b')
-    expect(STYLE.trend.color).toBe('#58a6ff'); expect(STYLE.pattern.color).toBe('#d2a8ff')
-    expect(STYLE.pivot.color).toBe('#e3b341'); expect(STYLE.gap.color).toBe('#8b949e')
-    expect(STYLE.ema10.color).toBe('#c9d1d9'); expect(STYLE.ema20.color).toBe('#8b949e')
+describe('chartIqStyle.json is the v7 table', () => {
+  it('names the v7 colours (VISUAL.md; equal to common.STYLE, tests/test_chart_iq_v6_style.py)', () => {
+    expect(STYLE.sr.support).toBe('#3fb950'); expect(STYLE.sr.resistance).toBe('#f85149')
+    expect(STYLE.trend.color).toBe('#e6edf3'); expect(STYLE.pattern.color).toBe('#c792ea')
+    expect(STYLE.pattern.pivot).toBe('#ffcc4d'); expect(STYLE.gap.untagged.edge).toBe('#9aa0a6')
+    expect(STYLE.gap.tagged_up.edge).toBe('#00ff00'); expect(STYLE.gap.tagged_down.edge).toBe('#ff0000')
+    expect(STYLE.gap.today_up.edge).toBe('#00e5ff'); expect(STYLE.gap.today_down.edge).toBe('#b26bff')
+  })
+})
+
+describe('v9 display round (judge 12/08 defects 3-5): shapes, projections, framing, chips', () => {
+  it('a base draws as a box (one closed rectangle), never a zigzag through its pivots, and no pivot dots', () => {
+    const { container } = mount()
+    const g = container.querySelector('[data-chart-iq-shape="box"]')
+    const d = g.querySelector('path').getAttribute('d')
+    expect((d.match(/L/g) || []).length).toBe(4)                         // M + 4 L: the rectangle
+    expect(g.querySelectorAll('circle')).toHaveLength(0)
+  })
+  it('a cup draws as one arc (two curves), not a polyline', () => {
+    const d = arcPath({ x: 0, y: 10 }, { x: 50, y: 100 }, { x: 100, y: 12 })
+    expect(d.startsWith('M 0 10')).toBe(true)
+    expect((d.match(/C/g) || []).length).toBe(2)
+    expect(d).not.toMatch(/ L /)
+    expect(d.endsWith('100 12')).toBe(true)
+  })
+  it('a projection stops where its line leaves the price pane', () => {
+    const along = (x) => 100 - x                                         // price falls 1 per px
+    const toY = (p) => (130 - p) * 6                                      // y = 180 + 6x: off a 300 px pane past x = 20
+    expect(clipToPane(0, 100, along, toY, 300)).toBe(20)
+    expect(clipToPane(0, 10, along, toY, 300)).toBe(10)                  // on the pane all the way: the full reach
+    expect(clipToPane(30, 60, along, toY, 300)).toBe(30)                  // already off: no projection
+  })
+  it(`a projection never runs past ${PROJ_MAX_BARS} bars, whatever extend_bars says`, () => {
+    const p = JSON.parse(JSON.stringify(FIX))
+    const tr = p.areas.trend.find((m) => m.type === 'line')
+    tr.detail = { ...(tr.detail || {}), extend_bars: 60 }
+    const { container } = mount({ payload: p, width: 2000 })
+    const d = container.querySelector('[data-chart-iq-line="line"] path[data-proj]')
+    if (d) {
+      const xs = [...d.getAttribute('d').matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]))
+      expect(Math.max(...xs)).toBeLessThanOrEqual(X(TIMES[TIMES.length - 1]) + PROJ_MAX_BARS * SPACING + 1e-6)
+    }
+  })
+  it('the chart opens on the plan\'s default frame once per payload, then leaves the user\'s pan / zoom alone', () => {
+    expect(frameRange(1260, 126)).toEqual({ from: 1260 - 126 - 0.5, to: 1259 + 3 })
+    expect(frameRange(60, 126)).toEqual({ from: -0.5, to: 62 })           // fewer bars than the frame: all of them
+    expect(frameRange(0, 126)).toBeNull()
+    const { setVisibleLogicalRange, rerender, chart, series, el, plan } = mount()
+    expect(setVisibleLogicalRange).toHaveBeenCalledTimes(1)
+    expect(setVisibleLogicalRange.mock.calls[0][0]).toEqual(frameRange(TIMES.length, plan.viewBars))
+    rerender(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={CANDLES} />)
+    expect(setVisibleLogicalRange).toHaveBeenCalledTimes(1)
+  })
+  it('a pattern chip never covers a candle (layoutLabels `avoid`)', () => {
+    const candle = { x0: 0, x1: 100, y0: 0, y1: 40 }
+    const [a] = layoutLabels([{ text: 'Flat base 3w', pad: 10, avoid: [candle],
+      slots: [{ x: 10, y: 20, anchor: 'start' }, { x: 10, y: 80, anchor: 'start' }] }], 400, 300, { measure: () => 60 })
+    expect(a).toMatchObject({ y: 80, hidden: false })
+  })
+})
+
+// ---- roadmap items 1, 2, 13 (12/08): the Focus view, "The chart's levels" card and the now chip -------------------------
+import { selectMarks, focusMarks, wilderAtr, nowChip, planRows, positionPct, clampRisk, defaultLayers, saveView, loadRisk,
+  VIEW_KEY, RISK_KEY, FOCUS_MAX } from './chartIqPlan'
+import { ChartIqPlanCard, ChartIqViewToggle } from './ChartIqPlanCard'
+
+const PLAN = {
+  side: 'long', status: 'trigger', note: null, risk_pct: 1, max_risk_pct: 2, max_position_pct: 25, close: 107.7, atr: 2,
+  atr_pct: 1.9, adr_pct: 2.1, education: 'Education only, not advice.',
+  trigger: { price: 110, source: 'pivot', label: 'Flat base pivot', state: 'waiting', d: '2026-11-23', mark_id: 'pattern:2026-11-02:pivot' },
+  fails_below: { price: 101.2, why: 'the base fails on a close under it' },
+  stops: [
+    { kind: 'tight', price: 106.7, why: "the day's low", pct: 3.0, atr: 1.65, over_atr: true, position_pct: 25, capped: true },
+    { kind: 'structure', price: 98, why: 'under the holding support 98.00', pct: 10.91, atr: 6, over_atr: true, position_pct: 9.2, capped: false, mark_id: 'sr:98.00' },
+  ],
+  structure_note: null, room: { price: 125, why: 'resistance 125.00', pct: 13.64, atr: 7.5, vs_stop: 4.5, mark_id: 'sr:125.00' }, room_note: null,
+  anatomy: { name: 'Flat base', base_count: 3, late_stage: true, weeks: 7.2, depth_pct: 12.4, advance_pct: 41.0, contractions: [24, 11, 5], dryup: 0.6 },
+}
+const NO_TRIGGER = { ...PLAN, status: 'no trigger', note: 'no trigger', trigger: null, fails_below: null, stops: [], room: null, anatomy: null }
+const ids = (sel) => sel.map((x) => x.m.id)
+
+describe('Focus view (compose.focus_marks is the reference)', () => {
+  it('Full stays the default: no view key means the existing selection, unchanged', () => {
+    window.localStorage.removeItem(VIEW_KEY)
+    expect(defaultLayers().view).toBeUndefined()
+    expect(ids(selectMarks(FIX, defaultAreas()))).toEqual(ids(selectMarks(FIX, { ...defaultAreas(), view: 'full' })))
+    saveView('focus')
+    expect(defaultLayers().view).toBe('focus')
+    window.localStorage.removeItem(VIEW_KEY)
+  })
+  it('draws the base + pivot and the nearest S and R; never trendlines, candles or cycle, even with every switch on', () => {
+    const got = selectMarks(FIX, { ...ALL, view: 'focus' }).map((x) => x.m)
+    expect(got.filter((m) => ['trend', 'candle', 'cycle'].includes(m.area))).toEqual([])
+    const nonGap = got.filter((m) => m.area !== 'gap').map((m) => m.id)
+    expect(nonGap).toEqual(expect.arrayContaining(['pattern:2026-11-02:box', 'pattern:2026-11-02:pivot', 'sr:104.00', 'sr:112.00']))
+    expect(nonGap).not.toContain('sr:98.00')                     // the far levels are Full-only
+    expect(nonGap).not.toContain('sr:125.00')
+    const close = FIX.bars[FIX.bars.length - 1].c
+    const near = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
+    for (const g of got.filter((m) => m.area === 'gap')) expect(near(g)).toBeLessThanOrEqual(2 * wilderAtr(FIX.bars))
+  })
+  it("follows the plan: its trigger and structure-stop marks are drawn, at most FOCUS_MAX items", () => {
+    const p = { ...FIX, plan: { ...PLAN, trigger: { ...PLAN.trigger, mark_id: 'sr:125.00' } } }
+    const got = focusMarks(p, ALL).map((m) => m.id)
+    expect(got).toEqual(expect.arrayContaining(['sr:125.00', 'sr:98.00']))
+    const items = got.filter((id) => !id.startsWith('gap:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
+    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX)
+  })
+  it('a switch turned off stays off in Focus', () => {
+    expect(focusMarks(FIX, { ...defaultAreas(), sr: false }).filter((m) => m.area === 'sr')).toEqual([])
+  })
+  it('the overlay in Focus draws no candle or cycle glyph, no ribbon and no EMAs', () => {
+    const { container } = mount({ areas: { ...ALL, view: 'focus' } })
+    expect(container.querySelectorAll('[data-chart-iq-marker="candle"], [data-chart-iq-marker="cycle"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-chart-iq-ribbon], [data-chart-iq-series]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(0)
+  })
+  it('the panel control writes the view through onLayer and remembers it', () => {
+    const seen = []
+    render(<ChartIqViewToggle layers={defaultAreas()} onLayer={(id, v) => seen.push([id, v])} />)
+    expect(screen.getByRole('button', { name: 'Full' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Focus' }))
+    expect(seen).toEqual([['view', 'focus']])
+    expect(window.localStorage.getItem(VIEW_KEY)).toBe('focus')
+    window.localStorage.removeItem(VIEW_KEY)
+  })
+})
+
+describe('the now chip (item 13)', () => {
+  it('says the cycle and today\'s candle in one line', () => {
+    expect(nowChip(FIX)).toBe('Kell: Testing the EMAs · today: A doji on the latest bar')
+  })
+  it('leads with the base anatomy: count with the late-stage flag, weeks, depth vs the advance, contractions', () => {
+    const s = nowChip({ ...FIX, plan: PLAN })
+    expect(s).toMatch(/^Flat base · 3rd base \(late stage\) · 7w · 12% deep vs a 41% advance · 3T 24-11-5% · volume drying up · Kell: /)
+    expect(s).not.toMatch(/score|odds|win rate|probab/i)
+  })
+})
+
+describe("the chart's levels (item 2, owner ruling D1)", () => {
+  it('says "no trigger" and nothing else when there is none', () => {
+    const c = planRows(NO_TRIGGER, 1)
+    expect(c.none).toBe('no trigger')
+    expect(c.rows).toEqual([])
+    expect(c.foot).toBe('Education only, not advice.')
+  })
+  it('size is the UCT formula at the member\'s risk: Position % = Risk % / Stop %, capped, risk at most 2%', () => {
+    expect(positionPct(1, 8)).toEqual({ pct: 12.5, capped: false })
+    expect(positionPct(1, 3)).toEqual({ pct: 25, capped: true })
+    expect(positionPct(5, 8)).toEqual(positionPct(2, 8))
+    expect(clampRisk('abc')).toBe(1)
+    const rows = planRows(PLAN, 0.5).rows
+    expect(rows.map((r) => r.k)).toEqual(['Trigger', 'Fails below', 'Tight stop', 'Size (tight)', 'Structure stop', 'Size (structure)', 'Room'])
+    expect(rows.find((r) => r.k === 'Size (tight)').v).toBe('16.7% of the account')
+    expect(rows.find((r) => r.k === 'Tight stop').warn).toMatch(/over 1 ATR/)
+    expect(rows.find((r) => r.k === 'Structure stop').warn).toBeNull()
+    expect(JSON.stringify(rows)).not.toMatch(/odds|win rate|probab|target|score/i)
+  })
+  it('the card is separate, labelled, says Education only, and the member\'s risk % changes the size and sticks', () => {
+    window.localStorage.removeItem(RISK_KEY)
+    window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
+    render(<ChartIqPlanCard plan={PLAN} />)
+    const card = screen.getByTestId('chart-iq-plan-card')
+    expect(card.textContent).toContain("The chart's levels")
+    expect(card.textContent).toContain('Education only, not advice.')
+    expect(card.textContent).toContain('25.0% of the account')
+    const input = screen.getByTestId('chart-iq-plan-risk')
+    fireEvent.change(input, { target: { value: '0.5' } })
+    fireEvent.blur(input)
+    expect(card.textContent).toContain('16.7% of the account')
+    expect(loadRisk()).toBe(0.5)
+    fireEvent.change(input, { target: { value: '9' } })
+    fireEvent.blur(input)
+    expect(loadRisk()).toBe(2)
+    window.localStorage.removeItem(RISK_KEY)
+  })
+  it('the overlay docks the card and the chip on a daily chart; a weekly chart carries no levels card', () => {
+    window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
+    const { container } = mount({ payload: { ...FIX, plan: PLAN } })
+    expect(container.querySelector('[data-testid="chart-iq-plan-card"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="chart-iq-now-chip"]').textContent).toContain('Kell: ')
+    expect(buildPlan({ ...FIX, plan: PLAN }, TIMES, defaultAreas(), { weekly: true }).plan).toBeNull()
+    expect(container.querySelector('[data-testid="chart-iq-plan-card"]').textContent).not.toMatch(/odds|win rate|probab|target/i)
+  })
+  it('without a trigger the card says so', () => {
+    window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
+    render(<ChartIqPlanCard plan={NO_TRIGGER} />)
+    expect(screen.getByTestId('chart-iq-plan-none').textContent).toBe('no trigger')
+    expect(screen.queryByTestId('chart-iq-plan-risk')).toBeNull()
   })
 })

@@ -329,6 +329,57 @@ def ticker_universe_etfs():
     return _Raw(content=body, media_type="application/json", headers={"Cache-Control": cc})
 
 
+# ⭐ (2026-12-08) THE ANSWER TO A SEARCH TEXT IS KEPT FOR A FEW SECONDS. Measured on production as a member: one type-ahead
+# request costs 50-190 ms of this process's time (the symbol index ~10-20 ms, the breadth and indicator catalogues ~35 ms,
+# the economic, crypto and delisted rows the rest), a chart's search box asks once per keystroke, and the same process
+# carries the live price streams. Every member typing "NV" gets the same rows, so the rows are kept per
+# (text, limit, chip, entitled, opt-ins): the next ask for that text costs a dictionary read.
+# ⛔ ENTITLEMENT IS PART OF THE KEY AND IS DECIDED PER REQUEST, never read from the kept answer: a caller who may not see
+# the breadth rows can only be handed an answer built for a caller who may not.
+# ⛔ Only the HTTP route keeps answers (`response` is a real Response): the in-process callers (Discord autocomplete, tests)
+# always compute. Not kept: an answer made while the symbol index was still building, and a follower's hand-off.
+# TICKER_SEARCH_CACHE_S: seconds an answer is kept (default 15; 0 = never keep). A name filled in by the background
+# backfill therefore shows at most that many seconds late.
+_RESULT_TTL_ENV = "TICKER_SEARCH_CACHE_S"
+_RESULT_TTL_DEFAULT_S = 15.0
+_RESULT_MAX = 4096
+_RESULT_CACHE: "dict[tuple, tuple]" = {}
+_RESULT_LOCK = threading.Lock()
+
+
+def _result_ttl_s() -> float:
+    import os
+    try:
+        v = float((os.environ.get(_RESULT_TTL_ENV) or str(_RESULT_TTL_DEFAULT_S)).strip())
+    except ValueError:
+        return _RESULT_TTL_DEFAULT_S
+    return v if v == v and v > 0 else 0.0
+
+
+def _result_get(key):
+    import time
+    with _RESULT_LOCK:
+        hit = _RESULT_CACHE.get(key)
+        if hit is None:
+            return None
+        if hit[0] < time.monotonic():
+            _RESULT_CACHE.pop(key, None)
+            return None
+        return hit[1]
+
+
+def _result_put(key, results, ttl_s: float) -> None:
+    import time
+    now = time.monotonic()
+    with _RESULT_LOCK:
+        if len(_RESULT_CACHE) >= _RESULT_MAX:
+            for k in [k for k, v in _RESULT_CACHE.items() if v[0] < now]:
+                _RESULT_CACHE.pop(k, None)
+            if len(_RESULT_CACHE) >= _RESULT_MAX:
+                _RESULT_CACHE.clear()
+        _RESULT_CACHE[key] = (now + ttl_s, results)
+
+
 @router.get("/api/ticker-search")
 def ticker_search(
     q: str = Query("", max_length=48),
@@ -367,12 +418,21 @@ def ticker_search(
 
     chip = (type or "").strip().lower()
 
+    # (2026-12-08) who is asking is decided ONCE per request (it was read from auth.db up to three times below)
+    entitled = _bars_entitled(uct_session)
+    ttl_s = _result_ttl_s() if isinstance(response, Response) else 0.0
+    cache_key = ((q or "").strip(), int(limit), chip, entitled, _econ_enabled())
+    if ttl_s:
+        kept = _result_get(cache_key)
+        if kept is not None:
+            return {"results": kept}
+
     # ECONOMIC SERIES — see `_econ_rows`. ⛔ Flag unset: never entered, so every
     # response below is byte-identical to the pre-econ endpoint.
     want_econ = False
     if _econ_enabled():
         if chip == "economic":
-            if not _bars_entitled(uct_session):
+            if not entitled:
                 return {"results": []}
             try:
                 return {"results": [row for _s, row in _econ_rows(q, limit)]}
@@ -401,8 +461,9 @@ def ticker_search(
 
     results = []
     live_syms = set()
+    index_ready = _tsi.ready()
     if chip != "breadth":
-        if _tsi.ready():
+        if index_ready:
             for row in _tsi.search(q, limit, types=index_types):
                 if row.get("name") is None:
                     backfill(row["ticker"])
@@ -425,7 +486,7 @@ def ticker_search(
     # paywalling the endpoint would break ordinary symbol lookup on surfaces
     # entitled to it. What leaked is the proprietary half: 44 UCT breadth measures,
     # enumerable by anyone, step one of "enumerate, then fetch the history".
-    if want_breadth and _bars_entitled(uct_session):
+    if want_breadth and entitled:
         try:
             from api.services import breadth_symbols as _breadth_syms
             b_front, b_back = [], []
@@ -451,7 +512,7 @@ def ticker_search(
     # ("US · McClellan Oscillator", "NAAIM Exposure Index"), so a member who does not
     # know the symbol still recognises the row. `symbol_hit` promotes an exact identity
     # or alias match to the front, the same ranking the breadth rows get.
-    if want_breadth and _bars_entitled(uct_session):
+    if want_breadth and entitled:
         try:
             from api.services.market_indicators import discovery as _mi_disc
             m_front, m_back = [], []
@@ -508,7 +569,7 @@ def ticker_search(
     # ECONOMIC rows in "All" (opt-in, entitled, flag on): an exact identity /
     # alias / synonym hit ("CPI", "fed funds", "10-year treasury") leads; the rest
     # follow the live tickers.
-    if want_econ and _bars_entitled(uct_session):
+    if want_econ and entitled:
         try:
             e_front, e_back = [], []
             for score, row in _econ_rows(q, limit):
@@ -563,4 +624,6 @@ def ticker_search(
     from api.services.entity_master import member_resolve as _em_member
     if _em_member.is_enabled():
         results = _em_member.attach_entity_ids(results)
+    if ttl_s and index_ready:
+        _result_put(cache_key, results, ttl_s)
     return {"results": results}

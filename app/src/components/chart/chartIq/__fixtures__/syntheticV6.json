@@ -804,11 +804,11 @@
     "d0": "2026-11-02"
    },
    {
-    "id": "pattern:2026-11-10:ep",
+    "id": "pattern:2026-11-10:peg",
     "area": "pattern",
     "type": "marker",
     "role": "bull",
-    "label": "EP",
+    "label": "PEG",
     "tag": false,
     "priority": 60,
     "status": "active",
@@ -816,10 +816,13 @@
      "gap:2026-11-10"
     ],
     "hover": {
-     "title": "EP",
-     "text": "Opened up on heavy volume."
+     "title": "Power earnings gap 11/10",
+     "text": "Opened up on heavy volume after the report, strong close."
     },
-    "detail": {},
+    "detail": {
+     "kind": "PEG",
+     "color": "#3fb950"
+    },
     "d0": "2026-11-10",
     "at": "low"
    }
@@ -946,17 +949,23 @@
     "area": "gap",
     "type": "band",
     "role": "support",
-    "label": "Gap 11/10",
+    "label": "PEG 11/10",
     "tag": false,
     "priority": 70,
     "status": "partial",
     "yields_to": [],
     "hover": {
-     "title": "Gap 11/10",
+     "title": "PEG 11/10 · 105.00–106.20",
      "text": "Open 105.00-106.20; fills at 105.00."
     },
     "detail": {
-     "fill_target": 105.0
+     "fill_target": 105.0,
+     "state": "untagged",
+     "dir": "up",
+     "show_label": true,
+     "tag_text": "PEG",
+     "tag_at": "high",
+     "tagged": false
     },
     "lo": 105.0,
     "hi": 106.2,

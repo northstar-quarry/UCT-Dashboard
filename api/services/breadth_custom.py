@@ -1408,6 +1408,41 @@ def members(rule: dict, session_date: Optional[str] = None, limit: int = MEMBERS
     return {"tickers": [tickers[i] for i in order], "total": int(idx.size)}
 
 
+def stored_sessions() -> list:
+    """The sessions still in the minute store (today and the couple before it), newest first."""
+    try:
+        with _conn() as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT session_date FROM frame ORDER BY session_date DESC")]
+    except Exception:                            # noqa: BLE001
+        return []
+
+
+def drill_items(rule: dict, session_date: str, limit: int = 2000) -> dict:
+    """(owner 2026-12-08) A Monitor cell's stocks for a session still in the minute store: the stocks meeting the
+    rule at its last stored minute (the value the column shows for it), {"items": [{t, pct, c, v}], "total": n},
+    biggest volume first."""
+    s = _session(session_date)
+    if not s["as_of"]:
+        return {"items": [], "total": 0}
+    i = len(s["as_of"]) - 1
+    fr, fp = s["frames"][i], s["fps"][i]
+    tickers, lv, vocab = s["levels"][fp]
+    ctx = Ctx(s, session_date, fp, tickers, s["as_of"][i], vocab, i=i)
+    have = _population(rule, fr, lv, ctx)
+    idx = np.flatnonzero(_mask(rule["when"], fr, lv, ctx) & have)
+    px = fr[_FI["price"]].astype(np.float64)
+    prev = lv[_LI["prev_close"]].astype(np.float64)
+    vol = np.nan_to_num(fr[_FI["volume"]].astype(np.float64), nan=0.0)
+    order = idx[np.argsort(-vol[idx], kind="stable")][:max(0, limit)]
+    items = []
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for j in order:
+            pct = (px[j] / prev[j] - 1.0) * 100.0 if prev[j] > 0 else np.nan
+            items.append({"t": tickers[j], "c": round(float(px[j]), 2),
+                          "pct": None if np.isnan(pct) else round(float(pct), 2), "v": int(vol[j])})
+    return {"items": items, "total": int(idx.size)}
+
+
 def _split_at(rule: dict, s: dict, session_date: str, i: int, cat: str) -> dict:
     """{name: {"value", "count", "of"}} per category at stored minute i."""
     fp = s["fps"][i]

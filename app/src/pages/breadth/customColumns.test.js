@@ -35,3 +35,14 @@ describe('formats', () => {
     expect(fmtFor('pct')(null)).toBe('')
   })
 })
+
+describe('listable (owner 2026-12-08)', () => {
+  it('a count / % / net of a condition lists its stocks; a median or mean does not', async () => {
+    const { listable } = await import('./customColumns')
+    const when = { cmp: [{ field: 'rsi_14' }, '<', { num: 30 }] }
+    expect(listable({ id: '0123456789ab', measure: 'count', rule: { measure: 'count', when } })).toBe(true)
+    expect(listable({ id: '0123456789ab', measure: 'pct', rule: { measure: 'pct', when } })).toBe(true)
+    expect(listable({ id: '0123456789ab', measure: 'median', rule: { measure: 'median', of: { field: 'rsi_14' } } })).toBe(false)
+    expect(listable({ id: 'nothex', measure: 'count', rule: { when } })).toBe(false)
+  })
+})
