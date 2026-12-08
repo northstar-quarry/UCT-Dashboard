@@ -24,6 +24,7 @@ from api.services import data_catalogue
 from api.services import cookbook
 from api.services import door_self_verify
 from api.services import output_budget
+from api.services import script_reply
 from api.services import own_data_units
 from api.services import style_capabilities
 
@@ -56,9 +57,15 @@ TOOL = {
                                             "and send no source; the program stays exactly as it is, and a change the "
                                             "member did not ask for is offered, never made. unsupported: it cannot be "
                                             "built here.")},
+            # ⭐⭐ (2026-12-07, empty-reply class) `reply` BEFORE the code: written last, after a long script, it came back
+            # empty; generated first, the model states the rule before it spends its budget on code
+            "reply": {"type": "string", "minLength": 1,
+                      "description": ("REQUIRED and never empty; write it FIRST, before the program. Two or three plain "
+                                      "sentences for the member: what it draws, the key rule it follows (when it marks, "
+                                      "fills, groups or resets), whether it repaints or reads another timeframe with "
+                                      "look-ahead, and any ambiguity resolved.")},
             "name": {"type": "string", "description": "a short indicator name"},
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
-            "reply": {"type": "string", "description": "two or three plain sentences for the member"},
             # ⭐⭐ (2026-12-04, frontier F040) what the build ESTIMATES: the door says it in every reply, its own included
             "estimates": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 140},
                           "description": ("EVERY number this build estimates, models or stands in for instead of "
@@ -702,7 +709,8 @@ def drawn_line(source: Any) -> str:
 def door_reply(source: Any) -> str:
     """(F040) The reply the door writes when the model wrote none: what the program draws, from its declarations."""
     from api.services import script_conversation as _rules     # (diag 614fe0d) the key rule, read off the program
-    return " ".join(x for x in ("Here is the indicator.", drawn_line(source), _rules.key_rule(source)) if x)
+    said = " ".join(x for x in ("Here is the indicator.", drawn_line(source), _rules.key_rule(source)) if x)
+    return script_reply.with_notes(said, source)               # (empty-reply class) fixed repaint / look-ahead lines
 
 
 def with_reply_fidelity(reply: str, source: Any) -> Tuple[str, bool]:
@@ -1241,7 +1249,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
     trace = trace if trace is not None else {}
     rnd = int((refused or {}).get("round") or 0)
     trace["js"] = {"round": rnd}
-    extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0}
+    extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0, "last_call_s": 0.0}
     extra = lambda: {"tokens": dict(extra_state["tokens"]), "cost_usd": round(extra_state["cost"], 6),  # noqa: E731
                      "attempts": extra_state["attempts"], "model": dc.MODEL}
     try:
@@ -1279,6 +1287,16 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 name = name[:NAME_MAX_CHARS]
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
+            # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
+            # the template (with its fixed repaint / look-ahead sentences) only when that call is not made or says nothing
+            if not reply and source:
+                got = script_reply.model_reply(message, source, "js", last_call_s=extra_state["last_call_s"],
+                                               user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                               trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                extra_state["cost"] += got["usd"]
+                extra_state["tokens"]["input"] += got["input"]
+                extra_state["tokens"]["output"] += got["output"]
+                reply = got["reply"]
             said = reply or door_reply(source)
             # ⭐⭐ (2026-12-02, dev V144) the last attempt still claims what the program does not draw: the sentence goes
             # and the door says what it draws (a WORDING gate, soft)
@@ -1344,6 +1362,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     _dcn.note_call_seconds(time.monotonic() - call_started)   # (diag 262168a) the turn's clock knows it
                 last_call_s = time.monotonic() - call_started
                 dc.note_model_answered()
+                extra_state["last_call_s"] = last_call_s
             except Exception as exc:                   # noqa: BLE001 -- never raises out
                 gate = dc.model_failure_gate(exc)
                 logger.warning("[converse:js] model call failed: %s", type(exc).__name__)
