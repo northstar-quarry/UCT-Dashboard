@@ -2219,7 +2219,11 @@ export function createNetwork({
           if (lakeAwaited.has(key) || !got || !Array.isArray(got.bars) || !got.bars.length) return got
           const cur = registry.peek(key)
           if (!cur || lakeCopyAddsNothing(cur, got.bars)) return got
-          try { await nextTask(); await preIngestLocal(got.bars, cur, yieldTask) } catch { /* built in the dispatch instead */ }
+          // (a turn is the next task, by `nextTask` or by a timer on the network's own clock, whichever comes first: the
+          // quiet gate that follows runs on that clock too. None once a caller waits on the load)
+          const turn = () => (lakeAwaited.has(key) ? null
+            : Promise.race([nextTask(), new Promise((resolve) => { setTimer(resolve, 0) })]))
+          try { await turn(); await preIngestLocal(got.bars, cur, turn) } catch { /* built in the dispatch instead */ }
           return got
         })
         .then((got) => (typedLoad && !own ? quiet().then(() => got)
