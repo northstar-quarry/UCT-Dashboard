@@ -934,6 +934,30 @@ const AWAITING_A_DECISION = {
     'NOT dead: the engine half of the server-side door-verify bundle (scripts/build-door-verify.mjs), run by door_verify_engine.py.',
   'app/src/components/chart/engine/doorVerify/doorVerifyProcess.js':
     'NOT dead: the bundle entry of scripts/build-door-verify.mjs (stdin request, stdout answer), imported by no screen on purpose.',
+  // ── BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03) ──
+  // 62d083b5f8 (Breadth: Today redesign) left these 7 modules with no route that reaches them. They belong to the
+  // breadth session, so they are recorded here instead of deleted by a fix lane (master-red5, 2026-12-08). ⏳ The
+  // decision owed by the expiry: breadth mounts them or deletes them, and the block goes in that commit.
+  'app/src/hooks/useSessionPath.js':
+    'Unmounted, not deleted: its last importer, useDailySession.js, is itself orphaned. Decision owed by its owning area.',
+  'app/src/pages/breadth/DailyOverview.jsx':
+    'Unmounted, not deleted: the Today view before 62d083b5f8 redesigned it. Decision owed by its owning area.',
+  'app/src/pages/breadth/today/TodayRead.jsx':
+    'Unmounted, not deleted: left unmounted by the Today redesign. Decision owed by its owning area.',
+  'app/src/pages/breadth/today/useDailySession.js':
+    'Unmounted, not deleted: hook of the old Today read, no mounted importer. Decision owed by its owning area.',
+  'app/src/pages/breadth/views/BreadthSignalStrip.jsx':
+    'Unmounted, not deleted: strip left unmounted by the Today redesign. Decision owed by its owning area.',
+  'app/src/pages/breadth/views/TheReadStrip.jsx':
+    'Unmounted, not deleted: The Read strip, left unmounted by the Today redesign. Decision owed by its owning area.',
+  'app/src/pages/breadth/views/theReadFigures.js':
+    'Unmounted, not deleted: figures for TheReadStrip.jsx only. Decision owed by its owning area.',
+  // ── MULTI CHART GROUP PICKER — OWNED BY MULTI CHART, a17d3d6436 (2026-12-04) ──
+  // a17d3d6436 (Multi chart: permanent dock tab + grid-size popover, Groups mode) left GroupPicker.jsx with no
+  // importer (gridGroupActions.js names it only in prose). Recorded by master-red5 (2026-12-08), not deleted. ⏳ The
+  // decision owed by the expiry: Multi Chart mounts it or deletes it, and the block goes in that commit.
+  'app/src/pages/charts/grid/GroupPicker.jsx':
+    'Unmounted, not deleted: the old Groups menu picker, replaced by the grid-size popover. Decision owed by its owning area.',
   }
 
 /**
@@ -1009,6 +1033,8 @@ const PARKING_EXPIRES = {
   'UNIVERSE MINUTE FRAMES — THE REFERENCE SINK (2026-11-20)': '2026-12-31',
   'HISTORY PARITY PHASE 1 — BUILT AHEAD OF ITS WIRING, PHASE 2 IS #2944 (2026-12-02)': '2026-12-31',
   'DOOR VERIFY BUNDLE — A SERVER BUILD ENTRY, NOT A SCREEN (2026-12-07)': '2026-12-31',
+  'BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03)': '2026-12-31',
+  'MULTI CHART GROUP PICKER — OWNED BY MULTI CHART, a17d3d6436 (2026-12-04)': '2026-12-31',
   'FILTER BAND — ORPHANED BY #178, RECORDED NOT DELETED (2026-09-25)': '2026-12-31',   // landed on master 2026-09-24/25; expiry added when this line took master (renew or resolve, never lapse)
   // ⭐⭐ ADDED BY THE 2026-09-23 MERGE, AND NEITHER PARENT WAS WRONG.
   // `origin/master` carries this parking block and has NO S4 rail; this branch
