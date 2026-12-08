@@ -243,6 +243,7 @@ def _universes_state():
         from api.services import breadth_live_universes as blu
         if not blu.serving():
             return None
+        blu.adopt_tip_state()                    # the jobs process: the leader's state, from the volume
         st = blu._state.get("value")
         return st if st and st.get("levels_today") is not None else None
     except Exception:                            # noqa: BLE001

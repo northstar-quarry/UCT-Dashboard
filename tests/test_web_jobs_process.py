@@ -53,7 +53,8 @@ def test_movable_is_exactly_the_stage_2_and_stage_3_tasks():
                                "member_list_publish",
                                "discord_chart_hot_warm",
                                "bars_continuous_audit",             # (2026-12-01) /chart's warm, renders on the volume
-                               "calendar_enrichment_rewarm"}        # (2026-12-01) payloads + weeks on the volume
+                               "calendar_enrichment_rewarm",        # (2026-12-01) payloads + weeks on the volume
+                               "breadth_live_tip"}                  # (2026-12-08) the tip + minute sample, reads on the volume
 
 
 def test_unset_it_is_dark_and_the_leader_runs_everything(movable):

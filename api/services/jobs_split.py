@@ -87,6 +87,15 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "(atomic, bounded, the same TTL on the wall clock) and the leader's request path reads it on a memory miss "
         "before it builds; the week's reporters come from the weeks the leader persists (calendar._persist_week), "
         "and the leader keeps the +/-2 weeks built while the jobs process has the task (rewarm_neighbour_weeks)"),
+    # 2026-12-08: the breadth live tip (56% of the leader's time, 1.66 s every 2 s) AND the minute sample (~27 s a
+    # minute), one name: the sampler records the tip's own read, in the tip's process.
+    "breadth_live_tip": (
+        "api.services.breadth_tip:start_in_jobs",
+        "the 2 s breadth tip + the minute sample: the tip's row goes to breadth_tip.db, the candles to "
+        "breadth_minute_bars.db, the path / OHLC / custom frames to their SQLite stores (WAL), and every live read "
+        "to breadth_live_share.pkl (atomic), which the leader's live routes, drill and universes read on a change "
+        "(breadth_live.adopt_shared; it computes only once that copy is PRODUCER_GRACE_S past its TTL); the "
+        "universes' state + anchor come from the leader's compute through the volume (adopt_tip_state)"),
 }
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
