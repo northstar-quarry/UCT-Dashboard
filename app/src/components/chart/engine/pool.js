@@ -62,6 +62,14 @@ import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
 import { oklabBlendHex } from './oklab'
+import { isHouseColour, houseColourOn } from './housePalette'
+
+/** ⭐ visual step 5 — a document the house wrote (the conversation's own), not an import: its house slot colours are
+ *  drawn theme-aware (`housePalette.houseColourOn`). The import marks are `memberWords.js`'s. */
+export function houseDocument(def) {
+  if (!def || !def.meta) return !!def
+  return !(def.meta.recurrenceOrigin || def.meta.importedFrom || def.meta.import)
+}
 import { withObjectTransparency } from './ast/objectProgram'
 import { MAIN_PRICE_SCALE_ID } from './placement'
 import { presentedPlot } from './presentation'
@@ -1209,7 +1217,12 @@ function guidePlots(def) {
  *  chart's colour (`objectTheme.resolveThemeColour`, the C37 rule the object lane
  *  follows). ⛔ A reference this chart cannot answer (a gradient background, no
  *  theme) draws in NO colour, never a guess. Any other plot is returned as is. */
-export function withThemeColour(plot, theme) {
+export function withThemeColour(plot, theme, house = false) {
+  // ⭐⭐ visual step 5 — a house slot colour on the house's own document is drawn in its variant for this canvas
+  if (house && plot && theme && typeof theme.bg === 'string' && isHouseColour(plot.color)) {
+    const c = houseColourOn(plot.color, theme.bg)
+    return c === plot.color ? plot : { ...plot, color: c }
+  }
   if (!plot || !isThemeColour(plot.color)) return plot
   const c = resolveThemeColour(plot.color, theme)
   return { ...plot, color: typeof c === 'string' ? c : '#00000000' }
@@ -1291,7 +1304,7 @@ export function planBindings(instances, registry, prevBindings, opts) {
       const srcCap = sourceCapability ? sourceCapability(inst) : null
       const plot = withLevelsInAutoscale(presentedPlot(withThemeColour(resolvePlotForInstance(
         plotLineStyle ? plotLineStyle(rawPlot, def, inst.inputs) : rawPlot, inst.inputs,
-        { pickReplacesOpacity: !!(def && def.meta && def.meta.recurrenceOrigin === 'pine') }), theme), inst,
+        { pickReplacesOpacity: !!(def && def.meta && def.meta.recurrenceOrigin === 'pine') }), theme, houseDocument(def)), inst,
         { ohlcCapable: !!(ohlcCapable && ohlcCapable(inst)),
           candles,
           // ⛔ THE SOURCE ANSWER REACHES THE PLAN, NOT ONLY THE MENU. `poolKey` picks
