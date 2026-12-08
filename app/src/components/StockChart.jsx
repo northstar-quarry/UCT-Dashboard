@@ -11186,12 +11186,15 @@ function StockChartBody({
   }, [sessionAppliedBars, cs.heikinAshi])  // eslint-disable-line react-hooks/exhaustive-deps
   __heavy.put('displayBars', displayBars)
   // A pair's decimals follow its newest candle's close (see `_pairDecimals`). Steady on a step of the rule.
+  // ⛔ (2026-12-08) The close is read HERE, in render, as a plain number: the effect must not name `displayBars`.
+  // A closure that names it puts the whole array in this render's shared closure context, and a callback memoized
+  // at an earlier render then keeps that symbol's candles alive after a switch (`StockChart.closureChains.test`
+  // went red on exactly that: "AAA: legacy bars").
+  const _pairNewestClose = (roundTheClock && displayBars?.length) ? Number(displayBars[displayBars.length - 1]?.c) : NaN
   useEffect(() => {
-    if (!roundTheClock) return
-    const c = displayBars?.length ? Number(displayBars[displayBars.length - 1]?.c) : NaN
-    if (!(c > 0)) return
-    _setPairDecimals((was) => steadyPriceDecimals(c, was))
-  }, [roundTheClock, displayBars])
+    if (!roundTheClock || !(_pairNewestClose > 0)) return
+    _setPairDecimals((was) => steadyPriceDecimals(_pairNewestClose, was))
+  }, [roundTheClock, _pairNewestClose])
   barCountRef.current = displayBars?.length || 0
   heldNewestTRef.current = displayBars?.length ? displayBars[displayBars.length - 1].t : null
   // ⭐⭐ (e91) the trading sessions the displayed bars span (0 for a daily chart's ISO dates), read by the held-sessions

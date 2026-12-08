@@ -348,6 +348,27 @@ def test_healthy_from_the_start_and_unhealthy_twenty_seconds_after_the_last_answ
     assert fl.healthy() is False
 
 
+def test_a_worker_started_again_after_a_quiet_spell_is_healthy_before_its_first_answer(monkeypatch, clock, fmp, keyed):
+    """Seen on the local preview, 2026-12-08: the worker ends when nobody views a pair, and its last answer is then
+    old. The next view started it again but read "not healthy" until the first answer landed, so every coin opened
+    after a quiet spell also opened CoinGecko's stream (three minutes of its day allowance, and CoinGecko's credit
+    in the header for a few seconds)."""
+    listed(fmp)
+    quotes(monkeypatch, clock, live_rows(clock))
+    fl.watch("BTCUSD")
+    fl._run(max_ticks=1)                                   # FMP answered; then the worker ended
+    assert fl._worker["thread"] is None
+    clock.now += 600                                       # a quiet spell: nobody viewed a pair
+    assert fl.healthy() is False                           # nothing runs
+    asked = []
+    monkeypatch.setattr(cl, "watch", lambda pair: asked.append(pair) or "bitcoin")
+    assert crypto_bars._live_watch("BTCUSD") == "FMP"      # started again: its first read is on its way
+    assert asked == [] and fl.healthy() is True
+    clock.now += fl.START_GRACE_S + 1                      # running, and silent past the grace
+    assert fl.healthy() is False
+    assert crypto_bars._live_watch("BTCUSD") == "bitcoin" and asked == ["BTCUSD"]
+
+
 def test_while_fmps_feed_is_healthy_coingeckos_stream_is_not_asked(monkeypatch, clock, fmp, keyed):
     """The stream's day allowance carries one or two coins: it is kept for the day FMP's feed is down."""
     listed(fmp)

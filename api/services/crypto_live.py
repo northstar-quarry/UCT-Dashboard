@@ -481,6 +481,17 @@ def ticks(pair: str, since: float) -> List[Tuple[float, float]]:
     return sorted(own + stream, key=lambda r: r[0])
 
 
+def volume_in(pair: str, start: float, end: Optional[float] = None) -> Optional[float]:
+    """The volume traded in `pair` from `start` up to `end` (to now when None) as FMP's quote feed counted it
+    (`crypto_fmp_live.volume_in`), or None: the feed is off, or holds no sample. CoinGecko's stream has none."""
+    try:
+        from api import crypto_bars
+        feed = _fmp_feed()
+        return feed.volume_in(crypto_bars.normalize(pair), start, end) if feed else None
+    except Exception:                             # noqa: BLE001
+        return None
+
+
 def is_live(pair: str) -> bool:
     return latest(pair) is not None
 
@@ -520,9 +531,12 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
         live prices, close = the newest live price;
       * a bucket FMP does not hold yet: a provisional bar, open = the previous bar's close (the
         market never closes) or the first live price, high / low / close from the live prices.
-        ⛔ VOLUME: a provisional bar keeps the last volume known for it (FMP's, or 0 when FMP has
-        not delivered that bucket yet); CoinGecko's stream carries no per-bar volume, so the
-        real volume arrives with FMP's bar.
+        ⭐ VOLUME (2026-12-08): a bar that is not settled carries the volume FMP's quote feed counted in its
+        bucket (`volume_in`: the change of the quote's day volume, which matched the minute's own bar within a
+        few percent), never less than FMP's own number for the bar. It was 0 until FMP's bar landed, about two
+        minutes later, so the forming candle and the one before it showed no volume. A chart opened inside a
+        bucket counts from when it was opened (less than the bucket's volume, never more) until FMP's bar
+        lands. CoinGecko's stream carries no volume: on the fallback the volume arrives with FMP's bar.
     Only prices within `band` of `ref` are used: by default FMP's newest close and `MAX_JUMP`;
     the caller passes a fresher reference (FMP's live quote) or a wider band for an old close."""
     if not series:
@@ -549,13 +563,17 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
             if stored >= b + step + settle_s:
                 continue                          # FMP's settled bar wins
             bar = {**fmp, "h": max(fmp["h"], max(pxs)), "l": min(fmp["l"], min(pxs)), "c": pxs[-1]}
+            vol = volume_in(pair, b, b + step)
+            if vol is not None and vol > (fmp.get("v") or 0.0):
+                bar["v"] = vol
             out[i] = bar
         else:
             if out and b < out[-1]["t"]:
                 continue                          # older than FMP's newest bar: FMP owns it
             prev = out[-1] if out else None
             o = prev["c"] if prev and prev["t"] == b - step else pxs[0]
-            bar = {"t": b, "o": o, "h": max(o, max(pxs)), "l": min(o, min(pxs)), "c": pxs[-1], "v": 0.0}
+            bar = {"t": b, "o": o, "h": max(o, max(pxs)), "l": min(o, min(pxs)), "c": pxs[-1],
+                   "v": volume_in(pair, b, b + step) or 0.0}
             out.append(bar)
             index[b] = len(out) - 1
         if first_prov is None:
@@ -566,8 +584,10 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
 def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400, ref: Optional[float] = None,
                   band: Optional[float] = None, day: Optional[dict] = None) -> Tuple[List[dict], Optional[int]]:
     """FMP's daily `series` (one row per UTC day, `t` = its midnight) with today's live prices
-    folded into today's row (or a provisional row when FMP has not started today yet). Volume stays FMP's
-    (0 on a provisional row). Input never mutated.
+    folded into today's row (or a provisional row when FMP has not started today yet). Input never mutated.
+    ⭐ VOLUME (2026-12-08): today's row carries the quote's own day volume (`day["v"]`, the UTC day's so far)
+    when it is more than FMP's row holds: the row's number is as old as the last read of the daily bars, and a
+    provisional row had 0. Without `day["v"]` the volume stays FMP's (0 on a provisional row).
     ⛔ (2026-12-06) The reference is the caller's (`ref` / `band`): the newest daily close is YESTERDAY's until FMP
     starts today, so against it `MAX_JUMP` refused every price on a 10%+ day and the day candle froze.
     ⭐ (2026-12-07) `day` = today's own `{o, h, l, c}` from FMP's quote (`crypto_bars._live_day`): the provisional
@@ -588,12 +608,15 @@ def overlay_daily(pair: str, series: List[dict], now: float, day_s: int = 86400,
     highs = pxs + ([day["h"]] if day else [])
     lows = pxs + ([day["l"]] if day else [])
     last = series[-1]
+    vol = day.get("v") if day else None
     if last["t"] == today:
         bar = {**last, "h": max(last["h"], max(highs)), "l": min(last["l"], min(lows)), "c": close}
+        if vol is not None and vol > (last.get("v") or 0.0):
+            bar["v"] = vol
         return series[:-1] + [bar], today
     if last["t"] == today - day_s:
         o = day["o"] if day else last["c"]
-        bar = {"t": today, "o": o, "h": max(o, max(highs)), "l": min(o, min(lows)), "c": close, "v": 0.0}
+        bar = {"t": today, "o": o, "h": max(o, max(highs)), "l": min(o, min(lows)), "c": close, "v": vol or 0.0}
         return list(series) + [bar], today
     return series, None
 

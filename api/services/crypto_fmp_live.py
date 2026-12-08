@@ -36,6 +36,7 @@ import os
 import threading
 import time
 from array import array
+from bisect import bisect_left
 from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,12 @@ FRESH_S = 20.0
 #: FMP still answers a pair that stopped trading (its timestamp is then months or years old), and a chart of one
 #: must not keep the live cadence for a price that does not move.
 STALE_TRADE_S = 15 * 60
+#: A worker that only just started (the first view, or the first after a quiet spell) is healthy this long with
+#: no answer yet: FMP answers in under a second, and its read times out at `FMP_TIMEOUT_S`.
+START_GRACE_S = 8
+#: A pause between two volume samples longer than this starts the volume run again (`record_volume`): the
+#: volume that traded while nobody watched is not counted into the candle that is forming when they return.
+VOLUME_GAP_S = 30
 #: Ticks kept per pair: enough to rebuild the forming hour bar.
 TICK_KEEP_S = 2.5 * 3600
 TICK_KEEP_MAX = 8000
@@ -86,6 +93,9 @@ _flags: Dict[str, bool] = {"list_due": False}  # a list pair is new: the next ti
 _t: Dict[str, array] = {}                     # pair -> tick times (FMP's own), oldest first
 _p: Dict[str, array] = {}                     # pair -> tick prices, same order
 _latest: Dict[str, dict] = {}                 # pair -> {price, as_of, received_at, change_pct, source}
+_vt: Dict[str, array] = {}                    # pair -> volume sample times (FMP's own), oldest first, ONE unbroken run
+_vv: Dict[str, array] = {}                    # pair -> the UTC day's volume so far at that time, same order
+_vrun: Dict[str, float] = {}                  # pair -> when the newest volume sample of the run was RECEIVED
 _worker: Dict[str, object] = {"thread": None, "started_at": None}
 _status: Dict[str, object] = {"polls": 0, "failures": 0, "last_ok_at": None, "last_error": None,
                                "last_pairs": 0, "interval_s": TICK_S}
@@ -326,6 +336,57 @@ def record(pair: str, price, ts=None, change_pct=None, received: Optional[float]
     return True
 
 
+def record_volume(pair: str, volume, ts=None, received: Optional[float] = None) -> bool:
+    """Keep the quote's `volume` for `pair`: the UTC day's traded volume SO FAR (measured 2026-12-08: it equals
+    the sum of the day's 5-minute bars since 00:00 UTC within 2% on ETH, XRP, PEPE and DOGE, it never fell in 60
+    reads, and its change over a minute matched that minute's own bar: 4.93M against 4.87M on BTC). The samples
+    of ONE unbroken run are kept: a pause longer than `VOLUME_GAP_S`, or a number lower than the last (the day
+    rolled), starts the run again, so a difference of two samples is always volume this feed watched trade."""
+    v = _num(volume)
+    if not pair or v is None or v < 0:
+        return False
+    rcv = _now() if received is None else received
+    t = _num(ts)
+    if t is None or t <= 0 or t > rcv + 5:
+        t = rcv
+    with _lock:
+        times = _vt.setdefault(pair, array("d"))
+        vols = _vv.setdefault(pair, array("d"))
+        last_rcv = _vrun.get(pair)
+        if last_rcv is None or rcv - last_rcv > VOLUME_GAP_S or (vols and v < vols[-1]):
+            del times[:]
+            del vols[:]
+        _vrun[pair] = rcv
+        if not vols or v != vols[-1]:
+            times.append(max(t, times[-1]) if times else t)
+            vols.append(v)
+            if len(times) > TICK_KEEP_MAX:
+                drop = len(times) - TICK_KEEP_MAX + 256
+                del times[:drop]
+                del vols[:drop]
+    return True
+
+
+def volume_in(pair: str, start: float, end: Optional[float] = None) -> Optional[float]:
+    """The volume FMP's quote counted for `pair` from `start` up to `end` (to now when None), or None when this
+    feed holds no sample for it. Exact when the run began before `start`; when it began inside the span it is
+    the volume since the run began: LESS than the span's, never more. Never starts anything."""
+    with _lock:
+        times, vols = _vt.get(pair), _vv.get(pair)
+        if not times:
+            return None
+        i = bisect_left(times, start)             # the first sample at or after `start`
+        base = vols[i - 1] if i > 0 else vols[0]
+        if end is None:
+            top = vols[-1]
+        else:
+            j = bisect_left(times, end)
+            if j == 0:
+                return None                       # the run began after the span ended
+            top = vols[j - 1]
+    return max(0.0, top - base)
+
+
 def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     """The newest price of `pair` if it was RECEIVED within `max_age_s` and the pair TRADED within
     `STALE_TRADE_S` of that, else None. Never starts anything."""
@@ -374,13 +435,21 @@ def listed_for(pair: str, now: Optional[float] = None) -> Optional[float]:
 
 def healthy(now: Optional[float] = None) -> bool:
     """Has FMP answered within `HEALTHY_S` (or did the worker only just start)? False: the caller lets
-    CoinGecko's stream carry the viewed coins."""
+    CoinGecko's stream carry the viewed coins.
+    ⭐ (2026-12-08, seen on the local preview) "ONLY JUST STARTED" COVERS A RESTART. The worker ends when nobody
+    views a pair, and its last answer is then old. The next view started it again, but this said "not healthy"
+    until the first answer landed (under a second), so every coin opened after a quiet spell also opened
+    CoinGecko's stream, which then ran for its three idle minutes, spent the day's allowance and put CoinGecko's
+    credit in the header for a few seconds. A worker that started within `START_GRACE_S` and has not answered
+    SINCE is given that long; one that is running and silent for longer is not healthy."""
     t = _now() if now is None else now
     with _lock:
         ok, started, running = _status["last_ok_at"], _worker["started_at"], _worker["thread"] is not None
     if ok is not None and t - float(ok) <= HEALTHY_S:
         return True
-    return bool(running and ok is None and started is not None and t - float(started) <= HEALTHY_S)
+    if not running or started is None or t - float(started) > START_GRACE_S:
+        return False
+    return ok is None or float(ok) < float(started)
 
 
 # ── the worker ──────────────────────────────────────────────────────────────────────────────
@@ -406,6 +475,7 @@ def _poll(pairs: List[str], now: float) -> bool:
         pair = r["symbol"].strip().upper()
         if record(pair, r.get("price"), r.get("timestamp"), r.get("changePercentage"), rcv):
             got += 1
+            record_volume(pair, r.get("volume"), r.get("timestamp"), rcv)
             try:
                 crypto_bars.accept_quote(pair, r, rcv)
             except Exception as e:                # noqa: BLE001 - the tick is kept either way
@@ -500,6 +570,9 @@ def _reset_for_tests() -> None:
         _t.clear()
         _p.clear()
         _latest.clear()
+        _vt.clear()
+        _vv.clear()
+        _vrun.clear()
         _worker.update({"thread": None, "started_at": None})
         _status.update({"polls": 0, "failures": 0, "last_ok_at": None, "last_error": None,
                         "last_pairs": 0, "interval_s": TICK_S})

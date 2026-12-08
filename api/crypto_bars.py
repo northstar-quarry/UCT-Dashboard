@@ -1473,8 +1473,13 @@ def _live_day(pair: str, series: List[dict], now: float) -> Optional[dict]:
     row was still yesterday's), so until then today's candle was opened from yesterday's close and its high and
     low were only the prices seen since somebody opened the chart. The quote's `open` / `dayHigh` / `dayLow` ARE
     the UTC day's (checked against the 5-minute bars since 00:00 UTC: open 47,401.7 vs 47,391.7, high 47,523 vs
-    47,541, low 46,555 vs 46,537; the rolling 24 h range was 46,049-48,705). ⛔ NOT ITS VOLUME: the quote's
-    `volume` matched neither the day's bars nor the end-of-day row, so a candle's volume stays FMP's bar volume.
+    47,541, low 46,555 vs 46,537; the rolling 24 h range was 46,049-48,705).
+    ⭐ AND ITS VOLUME (`v`, measured again 2026-12-08 06:20 UTC): the quote's `volume` is the UTC day's volume so
+    far. It equalled the sum of the day's 5-minute bars since 00:00 UTC within 2% (ETH 971.6M vs 968.2M, XRP
+    190.4M vs 187.2M, PEPE 29.5M vs 29.2M, DOGE 43.9M vs 43.5M) and FMP's own row for today once FMP had started
+    it (BTC 2.634B vs 2.585B, the row being minutes older). (The 2026-12-07 note here said it matched neither:
+    that reading was taken before FMP had started the day's row, against a finished day's.) A finished day's
+    volume stays FMP's end-of-day row.
     Refused when the quote is old, in the first minutes of a UTC day, when its numbers do not hold together, or
     when its open is still the newest SETTLED day's open (the quote has not rolled to today yet)."""
     with _lock:
@@ -1491,7 +1496,11 @@ def _live_day(pair: str, series: List[dict], now: float) -> Optional[dict]:
     settled = [b for b in series[-2:] if b["t"] < today]
     if settled and abs(o - settled[-1]["o"]) <= 1e-9 * max(1.0, abs(o)):
         return None
-    return {"o": o, "h": max(h, c), "l": min(l, c), "c": c}
+    out = {"o": o, "h": max(h, c), "l": min(l, c), "c": c}
+    v = _num(q.get("volume"))
+    if v is not None and v > 0:
+        out["v"] = v
+    return out
 
 
 def _live_fold_daily(pair, series, now):
