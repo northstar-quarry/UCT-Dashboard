@@ -93,3 +93,15 @@ def test_v2_a_valid_declared_reference_rides_on_the_step_event_only(monkeypatch)
         run(c, wait_step=waiter({"status": "done", "receipt": "ok"}), events=events)
         step = next(e for e in events if e.get("t") == "step")
         assert step.get("reference") == want
+
+
+def test_q12_indicators_and_drawing_targets_carry_reference_a_query_never(monkeypatch):
+    monkeypatch.setenv(turn.TARGET_ROLES_ENV, "1")
+    base = {k: v for k, v in CHART_CAP.items() if k not in ("name", "target")}
+    for name, target in (("indicator.openCreate", "indicators"), ("drawing.addTrendline", "drawing"),
+                         ("indicator.add", "indicatorEdits"), ("drawing.copyBoard", "drawingBoards"), ("chart.applyTemplate", "chartTemplates")):
+        cap = turn.validate_manifest([{**base, "name": name, "target": target}])[0]
+        assert "reference" in v2.cap_tool(cap)["input_schema"]["properties"], target
+    q = turn.validate_manifest([{**base, "name": "indicator.list", "target": "indicators", "query": True}])[0]
+    q["query"] = True
+    assert "reference" not in v2.cap_tool(q)["input_schema"]["properties"]

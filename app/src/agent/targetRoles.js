@@ -5,7 +5,7 @@
 // their own chart resolution) and the plan's own structure (a capability's `argRefs.from` IS the reference) — no new words:
 //   R1 (structural, no words): a source-taking op whose target chart IS its `from` chart (a copy onto itself)
 //   R2 (match): the whole message is a match sentence with targets T and reference R, and the plan WRITES R
-//   R3 (copy, copy ops only): a source-taking op whose target is not a destination the words name, or whose `from` is one
+//   R3 (copy, copy ops only): a source-taking op whose target is not a destination the words name
 // → null | { rule, targets, reference, wrote, unique }. v1 (useAgent model path) asks / refuses; v2 (the target check) refuses.
 import { getCapability, getTargetKind, allTargetKindNames } from './capabilities'
 import { chartRefOf } from './deixis'
@@ -66,7 +66,9 @@ export function targetRoleVerdict({ host, ops, text, memory = null, epoch = null
       for (const o of list.filter(takesSource)) {
         const t = targetChart(host, o)
         const f = fromChart(host, o)
-        if ((t && !role.targets.includes(t)) || (f && role.targets.includes(f))) {
+        // (AUDIT-2 12-09, X7: a `from` that is ALSO a destination is not judged — the only way the readers resolve such a set is
+        // "to all my charts", which includes the source by construction, so judging it blocked the correct copy)
+        if (t && !role.targets.includes(t)) {
           // (the words name no source here: a `from` that IS a destination is not shown as the reference)
           return { rule: 'R3', targets: role.targets, reference: f && !role.targets.includes(f) ? f : null, wrote: t ? [t] : [], unique: role.targets.length === 1 }
         }
