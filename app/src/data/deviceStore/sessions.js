@@ -24,5 +24,20 @@ export const prevSessionISO = (day) => _step(day, -1)
 /** The trading session after ISO date `day`. */
 export const nextSessionISO = (day) => _step(day, +1)
 
+/**
+ * (2026-12-08) THE END OF A NO-BARS PROOF made as of session `asof` (the build's absent list), epoch ms: 08:00 UTC on the
+ * date of the session after `asof` (04:00 EDT / 03:00 EST), at or before that session's first extended-hours minute in
+ * either season. null when no next session is known (no claim). A proof through `asof` says nothing of a LATER session:
+ * from its first minute the symbol may trade (2026-12-08: six symbols listed through 12/07 traded on 12/08), and a claim
+ * made then would paint "no data" before the server's candles. The engine hands out this bound (absentFor) and the page
+ * holds a leader to it (client isAbsent: a tab on older code may lead).
+ */
+export function absentProofUntil(asof) {
+  if (typeof asof !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asof)) return null
+  let next = null
+  try { next = nextSessionISO(asof) } catch { return null }   // (an impossible date: no claim)
+  return next ? Date.UTC(+next.slice(0, 4), +next.slice(5, 7) - 1, +next.slice(8, 10), 8) : null
+}
+
 /** YYYYMMDD number → 'YYYY-MM-DD'. */
 export const isoOfYmd = (n) => `${Math.floor(n / 10000)}-${String(Math.floor(n / 100) % 100).padStart(2, '0')}-${String(n % 100).padStart(2, '0')}`
