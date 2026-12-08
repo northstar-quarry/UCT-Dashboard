@@ -2345,17 +2345,20 @@ def _record_screen_membership(source: str) -> None:
         print(f"[scheduler] screener membership ({source}) error: {e}")
 
 
-def _archive_screener_history(source: str) -> None:
+def _archive_screener_history(source: str, again: bool = False) -> None:
     """The history archive (Scanner "As of", owner 11-28): the built rows become the session they
     describe, so a past-day scan reads them later. Call only after a COMPLETE build. Runs in its own
     process (reading every row on a web thread costs minutes: asof_scan's GIL note). Never raises.
-    Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0."""
+    Kill switch: SCREENER_HISTORY_ARCHIVE_ENABLED=0. ``again`` (the RS post-pass): replace the session
+    only if the nightly already archived it (`asof_archive.archive_tonight` docstring)."""
     try:
         if os.environ.get("SCREENER_HISTORY_ARCHIVE_ENABLED", "1") != "1":
             return
         import subprocess
         import sys as _sys
         cmd = [_sys.executable, "-m", "api.services.screener.asof_archive", "--tonight"]
+        if again:
+            cmd.append("--again")
         if os.name == "posix":
             cmd = ["nice", "-n", "10", *cmd]
         ar = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
@@ -2708,6 +2711,10 @@ def _run_rs_post_pass(source: str) -> None:
             mr = membership.rerecord_all()
             print(f"[scheduler] rs post-pass ({source}): screener membership re-recorded: {mr}")
             _run_rs_screen_alerts(source, r)
+            # The history archive was written on the same previous-session ratings: replace it
+            # (only a session the nightly already archived; never a new one). Last: it is a
+            # subprocess of up to minutes, and the alerts above should not wait on it.
+            _archive_screener_history(f"rs post-pass {source}", again=True)
     except Exception as e:  # noqa: BLE001
         print(f"[scheduler] rs post-pass ({source}) error: {type(e).__name__}: {e}")
 
