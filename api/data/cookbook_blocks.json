@@ -98,7 +98,13 @@
     "earnings avwap",
     "vwap from the last earnings",
     "vwap from earnings",
-    "avwap from earnings"
+    "avwap from earnings",
+    "anchor a vwap",
+    "anchor vwap",
+    "vwap to the last earnings",
+    "vwap at the last earnings",
+    "vwap to earnings",
+    "vwap at earnings"
    ],
    "structure": [
     "sum from an anchor",

@@ -93,3 +93,11 @@ def test_the_last_earnings_ask_is_handed_one_anchor_and_a_show_setting_per_band_
     assert "ALWAYS one 0/1 show setting per band pair" in text
     assert "a before-the-open report on its own session" in text
     assert cookbook.blocks_for("earnings vwap")[0]["id"] == "anchored_vwap"
+
+
+def test_every_lane_is_told_the_last_earnings_is_one_anchor():
+    from api.services import data_catalogue
+    rule = data_catalogue.days_since_rule()
+    assert "EV-FRL-D0" in rule and "ONE REPORT OR EACH" in rule and "never restarted at every report" in rule
+    assert rule in data_catalogue.index_text()
+    assert cookbook.blocks_for("anchor a vwap to the last earnings print, with 1 and 2 sigma bands")[0]["id"] ==         "anchored_vwap"

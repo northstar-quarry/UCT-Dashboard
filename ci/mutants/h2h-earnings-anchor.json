@@ -57,6 +57,14 @@
    "from": "latest earnings: vwapAnchor(hlc3, !na(sym('EV-FRL-D0', close))",
    "to": "latest earnings: vwapAnchor(hlc3, !na(sym('EV-FRD-D0', close))",
    "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "EA8",
+   "mutant": "the lanes are never told the last earnings is one anchor",
+   "file": "api/services/data_catalogue.py",
+   "from": "    return f\"{said} {LATEST_REPORT_RULE.format(latest=LATEST_REPORT_READ)}\" if LATEST_REPORT_READ in tickers else said",
+   "to": "    return said",
+   "rail": "python -m pytest tests/test_h2h_earnings_anchor.py -q -p no:cacheprovider"
   }
  ]
 }
