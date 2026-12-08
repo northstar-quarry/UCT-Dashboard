@@ -23901,6 +23901,7 @@ function StockChartBody({
           onClose={() => handleToggleChartIq(false)}
           weekly={resolvedTf === 'W'}
           onShowDaily={typeof onTfChange === 'function' ? () => onTfChange('D') : null}
+          onPickSymbol={typeof onSymbolChange === 'function' ? onSymbolChange : null}
         />
       )}
       {/* The UCT Intelligence indicator's panel: only on a chart that added it, only while the pattern

@@ -296,6 +296,7 @@ from api.routers import rare_preview as rare_preview_router  # rare-pattern admi
 from api.routers import patterns as patterns_router
 from api.routers import admin_patterns as admin_patterns_router
 from api.routers import chart_iq as chart_iq_router   # Chart IQ (pattern recognition on the chart): gated per call, CHART_IQ_ENABLED / CHART_IQ_MEMBERS_ENABLED
+from api.routers import chart_iq_daily as chart_iq_daily_router   # Chart IQ daily loop: setups at a trigger + what changed overnight (v6 state table)
 from api.routers import tweets as tweets_router
 from api.routers import admin_twitter as admin_twitter_router
 from api.routers import admin_purge as admin_purge_router
@@ -4576,6 +4577,48 @@ def register_chart_iq_pack_jobs(scheduler):
                       id="chart_iq_pack_evening", max_instances=1, replace_existing=True, coalesce=True, misfire_grace_time=3600)
     scheduler.add_job(_fallback, trigger=CronTrigger(day_of_week="mon-fri", hour=6, minute=30, timezone=_ET),
                       id="chart_iq_pack_morning", max_instances=1, replace_existing=True, coalesce=True, misfire_grace_time=3600)
+    return True
+
+
+def register_chart_iq_v6_pack_jobs(scheduler):
+    """Chart IQ v6 nightly pack (api/services/chart_iq/pack_v6.py): every stock's latest-session v6 read plus the state table
+    (one compact row per ticker per session, with history). The build PC builds it (tools/chart_iq_nightly_v6.py, runbook
+    docs/runbooks/chart-iq-nightly.md) and uploads chart_iq_v6/<ts>.db.gz; this pod pulls it every 15 minutes and pages ops
+    when it is behind the market or built by another engine version. The pod NEVER builds it (no fallback build: the in-pod v4
+    build took the pod down 2026-11-02). Gate: CHART_IQ_V6_PACK_ENABLED=1. Returns True if registered."""
+    import os
+    if os.environ.get("CHART_IQ_V6_PACK_ENABLED", "").strip() != "1":
+        return False
+    from apscheduler.triggers.cron import CronTrigger
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    def _sync():
+        try:
+            from api.services.chart_iq import pack_v6
+            pack_v6.sync_from_r2()
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("[chart_iq_pack_v6] sync job error: %s", exc)
+
+    def _behind_alert():
+        try:
+            from api.services.chart_iq import pack_v6
+            pack_v6.alert_if_behind()
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("[chart_iq_pack_v6] behind-alert job error: %s", exc)
+
+    try:   # boot: page the installed pack in now, so the first member after a deploy is not the one who waits on the disk
+        from api.services.chart_iq import pack as _ciq_pack, pack_v6 as _ciq_pack_v6
+        _ciq_pack.warm_file(_ciq_pack_v6._path())
+    except Exception:  # noqa: BLE001
+        pass
+    scheduler.add_job(_sync, trigger=IntervalTrigger(minutes=15), id="chart_iq_pack_v6_sync", max_instances=1,
+                      replace_existing=True, coalesce=True, misfire_grace_time=600)
+    scheduler.add_job(_behind_alert, trigger=CronTrigger(day_of_week="tue-sat", hour=0, minute=25, timezone=_ET),
+                      id="chart_iq_pack_v6_behind_evening", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
+    scheduler.add_job(_behind_alert, trigger=CronTrigger(day_of_week="mon-fri", hour=7, minute=40, timezone=_ET),
+                      id="chart_iq_pack_v6_behind_morning", max_instances=1, replace_existing=True, coalesce=True,
+                      misfire_grace_time=3600)
     return True
 
 
@@ -9199,6 +9242,8 @@ async def lifespan(app: FastAPI):
             print(_rs_discord_post_boot_line(_scheduler))
             if register_chart_iq_pack_jobs(_scheduler):
                 logging.getLogger(__name__).info("[startup] chart-iq pack: R2 sync every 15 min; fallback build 23:00 / 06:30 ET if behind")
+            if register_chart_iq_v6_pack_jobs(_scheduler):
+                logging.getLogger(__name__).info("[startup] chart-iq v6 pack: R2 sync every 15 min; behind alert 00:25 / 07:40 ET")
             if register_chart_iq_prewarm_jobs(_scheduler):
                 logging.getLogger(__name__).info("[startup] chart-iq group pre-warm: 18:30 / 07:00 ET weekdays")
             if register_call_recap_warm_jobs(_scheduler):
@@ -13083,6 +13128,7 @@ app.include_router(rare_preview_router.router)
 app.include_router(patterns_router.router)
 app.include_router(admin_patterns_router.router)
 app.include_router(chart_iq_router.router)
+app.include_router(chart_iq_daily_router.router)   # /api/chart-iq/daily/*: two segments, never captured by /api/chart-iq/{sym}
 # TERM-053: the GEX family is gated at its MOUNT, not per route. OI-17 put
 # `get_current_user` on `/data` and `/compare` four lines below it stayed
 # anonymous (ARCH-06 §2.2) — the omission class recurring one route apart. A

@@ -527,10 +527,13 @@ export function planLabels(sel, barIndex, n, { phone = false } = {}) {
  *   tags    the axis tags: S/R outlined, the pivot filled */
 export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly = false, phone = false, log = false } = {}) {
   const out = { bands: [], shapes: [], lines: [], markers: [], tags: [], labels: [], series: [], ribbon: [], ids: [], read: '',
-    lastT: null, edgeT: null, n: 0, viewBars: DEFAULT_VIEW_BARS, view: viewOf(areas), plan: null, now: '' }
+    lastT: null, edgeT: null, n: 0, viewBars: DEFAULT_VIEW_BARS, view: viewOf(areas), plan: null, now: '', source: null }
   if (!payload || !Array.isArray(barTimes) || !barTimes.length) return out
   out.plan = weekly ? null : (payload.plan || null)        // the chart's levels are a DAILY read
   out.now = nowChip(payload)
+  // whose read this is (the click-to-pin mark card posts its alert and its "This is wrong" against it)
+  out.source = { ticker: String(payload.ticker || ''), asof: String(payload.asof || ''), version: String(payload.version || ''),
+    mine: payload.my_feedback || null }
   const first = barTimes[0]
   const last = barTimes[barTimes.length - 1]
   const idx = new Map(barTimes.map((t, k) => [t, k]))
