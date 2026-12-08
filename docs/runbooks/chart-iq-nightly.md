@@ -10,7 +10,7 @@ trigger" list, "what changed overnight", state alerts) read its state table thro
 | pack store, R2 install, freshness alert | `api/services/chart_iq/pack_v6.py` |
 | state rows + read API | `api/services/chart_iq/state.py` |
 | route | `api/routers/chart_iq.py` (v6, no `date`: pack first, live fallback) |
-| pod jobs | `api/main.py::register_chart_iq_v6_pack_jobs` (sync every 15 min, behind alert 00:25 / 07:40 ET) |
+| pod jobs | `api/main.py::register_chart_iq_pack_jobs` (one 15-min sync job shared with v4; the v6 behind check rides it: 02:00 ET Tue-Sat, 08:15 ET Mon-Fri) |
 | flag | `CHART_IQ_V6_PACK_ENABLED` on `web` (`docs/feature_flags.json`) |
 | R2 | `chart_iq_v6/<ts>.db.gz`, `chart_iq_v6/latest_day.txt`, `chart_iq_v6/latest.txt` (pointer, written last); newest 5 kept |
 
@@ -80,7 +80,8 @@ Confirm from the pod (a real boot: uptime reset) and the admin status below, not
 - From the site (admin): `GET /api/chart-iq/pack/status` carries a `v6` block: `pack_day`, `market_day`, `rows`, `version`,
   `serving_version`. Healthy = `pack_day >= market_day` and `version == serving_version`. `asks_by_day` counts `pack`
   hits against `live_latest`.
-- The pod pages ops itself (`alert_if_behind`, 00:25 and 07:40 ET) when the pack is behind the market or was built by
+- The pod pages ops itself (`pack_v6.maybe_alert` on the 15-min sync tick: once after 02:00 ET Tue-Sat and once after
+  08:15 ET Mon-Fri, i.e. after the 23:50 CT build and the 06:20 CT catch-up) when the pack is behind the market or was built by
   another engine version. It reuses the v4 pack's behind report shape (`behind_report`), not a new monitor.
 - Build-side numbers: `last_run.json` in the work dir; the task log `nightly.log`.
 

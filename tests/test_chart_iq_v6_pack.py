@@ -166,13 +166,39 @@ def test_pack_status_carries_the_v6_block_only_when_armed(tmp_path, monkeypatch)
 # ------------------------------------------------------------------------------------------- pod jobs / alerts
 
 def test_pod_jobs_register_only_with_the_flag_and_never_build(monkeypatch):
+    """The v6 pack adds NO scheduled job of its own (tests/test_web_jobs_census.py): it rides the v4 pack's sync job id."""
     from api import main as M
-    jobs = []
-    sched = type("S", (), {"add_job": lambda self, fn, **kw: jobs.append(kw["id"])})()
-    assert M.register_chart_iq_v6_pack_jobs(sched) is False and jobs == []
+    jobs = {}
+    sched = type("S", (), {"add_job": lambda self, fn, **kw: jobs.__setitem__(kw["id"], fn)})()
+    monkeypatch.delenv("CHART_IQ_PACK_ENABLED", raising=False)
+    monkeypatch.delenv("CHART_IQ_V6_PACK_ENABLED", raising=False)
+    assert M.register_chart_iq_pack_jobs(sched) is False and jobs == {}
     monkeypatch.setenv("CHART_IQ_V6_PACK_ENABLED", "1")
-    assert M.register_chart_iq_v6_pack_jobs(sched) is True
-    assert sorted(jobs) == ["chart_iq_pack_v6_behind_evening", "chart_iq_pack_v6_behind_morning", "chart_iq_pack_v6_sync"]
+    assert M.register_chart_iq_pack_jobs(sched) is True
+    assert sorted(jobs) == ["chart_iq_pack_sync"]                       # no v4 alert, never a build
+    calls = []
+    monkeypatch.setattr(P, "sync_from_r2", lambda: calls.append("v6 sync"))
+    monkeypatch.setattr(P, "maybe_alert", lambda: calls.append("v6 check"))
+    from api.services.chart_iq import pack as V4
+    monkeypatch.setattr(V4, "sync_from_r2", lambda: calls.append("v4 sync"))
+    jobs["chart_iq_pack_sync"]()
+    assert calls == ["v6 sync", "v6 check"]                            # the v4 pack stays off with its own flag
+
+
+def test_the_behind_check_runs_once_per_window_after_the_build(monkeypatch):
+    import datetime as dt
+    on(monkeypatch)
+    monkeypatch.setattr(P, "_ALERTED", set())
+    sent = []
+    monkeypatch.setattr(P, "behind_report", lambda: {"pack_day": "2026-12-07", "market_day": "2026-12-08"})
+    tue = dt.datetime(2026, 12, 8)                                    # a Tuesday
+    assert P.due_window(tue.replace(hour=0, minute=50)) is None        # the build is still running: never page
+    assert P.due_window(tue.replace(hour=7, minute=40)) is None        # nor during the catch-up
+    assert P.maybe_alert(tue.replace(hour=2, minute=5), post=sent.append) and len(sent) == 1
+    assert P.maybe_alert(tue.replace(hour=2, minute=20), post=sent.append) is None and len(sent) == 1   # once per window
+    assert P.maybe_alert(tue.replace(hour=8, minute=20), post=sent.append) and len(sent) == 2
+    assert P.due_window(dt.datetime(2026, 12, 12, 8, 20)) is None      # Saturday morning: no session to catch up
+    assert P.due_window(dt.datetime(2026, 12, 7, 2, 5)) is None        # Monday 02:00: no Friday-night build to check
 
 
 def test_behind_alert_names_an_old_session_or_a_moved_version(monkeypatch):

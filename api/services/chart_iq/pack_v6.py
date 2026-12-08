@@ -239,6 +239,47 @@ def alert_if_behind(post=None) -> str | None:
     return text
 
 
+#: When the behind check may page, in ET: (weekdays the window opens on, Mon=0, hour, minute). The build PC runs at 23:50 CT
+#: Mon-Fri (00:50 ET the next day, ~25 min, plus up to 15 min for this pod's sync) and its catch-up at 06:20 CT Tue-Sat
+#: (07:20 ET), so the checks sit after each: 02:00 ET Tue-Sat and 08:15 ET Mon-Fri. They ride the shared 15-minute sync
+#: job (api/main.py::register_chart_iq_pack_jobs), so the v6 pack adds no scheduled job to the web leader.
+ALERT_WINDOWS = ((frozenset({1, 2, 3, 4, 5}), 2, 0), (frozenset({0, 1, 2, 3, 4}), 8, 15))
+ALERT_WINDOW_MINUTES = 120
+_ALERTED: set = set()
+
+
+def due_window(now: datetime.datetime) -> str | None:
+    """The key of the alert window `now` (ET) falls in, or None. Pure."""
+    for i, (days, h, m) in enumerate(ALERT_WINDOWS):
+        if now.weekday() not in days:
+            continue
+        start = now.replace(hour=h, minute=m, second=0, microsecond=0)
+        if start <= now < start + datetime.timedelta(minutes=ALERT_WINDOW_MINUTES):
+            return "%s#%d" % (now.date().isoformat(), i)
+    return None
+
+
+def maybe_alert(now: datetime.datetime | None = None, post=None) -> str | None:
+    """Called on every sync tick: runs the behind check once per alert window (first tick inside it). Never raises."""
+    try:
+        if not enabled():
+            return None
+        if now is None:
+            from api.services.chart_iq import pack
+            now = pack._et_now()
+        key = due_window(now)
+        if key is None or key in _ALERTED:
+            return None
+        _ALERTED.add(key)
+        if len(_ALERTED) > 64:
+            _ALERTED.clear()
+            _ALERTED.add(key)
+        return alert_if_behind(post=post)
+    except Exception as e:  # noqa: BLE001
+        log.warning("[chart_iq_pack_v6] behind check failed: %s", e)
+        return None
+
+
 # ----------------------------------------------------------------------------------------------- R2 install (pod)
 
 def _installed_ts() -> int:
