@@ -27,7 +27,7 @@ PRE = ["chart.setType", "chart.setTimeframe", "chart.setSymbol"]
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    for k in (v2.TOOLS_ENV, v2.INDEX_LINES_ENV, "UCT_AGENT_MODEL", "UCT_AGENT_EFFORT", v2.ROUNDS_ENV, v2.TURN_USD_ENV):
+    for k in (v2.TOOLS_ENV, v2.INDEX_LINES_ENV, "UCT_AGENT_MODEL", "UCT_AGENT_EFFORT", v2.ROUNDS_ENV, v2.TURN_USD_ENV, v2.PRELOAD_MAX_ENV):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -81,12 +81,21 @@ def test_without_preload_the_turn_is_masters_load_then_act():
         assert r2[0]["tools"] == reqs[0]["tools"] and r2[0]["messages"] == reqs[0]["messages"] and "preloaded" not in o2["usage"]
 
 
-def test_preload_drops_unknown_names_dedupes_and_caps_at_max_load():
+@pytest.mark.parametrize("env,cap", [(None, 6), ("6", 6), ("12", 11), ("40", 11), ("3", 3), ("0", 0), ("-2", 0), ("x", 6)])
+def test_preload_drops_unknown_names_and_loads_the_first_preload_max(monkeypatch, env, cap):
+    """Default 6 (12-08 decision); UCT_AGENT_V2_PRELOAD_MAX clamps to 0..MAX_LOAD; the browser's first MAX_LOAD names are
+    read, so with one unknown name among them at most MAX_LOAD - 1 load."""
+    if env is not None:
+        monkeypatch.setenv(v2.PRELOAD_MAX_ENV, env)
+    assert v2.DEFAULT_PRELOAD_MAX == 6 and v2.preload_max() == min(max(int(env) if env and env.lstrip("-").isdigit() else 6, 0), v2.MAX_LOAD)
     names = ["nope.nothing"] + [c["name"] for c in GOLDEN[:v2.MAX_LOAD + 5]] + [GOLDEN[0]["name"]]
     state = v2._start("x", CTX, [], GOLDEN, None, None, None, None, None)
+    tools0 = len(state["tools"])
     n = v2.preload_actions(state, names)
-    first = [c["name"] for c in GOLDEN[:v2.MAX_LOAD - 1]]                         # names[:MAX_LOAD] minus the unknown one
-    assert n == len(first) and [t["name"] for t in state["tools"][-n:]] == [v2.tool_name(x) for x in first]
+    first = [c["name"] for c in GOLDEN[:cap]]
+    assert n == len(first) == len(state["tools"]) - tools0
+    assert [t["name"] for t in state["tools"][tools0:]] == [v2.tool_name(x) for x in first]
+    assert ("preloaded_actions" in state["messages"][-1]["content"]) == (cap > 0)
 
 
 def test_search_layout_never_preloads(monkeypatch):

@@ -34,7 +34,8 @@ const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
 }
 
-/** The server's per-call load limit (turn_v2.MAX_LOAD): at most this many actions are preloaded for a turn. */
+/** The server's per-call load limit (turn_v2.MAX_LOAD): at most this many names are SENT. The server loads the first
+ *  UCT_AGENT_V2_PRELOAD_MAX of them (default 6, owner 12-08: affordability first), so its cap is one server setting. */
 export const PRELOAD_MAX = 12
 
 /**

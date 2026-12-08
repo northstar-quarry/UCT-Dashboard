@@ -136,10 +136,11 @@ def measure_v1(intent: dict, ph: dict, ctx: dict, manifest: list[dict], groups, 
 # ── v2 ──────────────────────────────────────────────────────────────────────────────────────────
 def preload_for(ph: dict, manifest: list[dict], groups=None) -> list[str]:
     """`--preload`: the browser's V2 DISCOVERY preload (steps.preloadNames), APPROXIMATED from the export: the phrasing's
-    v1-routed actions minus the always-on `agent.*` group, at most MAX_LOAD, in the export's (catalog) order. The browser
-    orders by the router's group priority, so a multi-group phrasing may preload a different 12 than this."""
+    v1-routed actions minus the always-on `agent.*` group, at most the server's preload_max() (UCT_AGENT_V2_PRELOAD_MAX,
+    default 6), in the export's (catalog) order. The browser orders by the router's group priority, so a multi-group
+    phrasing may preload different actions than this."""
     from api.services.uct_agent import turn_v2 as v2
-    return [n for n in ph["routed"] if not n.startswith("agent.")][:v2.MAX_LOAD] if ph.get("routing") else []
+    return [n for n in ph["routed"] if not n.startswith("agent.")][:v2.preload_max()] if ph.get("routing") else []
 
 
 def measure_v2(intent: dict, ph: dict, ctx: dict, manifest: list[dict], model: str, layout: str, preload: bool = False) -> dict:

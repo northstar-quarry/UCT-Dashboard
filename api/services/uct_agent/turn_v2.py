@@ -307,6 +307,21 @@ def build_index_tools(research: bool) -> list[dict]:
     return tools
 
 
+#: V2 DISCOVERY (gap 4a): how many of the browser's routed actions are loaded before round 1. Default 6 (12-08 decision:
+#: corpus cached $/turn -2.2% and 2.69 rounds at 6, vs +1.0% and 2.52 rounds at 12; AFFORDABILITY-1208 §9). 0 turns the
+#: preload off; values are clamped to 0..MAX_LOAD; anything unparseable is the default.
+PRELOAD_MAX_ENV = "UCT_AGENT_V2_PRELOAD_MAX"
+DEFAULT_PRELOAD_MAX = 6
+
+
+def preload_max() -> int:
+    try:
+        n = int(str(os.environ.get(PRELOAD_MAX_ENV, "")).strip())
+    except ValueError:
+        return DEFAULT_PRELOAD_MAX
+    return max(0, min(n, MAX_LOAD))
+
+
 #: V2 DISCOVERY (gap 4a): the user-message block naming the actions loaded before round 1
 PRELOAD_NOTE = ("Already loaded for this request, so you can call them now: {names}. Use load_actions only for an action "
                 "that is not listed here.")
@@ -315,14 +330,15 @@ PRELOAD_NOTE = ("Already loaded for this request, so you can call them now: {nam
 def preload_actions(state: dict, names: Any) -> int:
     """The browser's routed actions (TurnIn.preload), loaded before round 1 so an acting turn can act in its first round.
     Index layout only (the search layout defers every tool already). Each name must be a capability of THIS request's
-    validated manifest; unknown names are dropped (they are the browser's, not the model's). At most MAX_LOAD. The loaded
+    validated manifest; unknown names are dropped (they are the browser's, not the model's). The first preload_max() of
+    them are loaded (default 6, owner 12-08: affordability first; the browser sends up to MAX_LOAD in priority order). The loaded
     names are said in the member request's message (after every cache mark, so the cached prefix is unchanged).
     Returns how many were loaded; 0 changes nothing."""
     if state.get("tools_mode") != "index" or not isinstance(names, list):
         return 0
     known = [tool_name(state["caps"][str(n)]["name"]) for n in names[:MAX_LOAD]
              if isinstance(n, str) and str(n) in state["caps"]]
-    known = list(dict.fromkeys(known))
+    known = list(dict.fromkeys(known))[:preload_max()]
     if not known:
         return 0
     load_actions(state, known)
