@@ -1247,7 +1247,7 @@
     "contract": "uct.authoring.patch/1",
     "baseRevision": 0,
     "disposition": "change",
-    "reply": "Marked bars where the close is more than 10% above your buy point, a setting you type in.",
+    "reply": "Marked bars where the close is more than 10% above your buy point. Your buy point is a setting you type in.",
     "ops": [
      {
       "op": "create",
