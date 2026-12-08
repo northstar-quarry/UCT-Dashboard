@@ -1128,9 +1128,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "triangleUp",
        "pineShape": "shape.triangleup",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 0.5,
        "text": "Breakout"
@@ -1148,9 +1147,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "triangleDown",
        "pineShape": "shape.triangledown",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 0.5,
        "text": "Breakdown"
@@ -11829,9 +11827,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "labelUp",
        "pineShape": "shape.labelup",
-       "shapeApprox": true,
        "position": "inBar",
        "size": 0.8
       },
@@ -11848,9 +11845,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "labelDown",
        "pineShape": "shape.labeldown",
-       "shapeApprox": true,
        "position": "inBar",
        "size": 0.8
       },
@@ -12143,9 +12139,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "triangleUp",
        "pineShape": "shape.triangleup",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 0.5,
        "text": "SC"
@@ -12164,9 +12159,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "triangleDown",
        "pineShape": "shape.triangledown",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 0.5,
        "text": "AR"
@@ -12185,9 +12179,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "triangleUp",
        "pineShape": "shape.triangleup",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 0.5,
        "text": "ST"
@@ -12206,9 +12199,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "triangleDown",
        "pineShape": "shape.triangledown",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 0.5,
        "text": "BC"
@@ -12227,9 +12219,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "triangleUp",
        "pineShape": "shape.triangleup",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 0.5,
        "text": "AR"
@@ -12248,9 +12239,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "triangleDown",
        "pineShape": "shape.triangledown",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 0.5,
        "text": "ST"
@@ -12269,9 +12259,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowUp",
+       "shape": "triangleUp",
        "pineShape": "shape.triangleup",
-       "shapeApprox": true,
        "position": "belowBar",
        "size": 1
       },
@@ -12289,9 +12278,8 @@
        "decimals": 2
       },
       "marker": {
-       "shape": "arrowDown",
+       "shape": "triangleDown",
        "pineShape": "shape.triangledown",
-       "shapeApprox": true,
        "position": "aboveBar",
        "size": 1
       },
