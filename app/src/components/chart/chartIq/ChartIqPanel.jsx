@@ -6,7 +6,9 @@
 // switches (their glyphs drawn in each area's colour double as the legend), "What the marks mean", the small
 // "Was this read right? Yes · Partly · No" row, and one line "Education only, not advice." Nothing else: the style picker,
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import Switch from '../../ui/Switch'
+import sw from './ChartIqSwitch.module.css'
 import { mutate } from 'swr'
 import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
@@ -145,6 +147,7 @@ export const KEY = [
 
 export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false }) {
   const [key, setKey] = useState(false)
+  const uid = useId()
   const flip = (id, on) => {
     onLayer?.(id, on)
     saveAreas({ ...(layers || {}), [id]: on })
@@ -156,17 +159,15 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
       {AREAS.map((a) => {
         const on = !!(layers && layers[a.id])
         return (
-          <button key={a.id} type="button" role="switch" aria-checked={on} onClick={() => flip(a.id, !on)} data-area={a.id}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: row, padding: '0 4px', border: 0,
-              background: 'none', color: 'inherit', font: 'inherit', fontSize: 12, textAlign: 'left', cursor: 'pointer' }}>
-            <span aria-hidden="true" style={{ width: 26, height: 14, borderRadius: 7, flex: '0 0 auto', position: 'relative',
-              background: on ? 'rgba(227,179,65,0.35)' : 'var(--border, #2a2f36)' }}>
-              <span style={{ position: 'absolute', top: 2, left: on ? 14 : 2, width: 10, height: 10, borderRadius: 5,
-                background: on ? gold : 'var(--text-muted, #8b949e)' }} />
-            </span>
-            <AreaGlyph id={a.id} />
-            <span>{a.label}</span>
-          </button>
+          <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: row, padding: '0 4px' }}>
+            <Switch id={`${uid}-${a.id}`} checked={on} onClick={() => flip(a.id, !on)} data-area={a.id}
+              className={sw.track} checkedClassName={sw.on} knobClassName={sw.knob} style={{ minHeight: row }} />
+            <label htmlFor={`${uid}-${a.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, fontSize: 12,
+              cursor: 'pointer', minHeight: row }}>
+              <AreaGlyph id={a.id} />
+              <span>{a.label}</span>
+            </label>
+          </div>
         )
       })}
       <div style={{ borderTop: '1px solid var(--border, #2a2f36)', margin: '4px 0', paddingTop: 4 }}>
