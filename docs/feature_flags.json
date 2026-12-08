@@ -4385,6 +4385,19 @@
       "owner": "speed and reliability plan",
       "owner_decision": "2026-11-16: built dark as plan item 7. The 2026-11-13 design chose fail-fast; holding a read was put to the owner on 2026-11-15 as a reversal of that call. Arm on web-front only after a measured web restart on production.",
       "note": "Seconds a GET or HEAD with no body may wait for web after its CONNECTION to web failed (nothing was sent), retried every 0.4 to 0.9 s, capped at 90. Never held: any write, /api/stream/*, /api/live-prices, /api/live/*, /api/bars*, /api/health. At most FRONT_HOLD_MAX requests are held at once; the rest fail fast. A held answer carries X-UCT-Front-Held (ms) and is web's fresh answer, late, not a stored copy. Way back: unset it on web-front (a web-front release has no gap). Rails: tests/test_front_app.py (holding section), 7 of 7 mutations caught."
+    },
+    "TICKER_SEARCH_CACHE_S": {
+      "repo": "uct-dashboard",
+      "read_at": "api/routers/ticker_search.py::_result_ttl_s, read per HTTP request to /api/ticker-search",
+      "kind": "config",
+      "status": "armed",
+      "where": [
+        "web"
+      ],
+      "default": "unset = 15 (an answer to a search text is kept 15 seconds per process; 0 = never kept, every request searches)",
+      "owner": "chart speed",
+      "owner_decision": "2026-12-08: owner approved the 500-member readiness work; built on by default (a duration, not a gate).",
+      "note": "Seconds the rows for one (text, limit, chip, entitled, economic switch) are kept in the serving process. Measured before: 50-190 ms of server time per type-ahead request as a member. Entitlement is decided per request and is part of the key. In-process callers never use it. tests/conftest.py pins 0 for the suite; tests/test_ticker_search_cache.py sets it."
     }
   }
 }
