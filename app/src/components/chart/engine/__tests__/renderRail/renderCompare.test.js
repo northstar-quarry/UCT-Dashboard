@@ -11,6 +11,8 @@
 import { describe, it, expect } from 'vitest'
 import { paintObjects } from '../../objectCanvas'
 import { paintGlyphMarkers, GLYPH_OF } from '../../markerPrimitive'
+import { gradientFillStyle } from '../../fillPrimitive'
+import { gradientPointColour } from '../../pool'
 import {
   THEMES, newCanvas, fixtureBars, mappingFor, compareGolden, diffCount, pixelsOf, ALLOWED_DIFF_PX,
   paintLineSeries, paintCandles, sma, canvasLib,
@@ -62,6 +64,43 @@ export const SCENES = {
     markers.push({ time: 270, shape: 'labelDown', position: 'aboveBar', color: t.line, text: 'SELL' })
     paintGlyphMarkers(ctx, markers, { ...m, barAt: (tm) => byTime.get(tm) || null })
   },
+  // ⭐ step 4: Pine's gradient fill between two averages (the product's own canvas gradient), top colour at their high
+  'fill.gradient': (ctx, theme) => {
+    paintCandles(ctx, bars, m, theme)
+    const fast = sma(bars, 10)
+    const slow = sma(bars, 40)
+    const byT = new Map(slow.map((p) => [p.time, p.value]))
+    const pairs = fast.filter((p) => byT.has(p.time)).map((p) => ({ t: p.time, u: p.value, l: byT.get(p.time) }))
+    ctx.save()
+    const vs = pairs.flatMap((q) => [q.u, q.l])
+    ctx.fillStyle = gradientFillStyle(ctx, { topValue: Math.max(...vs), bottomValue: Math.min(...vs),
+      topColor: '#00C853CC', bottomColor: '#D5000033' }, m.priceToY)
+    ctx.beginPath()
+    pairs.forEach((q, i) => (i ? ctx.lineTo(m.timeToX(q.t), m.priceToY(q.u)) : ctx.moveTo(m.timeToX(q.t), m.priceToY(q.u))))
+    for (let i = pairs.length - 1; i >= 0; i -= 1) ctx.lineTo(m.timeToX(pairs[i].t), m.priceToY(pairs[i].l))
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  },
+  // ⭐ step 4: a colour ramp (OKLab) on a line by its own value, each segment in its bar's colour
+  'series.ramp': (ctx, theme, tweak = {}) => {
+    paintCandles(ctx, bars, m, theme)
+    const line = sma(bars, 20)
+    const lo = Math.min(...line.map((p) => p.value))
+    const hi = Math.max(...line.map((p) => p.value))
+    const g = { a: 0, b: 0, transparency: null, space: tweak.space ?? 'oklab', fromHex: '#2962FF', toHex: '#FF6D00' }
+    ctx.save()
+    ctx.lineWidth = 3
+    for (let i = 1; i < line.length; i += 1) {
+      const w = (line[i].value - lo) / (hi - lo)
+      ctx.strokeStyle = g.space === 'oklab' ? gradientPointColour(g, w) : (w > 0.5 ? g.toHex : g.fromHex)
+      ctx.beginPath()
+      ctx.moveTo(m.timeToX(line[i - 1].time), m.priceToY(line[i - 1].value))
+      ctx.lineTo(m.timeToX(line[i].time), m.priceToY(line[i].value))
+      ctx.stroke()
+    }
+    ctx.restore()
+  },
   'series.dotted': (ctx, theme) => {
     paintCandles(ctx, bars, m, theme)
     paintLineSeries(ctx, sma(bars, 20), m, { color: THEMES[theme].line, lineWidth: 2, lineStyle: 1 })
@@ -100,6 +139,14 @@ describe('render rail: the controls', () => {
     expect(r.ok).toBe(false)
     const solidAsDashed = draw('series.dashed', 'light', { lineStyle: 0 })
     expect((await compareGolden('series.dashed.light', solidAsDashed, { record: false })).ok).toBe(false)
+  })
+})
+
+describe('render rail: step 3c/4 controls', () => {
+  it('CONTROL 4: an OKLab ramp is not a two-colour switch (the comparator sees the blend)', () => {
+    const a = draw('series.ramp', 'dark')
+    const b = draw('series.ramp', 'dark', { space: 'none' })
+    expect(diffCount(pixelsOf(a), pixelsOf(b))).toBeGreaterThan(ALLOWED_DIFF_PX * 4)
   })
 })
 

@@ -61,6 +61,7 @@
 import { withLevelsInAutoscale } from './hlineLevels'
 import { ALPHA, withAlpha, withAlphaByte } from '../designTokens'
 import { fromGradient, objectHexToPacked, packedToObjectHex } from './runtime/colours'
+import { oklabBlendHex } from './oklab'
 import { withObjectTransparency } from './ast/objectProgram'
 import { MAIN_PRICE_SCALE_ID } from './placement'
 import { presentedPlot } from './presentation'
@@ -1086,7 +1087,8 @@ function gradientOf(plot) {
   if (a === null || b === null) return null
   const transparency = Number.isFinite(g.transparency) && g.transparency >= 0 && g.transparency <= 100
     ? g.transparency : null
-  return { a, b, transparency, sig: `${a}|${b}|${transparency}` }
+  const space = g.space === 'oklab' ? 'oklab' : null
+  return { a, b, transparency, space, fromHex: g.from, toHex: g.to, sig: `${a}|${b}|${transparency}|${space}` }
 }
 
 /** ⭐⭐ C37 — THE COLOUR OF ONE BAR OF A GRADIENT PLOT, or null where the
@@ -1105,7 +1107,10 @@ export function gradientPointColour(gradient, w) {
   // bar Pine holds `na` from a bar this window cannot compute, and painting the
   // second kind transparent would hide a line TradingView draws.
   if (!gradient || typeof w !== 'number' || Number.isNaN(w)) return null
-  const hex = packedToObjectHex(fromGradient(w, 0, 1, gradient.a, gradient.b))
+  // ⭐⭐ visual step 4 — a conversation ramp blends in OKLab (perceptually even); Pine's own gradients keep Pine's curve
+  const hex = gradient.space === 'oklab'
+    ? oklabBlendHex(gradient.fromHex, gradient.toHex, w)
+    : packedToObjectHex(fromGradient(w, 0, 1, gradient.a, gradient.b))
   return gradient.transparency !== null ? withObjectTransparency(hex, gradient.transparency) : hex
 }
 

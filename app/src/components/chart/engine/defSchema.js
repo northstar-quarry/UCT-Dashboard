@@ -263,6 +263,8 @@ export const OHLC_COLOUR_PARTS = Object.freeze({
  *  that way for a whole wave). */
 export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arrowDown', 'triangleUp', 'triangleDown', 'diamond', 'cross', 'xcross', 'flag', 'labelUp', 'labelDown'])
 export const MARKER_POSITIONS = Object.freeze(['aboveBar', 'belowBar', 'inBar'])
+/** ⭐ visual step 4 — a `colorGradient`'s blend: absent is Pine's own (`fromGradient`), `oklab` a perceptual ramp. */
+export const GRADIENT_SPACES = Object.freeze(['oklab'])
 /** Bounds, not a list — the translator maps five named Pine sizes into it and a
  *  hand-authored document may pick anything sane between them. */
 export const MARKER_SIZE_RANGE = Object.freeze({ min: 0.25, max: 4 })
@@ -3207,6 +3209,8 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
     } else if (g.transparency !== undefined
       && !(isFiniteNumber(g.transparency) && g.transparency >= 0 && g.transparency <= 100)) {
       errors.push(`${path}.colorGradient.transparency: expected a number 0-100, got ${fmt(g.transparency)}`)
+    } else if (g.space !== undefined && !GRADIENT_SPACES.includes(g.space)) {
+      errors.push(`${path}.colorGradient.space: expected one of ${GRADIENT_SPACES.join(', ')} (absent is Pine's own blend), got ${fmt(g.space)}`)
     } else if (typeof plot.colorMode !== 'string' || !plot.colorMode.startsWith('column:')) {
       errors.push(`${path}.colorGradient: a gradient is read through a column, so colorMode must be "column:<key>", got ${fmt(plot.colorMode)}`)
     }
@@ -3407,6 +3411,16 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   if (isPlainObject(plot.fill) && plot.fill.hiddenWhen !== undefined) {
     const why = hiddenWhenProblem(plot.fill.hiddenWhen)
     if (why) errors.push(`${path}.fill.hiddenWhen: ${why}`)
+  }
+  // ⭐⭐ visual step 4 (2026-12-08) — `fill.gradient`: Pine's gradient fill, a vertical gradient from `topColor` at the
+  // price `topValue` to `bottomColor` at `bottomValue` (`fillPrimitive.gradientFillStyle` draws it)
+  if (isPlainObject(plot.fill) && plot.fill.gradient !== undefined) {
+    const g = plot.fill.gradient
+    const hex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)
+    if (!isPlainObject(g) || !isFiniteNumber(g.topValue) || !isFiniteNumber(g.bottomValue) || g.topValue === g.bottomValue
+      || !hex(g.topColor) || !hex(g.bottomColor)) {
+      errors.push(`${path}.fill.gradient: expected {topValue, bottomValue} as two different numbers and {topColor, bottomColor} as "#RRGGBB" or "#RRGGBBAA" colours, got ${fmt(g)}`)
+    }
   }
   // ⭐ 2026-10-01 — `sparse`: this plot is BLANK BY DESIGN on some bars
   // (SuperTrend's up and down halves, each drawn only while its trend holds). A
