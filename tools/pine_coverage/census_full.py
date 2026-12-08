@@ -930,6 +930,50 @@ def cmd_report(a):
     print("REPORT tables -> %s (%d lines)" % (a.out, len(out)))
 
 
+# ── RUNNER: per-reason SOLE-blocker counts for the clear step summary (counts only, no source text) ──────
+CLEAR_SUMMARY_REASONS = ("loop:empty", "update:props")
+
+
+def clear_summary(items, rows, ref):
+    """{scripts, notClean, soleDrop: {reason: n}} for one lane, the coverage map's own walls and sole rule
+    (coverage_map.script_walls / sole_drop_counts) over the rows the runner holds in the clear. Examples are
+    not scripts (the map leaves them out too). Only integers and op-key names leave this function."""
+    import coverage_map as cm
+    inv = cm.Inventory(ref)
+    pairs = []
+    for it in items:
+        c = rows.get(it["key"])
+        if c is None or it["key"].startswith("example:"):
+            continue
+        src = read_text(it["path"])
+        u = cm.usage_of(src, inv)
+        _decl, walls, _detail = cm.script_walls(c, u, src, inv)
+        pairs.append((cm.transfers_fully(c, u, src), walls))
+    counts = cm.sole_drop_counts(pairs)
+    # ⛔ only the NAMED reasons by name: another drop key can carry a script's own identifier (`fn:<name>`)
+    sole = {r: counts.get(r, 0) for r in CLEAR_SUMMARY_REASONS}
+    sole["other drop reasons"] = sum(n for r, n in counts.items() if r not in CLEAR_SUMMARY_REASONS)
+    return {"scripts": len(pairs), "notClean": sum(1 for cl, _ in pairs if not cl), "soleDrop": sole}
+
+
+def cmd_clear_summary(a):
+    items = json.load(open(a.items, encoding="utf-8"))
+    out = []
+    for lane_dir in a.lanes:
+        rows = {}
+        p = os.path.join(lane_dir, "census.jsonl")
+        if os.path.exists(p):
+            for l in open(p, encoding="utf-8"):
+                if l.strip():
+                    d = json.loads(l)
+                    rows[d["key"]] = d
+        s = clear_summary(items, rows, json.load(open(a.ref, encoding="utf-8")))
+        out.append("sole drop blockers, %s: %d scripts, %d not clean; %s" % (
+            os.path.basename(os.path.normpath(lane_dir)), s["scripts"], s["notClean"],
+            ", ".join("`%s` %d" % kv for kv in s["soleDrop"].items())))
+    print("\n\n".join(out))
+
+
 def main(argv=None):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1013,6 +1057,11 @@ def main(argv=None):
     p.add_argument("--demand", default=None)
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("clear-summary")
+    p.add_argument("--items", required=True)
+    p.add_argument("--ref", required=True)
+    p.add_argument("--lanes", nargs="+", required=True, help="lane directories holding census.jsonl")
+    p.set_defaults(fn=cmd_clear_summary)
     a = ap.parse_args(argv)
     for k in ("cache", "out"):
         v = getattr(a, k, None)

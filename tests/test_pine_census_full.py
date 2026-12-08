@@ -225,3 +225,51 @@ def test_the_workflow_uploads_only_the_sealed_envelope():
         assert lines[i].strip().startswith('--out "$RUNNER_TEMP/out/') and "census_full.py seal" in lines[i - 1], (
             "only `census_full.py seal` writes into the uploaded directory (line %d)" % (i + 1))
     assert "on:\n  push:\n    branches: ['census-full/run/**']\n    paths: ['ci/census-full/run.json']" in text
+
+
+# ── the clear step summary: per-reason SOLE-blocker counts, counts only (2026-12-07) ──────────────────
+def test_sole_drop_counts_is_the_maps_sole_rule():
+    from tools.pine_coverage import coverage_map as cm
+    rows = [
+        (False, {("drop", "loop:empty")}),                          # sole
+        (False, {("drop", "loop:empty")}),                          # sole
+        (False, {("drop", "update:props")}),                        # sole
+        (False, {("drop", "loop:empty"), ("item", "ta.sma")}),      # two walls: not sole
+        (True, {("drop", "update:props")}),                         # clean: not a blocker
+        (False, {("item", "ta.sma")}),                              # sole, but not a drop
+    ]
+    assert cm.sole_drop_counts(rows) == {"loop:empty": 2, "update:props": 1}
+
+
+def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, capsys):
+    from tools.pine_coverage import coverage_map as cm
+    walls = {"a": {("drop", "loop:empty")}, "b": {("drop", "fn:mySecretHelper")}, "c": {("drop", "update:props")},
+             "d": {("drop", "loop:empty"), ("item", "x")}}
+    items = []
+    for k in walls:
+        (tmp_path / (k + ".pine")).write_text("//@version=6\nindicator('%s')\nplot(close)\n" % k, encoding="utf-8")
+        items.append({"key": "ecosystem:" + k, "path": str(tmp_path / (k + ".pine")), "cap": 8})
+    items.append({"key": "example:z", "path": str(tmp_path / "a.pine"), "cap": 1})
+    lane = tmp_path / "prod"
+    lane.mkdir()
+    (lane / "census.jsonl").write_text("".join(json.dumps({"key": i["key"], "src": "plot(close) // a held line"}) + "\n"
+                                               for i in items), encoding="utf-8")
+    (tmp_path / "items.json").write_text(json.dumps(items), encoding="utf-8")
+    (tmp_path / "ref.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(cm, "script_walls", lambda c, u, src, inv: ("indicator", set(walls[c["key"].split(":")[1]]), []))
+    monkeypatch.setattr(cm, "transfers_fully", lambda c, u, src: False)
+    cf.main(["clear-summary", "--items", str(tmp_path / "items.json"), "--ref", str(tmp_path / "ref.json"),
+             "--lanes", str(lane)])
+    out = capsys.readouterr().out
+    assert "prod: 4 scripts, 4 not clean" in out, out
+    assert "`loop:empty` 1" in out and "`update:props` 1" in out and "`other drop reasons` 1" in out, out
+    assert "mySecretHelper" not in out and "held line" not in out and "ecosystem:" not in out
+
+
+def test_the_clear_summary_runs_before_the_seal_and_its_errors_are_sealed():
+    text = WORKFLOW.read_text(encoding="utf-8").replace("\r\n", "\n")
+    seal = text.index("- name: Seal the rows to the operator's public key")
+    step = text[seal:text.index("- uses: actions/upload-artifact@v4", seal)]
+    assert step.index("census_full.py clear-summary") < step.index("census_full.py seal"), "computed before sealing"
+    assert '"$W/clear_summary.err"' in step.split("census_full.py seal", 1)[1], "its stderr is sealed, never logged"
+    assert 'cat "$W/clear_summary.md" >> "$GITHUB_STEP_SUMMARY"' in step
