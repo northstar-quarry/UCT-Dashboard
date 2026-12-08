@@ -454,6 +454,8 @@ def agent_turn_step(body: StepIn, user: dict = Depends(require_admin_dark)):
     if not entry or entry[1] != str(user["id"]):
         raise HTTPException(status_code=404, detail="No step is waiting for that turn.")
     res = body.model_dump()
+    if res.get("asked") is not True:
+        res.pop("asked", None)                         # ONE QUESTION A TURN: only a step a screen asked about carries it
     refs = _study_refs(res.pop("study_refs", None))
     if refs:
         res["study_refs"] = refs

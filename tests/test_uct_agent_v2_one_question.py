@@ -62,3 +62,12 @@ def test_the_step_result_model_carries_asked():
     b = rx.StepIn(turnId="t", id="s1", status="refused", refusal="x", asked=True)
     assert b.model_dump()["asked"] is True
     assert rx.StepIn(turnId="t", id="s1", status="done").model_dump()["asked"] is None
+
+
+from tests.test_uct_agent_s4_router_refs import _post_step, app  # noqa: E402,F401  (the router step endpoint + its fixture)
+
+
+def test_the_step_endpoint_passes_asked_true_through_and_drops_it_otherwise(app):  # noqa: F811
+    assert _post_step(app, {"status": "refused", "refusal": "x", "asked": True})["asked"] is True
+    for body in ({"status": "refused", "refusal": "x"}, {"status": "refused", "refusal": "x", "asked": False}):
+        assert "asked" not in _post_step(app, body)
