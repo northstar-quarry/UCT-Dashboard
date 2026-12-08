@@ -69,7 +69,8 @@ def _js(source: str) -> List[str]:
         kind = (_OUTPUT_TYPE.search(body) or [None, "line"])[1]       # an output with no type is a line
         style = _OUTPUT_STYLE.search(body)
         if (kind in ("line", "histogram") and style and style.group(1).lower() != "solid"
-                and not drawn("line.dash", "js")):
+                and (kind == "histogram" or not drawn("line.dash", "js")
+                     or style.group(1) not in table()["lineStyles"])):
             out.append(_say("line.dash", name=key, value=style.group(1)))
         shape = _OUTPUT_SHAPE.search(body)
         if (kind == "marker" and shape and shape.group(1) not in marker_shapes()

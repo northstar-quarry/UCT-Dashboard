@@ -68,11 +68,11 @@ def _range_js(outputs):
 
 
 def test_J_a_style_the_chart_does_not_draw_is_said_in_the_edit_reply(conv, clean_env, model, lane):
-    dotted = ew.RANGE_JS.replace("outputs: { r: {} }", "outputs: { r: { color: '#7e57c2', style: 'dotted' } }")
-    model([ew.writes_js(dotted, reply="The range line is now purple and dotted.")])
-    r = ew.ask(conv, "make the line dotted and purple", script=ew.CARRIED_JS, accepts=ew.ACCEPTS_JS)
-    assert r["ok"] is True and r["turn"] == "js" and r["script"]["source"] == dotted
-    assert "The r line is drawn solid, not dotted" in r["reply"]
+    wavy = ew.RANGE_JS.replace("outputs: { r: {} }", "outputs: { r: { color: '#7e57c2', style: 'wavy' } }")
+    model([ew.writes_js(wavy, reply="The range line is now purple and wavy.")])
+    r = ew.ask(conv, "make the line wavy and purple", script=ew.CARRIED_JS, accepts=ew.ACCEPTS_JS)
+    assert r["ok"] is True and r["turn"] == "js" and r["script"]["source"] == wavy
+    assert "The r line is drawn solid, not wavy" in r["reply"]
 
 
 def test_J_a_marker_shape_the_chart_does_not_draw_is_said():

@@ -543,6 +543,11 @@ function __run(IN) {
     if (od.barColor === true) m3.barColor = true;
     // (2026-12-04, capability matrix B0060) a marker's own shape: one of the four the chart draws
     if (t3 === "marker" && __SHAPES.indexOf(String(od.shape)) >= 0) m3.shape = String(od.shape);
+    // (2026-12-07, visual plan step 3) a line's own dash style and a line or histogram's own width, as the chart draws them
+    var ls3 = od.style !== undefined ? od.style : od.lineStyle;
+    // (a level with no style keeps the chart's own dashed guide; a line with none stays solid)
+    if (__LINE_STYLES.indexOf(String(ls3)) > (t3 === "hline" ? -1 : 0) && (t3 === "line" || t3 === "hline")) m3.lineStyle = String(ls3);
+    if ((t3 === "line" || t3 === "histogram") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
     if (t3 === "fill") m3.between = [String(od.between[0]), String(od.between[1])];
     if (t3 === "hline") m3.price = od.price;
     if (od.color !== undefined && (od.barColor === true || t3 === "fill" || t3 === "background")) m3.color = __colour(od.color, "outputs." + keys[k3] + ".color");

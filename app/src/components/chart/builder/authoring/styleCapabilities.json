@@ -5,6 +5,7 @@
   "markerShapes": ["circle", "square", "arrowUp", "arrowDown"],
   "markerShapeWords": {"circle": "a circle", "square": "a square", "arrowUp": "an up arrow", "arrowDown": "a down arrow"},
   "markerShapePlurals": {"circle": "circles", "square": "squares", "arrowUp": "up arrows", "arrowDown": "down arrows"},
+  "lineStyles": ["solid", "dashed", "dotted"],
   "markerPositions": ["aboveBar", "belowBar", "inBar"],
   "pineMarkerShapes": {
     "shape.circle": {"shape": "circle", "approx": false},
@@ -29,7 +30,7 @@
   },
   "rows": [
     {"id": "line.dash", "feature": "a plotted line's dashed or dotted style",
-     "formula": "Y", "pine": "Y", "js": "N",
+     "formula": "Y", "pine": "Y", "js": "Y",
      "said": "The {name} line is drawn solid, not {value}: a plotted line's style is not drawn here (a dashed or dotted style is for a drawn line)."},
     {"id": "marker.shape", "feature": "a marker's shape",
      "formula": "Y", "pine": "P", "js": "P",

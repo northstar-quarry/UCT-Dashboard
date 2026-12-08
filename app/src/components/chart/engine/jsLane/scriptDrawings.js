@@ -52,7 +52,9 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const label = o.label || key
     const base = { key, label, ...(o.color ? { color: o.color } : {}) }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
-      const style = o.type === 'histogram' ? { style: 'histogram' } : { style: 'line', width: 2 }
+      // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
+      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}) }
+        : { style: 'line', width: o.width || 2, ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) }
       if (o.barColor === true) {
         plots.push({ ...base, ...style, ...packed(`${key}__color`) }, hidden(`${key}__color`, `${label} colour`))
       } else plots.push({ ...base, ...style })
@@ -82,7 +84,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       plots.push(hidden(key, label))
       paints.push({ kind: 'bgcolor', title: label, ...packed(key) })
     } else if (o.type === 'hline') {
-      plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}) })
+      plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}),
+        ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })
     } else {
       plots.push({ ...base, style: 'line', width: 2 })
     }

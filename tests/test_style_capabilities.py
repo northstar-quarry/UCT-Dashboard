@@ -18,15 +18,18 @@ def test_every_row_has_every_lane():
 
 
 def test_js_lane_says_a_dotted_line_and_an_undrawn_shape():
-    src = "outputs: { r: { type: 'line', style: 'dotted' }, up: { type: 'marker', shape: 'star' } }"
+    src = "outputs: { r: { type: 'line', style: 'wavy' }, up: { type: 'marker', shape: 'star' } }"
     said = sjs.undrawn_styles(src)
-    assert said[0].startswith("The r line is drawn solid, not dotted")
+    assert said[0].startswith("The r line is drawn solid, not wavy")
     assert "The up markers are drawn as arrows, not star" in said[1]
 
 
 def test_js_lane_CONTROL_drawn_styles_say_nothing():
     src = "outputs: { r: { type: 'line', style: 'solid' }, m: { type: 'marker', shape: 'circle' } }"
     assert sjs.undrawn_styles(src) == []
+    # (step 3) the JS lane now draws a line dashed or dotted, so neither is said
+    for style in ("dashed", "dotted"):
+        assert sjs.undrawn_styles("outputs: { r: { type: 'line', style: '%s' } }" % style) == []
 
 
 def test_pine_lane_says_a_substituted_shape_and_a_pane_location():
