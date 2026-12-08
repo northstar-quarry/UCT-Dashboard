@@ -215,7 +215,7 @@ def test_journal_and_community_STAY_null_here(auth_client):
 # — the FIRST tier of `engine.get_uct20_portfolio_data()` — to stay off that
 # function's network tail, and skipped the middle tier, which is the only one
 # that is reliably warm. Nothing on the pod warms `uct20_portfolio` (it is not
-# in `main.py::_warm_dashboard_caches`, and `/api/push` INVALIDATES it every
+# in `main.py`'s boot dashboard warm chain, and `/api/push` INVALIDATES it every
 # morning), while `wire_data` — which carries the whole portfolio — is seeded
 # into the cache at boot from `/data/wire_data.json`. So the door filled only
 # when an unrelated request had already re-derived the key: a coin flip,
