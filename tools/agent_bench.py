@@ -1691,6 +1691,10 @@ def fixture_gate(ma: dict, mb: dict, head: dict) -> list:
     return changed
 
 
+#: follow-on (v2 structured ask): the product's tool name (api/services/uct_agent/turn_v2.ASK_TOOL), offered only with the flag on
+V2_ASK_TOOL = "ask_member"
+
+
 class _O:
     def __init__(self, **kw):
         self.__dict__.update(kw)
@@ -1788,6 +1792,13 @@ class Model:
                     for i, o in enumerate(ops)]
             return _O(content=uses, stop_reason="tool_use", usage=zero)
         q = plan.get("question") or {}
+        # follow-on (v2 structured ask): a clarify plan is asked through the product's ask_member tool WHEN THE REQUEST OFFERS
+        # IT (UCT_AGENT_V2_ASK_ENABLED on) — the question and its choices, as a model would; otherwise its text, as before
+        offered = {t.get("name") for t in kw.get("tools") or [] if isinstance(t, dict)}
+        if not ops and V2_ASK_TOOL in offered and (plan.get("disposition") == "clarify" or q.get("text")):
+            choices = [c if isinstance(c, str) else str((c or {}).get("label") or "") for c in q.get("choices") or []]
+            ask = {"question": q.get("text") or plan.get("reply") or "", "choices": [c for c in choices if c]}
+            return _O(content=[_O(type="tool_use", id=f"toolu_or{n}_ask", name=V2_ASK_TOOL, input=ask)], stop_reason="tool_use", usage=zero)
         text = plan.get("reply") or q.get("text") or "Done."
         return _O(content=[_O(type="text", text=text)], stop_reason="end_turn", usage=zero)
 
@@ -2128,7 +2139,9 @@ def git_head(root: str | None = None) -> str:
 # and the vitest child both read this process's environment.
 # batch 8g (#4149): + UCT_AGENT_CARRYOVER (carry-over tools) and UCT_AGENT_CHOOSE_LINES (tool-choice catalog lines), both
 # default OFF in the product; the same rules: popped always, "1" only when given, recorded in server_flags_set.
-SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES")
+# follow-on (v2 structured ask, #V2ASK): + UCT_AGENT_V2_ASK_ENABLED (planner v2's ask_member tool), default OFF, the same rules
+SERVER_FLAG_ALLOW = ("UCT_AGENT_PLAN_REPAIR", "UCT_AGENT_ASKED_FOR", "UCT_AGENT_CARRYOVER", "UCT_AGENT_CHOOSE_LINES",
+                     "UCT_AGENT_V2_ASK_ENABLED")
 _CODE_RE = re.compile(r"[a-z][a-z0-9_.:-]{0,47}")
 
 
