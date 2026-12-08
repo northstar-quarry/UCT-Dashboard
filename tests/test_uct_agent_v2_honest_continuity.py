@@ -6,7 +6,7 @@ Every model reply is SCRIPTED and every browser result is scripted: no network, 
     completed step of the same action on the same target (or after a no-ref target) resolves it; a declined card is not listed;
   * the LAST allowed round sends tool_choice none (the model writes its own reply); a round cap reached on refusals says so;
   * a timeout settles the results that came back before it;
-  * CONTINUITY: v1's conversation_memory paragraph is ONE shared constant in both prompts; v2 step events carry the chat id.
+  * CONTINUITY: v2 step events carry the chat id; v1's conversation_memory paragraph is ONE shared constant.
 Scenario names (S1, S2b, S3, S3b, S4) are the probe's (C:/w/pl-notes/V2FUND-1208/probe_server.py)."""
 from __future__ import annotations
 
@@ -264,13 +264,12 @@ def test_a_DECLINED_card_is_the_members_own_choice_never_a_not_done_line_but_a_F
 
 
 # ── continuity ────────────────────────────────────────────────────────────────────────────────
-def test_the_conversation_memory_paragraph_is_ONE_constant_in_v1_and_in_both_v2_layouts(monkeypatch):
+def test_the_conversation_memory_paragraph_is_ONE_shared_constant_inside_v1s_prompt():
+    # (its v2 inclusion waits on the flagship $ growth room, an owner number: tests/test_uct_agent_v2_cost_measure.py; the
+    # inclusion commit is on agent/pl/v2-fund-memrule)
     rule = turn.CONVERSATION_MEMORY_RULE
     assert rule.startswith("<workspace_context> may carry `conversation_memory`") and "question_set_aside" in rule
     assert turn._SYSTEM_TAIL.count(rule) == 1
-    assert v2._start("hi", CTX, [], CAPS, None, None, None, None, None)["system"][0]["text"].count(rule) == 1
-    monkeypatch.setenv(v2.TOOLS_ENV, "search")
-    assert v2._start("hi", CTX, [], CAPS, None, None, None, None, None)["system"][0]["text"].count(rule) == 1
 
 
 @pytest.fixture
