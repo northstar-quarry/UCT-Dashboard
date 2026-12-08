@@ -388,7 +388,8 @@ def test_every_recipe_in_the_file_is_served_and_only_served_ones_are_ever_handed
     served = pa.recipes()
     # (2026-12-08) a recipe the folder's index WITHHOLDS (its reason in `withheld`) is the one kind not served
     withheld = [r["id"] for r in RECIPES_DOC["recipes"] if r.get("withheld")]
-    assert withheld == ["rob-booker-ziv-ghost-pivots"] and all(
+    # (ghost pivots, withheld for sharing market-structure's boilerplate, was redesigned and is served again)
+    assert withheld == [] and all(
         r["served"] is False for r in RECIPES_DOC["recipes"] if r.get("withheld"))
     assert len(served) == len(RECIPES_DOC["recipes"]) - len(withheld) >= 12, (
         "a recipe in the folder stopped running: fix it or remove it")

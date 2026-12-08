@@ -492,10 +492,10 @@
   },
   {
    "slug": "rob-booker-ziv-ghost-pivots",
-   "status": "script-gap",
-   "via": "script",
+   "status": "covered",
+   "recipe": "rob-booker-ziv-ghost-pivots",
    "capture": "needed",
-   "note": "2026-12-08: its recipe is withheld (shares pivot boilerplate with market-structure, pending a distinct design)"
+   "note": "recipe redesigned 2026-12-08 (own swing helper and ghost projection, no longer market-structure's pivot boilerplate) and served again: reference-checked, capture pending"
   },
   {
    "slug": "rsi-divergence-indicator",

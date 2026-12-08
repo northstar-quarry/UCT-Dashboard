@@ -69,9 +69,9 @@ def test_a_covered_builtin_resolves_to_a_name_uct_holds():
 def test_a_recipe_covered_builtin_that_is_new_says_its_capture_is_pending():
     """The seven recipes written for TradingView built-ins on 2026-12-07 are reference-checked, capture pending."""
     new = [o for o in INV["builtins"] if o.get("recipe") and o.get("capture") == "needed"]
-    # (2026-12-08) 6, was 7: ghost pivots' recipe is withheld (assistantRecipes/index.json `withheld`), so its
-    # built-in is a script gap again until a distinct design is served
-    assert len(new) == 6, [o["slug"] for o in new]
+    # (2026-12-08) 7 again: ghost pivots' recipe was withheld (6) until its redesign gave it its own swing helper
+    # and ghost projection; served again, its built-in is covered again
+    assert len(new) == 7, [o["slug"] for o in new]
     for o in new:
         assert "capture pending" in o["note"], o
         r = next(r for r in RECIPES["recipes"] if r["id"] == o["recipe"])

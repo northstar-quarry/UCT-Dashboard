@@ -367,10 +367,9 @@
     "rob booker ziv ghost pivots",
     "rob booker ghost pivots"
    ],
-   "shows": "UCT's reading (TradingView's page gives no formula): the last confirmed pivot high and pivot low (5 bars either side, known 5 bars late) are held as levels in `var` until a close goes through them, then the level is cleared until the next pivot. TradingView's built-in of this name, reference-checked, capture pending (no TradingView equality claimed until a capture grades it)",
+   "shows": "UCT's reading: TradingView gives no formula for this built-in, so the rules are UCT's, not TradingView's. A swing high (low) is a bar whose high (low) is the highest (lowest) of the 5 bars either side (`ta.highest`/`ta.lowest` over 11 bars, ties count), known 5 bars late. Each new swing casts a ghost: 2 x this swing minus the previous swing of its side (where the next swing lands if the step repeats), held in `var` until a close reaches it. Plotted as circles. TradingView's built-in of this name, reference-checked against a hand calculation, capture pending (no TradingView equality claimed until a capture grades it)",
    "chart": "daily",
-   "file": "rob-booker-ziv-ghost-pivots.pine",
-   "withheld": "shares pivot boilerplate with market-structure, pending a distinct design"
+   "file": "rob-booker-ziv-ghost-pivots.pine"
   },
   {
    "id": "time-weighted-average-price",
