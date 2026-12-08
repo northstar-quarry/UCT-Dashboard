@@ -13048,6 +13048,17 @@ export class Resolver {
     if (bound && bound.kind === 'state' && this.stateBuilds.length
         && bound.seed === this.stateBuilds[this.stateBuilds.length - 1]) return node.n - 1
     if (!bound || bound.kind !== 'expr') return null
+    // ⭐⭐ pinecov (2026-12-08) — `v[k]` IN A LATER, GUARDED REASSIGNMENT. In
+    // `if a` / `v := high` then `if b` / `v := high > v[1] ? high : v[1]`, the
+    // second `:=` reads `v` through `reassignState`'s inner binding, whose node is
+    // the FIRST block's update (a `?:`), not a `selfref`. The read answered null
+    // and fell through to "the whole accumulator, offset", which re-entered the
+    // build it sat in until `pine:timeout` (a drawing's `update:props` drop).
+    // TradingView commits history at the END of a bar, so `v[k]` is still the
+    // value k bars back, whatever this bar wrote before: `self[k - 1]`.
+    const of = bound.stateOf
+    if (of && of.kind === 'state' && this.stateBuilds.length
+        && of.seed === this.stateBuilds[this.stateBuilds.length - 1]) return node.n - 1
     return bound.node && bound.node.type === 'selfref' ? node.n - 1 : null
   }
 
