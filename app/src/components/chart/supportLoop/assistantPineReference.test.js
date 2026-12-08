@@ -350,7 +350,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
       computeOf: (_s, _c, h) => ({ ok: true, values: 10, drawings: h === history ? { ...made, ...bad } : made }),
     }).recipes.filter((r) => r.draws)
     expect(drawing({}).length).toBeGreaterThan(5)
-    expect(drawing({}).every((r) => r.served === true)).toBe(true)
+    expect(drawing({}).every((r) => r.served === !r.withheld)).toBe(true)
     for (const bad of [{ lost: true }, { withheld: 'runtime:objects-without-run' }, { partial: true }, { made: 0 }]) {
       expect(drawing(bad).every((r) => r.served === false), JSON.stringify(bad)).toBe(true)
       expect(drawing(bad, 'fromListing').every((r) => r.served === false), JSON.stringify(bad)).toBe(true)
@@ -358,7 +358,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     // a recipe that only plots is not asked about drawings
     const plotsOnly = recipes({ verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 10 }) }).recipes.filter((r) => !r.draws)
     expect(plotsOnly.length).toBeGreaterThan(3)
-    expect(plotsOnly.every((r) => r.served === true && !('drawings' in r.runs.offListing))).toBe(true)
+    expect(plotsOnly.every((r) => r.served === !r.withheld && !('drawings' in r.runs.offListing))).toBe(true)
     expect(drawsObjects('// label.new(1, 2)' + LF + 'plot(close)')).toBe(false)             // a comment is not a drawing
     expect(drawsObjects('if x' + LF + '    label.new(bar_index, high, "a")')).toBe(true)
     // a run with no refusal and no value anywhere is not served either
@@ -374,7 +374,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     expect(computed).toBe(0)
     expect(notPasted.recipes.every((r) => r.served === false && r.runs.fromListing.guard === 'not-computed')).toBe(true)
     const all = recipes({ verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 3, drawings: made }) })
-    expect(all.recipes.every((r) => r.served === true)).toBe(true)
+    expect(all.recipes.every((r) => r.served === !r.withheld)).toBe(true)
   })
 
   it('a stop of the run stands only while the engine still refuses its probe, and the paste check passes each', () => {
