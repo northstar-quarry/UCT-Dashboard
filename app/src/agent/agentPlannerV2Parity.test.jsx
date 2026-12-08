@@ -30,6 +30,9 @@ import { replay, checkExpect, fullState } from './qa/capabilityRegression/testin
 import { routedNames } from './qa/capabilityRegression/testing/route'
 import { groupOfAction } from './routing'
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
+import { _resetScreenerCache } from './capabilities/screener'
+import { _resetRecentlyDeleted } from './capabilities/recentlyDeleted'
+import { loadIndicatorAlerts, _resetIndicatorAlertCache } from './capabilities/indicatorAlerts'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 await registerCatalog()
@@ -127,8 +130,14 @@ async function replayV2({ board: boardName = 'ONE', steps, seed = {} }, label) {
     return typeof item === 'function' ? item(c) : item
   }
   const script = Array.from({ length: 64 }, () => dispatch)
+  // ISOLATION (12-08): the SAME per-case resets run.jsx replay() does for v1. The module-level caches (saved screens,
+  // Recently deleted, indicator alerts) otherwise carry one case's state into the next ("Old Breakouts is already back")
+  _resetScreenerCache()                               // before the panel mounts (it reads the saved screens on open)
   if (/_GEOM$/.test(boardName)) await loadGeometry()  // a board on the product's own geometry, as run.jsx replay() loads it
   const m = mountCase(boardName, { seed, stepScript: script })
+  _resetScreenerCache()                               // module-level: each case reads its own saved screens
+  _resetRecentlyDeleted()                             // and its own Recently deleted
+  if (m.h.indicatorAlerts) { _resetIndicatorAlertCache(); await loadIndicatorAlerts(m.h, { force: true }) }
   // the catalog was registered under a v1 config (registerCatalog): re-read it from this case's server, which says v2
   _resetAgentConfig()
   await loadAgentConfig()
