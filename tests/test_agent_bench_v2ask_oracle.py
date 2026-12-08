@@ -103,3 +103,40 @@ def test_target_roles_flag_is_allowlisted_and_forwarded_to_the_panel_in_both_arm
     src = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
     assert "env.UCT_AGENT_TARGET_ROLES_ENABLED === '1')) {" in src
     assert "if (s.target_roles === true) srvCfg = { ...srvCfg, target_roles: true }" in src
+
+
+
+# ── follow-on (declared roles, option 3): the oracle replays a DECLARED plan ───────────────────────────────────────────────
+def _v1kw(with_roles):
+    props = {"disposition": {}, "reply": {}, "question": {}, "ops": {}, "unsupported_category": {}, "research": {}, "title": {}}
+    if with_roles:
+        props["roles"] = {}
+    return {"model": "claude-haiku-4-5", "messages": [], "system": "chart.setTimeframe",
+            "output_config": {"format": {"schema": {"properties": props}}}}
+
+
+def test_v1_oracle_carries_the_plans_declared_reference_when_the_schema_offers_roles():
+    import json as _j
+    plan = {"disposition": "apply", "ops": [{"action": "chart.setTimeframe", "target": "c2", "args": {"timeframe": "W"}}], "roles": {"reference": "c1"}}
+    m = _model(plan)
+    m.oracle_groups = {}
+    m.item_rec = lambda: {}
+    env = _j.loads(m.oracle_reply(_v1kw(True)).content[0].text)
+    assert env["roles"] == {"reference": "c1"}
+    m2 = _model({k: v for k, v in plan.items() if k != "roles"}); m2.oracle_groups = {}; m2.item_rec = lambda: {}
+    assert _j.loads(m2.oracle_reply(_v1kw(True)).content[0].text)["roles"] is None          # offered, none declared: null
+    m3 = _model(plan); m3.oracle_groups = {}; m3.item_rec = lambda: {}
+    assert "roles" not in _j.loads(m3.oracle_reply(_v1kw(False)).content[0].text)             # not offered: master's envelope
+
+
+def test_v2_oracle_step_input_carries_an_ops_declared_reference_only():
+    assert ab._v2_input({"target": "c2", "args": {"a": 1}, "reference": "c1"}) == {"target": "c2", "args": {"a": 1}, "reference": "c1"}
+    assert ab._v2_input({"target": "c2", "args": {"a": 1}}) == {"target": "c2", "args": {"a": 1}}
+
+
+def test_the_set_loader_accepts_a_declared_plan_and_the_overlay_resolves_its_labels():
+    import pathlib
+    src = (pathlib.Path(ab.REPO) / "tools/agent_bench.py").read_text(encoding="utf-8")
+    assert '{"disposition", "ops", "reply", "question", "roles"}' in src and '{"action", "target", "args", "reference"}' in src
+    ov = (pathlib.Path(ab.REPO) / "app/src/agent/qa/agentBench/bench.live.test.jsx").read_text(encoding="utf-8")
+    assert "roles: { reference: refOf(plan.roles.reference) }" in ov and "reference: refOf(plan.ops[i].reference)" in ov

@@ -162,7 +162,12 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
           if (log && env.BENCH_KEEP_CONTEXT === '1') log.contexts = [...(log.contexts || []), body.context || null]
           // ORACLE: this turn's correct plan, its symbolic targets ("$charts[0]", "$board" ...) resolved against THIS request's context
           const plan = turnIndex ? item.turns[turnIndex - 1]?.oracle_plan : null
-          await post('/bench/oracle', { plan: plan ? { ...plan, ops: resolveOps(plan.ops || [], body) } : null, groups: oracleGroups })
+          // follow-on (declared roles, option 3): a declared reference (the plan's `roles.reference`, an op's `reference`) is a chart
+          // label like any target, resolved against THIS request's context the same way
+          const refOf = (label) => (typeof label === 'string' && label ? resolveOps([{ target: label, args: {} }], body)[0].target : null)
+          const resolved = plan ? { ...plan, ops: resolveOps(plan.ops || [], body).map((o, i) => (plan.ops[i]?.reference ? { ...o, reference: refOf(plan.ops[i].reference) } : o)),
+            ...(plan.roles?.reference ? { roles: { reference: refOf(plan.roles.reference) } } : {}) } : null
+          await post('/bench/oracle', { plan: resolved, groups: oracleGroups })
           if (priorCid && !body.conversationId) { sent = JSON.stringify({ ...body, conversationId: priorCid }); priorCid = null }
         }
         const res = await nodeFetch(`${env.BENCH_URL}${u}`, { method: 'POST', body: sent,

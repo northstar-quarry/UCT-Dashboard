@@ -715,11 +715,12 @@ def validate_item(it, seen: set, catalog: dict) -> None:
                 raise Refused(f"{tw}: asof_run is {{date: YYYY-MM-DD, same_as: 'turn:<earlier turn>' | 'saved:<a setup saved screen>'}}")
         op_ = t.get("oracle_plan")
         if op_ is not None:
-            if not isinstance(op_, dict) or set(op_) - {"disposition", "ops", "reply", "question"} or not isinstance(op_.get("ops", []), list):
-                raise Refused(f"{tw}: oracle_plan is {{disposition?, ops, reply?, question?}}")
+            # (follow-on, declared roles: a plan may declare `roles: {reference}`, an op its `reference` — chart labels)
+            if not isinstance(op_, dict) or set(op_) - {"disposition", "ops", "reply", "question", "roles"} or not isinstance(op_.get("ops", []), list):
+                raise Refused(f"{tw}: oracle_plan is {{disposition?, ops, reply?, question?, roles?}}")
             for o in op_.get("ops") or []:
-                if not isinstance(o, dict) or set(o) - {"action", "target", "args"} or o.get("action") not in actions:
-                    raise Refused(f"{tw}: an oracle op is {{action, target, args}} with a catalogue action")
+                if not isinstance(o, dict) or set(o) - {"action", "target", "args", "reference"} or o.get("action") not in actions:
+                    raise Refused(f"{tw}: an oracle op is {{action, target, args, reference?}} with a catalogue action")
         say = t.get("say")
         if not isinstance(say, str) or not say.strip() or len(say) > 400:
             raise Refused(f"{tw}: say must be 1-400 characters")
@@ -1691,6 +1692,15 @@ def fixture_gate(ma: dict, mb: dict, head: dict) -> list:
     return changed
 
 
+def _v2_input(o: dict) -> dict:
+    """follow-on (declared roles, option 3): one oracle op as a v2 step input — {target, args}, plus the op's own declared
+    `reference` when it carries one (the product reads it only on a chart-writing tool with the flag on)."""
+    inp = {"target": o.get("target") or "", "args": o.get("args") or {}}
+    if isinstance(o.get("reference"), str) and o["reference"]:
+        inp["reference"] = o["reference"]
+    return inp
+
+
 #: follow-on (v2 structured ask): the product's tool name (api/services/uct_agent/turn_v2.ASK_TOOL), offered only with the flag on
 V2_ASK_TOOL = "ask_member"
 
@@ -1811,11 +1821,11 @@ class Model:
         # same step calls ONCE (a confident, correct model insisting); a second refusal ends the turn in text, as before
         step_names = [o["action"].replace(".", "__") for o in ops]
         if ops and last and set(last) <= set(step_names) and self._v2_target_checked(kw) and self._v2_step_rounds(kw, step_names) == 1:
-            uses = [_O(type="tool_use", id=f"toolu_or{n}_r{i}", name=o["action"].replace(".", "__"), input={"target": o.get("target") or "", "args": o.get("args") or {}})
+            uses = [_O(type="tool_use", id=f"toolu_or{n}_r{i}", name=o["action"].replace(".", "__"), input=_v2_input(o))
                     for i, o in enumerate(ops)]
             return _O(content=uses, stop_reason="tool_use", usage=zero)
         if ops and last == ["load_actions"]:
-            uses = [_O(type="tool_use", id=f"toolu_or{n}_{i}", name=o["action"].replace(".", "__"), input={"target": o.get("target") or "", "args": o.get("args") or {}})
+            uses = [_O(type="tool_use", id=f"toolu_or{n}_{i}", name=o["action"].replace(".", "__"), input=_v2_input(o))
                     for i, o in enumerate(ops)]
             return _O(content=uses, stop_reason="tool_use", usage=zero)
         q = plan.get("question") or {}
@@ -1855,6 +1865,11 @@ class Model:
         env = {"disposition": plan.get("disposition") or ("apply" if plan.get("ops") else "answer"), "reply": plan.get("reply") or "",
                "question": q, "ops": [{"action": o["action"], "target": o.get("target") or "", "args": o.get("args") or {}} for o in plan.get("ops") or []],
                "unsupported_category": None, "research": None, "title": None}
+        # follow-on (declared roles, option 3): the schema offers `roles` (UCT_AGENT_TARGET_ROLES_ENABLED) — the oracle plan's own
+        # declaration when it carries one, else null (required-but-nullable, as a model must answer)
+        if "roles" in props:
+            r = plan.get("roles")
+            env["roles"] = {"reference": r["reference"]} if isinstance(r, dict) and isinstance(r.get("reference"), str) else None
         # batch 8h: a model can name only a group its request's schema ENUMERATES (the UNSELECTED groups; no field = none).
         # A missing action whose group is not in that enum (already offered, so the action is not served under this arming,
         # or no group at all) is NOT OFFERED: recorded, and the oracle answers inside the schema. Never an off-schema
