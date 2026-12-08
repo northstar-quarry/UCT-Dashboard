@@ -955,8 +955,7 @@ def clear_summary(items, rows, ref):
     sole = {r: counts.get(r, 0) for r in CLEAR_SUMMARY_REASONS}
     sole["other drop reasons"] = sum(n for r, n in counts.items() if r not in CLEAR_SUMMARY_REASONS)
     # the keys behind the counts, for the SEALED file only (`--keys-out`): script key -> its sole drop reason
-    sole_keys = {k: next(iter(w))[1] for k, (cl, w) in zip(keys, pairs)
-                 if not cl and len(w) == 1 and next(iter(w))[0] == "drop"}
+    sole_keys = {k: r for k, r in ((k, cm.sole_drop_of(cl, w)) for k, (cl, w) in zip(keys, pairs)) if r}
     return {"scripts": len(pairs), "notClean": sum(1 for cl, _ in pairs if not cl), "soleDrop": sole,
             "soleKeys": sole_keys}
 

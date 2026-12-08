@@ -235,6 +235,7 @@ def test_sole_drop_counts_is_the_maps_sole_rule():
         (False, {("drop", "loop:empty")}),                          # sole
         (False, {("drop", "update:props")}),                        # sole
         (False, {("drop", "loop:empty"), ("item", "ta.sma")}),      # two walls: not sole
+        (False, {("drop", "loop:empty"), ("drop", "update:props")}),  # two drops: not sole
         (True, {("drop", "update:props")}),                         # clean: not a blocker
         (False, {("item", "ta.sma")}),                              # sole, but not a drop
     ]
@@ -244,7 +245,7 @@ def test_sole_drop_counts_is_the_maps_sole_rule():
 def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, capsys):
     import coverage_map as cm   # the module object census_full imports (its own directory is on sys.path)
     walls = {"a": {("drop", "loop:empty")}, "b": {("drop", "fn:mySecretHelper")}, "c": {("drop", "update:props")},
-             "d": {("drop", "loop:empty"), ("item", "x")}}
+             "d": {("drop", "loop:empty"), ("drop", "update:props")}}
     items = []
     for k in walls:
         (tmp_path / (k + ".pine")).write_text("//@version=6\nindicator('%s')\nplot(close)\n" % k, encoding="utf-8")

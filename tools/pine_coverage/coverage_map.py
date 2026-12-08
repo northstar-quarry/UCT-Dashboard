@@ -641,15 +641,18 @@ def script_walls(c, u, src, inv):
     return decl, walls, detail
 
 
+def sole_drop_of(clean, walls):
+    """The drop reason that is a script's SOLE wall, else None: the map's own sole rule (a not-clean script with
+    exactly one wall, as `soleBlockerOf` below)."""
+    if clean or len(walls) != 1:
+        return None
+    kind, v = next(iter(walls))
+    return v if kind == "drop" else None
+
+
 def sole_drop_counts(rows):
-    """{drop reason: scripts it is the SOLE wall of} over [(clean, walls)], the map's own sole rule (a not-clean
-    script with exactly one wall, as `soleBlockerOf` below). Counts only: a reason is a census op key."""
-    out = collections.Counter()
-    for clean, walls in rows:
-        if not clean and len(walls) == 1:
-            kind, v = next(iter(walls))
-            if kind == "drop":
-                out[v] += 1
+    """{drop reason: scripts it is the SOLE wall of} over [(clean, walls)] (`sole_drop_of`)."""
+    out = collections.Counter(r for r in (sole_drop_of(c, w) for c, w in rows) if r)
     return dict(sorted(out.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
