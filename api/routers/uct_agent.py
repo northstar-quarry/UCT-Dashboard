@@ -337,6 +337,8 @@ class StepIn(BaseModel):
     result: Optional[Any] = None
     isolated: Optional[bool] = None
     added: Optional[list] = None                       # refs a DONE step created (a new chart): [{ref, kind, label}]
+    #: ONE QUESTION A TURN: a browser screen asked the member a question for this step (turn_v2._send_group ends the turn)
+    asked: Optional[bool] = None
     #: Research S4-1: the server result-store refs a STUDY step produced (rs:<turn>:<node>), never values. Validated
     #: and capped by `_study_refs`; the model's view of them is study.forward's, read from the caller's own store.
     study_refs: Optional[list] = None

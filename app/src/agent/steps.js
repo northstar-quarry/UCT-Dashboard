@@ -365,6 +365,7 @@ export function createStepRunner() {
     const { host, execute, tapRef } = deps
     const out = new Map()
     const run = []
+    let bodiesSeen = null                                // ONE QUESTION A TURN: what this group's records said (below)
     for (const ev of evs) {
       if (!getCapability(ev.action)?.query) active.changeSteps += 1
       let op = withSources({ action: ev.action, target: ev.target, args: ev.args || {} }, active.sources)
@@ -458,6 +459,7 @@ export function createStepRunner() {
           undoBefore: active.undoBefore, changeSteps: active.changeSteps }
         tapRef.current = []
       }
+      bodiesSeen = bodies
       const each = groupOutcomes(bodies, ops, res)
       if (active.stepRefs) {
         // each step from its OWN result (never the group's): ran = its own status is done; an explicit no-op is known only
@@ -476,7 +478,10 @@ export function createStepRunner() {
         if (o.status === 'done' && res.added && !addedSent) { out.set(r.ev.id, o); addedSent = true } else out.set(r.ev.id, o === res && res.added ? { ...res, added: undefined } : o)
       })
     }
-    for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id) })
+    // ONE QUESTION A TURN: a screen of this group put a QUESTION to the member (a `clarify-*` record): the result says so, and
+    // the server (with ask_member offered) ends the turn there — never a second question from the model in the same turn
+    const asked = (bodiesSeen || []).some(b => /^clarify/.test(String(b?.outcomeData?.kind || '')))
+    for (const ev of evs) await agentStepResult({ turnId: ev.turnId, id: ev.id, ...out.get(ev.id), ...(asked ? { asked: true } : {}) })
   }
 
   function onEvent(deps) {

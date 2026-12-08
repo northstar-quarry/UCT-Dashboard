@@ -10,7 +10,8 @@
 //
 //   const srv = installStepServer(p, [ { action, target: (c) => c.body.context.charts[0].ref, args, mode }, { reply: 'Done.' } ])
 //   … say('…') …  srv.results  srv.bodies  srv.resumes
-export function installStepServer(harness, script, { planner = 'v2', board = null } = {}) {
+// `askEndsTurn`: play turn_v2 with ask_member offered — a group whose result says `asked` ends the turn (an empty answer)
+export function installStepServer(harness, script, { planner = 'v2', board = null, askEndsTurn = false } = {}) {
   const prev = globalThis.fetch
   const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board }
   const enc = new TextEncoder()
@@ -74,8 +75,14 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       const w = srv.waiting || { left: 1, proposed: false }
       w.left -= 1
       w.proposed = w.proposed || body.status === 'proposed'
+      w.asked = w.asked || body.asked === true
       if (w.left > 0) return json({ ok: true })              // more results of this plan group to come
-      if (w.proposed) {
+      if (askEndsTurn && w.asked) {
+        srv.endedByAsk = (srv.endedByAsk || 0) + 1
+        srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: 70 + srv.idx, usage: {},
+          envelope: { disposition: 'answer', reply: '', question: null, ops: [], unsupported_category: null, planner: 'v2', steps: [] } })
+        srv.stream.close()
+      } else if (w.proposed) {
         srv.stream.emit({ t: 'paused', turnId: srv.turnId, id: body.id })
         srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: null, usage: {},
           envelope: { disposition: 'answer', reply: '', question: null, ops: [], unsupported_category: null, planner: 'v2', paused: true } })
