@@ -212,3 +212,25 @@ describe('one unit, very different sizes → separate panes (owner 2026-12-04)',
     expect(typicalSize([null, NaN])).toBeNull()
   })
 })
+
+describe('dragged pane sizes (owner 2026-12-08)', () => {
+  it('shares replace the weights and the price cap; a drag keeps both panes at the floor', async () => {
+    const { gridFor, validShares, dragShares, paneGaps, MIN_PANE_SHARE } = await import('./panels')
+    const panes = [{ unit: 'pct', weight: 3, keys: ['a'] }, { unit: 'index', weight: 1, context: true, keys: ['p'] }]
+    const def = gridFor(panes, { top: 5, bottom: 15, gap: 4 })
+    const own = gridFor(panes, { top: 5, bottom: 15, gap: 4, shares: [1, 1] })
+    expect(parseFloat(own[0].height)).toBeCloseTo(38, 1)               // (100 − 5 − 15 − 4) / 2
+    expect(parseFloat(own[1].height)).toBeCloseTo(38, 1)
+    expect(parseFloat(def[1].height)).toBeLessThan(parseFloat(own[1].height))   // the S&P pane can grow past its cap
+    expect(validShares([1], 1)).toBeNull()
+    expect(validShares([1, -1], 2)).toBeNull()
+    expect(validShares([1, 3], 2)).toEqual([0.25, 0.75])
+    expect(dragShares([0.5, 0.5], 0, 0.2)).toEqual([0.7, 0.30000000000000004])
+    expect(dragShares([0.5, 0.5], 0, 0.9)[1]).toBeCloseTo(MIN_PANE_SHARE)
+    expect(dragShares([0.5, 0.5], 0, -0.9)[0]).toBeCloseTo(MIN_PANE_SHARE)
+    const g = paneGaps(own)
+    expect(g.gaps).toHaveLength(1)
+    expect(g.gaps[0].y).toBeCloseTo(5 + 38 + 2, 1)                       // the middle of the gap
+    expect(g.shares).toEqual([0.5, 0.5])
+  })
+})
