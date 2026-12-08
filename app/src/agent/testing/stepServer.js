@@ -10,7 +10,7 @@
 //
 //   const srv = installStepServer(p, [ { action, target: (c) => c.body.context.charts[0].ref, args, mode }, { reply: 'Done.' } ])
 //   … say('…') …  srv.results  srv.bodies  srv.resumes
-export function installStepServer(harness, script, { planner = 'v2', board = null } = {}) {
+export function installStepServer(harness, script, { planner = 'v2', board = null, config = {} } = {}) {
   const prev = globalThis.fetch
   const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board }
   const enc = new TextEncoder()
@@ -61,7 +61,7 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url)
     const body = init.body ? JSON.parse(init.body) : null
-    if (u === '/api/agent/config') return json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner })
+    if (u === '/api/agent/config') return json({ stream: false, nl1: false, data: false, scan: false, data_kinds: [], news: false, planner, ...config })
     if (u === '/api/agent/turn/stream') {
       srv.bodies.push(body)
       const r = openStream()

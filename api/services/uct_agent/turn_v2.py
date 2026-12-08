@@ -66,6 +66,11 @@ ASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"
 #: target check for planner v2 (steps.js): an objection goes back to the MODEL as a refused step (a tool error), never a browser
 #: ask; a soft one may be insisted on once. The browser reads it from /api/agent/config `v2_target_check` (ABSENT while off).
 TARGET_CHECK_ENV = "UCT_AGENT_V2_TARGET_CHECK_ENABLED"
+#: V2 FAST-PATH YIELD (C:/w/pl-notes/V2-FASTPATH-INTERCEPTION-1208.md; DARK, default "all" = today): "yield" tells the
+#: browser (config `v2_fastpath`) that, under planner v2, its instant readers answer only the SAFE kinds (UCT's own
+#: controls, the agent's own Undo, guide follow-through, UI authoring, refusals) and every request they would INTERPRET
+#: goes to the v2 loop instead. Never read while the planner is v1. ⛔ Not armed anywhere: an owner decision.
+FASTPATH_ENV = "UCT_AGENT_V2_FASTPATH"
 #: what a soft objection the model INSISTS on becomes: "card" (DEFAULT, AUDIT-2 12-08: an approval card, v1-equivalent safety) or
 #: exactly "apply" (it runs as planned) — apply is an owner decision, never the default
 TARGET_CHECK_INSIST_ENV = "UCT_AGENT_V2_TARGET_CHECK_INSIST"
@@ -159,6 +164,11 @@ def turn_usd() -> float:
     """The same switch, default and parsing as v1's per-request cap (budget.turn_cap_usd)."""
     from api.services.uct_agent import budget
     return budget.turn_cap_usd()
+
+
+def fastpath_mode() -> str:
+    """"yield" only when UCT_AGENT_V2_FASTPATH says exactly that (any case, spaces trimmed); otherwise "all" (today)."""
+    return "yield" if os.environ.get(FASTPATH_ENV, "").strip().lower() == "yield" else "all"
 
 
 def target_check_mode() -> str | None:
