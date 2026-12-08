@@ -125,6 +125,7 @@ import { WidgetLookContext } from './density/WidgetSettingsSection'
 import WidgetSettingsWindow, { resetLabelFor } from './density/WidgetSettingsWindow'
 import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
+import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
 const RUM_BOARD_GLOBAL = '__uctRumBoard'
@@ -1951,7 +1952,23 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // The tab the open panel shows ('overlay' | 'rotation'), as the panel reports it (onTabChange); null while it is closed.
   const [compareTab, setCompareTab] = useState(null)
   // Replay mode: an ISO 'YYYY-MM-DD' cutoff — linked charts hide every bar after it.
-  const [replayCutoff, setReplayCutoff] = useState(null)
+  // ⭐ (owner 12-08, the replay step bar) ONE replay, three days:
+  //   cutoff — the day the charts show now (what every reader means by "the replay date"; ‹ › ← → and ▶ move it)
+  //   load   — the day the charts' windows were fetched to (an intraday `to=`): a step back never moves it, so a step
+  //            back is a re-filter of bars already held, never a fetch; it moves only past the loaded window
+  //   origin — the day the replay was started at (the Scanner's "Replaying" chip stays on its own day while it steps)
+  // Every writer that STARTS (or clears) a replay goes through setReplayCutoff (all three to one day, playback stopped);
+  // only stepReplayTo moves `cutoff` (and `load`) alone.
+  const [replay, setReplay] = useState(NO_REPLAY)
+  const replayCutoff = replay.cutoff
+  // Playback: the chart widget id whose chart drives ▶ (one chart steps; every linked chart follows the cutoff), or null.
+  const [replayPlayId, setReplayPlayId] = useState(null)
+  const [replaySpeed, setReplaySpeed] = useState(1)
+  const setReplayCutoff = useCallback((iso) => { setReplay(replayStartedAt(iso)); setReplayPlayId(null) }, [])
+  const stepReplayTo = useCallback((view, load = null) => {
+    if (!view) return
+    setReplay((r) => replayStepped(r, view, load))
+  }, [])
   // Tools → Replay Mode: the dedicated replay dialog (separate from Custom-Period Sort;
   // it writes the SAME shared `replayCutoff` chart prop but edits no CPS file).
   const [replayOpen, setReplayOpen] = useState(false)
@@ -1966,11 +1983,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setPeriodSortSel({ sym, start, end, pct })
   }, [])
   const handlePeriodCancel = useCallback(() => setPeriodSortMode(false), [])
-  const exitReplay = useCallback(() => { setReplayCutoff(null); setStartMarker(null) }, [])
+  const exitReplay = useCallback(() => { setReplayCutoff(null); setStartMarker(null) }, [setReplayCutoff])
   // Replay Mode "Pick on chart" — defined here (before workspaceValue) since the memo
   // exposes them to the charts. A picked cutoff sets the shared cutoff, disarms the pick,
   // and reopens the dialog (now showing the picked date) so the timeframe can be adjusted.
-  const handleReplayCutoffPicked = useCallback((iso) => { setReplayCutoff(iso || null); setReplayArmPick(false); setReplayOpen(true) }, [])
+  const handleReplayCutoffPicked = useCallback((iso) => { setReplayCutoff(iso || null); setReplayArmPick(false); setReplayOpen(true) }, [setReplayCutoff])
   const cancelReplayPick = useCallback(() => { setReplayArmPick(false); setReplayOpen(true) }, [])
 
   // Stable indirection to handleAddWidget's float path (defined far below, after
@@ -1982,6 +1999,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const setMatchChartRef = useRef(null)
   // Scanner "As of" → "Replay this day" (owner 12-03): the replay cutoff set from a widget (startReplay, below)
   const startReplayAtRef = useRef(null)
+  // The chart toolbar's Replay button: Tools → Replay's own dialog (openReplay, below)
+  const openReplayRef = useRef(null)
   // The link as the controls read it: on (default) / off, and which chart leads right now.
   const matchChartOnNow = matchChartOn(layout)
   const matchChartLeadId = matchChartOnNow ? (leadChartWidget(layout.widgets, layout.matchChart?.chartId)?.id ?? null) : null
@@ -2004,10 +2023,14 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     applyAppearanceToOtherCharts: (source, settings) => applyAppearanceAllRef.current?.(source, settings) ?? 0,
     setMatchChart: (on, chartId) => setMatchChartRef.current?.(on, chartId),
     startReplayAt: (iso) => startReplayAtRef.current?.(iso),
+    openReplay: () => openReplayRef.current?.(),
+    stepReplayTo,
+    setReplayPlayId,
+    setReplaySpeed,
   }), [])   // eslint-disable-line react-hooks/exhaustive-deps
   const workspaceValue = useMemo(
-    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
-    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
+    () => ({ groupSymsStore, get groupSyms() { return groupSymsStore.get() }, setGroupSym, groupTfStore, pressChartTf, get groupTfs() { return groupTfStore.get().tfs }, setGroupTf, get groupTfSets() { return groupTfStore.get().sets }, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, crosshairBus: crosshairBusRef.current, aiSearchBus: aiSearchBusRef.current, activeChartRef, chartApiById: chartApiByIdRef, activeWatchlistRef, periodSortMode, onPeriodSelected: handlePeriodSelected, onPeriodCancel: handlePeriodCancel, replayCutoff, replayLoadCutoff: replay.load, replayOrigin: replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, onReplayCutoffPicked: handleReplayCutoffPicked, onReplayPickCancel: cancelReplayPick, ...stableWorkspaceDoors, canOpenCompare: !isMobile, matchChart: matchChartState }),
+    [matchChartState, groupSymsStore, setGroupSym, groupTfStore, pressChartTf, setGroupTf, registerGroupTf, chartsTheme, widgetCanvasByType, widgetCanvasById, periodSortMode, handlePeriodSelected, handlePeriodCancel, replayCutoff, replay.load, replay.origin, replayPlayId, replaySpeed, exitReplay, startMarker, startMarkerStyle, replayArmPick, handleReplayCutoffPicked, cancelReplayPick, isMobile],
   )
 
   // ── TERM-021 read-new: the Watchlist column layout rides the board document ──
@@ -3011,9 +3034,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setReplayCutoff(cutoffIso || null)
     if (tf) applyTfToCharts(tf)
     setReplayOpen(false)
-  }, [applyTfToCharts])
-  const exitReplayMode = useCallback(() => { setReplayCutoff(null); setStartMarker(null); setReplayOpen(false); setReplayArmPick(false) }, [])
+  }, [applyTfToCharts, setReplayCutoff])
+  const exitReplayMode = useCallback(() => { setReplayCutoff(null); setStartMarker(null); setReplayOpen(false); setReplayArmPick(false) }, [setReplayCutoff])
   startReplayAtRef.current = (iso) => startReplay(iso || null)
+  openReplayRef.current = openReplay
   // "Pick on chart": close the dialog + arm the drag so the chart is visible to click on.
   const armReplayPick = useCallback(() => { setReplayOpen(false); setReplayArmPick(true) }, [])
 
@@ -3033,7 +3057,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     if (markStart === 'line' || markStart === 'candle') setStartMarkerStyle(markStart)
     // Timeframe: switch every chart to the chosen D/W/M (composes with replay).
     applyTfToCharts(tf)
-  }, [applyTfToCharts])
+  }, [applyTfToCharts, setReplayCutoff])
   // Custom-Period Sort → dock the floating results as a real grid widget (carrying the
   // highlighted range), or fold it into an existing widget as a Period-Sort tab.
   // Returns the new widget's id (UCT Agent's periodSort.dock reads it back and its Undo removes exactly it).

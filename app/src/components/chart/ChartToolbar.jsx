@@ -79,7 +79,6 @@ import { averageSlotView, writeAverageSlot } from './maAdoption'
 import { MA_TYPES } from './movingAverages'
 import { chordForTool } from './keyboardShortcuts'
 import { useIsPaid, AuthContext } from '../../context/AuthContext'
-import { formatETDate } from '../../utils/timeAgo'
 import { toolbarFor } from '../../utils/dividerColor'
 import styles from './ChartToolbar.module.css'
 import Input from '../ui/Input'
@@ -1092,12 +1091,6 @@ function FloatingFavoritesToolbar({ tools, favorites, activeTool, onSelect, pos,
 
 // ─── Main Toolbar Component ──────────────────────────────────────────────────
 
-function formatReplayDate(t) {
-  if (!t) return ''
-  if (typeof t === 'string') return t
-  return formatETDate(t * 1000)
-}
-
 /** The words a member typed into the library's search before choosing "Describe it
  *  instead": they go into Create Indicator's box, not sent. Anything else: no seed. */
 export function libraryDescribeSeed(opts) {
@@ -1175,17 +1168,9 @@ function ChartToolbar({
   currentSym = null,
   compareSymbol = null,
   onCompareChange = null,
+  // (owner 12-08) the Replay button opens the workspace's date replay (Tools → Replay); its step bar is on the chart
   replayMode = false,
-  replayPlaying = false,
-  replaySpeed = 1,
-  replayDate = null,
-  replayIndex = 0,
-  replayTotal = 0,
   onReplayToggle = null,
-  onReplayPlayPause = null,
-  onReplayStep = null,
-  onReplayIndexChange = null,
-  onReplaySpeedChange = null,
   onShowHelp = null,
   showPatterns = false,
   // The chart's UCT Intelligence library row(s) (uctIntelligence.js), offered by StockChart only while the
@@ -2015,13 +2000,14 @@ function ChartToolbar({
           </button>
         )}
 
-        {/* ── Replay / Time Machine ── */}
+        {/* ── Replay (the workspace's date replay) ── */}
         {!hideReplay && onReplayToggle && (
           <button
             className={`${styles.btn} ${replayMode ? styles.active : ''}`}
             onClick={onReplayToggle}
-            title="Replay / Time Machine"
-            aria-label="Replay / Time Machine"
+            title={replayMode ? 'Replay is on: change the date or exit' : 'Replay: step through history one candle at a time'}
+            aria-label="Replay"
+            aria-pressed={replayMode}
           >
             {ICONS.replay}
           </button>
@@ -2479,51 +2465,6 @@ function ChartToolbar({
         {collapsed ? ICONS.chevronLeft : ICONS.chevronRight}
       </button>
     </div>
-
-    {/* ── Replay controls bar ── */}
-    {replayMode && (
-      <div className={styles.replayBar}>
-        <button
-          className={styles.replayBtn}
-          onClick={() => onReplayIndexChange?.(0)}
-          title="Restart from beginning"
-        ><UIcon name="skipBack" size={14} /></button>
-        <button className={styles.replayBtn} onClick={() => onReplayStep?.(-10)} title="Back 10">«</button>
-        <button className={styles.replayBtn} onClick={() => onReplayStep?.(-1)} title="Back 1">‹</button>
-        <button className={`${styles.replayBtn} ${styles.replayPlay}`} onClick={onReplayPlayPause}>
-          {replayPlaying ? <UIcon name="pause" size={14} /> : <UIcon name="play" size={14} />}
-        </button>
-        <button className={styles.replayBtn} onClick={() => onReplayStep?.(1)} title="Fwd 1">›</button>
-        <button className={styles.replayBtn} onClick={() => onReplayStep?.(10)} title="Fwd 10">»</button>
-        <button
-          className={styles.replayBtn}
-          onClick={() => onReplayIndexChange?.(Math.max(0, (replayTotal || 1) - 1))}
-          title="Skip to end"
-        ><UIcon name="skipForward" size={14} /></button>
-        {replayTotal > 1 && (
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, replayTotal - 1)}
-            value={Math.min(replayIndex || 0, Math.max(0, replayTotal - 1))}
-            onChange={e => onReplayIndexChange?.(parseInt(e.target.value, 10))}
-            className={styles.replaySlider}
-            title="Scrub timeline"
-          />
-        )}
-        {replayDate && <span className={styles.replayDate}>{formatReplayDate(replayDate)}</span>}
-        <div className={styles.replaySpeeds}>
-          {[1, 5, 20].map(s => (
-            <button
-              key={s}
-              className={`${styles.replaySpeedBtn} ${replaySpeed === s ? styles.replaySpeedActive : ''}`}
-              onClick={() => onReplaySpeedChange?.(s)}
-            >{s}×</button>
-          ))}
-        </div>
-        <button className={styles.replayExit} onClick={onReplayToggle}><UIcon name="x" size={12} style={{verticalAlign:'-1px',marginRight:4}} />Exit</button>
-      </div>
-    )}
 
     {/* ── Drawing-tools customizer dropdown + floating favorites toolbar ── */}
     {!toolFilter && favMenuOpen && (
