@@ -43,7 +43,8 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import useBreadthSeries, { MAX_KEYS } from './useBreadthSeries'
 import { useDcFlags, DC_FLAG_KEYS } from './flag'
 import BetaMark from '../../../components/featureStatus/BetaMark'
-import { buildOption, eventsSeries, DEFAULT_CHROME, LIGHT_CHROME, LOG_UNITS } from './chartOption'
+import { buildOption, eventsSeries, DEFAULT_CHROME, LIGHT_CHROME, LOG_UNITS, lineStyleOf } from './chartOption'
+import LineStyleEditor from './LineStyleEditor'
 import PaneHandles from './PaneHandles'
 import { validShares } from './panels'
 import { panelsFor, layoutPanels, typicalSize } from './panels'
@@ -142,6 +143,17 @@ function calendarSpan(from, to) {
 const EMPTY_SET = new Set()
 const EMPTY_UNITS = []
 const EMPTY_SIZES = Object.freeze({})
+
+/** Saved line looks, only the well-formed ones: { key: lineStyleOf() }. */
+function readLineStyles(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return EMPTY_SIZES
+  const out = {}
+  for (const [k, v] of Object.entries(raw)) {
+    const st = typeof k === 'string' && k.length < 80 ? lineStyleOf(v) : null
+    if (st) out[k] = st
+  }
+  return out
+}
 
 /** Saved pane sizes, only the well-formed ones: { signature: [share, …] }. */
 function readPaneSizes(raw) {
@@ -299,6 +311,8 @@ export default function BreadthChartsV2({ keys, from, to }) {
       logUnits: Array.isArray(saved.logUnits) ? saved.logUnits.filter(u => LOG_UNITS.has(u)) : [],
       // (owner 2026-12-08) dragged pane sizes per pane layout
       paneSizes: readPaneSizes(saved.paneSizes),
+      // (owner 2026-12-08) each line's own look
+      lineStyles: readLineStyles(saved.lineStyles),
     }
   }, [storedRaw])
 
@@ -318,6 +332,8 @@ export default function BreadthChartsV2({ keys, from, to }) {
   const priceLog = opt('priceLog', true)
   const logUnits = opt('logUnits', EMPTY_UNITS)
   const paneSizesSaved = opt('paneSizes', EMPTY_SIZES)
+  const lineStyles = opt('lineStyles', EMPTY_SIZES)
+  const [styleKey, setStyleKey] = useState(null)
   // while a handle is held: the sizes under the pointer (saved on release)
   const [paneDrag, setPaneDrag] = useState(null)
   const paneSizes = useMemo(() => (paneDrag ? { ...paneSizesSaved, ...paneDrag } : paneSizesSaved),
@@ -429,13 +445,13 @@ export default function BreadthChartsV2({ keys, from, to }) {
         priceLog, priceMa, layout, transform, ma, bands,
         drawdowns: showDrawdowns, hoverN, stats: statsWanted, views,
         signals: signalPicks, rail: railWanted, priceLogSet, smooth: smoothLong, priceMaSet, priceVix,
-        studyRail: studyRailWanted, logUnits, paneSizes: paneSizesSaved,
+        studyRail: studyRailWanted, logUnits, paneSizes: paneSizesSaved, lineStyles,
       })
     }, 600)
     return () => clearTimeout(saveTimer.current)
   }, [isControlled, touched, baseSelection, showExtremes, showFtd, rangeId, stored, setPref,
       priceOn, priceKeyPicked, priceLog, priceMa, layout, transform, ma, bands, showDrawdowns, hoverN,
-      statsWanted, views, signalPicks, railWanted, priceLogSet, smoothLong, priceMaSet, priceVix, studyRailWanted, logUnits, paneSizesSaved])
+      statsWanted, views, signalPicks, railWanted, priceLogSet, smoothLong, priceMaSet, priceVix, studyRailWanted, logUnits, paneSizesSaved, lineStyles])
 
   // ⛔ PANELS ARE DERIVED FROM `selection` — WHAT THE MEMBER PICKED — NEVER FROM THE REQUEST.
   const panels = useMemo(() => panelsFor(selection), [selection])
@@ -1117,12 +1133,13 @@ export default function BreadthChartsV2({ keys, from, to }) {
       events,
       priceVix: priceDrawn ? vixAligned : null,
       paneSizes,
+      lineStyles,
     })
     lastOptionRef.current = built
     return built
   }, [waitingForKeys, v22, v23, shown, merged.dates, merged.liveIndex, selection, colours, logPanels, coverage, chrome, hidden, refLines,
       showExtremes, ftdMarks, live.clock, isPhone, heightPx, split, priceDrawn, priceLabel, priceLog, priceMa,
-      transform, drawMa, autoSmooth, bands, unitFn, scaleOf, drawdowns, measure, currentWindow, events, vixAligned, paneSizes])
+      transform, drawMa, autoSmooth, bands, unitFn, scaleOf, drawdowns, measure, currentWindow, events, vixAligned, paneSizes, lineStyles])
 
   // ⭐ RESEARCH LAB · the top pane's clickable signal rules, merged onto the chart after each option (a focus or a new
   // signal never rebuilds the chart — see chartOption.eventsSeries). An option replace (notMerge) drops them; this
@@ -1165,9 +1182,9 @@ export default function BreadthChartsV2({ keys, from, to }) {
   const [showTable, setShowTable] = useState(false)
 
   const legendItems = useMemo(() => [
-    ...selection.map(k => ({ key: k, label: shortOf(k), colour: colours[k], price: isPriceKey(k) })),
-    ...(priceDrawn ? [{ key: priceDrawn, label: priceLabel, colour: chrome.price, price: true }] : []),
-  ], [selection, colours, priceDrawn, priceLabel, chrome.price])
+    ...selection.map(k => ({ key: k, label: shortOf(k), colour: lineStyles[k]?.color ?? colours[k], price: isPriceKey(k) })),
+    ...(priceDrawn ? [{ key: priceDrawn, label: priceLabel, colour: lineStyles[priceDrawn]?.color ?? chrome.price, price: true }] : []),
+  ], [selection, colours, priceDrawn, priceLabel, chrome.price, lineStyles])
   const labels = useMemo(() => Object.fromEntries(legendItems.map(i => [i.key, i.label])), [legendItems])
 
   // ── Controls ────────────────────────────────────────────────────────────────
@@ -1719,6 +1736,25 @@ export default function BreadthChartsV2({ keys, from, to }) {
                   windowDelta={!longRange}
                   hidden={hidden}
                   onToggle={toggleHidden}
+                  editing={styleKey}
+                  onEditStyle={isControlled ? null : setStyleKey}
+                  renderEditor={item => (
+                    <LineStyleEditor
+                      label={item.label}
+                      colour={item.colour ?? '#ffffff'}
+                      style={lineStyles[item.key]}
+                      onChange={st => {
+                        const clean = lineStyleOf(st)
+                        const { [item.key]: _old, ...rest } = lineStyles
+                        setOpt('lineStyles', clean ? { ...rest, [item.key]: clean } : rest)
+                      }}
+                      onReset={() => {
+                        const { [item.key]: _old, ...rest } = lineStyles
+                        setOpt('lineStyles', rest)
+                      }}
+                      onClose={() => setStyleKey(null)}
+                    />
+                  )}
                 />
                 <RangeReadout dates={merged.dates} viewStore={viewStore} fallback={baseView} hoverStore={hoverStore} chips={chips} />
               </div>

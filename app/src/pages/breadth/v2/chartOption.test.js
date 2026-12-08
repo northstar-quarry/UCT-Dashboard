@@ -401,3 +401,27 @@ describe('log scale and pane sizes (owner 2026-12-08)', () => {
     expect(paneSignature([{ unit: 'pct' }, { context: true }])).toBe('pct|price')
   })
 })
+
+describe('a line\'s own look (owner 2026-12-08)', () => {
+  it('only well-formed choices are kept', async () => {
+    const { lineStyleOf } = await import('./chartOption')
+    expect(lineStyleOf({ color: '#ff0000', opacity: 0.5, dash: 'dashed', width: 3, area: true, areaOpacity: 0.3 }))
+      .toEqual({ color: '#ff0000', opacity: 0.5, dash: 'dashed', width: 3, area: true, areaOpacity: 0.3 })
+    expect(lineStyleOf({ color: 'red', dash: 'wavy', width: 9, opacity: 7 })).toEqual({ opacity: 1 })
+    expect(lineStyleOf({})).toBeNull()
+    expect(lineStyleOf(null)).toBeNull()
+  })
+
+  it('color, opacity, dash, width and area reach the drawn line', () => {
+    const pct = ALL_METRICS.find(m => unitOf(m.key) === UNIT.PCT).key
+    const opt = buildOption(DATES, { [pct]: [10, 20, 30, 40] }, [pct], {
+      lineStyles: { [pct]: { color: '#123456', opacity: 0.5, dash: 'dotted', width: 3, area: true, areaOpacity: 0.3 } },
+    })
+    const s = opt.series.find(x => x.id === pct)
+    expect(s.lineStyle).toMatchObject({ color: '#123456', opacity: 0.5, type: 'dotted', width: 3 })
+    expect(s.areaStyle).toEqual({ color: '#123456', opacity: 0.3 })
+    const plain = buildOption(DATES, { [pct]: [10, 20, 30, 40] }, [pct]).series.find(x => x.id === pct)
+    expect(plain.areaStyle).toBeUndefined()
+    expect(plain.lineStyle.type).toBe('solid')
+  })
+})
