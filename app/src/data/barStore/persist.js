@@ -390,6 +390,17 @@ export function createPersist({
    *  FORWARD: review of #2189, a copy warmed at 09:35 must not paint its 09:35 bars at 15:55), or a copy with no
    *  claim, which a FRESH device copy may join (`_joinRefused` decides when the copy is in hand). */
   const _deviceMay = (s) => !s || (!s.restSeen && (_empty(s) || s.source === 'device' || _claimless(s)))
+  /**
+   * ⭐ (2026-12-08) ...AND, ON THE MEMBER'S OWN ASK (`urgent`: the key press's prime, the prepare's read), A SAVED ANSWER.
+   * A returning member's browser holds a saved answer (stamped) for every row opened on an earlier visit, and once it sat in
+   * the entry `_deviceMay` shut every device read of the key out: the device copy was never read, so the joins #4007 allows
+   * a saved answer (behind the device copy, or as new and no deeper) happened only when a device read was ALREADY in flight
+   * when the saved copy landed (measured on production, 2026-12-08: 10 of 36 first visits past 60 ms, the switch's record
+   * `pre=held:idb outcome=current`, the server's answer ~66 ms later, the device holding the view). The read is made; what
+   * it may do is `_joinRefused`'s alone (unchanged: a fresh copy, no forming bar but the device's own, not behind, the
+   * reducer's basis proof). A warm (no `urgent`) is unchanged: the ~80 keys a list asks for cost the worker nothing more.
+   */
+  const _deviceMayUrgent = (s) => _deviceMay(s) || (!s.restSeen && _stamped(s))
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
   /**
    * ⭐ (2026-11-21) THE JOIN: a device copy landing on a held copy that is not its own. Every universe symbol holds
@@ -994,7 +1005,7 @@ export function createPersist({
     refreshDevice(key, { urgent = false, newer = false } = {}) {
       const p = parseKey(key)
       _wakeRead(key)   // the switch's own look at the key: a held warm read of it goes now
-      if (!p || p.window || !_devKey(p) || !_deviceMay(registry.peek(key))) return Promise.resolve(false)
+      if (!p || p.window || !_devKey(p) || !(urgent === true ? _deviceMayUrgent : _deviceMay)(registry.peek(key))) return Promise.resolve(false)
       const gen = registry.getSnapshot(key).gen
       try { if (_deviceHit(key, p, gen, DEV.peek(p.sym, p.cacheTf))) return Promise.resolve(true) } catch { /* optional */ }
       // (2026-12-06) a symbol the build proved absent (_deviceAbsent): the entry moved; the read below still goes
