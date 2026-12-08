@@ -33,6 +33,24 @@ export const CONVERSE_ENDPOINT = '/api/user-definitions/converse'
 /** The server's bounds (`definition_conversation.py`), mirrored so the client
  *  never sends a body the server must refuse for size. */
 export const CONVERSE_LIMITS = Object.freeze({ maxMessage: 2000, maxSnippets: 6, maxSnippetChars: 1200 })
+/** ⭐⭐ (2026-12-08) the most JSON characters of the working formula an edit carries (`workingBlock`); the server's
+ *  `door_self_verify.WORKING_MAX_CHARS` is the same number. Over it the definition is not sent and the edit is not
+ *  run-checked (it is never cut: a cut definition is another one). */
+export const WORKING_MAX_CHARS = 48_000
+
+/**
+ * ⭐⭐ (2026-12-08) THE FULL WORKING FORMULA, FOR THE DOOR'S SELF-CHECK OF AN EDIT. The view is compact (what the model
+ * reads); the door's run (`door_self_verify.verify_formula`) applies the patch to the WHOLE definition, as this window
+ * will, on the chart's own bars. Every request path builds its body here (the dock's `useIndicatorConversation`, the
+ * builder's `ConverseBox`, the agent's draft `agentAuthoring`), so each carries it. null for a new build (nothing on
+ * the bench) and over `WORKING_MAX_CHARS`.
+ */
+export function workingBlock(working) {
+  if (!working || typeof working !== 'object' || Array.isArray(working)) return null
+  let text
+  try { text = JSON.stringify(working) } catch { return null }
+  return typeof text === 'string' && text.length <= WORKING_MAX_CHARS ? JSON.parse(text) : null
+}
 export const DISPOSITIONS = Object.freeze(['change', 'answer', 'clarify', 'unsupported'])
 
 /** From this share of the limit the composer shows the count. */
@@ -225,6 +243,9 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
     && (!(state && state.working) || !!(script && (script.replacesBench || script.companion)))
     ? scriptCarrierBlock(script) : null
   if (carried) body.script = carried
+  // ⭐⭐ (2026-12-08) an EDIT carries the whole working formula, so the door runs the patched definition and checks it
+  const whole = workingBlock(state && state.working)
+  if (whole) body.working = whole
   return body
 }
 

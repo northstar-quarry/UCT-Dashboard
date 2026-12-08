@@ -11,7 +11,7 @@
 //   * no hard-coded color; axe in the grid, the list and the states.
 // Every number is invented; the fixtures are the route's real shape.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within, act, waitFor } from '@testing-library/react'
 import { SWRConfig, useSWRConfig } from 'swr'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -202,7 +202,8 @@ describe('SEASB states', () => {
     await act(async () => { await revalidateAll() })
     expect(await screen.findByTestId('terminal-seasb-table')).toBeTruthy()
     expect(screen.queryByTestId('terminal-seasb-waiting')).toBeNull()
-    expect(pace()).toBe(SEASB_SETTLED_POLL_MS)
+    // the pace follows the answer one render later (`setEvery` in an effect): wait for it, never read it mid-render
+    await waitFor(() => expect(pace()).toBe(SEASB_SETTLED_POLL_MS))
   })
 
   it('no fund with numbers and none waiting says there is nothing to show', async () => {
@@ -213,7 +214,8 @@ describe('SEASB states', () => {
     expect(screen.getByTestId('terminal-seasb').getAttribute('data-state')).toBe('none')
     expect(within(screen.getByTestId('terminal-seasb-without')).getAllByTestId('terminal-seasb-without-fund').map((li) => li.textContent)).toEqual([
       'SPY: we hold no daily bars for it.', 'XLK: we hold no daily bars for it.'])
-    expect(pace()).toBe(SEASB_SETTLED_POLL_MS)
+    // the pace follows the answer one render later (`setEvery` in an effect): wait for it, never read it mid-render
+    await waitFor(() => expect(pace()).toBe(SEASB_SETTLED_POLL_MS))
   })
 
   it('some funds still being read: the rest are drawn, the missing are named with why, never as rows', async () => {
