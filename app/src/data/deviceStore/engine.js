@@ -73,7 +73,7 @@ import { decodeRecord, trailerLengthOf, parseTrailer, PACK_TAIL_BYTES, DeviceFor
 import { parseDelta, applyDelta, newSetOf } from './delta'
 import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
-import { isoOfYmd, nextSessionISO } from './sessions'
+import { isoOfYmd, nextSessionISO, absentProofUntil } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
@@ -613,25 +613,24 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *   - `tf` is one the list covers (the build's `absent.tfs`: never 1m, D, W or M);
      *   - the MAIN pack of `tf` is held and its newest as-of session IS the list's `asof` (the list and the pack are of one
      *     build's session: a list beside an older or newer pack, or beside none, claims nothing);
-     *   - today (ET) is no later than the session after `asof` (the next build re-proves it; a browser that missed that
-     *     build stops claiming, exactly when its packs stop serving);
+     *   - now is before the session after `asof` OPENS (sessions.absentProofUntil: 04:00 ET of that date or earlier). The
+     *     proof is through `asof`; from the next session's first minute the symbol may trade, and a claim then would paint
+     *     "no data" ahead of the server's candles (2026-12-08: six listed through 12/07 traded on 12/08). From then until
+     *     the next build's list lands, such a symbol waits on the server exactly as any symbol in no pack does;
      *   - a symbol the main pack or the held ext pack of `tf` holds, in either spelling, is never listed (the build drops
      *     those itself; held here too, against a list and a pack that disagree).
-     * `until` (epoch ms): 04:00 UTC after the next session's date, at or before that day's end in New York in either
-     * season, so a page that asks nothing again stops claiming no later than this engine would.
+     * `until` (epoch ms): that bound, so a page that asks nothing again stops claiming no later than this engine would.
      */
     absentFor(tf) {
       const T = String(tf)
       if (!absent || !absent.tfs.has(T)) return null
       const M = live.get(T)
       if (!M || M.asofMax !== absent.asof) return null
-      const next = nextSessionISO(absent.asof)
-      const today = etDateLabel(Math.floor(now() / 1000))
-      if (!next || today > next) return null
+      const until = absentProofUntil(absent.asof)
+      if (!(until > now())) return null
       const X = EXT_TFS.includes(T) ? live.get(extSlot(T)) : null
       const symbols = absent.symbols.filter((s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null))
       if (!symbols.length) return null
-      const until = Date.UTC(+next.slice(0, 4), +next.slice(5, 7) - 1, +next.slice(8, 10)) + 28 * 3600_000
       return { asof: absent.asof, until, symbols }
     },
     /** (2026-12-06) `absentFor` of every timeframe the list covers, as the page keeps it: {tfs: {tf: {asof, until,
