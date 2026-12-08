@@ -74,7 +74,7 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn, v2TargetCheckMode } from './carryover'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -2647,6 +2647,58 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       },
     }
   }
+  // ⭐ V2 TARGET CHECK (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; planner v2 only — steps.js runGroup; C:/w/pl-notes/
+  // V2-WRONG-CHART-SAFETY-1208.md): v1's chart-target rails (deictic, unnamed, spatial, target ticker — targetRailsRef, no new
+  // reader) read as VERDICTS on one v2 step group's ops, never asked in the browser. → null (nothing to object to) |
+  // { tier: 'H' | 'S', rails: [...], wrote: [real refs], candidates: [real refs] }. TIER H: on 2+ charts the member referred to no
+  // chart at all (no chart the change words name, no click, no subject), or a ticker the words name is on exactly ONE chart and
+  // the step writes another — never run; TIER S: every other objection — the model may correct it, or insist once.
+  const v2TargetCheckRef = useRef(null)
+  v2TargetCheckRef.current = async (ops, text) => {
+    try {
+      const live = host?.charts?.list?.() || []
+      if (live.length < 2 || !ops?.length) return null
+      const written = chartsWrittenOn(host, ops)
+      if (!written.size) return null
+      const rails = targetRailsRef.current(text)
+      if (rails.onSubject(ops)) return null
+      const sel = selectedChart(host)
+      const named = chartsNamedBy(changeWordsOf(text), live, sel)
+      // EXACT grounding: the words themselves name every chart written, and no other (a ticker on two charts names both)
+      if (wordsGroundWrites(text, live, sel, written) && named.size === written.size && [...written].every(c => named.has(c))) return null
+      const found = []
+      const cands = new Set()
+      const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
+      const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
+      if (d?.ask || d?.refuse) take('deictic', d.ask?.choices)
+      else if (d?.aim && d.aim.some((o, i) => o.target !== ops[i]?.target)) take('deictic', d.aim.map(o => ({ ref: o.target })))
+      const u = rails.unnamed(ops)
+      if (u?.ask || u?.propose) take('unnamed', u.ask?.choices)
+      const sp = rails.spatial(ops)
+      if (sp?.ask) take('spatial', sp.ask.choices)
+      const tk = await rails.ticker(ops)
+      if (tk?.failed) return { tier: 'H', rails: ['ticker-unread'], wrote: [...written], candidates: [] }      // ⛔ fail closed
+      let uniqueTicker = null
+      if (tk?.ask) {
+        const sym = (c) => String(c?.symbol || '').toUpperCase()
+        for (const t of targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)) {
+          const on = live.filter(c => sym(c) === t)
+          if (on.length === 1 && !written.has(on[0].ref)) uniqueTicker = on[0].ref
+          for (const c of on) cands.add(String(c.ref))
+        }
+        found.push('ticker')
+      }
+      if (!found.length) return null
+      const subj = chartSubjectOf(memoryRef.current, host)
+      // "referred to no chart": no chart the change words name, no ticker of the board in them (a ticker on two charts names
+      // neither, yet it IS a reference — soft), no click, no subject
+      const boardTickers = targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)
+        .filter(t => live.some(c => String(c?.symbol || '').toUpperCase() === t))
+      const noReference = !named.size && !boardTickers.length && !sel && !subj
+      return { tier: noReference || uniqueTicker ? 'H' : 'S', rails: [...new Set(found)], wrote: [...written],
+        candidates: uniqueTicker ? [uniqueTicker] : [...cands].filter(c => !written.has(c)) }
+    } catch { return { tier: 'H', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
+  }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
   // explicit form (a rewrite, steps, a follow-up over referents) and writes it instantly — it never ran the rails the model's plan
   // runs, so a deictic with no referent, or a click the words do not name, was written over silently. The same rails, on the
@@ -2913,7 +2965,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // v2-readiness-2: a v2 agent.undo step runs the receipt's own Undo (steps.js runUndoStep)
     doUndo, undoTurn, undoRef,
     // V2 STRUCTURED ASK: a v2 `clarify` keeps the member's words with its question, as v1's model clarify does
-    askedForRef, askedAtRef, carriedWordsRef })
+    askedForRef, askedAtRef, carriedWordsRef,
+    // V2 TARGET CHECK (dark): the mode (null = off) and the check itself (above)
+    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text) => v2TargetCheckRef.current?.(ops, text) })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
