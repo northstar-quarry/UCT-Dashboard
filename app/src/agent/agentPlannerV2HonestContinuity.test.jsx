@@ -162,4 +162,27 @@ describe('planner v2: honest completion and continuity', () => {
     expect(out2).toContain('Log scale on the right.')
     expect(out2).not.toMatch(/Not done:/)
   }, 30000)
+
+  it('VERIFIED COMPLETION (coverage): a chart grid that landed gets no Not-done line; one the board lost gets one', async () => {
+    const boardRef = (c) => [].concat(c.body.context.board || [])[0]?.ref
+    const args = { symbols: ['SPY', 'QQQ'], timeframe: null, layout: null, new_charts: null, watchlist: null, replace: null }
+    let saved = null
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chartGrid.set', target: boardRef(c), args }),
+      { reply: 'SPY and QQQ side by side.' },                                                                                  // stuck
+      (c) => { saved = JSON.parse(JSON.stringify({ widgets: c.board.state.widgets, groupSyms: c.board.state.groupSyms })); return { action: 'chartGrid.set', target: boardRef(c), args: { ...args, symbols: ['IWM', 'DIA'] } } },
+      (c) => { Object.assign(c.board.state, saved); return { reply: 'IWM and DIA side by side.' } },                                 // reverted
+    ])
+    const { say, board } = p.mount(...TWO(), { watchlists: LISTS })
+    srv.board = board
+    const out = await say('replace both charts with the index pair for me')
+    await settled()
+    expect(srv.results.map(r => [r.status, r.refusal || null])).toEqual([['done', null]])
+    expect(out).toContain('SPY and QQQ side by side.')
+    expect(out).not.toMatch(/Not done:/)
+    const out2 = await say('now replace both charts with the small and blue chip pair')
+    await settled()
+    expect(srv.results.map(r => r.status)).toEqual(['done', 'done'])
+    expect(out2).toMatch(/Not done: .+ — the board doesn.t show it\./)
+  }, 30000)
 })

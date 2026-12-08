@@ -33,9 +33,21 @@ const TF_RELATIVE = new Set(['next', 'previous'])
 //   indicator.remove   the instance id is no longer among the chart's indicators
 //   watchlist.add      every ticker is in the list (a non-ticker word or a screen reference: no verdict)
 //   drawing.addLevel   a horizontal line at that price is among the symbol's drawings
+//   chartGrid.set      every named ticker is shown by a chart of its own (and on the step's timeframe, when it set one)
+//   widget.addCharts   the same, on charts this turn CREATED (not in `before`, the board's charts when the turn began)
 export const REAPPLY_ACTIONS = new Set(['chart.setScale', 'chart.setType', 'chart.setSetting', 'chart.setSession', 'chart.compare'])
 const TICKER = /^[A-Z][A-Z0-9.^-]{0,9}$/
-export function boardVerdict(host, s, ref) {
+/** each ticker shown by a chart of its OWN among `refs` (and on `tf`, when one is given) — the board's own chart reads */
+function chartsShowing(host, refs, syms, tf) {
+  const pool = refs.map(r => { const c = host.charts.read(r); return c ? { sym: String(c.symbol || '').toUpperCase(), tf: String(c.tf ?? '') } : null }).filter(Boolean)
+  for (const x of syms) {
+    const i = pool.findIndex(p => p.sym === x && (tf == null || p.tf === String(tf)))
+    if (i < 0) return false
+    pool.splice(i, 1)
+  }
+  return true
+}
+export function boardVerdict(host, s, ref, before = null) {
   try {
     const cap = getCapability(s?.action)
     const kind = cap ? getTargetKind(cap.target) : null
@@ -62,6 +74,18 @@ export function boardVerdict(host, s, ref) {
       if (!snap || !Array.isArray(snap.symbols)) return null
       const have = new Set(snap.symbols.map(x => String(x).toUpperCase()))
       return syms.every(x => have.has(x))
+    }
+    if (s.action === 'chartGrid.set' || s.action === 'widget.addCharts') {
+      if (!Array.isArray(args.symbols) || !args.symbols.length) return null        // a {from, top} reference: no verdict
+      const syms = [...new Set(args.symbols.map(x => String(x ?? '').trim().toUpperCase()))]
+      if (!syms.every(x => TICKER.test(x))) return null
+      const all = listCharts(host).map(c => String(c?.ref))
+      let refs = all
+      if (s.action === 'widget.addCharts') {
+        if (!(before instanceof Map)) return null
+        refs = all.filter(r => !before.has(r))
+      }
+      return chartsShowing(host, refs, syms, args.timeframe ?? null)
     }
     if (s.action === 'drawing.addLevel') {
       const price = Number(args.price)
@@ -263,7 +287,7 @@ export async function readBackStepPlan(plan, host, { reached = false } = {}) {
         else if (s.noop && hasInstanceLike(host, s, ref)) { verdict = true; already.push(`step ${n} (${getCapability(s.action)?.title || s.action})`) }
         else verdict = false
       }
-      else verdict = boardVerdict(host, s, ref)
+      else verdict = boardVerdict(host, s, ref, plan.before)
     } catch { verdict = false }
     if (verdict == null) return
     checked++

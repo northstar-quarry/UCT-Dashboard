@@ -114,3 +114,45 @@ describe('read-back coverage: never a false "not done"', () => {
     expect(rb.total).toBe(0)
   })
 })
+
+describe('read-back coverage: chartGrid.set and widget.addCharts (each ticker on a chart of its own)', () => {
+  const cw = (id, x, tf = 'D') => ({ id, type: 'chart', x, y: 0, w: 6, h: 20, color: 'N', opts: { settings: {}, tf } })
+  const boardOf = (charts) => makeBoard(charts.map(([id, , tf], i) => cw(id, i * 6, tf)), Object.fromEntries(charts.map(([id, sym]) => [`N:${id}`, sym])))
+  const grid = (symbols, timeframe = null) => step('chartGrid.set', { symbols, timeframe, layout: null, new_charts: null, watchlist: null, replace: null }, 'board')
+  const adds = (symbols, timeframe = null) => step('widget.addCharts', { symbols, timeframe, chart_type: null, exact: null }, 'workspace')
+  it('chartGrid.set: a ticker with no chart (REVERTED) → false; every ticker on its own chart (STUCK) → true', () => {
+    const before = boardOf([['c1', 'NVDA']])
+    expect(boardVerdict(before.host, grid(['NVDA', 'AMD']), 'board')).toBe(false)
+    const after = boardOf([['c1', 'NVDA'], ['c2', 'AMD']])
+    expect(boardVerdict(after.host, grid(['nvda', 'AMD']), 'board')).toBe(true)
+  })
+  it('chartGrid.set: two tickers on ONE chart is not two charts; the step\'s timeframe must be on them', () => {
+    expect(boardVerdict(boardOf([['c1', 'NVDA']]).host, grid(['NVDA', 'NVDA', 'AMD']), 'board')).toBe(false)
+    expect(boardVerdict(boardOf([['c1', 'NVDA', 'W'], ['c2', 'AMD', 'D']]).host, grid(['NVDA', 'AMD'], 'W'), 'board')).toBe(false)
+    expect(boardVerdict(boardOf([['c1', 'NVDA', 'W'], ['c2', 'AMD', 'W']]).host, grid(['NVDA', 'AMD'], 'W'), 'board')).toBe(true)
+  })
+  it('chartGrid.set / widget.addCharts: a non-ticker word or a {from, top} reference → null', () => {
+    const b = boardOf([['c1', 'NVDA']])
+    expect(boardVerdict(b.host, grid(['nvidia corp']), 'board')).toBeNull()
+    expect(boardVerdict(b.host, adds({ from: 'lastScreen', top: 2 }), 'workspace', new Map())).toBeNull()
+    expect(boardVerdict(b.host, grid([]), 'board')).toBeNull()
+  })
+  it('widget.addCharts: no NEW chart for a ticker (REVERTED) → false; a new chart showing it (STUCK) → true; no `before` → null', () => {
+    const before = new Map([['c1', new Set()]])
+    // reverted: only the chart that was there before — even though it shows AMD, the step had to ADD one
+    expect(boardVerdict(boardOf([['c1', 'AMD']]).host, adds(['AMD']), 'workspace', before)).toBe(false)
+    const stuck = boardOf([['c1', 'NVDA'], ['c2', 'AMD']])
+    expect(boardVerdict(stuck.host, adds(['AMD']), 'workspace', before)).toBe(true)
+    expect(boardVerdict(stuck.host, adds(['AMD'], 'W'), 'workspace', before)).toBe(false)              // added, but not weekly
+    expect(boardVerdict(stuck.host, adds(['AMD']), 'workspace', null)).toBeNull()
+  })
+  it('readBackStepPlan passes the turn\'s `before` to widget.addCharts', async () => {
+    const stuck = boardOf([['c1', 'NVDA'], ['c2', 'AMD']])
+    const plan = { steps: [{ ...adds(['AMD']), index: 0, id: null, alias: null, chart: null }], before: new Map([['c1', new Set()]]) }
+    const rb = await readBackStepPlan(plan, stuck.host, { reached: true })
+    expect(rb.total).toBe(1)
+    expect(rb.missed).toEqual([])
+    const rb2 = await readBackStepPlan({ ...plan, before: new Map([['c1', new Set()], ['c2', new Set()]]) }, stuck.host, { reached: true })
+    expect(rb2.missed.map(m => m.action)).toEqual(['widget.addCharts'])
+  })
+})
