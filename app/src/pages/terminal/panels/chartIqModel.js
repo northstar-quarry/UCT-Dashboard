@@ -19,7 +19,8 @@ export const CIQ_WHAT = 'Chart IQ'
 export const CIQ_SOURCE = "UCT Chart IQ (pattern recognition over UCT's stored daily bars)"
 export const ciqUrl = (sym) => {
   const s = String(sym || '').trim().toUpperCase()
-  return s ? `/api/chart-iq/${encodeURIComponent(s)}` : null
+  // The route's default is now v6 (a different payload); this panel reads the v4 shape, so it names v4 until it is ported.
+  return s ? `/api/chart-iq/${encodeURIComponent(s)}?engine=v4` : null
 }
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)

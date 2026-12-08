@@ -1,0 +1,441 @@
+"""Chart IQ v6 shared helpers: the ONE place for everything two or more areas need.
+
+Area modules import from here and never restate any of it (BUILD-PLAN 1.1: one indicator authority, one regime authority,
+one text guard, one vocabulary). Nothing here looks past the bar it describes: series[k] uses bars[0..k] only.
+
+Sections:
+  bars      load_bars (the engine's own loader), clean, build -> Series (v5 series, re-exported, not copied)
+  series    ema, sma, true_range, Wilder ATR (S.atr), atr_prior, avg_volume / vol_mult
+  swings    fractal pivots (S/R, trend, candle "at a level"), reaction/approach, zigzag (re-export, pattern)
+  regime    regime(S) -> up | down | sideways (+ downtrend, stage4). The ONE authority for "Downtrend".
+  context   Ctx (what find() receives besides S), make_ctx, WINDOW
+  stability yesterday(S, ctx) for the one-step memory (BUILD-PLAN 1.5); prev helpers
+  ids       mark_id(area, *anchors)
+  text      px, md, check (the banned-word guard), label builders
+  vocab     AREAS, LABEL_RES per area (C10), LABEL_MAX
+  style     BUDGET (C8), STYLE (C11), DEFAULT_AREAS
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+from ..v5 import series as _series
+from ..v5 import swings as _swings
+
+# ---------------------------------------------------------------------------------------------------------------- bars
+
+Series = _series.Series
+build = _series.build            # bars -> Series (c/h/l/o/v, e9/e10/e20, s50/s200, Wilder atr, av50)
+clean = _series.clean            # drop broken bars, repair h/l, clip lone vendor wicks
+ema = _series.ema
+sma = _series.sma
+wilder_atr = _series.wilder_atr
+
+WINDOW = 180          # the visible window every area selects within (bars older than this are context only)
+N_BARS = 520          # what the loader reads
+MIN_BARS = 30         # global floor (BUILD-PLAN 1.2): under it the payload is empty with a notice
+FLOORS = {"sr": 30, "trend": 40, "candle": 21, "cycle": 60, "pattern": 10, "gap": 11}     # BUILD-PLAN section 4
+SHORT_HISTORY_NOTICE = "◆ Chart IQ needs ~6 weeks of daily history"
+
+
+def latest_day():
+    from .. import pipeline
+    return pipeline.latest_day()
+
+
+def load_bars(ticker: str, asof: Optional[str] = None, n: int = N_BARS) -> list:
+    """Daily bars for one ticker up to and including `asof` (latest session when None), cleaned. Reads bars.db read-only
+    through the engine's own loader (pipeline._daily; CHART_IQ_BARS_DB overrides the path)."""
+    from .. import pipeline
+    asof = asof or pipeline.latest_day()
+    if not asof:
+        return []
+    return clean(pipeline._daily(ticker.upper().strip(), asof, n))
+
+
+def cut(bars: list, asof: Optional[str]) -> list:
+    """bars up to and including `asof` (YYYY-MM-DD). For point-in-time runs on a fixture."""
+    return bars if not asof else [b for b in bars if b["t"] <= asof]
+
+
+# -------------------------------------------------------------------------------------------------------------- series
+
+def true_range(S: Series) -> list:
+    """True range per bar; bar 0 is its own high-low."""
+    out = []
+    for k in range(S.n):
+        if k == 0:
+            out.append(S.h[0] - S.l[0])
+        else:
+            pc = S.c[k - 1]
+            out.append(max(S.h[k] - S.l[k], abs(S.h[k] - pc), abs(S.l[k] - pc)))
+    return out
+
+
+def atr_prior(S: Series, k: int) -> float:
+    """The PRIOR bar's Wilder ATR: the yardstick for judging bar k itself (a gap or a wide bar inflates its own ATR).
+    Candle and gap thresholds use this; levels and lines use S.atr[k]."""
+    return S.atr[k - 1] if k > 0 else S.atr[0]
+
+
+def avg_volume(S: Series, k: int, n: int = 50, min_n: int = 10, include_today: bool = False) -> Optional[float]:
+    """Mean volume of the n sessions before bar k (or ending at k with include_today). With fewer than n sessions it
+    uses what exists if at least `min_n` (the IPO fallback); under that, None."""
+    end = k + 1 if include_today else k
+    start = max(0, end - n)
+    xs = [x for x in S.v[start:end] if x > 0]
+    if len(xs) < min_n:
+        return None
+    return sum(xs) / len(xs)
+
+
+def vol_mult(S: Series, k: int, n: int = 50, min_n: int = 10) -> Optional[float]:
+    """Bar k's volume as a multiple of the prior-n average (None when the history is too short to say)."""
+    a = avg_volume(S, k, n, min_n)
+    return S.v[k] / a if a else None
+
+
+# -------------------------------------------------------------------------------------------------------------- swings
+
+@dataclass(frozen=True)
+class Swing:
+    k: int            # bar of the extreme
+    p: float          # the high (H) or the low (L)
+    kind: str         # "H" | "L"
+    f: int            # bars on each side it beats (or ties)
+    confirmed: int    # first bar on which it is knowable: k + f
+
+
+def fractal(S: Series, f: int, kind: str = "both", k_end: Optional[int] = None, k_start: int = 0) -> list:
+    """Swing points: bar j whose high is the highest (low the lowest) of the f bars on each side, ties allowed (the
+    S/R and trend prototypes' rule). Only swings CONFIRMED by k_end (default the last bar) are returned: j + f <= k_end.
+    S/R uses f=2/3, trend f=4, candle f=5; each area keeps its own f."""
+    k_end = S.n - 1 if k_end is None else k_end
+    out = []
+    for j in range(max(f, k_start), k_end - f + 1):
+        lo, hi = j - f, j + f + 1
+        if kind in ("both", "H") and S.h[j] >= max(S.h[lo:hi]):
+            out.append(Swing(j, S.h[j], "H", f, j + f))
+        if kind in ("both", "L") and S.l[j] <= min(S.l[lo:hi]):
+            out.append(Swing(j, S.l[j], "L", f, j + f))
+    return out
+
+
+def fractal_order(S: Series, j: int, kind: str, max_f: int = 3, k_end: Optional[int] = None) -> int:
+    """The largest f <= max_f for which bar j is a fractal (0 when it is not even f=1). S/R grades swings by this."""
+    k_end = S.n - 1 if k_end is None else k_end
+    x = S.h if kind == "H" else S.l
+    got = 0
+    for f in range(1, max_f + 1):
+        if j - f < 0 or j + f > k_end:
+            break
+        win = x[j - f:j + f + 1]
+        if (kind == "H" and x[j] >= max(win)) or (kind == "L" and x[j] <= min(win)):
+            got = f
+        else:
+            break
+    return got
+
+
+def reaction(S: Series, j: int, kind: str, bars: int, k_end: Optional[int] = None) -> float:
+    """How far price moved AWAY from swing j over the next `bars` bars (to k_end), in ATR at j. H: high - lowest low."""
+    k_end = S.n - 1 if k_end is None else k_end
+    seg = range(j + 1, min(k_end, j + bars) + 1)
+    if not seg:
+        return 0.0
+    a = S.atr[j]
+    return ((S.h[j] - min(S.l[i] for i in seg)) if kind == "H" else (max(S.h[i] for i in seg) - S.l[j])) / a
+
+
+def approach(S: Series, j: int, kind: str, bars: int) -> float:
+    """How far price travelled INTO swing j over the `bars` bars before it, in ATR at j."""
+    seg = range(max(0, j - bars), j)
+    if not seg:
+        return 0.0
+    a = S.atr[j]
+    return ((S.h[j] - min(S.l[i] for i in seg)) if kind == "H" else (max(S.h[i] for i in seg) - S.l[j])) / a
+
+
+zigzag = _swings.zigzag          # ATR zigzag, pivots carry their confirmation bar (pattern uses it)
+Pivot = _swings.Pivot
+
+
+# -------------------------------------------------------------------------------------------------------------- regime
+
+REGIME_SLOPE_BARS = 10        # "the 50-day is rising" = s50[k] >= s50[k-10]
+STAGE_LOOK = 20               # stage 4: the 200-day falling over 20 bars (pattern review)
+TREND_LABEL = {"up": "Uptrend", "down": "Downtrend", "sideways": "Sideways"}
+
+
+def regime(S: Series, k: Optional[int] = None) -> dict:
+    """The ONE trend-state authority (pattern's regime gate, the read line, cycle NOW).
+
+    down      close under a 50-day that is not rising, and the 10 EMA under the 20 (pattern review)
+    up        close over a rising 50-day
+    sideways  anything else, and any chart under 50 bars
+    stage4    close under a 200-day that is falling (or the 50-day under it); False under 200 bars (gate skipped)
+    """
+    k = S.n - 1 if k is None else k
+    s50 = S.s50[k]
+    s50p = S.s50[k - REGIME_SLOPE_BARS] if k >= REGIME_SLOPE_BARS else None
+    rising = bool(s50 is not None and s50p is not None and s50 >= s50p)
+    c = S.c[k]
+    downtrend = bool(s50 is not None and c < s50 and not rising and S.e10[k] < S.e20[k])
+    up = bool(s50 is not None and c > s50 and rising)
+    s200 = S.s200[k]
+    s200p = S.s200[k - STAGE_LOOK] if k >= STAGE_LOOK else None
+    stage4 = bool(s200 and s200p and c < s200 and (s200 < s200p or (s50 or 0) < s200))
+    state = "down" if downtrend else "up" if up else "sideways"
+    return {"state": state, "label": TREND_LABEL[state], "tone": state, "downtrend": downtrend, "stage4": stage4,
+            "s50_rising": rising}
+
+
+# ------------------------------------------------------------------------------------------------------------- context
+
+@dataclass
+class Ctx:
+    """What every area's find() receives besides S. Read-only by convention."""
+    ticker: str
+    asof: str                 # S.t(k): the as-of session
+    k: int                    # as-of index = S.n - 1 (no area reads past it)
+    w0: int                   # first index of the visible window: max(0, k - WINDOW + 1)
+    window: int               # WINDOW (180)
+    regime: dict              # regime(S)
+    atr: float                # S.atr[k]
+    close: float              # S.c[k]
+    is_prev: bool = False     # True on the yesterday run that produces `prev`
+    opts: dict = field(default_factory=dict)   # optional per-request switches (lab only; empty in production)
+
+    def in_window(self, j: int) -> bool:
+        return self.w0 <= j <= self.k
+
+
+def make_ctx(S: Series, ticker: str, window: int = WINDOW, is_prev: bool = False, opts: Optional[dict] = None) -> Ctx:
+    k = S.n - 1
+    return Ctx(ticker=ticker, asof=S.t(k), k=k, w0=max(0, k - window + 1), window=window, regime=regime(S, k),
+               atr=S.atr[k], close=S.c[k], is_prev=is_prev, opts=dict(opts or {}))
+
+
+# ----------------------------------------------------------------------------------------------------------- stability
+
+def yesterday(S: Series, ctx: Ctx):
+    """(S_y, ctx_y): the same chart one session earlier, for the one-step memory (BUILD-PLAN 1.5). None when the chart
+    is too short. The composer calls this; an area never needs to."""
+    if S.n - 1 < MIN_BARS:
+        return None
+    Sy = build(S.bars[:-1])
+    return Sy, make_ctx(Sy, ctx.ticker, ctx.window, is_prev=True, opts=ctx.opts)
+
+
+def prev_ids(prev) -> set:
+    return {m["id"] for m in (prev or [])}
+
+
+def prev_near(prev, price: float, tol: float, role: Optional[str] = None) -> Optional[dict]:
+    """Yesterday's horizontal mark (level/band/pivot) whose price or zone sits within `tol` of `price` (tol in price
+    units: pass k_atr * ctx.atr). The S/R +0.5 hook and the candle bonus use this."""
+    best, bd = None, None
+    for m in prev or []:
+        if role and m.get("role") != role:
+            continue
+        lo = m.get("lo") if m.get("lo") is not None else m.get("price")
+        hi = m.get("hi") if m.get("hi") is not None else m.get("price")
+        if lo is None:
+            continue
+        d = 0.0 if lo <= price <= hi else min(abs(price - lo), abs(price - hi))
+        if d <= tol and (bd is None or d < bd):
+            best, bd = m, d
+    return best
+
+
+# ----------------------------------------------------------------------------------------------------------------- ids
+
+def mark_id(area: str, *anchors) -> str:
+    """Stable id: area + its anchors (a date, a price, a kind), so feedback can cite a mark across days.
+    mark_id("sr", 338.3) -> "sr:338.30"; mark_id("gap", "2026-11-05") -> "gap:2026-11-05";
+    mark_id("trend", "2026-09-28", "support") -> "trend:2026-09-28:support". Floats go through px()."""
+    parts = [area]
+    for a in anchors:
+        parts.append(px(a) if isinstance(a, float) else str(a))
+    return ":".join(parts)
+
+
+# ---------------------------------------------------------------------------------------------------------------- text
+
+def px(p) -> str:
+    """Price text: 2 decimals at $1 and over, 4 under $1."""
+    p = float(p)
+    return ("%.4f" % p) if abs(p) < 1 else ("%.2f" % p)
+
+
+def rp(p) -> float:
+    """A price rounded the way px() prints it (for JSON geometry)."""
+    p = float(p)
+    return round(p, 4 if abs(p) < 1 else 2)
+
+
+def md(d: str, ref: Optional[str] = None) -> str:
+    """'2026-11-05' -> '11/5'; with `ref` (the as-of date) in a later year -> '11/5/25'. Labels use md(d) only."""
+    m, dd = int(d[5:7]), int(d[8:10])
+    if ref and ref[:4] != d[:4]:
+        return "%d/%d/%s" % (m, dd, d[2:4])
+    return "%d/%d" % (m, dd)
+
+
+PERSONAS = ("Minervini", "Qullamaggie", "Kell", "Drendel")
+_BANNED = [
+    (re.compile(r"\bodds\b", re.I), "odds"),
+    (re.compile(r"\brecords?\b", re.I), "record"),
+    (re.compile(r"\bn\s*=", re.I), "n="),
+    (re.compile(r"\brandom\b", re.I), "random"),
+    (re.compile(r"\bscor(e|es|ed|ing)\b", re.I), "score"),
+    (re.compile(r"\bATR\b"), "ATR"),
+    (re.compile(r"(?<![\w.])[+-]?\d+(?:\.\d+)?\s?R\b"), "R multiple"),
+    (re.compile(r"\bstop(s|ped)?\b", re.I), "stop"),
+    (re.compile(r"\btargets?\b", re.I), "target"),
+    (re.compile(r"\bsize\b|\bsizing\b", re.I), "size"),
+    (re.compile(r"\bpositions?\b", re.I), "position"),
+    (re.compile(r"\bwin[- ]?rate\b|\bhit[- ]?rate\b|\bexpectancy\b|\bprobabilit", re.I), "odds"),
+] + [(re.compile(r"\b%s\b" % p, re.I), "persona") for p in PERSONAS]
+
+_LABEL_FACTS = [
+    (re.compile(r"%"), "% in a label"),
+    (re.compile(r"\d(?:\.\d+)?x\b", re.I), "x-volume in a label"),
+    (re.compile(r"\b\d{1,2}/\d{1,2}\b"), "date in a label"),
+]
+
+
+def check(s, label: bool = False, allow_date: bool = False) -> list:
+    """The ONE text guard (BUILD-PLAN 1.4). Returns a list of problems (empty = fine). `label=True` adds the label rules
+    (no %, no x-volume, no dates; `allow_date` for the gap label's M/D)."""
+    if s is None:
+        return []
+    if not isinstance(s, str):
+        return ["not text: %r" % (s,)]
+    out = ["banned word (%s): %r" % (why, s) for rx, why in _BANNED if rx.search(s)]
+    if label:
+        for rx, why in _LABEL_FACTS:
+            if why.startswith("date") and allow_date:
+                continue
+            if rx.search(s):
+                out.append("%s: %r" % (why, s))
+    return out
+
+
+# --------------------------------------------------------------------------------------------------------------- vocab
+
+AREAS = ("sr", "trend", "pattern", "candle", "cycle", "gap")     # composer order; also the payload's `areas` keys
+DEFAULT_AREAS = ("sr", "trend", "pattern", "gap")                # on by default; candle and cycle off (section 3)
+LABEL_MAX = 18                # C10
+GAP_LABEL_MAX = 19            # see AREA_API.md: "Breakaway gap 11/24" / "Breakdown gap 12/31" are 19 in the plan's own list
+
+_P = r"\d+\.\d{2}(?:\d{2})?"                  # a px() price
+_MD = r"\d{1,2}/\d{1,2}"
+_N = r"[1-9]\d{0,2}"
+
+TREND_LABELS = ("Uptrend line", "Downtrend line", "Support line", "Resistance line", "Rising channel", "Falling channel")
+PATTERN_NAMES = ("Flat base", "Cup", "Cup w/ handle", "Double bottom", "Flag", "High tight flag", "PEG flag", "Base")
+SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivot", "EP")
+CANDLE_LABELS = ("Key reversal", "Oops reversal", "Engulfing", "Kicker", "Gap reversal", "Hammer", "Shooting star", "Doji",
+                 "Gap & go", "Gap up", "Gap down", "Big volume", "Heavy selling", "Shakeout")
+CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
+                "Bear crossback")
+GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island")
+
+
+def _alt(xs):
+    return "|".join(re.escape(x) for x in sorted(xs, key=len, reverse=True))
+
+
+LABEL_RES = {
+    "sr": re.compile(r"^(?:R|S) %s(?:–%s)?$" % (_P, _P)),
+    "trend": re.compile(r"^(?:%s)$" % _alt(TREND_LABELS)),
+    "pattern": re.compile(r"^(?:(?:Flat base|Cup|Cup w/ handle|Double bottom|High tight flag|Base) %sw"
+                          r"|(?:Flag|PEG flag) %s[dw]"
+                          r"|Pivot %s"
+                          r"|%s)$" % (_N, _N, _P, _alt(SETUP_LABELS))),
+    "candle": re.compile(r"^(?:%s)$" % _alt(CANDLE_LABELS)),
+    "cycle": re.compile(r"^(?:%s)$" % _alt(CYCLE_LABELS)),
+    "gap": re.compile(r"^(?:(?:%s) %s|Gaps %s \+ %s)$" % (_alt(GAP_WORDS), _MD, _MD, _MD)),
+}
+
+
+def label_ok(area: str, label: str) -> list:
+    """Problems with one label for one area (vocabulary, length, text guard). Empty = fine."""
+    out = []
+    rx = LABEL_RES.get(area)
+    if rx is None:
+        return ["unknown area %r" % area]
+    if not isinstance(label, str) or not rx.match(label):
+        out.append("label %r not in the %s vocabulary" % (label, area))
+        return out
+    cap = GAP_LABEL_MAX if area == "gap" else LABEL_MAX
+    if len(label) > cap:
+        out.append("label %r is %d chars (max %d)" % (label, len(label), cap))
+    if not label.startswith(("R ", "S ", "Pivot ")):          # S/R and pivot labels are prices by design
+        out += check(label, label=True, allow_date=(area == "gap"))
+    return out
+
+
+# label builders: use these, never format a label by hand
+
+def sr_label(role: str, lo: float, hi: Optional[float] = None) -> str:
+    """'S 338.30–342.99' (zone) or 'R 433.23' (level)."""
+    side = "S" if role == "support" else "R"
+    if hi is None or rp(hi) == rp(lo):
+        return "%s %s" % (side, px(lo))
+    return "%s %s–%s" % (side, px(min(lo, hi)), px(max(lo, hi)))
+
+
+def pivot_label(p: float) -> str:
+    return "Pivot %s" % px(p)
+
+
+def weeks(n_bars: int) -> int:
+    return max(1, round(n_bars / 5))
+
+
+def pattern_label(name: str, n_bars: int) -> str:
+    """'Flat base 8w', 'Cup w/ handle 6w'; flags in days under 10 bars ('PEG flag 4d'), else weeks."""
+    if name in ("Flag", "PEG flag") and n_bars < 10:
+        return "%s %dd" % (name, max(1, n_bars))
+    return "%s %dw" % (name, weeks(n_bars))
+
+
+def gap_label(word: str, d: str) -> str:
+    """'Power gap 11/5'. word is one of GAP_WORDS."""
+    return "%s %s" % (word, md(d))
+
+
+def gaps_label(d1: str, d2: str) -> str:
+    """The shared label for two gaps drawn as one (R5): 'Gaps 11/16 + 12/3'."""
+    return "Gaps %s + %s" % (md(d1), md(d2))
+
+
+# --------------------------------------------------------------------------------------------------------------- style
+
+BUDGET = {
+    "desktop": {"sr": 4, "trend": 2, "pattern": 3, "candle": 4, "cycle": 6, "gap": 3, "global": 12},
+    "phone": {"sr": 2, "trend": 1, "pattern": 2, "candle": 1, "cycle": 2, "gap": 2, "global": 7},
+}
+
+# C11, dark theme. The client's chartIqStyle.json (U8) must equal this table; this is the engine/gallery copy and the
+# test in U8 should compare the two rather than let either drift.
+STYLE = {
+    "support": {"color": "#3fb950", "width": 1.25, "opacity": 0.85, "band_fill": 0.10},
+    "resistance": {"color": "#f0716b", "width": 1.25, "opacity": 0.85, "band_fill": 0.10},
+    "trend": {"color": "#58a6ff", "width": 1.5, "channel_fill": 0.06, "broken_dash": [5, 3], "broken_opacity": 0.5},
+    "pattern": {"color": "#d2a8ff", "width": 1.25, "base_dash": [4, 3], "fill": 0},
+    "pivot": {"color": "#e3b341", "width": 1.25, "dash": [5, 3]},
+    "setup": {"color": "#e3b341", "glyph": "triangle-up", "at": "low"},
+    "candle_bull": {"color": "#3fb950", "glyph": "triangle-up", "at": "low"},
+    "candle_bear": {"color": "#f0716b", "glyph": "triangle-down", "at": "high"},
+    "candle_now": {"outline": "#ffffff", "outline_width": 1},
+    "cycle": {"color": "#c9d1d9", "glyph": "arrow"},
+    "ema10": {"color": "#c9d1d9", "width": 1, "opacity": 0.45},
+    "ema20": {"color": "#8b949e", "width": 1, "opacity": 0.45},
+    "gap": {"color": "#8b949e", "fill": 0.15, "target_line_opacity": 0.6, "min_height_px": 3},
+    "label": {"size_px": 11, "tag_size_px": 10.5, "tag_weight": 600, "halo": "#0d1117"},
+}

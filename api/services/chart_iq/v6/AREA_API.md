@@ -1,0 +1,123 @@
+# Chart IQ v6: the area API
+
+Six areas, one file each, written in parallel: `v6/gap.py`, `v6/sr.py`, `v6/trend.py`, `v6/pattern.py`, `v6/candle.py`,
+`v6/cycle.py`. Tests: `tests/test_chart_iq_v6_<area>.py` (synthetic bars only; the repo is public). Do not edit
+`common.py`, `contract.py` or `compose.py`; ask the lead if you need a helper there. The plan is
+`lab/chart_iq_rebuild/specs/BUILD-PLAN.md`; its section 3 (C1-C12) and the decisions D1-D10 win over the area specs.
+
+## The one function
+
+```python
+from . import common as C
+from . import contract as K
+
+USES_PREV = True            # optional; True = the composer also runs you on yesterday's bars and passes the marks as prev
+
+def find(S: C.Series, ctx: C.Ctx, prev: list | None = None) -> dict:
+    return {"marks": [...], "note": None, "card": None, "now": None}     # a bare list of marks is accepted too
+```
+
+The composer imports your module on first use. A missing module, a module without `find`, or a `find` that raises gives
+your area `[]` and a logged error; it never takes the chart down. Keep `find` pure: no I/O, no globals written, no
+clock, no database (the gap area's confirmed earnings dates are the one exception the lead will route in through
+`ctx.opts`; ask first).
+
+## What you receive
+
+**`S`** (`common.Series`, the v5 series re-exported; bars already cleaned, last bar = the as-of session):
+`S.bars` (`[{"t": "YYYY-MM-DD", "o","h","l","c","v"}]`), `S.o S.h S.l S.c S.v`, `S.e9 S.e10 S.e20` (EMA),
+`S.s50 S.s200` (SMA, `None` while warming up), `S.atr` (Wilder 14), `S.av50`, `S.n`, `S.t(k)` (date of bar k),
+`S.idx()` (date -> k). Up to 520 bars. **No index past `S.n - 1` exists**, so there is no lookahead unless you build it.
+
+**`ctx`** (`common.Ctx`): `ticker`, `asof` (= `S.t(ctx.k)`), `k` (as-of index, `S.n - 1`), `w0` (first bar of the
+180-bar visible window), `window` (180), `regime` (`common.regime(S)`: `state` up|down|sideways, `label`, `downtrend`,
+`stage4`, `s50_rising`), `atr` (`S.atr[k]`), `close`, `is_prev` (True on the yesterday run), `opts` (empty in production),
+`ctx.in_window(j)`.
+
+**`prev`**: only when `USES_PREV = True`: your own marks from the same chart one session earlier (`None` on that
+yesterday run itself and when there is no yesterday). Use it for the plan's section 1.5 hooks only: keep a mark that
+still passes your HARD rules and relax only the SOFT gates (score ties, distance cap, reach, recency buckets). Match by
+`mark["id"]` (`C.prev_ids(prev)`) or by price (`C.prev_near(prev, price, 0.25 * ctx.atr)`). Pattern and gap: leave
+`USES_PREV` unset.
+
+Your area is skipped (returns `[]`) under its floor: `C.FLOORS` = sr 30, trend 40, candle 21, cycle 60, pattern 10, gap 11.
+
+## What you return
+
+- `marks`: a list of Mark dicts. **Build every one with `K.mark(...)`** and every label with the `C.*_label` builders.
+  ```python
+  K.mark("sr", "band", "support", C.sr_label("support", lo, hi), anchors=(lo,), lo=lo, hi=hi,
+         d0=S.t(first_test), d_fill=S.t(latest_test), priority=80,
+         hover_title="Support %s\u2013%s" % (C.px(lo), C.px(hi)), hover_text="Held 4 times since Sep 28.",
+         detail={"tests": 4})
+  ```
+- `note`: one plain sentence for the card (pattern's "Downtrend: no long pattern"), else `None`.
+- `card`: a dict merged into the payload's `card` (pattern: `{"prior_base": ...}`; gap: `{"gap_fills": [...]}`).
+- `now`: cycle returns `{"phase", "line", "tone": bull|bear|neutral}` (-> `cycle_now`); candle returns `{"text"}`
+  (-> `candle_now`). Others `None`.
+
+## Mark rules the validator enforces (contract.validate_mark)
+
+| field | rule |
+|---|---|
+| `id` | `"<area>:<anchor>"`, stable day to day: `C.mark_id(area, *anchors)`; floats go through `px`. Unique in the payload (a duplicate keeps the higher priority). Anchor on what does not move when a bar is appended (the swing date or the level price, not a score or an index). |
+| `type` | sr: level, band · trend: line, channel · pattern: box, bowl, w, pivot, marker · candle, cycle: marker · gap: band |
+| `role` | support, resistance, pivot, bull, bear, neutral |
+| `status` | active, forming, broken, partial, confirmed, pending |
+| `label` | the closed vocabulary below, at most 18 characters, no %, no x-volume, no dates (gap labels carry M/D) |
+| `tag` | True only for S/R and the pattern pivot (C7); `K.mark` sets it |
+| `priority` | int 0-100; the composer keeps the highest within your budget, the client drops the lowest first |
+| `yields_to` | ids whose visibility hides this mark's text (C3: EP and plain-gap candles yield to the gap id `gap:<date>`) |
+| geometry | level/pivot: `price`, `d0` · band: `lo <= hi`, `d0` (`d_fill` = latest test, C7) · line: `pts` >= 2 · channel: `pts` + `pts2` · box: `pts` >= 2 corners · bowl: `pts` >= 3 (support envelope) · w: exactly 5 `pts` · marker: `d0`, `at` low/high. `d1` null = to the right edge; broken trend: `status` broken, `dash` True, `ext_to` date. |
+| dates | `YYYY-MM-DD`, a real session, never after `ctx.asof` |
+| hover | `title` (<= 48 chars) required, `text` <= 160 chars; facts allowed (prices, dates, % moves, volume multiples) |
+| text | never: odds, record, n=, random, score, ATR, R multiples, stop, target, size, position, persona names. Say "a close under X ends it". |
+
+**Budget (desktop, `C.BUDGET`)**: sr 4, trend 2 lines OR 1 channel, pattern 3, candle 4 (3 history + 1 now), cycle 6,
+gap 3. Over it the composer keeps your highest `priority`; return what you mean to draw, ranked.
+
+**Vocabulary** (`C.LABEL_RES`): S/R `R 433.23` / `S 338.30–342.99` (en dash) · pivot `Pivot 360.83` · trend
+`C.TREND_LABELS` · pattern `Flat base Nw`, `Cup Nw`, `Cup w/ handle Nw`, `Double bottom Nw`, `Flag Nd|Nw`,
+`High tight flag Nw`, `PEG flag Nd|Nw`, `Base Nw` (`C.pattern_label`) and setups `C.SETUP_LABELS` · candle
+`C.CANDLE_LABELS` · cycle `C.CYCLE_LABELS` · gap `<C.GAP_WORDS> M/D` (`C.gap_label`) or `Gaps M/D + M/D` (`C.gaps_label`).
+
+## Helpers to use (common.py)
+
+- Series and volume: `C.true_range(S)`, `C.atr_prior(S, k)` (the PRIOR bar's Wilder ATR: candle and gap thresholds),
+  `S.atr[k]` (levels, lines), `C.avg_volume(S, k, n=50, min_n=10)` and `C.vol_mult(S, k)` (the IPO fallback is the
+  `min_n`), `C.ema`, `C.sma`.
+- Swings: `C.fractal(S, f, kind="H"|"L"|"both", k_end=None)` -> `Swing(k, p, kind, f, confirmed=k+f)` (only confirmed
+  swings; ties allowed; your area keeps its own `f`), `C.fractal_order`, `C.reaction`, `C.approach`, `C.zigzag(S, mult)`.
+- Regime: `ctx.regime` (do not recompute "Downtrend" yourself).
+- Text: `C.px`, `C.rp` (rounding for geometry), `C.md(date)`, `C.check(s)`; label builders `C.sr_label`, `C.pivot_label`,
+  `C.pattern_label`, `C.weeks`, `C.gap_label`, `C.gaps_label`.
+- Contract: `K.mark(...)`, `K.validate_mark(m, asof, dates)` (call it in your tests on every mark you build).
+
+## Running your area locally (small python, never pytest here)
+
+```sh
+set CHART_IQ_BARS_DB=C:/data/bars.db
+set PYTHONPATH=C:/Users/Patrick/uct-worktrees/chart-iq-v5
+python -c "from api.services.chart_iq.v6 import compose; p = compose.analyze('TSLA', debug=True); print(p['areas']['sr'], p.get('debug'))"
+```
+
+`debug=True` adds `debug.errors` (your exceptions), `debug.dropped` (marks the validator refused, with the reason) and
+`debug.capped`. `compose.analyze(ticker, asof='2026-09-15')` runs point in time; `bars=` runs a fixture.
+
+## What the composer does to your marks (U7, compose.py)
+
+After the per-area cap the composer applies C1-C5 (see the compose.py docstring). It may: remove an S/R mark absorbed
+into the pivot (C1, evidence in the pivot's `detail.absorbed` + hover); drop a trend mark inside a named pattern or
+reduce a channel to `Uptrend line` / `Downtrend line` with the same id (C2a/b); add `yields_to` (C2c Base box -> channel,
+C3 EP / plain-gap candle -> gap, C4 gap -> S/R band, C5 cycle / candle / trend text); append a sentence to a hover; turn
+a box given as top rail `pts` + bottom rail `pts2` into 4 corners (pattern: emit the corners yourself); split a shared
+`Gaps M/D + M/D` label into two `Gap M/D` when the pair is no longer two drawn bands. Your area test should compare
+marks by id / geometry, not whole dicts, when it runs through the composer.
+
+## Settled (lead, U7)
+
+- Gap labels carry M/D without a year, also for an earlier year; the year is in the hover (`C.md(d, ref=ctx.asof)`). The
+  label sits at the band's left end, on the gap day, so the chart's own date axis places it.
+- `Breakaway gap 11/24` / `Breakdown gap 12/31` stay at 19 characters (`C.GAP_LABEL_MAX`).
+- The EP keeps the lowest pattern priority and counts against the pattern budget of 3; with gaps on it is hidden behind
+  its gap anyway (C3), and its words are in the gap's hover.

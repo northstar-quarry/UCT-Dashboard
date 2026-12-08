@@ -93,6 +93,11 @@ CASES = {
          "flag when price breaks below the lowest low over the past 10 days"],
         ["mark when the close is above the highest high of the prior 20 bars",
          "close above the highest high of the last 20 bars including the current bar", "Add RSI 14"]),
+    # ⭐⭐ (2026-12-07 diag a8476a4) a price only the member knows: asked, never a silently invented setting
+    "entry_price": (
+        ["draw a line at my entry", "mark when price is 10% above my buy point", "show my cost basis on the chart"],
+        ["draw a line at my entry of 182.50", "mark my entry days", "draw my entry as a setting I type in",
+         "draw a line at the 50 day high", "Add RSI 14"]),
 }
 
 
@@ -107,7 +112,8 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
     assert list(registry) == ["average_kind", "average_length", "cross_meaning",
                               "acronym_dmi", "acronym_adl", "acronym_ad",
                               "benchmark", "breakout_window", "stochastic_kind",
-                              "divergence_basis", "anchor_point", "session_hours", "lookback_current_bar"]  # the order asked
+                              "divergence_basis", "anchor_point", "session_hours", "lookback_current_bar",
+                              "entry_price"]  # the order asked
     assert set(registry) == set(CASES), "a question with no cases here, or cases with no question"
     limits = json.loads(conv._raw_schema_text())["x-uct-limits"]
     for qid, q in registry.items():
@@ -127,7 +133,8 @@ def test_the_registry_is_data_and_every_question_fits_the_contract(conv):
 
 #: ⭐⭐ OWNER RULING 2026-11-29 ("the target is 100%", full approval): a question whose registry entry names a STANDARD
 #: choice is never asked; the door builds with it and says so. Only the two-meaning acronyms without one are still asked.
-STILL_ASKED = ["acronym_adl", "acronym_ad", "divergence_basis", "anchor_point"]
+STILL_ASKED = ["acronym_adl", "acronym_ad", "divergence_basis", "anchor_point",
+               "entry_price"]   # (2026-12-07) a member's own price has no standard
 STANDARD = [q for q in CASES if q not in STILL_ASKED]
 
 
