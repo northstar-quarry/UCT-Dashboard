@@ -2285,7 +2285,7 @@ def _announces_lookup(reply: str) -> bool:
 NOTHING_LOOKED_UP = ("I didn't look that up — no lookup was planned, so nothing was read and there is no result to show. "
                      "Ask again a little more specifically.")
 NOTHING_DONE = ("I didn't do that — no action was planned, so nothing in UCT changed. "
-                "Ask again a little more specifically (for example, “screen for the highest RS Rank stocks”).")
+                "Ask again a little more specifically (for example, “screen for stocks above their 50-day moving average”).")
 NOTHING_YET = "Nothing in UCT has changed yet."
 _CLAUSE = re.compile(r"[.!;]\s+|\s+[—–]\s+|\s+-\s+")
 
