@@ -716,6 +716,10 @@ class ConverseIn(BaseModel):
     #: answer this conversation last gave or a saved script indicator opened to be changed. Untrusted and optional;
     #: `definition_conversation.carried_script` decides whether it is used (a malformed one is ignored, never a 422).
     script: Optional[Any] = None
+    #: ⭐⭐ (2026-12-08) -- the WHOLE working formula an edit changes (the view is compact), so the door can run the
+    #: patched definition on the chart's bars like a new build. Untrusted and optional; `door_self_verify.working_of`
+    #: keeps it only when it is a definition within ``WORKING_MAX_CHARS`` (else the edit is not checked), never a 422.
+    working: Optional[Any] = None
 
 
 def require_create_indicator_access(user: dict = Depends(require_paid)) -> dict:
@@ -775,7 +779,7 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
-        readings=body.readings, script=body.script,
+        readings=body.readings, script=body.script, working=body.working,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
