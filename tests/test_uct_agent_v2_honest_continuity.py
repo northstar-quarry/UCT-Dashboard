@@ -378,6 +378,12 @@ def test_S1_a_bad_ref_beside_a_done_call_of_the_same_action_in_the_SAME_round_is
     out = run(c, waiter(DONE))
     assert statuses(out) == [("chart.setTimeframe", "c1", "done")]
     assert out["envelope"]["not_done"] == [f"Not done: Change the timeframe — {v2.NOT_DONE_TARGET}."]
+    # the bad ref FIRST in the response (server_refused at 0, then the done call after it, in the same round): still listed
+    c = model(load("chart__setTimeframe"),
+              R(step("chart__setTimeframe", "c7", {"timeframe": "W"}, 1), step("chart__setTimeframe", "c1", {"timeframe": "W"}, 2)),
+              R(tx("Both weekly.")))
+    out = run(c, waiter(DONE))
+    assert out["envelope"]["not_done"] == [f"Not done: Change the timeframe — {v2.NOT_DONE_TARGET}."]
 
 
 def test_S1_a_bad_ref_retried_in_the_NEXT_round_is_decided_by_the_retry():
