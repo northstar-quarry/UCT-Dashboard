@@ -33399,7 +33399,7 @@ function activePaletteVersion() {
  *  the arrow that points the same way, not to a circle: a member reading a
  *  "labeldown" as an up-arrow would be reading the opposite signal, which is
  *  worse than reading a different glyph. */
-const PINE_MARKER_SHAPES = Object.freeze({
+export const PINE_MARKER_SHAPES = Object.freeze({
   'shape.circle': { shape: 'circle', approx: false },
   'shape.square': { shape: 'square', approx: false },
   'shape.arrowup': { shape: 'arrowUp', approx: false },
@@ -33422,7 +33422,7 @@ const PINE_MARKER_SHAPES = Object.freeze({
  *  because the BAR is the fact the member reads and the height is the styling.
  *  `location.absolute` is `inBar`: the marker sits at the series' own value,
  *  which is exactly what "absolute" means. */
-const PINE_MARKER_LOCATIONS = Object.freeze({
+export const PINE_MARKER_LOCATIONS = Object.freeze({
   'location.abovebar': { position: 'aboveBar', approx: false },
   'location.belowbar': { position: 'belowBar', approx: false },
   'location.absolute': { position: 'inBar', approx: false },
