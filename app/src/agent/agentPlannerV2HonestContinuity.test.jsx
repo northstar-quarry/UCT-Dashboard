@@ -1,0 +1,101 @@
+// PLANNER v2 — honest completion and continuity in the browser (C:/w/pl-notes/V2-FUNDAMENTALS-1208.md gaps 1/2), through the
+// REAL panel against the SCRIPTED step server (testing/stepServer.js; no model, no network). Pins:
+//   CONTINUITY: on a NEW chat the receipts a step records while the turn runs land in the turn's own chat (the server names it
+//               on every step event), so the next turn's history has them;
+//   NOT DONE:   the server's envelope.not_done lines are shown after the reply and recorded (kind not-done), and v1's fixed
+//               notDoneLines ("Not done: I can't send email …") apply on v2 too.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { cleanup, screen, waitFor } from '@testing-library/react'
+import { registerBuiltins } from './builtins'
+import { setupPanel, TWO } from './testing/panelHarness'
+import { installStepServer } from './testing/stepServer'
+import { _resetAgentConfig } from './agentClient'
+
+vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+registerBuiltins()
+
+let p, srv, recs, unwrap
+beforeEach(() => { _resetAgentConfig(); p = setupPanel() })
+afterEach(() => { unwrap?.(); srv?.uninstall?.(); vi.restoreAllMocks(); cleanup() })
+
+const LISTS = [{ id: 'wl1', name: 'Swing', symbols: ['AAPL'] }]
+const chart = (c, i = 0) => c.body.context.charts[i].ref
+const settled = async () => { await waitFor(() => { if (screen.queryByTestId('agent-typing') || srv.stream) throw new Error('busy') }, { timeout: 10000 }) }
+// /api/agent/record as the REAL server answers it: a record with no conversation id opens a NEW chat
+// (store.ensure_conversation(uid, None, …)); the harness default answers the turn's own id, which would hide where rows land
+function captureRecords() {
+  recs = []
+  const prev = globalThis.fetch
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url) === '/api/agent/record') {
+      const b = JSON.parse(init.body)
+      recs.push(b)
+      return new Response(JSON.stringify({ conversationId: b.conversationId || `ac_orphan${recs.length}` }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return prev(url, init)
+  }
+  unwrap = () => { globalThis.fetch = prev }
+}
+const EMAIL = /Not done: I can.t send email/
+
+describe('planner v2: honest completion and continuity', () => {
+  it('CONTINUITY: on a NEW chat every receipt of turn 1 is recorded into the turn\'s own chat, which turn 2 continues', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 0), args: { timeframe: 'W' } }),
+      { reply: 'Weekly.' },
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'W' } }),
+      { reply: 'Same on the right.' },
+    ])
+    captureRecords()
+    const { say } = p.mount(...TWO(), { watchlists: LISTS })
+    await say('tune the cadence on the left panel for me')
+    await settled()
+    const outcomes1 = recs.filter(r => r.outcome)
+    expect(srv.bodies[0].conversationId ?? null).toBeNull()                       // a new chat: the browser had no id
+    expect(outcomes1.length).toBeGreaterThan(0)
+    expect(outcomes1.map(r => r.conversationId)).toEqual(outcomes1.map(() => 'ac_1'))   // the step event named it
+    await say('give the other panel that same cadence')
+    await settled()
+    expect(srv.bodies[1].conversationId).toBe('ac_1')
+    expect(recs.every(r => r.conversationId === 'ac_1')).toBe(true)
+  }, 30000)
+
+  it('FALSE SUCCESS: the server\'s Not-done line for a refused step follows the model\'s reply and is recorded', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 0), args: { timeframe: 'W' } }),
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: '7' } }),
+      (c) => ({ reply: 'Both charts are now weekly and 7-minute.', not_done: [`Not done: Change one chart's timeframe — ${c.results[1].refusal}`] }),
+    ])
+    captureRecords()
+    const { say } = p.mount(...TWO(), { watchlists: LISTS })
+    const out = await say('retune the cadence on both panels for me')
+    await settled()
+    expect(srv.results.map(r => r.status)).toEqual(['done', 'refused'])
+    const line = `Not done: Change one chart's timeframe — ${srv.results[1].refusal}`
+    expect(out).toContain('Both charts are now weekly and 7-minute.')
+    expect(out).toContain(line)
+    expect(out.indexOf(line)).toBeGreaterThan(out.indexOf('Both charts are now weekly and 7-minute.'))
+    expect(recs.filter(r => r.outcomeData?.kind === 'not-done').map(r => r.outcome)).toEqual([line])
+  }, 30000)
+
+  it('NOT DONE: v1\'s fixed "Not done: I can\'t send email" line is added on v2 and recorded; a plain request gets none', async () => {
+    srv = installStepServer(p, [
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 0), args: { timeframe: 'W' } }),
+      { reply: 'Weekly.' },
+      (c) => ({ action: 'chart.setTimeframe', target: chart(c, 1), args: { timeframe: 'W' } }),
+      { reply: 'Weekly too.' },
+    ])
+    captureRecords()
+    const { say } = p.mount(...TWO(), { watchlists: LISTS })
+    const out = await say('tune the cadence on the left panel and email me a screenshot of it')
+    await settled()
+    expect(out).toContain('Weekly.')
+    expect(out).toMatch(EMAIL)
+    expect(recs.filter(r => r.outcomeData?.kind === 'not-done')).toHaveLength(1)
+    const out2 = await say('give the other panel that same cadence')
+    await settled()
+    expect(out2).toContain('Weekly too.')
+    expect(out2).not.toMatch(/Not done:/)
+    expect(recs.filter(r => r.outcomeData?.kind === 'not-done')).toHaveLength(1)
+  }, 30000)
+})

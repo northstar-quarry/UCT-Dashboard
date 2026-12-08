@@ -27,6 +27,7 @@ import { routingV2Active } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
 import { indicatorEditsRef, chartOfIndicatorEdits } from './capabilities/indicatorEdits'
 import { studyRefsOf } from './studyRefs'
+import { notDoneLines } from './notDone'
 
 const STEP_STATUS = {
   applied: 'done', noop: 'done', 'applied-unsaved': 'done', answered: 'query', proposed: 'proposed', failed: 'failed',
@@ -408,6 +409,9 @@ export function createStepRunner() {
     const groups = new Map()
     return (ev) => {
       if (ev?.t !== 'step' || !active) return
+      // CONTINUITY (V2-FUNDAMENTALS-1208 gap 2): the server names the turn's chat on each step, so the receipts this step
+      // records land in it — on a new chat the id would otherwise arrive only with the final event, after the records
+      if (ev.conversationId && deps.conversationRef && ev.conversationId !== deps.conversationRef.current) deps.setConversationId?.(ev.conversationId)
       const g = ev.group
       if (g && Number(g.size) > 1) {
         // V2-G2: hold a group's steps until all of them have arrived (the server emits them back to back)
@@ -444,6 +448,13 @@ export function createStepRunner() {
         for (const line of rb.lines) push({ role: 'outcome', text: line })
       } catch { /* a read-back never breaks the panel; nothing is claimed */ }
     }
+    // HONEST COMPLETION (V2-FUNDAMENTALS-1208 gap 6): what did not happen is said last, in UCT's own fixed words — the
+    // server's Not-done line per refused / failed / timed-out step (refusals the member never saw included), then v1's
+    // notDoneLines for the parts of the member's words no action covers (email, SMS, trading, printing, exporting)
+    const notDone = [...(Array.isArray(env.not_done) ? env.not_done.filter(t => typeof t === 'string' && t) : []),
+      ...notDoneLines(turn?.text || '', { actions: (env.steps || []).map(s => s?.action) })]
+    for (const t of notDone) push({ role: 'refusal', text: t })
+    if (notDone.length) deps.record?.({ member: null, outcome: notDone.join(' '), outcomeData: { kind: 'not-done' }, telemetry: { path: 'model', voice: !!turn?.voice } })
   }
 
   return {
