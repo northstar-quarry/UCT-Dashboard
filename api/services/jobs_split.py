@@ -106,12 +106,21 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "the thematic indexes' history pass (every 15 min): each theme's base is written atomically to "
         "<DATA_DIR>/theme_index/ and /api/theme-index/{slug} reads it (mtime-checked), adding today's candle from "
         "the leader's snapshot on read; the leader rebuilds a base only once it is PRODUCER_GRACE_S old"),
+    # 2026-12-08: the breadth live tip (56% of the leader's time, 1.66 s every 2 s) AND the minute sample (~27 s a
+    # minute), one name: the sampler records the tip's own read, in the tip's process.
+    "breadth_live_tip": (
+        "api.services.breadth_tip:start_in_jobs",
+        "the 2 s breadth tip + the minute sample: the tip's row goes to breadth_tip.db, the candles to "
+        "breadth_minute_bars.db, the path / OHLC / custom frames to their SQLite stores (WAL), and every live read "
+        "to breadth_live_share.pkl (atomic), which the leader's live routes, drill and universes read on a change "
+        "(breadth_live.adopt_shared; it computes only once that copy is PRODUCER_GRACE_S past its TTL); the "
+        "universes' state + anchor come from the leader's compute through the volume (adopt_tip_state)"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
 #: WEB_JOBS_MOVED named it, so a move ships as one reviewed change instead of a hand edit of a Railway variable.
 #: WEB_JOBS_KEEP=name,name keeps any task (listed here or in WEB_JOBS_MOVED) on the leader: the kill switch.
-MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp",)
+MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

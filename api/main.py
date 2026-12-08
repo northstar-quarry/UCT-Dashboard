@@ -8587,10 +8587,12 @@ async def lifespan(app: FastAPI):
         # arrives. Confined to regular hours: outside them the read is
         # correctly withheld and the call is a no-op.
         try:
+            # (2026-12-08) Runs in web's jobs process while it has `breadth_live_tip` (breadth_tip.leader_sample asks
+            # at every run; api/services/jobs_split.py).
             def _breadth_live_sample():
                 try:
-                    from api.routers.breadth_monitor import sample_live_for_scheduler
-                    sample_live_for_scheduler()
+                    from api.services import breadth_tip
+                    breadth_tip.leader_sample()
                 except Exception as _e:
                     logging.getLogger(__name__).debug(
                         "[breadth-live] sample tick skipped: %s", _e)
@@ -8608,10 +8610,11 @@ async def lifespan(app: FastAPI):
             # session, breadth off the shared whole-market snapshot the scanners already pull (no extra vendor
             # call; ~3 ms compute), published for every worker. Its own job, so a slow minute sample never
             # holds it up. Also records the session's first point at ~9:30:05. Off with BREADTH_TIP_ENABLED=0.
+            # (2026-12-08) Runs in web's jobs process while it has `breadth_live_tip`, beside the sample above.
             def _breadth_tip_tick():
                 try:
                     from api.services import breadth_tip
-                    breadth_tip.tick()
+                    breadth_tip.leader_tick()
                 except Exception as _e:
                     logging.getLogger(__name__).debug("[breadth-tip] tick skipped: %s", _e)
 

@@ -252,3 +252,72 @@ def tick(now: Optional[float] = None) -> Optional[dict]:
     except Exception as e:                           # noqa: BLE001 - a missed tick waits for the next one
         _log.warning("[breadth-tip] tick failed: %s", e)
         return None
+
+
+# ── where the tip and the minute sample run (the jobs move-out, breadth_live.JOB_NAME, 2026-12-08) ───────────────
+#: Both run in ONE process: the sampler records the tip's own read (`compute_live` is a cache hit; `LAST_FRAME` is the
+#: tip's frame). The leader's two scheduler jobs ask `leader_runs` at every run, so a hand-back needs no restart.
+
+def leader_tick() -> Optional[dict]:
+    """The leader's 2-second job (api/main.py `breadth_live_tip`): the tip, unless the jobs process has it."""
+    from api.services import breadth_live as live
+    from api.services import jobs_split
+    if not jobs_split.leader_runs(live.JOB_NAME):
+        return None
+    return tick()
+
+
+def leader_sample() -> Optional[dict]:
+    """The leader's minute job (api/main.py `breadth_live_intraday_sample`), unless the jobs process has it."""
+    from api.services import breadth_live as live
+    from api.services import jobs_split
+    if not jobs_split.leader_runs(live.JOB_NAME):
+        return None
+    from api.routers.breadth_monitor import sample_live_for_scheduler
+    return sample_live_for_scheduler()
+
+
+def sample_hours(now_et=None) -> bool:
+    """The minute sampler's window, the leader's cron (`day_of_week="mon-fri", hour="9-16", minute="*"`)."""
+    from api.services import breadth_live as live
+    n = now_et or live._now_et()
+    return n.weekday() < 5 and 9 <= n.hour <= 16
+
+
+def next_boundary(now: float, period_s: float) -> float:
+    """The next whole multiple of `period_s` after `now` (epoch s): the cron's even second / whole minute, since ET
+    is a whole number of hours from UTC."""
+    return (now // period_s + 1) * period_s
+
+
+def _every(period_s: float, body, name: str) -> threading.Thread:
+    """`body` at every `period_s` boundary on its own thread. A run that overruns skips the boundaries it covered,
+    like the leader's jobs (max_instances=1, coalesce)."""
+    from api.services import bars_cpu_pin as _cpu_pin
+
+    def _loop():
+        while True:
+            time.sleep(max(0.0, next_boundary(time.time(), period_s) - time.time()))
+            try:
+                body()
+            except Exception as e:                   # noqa: BLE001 - the next boundary runs again
+                _log.warning("[breadth-tip] %s failed: %s", name, e)
+
+    t = threading.Thread(target=_cpu_pin.bg(_loop), name=name, daemon=True)
+    t.start()
+    return t
+
+
+def _jobs_sample() -> None:
+    if sample_hours():
+        from api.routers.breadth_monitor import sample_live_for_scheduler
+        try:
+            sample_live_for_scheduler()
+        except Exception as e:                       # noqa: BLE001 - the leader's job logs it at debug too
+            _log.debug("[breadth-live] sample tick skipped: %s", e)
+
+
+def start_in_jobs() -> list:
+    """The jobs process's starter (jobs_split.MOVABLE["breadth_live_tip"]): the tip every TICK_S and the minute sample
+    each minute, on their own threads (a slow minute never holds the tip up), at the leader's cadence."""
+    return [_every(TICK_S, tick, "web-jobs-breadth-tip"), _every(60, _jobs_sample, "web-jobs-breadth-sample")]

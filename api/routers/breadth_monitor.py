@@ -1679,7 +1679,9 @@ def _live_payload(force: bool, persist: bool) -> dict:
         # most of the ~1.1 s warm read. The store only gains a row once a minute (the sampler),
         # so a member read reuses them for INTRADAY_READ_MEMO_S; the sampler (persist) always
         # re-reads after its own write.
-        memo_key = f"breadth_live_intraday::{payload['session_date']}"
+        # Keyed on the newest sample's write (the writer's, wherever it runs): a new minute point is read at once.
+        store = live.intraday_health()
+        memo_key = f"breadth_live_intraday::{payload['session_date']}::{store.get('last_write_at')}"
         parts = None if persist else cache.get(memo_key)
         if parts is None:
             parts = {
@@ -1688,7 +1690,7 @@ def _live_payload(force: bool, persist: bool) -> dict:
                 # A store that fails silently for a whole session is how you discover at
                 # 4pm that no path was ever written. Publishing its health costs nothing
                 # and makes that visible from the same payload the surfaces already read.
-                "store": breadth_intraday.health(),
+                "store": store,
             }
             # Ratio-Bars FREEZE: the live-only internals (adv/dec, from-open, on-
             # volume) exist only in this read, so once the market is not in the
