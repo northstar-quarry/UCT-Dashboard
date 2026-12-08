@@ -291,7 +291,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
         })
       }
       expect(r.draws, r.id).toBe(drawsObjects(r.source))
-      expect(r.served, r.id).toBe(!r.withheld)            // (a recipe the index withholds, with its reason)
+      expect(r.served, r.id).toBe(true)
     }
     // the generator left the grant as it found it
     expect(runtimeAllowList()).toEqual(['*'])
@@ -304,7 +304,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     const made = { made: 3, lost: false, withheld: null, partial: false }
     const withMember = (memberOfFake) => recipes({ verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 3, drawings: made }), memberOf: memberOfFake, stopProbes: {} }).recipes
     const honest = (_s, _c, _h, waits) => ({ forming: waits ? 'waits' : 'runs', finished: 'runs' })
-    expect(withMember(honest).every((r) => r.served === !r.withheld)).toBe(true)
+    expect(withMember(honest).every((r) => r.served === true)).toBe(true)
     // no proof given at all: nothing is served
     const none = buildAssistantRecipes({ recipes: RECIPES, verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 3, drawings: made }), stopProbes: {} }).recipes
     expect(none.every((r) => r.served === false && r.member.fromListing.forming === MEMBER_ANSWER.NOT_PROVEN)).toBe(true)
@@ -317,12 +317,12 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     // ⛔ an UNDECLARED recipe that waits is not served (a member would read "does not run" all session) ...
     const everyoneWaits = withMember(() => ({ forming: 'waits', finished: 'runs' }))
     expect(everyoneWaits.filter((r) => r.finishedBarsOnly !== true).every((r) => r.served === false)).toBe(true)
-    expect(everyoneWaits.filter((r) => r.finishedBarsOnly === true).every((r) => r.served === !r.withheld)).toBe(true)
+    expect(everyoneWaits.filter((r) => r.finishedBarsOnly === true).every((r) => r.served === true)).toBe(true)
     // ... and a DECLARED one that does not wait is not served either (the member would be told it waits)
     const nobodyWaits = withMember(() => ({ forming: 'runs', finished: 'runs' }))
     expect(nobodyWaits.filter((r) => r.finishedBarsOnly === true).length).toBeGreaterThan(0)
     expect(nobodyWaits.filter((r) => r.finishedBarsOnly === true).every((r) => r.served === false)).toBe(true)
-    expect(nobodyWaits.filter((r) => r.finishedBarsOnly !== true).every((r) => r.served === !r.withheld)).toBe(true)
+    expect(nobodyWaits.filter((r) => r.finishedBarsOnly !== true).every((r) => r.served === true)).toBe(true)
     // the rule itself, by hand
     const both = (forming, finished) => ({ fromListing: { forming, finished }, offListing: { forming, finished } })
     expect(memberProofStands(both('runs', 'runs'), false)).toBe(true)
@@ -350,7 +350,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
       computeOf: (_s, _c, h) => ({ ok: true, values: 10, drawings: h === history ? { ...made, ...bad } : made }),
     }).recipes.filter((r) => r.draws)
     expect(drawing({}).length).toBeGreaterThan(5)
-    expect(drawing({}).every((r) => r.served === !r.withheld)).toBe(true)
+    expect(drawing({}).every((r) => r.served === true)).toBe(true)
     for (const bad of [{ lost: true }, { withheld: 'runtime:objects-without-run' }, { partial: true }, { made: 0 }]) {
       expect(drawing(bad).every((r) => r.served === false), JSON.stringify(bad)).toBe(true)
       expect(drawing(bad, 'fromListing').every((r) => r.served === false), JSON.stringify(bad)).toBe(true)
@@ -358,7 +358,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     // a recipe that only plots is not asked about drawings
     const plotsOnly = recipes({ verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 10 }) }).recipes.filter((r) => !r.draws)
     expect(plotsOnly.length).toBeGreaterThan(3)
-    expect(plotsOnly.every((r) => r.served === !r.withheld && !('drawings' in r.runs.offListing))).toBe(true)
+    expect(plotsOnly.every((r) => r.served === true && !('drawings' in r.runs.offListing))).toBe(true)
     expect(drawsObjects('// label.new(1, 2)' + LF + 'plot(close)')).toBe(false)             // a comment is not a drawing
     expect(drawsObjects('if x' + LF + '    label.new(bar_index, high, "a")')).toBe(true)
     // a run with no refusal and no value anywhere is not served either
@@ -374,7 +374,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     expect(computed).toBe(0)
     expect(notPasted.recipes.every((r) => r.served === false && r.runs.fromListing.guard === 'not-computed')).toBe(true)
     const all = recipes({ verdictOf: pasteOk, computeOf: () => ({ ok: true, values: 3, drawings: made }) })
-    expect(all.recipes.every((r) => r.served === !r.withheld)).toBe(true)
+    expect(all.recipes.every((r) => r.served === true)).toBe(true)
   })
 
   it('a stop of the run stands only while the engine still refuses its probe, and the paste check passes each', () => {

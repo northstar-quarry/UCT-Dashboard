@@ -236,10 +236,7 @@ export function buildAssistantRecipes({ recipes = [], verdictOf, computeOf, memb
         finished: clean(m.finished).slice(0, 120) || MEMBER_ANSWER.NOT_PROVEN,
       }
     }
-    // ⛔ (2026-12-08) WITHHELD BY HAND: a recipe the folder's index marks `withheld` (the reason) is never served,
-    // however its proof stands (ghost pivots shared market-structure's pivot boilerplate past the recipe bar)
-    const withheld = typeof r.withheld === 'string' && r.withheld.trim() ? r.withheld.trim() : null
-    const served = !withheld && pasted && RECIPE_HISTORIES.every((h) => runs[h].ok && runs[h].values > 0
+    const served = pasted && RECIPE_HISTORIES.every((h) => runs[h].ok && runs[h].values > 0
       && (!draws || drawingsMade(runs[h].drawings))) && memberProofStands(member, waits)
     return {
       id: r.id, title: r.title, asks: r.asks, shows: r.shows, chart: r.chart, source: r.source,
@@ -250,7 +247,6 @@ export function buildAssistantRecipes({ recipes = [], verdictOf, computeOf, memb
       // (`tests/test_pine_authoring.py`); the window is run with the newest bar FORMING for each one
       // (`builder/runsHere.waitsForTheBar.test.js`).
       ...(r.finishedBarsOnly === true ? { finishedBarsOnly: true } : {}),
-      ...(withheld ? { withheld } : {}),
     }
   })
   return {

@@ -386,12 +386,7 @@ RECIPES_DOC = pa._recipes_doc()
 def test_every_recipe_in_the_file_is_served_and_only_served_ones_are_ever_handed_over():
     assert RECIPES_DOC and RECIPES_DOC["version"] == 1
     served = pa.recipes()
-    # (2026-12-08) a recipe the folder's index WITHHOLDS (its reason in `withheld`) is the one kind not served
-    withheld = [r["id"] for r in RECIPES_DOC["recipes"] if r.get("withheld")]
-    assert withheld == ["rob-booker-ziv-ghost-pivots"] and all(
-        r["served"] is False for r in RECIPES_DOC["recipes"] if r.get("withheld"))
-    assert len(served) == len(RECIPES_DOC["recipes"]) - len(withheld) >= 12, (
-        "a recipe in the folder stopped running: fix it or remove it")
+    assert len(served) == len(RECIPES_DOC["recipes"]) >= 12, "a recipe in the folder stopped running: fix it or remove it"
     for r in served:
         assert r["source"].startswith("//@version=5") and "indicator(" in r["source"], r["id"]
         assert pa.script_problem(r["source"]) is None, r["id"]
