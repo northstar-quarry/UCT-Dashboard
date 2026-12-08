@@ -8,6 +8,7 @@
 // trade plan, lenses, thesis, card table, watches, base checklist, engine switch and market lines are gone (BUILD-PLAN §4).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import Switch from '../../ui/Switch'
+import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
 import sw from './ChartIqSwitch.module.css'
 import { mutate } from 'swr'
 import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
@@ -234,9 +235,8 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
   const legendTop = useLegendTop(ref)
   useEffect(() => {
     if (!open) return undefined
-    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
+    // TERM-063: through the shortcut registry, never a raw key listener.
+    try { return registerShortcuts({ 'chartIq.areasEscape': () => setOpen(false) }) } catch { return undefined }
   }, [open])
   const place = legendTop != null
     ? { top: legendTop, left: 8, maxWidth: 'calc(100% - 96px)' }

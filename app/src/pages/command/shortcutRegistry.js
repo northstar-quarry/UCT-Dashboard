@@ -564,6 +564,13 @@ export const SHORTCUTS = Object.freeze([
     why: 'Breadth Charts: releasing Shift turns drag-to-pan back on.',
   }),
   decl({
+    // Chart IQ (components/chart/chartIq/ChartIqPanel.jsx): the v6 rebuild added this raw; migrated unchanged.
+    id: 'chartIq.areasEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the open Chart IQ areas menu. Bound only while it is open; window bubble, never stops the key.',
+  }),
+  decl({
     id: 'archive.lightboxClose',
     chord: { keys: ['Escape'] },
     target: 'window', capture: true, inEditable: true, repeat: true,
@@ -759,6 +766,13 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   ack(['drill.primary', 'studyReview.card'], 'surface',
     'Enter matches both. A drill opens only from the Desk (CoursesSection), the review card lives '
       + 'on the admin pattern review; they are never mounted on the same page.'),
+  // Chart IQ's areas menu Escape (window BUBBLE, never prevents or stops the key): with another Escape binding live, the
+  // other acts exactly as before, and the menu closes too when the key reaches the window. Same as the raw listener.
+  ...['palette.close', 'video.escape', 'agent.guideEscape', 'agent.guideEscapeBoard', 'notebook.tourEscape',
+    ...SURFACE_ESCAPES, ...SHEET_ESCAPES].map((id) => ack(['chartIq.areasEscape', id], 'propagation',
+    'Escape matches both. The Chart IQ areas menu listens in the window bubble phase and never prevents or stops the '
+      + 'key, so this binding acts exactly as before; when the press reaches the window the menu closes too, which is '
+      + 'what the raw listener did.')),
 ])
 
 // ── conflict detection ───────────────────────────────────────────────────────
