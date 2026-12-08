@@ -49,10 +49,10 @@
     },
     {
       "id": "SR-6",
-      "mutant": "a ghost high clears on a touch, not a close",
+      "mutant": "a ghost high is cast from the swing alone, not the step from the previous swing",
       "file": "app/src/components/chart/supportLoop/assistantRecipes/rob-booker-ziv-ghost-pivots.pine",
-      "from": "close > ghostHigh",
-      "to": "high > ghostHigh",
+      "from": "ghostUp := na(prevTop) ? na : 2 * top - prevTop",
+      "to": "ghostUp := na(prevTop) ? na : top",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/supportLoop/assistantRecipes.values.test.js",
       "expectRed": "rob-booker-ziv-ghost-pivots"
     },
