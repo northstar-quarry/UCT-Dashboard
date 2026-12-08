@@ -480,6 +480,10 @@ def model_guard_control(turn, engine, model_id: str) -> dict:
     return out
 
 
+class GateClosed(RuntimeError):
+    """batch 8l review (3): a model call after the run's gate closed (separate from Model.stopped, which feeds NOT_RUN)."""
+
+
 class ReplayMiss(Exception):
     pass
 
@@ -1534,6 +1538,11 @@ def compare_mode(ma: dict, mb: dict) -> dict:
     # batch 8k: the arms must offer the same data kinds (each arm's OWN product PROD_KINDS, recorded at run time)
     if sorted(ma.get("production_kinds") or []) != sorted(mb.get("production_kinds") or []):
         raise Refused("the two runs' production_kinds differ: compare refused")
+    # batch 8l: the same k and the same selected items, or the two runs did not measure the same thing
+    if int((ma.get("arm") or {}).get("k") or 1) != int((mb.get("arm") or {}).get("k") or 1):
+        raise Refused(f"the two runs' k differ ({(ma.get('arm') or {}).get('k')} vs {(mb.get('arm') or {}).get('k')}): compare refused")
+    if sorted(ma.get("items") or []) != sorted(mb.get("items") or []) or ma.get("ids_selected") != mb.get("ids_selected"):
+        raise Refused("the two runs' item ids differ (--ids or the set): compare refused")
     if ma.get("product_head") == mb.get("product_head"):
         da, db = ({k: v for k, v in m.items() if k not in COMPARE_KEEP} for m in (ma, mb))
         if da != db:
@@ -1606,6 +1615,8 @@ class Model:
         self.client = self.led = self.key_fp = None
         self.oracle_next = self.oracle_groups = None
         self.sim_committed = 0.0
+        self.inflight = 0                      # batch 8l: model calls in flight (drain waits for 0)
+        self.gate_closed = False               # batch 8l review (3): set before the sweep; no new call after it
         if a.mode == "stub":
             if a.assume_committed is not None:
                 self.sim_committed = float(a.assume_committed)
@@ -1724,6 +1735,20 @@ class Model:
         return self.per_item.setdefault(self.item or "?", {"calls": [], "replay_miss": False})
 
     def __call__(self, **kw):
+        """batch 8l: every model call is counted in flight (+1 before, -1 in a finally) so the teardown can wait for the
+        last one (drain) instead of exiting under it and leaving its ledger reservation open. Review (3): once the run's
+        GATE is closed (before the sweep), every new call is refused before anything is reserved or sent."""
+        with self.lock:
+            if getattr(self, "gate_closed", False):
+                raise GateClosed("bench: the run is over (gate closed before the sweep): no new model call")
+            self.inflight = getattr(self, "inflight", 0) + 1
+        try:
+            return self._call(**kw)
+        finally:
+            with self.lock:
+                self.inflight -= 1
+
+    def _call(self, **kw):
         ledger = self.ledger
         rec = self.item_rec()
         key = request_key(kw)
@@ -1766,6 +1791,8 @@ class Model:
                 raise ReplayMiss(key)
             resp = _resp_from(hit)
         else:
+            if self.gate_closed:             # review (3): re-checked right before the reservation (a call that passed
+                raise GateClosed("bench: the run is over (gate closed before the sweep): no new model call")  # the door earlier)
             try:
                 with metered():      # the ONLY place a model request may leave this process (see arm_model_guard)
                     resp, _w = self.led.guarded_call(f"{TOOL}-{self.a.run_id}", self.client.messages.create, kw, tool=TOOL, key_fp=self.key_fp)
@@ -1787,13 +1814,28 @@ class Model:
                              "sampling": {k: kw.get(k) for k in ("temperature", "top_p", "top_k") if k in kw},
                              "effort": (kw.get("output_config") or {}).get("effort"), "model": kw.get("model"),
                              # batch 8k: what `compare` pairs on (CALL_FP_KEYS): system text, output schema, model id
-                             **call_fingerprint(kw)})
+                             **call_fingerprint(kw), "sample": getattr(self, "sample", 1)})   # batch 8l: which of the k samples
         return resp
 
 
 # ══ the in-process server ═══════════════════════════════════════════════════════════════════════
 AGENT_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/step", "/api/agent/turn/resume", "/api/agent/record", "/api/agent/data")
 MODEL_ROUTES = ("/api/agent/turn", "/api/agent/turn/stream", "/api/agent/turn/resume")
+
+
+#: batch 8l review (2): the member id of an item's sample s = its base id + (s - 1) x this stride (bases are 10000 + item
+#: index, so every (item, sample) is a distinct member and every id stays >= 10000)
+SAMPLE_UID_STRIDE = 100_000
+
+
+def bench_uid(base: int, sample: int) -> int:
+    return int(base) + (int(sample or 1) - 1) * SAMPLE_UID_STRIDE
+
+
+def study_users(users: dict, k: int) -> str:
+    """UCT_AGENT_STUDY_USERS for an armed study run: EVERY sample's member of every item (review U3: listing only
+    sample 1's would run samples 2..k without study, i.e. a different arm)."""
+    return ",".join(str(bench_uid(u, s)) for u in users.values() for s in range(1, int(k) + 1))
 
 
 def build_app(model, by_id: dict, users: dict, nonce: str):
@@ -1822,11 +1864,17 @@ def build_app(model, by_id: dict, users: dict, nonce: str):
             resp.headers["x-bench-stop"] = "1"
         return resp
 
+    # batch 8l review (2): every (item, sample) is its own member, so no server state (conversations, prior turns, memory)
+    # carries from one sample into the next; prior turns are stored once PER SAMPLE
+    def uid_of(iid):
+        base = users.get(iid)
+        return None if base is None else bench_uid(base, getattr(model, "sample", 1))
+
     async def bench_item(request: Request):
         p = await request.json()
         iid = p.get("id")
         model.item = iid
-        return {"ok": iid in by_id, "user": users.get(iid), "stopped": model.stopped}
+        return {"ok": iid in by_id, "user": uid_of(iid), "stopped": model.stopped}
 
     async def bench_oracle(request: Request):
         p = await request.json()
@@ -1837,15 +1885,16 @@ def build_app(model, by_id: dict, users: dict, nonce: str):
         """setup.prior_turns: stored as history rows exactly as the server stores them, before turn 1. Returns the id."""
         iid = (await request.json()).get("id")
         pts = (by_id.get(iid) or {}).get("setup", {}).get("prior_turns")
-        if not pts or iid in prior_done:
+        key = (iid, getattr(model, "sample", 1))
+        if not pts or key in prior_done:
             return {"conversationId": None}
         from api.services.uct_agent import store
-        uid = users[iid]
+        uid = uid_of(iid)
         cid = store.create_conversation(uid, pts[0]["member"])
         for pt in pts:
             store.add_turn(uid, cid, "member", pt["member"], {})
             store.add_turn(uid, cid, "agent", pt["agent"], {})
-        prior_done.add(iid)
+        prior_done.add(key)
         return {"conversationId": cid}
 
     # registered by hand: this module's `from __future__ import annotations` makes `Request` a string FastAPI cannot
@@ -1871,7 +1920,9 @@ def serve(app):
     """uvicorn on 127.0.0.1, an OS-assigned port, in a thread. Returns (server, port)."""
     import uvicorn
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", access_log=False, lifespan="off"))
-    threading.Thread(target=server.run, daemon=True).start()
+    th = threading.Thread(target=server.run, daemon=True)
+    th.start()
+    server.bench_thread = th              # batch 8l: kept, so the teardown can join it (drain)
     deadline = time.monotonic() + 30
     while not server.started:
         if time.monotonic() > deadline:
@@ -1879,6 +1930,44 @@ def serve(app):
         time.sleep(0.05)
     port = server.servers[0].sockets[0].getsockname()[1]
     return server, port
+
+
+def drain(srv, model, timeout_s: float) -> dict:
+    """batch 8l (a): stop the in-process server and wait for the work still in it, ALL bounded by `timeout_s`: the server
+    thread is joined (uvicorn's graceful exit waits for running background tasks, e.g. the product's post-reply chat
+    naming), then the model's in-flight call count is waited to 0. Never hangs: on timeout it returns what is left and
+    the run goes on to the sweep. → {"joined", "inflight_left", "seconds"}."""
+    t0 = time.monotonic()
+    deadline = t0 + max(0.0, float(timeout_s))
+    srv.should_exit = True
+    th = getattr(srv, "bench_thread", None)
+    if th is not None:
+        th.join(max(0.0, deadline - time.monotonic()))
+    while (getattr(model, "inflight", 0) or 0) > 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return {"joined": th is None or not th.is_alive(), "inflight_left": int(getattr(model, "inflight", 0) or 0),
+            "seconds": round(time.monotonic() - t0, 3)}
+
+
+ABANDONED = "abandoned_at_exit"
+#: batch 8l (AUDIT-1 1): how long the teardown waits for the server thread and the in-flight calls, in seconds. A NAMED
+#: constant, reported in the log; it covers one model call's own timeout (--timeout-s, default 60) with room to settle.
+#: When it runs out the run does NOT hang: the sweep settles what is still open.
+DRAIN_TIMEOUT_S = 90.0
+
+
+def sweep_open(led, run_id: str) -> list[int]:
+    """batch 8l (b): settle at WORST CASE every still-`reserved` ledger row of THIS run's run_id (never another run's),
+    outcome abandoned_at_exit: a call cut off at exit may have reached the provider, so it counts at its bound (over-
+    counts, never under-counts). → the ids settled."""
+    if led is None or not run_id:
+        return []
+    ids = []
+    for r in led.rows(1_000_000):
+        if r.get("run_id") == run_id and r.get("status") == "reserved":
+            led.settle(int(r["id"]), None, None, model=r.get("model"), outcome=ABANDONED)
+            ids.append(int(r["id"]))
+    return sorted(ids)
 
 
 def product_merges(root: str) -> list:
@@ -2216,6 +2305,145 @@ def check_store_date(data_store: dict, data_through: str | None) -> str:
     return want
 
 
+_LIVE: dict = {}          # batch 8l: the live run in progress: {"led", "run_id", "swept"} (empty when none)
+
+
+def run_cap_usd(per_sample: float, k: int) -> float:
+    """batch 8l: the run's cap = k samples x the per-sample --max-usd (what every up-front and per-call check uses)."""
+    return round(float(per_sample) * int(k), 6)
+
+
+def select_ids(spec, doc: dict) -> list[str] | None:
+    """batch 8l --ids: the selected item ids (in the order given), or None (every item). Refused when an id is not in the
+    set, an id repeats, or the list is empty."""
+    if spec is None:
+        return None
+    ids = [x.strip() for x in str(spec).split(",")]
+    if not ids or any(not x for x in ids):
+        raise Refused("--ids takes a comma list of item ids (no empty entry)")
+    dup = sorted({x for x in ids if ids.count(x) > 1})
+    if dup:
+        raise Refused(f"--ids repeats {dup}")
+    have = {it["id"] for it in doc["items"]}
+    unknown = [x for x in ids if x not in have]
+    if unknown:
+        raise Refused(f"--ids names {len(unknown)} id(s) not in the set: {unknown}")
+    return ids
+
+
+def _first_question(fps):
+    """The first call that put the item's question to the model: the first PLAN call (else the first call), or None."""
+    fps = [c for c in (fps or []) if isinstance(c, dict)]
+    return next((c for c in fps if c.get("kind") == "plan"), fps[0] if fps else None)
+
+
+def same_question(r1: dict, r2: dict) -> tuple[list[str], list[str]]:
+    """batch 8l review (1): did two samples of an item (WITHIN one arm) get the same QUESTION? (why, notes).
+    INCONCLUSIVE (why) only when the question itself changed:
+      - the start state (start_sha256, the full workspace snapshot before turn 1, setup included) differs;
+      - the model id differs on any call (the sets of model ids differ);
+      - the system text or the output schema differs at the item's FIRST question (its first plan call).
+    Everything after the first call depends on the model's own earlier output (another v2 round, a self-correction, a
+    side call such as the post-reply chat naming, whose attribution to an item is timing-dependent), so a different call
+    count or a later call that differs is REAL variance: recorded as a note, scored."""
+    why, notes = [], []
+    if r1.get("start_sha256") != r2.get("start_sha256"):
+        why.append("start state differs")
+    fa, fb = (r1.get("measured") or {}).get("call_fps"), (r2.get("measured") or {}).get("call_fps")
+    if not isinstance(fa, list) or not isinstance(fb, list):
+        return why + ["per-call hashes missing"], notes
+    ma, mb = {c.get("model") for c in fa if isinstance(c, dict)}, {c.get("model") for c in fb if isinstance(c, dict)}
+    if ma != mb:
+        why.append("model id differs")
+    qa, qb = _first_question(fa), _first_question(fb)
+    if (qa is None) != (qb is None):
+        why.append("one sample asked the model nothing")
+    elif qa is not None:
+        for key in ("system_sha256", "schema_sha256"):
+            if qa.get(key) != qb.get(key):
+                why.append(f"first question: {key} differs")
+    if len(fa) != len(fb):
+        notes.append(f"call count {len(fa)} vs {len(fb)}")
+    if any(x != y for x, y in zip(fa, fb)) and not why:
+        notes.append("a later call differs")
+    return why, notes
+
+
+def aggregate_samples(rows: list, k: int) -> list:
+    """batch 8l: k samples of each item → one row. k = 1: the rows as they were (no sample field). k > 1: within the arm
+    every sample must have been asked the same QUESTION as sample 1 (same_question: start state, model id, the first
+    question's system/schema) or the item is INCONCLUSIVE; else the per-item score is x/k = how many samples PASS (NO
+    best-of-k): status PASS only when all k pass, an unscored sample's status when one is unscored, else FAIL; a
+    dimension passes only when it passes in every sample. Call-count and later-call differences are notes."""
+    if k == 1:
+        return [{key: v for key, v in r.items() if key != "sample"} for r in rows]
+    order, by = [], {}
+    for r in rows:
+        if r["id"] not in by:
+            order.append(r["id"])
+        by.setdefault(r["id"], []).append(r)
+    out = []
+    for rid in order:
+        ss = sorted(by[rid], key=lambda r: r.get("sample", 1))
+        first = {key: v for key, v in ss[0].items() if key != "sample"}
+        statuses = [r["status"] for r in ss]
+        x = statuses.count("PASS")
+        checks = [same_question(ss[0], r) for r in ss[1:]]
+        why = [w for c in checks for w in c[0]]
+        sample_notes = [n for c in checks for n in c[1]]
+        unscored = [s for s in statuses if s in UNSCORED or s == "INCONCLUSIVE_DATA_OFF"]
+        if why:
+            status = "INCONCLUSIVE"
+        elif x == len(ss) == k:
+            status = "PASS"
+        elif unscored:
+            status = unscored[0]
+        else:
+            status = "FAIL"
+        dims = {}
+        for d in DIMENSIONS:
+            vals = [r["dims"].get(d) for r in ss]
+            dims[d] = "fail" if "fail" in vals else ("pass" if all(v == "pass" for v in vals) else vals[0])
+        if status == "INCONCLUSIVE":
+            dims = {d: "not-scored" for d in DIMENSIONS}
+        first.update(status=status, dims=dims, score=f"{x}/{k}", samples=statuses,
+                     samples_measured=[{"model_calls": (r.get("measured") or {}).get("model_calls"), "usd": (r.get("measured") or {}).get("usd")} for r in ss],
+                     **({"sample_hash_why": why} if why else {}), **({"sample_notes": sample_notes} if sample_notes else {}))
+        out.append(first)
+    return out
+
+
+def finish_live(drained: dict | None = None) -> dict | None:
+    """batch 8l (b): sweep THIS live run's still-reserved rows (once) and say so on stdout. → {"count", "ids"} or None
+    (not a live run)."""
+    if not _LIVE.get("run_id") or _LIVE.get("swept") is not None:
+        return _LIVE.get("swept")
+    # review (3): close the gate FIRST, so a call that arrives after the (one-shot) sweep is refused, never reserved
+    m = _LIVE.get("model")
+    if m is not None:
+        with m.lock:
+            m.gate_closed = True
+    ids = sweep_open(_LIVE.get("led"), _LIVE["run_id"])
+    _LIVE["swept"] = {"count": len(ids), "ids": ids}
+    if ids:
+        print(f"abandoned at exit: {len(ids)} reservation(s) of {_LIVE['run_id']} settled at worst case: ids {ids}"
+              + (f" (drain: {drained})" if drained else ""))
+    else:
+        print(f"abandoned at exit: none open for {_LIVE['run_id']} (sweep: nothing to settle)")
+    return _LIVE["swept"]
+
+
+def run_and_sweep(a) -> int:
+    """batch 8l: `run` as main dispatches it: cmd_run, then (in a finally, so a failed or interrupted run too) the sweep
+    of THIS run's open reservations. (cmd_run keeps its name: the key-safety rail pins where the engine client is replaced.)"""
+    _LIVE.clear()
+    try:
+        return cmd_run(a)
+    finally:
+        finish_live()
+        _LIVE.clear()
+
+
 def cmd_run(a) -> int:
     global PRODUCT
     if getattr(a, "data_through", None) and not a.data_store:
@@ -2228,16 +2456,22 @@ def cmd_run(a) -> int:
         raise Refused("--mode replay needs --replay-file and --replay-sha256")
     if a.mode == "replay" and sha256_file(a.replay_file) != a.replay_sha256:
         raise Refused("the replay file's sha256 is not the pinned one")
+    # batch 8l: k samples (1..3). --max-usd is the cap of ONE sample; the run's cap is k x --max-usd, checked UP FRONT
+    # (below: --cap-usd and the Console bound) and used by every per-call stop, so k=3 can never overrun.
+    if a.k not in (1, 2, 3):
+        raise Refused("--k takes 1, 2 or 3")
+    a.max_usd_per_sample = a.max_usd
+    a.max_usd = run_cap_usd(a.max_usd, a.k)
     if a.mode == "live":
         for got, want, what in ((sha256_file(SELF), a.runner_sha256, "the runner"), (sha256_file(test_file), a.test_sha256, "the panel test")):
             if not want or got != want.strip().lower():
                 raise Refused(f"{what} has sha256 {got}, not the pinned {want}")
         if not (0 < a.max_usd <= a.cap_usd <= 50.0):
-            raise Refused("live needs 0 < --max-usd <= --cap-usd <= 50")
-    if a.k != 1:
-        raise Refused("k > 1 is not built in this version")
+            raise Refused("live needs 0 < --max-usd <= --cap-usd <= 50" + (f" (--max-usd x k = ${a.max_usd:.2f})" if a.k > 1 else ""))
     catalog = load_catalog(a.catalog, a.catalog_sha256)
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
+    # batch 8l: --ids selects items of the set (each must exist, no duplicates); the run, the report and compare see only them
+    ids = select_ids(getattr(a, "ids", None), doc)
     # batch 8k: the catalog only VALIDATES; from here the data kinds are the arm's own (refused unless equal)
     catalog = {**catalog, "production_kinds": arm_kinds(catalog, PRODUCT)}
     console_bound = None
@@ -2262,7 +2496,10 @@ def cmd_run(a) -> int:
         if os.path.isdir(d) and os.listdir(d):
             raise Refused(f"{d} is not empty")
         os.makedirs(d, exist_ok=True)
-    a.run_id = str(int(time.time()))
+    # batch 8l review nit: a second-resolution id alone could be shared by two runs started in the same second (and the
+    # sweep is scoped by run_id), so the id carries a random nonce
+    import secrets as _secrets
+    a.run_id = f"{int(time.time())}-{_secrets.token_hex(4)}"
 
     # ── environment BEFORE any api.* import ──
     # batch 8e: every allowlisted server flag is popped first; only the given ones are set (a flag-off arm is never inherited)
@@ -2303,7 +2540,7 @@ def cmd_run(a) -> int:
         try:
             abd.apply_env(a.data_store)
             os.environ["UCT_AGENT_DATA_KINDS"] = ",".join(sorted(set(catalog["production_kinds"]) | set(abd.DATA_KINDS)))
-            os.environ["UCT_AGENT_STUDY_USERS"] = ",".join(str(u) for u in users.values())
+            os.environ["UCT_AGENT_STUDY_USERS"] = study_users(users, a.k)
             data_store = abd.build(a.data_store, **data_build_kwargs(getattr(a, "data_through", None)))
         except SystemExit as e:
             raise Refused(f"data store: {e}") from None
@@ -2327,6 +2564,8 @@ def cmd_run(a) -> int:
         model = Model(a, ledger)
     except ledger.LedgerRefused as e:
         raise Refused(str(e)) from e
+    if a.mode == "live":                     # batch 8l: what cmd_run's finally sweeps if this run ends any other way
+        _LIVE.update(led=model.led, run_id=f"{TOOL}-{a.run_id}", swept=None, model=model)
     turn._default_caller = model
     wrap_run_turn(turn, model)               # batch 8e: per-turn server telemetry, codes only
     # AUDIT-1 12-05: every OTHER path to the model is closed (the streamed caller, the engine's client, the SDK transport),
@@ -2338,7 +2577,7 @@ def cmd_run(a) -> int:
     if st:
         raise Refused(f"self-test failed: {st}")
 
-    items = doc["items"]
+    items = doc["items"] if ids is None else [it for it in doc["items"] if it["id"] in set(ids)]
     product_head, merges = git_head(PRODUCT), product_merges(PRODUCT)
     by_id = {it["id"]: it for it in items}
     import secrets
@@ -2376,25 +2615,41 @@ def cmd_run(a) -> int:
     env.update(BENCH_SET=os.path.abspath(a.set), BENCH_SET_SHA=set_sha, BENCH_RAW=raw, BENCH_URL=f"http://127.0.0.1:{port}",
                BENCH_NONCE=nonce, BENCH_PLANNER=a.arm, BENCH_KEEP_CONTEXT="1" if (a.keep_context and not sealed) else "0",
                BENCH_DATA="1" if data_store is not None else "0")
+    if ids is not None:
+        env["BENCH_IDS"] = ",".join(ids)          # batch 8l: the panel runs only the selected items
     npx = "npx.cmd" if os.name == "nt" else "npx"
     t0 = time.time()
-    with open(os.path.join(raw_dir, "vitest.log"), "w", encoding="utf-8") as log:
-        rc = subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
-                            stdout=log, stderr=subprocess.STDOUT).returncode
-    srv.should_exit = True
+    # batch 8l: k samples, one panel run each, every one under the same server and model (its calls tagged with the sample)
+    raw_of = lambda s: raw if a.k == 1 else os.path.join(raw_dir, f"raw.s{s}.jsonl")  # noqa: E731
+    rcs = []
+    for s in range(1, a.k + 1):
+        model.sample = s
+        env["BENCH_RAW"] = raw_of(s)
+        with open(os.path.join(raw_dir, "vitest.log" if a.k == 1 else f"vitest.s{s}.log"), "w", encoding="utf-8") as log:
+            rcs.append(subprocess.run([npx, "vitest", "run", TEST_REL, "--maxWorkers=1"], cwd=os.path.join(PRODUCT, "app"), env=env,
+                                      stdout=log, stderr=subprocess.STDOUT).returncode)
+    rc = next((x for x in rcs if x), 0)
+    # batch 8l (a)+(b): wait (bounded) for the server and every model call still in flight, then settle at worst case any
+    # reservation of THIS run still open, so no row is left `reserved` behind a finished run
+    drained = drain(srv, model, DRAIN_TIMEOUT_S)
+    print(f"drain (timeout DRAIN_TIMEOUT_S = {DRAIN_TIMEOUT_S:g} s): joined {drained['joined']}, in flight left "
+          f"{drained['inflight_left']}, {drained['seconds']} s" + ("; TIMED OUT, the sweep settles what is open" if not drained["joined"] or drained["inflight_left"] else ""))
+    swept = finish_live(drained)
     if data_undo:
         data_undo()
-    recs = {}
-    if os.path.exists(raw):
-        with open(raw, encoding="utf-8") as fh:
-            for line in fh:
-                if line.strip():
-                    r = json.loads(line)
-                    recs[r["id"]] = r
+    recs_by_s = {}
+    for s in range(1, a.k + 1):
+        recs = recs_by_s[s] = {}
+        if os.path.exists(raw_of(s)):
+            with open(raw_of(s), encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        r = json.loads(line)
+                        recs[r["id"]] = r
     results = []
-    for it in items:
-        r = recs.get(it["id"]) or {"id": it["id"], "status": "HARNESS_ERROR", "why": ["no record from the panel run"]}
-        calls = (model.per_item.get(it["id"]) or {}).get("calls") or []
+    for smp, it in [(n, it) for n in range(1, a.k + 1) for it in items]:      # batch 8l: every sample of every item
+        r = recs_by_s[smp].get(it["id"]) or {"id": it["id"], "status": "HARNESS_ERROR", "why": ["no record from the panel run"]}
+        calls = [c for c in (model.per_item.get(it["id"]) or {}).get("calls") or [] if c.get("sample", 1) == smp]
         miss = (model.per_item.get(it["id"]) or {}).get("replay_miss")
         if r.get("stopped") or (model.stopped and not r.get("turns")):
             r["status"], r["why"] = "NOT_RUN", ["budget"]
@@ -2426,7 +2681,7 @@ def cmd_run(a) -> int:
                     # batch 7: time to first response per turn (send -> first agent text; null = none appeared / older panel test)
                     "first_ms": [t.get("first_ms") for t in r.get("turns") or []], "call_keys": [c["key"] for c in calls],
                     # batch 8k: per call, in order: sha256(system text), sha256(output schema), model id (hashes + ids only)
-                    "call_fps": [{k: c.get(k) for k in CALL_FP_KEYS} for c in calls]}
+                    "call_fps": [{**{k: c.get(k) for k in CALL_FP_KEYS}, "kind": c.get("kind")} for c in calls]}
         routes = [{"path": t.get("path"), "model_calls": t.get("model_calls"), "offered": t.get("offered")} for t in r.get("turns") or []]
         measured["server_turns"] = (model.per_item.get(it["id"]) or {}).get("server_turns") or []   # batch 8e: codes only
         # batch 8j: routing signals S1/S2/S4/S5 per server turn (counts and booleans only; design rev 3, G2)
@@ -2435,12 +2690,13 @@ def cmd_run(a) -> int:
         results.append({"id": it["id"], "family": it["family"], "status": s["status"], "dims": s["dims"], "clause_errors": s.get("clause_errors") or [], "plan_edits": s.get("plan_edits") or [], "said_not_done_basis": s.get("said_not_done_basis") or [], "route": routes,
                         "measured": measured, "product_head": product_head, "product_merges": merges,
                         # batch 8k: the start state's fingerprint (a hash only; the cross-arm fixture gate compares it)
-                        "start_sha256": start_fingerprint(r.get("start")),
+                        "start_sha256": start_fingerprint(r.get("start")), "sample": smp,
                         **({} if sealed else {"why": s.get("why"), "record": mask(r)})})
         if sealed:
             with open(os.path.join(raw_dir, "graded.jsonl"), "a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"id": it["id"], "wrong_if": it["wrong_if"], "why": s.get("why"), "record": r,
+                fh.write(json.dumps({"id": it["id"], "sample": smp, "wrong_if": it["wrong_if"], "why": s.get("why"), "record": r,
                                      "wrong_if_grader": None, "wrong_if_verdict": None}, ensure_ascii=False) + "\n")
+    results = aggregate_samples(results, a.k)        # batch 8l: one row per item (x/k when k > 1)
     if a.mode == "live":
         with open(os.path.join(raw_dir, "recording.json"), "w", encoding="utf-8") as fh:
             json.dump(model.recording, fh)
@@ -2467,7 +2723,13 @@ def cmd_run(a) -> int:
                 "vendor_keys_popped": vendor_keys_popped, "vendor_key_control": vendor_control,
                 "data_store": None if data_store is None else {k: data_store.get(k) for k in ("content_sha256", "seed", "through", "clock_frozen_at", "format", "build_network_attempts")}
                 | {"network_attempts": len(data_store.get("network_attempts") or []), "dir": os.path.abspath(a.data_store), "net_guard_control": data_store.get("net_guard_control")},
-                "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0)}
+                "spent_usd": round(model.spent, 6), "stopped": model.stopped, "vitest_exit": rc, "seconds": int(time.time() - t0),
+                # batch 8l: the bounded teardown, and the reservations settled at worst case as abandoned at exit
+                "drain": drained, "abandoned_at_exit": swept,
+                # batch 8l: the item selection (None = every item) and the k-sample budget (run cap = k x per-sample cap)
+                "ids_selected": ids, "max_usd_per_sample": getattr(a, "max_usd_per_sample", a.max_usd), "run_cap_usd": a.max_usd,
+                # the ids the panel actually ran (a record in every sample), in set order
+                "ids_run": [it["id"] for it in items if all(it["id"] in recs_by_s[n] for n in range(1, a.k + 1))]}
     if a.mode == "live":
         s2 = ledger.Ledger(readonly=True).status()
         manifest["ledger_after"] = {"committed_usd": s2["committed_usd"], "remaining_usd": s2["remaining_usd"]}
@@ -2501,6 +2763,16 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         # AUDIT-1 (12-05): FIRST, before any number
         lines += ["**ARMING: study armed (admin-equivalent), NOT as members have it: production members don't have study. The "
                   "fixture data store's kinds were served as well. Results on study and data items describe the admin path.**", ""]
+    # batch 8l: the selection and the samples, stated before any number (a sealed report shows ids and counts only)
+    if manifest.get("ids_selected"):
+        lines += [f"ids selected ({len(manifest['ids_selected'])}): {', '.join(manifest['ids_selected'])}", ""]
+    k = int(manifest["arm"].get("k") or 1)
+    if k > 1:
+        lines += [f"k = {k} samples per item, run cap ${manifest.get('run_cap_usd')} = {k} x ${manifest.get('max_usd_per_sample')} per sample. "
+                  f"Per-item score = x/{k}: how many of the {k} samples PASS (no best-of-k); an item is PASS only when all {k} pass. "
+                  "Each sample is checked against sample 1 for the SAME QUESTION (start state, model id, the first question's "
+                  "system text and schema): a change is INCONCLUSIVE; a different call count or a later call that differs is "
+                  "real variance, scored and noted. Every (item, sample) runs as its own member.", ""]
     if manifest["arm"]["mode"] == "stub":
         lines += ["**STUB RUN: validates the harness only. These are NOT intelligence scores.**", ""]
     if manifest["arm"]["mode"] == "oracle":
@@ -2523,11 +2795,13 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         rs = [r for r in results if r["family"] == f]
         tt = totals(rs)
         lines.append(f"| {f} | {len(rs)} | " + " | ".join(str(tt[s]) for s in STATUSES) + " |")
-    lines += ["", "| item | family | status | " + " | ".join(DIMENSIONS) + " | calls | tokens | $ |", "|" + "---|" * (len(DIMENSIONS) + 6)]
+    lines += ["", "| item | family | status | " + ("score | " if k > 1 else "") + " | ".join(DIMENSIONS) + " | calls | tokens | $ |",
+              "|" + "---|" * (len(DIMENSIONS) + 6 + (1 if k > 1 else 0))]
     for r in results:
         m = r["measured"]
         tok = sum(m["tokens"].values())
-        lines.append(f"| {r['id']} | {r['family']} | {r['status']} | " + " | ".join(r["dims"][d] for d in DIMENSIONS) + f" | {m['model_calls']} | {tok} | {m['usd']} |")
+        lines.append(f"| {r['id']} | {r['family']} | {r['status']} | " + (f"{r.get('score')} | " if k > 1 else "")
+                     + " | ".join(r["dims"][d] for d in DIMENSIONS) + f" | {m['model_calls']} | {tok} | {m['usd']} |")
     # A7: the clause-split error rate over the scored turns that declare `clauses`
     scored = [r for r in results if r["dims"].get("clause_split") in ("pass", "fail")]
     errs = [e for r in scored for e in r.get("clause_errors") or []]
@@ -2539,7 +2813,10 @@ def render(manifest: dict, results: list, set_sha: str, sealed: bool) -> str:
         lines += [f"oracle: the injected plan drove {drove} of {len(tr)} scored turns; the other {len(tr) - drove} were handled by a fast path "
                   "or reader BEFORE any model call (their result is the product's own path, not the oracle plan)"]
     lines += [""] + latency_lines(results)
-    lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}",
+    ab_exit = manifest.get("abandoned_at_exit") or {}
+    lines += ["", f"spent ${manifest['spent_usd']} ({'priced stub, nothing billed' if manifest['arm']['mode'] == 'stub' else manifest['arm']['mode']}); stopped: {manifest['stopped'] or 'no'}"
+              + (f"; abandoned at exit: {ab_exit.get('count', 0)} reservation(s) settled at worst case (ids {ab_exit.get('ids')})"
+                 if manifest["arm"]["mode"] == "live" else ""),
               "; ".join(manifest["notes"]), "",
               f"**items in file {len(results)} = PASS {t['PASS']} + FAIL {t['FAIL']} + NOT_RUN {t['NOT_RUN']} + INCONCLUSIVE {t['INCONCLUSIVE']} "
               f"+ INCONCLUSIVE_DATA_OFF {t['INCONCLUSIVE_DATA_OFF']} + INCONCLUSIVE_NOT_OFFERED {t['INCONCLUSIVE_NOT_OFFERED']} "
@@ -3242,7 +3519,8 @@ def main(argv=None) -> int:
     r.add_argument("--assume-committed", type=float, default=None, help="stub only: the ledger total to simulate (default: the real ledger, read-only)")
     r.add_argument("--runner-sha256")
     r.add_argument("--test-sha256")
-    r.add_argument("--k", type=int, default=1)
+    r.add_argument("--k", type=int, default=1, help="samples per item, 1..3 (batch 8l): the run cap is k x --max-usd")
+    r.add_argument("--ids", help="batch 8l: a comma list of item ids to run (each must be in the set; no duplicates)")
     r.add_argument("--timeout-s", type=float, default=60.0)
     r.add_argument("--out", required=True)
     r.add_argument("--sealed-dir")
@@ -3292,7 +3570,7 @@ def main(argv=None) -> int:
             return 0
         if a.cmd == "provision":
             return cmd_provision(a)
-        return cmd_run(a)
+        return run_and_sweep(a)                # batch 8l: cmd_run + the sweep of this run's open reservations
     except Refused as e:
         print(f"REFUSED: {e}")
         return 2
