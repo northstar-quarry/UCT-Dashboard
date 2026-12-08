@@ -17086,6 +17086,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     trace["handed_off"] = True
     if js_open:
         written = js(keep=keep)
+        # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW that the formula lane BUILT as a readout is never answered
+        # by the script lane's words instead ("I can't read a live number"): the build stands
+        if (written.get("ok") and not isinstance(written.get("script"), Mapping) and result.get("ok")
+                and result.get("disposition") == "change" and live_value_ask(words)):
+            trace["live_value_build_kept"] = True
+            return result
         if written.get("ok"):
             return written
         if out_of_time(written):

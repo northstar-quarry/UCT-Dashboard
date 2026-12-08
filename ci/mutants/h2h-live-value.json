@@ -57,6 +57,14 @@
    "from": "            if (envelope.get(\"disposition\") in (\"answer\", \"unsupported\") and not picture and not soft_final",
    "to": "            if (envelope.get(\"disposition\") == \"answer\" and not picture and not soft_final",
    "rail": "python -m pytest tests/test_h2h_live_value_readout.py -q -p no:cacheprovider"
+  },
+  {
+   "id": "LV8",
+   "mutant": "the script lane's words replace a built value-now readout",
+   "file": "api/services/definition_conversation.py",
+   "from": "                and result.get(\"disposition\") == \"change\" and live_value_ask(words)):",
+   "to": "                and result.get(\"disposition\") == \"change\" and False):",
+   "rail": "python -m pytest tests/test_h2h_live_value_readout.py -q -p no:cacheprovider"
   }
  ]
 }

@@ -14,6 +14,9 @@ import pytest
 from api.services import definition_conversation as dc
 from tests.test_p2_truth_server import conv, emits, empty_view, env, model  # noqa: F401 -- fixtures by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
+from tests.test_p2_truth_server import _B
+from tests.test_ai_edit_script_indicators import lane  # noqa: F401 -- fixture by name
+from api.services import script_js_conversation as sjs
 
 H08 = "what's the RSI 14 right now and how far is price from the 200 day, in percent?"
 CHART = {"sym": "AAPL", "tf": "D"}
@@ -84,6 +87,23 @@ def test_the_gate_is_a_guard_with_a_member_sentence_and_never_fires_on_a_picture
     gate = src[src.index("raise _Refused(LIVE_VALUE_GATE") - 300:src.index("raise _Refused(LIVE_VALUE_GATE")]
     assert "not soft_final" in gate and "not picture" in gate and "live_value_ask(message)" in gate
     assert "set_table" in dc.LIVE_VALUE_RULE and "formula" in dc.LIVE_VALUE_RULE
+
+
+def test_a_built_readout_is_never_replaced_by_the_script_lanes_words(conv, clean_env, model, lane):
+    """X08b on the local door: the formula lane BUILT the readout, a lane-limit sentence in its reply handed the turn to
+    the JavaScript lane, and that lane's words ("I can't read a live number") replaced the build."""
+    from tests.test_script_conversation import A_PATCH
+    built = {**A_PATCH, "reply": "Built a readout table on the newest bar. This chart can't draw a true vertical line."}
+    words = _B(content=[_B(type="tool_use", id="tu_j", name=sjs.TOOL_NAME,
+                           input={"disposition": "answer", "reply": "I can't read a live number; I write indicators."})],
+               stop_reason="tool_use", usage=_B(input_tokens=900, output_tokens=40))
+    client = model([dc_emit(built), words, words])
+    r = conv.converse("what's the current RSI 2 reading?", user_id="u1", view=empty_view(0), chart=CHART, admin=True,
+                      accepts=["note.by", "offer", "script", "js"])
+    tools = [c["tools"][0]["name"] for c in client.calls]
+    assert tools[0] == dc.TOOL_NAME, tools
+    assert sjs.TOOL_NAME in tools, tools            # the hand-off ran (the lane-limit sentence) ...
+    assert r.get("disposition") == "change" and r.get("turn") == "patch", (r.get("turn"), r.get("reply"))   # ... and lost
 
 
 def dc_emit(envelope):
