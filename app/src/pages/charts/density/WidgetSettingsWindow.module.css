@@ -9,8 +9,10 @@
   background: rgba(0, 0, 0, 0.42);
 }
 .backdrop .win {
-  width: min(1180px, 96vw) !important;
-  height: min(740px, 90vh) !important;
+  /* Grows with the screen (to 1680 x 1000) so the live preview gets the room: 1180 wide on a 1366 laptop,
+     1680 on a 1920 monitor. */
+  width: min(1680px, max(1180px, 88vw), 96vw) !important;
+  height: min(1000px, 90vh) !important;
   display: flex;
   flex-direction: column;
 }

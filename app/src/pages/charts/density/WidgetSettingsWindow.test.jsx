@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
-import WidgetSettingsWindow, { resetLabelFor, PREVIEW_MAX_SCALE } from './WidgetSettingsWindow'
+import WidgetSettingsWindow, { resetLabelFor, PREVIEW_MAX_SCALE, windowItems, findItem } from './WidgetSettingsWindow'
+import { patchWidgetTabOpts } from '../widgetTabs'
 import { WidgetDockContext, WidgetIdContext, useDockedPanel } from './widgetDock'
 import { WorkspaceContext } from '../WorkspaceContext'
 import { DEFAULT_DENSITY, resolveWidgetDensity, widgetDensityAttrs } from './boardDensity'
@@ -74,6 +75,7 @@ describe('Widget settings window', () => {
   it('a widget page draws the live preview, its settings slot, Layout and Copy look to', () => {
     mount({ page: 'w:n1' })
     expect(screen.getByTestId('preview').textContent).toBe('news')
+    expect(screen.getByTestId('preview').parentElement.hasAttribute('inert')).toBe(true)   // looks live, takes no clicks or focus
     expect(screen.getByTestId('widget-settings-slot')).toBeTruthy()
     expect(screen.getByTestId('widget-layout-section')).toBeTruthy()
     expect(screen.getByTestId('widget-copy-section')).toBeTruthy()
@@ -118,6 +120,36 @@ describe('Widget settings window', () => {
   })
   it('the live preview may grow past the board size, up to twice it', () => {
     expect(PREVIEW_MAX_SCALE).toBe(2)
+  })
+  // A slot holding a Watchlist (base) with a News tab in front.
+  const TABBED = () => ({ id: 's1', type: 'watchlist', opts: { settings: { bg: '#111111' } },
+    wtabs: [{ id: 'wt1', type: 'news', color: 'A', opts: { settings: { bg: '#222222' } } }], activeWtab: 1 })
+  it('a slot of tabs lists every tab as its own page, with that tab’s own type and opts', () => {
+    const items = windowItems([TABBED(), W('c1', 'chart')], (t) => LABELS[t] || t)
+    expect(items.map(i => [i.key, i.w.type, i.w.opts.settings.bg])).toEqual([['s1~__main__', 'watchlist', '#111111'], ['s1~wt1', 'news', '#222222']])
+    expect(findItem(items, 's1').key).toBe('s1~wt1')          // a ⚙ on the board opens the tab in front
+    expect(findItem(items, 's1~__main__').w.type).toBe('watchlist')
+  })
+  it('a tab’s page brings that tab to the front, and its Layout writes that tab', () => {
+    const onShowTab = vi.fn()
+    const p = mount({ page: 'w:s1~__main__', widgets: [TABBED()], onShowTab })
+    expect(onShowTab).toHaveBeenCalledWith('s1', 0)
+    expect(screen.getAllByText('Watchlist').length).toBe(2)   // its rail entry and the page title
+    fireEvent.click(screen.getByLabelText(/^Row height for this widget:/))
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('Dense'))
+    expect(p.onOptsFor).toHaveBeenLastCalledWith('s1~__main__', expect.objectContaining({ density: { rows: 'dense' }, settings: { bg: '#111111' } }))
+  })
+  it('the tab already in front is not switched again', () => {
+    const onShowTab = vi.fn()
+    mount({ page: 'w:s1', widgets: [TABBED()], onShowTab })
+    expect(onShowTab).not.toHaveBeenCalled()
+  })
+  it('patchWidgetTabOpts writes the named tab, not the one in front', () => {
+    const next = patchWidgetTabOpts(TABBED(), '__main__', { x: 1 })
+    expect(next.opts).toEqual({ x: 1 })
+    expect(next.wtabs[0].opts.settings.bg).toBe('#222222')
+    expect(patchWidgetTabOpts(TABBED(), 'wt1', { y: 2 }).wtabs[0].opts).toEqual({ y: 2 })
+    expect(patchWidgetTabOpts(TABBED(), 'gone', { y: 2 })).toEqual(TABBED())
   })
   it('Looks carries the board-wide Match the chart switch', () => {
     const setMatchChart = vi.fn()

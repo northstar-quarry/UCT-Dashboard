@@ -100,7 +100,7 @@ import { recordBoardWrites, replayBoardWrites, applyColumnsSteps, boardDocumentP
 import { isWorkspaceDocArmed, workspaceDocVersion } from '../../lib/workspaceDoc'
 import { armBoardSnapshot, boardSnapshotEnabled, refusesWhileProvisional, boardSnapshotRev, disarmBoardSnapshot, writeBoardSnapshot, BOARD_SNAPSHOT_PREF_KEYS } from '../../lib/boardSnapshot'
 import { jsonEqual } from '../../lib/jsonMerge3'
-import { addWidgetTab, resolveActiveTab } from './widgetTabs'
+import { addWidgetTab, patchWidgetTabOpts, resolveActiveTab, setActiveWidgetTab } from './widgetTabs'
 import { createEmptyNamedLayout } from './dockCreate'
 import { computeRowHeight as rowHeightFor, FIXED_ROWS as _FIXED_ROWS, BODY_PAD as _BODY_PAD } from './rowHeight'
 import { WIDGET_REGISTRY, WORKSPACE_PICKER_TYPES, labelMap, menuGroups, catalogMeta } from '../../widgets/registry'
@@ -1185,10 +1185,11 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const wsLayoutRef = useRef(null)   // the board's widgets, for the docked panel's reset label (layout is declared below)
   const widgetDock = useMemo(() => ({
     open: (id) => setWsPage(id ? `w:${id}` : 'looks'),
-    dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2) : null,
+    dockedId: wsPage?.startsWith('w:') ? wsPage.slice(2).split('~')[0] : null,   // a tab's page docks its slot
     slotEl: wsSlotEl,
     resetLabelOf: (id) => {
-      const t = wsLayoutRef.current?.widgets?.find(w => w.id === id)?.type
+      const slot = wsLayoutRef.current?.widgets?.find(w => w.id === id)
+      const t = slot ? resolveActiveTab(slot).type : null
       return t ? resetLabelFor(t, WIDGET_LABELS[t] || t) : 'Reset this widget'
     },
   }), [wsPage, wsSlotEl])
@@ -2432,6 +2433,23 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const handleOptsChange = useCallback((id, opts) => {
     setLayout(prev => {
       const next = { ...prev, widgets: prev.widgets.map(w => w.id === id ? { ...w, opts } : w) }
+      scheduleSave(next)
+      return next
+    })
+  }, [scheduleSave])
+  // Widget settings window writes: a tab's page (`<slot>~<tab>`) writes THAT tab, whichever one is in front.
+  const wsOptsFor = useCallback((key, opts) => {
+    const [id, tabId] = String(key).split('~')
+    if (!tabId) return handleOptsChange(id, opts)
+    setLayout(prev => {
+      const next = { ...prev, widgets: prev.widgets.map(w => (w.id === id ? patchWidgetTabOpts(w, tabId, opts) : w)) }
+      scheduleSave(next)
+      return next
+    })
+  }, [handleOptsChange, scheduleSave])
+  const wsShowTab = useCallback((id, index) => {
+    setLayout(prev => {
+      const next = { ...prev, widgets: prev.widgets.map(w => (w.id === id ? setActiveWidgetTab(w, index) : w)) }
       scheduleSave(next)
       return next
     })
@@ -6035,7 +6053,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
           densityDom={densityDom}
           theme={chartsTheme}
           setSlotEl={setWsSlotEl}
-          onOptsFor={handleOptsChange}
+          onOptsFor={wsOptsFor}
+          onShowTab={wsShowTab}
           renderPreview={(w) => (
             <WidgetHost widget={w} merged={false} uctFrame preview
               onRemove={() => {}} onColorChange={() => {}} onReplaceWidget={() => {}}

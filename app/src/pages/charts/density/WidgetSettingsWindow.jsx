@@ -21,6 +21,7 @@ import {
   GROUPS, matchPreset, PRESETS, DEFAULT_DENSITY, WIDGET_OVERRIDE_SETTINGS, resolveWidgetDensity, optionLabel,
 } from './boardDensity'
 import { isWidgetCustomized, lookKeysFor, settingsAreOwn } from './widgetDefaults'
+import { orderedWidgetTabList, resolveActiveTab, resolveWidgetTab, setActiveWidgetTab } from '../widgetTabs'
 import ms from '../../../components/chart/ChartSettingsModal.module.css'
 import styles from './WidgetSettingsWindow.module.css'
 
@@ -74,7 +75,7 @@ function LivePreview({ widget, size, renderPreview, densityDom, theme }) {
     <div className={styles.previewArea} ref={areaRef}>
       <div className={styles.previewLabel}>Live preview · {Math.round(scale * 100)}% of its size on your board</div>
       <div className={styles.previewBoard} data-charts-theme={theme} {...densityDom}
-        style={{ width: size.w, height: size.h, transform: `scale(${scale})` }} inert="">
+        style={{ width: size.w, height: size.h, transform: `scale(${scale})` }} inert>
         {renderPreview(widget)}
       </div>
     </div>
@@ -190,20 +191,48 @@ function MatchChartRow() {
   )
 }
 
+// A page per widget, and per TAB when a slot holds several widgets as tabs. A tabbed slot's pages are keyed
+// `<slot id>~<tab id>` ('__main__' the base tab); `w` is that tab's own type / colour / opts, with the page key as id.
+export function windowItems(widgets, labelOf) {
+  const entries = []
+  for (const slot of widgets) {
+    const tabs = orderedWidgetTabList(slot)
+    if (tabs.length < 2) {
+      if (slot.type !== 'chart') entries.push({ key: slot.id, slot, slotId: slot.id, tabId: null, tabIndex: 0, w: slot })
+      continue
+    }
+    for (const t of tabs) {
+      const tab = resolveWidgetTab(slot, t.id)
+      if (!tab || tab.type === 'chart') continue
+      const key = `${slot.id}~${t.id}`
+      entries.push({ key, slot, slotId: slot.id, tabId: t.id, tabIndex: t.index,
+        w: { id: key, type: tab.type, color: tab.color, opts: tab.opts } })
+    }
+  }
+  const count = {}
+  for (const e of entries) count[e.w.type] = (count[e.w.type] || 0) + 1
+  const seen = {}
+  return entries.map(e => {
+    seen[e.w.type] = (seen[e.w.type] || 0) + 1
+    return { ...e, label: labelOf(e.w.type) + (count[e.w.type] > 1 ? ` ${seen[e.w.type]}` : '') }
+  })
+}
+
+/** The page for a `w:` id: an exact page key, or a slot id (a ⚙ on the board) = the tab that slot is showing. */
+export function findItem(items, id) {
+  if (!id) return null
+  return items.find(i => i.key === id)
+    || items.find(i => i.slotId === id && i.tabIndex === resolveActiveTab(i.slot).index)
+    || items.find(i => i.slotId === id) || null
+}
+
 export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, labelOf, iconOf, density, setDensity,
-  densityDom, theme, renderPreview, setSlotEl, onOptsFor }) {
+  densityDom, theme, renderPreview, setSlotEl, onOptsFor, onShowTab }) {
   const look = matchPreset(density)
   const lookLabel = look ? PRESETS.find(p => p.id === look)?.label : 'Your own mix'
-  // Widgets on this board, charts excluded (they keep Chart settings); repeats numbered.
-  const items = useMemo(() => {
-    const count = {}
-    for (const w of widgets) count[w.type] = (count[w.type] || 0) + 1
-    const seen = {}
-    return widgets.filter(w => w.type !== 'chart').map(w => {
-      seen[w.type] = (seen[w.type] || 0) + 1
-      return { w, label: labelOf(w.type) + (count[w.type] > 1 ? ` ${seen[w.type]}` : '') }
-    })
-  }, [widgets, labelOf])
+  // Widgets on this board (each tab of a tabbed slot its own page), charts excluded (they keep Chart settings);
+  // repeats numbered.
+  const items = useMemo(() => windowItems(widgets, labelOf), [widgets, labelOf])
   const charts = widgets.filter(w => w.type === 'chart').length
   const [query, setQuery] = useState('')
   const grouped = useMemo(() => {
@@ -215,8 +244,13 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
     return order.filter(g => by[g]).map(g => [g, by[g]])
   }, [items, query])
 
-  const widgetId = page?.startsWith('w:') ? page.slice(2) : null
-  const current = widgetId ? items.find(i => i.w.id === widgetId) : null
+  const current = page?.startsWith('w:') ? findItem(items, page.slice(2)) : null
+  const widgetId = current?.slotId ?? null   // the slot on the board (its frame is what the preview sizes to)
+  // A tab's page brings that tab to the front on the board, so its own ⚙ is the one that docks here.
+  const showTab = current?.tabId && resolveActiveTab(current.slot).index !== current.tabIndex ? current : null
+  useEffect(() => {
+    if (showTab) onShowTab?.(showTab.slotId, showTab.tabIndex)
+  }, [showTab, onShowTab])
   const board = BOARD_PAGES.find(p => p[0] === page)
 
   // The widget's size on the board (its frame), so the preview is true to size.
@@ -331,13 +365,15 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
               {grouped.map(([group, list]) => (
                 <div key={group} role="presentation">
                   <div className={styles.railCat}>{group}</div>
-                  {list.map(({ w, label }) => {
+                  {list.map(({ w, key, tabId, label }) => {
                     const custom = isWidgetCustomized(w, theme)
+                    const on = current?.key === key
                     return (
-                      <button key={w.id} type="button" role="tab" aria-selected={widgetId === w.id} data-ws-widget={w.type}
-                        tabIndex={widgetId === w.id ? 0 : -1}
-                        className={`${ms.tab} ${widgetId === w.id ? ms.tabActive : ''}`} onClick={() => setPage(`w:${w.id}`)}>
+                      <button key={key} type="button" role="tab" aria-selected={on} data-ws-widget={w.type}
+                        tabIndex={on ? 0 : -1}
+                        className={`${ms.tab} ${on ? ms.tabActive : ''}`} onClick={() => setPage(`w:${key}`)}>
                         <UIcon name={iconOf(w.type)} size={14} gold={false} aria-hidden="true" /><span>{label}</span>
+                        {tabId && <span className={styles.railNote} title="One of several widgets in one spot, as tabs">tab</span>}
                         {custom && <span className={styles.customDot} title="Changed from its default" aria-label="changed" />}
                       </button>
                     )
@@ -371,7 +407,7 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
             </div>
             {current ? (
               <div className={styles.widgetPage}>
-                {!peek && <LivePreview widget={current.w} size={size} renderPreview={renderPreview} densityDom={densityDom} theme={theme} />}
+                {!peek && <LivePreview widget={current.tabId ? setActiveWidgetTab(current.slot, current.tabIndex) : current.slot} size={size} renderPreview={renderPreview} densityDom={densityDom} theme={theme} />}
                 <div className={styles.inspector} data-testid="widget-inspector">
                   {HAS_OWN_SETTINGS.has(current.w.type)
                     ? <div className={styles.slot} ref={setSlotEl} data-testid="widget-settings-slot" />
@@ -382,7 +418,7 @@ export default function WidgetSettingsWindow({ page, setPage, onClose, widgets, 
                       </div>
                     )}
                   <LayoutSection widget={current.w} density={density} onOpts={(o) => onOptsFor(current.w.id, o)} />
-                  <CopySection key={current.w.id} current={current} items={items} onOptsFor={onOptsFor} />
+                  <CopySection key={current.key} current={current} items={items} onOptsFor={onOptsFor} />
                 </div>
               </div>
             ) : (
