@@ -512,10 +512,17 @@ def available_sessions(force: bool = False) -> list:
 
 # ── nightly ───────────────────────────────────────────────────────────────────
 
-def archive_tonight(*, upload: bool = True) -> dict:
+def archive_tonight(*, upload: bool = True, again: bool = False) -> dict:
     """NIGHTLY: copy the freshly built `screener_rows` into the archive as the session they describe (the
     session most rows were measured on; a row measured on an older day is left out). Runs in its own
-    process (`python -m api.services.screener.asof_archive --tonight`), never on a web thread."""
+    process (`python -m api.services.screener.asof_archive --tonight`), never on a web thread.
+
+    ``again`` (the RS post-pass, `--again`): the nightly archives at ~03:00 ET on the PREVIOUS session's
+    ratings (the rating job stores the new session ~04:15 ET, then the post-pass moves every row's rating
+    columns onto it), so the archived file said rs_rating_session = the day before. Archiving again
+    replaces that file with the post-pass rows. ⛔ IT NEVER CREATES A SESSION THE NIGHTLY DID NOT ARCHIVE
+    (the nightly archives only a complete build on current prices; that gate is not repeated here): a
+    session missing from the nightly index, or an index that cannot be read, archives nothing."""
     import sqlite3
     from . import snapshot_db
     with sqlite3.connect(f"file:{snapshot_db.get_db_path()}?mode=ro", uri=True, timeout=60) as sc:
@@ -532,6 +539,13 @@ def archive_tonight(*, upload: bool = True) -> dict:
     if not counts:
         return {"archived": 0}
     session = int(max(counts.items(), key=lambda kv: kv[1])[0])
+    if again:
+        try:
+            archived = str(session) in read_index("nightly", strict=True)
+        except StoreUnavailable as e:
+            return {"archived": 0, "session": session, "reason": f"nightly index unreadable ({e})"}
+        if not archived:
+            return {"archived": 0, "session": session, "reason": "not archived by the nightly; nothing to redo"}
     keep = {t: r for t, r in rows.items() if str(r.get("bars_asof") or "").replace("-", "")[:8] == str(session)}
     out = publish(session, keep, "nightly", upload=upload)
     if upload and not out["uploaded"]:
@@ -607,10 +621,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Archive tonight's screener rows as their session.")
     ap.add_argument("--tonight", action="store_true", help="archive the current screener_rows")
     ap.add_argument("--no-upload", action="store_true")
+    ap.add_argument("--again", action="store_true",
+                    help="replace a session the nightly already archived (the RS post-pass); never a new one")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     if a.tonight:
-        print(json.dumps(archive_tonight(upload=not a.no_upload)))
+        print(json.dumps(archive_tonight(upload=not a.no_upload, again=a.again)))
         return 0
     ap.print_help()
     return 2

@@ -172,6 +172,7 @@ def test_the_pass_after_the_rating_job_runs_under_admin(monkeypatch, value, data
     monkeypatch.setattr(distribution, "invalidate", lambda: None)
     monkeypatch.setattr(distribution, "distributions", lambda: {})
     monkeypatch.setattr(membership, "rerecord_all", lambda: events.append("membership") or {})
+    monkeypatch.setattr(m, "_archive_screener_history", lambda *a, **k: None)
     m._run_rs_post_pass("rating")
     assert events == (["pass", "membership"] if data else [])
 
