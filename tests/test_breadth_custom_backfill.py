@@ -316,3 +316,16 @@ def test_a_days_stock_list_matches_that_days_number(root, raw):
         assert vols == sorted(vols, reverse=True)                       # biggest volume first
         assert all(set(it) == {"t", "c", "pct", "v"} for it in got["items"])
     assert cbf.drill_day(rule, cube, "1999-01-04")["items"] == []         # before the history
+
+
+def test_a_history_says_where_its_time_went(root):
+    """(owner 2026-12-08, "do 2 and 3") the log line after a history names its phases, and they add up."""
+    path, days, *_ = root
+    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    cube.refresh()
+    rule = bc.validate({"measure": "count", "universe": "us", "when": {"cmp": [{"field": "rsi_14"}, "<", {"num": 30}]}})
+    cbf.history_cube(rule, cube, on_chunk=lambda rows: None)
+    line = cbf.timing_line()
+    for phase in ("members", "read", "adjust", "math", "send"):
+        assert f"{phase} " in line
+    assert "lazy" not in line
