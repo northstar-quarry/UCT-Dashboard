@@ -172,8 +172,12 @@ def test_ship_paths_make_the_reply_call_before_the_template():
 
 
 # ── end to end on the Pine lane ─────────────────────────────────────────────────────────────────────────────────
+E2E = ('//@version=5\nindicator("Last", overlay=true)\nif barstate.islast\n    label.new(bar_index, high, "x")\n'
+       'plot(close, "Close")\n')
+
+
 def _script(reply):
-    answer = {"disposition": "script", "reply": reply, "name": "W", "pine": HTF, "not_built": []}
+    answer = {"disposition": "script", "reply": reply, "name": "Last", "pine": E2E, "not_built": []}
     return _B(content=[_B(type="tool_use", id="tu_s", name=sc.TOOL_NAME, input=answer)], stop_reason="tool_use",
               usage=_B(input_tokens=900, output_tokens=400, cache_read_input_tokens=0, cache_creation_input_tokens=0))
 
@@ -197,7 +201,7 @@ def _turn(conv, monkeypatch, first):
                         lambda *a, **k: _B(findings=[], facts={}, seconds=0.0))
     monkeypatch.setattr("api.services.door_self_verify.line_for", lambda v: "")
     monkeypatch.setattr("api.services.door_self_verify.public_facts", lambda v: None)
-    r = sc.script_turn("show the weekly close", user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=100.0,
+    r = sc.script_turn("label the last bar", user_id="u1", chart={"sym": "NVDA", "tf": "D"}, cap_usd=100.0,
                        calls=[], revision=0, contract="uct.authoring.patch/1")
     return c, r
 
@@ -210,14 +214,14 @@ def test_an_empty_reply_over_a_built_script_is_written_by_the_reply_call(clean_e
 
 def test_CONTROL_a_reply_the_model_wrote_makes_no_second_call(clean_env, monkeypatch):
     c, r = _turn(None, monkeypatch, _script("Plots the weekly close."))
-    assert len(c.calls) == 1 and r["reply"].startswith("Plots the weekly close")
+    assert len(c.calls) == 1 and r["reply"].startswith("Plots the weekly close"), r
 
 
 def test_no_room_falls_back_to_the_template_with_its_repaint_note(clean_env, monkeypatch):
     monkeypatch.setattr(dconv, "soft_repair_fits", lambda s: False)
     monkeypatch.setattr(dconv, "schema_repair_fits", lambda: False)
     c, r = _turn(None, monkeypatch, _script(""))
-    assert len(c.calls) == 1 and sr.HTF_FORMING_NOTE in r["reply"], r["reply"]
+    assert len(c.calls) == 1 and sr.LAST_BAR_NOTE in r.get("reply", ""), r
 
 
 # ── 4. at the source ────────────────────────────────────────────────────────────────────────────────────────────
