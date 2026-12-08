@@ -28,6 +28,21 @@ _logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _until(ck: str, raw, view=None):
+    """When the leader's cache entry `ck` expires (absolute): how long a follower may give the answer built from
+    `raw` (api/services/research_answers.py). None (keep nothing) unless the entry holds `raw` itself (or, through
+    `view`, the same content): an answer a waiter built after its own failed wait, or one an entry re-set by a
+    newer build since, never borrows that entry's life."""
+    from api.services.cache import cache
+    hit = cache.entry(ck)
+    if hit is None:
+        return None
+    value, expires_at = hit
+    if value is raw or (view(value) if view else value) == raw:
+        return expires_at
+    return None
+
+
 @router.get("/api/about/{sym}")
 def company_about_endpoint(sym: str = Depends(sym_path), _user: dict = Depends(get_current_user)):
     """Company 'About' tab: FMP profile facts + peers + a cached AI trader brief.
@@ -55,6 +70,10 @@ def research_news(sym: str = Depends(sym_path), limit: int = 20):
     sym = (sym or "").upper().strip()
     if not sym:
         return {"sym": "", "items": []}
+    from api.services import research_answers
+    kept = research_answers.on_follower("news", f"{sym}|{limit}")
+    if kept is not None:
+        return kept
     try:
         from concurrent.futures import ThreadPoolExecutor
         from api.services.cache import cache
@@ -63,6 +82,7 @@ def research_news(sym: str = Depends(sym_path), limit: int = 20):
         ck = f"research_news::{sym}::{limit}"
         hit = cache.get(ck)
         if hit is not None:
+            research_answers.publish("news", f"{sym}|{limit}", hit, lambda: _until(ck, hit))
             return hit
 
         n = max(1, min(int(limit or 20), 50))
@@ -100,6 +120,7 @@ def research_news(sym: str = Depends(sym_path), limit: int = 20):
         items.sort(key=lambda x: x.get("published") or "", reverse=True)
         out = {"sym": sym, "items": items[:n]}
         cache.set(ck, out, 900)      # 15 min — news moves, but not per-request
+        research_answers.publish("news", f"{sym}|{limit}", out, lambda: _until(ck, out))
         return out
     except Exception as exc:
         _logger.warning("research news failed for %s: %s", sym, exc)
@@ -115,6 +136,11 @@ def research_company_news(sym: str = Depends(sym_path)):
     modal's NewsSection.jsx, per the readiness review's explicit "do not
     touch a working legacy consumer" instruction.
     """
+    from api.services import research_answers
+    s = (sym or "").upper().strip()
+    kept = research_answers.on_follower("company-news", s)
+    if kept is not None:
+        return kept
     try:
         out = get_company_news(sym)
     except Exception as exc:
@@ -124,6 +150,7 @@ def research_company_news(sym: str = Depends(sym_path)):
         # A failed read is not an empty feed (quality pass 2026-10-05): the tab renders a 503 as
         # "couldn't load" with Retry, and a 200 with no items as "no recent news".
         raise HTTPException(status_code=503, detail="Company news could not be read right now.")
+    research_answers.publish("company-news", s, out, lambda: _until(f"research_company_news::{s}", out))
     return out
 
 
@@ -170,6 +197,10 @@ def research_quote(sym: str = Depends(sym_path)):
     sym = (sym or "").upper().strip()
     if not sym:
         return None
+    from api.services import research_answers
+    kept = research_answers.on_follower("quote", sym)
+    if kept is not None:
+        return kept
     try:
         from api.services.cache import cache
         from api.services import fmp_client as _fmp
@@ -177,6 +208,7 @@ def research_quote(sym: str = Depends(sym_path)):
         ck = f"research_quote::{sym}"
         hit = cache.get(ck)
         if hit is not None:
+            research_answers.publish("quote", sym, hit, lambda: _until(ck, hit))
             return hit
         try:
             rows = _fmp.get_quote(sym, timeout=10).value
@@ -214,6 +246,7 @@ def research_quote(sym: str = Depends(sym_path)):
             "market_cap": q.get("marketCap"),
         }
         cache.set(ck, out, 60)      # 60s: live enough, and it is one call
+        research_answers.publish("quote", sym, out, lambda: _until(ck, out))
         return out
     except Exception as exc:
         _logger.warning("research quote failed for %s: %s", sym, exc)
@@ -247,11 +280,23 @@ def research_financial_history(sym: str = Depends(sym_path), period: str = "quar
     Separate from /financials, which answers with compact growth grids (5 years /
     8 quarters) built from these same statements — five points cannot show a cycle.
     """
+    from api.services import research_answers
+    s = (sym or "").upper().strip()
+    kept = research_answers.on_follower("financial-history", f"{s}|{period}", fund_sym=s)
+    if kept is not None:
+        return kept
     try:
         from api.services.research.financial_history import get_history
         from api.services.research import figure_sources
         # TERM-043, DARK (FIGURE_SOURCE_LINKS_ENABLED): unset, attach() returns the payload as is.
-        return _fund_marked(figure_sources.attach(get_history(sym, period=period)), sym, _FA_FUND_WHY)
+        raw = get_history(sym, period=period)
+        out = _fund_marked(figure_sources.attach(raw), sym, _FA_FUND_WHY)
+        if not figure_sources.is_enabled():     # armed, the links are read per request: the leader answers
+            from api.services.research.financial_history import _view
+            ck = f"fin_hist::v2::{s}::{'annual' if period == 'annual' else 'quarter'}"
+            research_answers.publish("financial-history", f"{s}|{period}", out,
+                                     lambda: _until(ck, raw, view=lambda v: _view(v, False)), fund_sym=s)
+        return out
     except Exception as exc:
         _logger.warning("financial history failed for %s: %s", sym, exc)
         # `fmp_unavailable`: the read FAILED. Without it the panel said "FMP holds no statement
@@ -269,8 +314,17 @@ def research_financials(sym: str = Depends(sym_path)):
     the yfinance frames stand in only for a ticker that feed returned nothing for.
     `sources.statements` names the one that supplied the grids, per ticker.
     """
+    from api.services import research_answers
+    s = (sym or "").upper().strip()
+    kept = research_answers.on_follower("financials", s, fund_sym=s)
+    if kept is not None:
+        return kept
     try:
-        return _fund_marked(get_financials(sym), sym, _FA_FUND_WHY)
+        raw = get_financials(sym)
+        out = _fund_marked(raw, sym, _FA_FUND_WHY)
+        from api.services.research.financials import _cache_key
+        research_answers.publish("financials", s, out, lambda: _until(_cache_key(s), raw), fund_sym=s)
+        return out
     except Exception as exc:
         _logger.warning("research financials failed for %s: %s", sym, exc)
         # `unread`: the build FAILED, so the empty grids are a gap in what could be
@@ -322,6 +376,13 @@ def research_estimates(sym: str = Depends(sym_path), consensus: int = 0, revisio
         _logger.info("[ee-enter] %s consensus=%s revisions=%s boot+%.0fs threads=%d",
                      (sym or "").upper(), consensus, revisions, boot_probe.boot_age(),
                      threading.active_count())
+    # A follower answers what the leader kept (never a revisions read: those are the leader's, every time).
+    from api.services import research_answers
+    s = (sym or "").upper().strip()
+    kept_key = f"{s}|consensus={int(bool(consensus))}|revisions={int(bool(revisions))}"
+    kept = research_answers.on_follower("estimates", kept_key, fund_sym=s)
+    if kept is not None:
+        return kept
     if revisions:
         # The revisions card's own read. One source, named in the answer; a failed read is
         # marked, so an empty list is never a finding about the company.
@@ -351,7 +412,10 @@ def research_estimates(sym: str = Depends(sym_path), consensus: int = 0, revisio
         return _fund_marked(out, sym, _EE_FUND_WHY)
     if not consensus:
         try:
-            return _fund_marked(get_estimates(sym), sym, _EE_FUND_WHY)
+            raw = get_estimates(sym)
+            out = _fund_marked(raw, sym, _EE_FUND_WHY)
+            research_answers.publish("estimates", kept_key, out, lambda: _until(f"research_est::{s}", raw), fund_sym=s)
+            return out
         except Exception as exc:
             _logger.warning("research estimates failed for %s: %s", sym, exc)
             return _fund_marked({"sym": (sym or "").upper(), "entity": None, "forward": [],
@@ -379,6 +443,7 @@ def research_estimates(sym: str = Depends(sym_path), consensus: int = 0, revisio
         cons = {"sym": (sym or "").upper(), "state": "error", "annual": [], "quarterly": []}
     out = {"sym": (sym or "").upper(), "entity": None, "forward": [], "consensus": cons}
     sources = {"consensus": "FMP"}
+    est = None
     if _consensus_answered(cons):
         try:
             from api.services.research.entity_resolution import resolve_entity
@@ -412,7 +477,13 @@ def research_estimates(sym: str = Depends(sym_path), consensus: int = 0, revisio
     out["reporting_currency"] = (out.get("consensus") or {}).get("currency")
     # `consensus.state` is untouched: the EE panel maps it through a fixed table and an
     # unknown value would read as "FMP did not answer". The marker sits at the top level.
-    return _fund_marked(out, sym, _EE_FUND_WHY)
+    out = _fund_marked(out, sym, _EE_FUND_WHY)
+    # Kept until the FIRST of the entries it was built from expires (the Yahoo one only when it was read).
+    def until():
+        got = [_until(f"research_consensus::v3::{s}", cons)] + ([_until(est_key, est)] if "yf" in legs else [])
+        return None if None in got else min(got)
+    research_answers.publish("estimates", kept_key, out, until, fund_sym=s)
+    return out
 
 
 # R10: ANR / OWN / RTG used to turn an exception into a 200 carrying an EMPTY
@@ -433,8 +504,18 @@ def research_analyst_ratings(sym: str = Depends(sym_path)):
         _read_failed("analyst ratings", sym, exc)
 
 
+#: How long a follower may give the leader's ownership answer (its short interest block and overlays are read per
+#: request, outside the 12 h record): a member's Company Panel already keeps it 10 min (DockOwnership's SWR dedupe).
+OWNERSHIP_KEPT_S = 60.0
+
+
 @router.get("/api/research/ownership/{sym}")
 def research_ownership(sym: str = Depends(sym_path)):
+    from api.services import research_answers
+    s = (sym or "").upper().strip()
+    kept = research_answers.on_follower("ownership", s)
+    if kept is not None:
+        return kept
     try:
         result = get_ownership(sym)
         # TERM-045, DARK: armed, the insider section is read from SEC EDGAR
@@ -454,6 +535,10 @@ def research_ownership(sym: str = Depends(sym_path)):
         from api.services import fund_holders_nport
         if isinstance(result, dict) and result:
             result = fund_holders_nport.overlay(result, sym)
+        # ⚠️ BOUNDED, not the record's expiry: the short interest block and the overlays above are read per request
+        # from what the leader holds at that moment, so a follower gives this answer for OWNERSHIP_KEPT_S at most.
+        if isinstance(result, dict) and result:
+            research_answers.publish("ownership", s, result, lambda: research_answers.bounded(OWNERSHIP_KEPT_S))
         return result
     except Exception as exc:
         _read_failed("ownership", sym, exc)
@@ -463,13 +548,20 @@ def research_ownership(sym: str = Depends(sym_path)):
 def research_ratings(sym: str = Depends(sym_path)):
     # composite None + components {} is the shape RatingsTab already renders as
     # "Ratings are unavailable for this ticker." -- never a coloured score from 2 of 6 inputs.
+    from api.services import research_answers
+    s = (sym or "").upper().strip()
+    kept = research_answers.on_follower("ratings", s, fund_sym=s)
+    if kept is not None:
+        return kept
     from api.services.ticker_search_index import fund_not_applicable
     na = fund_not_applicable(sym, _RTG_FUND_WHY)
     if na:
         return {"sym": sym, **na, "composite": None, "components": {}, "checkup": [],
                 "coverage": None}
     try:
-        return get_ratings(sym)
+        out = get_ratings(sym)
+        research_answers.publish("ratings", s, out, lambda: _until(f"research_rat::{s}", out), fund_sym=s)
+        return out
     except Exception as exc:
         _read_failed("ratings", sym, exc)
 
