@@ -3,7 +3,9 @@
 Runs on `breadth-v2-runner` only, off unless BREADTH_PATH_GRIND=1. One daemon thread keeps ONE grind child alive
 (under the exchange engine, `run_overlay.py`, nice 15) until its progress file says it finished, restarting it with
 `--resume` after a crash or a deploy (the grind's checkpoints skip every completed session, its flock refuses a
-second copy). It never touches the producer's tick. Status: `status()` (served at the runner's `/path-grind`).
+second copy). A second thread publishes the paths produced so far every PUBLISH_EVERY_S
+(`breadth_minute_history.publish`), so the charts gain history year by year while the grind runs. It never touches
+the producer's tick. Status: `status()` (served at the runner's `/path-grind`).
 
 Inputs (all on the runner's volume; the grind verifies the frozen ones by hash before a session is computed):
   BREADTH_PATH_GRIND_LEDGER      the Exchange V1 venue ledger (default: the one the exchange history was built with)
@@ -29,6 +31,8 @@ UCT_PIT_ROOT = "/data/_audit/uct_pit"
 UCT_CANONICAL_START = "2026-03-23"
 NYSE_START, NASDAQ_START = "2009-06-11", "2008-01-02"
 RESTART_BACKOFF_S = (60, 300, 900, 3600)
+#: How often the paths produced so far are published (breadth_minute_history.publish: only changed shards are sent).
+PUBLISH_EVERY_S = int(os.environ.get("BREADTH_PATH_PUBLISH_EVERY_S", "1800"))
 
 _STATE: dict = {"enabled": False, "started": None, "child_pid": None, "launches": 0, "last_exit": None,
                 "uct_ledger": None, "refused": None}
@@ -137,6 +141,32 @@ def loop() -> None:
         fails += 1
 
 
+def publish_once() -> dict:
+    """Publish the grind's paths so far (sessions its daily pass checkpointed 'done'). Counts only."""
+    from api.services import breadth_minute_history as bmh
+    paths = os.path.join(BASE, "breadth_paths_%s.db" % tag())
+    daily = os.path.join(BASE, "breadth_path_daily_%s.db" % tag())
+    if not (os.path.exists(paths) and os.path.exists(daily)):
+        return {"skipped": "no paths yet"}
+    return bmh.publish(paths, daily, os.path.join(BASE, "publish_%s" % tag()), source="path_grind:%s" % tag())
+
+
+def publish_loop() -> None:
+    """Publish every PUBLISH_EVERY_S while the grind runs, once more after it finishes, then idle."""
+    final_done = False
+    while True:
+        time.sleep(PUBLISH_EVERY_S)
+        if final_done:
+            continue
+        done = finished(read_progress())
+        try:
+            _STATE["last_publish"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **publish_once()}
+            final_done = done
+        except Exception as e:                          # noqa: BLE001 - a failed publish is retried next round
+            _STATE["last_publish"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                      "error": "%s: %s" % (type(e).__name__, e)}
+
+
 def start_thread() -> Optional[threading.Thread]:
     if not enabled():
         return None
@@ -148,6 +178,7 @@ def start_thread() -> Optional[threading.Thread]:
         t = threading.Thread(target=loop, daemon=True, name="breadth-path-grind")
         _STATE["thread"] = True
         t.start()
+        threading.Thread(target=publish_loop, daemon=True, name="breadth-path-publish").start()
         return t
 
 

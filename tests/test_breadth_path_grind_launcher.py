@@ -35,3 +35,8 @@ def test_command_runs_the_grind_under_the_exchange_engine_and_resumes(monkeypatc
 
 def test_finished_reads_the_progress_state():
     assert bpg.finished({"state": "finished {}"}) and not bpg.finished({"state": "running"}) and not bpg.finished(None)
+
+
+def test_publish_once_waits_for_the_grind_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(bpg, "BASE", str(tmp_path))
+    assert bpg.publish_once() == {"skipped": "no paths yet"}
