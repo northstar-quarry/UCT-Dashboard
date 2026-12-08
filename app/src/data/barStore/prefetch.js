@@ -1083,13 +1083,17 @@ export function createPrefetch(o = {}) {
   }
 
   // ── the handoff ─────────────────────────────────────────────────────────────
-  function peekDisplayable(sym, tf, { showExtended, viewWindow = null } = {}) {
+  // `need` (2026-12-08): the rows the switch's view draws (useSymbolHandoff paintsWholeNow), for `_deviceOverAnswer`
+  function peekDisplayable(sym, tf, { showExtended, viewWindow = null, need = COVER_ROWS } = {}) {
     if (!sym || !tf) return false
     if (!isNativeTf(tf) || !isIntradayTf(tf)) return true
     const key = keyFor(sym, tf, { showExtended, window: viewWindow })
     if (!key) return true
     const held = S().peek(key)
     if (!held) _hydrate(key)   // the mem half lands synchronously
+    // ⭐ (2026-12-08) ...and a SERVER answer the switch will not paint (behind the clock) is looked at against the device's
+    // copy, which may replace it (`_deviceOverAnswer`; persist `_answerRefused` decides on landing)
+    else if (held.restSeen) _deviceOverAnswer(key, held, showExtended, need)
     // A held DEVICE copy is brought forward (its synchronous half lands now; a worker read, the poll sees)
     // ⭐ ...and one the rule refuses as 'stale' is re-read NEWER, here (review of #2565 against #2563). The switch's look
     // (its route, and every wake of its waiter) is the one door every member's switch goes through; the device rule's own
@@ -1130,6 +1134,36 @@ export function createPrefetch(o = {}) {
     if (!held) _hydrate(key)
     else if (!(held.depth || held.restSeen || held.developing || held.error)) { try { S().persist.hydrateMem(key) } catch { /* derived */ } }
     return S().peek(key)?.status === STATUS.UNAVAILABLE
+  }
+
+  /**
+   * ⭐ (2026-12-08) THE DEVICE COPY OVER A SERVER ANSWER BEHIND THE CLOCK. Measured on production (typed stage): 57 typed
+   * switches past 60 ms with the device's copy fine and the key held by a server answer that lacked a closed bucket by the
+   * clock (a thin name with no `verified_through` proof, or an answer read before the roll), so the switch asked again and
+   * waited for that answer (~100 ms). The device copy, when fresh, says itself what the answer could not: complete through
+   * its stamp (status.js `_deviceProves`). So the switch's look (only here: peekDisplayable, the urgent door every switch
+   * passes) asks the device for the key's copy, urgently, and persist lets that copy REPLACE the answer only under
+   * `_answerRefused` (persist.js: not on screen, fresh, no forming bar of the answer's still open, every row the answer
+   * holds from the copy's first row on held by the copy value for value, the reducer's basis proof over them). The judge
+   * handed to persist is read when the copy LANDS, on the entry as it is then:
+   *   behind  `_behindClock` (the switch's own rule): an answer that caught up meanwhile keeps the key
+   *   paints  the device's paint rule for THIS view, the one the chart's paint rule asks of the copy once it holds the key
+   *           (deviceRefusalOf: the 120 s rule, the current bucket's start, extended hours, a kill), and the copy holds
+   *           the rows the view draws (`need`; a copy that is the whole regular-session series covers any view, as
+   *           `_viewRows` reads it). A switch that would still wait is never given a shallower copy.
+   * The answer already in flight lands on the device copy as on any device copy (reducer applyRest P3-L1 / P4-L3).
+   */
+  function _deviceOverAnswer(key, s, showExtended, need) {
+    const p = parseKey(key)
+    if (!p || p.window || !isIntradayTf(p.tf) || !_behindClock(key, s, showExtended)) return
+    const ext = extOf(showExtended)
+    const want = Number.isFinite(need) && need > 0 ? need : COVER_ROWS
+    const over = {
+      behind: (cur) => !!cur?.restSeen && _behindClock(key, cur, showExtended),
+      paints: (cur, got) => !deviceRefusalOf({ ...cur, deviceRows: true, restSeen: false }, { extended: ext, through: got?.through ?? null, nowMs: now(), killed: deviceStoreKillSeen() })
+        && ((got?.n ?? got?.rows?.length ?? 0) >= want || Number.isFinite(got?.rthWholeFrom)),
+    }
+    try { S().persist?.refreshDevice?.(key, { urgent: true, over }) } catch { /* a device copy is optional */ }
   }
 
   /** Is the entry the device's copy (no server answer yet, and no other copy has taken the key since)? What the

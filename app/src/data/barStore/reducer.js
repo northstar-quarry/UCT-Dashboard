@@ -1298,6 +1298,26 @@ function applyLocal(state, action, ctx, source) {
 }
 
 /**
+ * ⭐ (2026-12-08) THE DEVICE COPY. Applied like every local copy (applyLocal), except where persist named it the copy that
+ * REPLACES a server answer behind the clock (`over_answer`: persist `_answerRefused`, the switch's own look only; every row
+ * that answer holds from the copy's first row on is a row of the copy, value for value). Then the entry becomes exactly
+ * what a key no server has answered holds once that copy lands: a fresh entry (its generation and depth floor kept, so the
+ * answer already in flight still lands, on it, under applyRest's rules for a device copy: P3-L1, P4-L3) seeded with the
+ * copy. ⛔ THE SPLIT GUARD STANDS: the rows the copy and the answer share must prove ONE price basis (basisVerdict, the
+ * test every local copy meeting held rows passes); otherwise, or when the copy would not be the entry's, nothing changes.
+ * Without `over_answer`, or on an entry no server answered, exactly applyLocal (a server answer keeps the rule that a local
+ * copy only adds older rows).
+ */
+function applyDeviceHit(state, action, ctx) {
+  if (action.payload?.over_answer !== true || !state.restSeen) return applyLocal(state, action, ctx, 'device')
+  const fresh = Object.freeze({ ...initialState(state.key, ctx), baseRev: state.baseRev + 1, devRev: state.devRev + 1,
+    gen: state.gen, depthFloor: state.depthFloor })
+  const out = applyLocal(fresh, action, ctx, 'device')
+  if (out === fresh || out.source !== 'device' || basisVerdict(out.bars, state.bars) !== 'same') return state
+  return out
+}
+
+/**
  * ⭐ (2026-11-25, next-row key task) DOES A SAVED COPY'S RAW ROWS PROVABLY CHANGE NOTHING ON THIS ENTRY? True only when
  * `applyLocal(state, {payload: {bars: raw, ...}})` returns `state` ITSELF, whatever else the payload carries (its stamp,
  * its seals, `saved_at`, `repair_from`): the entry holds a server answer (`restSeen`), and there a local copy can only add
@@ -1962,7 +1982,7 @@ export function reduce(state, action, ctx = {}) {
     // overlap proves the same basis; with no overlap they are discarded (no hole is ever joined).
     case ACTION.LAKE_HIT: return applyLocal(state, action, ctx, 'lake')
     // The on-device store's copy: an unstamped local copy under the lake's join rules (applyLocal).
-    case ACTION.DEVICE_HIT: return applyLocal(state, action, ctx, 'device')
+    case ACTION.DEVICE_HIT: return applyDeviceHit(state, action, ctx)
     case ACTION.MEM_HIT: return applyLocal(state, action, ctx, 'mem')
     case ACTION.REST_FULL: {
       const out = _notLakeOnly(state, applyRest(state, action, ctx, 'full'))

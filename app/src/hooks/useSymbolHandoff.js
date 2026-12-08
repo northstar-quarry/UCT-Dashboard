@@ -145,11 +145,12 @@ function seriesDisplayable(bars, tf) {
 // `showExtended`: the PANE's extended-hours setting (the chart key of 60m depends on it). Under
 // BARSTORE it selects the key through the facade's ONE view-key function (the chart's own);
 // omitted → the view-global fallback (the legacy source keeps that rule).
-export function peekDisplayable(sym, tf, { showExtended, viewWindow = null } = {}) {
+// `need` (2026-12-08): the rows the view draws; the store's look reads it (prefetch `_deviceOverAnswer`)
+export function peekDisplayable(sym, tf, { showExtended, viewWindow = null, need = undefined } = {}) {
   if (!sym || !tf) return false
   // Anything the handoff does not govern is displayable by definition.
   if (!isNativeTf(tf) || !INTRADAY.has(String(tf))) return true
-  if (BARSTORE) return storePrefetch.peekDisplayable(sym, tf, { showExtended, viewWindow })   // the store's status: context | current
+  if (BARSTORE) return storePrefetch.peekDisplayable(sym, tf, { showExtended, viewWindow, need })   // the store's status: context | current
   // The key the chart in this view reads ('60e' = 60m on the extended clock grid).
   return seriesDisplayable(memPeek(sym, viewCacheTf(tf)), tf)
 }
@@ -209,7 +210,7 @@ function dailyHoldNeeded(sym, tf, need = COVER_ROWS) {
  *  key paints at once only when the lake's whole depth is not still due for it (or the device's copy, or rows
  *  that cover the view, paint it); otherwise the intraday prepare waits for that join. */
 function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
-  if (!peekDisplayable(sym, tf, sess)) return false
+  if (!peekDisplayable(sym, tf, { ...sess, need })) return false
   if (!(BARSTORE && INTRADAY.has(String(tf)))) return true
   const ftf = fetchTf(tf)
   // ⭐⭐ (2026-11-27, owner: "a small portion of the candles right away and then the rest") NEVER A SHORT FIRST PAINT.
