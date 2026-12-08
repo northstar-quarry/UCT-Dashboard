@@ -77,6 +77,19 @@ def test_the_per_call_record_carries_the_planner_and_the_tool_names_only(tmp_pat
     assert "SECRET-ARG" not in json.dumps(m.per_item)
 
 
+@pytest.mark.parametrize("kw,want", [(V1KW, "v1"), (SIDEKW, "side")])
+def test_the_per_call_record_classifies_v1_and_side_calls_too(tmp_path, kw, want):
+    from tools import agent_eval_ledger as L
+    rep = tmp_path / "rec.json"
+    rep.write_text(json.dumps({ab.request_key(kw): {"content": [{"type": "text", "text": "{}"}], "stop_reason": "end_turn", "usage": {}}}), encoding="utf-8")
+    m = ab.Model(types.SimpleNamespace(mode="replay", replay_file=str(rep), model="claude-haiku-4-5", assume_committed=None), L)
+    m.item = "it"
+    m(**kw)
+    c = m.per_item["it"]["calls"][0]
+    assert c["planner_call"] == want and c["tools_offered"] == 0 and c["tool_uses"] == []
+    assert c["kind"] == ("plan" if want == "v1" else "side")
+
+
 def test_turn_codes_record_a_v2_turns_planner_rounds_rails_and_stop_and_leave_v1_as_it_was():
     v2 = {"usage": {"rails": {"rounds": 4, "args_refused": 1, "usd": 0.31, "paused": 0, "flag": True}, "rounds": 4, "stopped": "turn_cap"}}
     d = ab.turn_codes(v2)
@@ -194,6 +207,12 @@ def test_across_configs_scores_only_items_both_arms_scored():
 def test_across_configs_refuses_any_input_difference(change, why):
     with pytest.raises(ab.Refused, match=why):
         ab.compare_configs(_man("v1"), _man("v2", **change), RA, RB)
+
+
+def test_across_configs_refuses_a_start_not_recorded_on_both_arms():
+    both_none = {"a": "1", "b": None, "c": "3"}
+    with pytest.raises(ab.Refused, match="start states"):
+        ab.compare_configs(_man("v1", start_fingerprints=both_none), _man("v2", start_fingerprints=both_none), RA, RB)
 
 
 def test_across_configs_refuses_mismatched_k_effort_or_an_invalid_arm():
