@@ -242,7 +242,7 @@ def test_sole_drop_counts_is_the_maps_sole_rule():
 
 
 def test_the_clear_summary_names_only_the_named_reasons(tmp_path, monkeypatch, capsys):
-    from tools.pine_coverage import coverage_map as cm
+    import coverage_map as cm   # the module object census_full imports (its own directory is on sys.path)
     walls = {"a": {("drop", "loop:empty")}, "b": {("drop", "fn:mySecretHelper")}, "c": {("drop", "update:props")},
              "d": {("drop", "loop:empty"), ("item", "x")}}
     items = []
