@@ -598,6 +598,10 @@ GUARD_REFUSALS: Mapping[str, str] = {
     # ⭐⭐ (2026-12-08 maint1, 9) a build ask answered in words only
     "envelope:build-answered-in-words": (
         "the assistant answered in words what you asked to have built, so nothing was offered to apply"),
+    # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW answered in words only (the last attempt ships as it is)
+    "envelope:live-value-answered-in-words": (
+        "the assistant answered in words a question about a value now, where it builds a readout of it on the chart, "
+        "so nothing was offered to apply"),
     # ⭐⭐ U-DAILY (e96) -- `check_daily_reads`: a daily read is for a chart below a day, and is one way, not two
     "envelope:daily-read-on-days": (
         "the assistant read the last finished day on a chart whose bars already are days, where the value itself "
@@ -17101,6 +17105,12 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     trace["handed_off"] = True
     if js_open:
         written = js(keep=keep)
+        # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW that the formula lane BUILT as a readout is never answered
+        # by the script lane's words instead ("I can't read a live number"): the build stands
+        if (written.get("ok") and not isinstance(written.get("script"), Mapping) and result.get("ok")
+                and result.get("disposition") == "change" and live_value_ask(words)):
+            trace["live_value_build_kept"] = True
+            return result
         if written.get("ok"):
             return written
         if out_of_time(written):
@@ -17351,6 +17361,38 @@ BUILD_QUESTION_RULE = (
     "the member's question asks to SEE something built (a build verb or object: show, plot, draw, a line, an indicator). "
     "Build it (disposition change) with the usual defaults, and answer the question in the reply; never answer in "
     "words only.")
+
+
+#: ⭐⭐ (2026-12-08 head-to-head, H08) A QUESTION ABOUT A VALUE NOW IS ANSWERED WITH A BUILT READOUT. "what's the RSI 14
+#: right now and how far is price from the 200 day, in percent?" was answered "I only write indicators" with the terms
+#: explained. The assistant cannot see the chart's numbers, but it can BUILD them onto it: a small chart table showing
+#: each asked value on the newest bar (`set_table`), each formula said in the reply. Never a flat decline.
+LIVE_VALUE_GATE = "envelope:live-value-answered-in-words"
+LIVE_VALUE_RULE = (
+    "the member asks what a value IS NOW (a current reading, a distance from an average). You cannot see the chart's "
+    "numbers, so never answer only that you write indicators or only with definitions: BUILD the readout (disposition "
+    "change): one output per asked value (hidden as a line unless asked to plot it) and a small chart table "
+    "(set_table) showing each value on the chart's newest bar with its own label and format (a percent to two "
+    "decimals). In the reply say the table shows each value on the newest bar and state each formula (for example "
+    "RSI 14 = the 14-bar RSI of the close, Wilder's smoothing; percent from the 200-day = (close / 200-bar SMA - 1) "
+    "x 100).")
+_LIVE_VALUE_QUESTION = re.compile(r"\b(?:what(?:'s|’s|\s+is|\s+are)|where(?:'s|’s|\s+is)|how\s+(?:far|much|high|low|"
+                                  r"extended|stretched)(?:\s+(?:is|are|above|below))?)\b", re.I)
+_LIVE_VALUE_NOW = re.compile(r"\b(?:right\s+now|now|currently|today|at\s+the\s+moment|as\s+of\s+today|current|latest)\b",
+                             re.I)
+
+
+def live_value_ask(message: Any) -> bool:
+    """Does the member ask what a value is NOW (a question about a current reading, never a build ask)? Never raises."""
+    try:
+        words = str(message or "")
+        if not words.strip() or _VALUE_READ_BUILD_WORDS.search(words) or _EXPLAIN_ONLY.search(words):
+            return False
+        if value_read_ask(words):
+            return True
+        return bool(_LIVE_VALUE_QUESTION.search(words) and _LIVE_VALUE_NOW.search(words))
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 def build_question(message: Any) -> bool:
@@ -18339,6 +18381,8 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
         notes = {**notes, "one_sided": ONE_SIDED_RULE}
     if build_question(message):                                     # ⭐⭐ (2026-12-07 diag a8476a4) a question to BUILD
         notes = {**notes, "build_question": BUILD_QUESTION_RULE}
+    if live_value_ask(message):                                     # ⭐⭐ (2026-12-08 h2h H08) a value NOW: a readout
+        notes = {**notes, "live_value": LIVE_VALUE_RULE}
     from api.services import data_catalogue as _catalogue
     impossible = _catalogue.impossible_notes(message)              # ⭐⭐ (2026-12-01) data nobody holds: ONE rule each
     if impossible:
@@ -18701,6 +18745,13 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
                 raise _Refused(BUILD_ANSWERED_GATE,
                                "the member asked for something to be BUILT (a build verb and an indicator object) and "
                                "this answer builds nothing. " + BUILD_QUESTION_RULE)
+            # ⭐⭐ (2026-12-08 h2h H08) a question about a value NOW answered in words only is asked again as a built
+            # readout (`LIVE_VALUE_RULE`); so is one declined as unsupported ("I can't read the live number"). The last
+            # attempt ships as it is
+            if (envelope.get("disposition") in ("answer", "unsupported") and not picture and not soft_final
+                    and live_value_ask(message)):
+                raise _Refused(LIVE_VALUE_GATE, "the member asked what a value is NOW and this answer builds nothing. "
+                               + LIVE_VALUE_RULE)
         except _Refused as refused:
             last = refused
             refusals.append({"attempt": attempts, "gate": refused.gate,
