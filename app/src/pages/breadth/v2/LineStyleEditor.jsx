@@ -9,6 +9,8 @@ import { DASHES, WIDTHS, AREA_OPACITY } from './chartOption'
 import { STICKY_COLOURS } from './stickyColours'
 import { ToggleRow, MenuRow } from './ChartsToolbar'
 import { sig } from '../signature/sigKit'
+import Input from '../../../components/ui/Input'
+import Slider from '../../../components/ui/Slider'
 import styles from './BreadthChartsV2.module.css'
 
 const DASH_LABEL = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' }
@@ -43,13 +45,13 @@ export default function LineStyleEditor({ label, colour, style, onChange, onRese
                   className={styles.styleSwatch} style={{ background: c }} onClick={() => set({ color: c })} />
         ))}
         <label className={styles.styleCustom} title="Any color">
-          <input type="color" value={/^#[0-9a-f]{6}$/i.test(colour) ? colour : '#ffffff'} data-testid="v2-style-color"
+          <Input type="color" value={/^#[0-9a-f]{6}$/i.test(colour) ? colour : '#ffffff'} data-testid="v2-style-color"
                  onChange={e => set({ color: e.target.value })} aria-label="Any color" />
         </label>
       </div>
 
       <div className={sig.popLabel}>Opacity · {opacity}%</div>
-      <input type="range" min="10" max="100" step="5" value={opacity} className={styles.styleRange}
+      <Slider min="10" max="100" step="5" value={opacity} className={styles.styleRange}
              aria-label="Line opacity" data-testid="v2-style-opacity"
              onChange={e => set({ opacity: Number(e.target.value) / 100 })} />
 
@@ -77,7 +79,7 @@ export default function LineStyleEditor({ label, colour, style, onChange, onRese
       {s.area && (
         <>
           <div className={sig.popLabel}>Fill opacity · {areaOpacity}%</div>
-          <input type="range" min="5" max="60" step="5" value={areaOpacity} className={styles.styleRange}
+          <Slider min="5" max="60" step="5" value={areaOpacity} className={styles.styleRange}
                  aria-label="Fill opacity" data-testid="v2-style-area-opacity"
                  onChange={e => set({ areaOpacity: Number(e.target.value) / 100 })} />
         </>
