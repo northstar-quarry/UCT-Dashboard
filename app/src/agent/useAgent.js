@@ -2911,7 +2911,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   // PLANNER v2: the runner reads the CURRENT closures on every call (never captured when the panel opened)
   v2DepsRef.current = () => ({ host, push, record, execute, memoryRef, conversationRef, setConversationId, capCtx, tapRef: v2TapRef, mark, patchItem, pendingRef,
     // v2-readiness-2: a v2 agent.undo step runs the receipt's own Undo (steps.js runUndoStep)
-    doUndo, undoTurn, undoRef })
+    doUndo, undoTurn, undoRef,
+    // V2 STRUCTURED ASK: a v2 `clarify` keeps the member's words with its question, as v1's model clarify does
+    askedForRef, askedAtRef })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)

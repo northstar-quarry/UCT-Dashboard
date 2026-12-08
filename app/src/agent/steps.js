@@ -21,7 +21,8 @@ import { UNDO_ACTION } from './capabilities/about'
 import { agentTurnV2, agentResumeV2, agentStepResult } from './agentClient'
 import { chooseLinesOn } from './carryover'
 import { bindSourceRefs } from './compose'
-import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps } from './useAgent'
+import { translateRefs, withModelRefs, BARE_ACK, scopeChartOps, clarifyChoices } from './useAgent'
+import { turnContext } from './trace'
 import { screenModelOps, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
 import { routingV2Active } from './nlm1/flag'
 import { snapshotInstances, addedInstance, readBackStepPlan } from './nlm1/stepPlans'
@@ -436,6 +437,16 @@ export function createStepRunner() {
     active = null
     const reply = String(env.reply || '').trim()
     if (reply && !BARE_ACK.test(reply)) push({ role: 'agent', text: reply, sources: data.usage?.citations || [] })
+    // V2 STRUCTURED ASK (UCT_AGENT_V2_ASK_ENABLED; the server's `ask_member`): a `clarify` is the model's question — shown as
+    // a QUESTION with its choices (a click sends the choice as the answer), and the member's words stay with it for the
+    // answer, exactly as v1's model clarify (useAgent): askedFor, askedAt, the turn context's `ask`
+    const q = env.disposition === 'clarify' && env.question && typeof env.question.text === 'string' ? env.question : null
+    if (q && q.text.trim()) {
+      if (deps.askedForRef) deps.askedForRef.current = turn?.text || null
+      if (deps.askedAtRef) deps.askedAtRef.current = Date.now()
+      try { turnContext({ ask: 'model' }) } catch { /* observability only */ }
+      push({ role: 'question', text: q.text.trim(), choices: clarifyChoices(q.choices).map(c => ({ label: c.label })) })
+    }
     // NLM-1: a turn of several changes is read back from the board (what is in place, what is not, what is not saved)
     if (turn?.stepRefs && turn.stepLog.length >= 2) {
       try {
