@@ -18,8 +18,11 @@
 // v9 display round: a trend projection runs at most PROJ_MAX_BARS past the last bar and stops where it leaves the price
 // pane; no label over the last EDGE_BARS (10) bars; a pattern chip never covers a candle; the chart opens on the plan's
 // default frame (plan.viewBars, ~6 months) once per payload, and the whole loaded history stays pannable / zoomable.
+// 12/08 (roadmap items 1, 2, 13): the plan's `view` (Focus | Full) is already applied by buildPlan; this layer adds, at the
+// price pane's bottom-left, the now chip (plan.now) and the separate "The chart's levels" card (plan.plan, ChartIqPlanCard).
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { STYLE, PROJ_MAX_BARS } from './chartIqPlan'
+import { ChartIqPlanCard, ChartIqNowChip } from './ChartIqPlanCard'
 
 const TH = STYLE.theme
 const FONT = TH.label_px                      // 11
@@ -623,6 +626,14 @@ export default function ChartIqOverlay({ chart, series, containerRef, plan, cand
         })}
       </svg>
       <HoverCard hover={hover} width={W} />
+      {P.now || P.plan ? (
+        <div data-testid="chart-iq-plan-dock" style={{ position: 'absolute', left: 8, top: Math.max(0, paneH - 8), transform: 'translateY(-100%)',
+          zIndex: 6, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, pointerEvents: 'none',
+          maxWidth: Math.max(160, plotRight - 24) }}>
+          <ChartIqNowChip text={P.now} />
+          <ChartIqPlanCard plan={P.plan} phone={phone} />
+        </div>
+      ) : null}
     </>
   )
 }

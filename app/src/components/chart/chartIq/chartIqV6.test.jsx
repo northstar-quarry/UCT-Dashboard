@@ -294,3 +294,134 @@ describe('v9 display round (judge 12/08 defects 3-5): shapes, projections, frami
     expect(a).toMatchObject({ y: 80, hidden: false })
   })
 })
+
+// ---- roadmap items 1, 2, 13 (12/08): the Focus view, "The chart's levels" card and the now chip -------------------------
+import { selectMarks, focusMarks, wilderAtr, nowChip, planRows, positionPct, clampRisk, defaultLayers, saveView, loadRisk,
+  VIEW_KEY, RISK_KEY, FOCUS_MAX } from './chartIqPlan'
+import { ChartIqPlanCard, ChartIqViewToggle } from './ChartIqPlanCard'
+
+const PLAN = {
+  side: 'long', status: 'trigger', note: null, risk_pct: 1, max_risk_pct: 2, max_position_pct: 25, close: 107.7, atr: 2,
+  atr_pct: 1.9, adr_pct: 2.1, education: 'Education only, not advice.',
+  trigger: { price: 110, source: 'pivot', label: 'Flat base pivot', state: 'waiting', d: '2026-11-23', mark_id: 'pattern:2026-11-02:pivot' },
+  fails_below: { price: 101.2, why: 'the base fails on a close under it' },
+  stops: [
+    { kind: 'tight', price: 106.7, why: "the day's low", pct: 3.0, atr: 1.65, over_atr: true, position_pct: 25, capped: true },
+    { kind: 'structure', price: 98, why: 'under the holding support 98.00', pct: 10.91, atr: 6, over_atr: true, position_pct: 9.2, capped: false, mark_id: 'sr:98.00' },
+  ],
+  structure_note: null, room: { price: 125, why: 'resistance 125.00', pct: 13.64, atr: 7.5, vs_stop: 4.5, mark_id: 'sr:125.00' }, room_note: null,
+  anatomy: { name: 'Flat base', base_count: 3, late_stage: true, weeks: 7.2, depth_pct: 12.4, advance_pct: 41.0, contractions: [24, 11, 5], dryup: 0.6 },
+}
+const NO_TRIGGER = { ...PLAN, status: 'no trigger', note: 'no trigger', trigger: null, fails_below: null, stops: [], room: null, anatomy: null }
+const ids = (sel) => sel.map((x) => x.m.id)
+
+describe('Focus view (compose.focus_marks is the reference)', () => {
+  it('Full stays the default: no view key means the existing selection, unchanged', () => {
+    window.localStorage.removeItem(VIEW_KEY)
+    expect(defaultLayers().view).toBeUndefined()
+    expect(ids(selectMarks(FIX, defaultAreas()))).toEqual(ids(selectMarks(FIX, { ...defaultAreas(), view: 'full' })))
+    saveView('focus')
+    expect(defaultLayers().view).toBe('focus')
+    window.localStorage.removeItem(VIEW_KEY)
+  })
+  it('draws the base + pivot and the nearest S and R; never trendlines, candles or cycle, even with every switch on', () => {
+    const got = selectMarks(FIX, { ...ALL, view: 'focus' }).map((x) => x.m)
+    expect(got.filter((m) => ['trend', 'candle', 'cycle'].includes(m.area))).toEqual([])
+    const nonGap = got.filter((m) => m.area !== 'gap').map((m) => m.id)
+    expect(nonGap).toEqual(expect.arrayContaining(['pattern:2026-11-02:box', 'pattern:2026-11-02:pivot', 'sr:104.00', 'sr:112.00']))
+    expect(nonGap).not.toContain('sr:98.00')                     // the far levels are Full-only
+    expect(nonGap).not.toContain('sr:125.00')
+    const close = FIX.bars[FIX.bars.length - 1].c
+    const near = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
+    for (const g of got.filter((m) => m.area === 'gap')) expect(near(g)).toBeLessThanOrEqual(2 * wilderAtr(FIX.bars))
+  })
+  it("follows the plan: its trigger and structure-stop marks are drawn, at most FOCUS_MAX items", () => {
+    const p = { ...FIX, plan: { ...PLAN, trigger: { ...PLAN.trigger, mark_id: 'sr:125.00' } } }
+    const got = focusMarks(p, ALL).map((m) => m.id)
+    expect(got).toEqual(expect.arrayContaining(['sr:125.00', 'sr:98.00']))
+    const items = got.filter((id) => !id.startsWith('gap:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
+    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX)
+  })
+  it('a switch turned off stays off in Focus', () => {
+    expect(focusMarks(FIX, { ...defaultAreas(), sr: false }).filter((m) => m.area === 'sr')).toEqual([])
+  })
+  it('the overlay in Focus draws no candle or cycle glyph, no ribbon and no EMAs', () => {
+    const { container } = mount({ areas: { ...ALL, view: 'focus' } })
+    expect(container.querySelectorAll('[data-chart-iq-marker="candle"], [data-chart-iq-marker="cycle"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-chart-iq-ribbon], [data-chart-iq-series]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-chart-iq-line="line"]')).toHaveLength(0)
+  })
+  it('the panel control writes the view through onLayer and remembers it', () => {
+    const seen = []
+    render(<ChartIqViewToggle layers={defaultAreas()} onLayer={(id, v) => seen.push([id, v])} />)
+    expect(screen.getByRole('button', { name: 'Full' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Focus' }))
+    expect(seen).toEqual([['view', 'focus']])
+    expect(window.localStorage.getItem(VIEW_KEY)).toBe('focus')
+    window.localStorage.removeItem(VIEW_KEY)
+  })
+})
+
+describe('the now chip (item 13)', () => {
+  it('says the cycle and today\'s candle in one line', () => {
+    expect(nowChip(FIX)).toBe('Kell: Testing the EMAs · today: A doji on the latest bar')
+  })
+  it('leads with the base anatomy: count with the late-stage flag, weeks, depth vs the advance, contractions', () => {
+    const s = nowChip({ ...FIX, plan: PLAN })
+    expect(s).toMatch(/^Flat base · 3rd base \(late stage\) · 7w · 12% deep vs a 41% advance · 3T 24-11-5% · volume drying up · Kell: /)
+    expect(s).not.toMatch(/score|odds|win rate|probab/i)
+  })
+})
+
+describe("the chart's levels (item 2, owner ruling D1)", () => {
+  it('says "no trigger" and nothing else when there is none', () => {
+    const c = planRows(NO_TRIGGER, 1)
+    expect(c.none).toBe('no trigger')
+    expect(c.rows).toEqual([])
+    expect(c.foot).toBe('Education only, not advice.')
+  })
+  it('size is the UCT formula at the member\'s risk: Position % = Risk % / Stop %, capped, risk at most 2%', () => {
+    expect(positionPct(1, 8)).toEqual({ pct: 12.5, capped: false })
+    expect(positionPct(1, 3)).toEqual({ pct: 25, capped: true })
+    expect(positionPct(5, 8)).toEqual(positionPct(2, 8))
+    expect(clampRisk('abc')).toBe(1)
+    const rows = planRows(PLAN, 0.5).rows
+    expect(rows.map((r) => r.k)).toEqual(['Trigger', 'Fails below', 'Tight stop', 'Size (tight)', 'Structure stop', 'Size (structure)', 'Room'])
+    expect(rows.find((r) => r.k === 'Size (tight)').v).toBe('16.7% of the account')
+    expect(rows.find((r) => r.k === 'Tight stop').warn).toMatch(/over 1 ATR/)
+    expect(rows.find((r) => r.k === 'Structure stop').warn).toBeNull()
+    expect(JSON.stringify(rows)).not.toMatch(/odds|win rate|probab|target|score/i)
+  })
+  it('the card is separate, labelled, says Education only, and the member\'s risk % changes the size and sticks', () => {
+    window.localStorage.removeItem(RISK_KEY)
+    window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
+    render(<ChartIqPlanCard plan={PLAN} />)
+    const card = screen.getByTestId('chart-iq-plan-card')
+    expect(card.textContent).toContain("The chart's levels")
+    expect(card.textContent).toContain('Education only, not advice.')
+    expect(card.textContent).toContain('25.0% of the account')
+    const input = screen.getByTestId('chart-iq-plan-risk')
+    fireEvent.change(input, { target: { value: '0.5' } })
+    fireEvent.blur(input)
+    expect(card.textContent).toContain('16.7% of the account')
+    expect(loadRisk()).toBe(0.5)
+    fireEvent.change(input, { target: { value: '9' } })
+    fireEvent.blur(input)
+    expect(loadRisk()).toBe(2)
+    window.localStorage.removeItem(RISK_KEY)
+  })
+  it('the overlay docks the card and the chip on a daily chart; a weekly chart carries no levels card', () => {
+    window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
+    const { container } = mount({ payload: { ...FIX, plan: PLAN } })
+    expect(container.querySelector('[data-testid="chart-iq-plan-card"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="chart-iq-now-chip"]').textContent).toContain('Kell: ')
+    expect(buildPlan({ ...FIX, plan: PLAN }, TIMES, defaultAreas(), { weekly: true }).plan).toBeNull()
+    expect(container.querySelector('[data-testid="chart-iq-plan-card"]').textContent).not.toMatch(/odds|win rate|probab|target/i)
+  })
+  it('without a trigger the card says so', () => {
+    window.localStorage.setItem('uct.chartIq.planCardOpen', '1')
+    render(<ChartIqPlanCard plan={NO_TRIGGER} />)
+    expect(screen.getByTestId('chart-iq-plan-none').textContent).toBe('no trigger')
+    expect(screen.queryByTestId('chart-iq-plan-risk')).toBeNull()
+  })
+})

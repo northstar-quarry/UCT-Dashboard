@@ -51,6 +51,11 @@ BUILD-PLAN section 3 owns the rules; this file implements C1-C5, C8 and C12 (con
       the last DEFAULT_VIEW_BARS (126, ~6 months) sessions, widened to hold the current pattern (at most 200), with the
       whole loaded history pannable (`default_view_bars`); a trendline projection runs at most PROJ_MAX_BARS (10) past
       the last bar and stops at the price pane's edge; no at-mark text over the last EDGE_BARS (10) bars.
+  Focus (roadmap item 1, 12/08; owner ruling D2: a selectable view, the default stays Full): `focus_marks` draws the
+      current base + pivot, the plan's trigger, its structural stop level, the nearest S and R, and the unfilled gaps
+      within 2 ATR; no trendline / candle / cycle ink (the client's now chip carries candle_now and cycle_now).
+  Plan (roadmap item 2, owner ruling D1): `build_plan` runs v6/plan.py over the finished payload -> payload["plan"], the
+      separate "chart's levels" card; it never adds a mark and a failure never takes the chart down.
   C12 read line: `<trend_state> · <pattern + state + pivot, else the cycle phase> · <nearest S/R by its near edge>`,
       at most 90 characters.
 
@@ -108,6 +113,12 @@ STALE_PIVOT_ATR = 3.0        # C15a (v11): a pivot the close has left this far b
 STALE_PIVOT_PCT = 0.08       # ... and this share of its price is not drawn as a line any more
 GENERIC_BOX_BARS = 100       # C15b (v11): an unnamed range box longer than this (sessions) ...
 GENERIC_BOX_DEPTH = 30.0     # ... or deeper than this (%) is not drawn
+FOCUS_MAX = 4                # Focus (roadmap item 1): at most 4 items (the base + its pivot are one item) ...
+FOCUS_AREAS = ("sr", "pattern", "gap")   # ... from these areas only: no trendline, candle or cycle ink in Focus
+FOCUS_DUP_ATR = LEVEL_DUP_ATR  # ... a nearest S/R this close to a drawn horizontal is that horizontal
+FOCUS_GAP_ATR = 2.0          # ... plus the unfilled gaps within 2 ATR of the close ...
+FOCUS_GAPS_MAX = 2           # ... at most this many, nearest first
+VIEWS = ("full", "focus")    # the panel's Focus | Full control; "full" is the default (owner ruling D2)
 
 # read-line words for the pattern state (pattern.py detail.state)
 STATE_WORDS = {"forming": "forming", "buy zone": "in the buy zone", "retest": "retesting", "extended": "extended",
@@ -884,10 +895,22 @@ def _yields(m: dict, visible: set) -> bool:
     return any(t != m["id"] and t in visible for t in m.get("yields_to") or [])
 
 
-def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False) -> list:
+def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: str = "full") -> list:
     """What one view draws: the areas switched on, each cut to its budget, a catalyst marker that yields to a drawn gap hidden
     whole, the global cap, then yields_to resolved. Returns [(mark, text_hidden, geom_hidden)] in area order.
+    view="focus": focus_marks() instead of the budget (the same yields_to resolution after it).
     The reference for the client's selectMarks (chartIqPlan.js)."""
+    if view == "focus":
+        chosen = focus_marks(payload, on)
+        ids = {m["id"] for m in chosen}
+        order = {a: i for i, a in enumerate(C.AREAS)}
+        chosen.sort(key=lambda m: order[m["area"]])
+        out = []
+        for m in chosen:
+            y = _yields(m, ids)
+            geom = y and (m["area"] == "gap" or (m["area"] == "pattern" and m["type"] in SHAPES))
+            out.append((m, y and not geom, geom))
+        return out
     budget = payload["budget"]["phone" if phone else "desktop"]
     chosen = []
     for area in C.AREAS:
@@ -917,13 +940,13 @@ def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False) -> list:
     return out
 
 
-def view_labels(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False) -> list:
+def view_labels(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: str = "full") -> list:
     """The at-mark labels one view writes (C5 one per bar, C6 edge/gutter zones): [(mark, date, zone)], rank order.
     The reference for the client's planLabels."""
     dates = [b["t"] for b in payload.get("bars") or []]
     idx = {d: i for i, d in enumerate(dates)}
     n = len(dates)
-    sel = select_view(payload, on, phone)
+    sel = select_view(payload, on, phone, view)
     want = []
     for m, text_hidden, _ in sel:
         a = label_anchor(m)
@@ -948,6 +971,116 @@ def view_labels(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False) -> list:
             trend_texts.add(m["label"])
         out.append((m, dates[k], "gutter" if gutter else "edge" if k >= n - EDGE_BARS else "normal"))
     return out
+
+
+# ----------------------------------------------------------------------------------------------------- focus view
+
+def _wilder_atr(bars: list) -> float:
+    return C.wilder_atr(bars)[-1] if bars else 0.0
+
+
+def _payload_atr(payload: dict) -> float:
+    pl = payload.get("plan") or {}
+    a = pl.get("atr")
+    if isinstance(a, (int, float)) and a > 0:
+        return float(a)
+    return _wilder_atr(payload.get("bars") or [])
+
+
+def _gap_dist(m: dict, close: float) -> float:
+    lo, hi = float(m["lo"]), float(m["hi"])
+    return 0.0 if lo <= close <= hi else min(abs(close - lo), abs(close - hi))
+
+
+def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
+    """The Focus view (roadmap item 1, owner ruling D2: selectable, default unchanged): at most FOCUS_MAX items, in
+    this order, each only when its area is switched on and no item already drawn says the same price:
+      1. the current pattern: its shape and its pivot / buy zone (one item);
+      2. the trigger: plan.trigger.mark_id (the pivot, a setup marker or sr.trigger_level), else an S/R mark with
+         detail.trigger;
+      3. the structural stop level: the plan's structure stop mark, else the nearest support sr.tag_structural named;
+      4. the nearest resistance, 5. the nearest support (by near edge; when the nearest one is already drawn, or within
+         FOCUS_DUP_ATR of a drawn horizontal, it IS that horizontal and the slot is filled: no farther level comes in).
+    Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no slivers).
+    Candles, cycle and trendlines get no ink here: candle_now / cycle_now go to the now chip. The reference for the
+    client's focusMarks (chartIqPlan.js); the two must agree."""
+    A = payload.get("areas") or {}
+    on = set(on) & set(FOCUS_AREAS)
+    bars = payload.get("bars") or []
+    if not bars:
+        return []
+    close = float(bars[-1]["c"])
+    atr = _payload_atr(payload) or 1e-9
+    plan = payload.get("plan") or {}
+    pool = {m["id"]: m for a in C.AREAS if a in on for m in A.get(a) or []}
+    items, used, prices = [], set(), []
+
+    def dup(m):
+        p = near_price(m)
+        return p is not None and any(abs(p - q) <= FOCUS_DUP_ATR * atr for q in prices)
+
+    def add(*ms):
+        ms = [m for m in ms if m is not None and m["id"] not in used]
+        if not ms:
+            return
+        items.append(ms)
+        for m in ms:
+            used.add(m["id"])
+            if m["type"] in ("level", "band", "pivot"):
+                prices.append(near_price(m))
+
+    if "pattern" in on:
+        shape = _shape({"pattern": [m for m in A.get("pattern") or [] if (m.get("detail") or {}).get("current", True)]})
+        add(shape, _pivot(A) if shape is not None else None)
+    tid = (plan.get("trigger") or {}).get("mark_id")
+    trig = pool.get(tid) if tid else None
+    if trig is None and not plan:
+        trig = next((m for m in A.get("sr") or [] if "sr" in on and (m.get("detail") or {}).get("trigger")), None)
+    add(trig)
+    sid = next((s.get("mark_id") for s in plan.get("stops") or [] if s.get("kind") == "structure"), None)
+    struct = pool.get(sid) if sid else None
+    if struct is None and not plan and "sr" in on:
+        sup = [m for m in A.get("sr") or [] if m["role"] == "support" and (m.get("detail") or {}).get("structural")
+               and near_price(m) is not None and near_price(m) <= close]
+        struct = max(sup, key=near_price, default=None)
+    add(struct)
+    if "sr" in on:
+        for role in ("resistance", "support"):
+            side = [m for m in A.get("sr") or [] if m["role"] == role and near_price(m) is not None]
+            near = min(side, key=lambda m: 0.0 if interval(m)[0] <= close <= interval(m)[1] else abs(near_price(m) - close),
+                       default=None)
+            if near is not None and near["id"] not in used and not dup(near):
+                add(near)                    # the nearest one already drawn, or at a drawn price, fills the slot
+    marks = [m for it in items[:FOCUS_MAX] for m in it]
+    if "gap" in on:
+        gaps = [m for m in A.get("gap") or [] if not (m.get("detail") or {}).get("sliver")
+                and m.get("lo") is not None and _gap_dist(m, close) <= FOCUS_GAP_ATR * atr]
+        marks += sorted(gaps, key=lambda m: _gap_dist(m, close))[:FOCUS_GAPS_MAX]
+    return marks
+
+
+# ---------------------------------------------------------------------------------------------------------- plan
+
+def build_plan(payload: dict, debug: Optional[dict] = None) -> Optional[dict]:
+    """v6/plan.py over the finished payload (roadmap item 2). Never takes the chart down: a bug logs and ships no plan;
+    a plan that fails contract.validate_plan is dropped (logged)."""
+    try:
+        from . import plan as _plan
+        pl = _plan.build(payload)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("chart_iq v6: plan failed for %s %s", payload.get("ticker"), payload.get("asof"))
+        if debug is not None:
+            debug.setdefault("errors", []).append("plan: %s: %s" % (type(e).__name__, e))
+        return None
+    if pl is None:
+        return None
+    probs = K.validate_plan(pl)
+    if probs:
+        logger.warning("chart_iq v6: %s %s plan invalid: %s", payload.get("ticker"), payload.get("asof"), probs[:3])
+        if debug is not None:
+            debug.setdefault("dropped", []).extend("plan: %s" % x for x in probs)
+        return None
+    return pl
 
 
 # ---------------------------------------------------------------------------------------------------------- payload
@@ -1026,6 +1159,9 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     }
     if asof and asof != ctx.asof:
         payload["requested"] = asof
+    pl = build_plan(payload, dbg)
+    if pl is not None:
+        payload["plan"] = pl
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
     if probs:

@@ -12,6 +12,8 @@ import sw from './ChartIqSwitch.module.css'
 import { mutate } from 'swr'
 import { AREAS, STYLE, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
+import ChartIqContextStrip from './ChartIqContextStrip'
+import { ChartIqViewToggle } from './ChartIqPlanCard'
 
 // The endpoint keeps its votes (api/services/chart_iq/feedback.py VOTES); the words a member sees are Yes / Partly / No.
 export const VOTES = [['useful', 'Yes'], ['partly', 'Partly'], ['noise', 'No']]
@@ -156,6 +158,7 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
   const row = sheet ? 44 : 32
   const body = (
     <>
+      <ChartIqViewToggle layers={layers} onLayer={onLayer} sheet={sheet} />
       {AREAS.map((a) => {
         const on = !!(layers && layers[a.id])
         return (
@@ -286,6 +289,13 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
         <span style={srOnly}>{open ? 'less' : 'more'}</span>
       </button>
       {closeBtn}
+      {/* the context strip (RS, group, ER clock, ADR, stretch, $ volume) hangs one line under the read; the switches
+          popover takes that spot while it is open */}
+      {v6 && !open ? (
+        <ChartIqContextStrip data={data} style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
+          maxWidth: 'min(640px, calc(100vw - 96px))', padding: '1px 8px', borderRadius: 4,
+          background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }} />
+      ) : null}
       {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)} /> : null}
     </div>
   )

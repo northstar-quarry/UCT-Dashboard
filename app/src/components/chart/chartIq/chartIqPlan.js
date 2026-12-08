@@ -74,9 +74,35 @@ export function saveAreas(areas) {
   } catch { /* storage unavailable: the switch simply does not stick */ }
 }
 
-/** The host's initial switch state (StockChart: `useState(defaultLayers)`): the saved switches, else the defaults. */
+/** The host's initial switch state (StockChart: `useState(defaultLayers)`): the saved switches, else the defaults, plus
+ * `view: 'focus'` when the member picked Focus (owner ruling D2: Full stays the default, so a member who never picked
+ * gets no `view` key at all). */
 export function defaultLayers() {
-  return loadAreas()
+  const out = loadAreas()
+  if (loadView() === 'focus') out.view = 'focus'
+  return out
+}
+
+// ---- the view: Focus | Full (roadmap item 1; compose.focus_marks is the reference, the two must agree) -----------------
+export const VIEWS = Object.freeze(['full', 'focus'])
+export const VIEW_KEY = 'uct.chartIq.view'
+export const FOCUS_MAX = 4              // compose.FOCUS_MAX: items (the base + its pivot are one item)
+export const FOCUS_AREAS = Object.freeze(['sr', 'pattern', 'gap'])   // no trendline, candle or cycle ink in Focus
+export const FOCUS_DUP_ATR = 0.5        // compose.FOCUS_DUP_ATR (= LEVEL_DUP_ATR)
+export const FOCUS_GAP_ATR = 2.0        // compose.FOCUS_GAP_ATR
+export const FOCUS_GAPS_MAX = 2         // compose.FOCUS_GAPS_MAX
+
+export function loadView() {
+  try { return window.localStorage.getItem(VIEW_KEY) === 'focus' ? 'focus' : 'full' } catch { return 'full' }
+}
+
+export function saveView(view) {
+  try { window.localStorage.setItem(VIEW_KEY, view === 'focus' ? 'focus' : 'full') } catch { /* does not stick */ }
+}
+
+/** The view a layers object asks for ('full' unless it says 'focus'). */
+export function viewOf(areas) {
+  return areas && areas.view === 'focus' ? 'focus' : 'full'
 }
 
 /** Price text, the engine's px(): 2 decimals at $1 and over, 4 under $1. */
@@ -176,6 +202,90 @@ export function styleOf(m) {
   const g = GP[gapState(m)] || GP.untagged
   return { color: g.edge, width: GP.edge_w, opacity: g.edge_alpha, fill: g.fill_alpha, fillColor: g.fill, dash: g.dash,
     minHeight: GP.min_px }
+}
+
+/** The engine's Wilder ATR at the last bar (v5 series.wilder_atr: a simple mean while warming up, then Wilder). */
+export function wilderAtr(bars) {
+  let a = null
+  for (let k = 0; k < (bars || []).length; k += 1) {
+    const b = bars[k]
+    const tr = k === 0 ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - bars[k - 1].c), Math.abs(b.l - bars[k - 1].c))
+    if (a == null) a = tr
+    else if (k < 14) a = (a * k + tr) / (k + 1)
+    else a = (a * 13 + tr) / 14
+  }
+  return a == null ? 0 : Math.max(a, 1e-9)
+}
+
+/** compose.near_price: a level's price; a band's edge on the side it guards (support: top, resistance: bottom). */
+function edgePrice(m) {
+  if (m.type === 'band') return fx(m.role === 'support' ? m.hi : m.lo)
+  return fx(m.price)
+}
+
+function horizontalSpan(m) {
+  if ((m.type === 'level' || m.type === 'pivot') && fx(m.price) != null) return [m.price, m.price]
+  if (m.type === 'band' && fx(m.lo) != null && fx(m.hi) != null) return [m.lo, m.hi]
+  return null
+}
+
+/** The Focus view (compose.focus_marks; the two must agree): the current base + its pivot, the plan's trigger, its
+ * structural stop level, the nearest R then the nearest S (one within FOCUS_DUP_ATR of a drawn horizontal is that
+ * horizontal), at most FOCUS_MAX items, plus the unfilled gaps within FOCUS_GAP_ATR of the close. Areas switched off stay
+ * off; trendlines, candles and cycle never draw here (the now chip carries candle_now and cycle_now). */
+export function focusMarks(payload, areas = defaultAreas()) {
+  const A = (payload && payload.areas) || {}
+  const bars = Array.isArray(payload && payload.bars) ? payload.bars : []
+  if (!bars.length) return []
+  const on = new Set(FOCUS_AREAS.filter((a) => areas && areas[a]))
+  const close = bars[bars.length - 1].c
+  const plan = (payload && payload.plan) || null
+  const atr = (plan && fx(plan.atr) > 0 ? plan.atr : wilderAtr(bars)) || 1e-9
+  const list = (a) => (Array.isArray(A[a]) ? A[a] : []).filter((m) => m && typeof m === 'object' && m.id)
+  const pool = new Map()
+  for (const a of AREA_IDS) if (on.has(a)) for (const m of list(a)) pool.set(m.id, m)
+  const items = [], used = new Set(), prices = []
+  const dup = (m) => { const p = edgePrice(m); return p != null && prices.some((q) => Math.abs(p - q) <= FOCUS_DUP_ATR * atr) }
+  const add = (...ms) => {
+    const keep = ms.filter((m) => m && !used.has(m.id))
+    if (!keep.length) return
+    items.push(keep)
+    for (const m of keep) {
+      used.add(m.id)
+      if (HORIZONTAL.includes(m.type)) prices.push(edgePrice(m))
+    }
+  }
+  if (on.has('pattern')) {
+    const shape = list('pattern').find((m) => ['box', 'bowl', 'w'].includes(m.type) && !(m.detail && m.detail.current === false))
+    add(shape, shape ? list('pattern').find((m) => m.type === 'pivot') : null)
+  }
+  const tid = plan && plan.trigger ? plan.trigger.mark_id : null
+  let trig = tid ? pool.get(tid) : null
+  if (!trig && !plan && on.has('sr')) trig = list('sr').find((m) => m.detail && m.detail.trigger) || null
+  add(trig)
+  const st = plan && Array.isArray(plan.stops) ? plan.stops.find((s) => s && s.kind === 'structure') : null
+  let struct = st && st.mark_id ? pool.get(st.mark_id) : null
+  if (!struct && !plan && on.has('sr')) {
+    const sup = list('sr').filter((m) => m.role === 'support' && m.detail && m.detail.structural && edgePrice(m) != null && edgePrice(m) <= close)
+    struct = sup.reduce((a, b) => (a == null || edgePrice(b) > edgePrice(a) ? b : a), null)
+  }
+  add(struct)
+  if (on.has('sr')) {
+    for (const role of ['resistance', 'support']) {
+      const dist = (m) => { const s = horizontalSpan(m); return s && s[0] <= close && close <= s[1] ? 0 : Math.abs(edgePrice(m) - close) }
+      const near = list('sr').filter((m) => m.role === role && edgePrice(m) != null)
+        .reduce((a, b) => (a == null || dist(b) < dist(a) ? b : a), null)
+      if (near && !used.has(near.id) && !dup(near)) add(near)   // the nearest one already drawn fills the slot
+    }
+  }
+  const marks = items.slice(0, FOCUS_MAX).flat()
+  if (on.has('gap')) {
+    const gd = (m) => (m.lo <= close && close <= m.hi ? 0 : Math.min(Math.abs(close - m.lo), Math.abs(close - m.hi)))
+    const gaps = list('gap').filter((m) => !(m.detail && m.detail.sliver) && fx(m.lo) != null && fx(m.hi) != null && gd(m) <= FOCUS_GAP_ATR * atr)
+      .map((m, i) => [m, i]).sort((a, b) => gd(a[0]) - gd(b[0]) || a[1] - b[1]).map((x) => x[0])
+    marks.push(...gaps.slice(0, FOCUS_GAPS_MAX))
+  }
+  return marks
 }
 
 // C3: a pattern catalyst marker (PEG / ER Gapper / HVE) that yields to its gap hides whole: the gap prints the word
@@ -292,9 +402,21 @@ export function defaultViewBars(payload) {
 
 /** Which marks of a v6 payload are drawn, and how (budget, yields_to, weekly, log). Pure; no dates needed.
  * Returns [{ m, textHidden, geomHidden }] in area order. */
-export function selectMarks(payload, areas = defaultAreas(), { weekly = false, phone = false, log = false } = {}) {
+export function selectMarks(payload, areas = defaultAreas(), { weekly = false, phone = false, log = false, view = null } = {}) {
   const A = payload && payload.areas
   if (!A || typeof A !== 'object') return []
+  if ((view || viewOf(areas)) === 'focus') {
+    let chosen = focusMarks(payload, areas)
+    if (weekly) chosen = chosen.filter((m) => HORIZONTAL.includes(m.type))
+    if (log) chosen = chosen.filter((m) => m.area !== 'trend' && !(m.detail && m.detail.scale === 'linear'))
+    const ids = new Set(chosen.map((m) => m.id))
+    const order = new Map(AREA_IDS.map((a, i) => [a, i]))
+    chosen = chosen.map((m, i) => [m, i]).sort((a, b) => order.get(a[0].area) - order.get(b[0].area) || a[1] - b[1]).map((x) => x[0])
+    return chosen.map((m) => {
+      const y = yieldsTo(m, ids)
+      return { m, textHidden: y && !isGeom(m), geomHidden: y && isGeom(m) }
+    })
+  }
   const budget = (payload.budget && payload.budget[phone ? 'phone' : 'desktop']) || BUDGET[phone ? 'phone' : 'desktop']
   let chosen = []
   for (const area of AREA_IDS) {
@@ -405,8 +527,10 @@ export function planLabels(sel, barIndex, n, { phone = false } = {}) {
  *   tags    the axis tags: S/R outlined, the pivot filled */
 export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly = false, phone = false, log = false } = {}) {
   const out = { bands: [], shapes: [], lines: [], markers: [], tags: [], labels: [], series: [], ribbon: [], ids: [], read: '',
-    lastT: null, edgeT: null, n: 0, viewBars: DEFAULT_VIEW_BARS }
+    lastT: null, edgeT: null, n: 0, viewBars: DEFAULT_VIEW_BARS, view: viewOf(areas), plan: null, now: '' }
   if (!payload || !Array.isArray(barTimes) || !barTimes.length) return out
+  out.plan = weekly ? null : (payload.plan || null)        // the chart's levels are a DAILY read
+  out.now = nowChip(payload)
   const first = barTimes[0]
   const last = barTimes[barTimes.length - 1]
   const idx = new Map(barTimes.map((t, k) => [t, k]))
@@ -514,7 +638,8 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       return { ...l, t: barTimes[l.k], color: styleOf(m).color, chip: m.area === 'pattern' && l.rank === LABEL_RANK.name }
     })
   // the cycle ribbon: each cycle mark colours the floor strip from its session to the next mark's (Cycle on, daily)
-  if (areas && areas.cycle && !weekly) {
+  const focus = viewOf(areas) === 'focus'
+  if (areas && areas.cycle && !weekly && !focus) {
     const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && idx.has(m.d0) && m.status !== 'broken')
       .sort((a, b) => String(a.d0).localeCompare(String(b.d0)))
     cyc.forEach((m, i) => {
@@ -524,7 +649,7 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
     })
   }
   // the 10 and 20 EMAs belong to the Cycle switch (D1; Kell's cycle is the 10/20 EMA), daily only
-  if (areas && areas.cycle && !weekly && payload.series) {
+  if (areas && areas.cycle && !weekly && !focus && payload.series) {
     const bars = Array.isArray(payload.bars) ? payload.bars : []
     for (const [key, sty, name] of [['ema10', STYLE.ma.ema10, 'EMA 10'], ['ema20', STYLE.ma.ema21, 'EMA 20']]) {
       const vals = Array.isArray(payload.series[key]) ? payload.series[key] : []
@@ -589,4 +714,105 @@ export function buildPlan(payload, barTimes, layers = defaultAreas(), { weekly =
 /** Kept for the host: the weekly rule (horizontals only) is applied inside buildPlan, so this returns the plan as it is. */
 export function levelsOnly(plan) {
   return plan
+}
+
+// ---- the now chip (roadmap item 13) --------------------------------------------------------------------------------
+
+const ORD = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`
+const r0 = (x) => Math.round(Number(x))
+
+/** One text chip: the current base's anatomy (plan.anatomy) + "Kell: <cycle phase> · today: <candle now>".
+ * "Weekly 3rd base (late stage) · 7w · 18% deep vs a 45% advance · 3T 24-11-5% · Kell: EMA crossback · today: Inside day".
+ * Empty when the payload has none of them. Facts only: no score, no odds. */
+export function nowChip(payload) {
+  if (!payload) return ''
+  const parts = []
+  const an = payload.plan && payload.plan.anatomy
+  if (an && an.name) {
+    const head = [String(an.name)]
+    if (Number.isInteger(an.base_count)) head.push(`${ORD(an.base_count)} base${an.late_stage ? ' (late stage)' : ''}`)
+    parts.push(head.join(' · '))
+    if (fx(an.weeks) != null) parts.push(`${an.weeks >= 2 ? r0(an.weeks) : an.weeks}w`)
+    if (fx(an.depth_pct) != null) {
+      parts.push(fx(an.advance_pct) != null ? `${r0(an.depth_pct)}% deep vs a ${r0(an.advance_pct)}% advance` : `${r0(an.depth_pct)}% deep`)
+    }
+    if (Array.isArray(an.contractions) && an.contractions.length >= 2) {
+      parts.push(`${an.contractions.length}T ${an.contractions.map(r0).join('-')}%`)
+    }
+    if (fx(an.dryup) != null && an.dryup < 0.7) parts.push('volume drying up')
+  }
+  const cyc = payload.cycle_now && payload.cycle_now.phase
+  if (cyc) parts.push(`Kell: ${cyc}`)
+  const can = payload.candle_now && payload.candle_now.text
+  if (can) {
+    const head = String(can).split(/\.\s|:\s/)[0].replace(/\s+\d{1,2}\/\d{1,2}$/, '').replace(/\.$/, '').trim()
+    if (head) parts.push(`today: ${head}`)
+  }
+  return scrubEP(parts.join(' · '))
+}
+
+// ---- the chart's levels: the plan card (roadmap item 2, owner ruling D1) --------------------------------------------
+
+export const RISK_KEY = 'uct.chartIq.riskPct'
+export const RISK_DEFAULT = 1.0
+export const RISK_MAX = 2.0               // UCT: never more than 2% of the account on one trade (plan.MAX_RISK_PCT)
+export const POSITION_MAX = 25.0          // plan.MAX_POSITION_PCT
+
+/** A member risk % clamped to (0, 2]; anything unreadable is the 1% default. */
+export function clampRisk(x) {
+  const n = Number(x)
+  if (!Number.isFinite(n) || n <= 0) return RISK_DEFAULT
+  return Math.min(RISK_MAX, Math.round(n * 100) / 100)
+}
+
+export function loadRisk() {
+  try { const raw = window.localStorage.getItem(RISK_KEY); return raw == null ? RISK_DEFAULT : clampRisk(raw) } catch { return RISK_DEFAULT }
+}
+
+export function saveRisk(x) {
+  try { window.localStorage.setItem(RISK_KEY, String(clampRisk(x))) } catch { /* does not stick */ }
+}
+
+/** The UCT formula: Account Risk % = Position Size % x Stop Distance %, so Position % = Risk % / Stop % (capped). */
+export function positionPct(riskPct, stopPct, cap = POSITION_MAX) {
+  const r = clampRisk(riskPct), s = Number(stopPct)
+  if (!(s > 0)) return { pct: cap, capped: true }
+  const raw = (100 * r) / s
+  return { pct: Math.round(Math.min(cap, raw) * 10) / 10, capped: raw >= cap }
+}
+
+const pct1 = (x) => `${(Math.round(Number(x) * 10) / 10).toFixed(1)}%`
+const atr1 = (x) => (fx(x) != null ? `${(Math.round(x * 10) / 10).toFixed(1)} ATR` : '')
+const SOURCE_WORDS = { pivot: 'pivot', 'day high': 'day high', setup: 'setup', 'trigger level': 'prior-day high', candle: 'candle' }
+
+/** The card's rows for one plan at one member risk %. Pure. { title, none, rows: [{ k, v, note, warn }], foot }.
+ * "no trigger" when there is none: never an invented level. No odds, no win rates, no targets. */
+export function planRows(plan, riskPct = RISK_DEFAULT) {
+  const out = { title: "The chart's levels", none: null, rows: [], foot: 'Education only, not advice.' }
+  if (!plan) return out
+  // the ATR / ADR numbers themselves live on the context strip (D3); the card says each stop in ATR
+  if (plan.status !== 'trigger' || !plan.trigger) {
+    out.none = plan.note || 'no trigger'
+    return out
+  }
+  const t = plan.trigger
+  out.rows.push({ k: 'Trigger', v: px(t.price), note: `${t.label || SOURCE_WORDS[t.source] || ''}${t.state === 'fired' ? ', fired' : ''}`.trim() })
+  if (plan.fails_below) out.rows.push({ k: 'Fails below', v: px(plan.fails_below.price), note: 'a close under it' })
+  for (const s of plan.stops || []) {
+    const pos = positionPct(riskPct, s.pct, plan.max_position_pct || POSITION_MAX)
+    const tight = s.kind === 'tight'
+    out.rows.push({ k: tight ? 'Tight stop' : 'Structure stop', v: px(s.price),
+      note: `${pct1(s.pct)}${s.atr != null ? ` · ${atr1(s.atr)}` : ''} · ${s.why}`,
+      warn: tight && s.over_atr ? 'over 1 ATR from the trigger: the entry is the problem' : null })
+    out.rows.push({ k: tight ? 'Size (tight)' : 'Size (structure)',
+      v: `${pos.pct.toFixed(1)}% of the account`, note: `at ${clampRisk(riskPct)}% risk${pos.capped ? `, capped at ${POSITION_MAX}%` : ''}` })
+  }
+  if (plan.structure_note) out.rows.push({ k: 'Structure stop', v: '—', note: plan.structure_note })
+  if (plan.room) {
+    out.rows.push({ k: 'Room', v: pct1(plan.room.pct),
+      note: `to ${plan.room.why}${plan.room.vs_stop != null ? ` · ${(Math.round(plan.room.vs_stop * 10) / 10).toFixed(1)}x the tight stop` : ''}` })
+  } else if (plan.room_note) {
+    out.rows.push({ k: 'Room', v: '—', note: plan.room_note })
+  }
+  return out
 }

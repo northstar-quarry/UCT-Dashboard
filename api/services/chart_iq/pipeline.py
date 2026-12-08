@@ -241,11 +241,32 @@ def _analyze_v6(ticker, asof, opts):
     # The payload is the contract's whole (v6/contract.py): `bars` stays the full read, because marks anchored before the
     # visible window (an S/R level's first test, a trendline's origin) are sessions of THESE bars and validate against them.
     opts = dict(opts or {})
+    cal = None
     if "earnings" not in opts:
-        er = earnings_dates(ticker, last)
-        if er:
-            opts["earnings"] = er
-    return V6.analyze(ticker, asof=asof, bars=bars, opts=opts)
+        cal = earnings_calendar(ticker, last)
+        if cal["past"]:
+            opts["earnings"] = cal["past"]
+    out = V6.analyze(ticker, asof=asof, bars=bars, opts=opts)
+    if isinstance(out, dict) and "error" not in out and opts.get("context", True):
+        try:
+            ctx = _v6_context(ticker, last, latest, bars, cal)
+        except Exception:  # noqa: BLE001  the strip is an extra: a failure leaves the read whole
+            logger.exception("chart_iq v6 context failed for %s %s", ticker, last)
+            ctx = None
+        if ctx:
+            out["context"] = ctx
+    return out
+
+
+def _v6_context(ticker, last, latest, bars, cal):
+    """The context strip (v6/context.py) from HELD reads only: the bars already read, SPY's bars from the same bars.db,
+    the nightly RS rating table, GRPS's held group rank (latest session only) and the earnings calendar."""
+    from .v6 import context as CX
+    bench = {b["t"]: b["c"] for b in _daily("SPY", last, 300)} if ticker != "SPY" else None
+    if cal is None:
+        cal = earnings_calendar(ticker, last)
+    return CX.build(bars, ticker, last, bench=bench, rs_rating=CX.read_rs_rating(ticker, last),
+                    group=CX.read_group(ticker, last, latest), earnings_next=cal.get("next"))
 
 
 def _earnings_path():
@@ -253,28 +274,97 @@ def _earnings_path():
     return os.environ.get("CHART_IQ_EARNINGS_DB") or os.path.join(os.environ.get("DATA_DIR", "/data"), "calendar_dates.db")
 
 
-def earnings_dates(ticker, asof):
-    """Confirmed report dates for one ticker on or before `asof` (point in time: a future report date is never read),
-    from the platform's earnings calendar (calendar_dates.db, table calendar_date_history: the latest `report_date` and
-    the `prev_date` it replaced; v6 gap.confirmed_sessions treats two dates within 20 days as one rescheduled report).
-    The v6 gap and pattern areas print PEG / ER Gapper on these sessions; outside the span the dates cover they infer
-    the report calendar from the bars and say so. Fail-soft: [] when the file or the row is missing."""
+def _earnings_history_path():
+    """The screener's SEC report-date table (api/services/screener/earnings_history.py, `reports(ticker, report_date,
+    session)`, every Item 2.02 8-K since 2001). CHART_IQ_EARNINGS_HISTORY_DB overrides; else that module's own path."""
     import os
+    p = os.environ.get("CHART_IQ_EARNINGS_HISTORY_DB")
+    if p:
+        return p
+    try:
+        from api.services.screener import earnings_history as EH
+        return EH.db_path()
+    except Exception:  # noqa: BLE001
+        return os.path.join(os.environ.get("DATA_DIR", "/data"), "earnings_history.db")
+
+
+def _ro(path):
     import sqlite3
+    return sqlite3.connect("file:%s?mode=ro" % path.replace("\\", "/"), uri=True, timeout=2)
+
+
+def _history_reports(ticker):
+    """[(YYYY-MM-DD, 'bmo'|'amc'|None)] from the SEC report-date table, every year it holds. [] when it is absent."""
+    import os
+    p = _earnings_history_path()
+    if not p or not os.path.exists(p):
+        return []
+    names = [ticker]
+    for alt in (ticker.replace("-", "."), ticker.replace(".", "-")):
+        if alt not in names:
+            names.append(alt)
+    try:
+        con = _ro(p)
+        try:
+            rows = con.execute("SELECT report_date, session FROM reports WHERE ticker IN (%s) ORDER BY report_date"
+                               % ",".join("?" * len(names)), names).fetchall()
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001  a missing table never takes the chart down
+        return []
+    out = []
+    for d, sess in rows:
+        if isinstance(d, str) and len(d) >= 10:
+            out.append((d[:10], sess if sess in ("bmo", "amc") else None))
+    return out
+
+
+def _calendar_reports(ticker):
+    """[(YYYY-MM-DD, None)] from the platform's earnings calendar (calendar_date_history: the latest `report_date`, which
+    may be ahead, and the `prev_date` it replaced). [] when absent."""
+    import os
     p = _earnings_path()
     if not os.path.exists(p):
         return []
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % p.replace("\\", "/"), uri=True, timeout=2)
+        con = _ro(p)
         try:
             row = con.execute("SELECT report_date, prev_date FROM calendar_date_history WHERE sym = ?",
                               (ticker,)).fetchone()
         finally:
             con.close()
-    except Exception:  # noqa: BLE001  a missing calendar never takes the chart down
+    except Exception:  # noqa: BLE001
         return []
-    out = []
-    for d in row or ():
-        if isinstance(d, str) and len(d) >= 10 and d[:10] <= asof and d[:10] not in out:
-            out.append(d[:10])
-    return sorted(out)
+    return [(d[:10], None) for d in row or () if isinstance(d, str) and len(d) >= 10]
+
+
+def earnings_calendar(ticker, asof):
+    """Confirmed report dates for one ticker around `asof`: {"past": [...], "next": {...} | None}.
+
+    past  every confirmed report ON or before `asof`, all years held, as {"date", "timing"?} dicts (timing bmo / amc
+          when the SEC filing time says so): the SEC Item 2.02 table (earnings_history.db, five years and more) joined
+          with the platform calendar (calendar_date_history). This is what the gap and pattern areas read
+          (ctx.opts["earnings"]): PEG / ER Gapper are printed only on these sessions; outside their span the areas
+          infer and say so. Point in time: nothing after `asof` is in it.
+    next  the first report after `asof` (or on it, unless it was before the open and so already traded): the ER clock
+          of the context strip. Never fed to the gap area.
+    Fail-soft: empty when neither file is there."""
+    by_day = {}
+    for d, timing in _history_reports(ticker) + _calendar_reports(ticker):
+        if d not in by_day or (timing and not by_day[d]):
+            by_day[d] = timing
+    past, nxt = [], None
+    for d in sorted(by_day):
+        timing = by_day[d]
+        row = {"date": d, "timing": timing} if timing else {"date": d}
+        if d <= asof:
+            past.append(row)
+        if nxt is None and (d > asof or (d == asof and timing != "bmo")):
+            nxt = row
+    return {"past": past, "next": nxt}
+
+
+def earnings_dates(ticker, asof):
+    """The confirmed report dates on or before `asof`, all years held (earnings_calendar's "past"): what the v6 gap and
+    pattern areas print PEG / ER Gapper on. Kept as its own name for its callers."""
+    return earnings_calendar(ticker, asof)["past"]

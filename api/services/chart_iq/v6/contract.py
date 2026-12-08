@@ -36,7 +36,8 @@ MARK_KEYS = ("id", "area", "type", "role", "label", "tag", "priority", "status",
              "d_fill", "d1", "pts", "pts2", "dash", "ext_to", "at", "hover", "detail")
 PAYLOAD_KEYS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state",
                 "cycle_now", "candle_now", "notes", "card", "budget", "series", "areas", "validated")
-OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice")
+OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice", "context",   # context: v6/context.py (pipeline)
+                         "plan")                                                 # plan: v6/plan.py (compose, after the areas)
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -254,6 +255,8 @@ def validate(payload) -> list:
             for s in (v if isinstance(v, list) else [v]):
                 if isinstance(s, str):
                     p += ["card.%s: %s" % (k, x) for x in C.check(s)]
+    if payload.get("plan") is not None:
+        p += ["plan: %s" % x for x in validate_plan(payload["plan"])]
     try:                                          # the router returns this dict through a JSON encoder
         json.dumps(payload, allow_nan=False)
     except (TypeError, ValueError) as e:
@@ -294,6 +297,67 @@ def validate(payload) -> list:
                 p.append("validated is true on an invalid payload")
         else:
             p.append("validated must be true on a valid payload")
+    return p
+
+
+# ------------------------------------------------------------------------------------------------------------- plan
+# The plan card ("the chart's levels", owner ruling D1 12/08) is the ONE place stop / size / position / ATR words may
+# appear: it is a separate card, never mark text. Odds, win rates, scores, targets, "EP" and persona names stay banned.
+PLAN_ALLOWED = ("stop", "size", "position", "ATR", "R multiple")
+PLAN_STATUSES = ("trigger", "no trigger")
+PLAN_SOURCES = ("pivot", "day high", "setup", "trigger level", "candle")
+PLAN_STOP_KINDS = ("tight", "structure")
+PLAN_RISK_MAX = 2.0           # UCT: never more than 2% of the account on one trade
+
+
+def plan_text_ok(s) -> list:
+    """The text guard for plan strings: common.check minus the words the plan card is allowed to say."""
+    return [x for x in C.check(s) if not any("(%s)" % w in x for w in PLAN_ALLOWED)]
+
+
+def validate_plan(plan) -> list:
+    """Problems with payload["plan"] (v6/plan.py). Numbers are positive, a trigger has a tight stop under it, the risk
+    stays at or under 2%, and every string passes plan_text_ok."""
+    if not isinstance(plan, dict):
+        return ["not a dict"]
+    p = []
+    if plan.get("status") not in PLAN_STATUSES:
+        p.append("status %r" % plan.get("status"))
+    if plan.get("side") != "long":
+        p.append("side must be 'long'")
+    r = plan.get("risk_pct")
+    if not (_num(r) and 0 <= r <= PLAN_RISK_MAX) or plan.get("max_risk_pct") != PLAN_RISK_MAX:
+        p.append("risk_pct %r / max_risk_pct %r (at most %s)" % (r, plan.get("max_risk_pct"), PLAN_RISK_MAX))
+    t = plan.get("trigger")
+    stops = plan.get("stops")
+    if not isinstance(stops, list):
+        p.append("stops must be a list")
+        stops = []
+    if plan.get("status") == "trigger":
+        if not (isinstance(t, dict) and _num(t.get("price")) and t["price"] > 0 and t.get("source") in PLAN_SOURCES):
+            p.append("trigger %r" % (t,))
+        elif not any(isinstance(s, dict) and s.get("kind") == "tight" for s in stops):
+            p.append("a trigger needs its tight stop")
+    elif t is not None or stops:
+        p.append("no trigger: trigger and stops must be empty (never invent one)")
+    for s in stops:
+        if not (isinstance(s, dict) and s.get("kind") in PLAN_STOP_KINDS and _num(s.get("price")) and s["price"] > 0
+                and _num(s.get("pct")) and s["pct"] >= 0 and _num(s.get("position_pct"))):
+            p.append("stop %r" % (s,))
+        elif isinstance(t, dict) and _num(t.get("price")) and s["price"] > t["price"]:
+            p.append("stop %s over the trigger %s" % (s["price"], t["price"]))
+
+    def walk(x, path):
+        if isinstance(x, str):
+            p.extend("%s: %s" % (path, e) for e in plan_text_ok(x))
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                walk(v, "%s.%s" % (path, k))
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                walk(v, "%s[%d]" % (path, i))
+
+    walk(plan, "plan")
     return p
 
 

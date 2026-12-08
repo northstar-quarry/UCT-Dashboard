@@ -828,3 +828,83 @@ def test_view_labels_write_one_trend_label_per_text():
     written = [m["label"] for m, _, _ in compose.view_labels(p) if m["area"] == "trend"]
     assert written == ["Downtrend line"]
 
+
+
+# ------------------------------------------------------------------------------------------- Focus view (item 1, 12/08)
+
+def test_focus_draws_the_base_pivot_trigger_structure_and_nearest_levels_and_never_trend_candle_or_cycle():
+    def sr_(S, ctx):
+        c, a = ctx.close, ctx.atr
+        trig = sr("resistance", c + 0.6 * a, d0=S.t(ctx.k - 1))
+        trig["detail"] = {"trigger": "prior-day high"}
+        hold = sr("support", c - 1.5 * a, d0=S.t(ctx.k - 40))
+        hold["detail"] = {"structural": "holding"}
+        return [trig, hold, sr("support", c - 4 * a, d0=S.t(ctx.k - 60)), sr("resistance", c + 3 * a, d0=S.t(ctx.k - 50)),
+                sr("resistance", c + 6 * a, d0=S.t(ctx.k - 70))]
+
+    def pat(S, ctx):
+        c, a = ctx.close, ctx.atr
+        b = box(S, ctx.k - 40, ctx.k, c + 0.3 * a, c - 5 * a)
+        b["detail"]["current"] = True
+        return [b, pivot(S, ctx.k - 20, c + 0.3 * a)]
+
+    areas(sr=sr_, pattern=pat,
+          trend=lambda S, ctx: [line(S, ctx.k - 60, ctx.close - 9, ctx.k - 5, ctx.close - 3)],
+          candle=lambda S, ctx: [marker("candle", S, ctx.k - 1, "Hammer")],
+          cycle=lambda S, ctx: [marker("cycle", S, ctx.k - 3, "Wedge pop", anchors=(S.t(ctx.k - 3), "wp"))],
+          gap=lambda S, ctx: [gap(S, ctx.k - 12, ctx.close - 1.2 * ctx.atr, ctx.close - 0.8 * ctx.atr, show_label=False),
+                              gap(S, ctx.k - 90, ctx.close - 9 * ctx.atr, ctx.close - 8 * ctx.atr, show_label=False)])
+    p = run()
+    every = set(C.AREAS)
+    sel = compose.select_view(p, every, view="focus")
+    got = [m for m, _, _ in sel]
+    assert {m["area"] for m in got} <= {"sr", "pattern", "gap"}                  # no trend / candle / cycle ink
+    non_gap = [m for m in got if m["area"] != "gap"]
+    assert any(m["type"] == "box" for m in non_gap) and any(m["type"] == "pivot" for m in non_gap)
+    pl = p.get("plan") or {}
+    if (pl.get("trigger") or {}).get("mark_id"):                                 # the plan's trigger mark is drawn
+        assert pl["trigger"]["mark_id"] in {m["id"] for m in got}
+    holds = [m for m in non_gap if (m.get("detail") or {}).get("structural") == "holding"]
+    assert len(holds) == 1                                                        # the structural stop level
+    far = max((m for m in p["areas"]["sr"] if m["role"] == "resistance"), key=lambda m: m["price"])
+    assert far["id"] not in {m["id"] for m in got}                                # the far level is Full-only
+    assert len([m for m in got if m["area"] == "gap"]) == 1                       # the gap 9 ATR away is not
+    assert len(non_gap) <= compose.FOCUS_MAX + 1                                  # 4 items, the base + pivot are one
+    full = compose.select_view(p, every)
+    assert len(full) > len(sel) and any(m["area"] in ("trend", "candle", "cycle") for m, _, _ in full)
+
+
+def test_focus_is_selectable_and_the_default_view_is_unchanged():
+    areas(sr=lambda S, ctx: [sr("support", ctx.close - 2 * ctx.atr), sr("resistance", ctx.close + 2 * ctx.atr),
+                             sr("support", ctx.close - 5 * ctx.atr), sr("resistance", ctx.close + 5 * ctx.atr)],
+          trend=lambda S, ctx: [line(S, ctx.k - 60, ctx.close - 9, ctx.k - 5, ctx.close - 3)])
+    p = run()
+    assert compose.VIEWS == ("full", "focus")
+    assert [m["id"] for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS)] == \
+        [m["id"] for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS, view="full")]
+    focus = [m for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS, view="focus")]
+    close = p["bars"][-1]["c"]
+    want = {min((m for m in p["areas"]["sr"] if m["role"] == r), key=lambda m: abs(m["price"] - close))["id"]
+            for r in ("support", "resistance")}
+    assert {m["id"] for m in focus} == want                                        # the nearest S and R, nothing else
+    assert all(m["area"] != "trend" for m, _, _ in compose.view_labels(p, C.DEFAULT_AREAS, view="focus"))
+
+
+def test_focus_skips_a_nearest_level_that_says_the_structure_levels_price_and_respects_the_switches():
+    def sr_(S, ctx):
+        c, a = ctx.close, ctx.atr
+        hold = sr("support", c - 2 * a, d0=S.t(ctx.k - 40))
+        hold["detail"] = {"structural": "holding"}
+        return [hold, sr("support", c - 4 * a, d0=S.t(ctx.k - 50)), sr("resistance", c + 2 * a, d0=S.t(ctx.k - 60))]
+
+    areas(sr=sr_)
+    p = run()
+    p.pop("plan", None)                                                          # an older payload: the fallback rules
+    c, a = p["bars"][-1]["c"], compose._payload_atr(p)
+    hold = next(m for m in p["areas"]["sr"] if (m.get("detail") or {}).get("structural") == "holding")
+    twin = sr("support", hold["price"] + 0.2 * a, d0=p["bars"][-30]["t"])       # compose C14d would merge it; put it back
+    p["areas"]["sr"].append(twin)
+    got = [m for m, _, _ in compose.select_view(p, C.DEFAULT_AREAS, view="focus")]
+    sup = [m for m in got if m["role"] == "support"]
+    assert len(sup) == 1 and sup[0]["detail"].get("structural") == "holding"
+    assert compose.select_view(p, ("pattern", "gap"), view="focus") == []         # S/R switched off: no S/R in Focus
