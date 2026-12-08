@@ -19,11 +19,16 @@
 //   {id, op:'live', visible}            → {id, ok, res: {status}}   TODAY's bars (liveFeed.js): the LEADER
 //                                         starts the minute-frame feed once (after the seed's ingest when
 //                                         one is running), and every call reports the app's visibility
+//                                         `atOpen: true` (client.js, at page open): a seed that serves starts the
+//                                         feed NOW (FEED_AT_OPEN below)
 //                                         `openedAt` / `sentAt` (wall ms): the page's navigation start and when it sent
 //                                         the ask (diagnostics only: liveTiming)
-//   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps} | null}  diagnostics (2026-12-08):
-//                                         when the feed was asked and started, the consumer's timed catch-ups
-//                                         (lib/minuteFrames/consumer.js), the overlay's `through` now
+//   {id, op:'liveTiming'}               → {id, ok, res: {through, day, gate, catchUps, urgentPauseMs} | null}  diagnostics
+//                                         (2026-12-08): when the feed was asked and started, the consumer's timed
+//                                         catch-ups (lib/minuteFrames/consumer.js), the overlay's `through` now, and how
+//                                         long the replay waited for urgent reads (FEED_AT_OPEN below)
+//   `urgent: true` on a read: the member's own ask (client.js TWO LANES); the feed's replay never takes the thread while
+//                                         one is being served (FEED_AT_OPEN below)
 // Worker → page, unsolicited:
 //   {type:'status', role, supported, info}      this worker became the leader (and opened the files)
 //   {type:'event', event:{type:'gen', tf, build}} a new generation of `tf` was committed (any tab)
@@ -118,12 +123,29 @@ export function transferablesOf(res) {
  *  idle: client.js, the catch-up gate). Until it runs, a read is what it was before the seed landed. */
 export const FEED_QUIET_MS = 2500
 export const FEED_QUIET_MAX_MS = 90_000
+/**
+ * ⭐ (2026-12-08) THE PAGE-OPEN FEED (client.js FEED_AT_OPEN_KEY). Measured on production in market hours (4 runs): the first
+ * list visits that missed 60 ms were device copies refused not-fresh, all in the first ~33 s after the page opened, while the
+ * same browser later painted 94 typed switches from the device. The feed's catch-up (mid-session: head.json, today.bin, the
+ * replay) began only after the first chart paint, an idle period, the ingest in flight and FEED_QUIET_MS of no chart read: a
+ * member who opens the page and starts clicking holds it off for as long as they click (up to FEED_QUIET_MAX_MS). So a page's
+ * ask made at OPEN (`atOpen`) starts the feed at once when the seed held already serves (engine.serves): the catch-up runs
+ * while the member's first charts paint, instead of after them.
+ * ⭐ THE MEMBER'S OWN READ STILL GOES FIRST. The replay already gives the thread back every slice (consumer.js loadToday: a
+ * 0 ms timer, a new task, so a waiting read message runs). Now its yield also WAITS while an URGENT read is being served
+ * (the page marks its urgent lane, client.js), at most URGENT_YIELD_MAX_MS per slice: such a read awaits its timeframe's open
+ * and its pack reads, and a replay slice taken in between would delay its answer. Background reads (list warms, pack
+ * hydrates) are not waited for: the replay interleaves with them task by task and queues behind none of them.
+ * Unchanged: a first seed, a seed that does not serve, a hidden page and a re-sync wait as before (_startFeedWhenQuiet).
+ */
+export const URGENT_YIELD_MAX_MS = 250
 
 export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, tabId, timeoutMs = 300, setTimer, clearTimer, liveOpts = {}, engineOpts = {},
   now = () => Date.now(), recheckMinMs = MANIFEST_RECHECK_MIN_MS, jitterMs = 0, random = Math.random,
   wait = (ms) => new Promise((resolve) => (setTimer || setTimeout)(resolve, ms)),
   feedQuietMs = FEED_QUIET_MS, feedQuietMaxMs = FEED_QUIET_MAX_MS, quietClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()),
-  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  quietWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), urgentYieldMaxMs = URGENT_YIELD_MAX_MS,
+  yieldClock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) } = {}) {
   let engine = null
   let ready = null
   let made = null            // resolves once the engine exists (a read then waits only for its timeframe's open)
@@ -139,8 +161,20 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let appliedCh = null       // the "minute applied" channel, opened with the first minute there is to tell
   /** (2026-12-08) The feed's gate, timed (diagnostics: liveTiming). Wall ms (`now`), so a page's navigation start compares.
    *  openedAt: the page's navigation start; sentAt: the page sent its first 'live' ask; askedAt: the leader took it (after
-   *  its engine opened: serve awaits `ready`); startedAt / startedBy: the feed's start ('quiet': _startFeedWhenQuiet). */
-  const gate = { openedAt: null, sentAt: null, askedAt: null, startedAt: null, startedBy: null }
+   *  its engine opened: serve awaits `ready`); askAtOpen: that ask was the page-open one; startedAt / startedBy: the feed's
+   *  start ('page-open': FEED_AT_OPEN | 'quiet': _startFeedWhenQuiet). */
+  const gate = { openedAt: null, sentAt: null, askedAt: null, askAtOpen: null, startedAt: null, startedBy: null }
+  let urgentBusy = 0         // URGENT reads being served now (FEED_AT_OPEN): the replay's yield waits for them
+  let urgentPauseMs = 0      // ...and how long it waited (diagnostics)
+
+  /** The replay's yield (consumer.js `yieldTo`): a new task, then no slice while an urgent read is served (bounded). */
+  async function _yieldBehindUrgent() {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    if (!(urgentBusy > 0)) return
+    const t0 = yieldClock()
+    while (urgentBusy > 0 && yieldClock() - t0 < urgentYieldMaxMs) await new Promise((resolve) => setTimeout(resolve, 1))
+    urgentPauseMs += yieldClock() - t0
+  }
   /** Start the feed (every start goes through here, so the gate's timing names what started it). */
   function _feedStart(by) {
     if (!feed || feed.running()) return
@@ -196,18 +230,22 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
 
   /** The leader's live feed: created once, started only once a seed file is held, after any ingest in
    *  flight (so the overlay knows the seed's symbols); the app's visibility recorded on every ask. */
-  function _live(visible, { openedAt = null, sentAt = null } = {}) {
+  function _live(visible, { atOpen = false, openedAt = null, sentAt = null } = {}) {
     if (!engine) return { status: 'unsupported' }
-    if (gate.askedAt == null) { gate.askedAt = now(); gate.sentAt = Number.isFinite(sentAt) ? sentAt : null }
+    if (gate.askedAt == null) { gate.askedAt = now(); gate.askAtOpen = atOpen === true; gate.sentAt = Number.isFinite(sentAt) ? sentAt : null }
     if (gate.openedAt == null && Number.isFinite(openedAt)) gate.openedAt = openedAt
     if (!feed) {
       const nameOf = (sym) => engine.seedName(sym)
       overlay = createLiveOverlay({ nameOf })
       engine.attachLive(overlay)
-      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, ...liveOpts })
+      const consumerOpts = { yieldTo: _yieldBehindUrgent, ...(liveOpts.consumerOpts || {}) }
+      feed = createLiveFeed({ overlay, accept: (sym) => !!nameOf(sym), onFrame: _announce, ...liveOpts, consumerOpts })
     }
     feed.visible(!!visible)
     _feedCheck()
+    // ⭐ FEED_AT_OPEN: the page's ask at open starts a feed whose seed serves now (a hidden page waits: its feed would not poll)
+    // (its consumer loads asynchronously: nothing below, which would queue a second, quiet start behind it)
+    if (atOpen === true && visible && !feed.running() && _seedServes()) { _feedStart('page-open'); return { status: 'starting' } }
     // (a seed that serves starts the feed at once while the ingest only waits out its jitter: a new build then
     // resyncs it, _kickIngest; otherwise after the ingest in flight, so the overlay knows the seed's symbols)
     if (!feed.running()) {
@@ -318,29 +356,16 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // ⭐ (2026-11-21, the cold switch) a READ waits for its own timeframe's open, never for all six (engine.openTf)
     if (req && (req.op === 'read' || req.op === 'readMany')) {
       if (req.op === 'read') lastReadAt = quietClock()   // a chart's own read (a switch): the page is not quiet
-      await made
-      if (!engine) return null
-      try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
-      // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
-      // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
-      const packOnly = PACK_TFS.includes(String(req.tf))
-      // ⭐ THE EXT PACK (tfs.EXT_TFS): only a symbol the main pack does not hold waits for the ext pack's open, so a main
-      // pack's read is answered exactly when it was before the ext pack existed
-      const ext = req.ext !== false
-      const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
-      if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
-        try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
-        if (!engine) return null
-      }
-      const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
-      return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
+      if (req.urgent !== true) return _serveRead(req)
+      urgentBusy++                                        // the feed's replay waits (FEED_AT_OPEN)
+      try { return await _serveRead(req) } finally { urgentBusy-- }
     }
     await ready
     if (!engine || !req) return null
     switch (req.op) {
       case 'info': return { ...engine.info(), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs } }
       case 'ingest': return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false)
-      case 'live': return _live(req.visible, { openedAt: req.openedAt, sentAt: req.sentAt })
+      case 'live': return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
       // (a W / M with no pack file held: 'no-file', never the rule of the D copy the engine could derive it from)
@@ -351,7 +376,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     }
   }
 
-  /** Diagnostics: the gate's timing, the consumer's timed catch-ups and the overlay's `through` now. */
+  /** Diagnostics (FEED_AT_OPEN): the gate's timing, the consumer's timed catch-ups and the overlay's `through` now. */
   function _liveTiming() {
     let st = null
     try { st = overlay ? overlay.state() : null } catch { st = null }
@@ -360,8 +385,28 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     try { consumer = feed?.status()?.consumer ?? null } catch { consumer = null }
     return {
       now: now(), through, day: st?.day ?? null, running: !!feed?.running(), gate: { ...gate },
-      catchUps: consumer?.catchUps ?? [],
+      catchUps: consumer?.catchUps ?? [], urgentPauseMs: Math.round(urgentPauseMs),
     }
+  }
+
+  /** One read / readMany, as the leader answers it (serve). */
+  async function _serveRead(req) {
+    await made
+    if (!engine) return null
+    try { await engine.openTf(req.tf) } catch { /* an unreadable timeframe serves nothing */ }
+    // ⛔ A W / M ANSWER IS ITS OWN PACK'S ROWS OR NOTHING (tfs.PACK_TFS): with no such file held the engine can still
+    // derive one from its D window, and that is never sent to a page (review of #2549, P2-L2).
+    const packOnly = PACK_TFS.includes(String(req.tf))
+    // ⭐ THE EXT PACK (tfs.EXT_TFS): only a symbol the main pack does not hold waits for the ext pack's open, so a main
+    // pack's read is answered exactly when it was before the ext pack existed
+    const ext = req.ext !== false
+    const syms = req.op === 'read' ? [req.sym] : (req.syms || [])
+    if (ext && EXT_TFS.includes(String(req.tf)) && syms.some((s) => !engine.inMain(s, req.tf))) {
+      try { await engine.openExt(req.tf) } catch { /* an unreadable ext pack serves nothing */ }
+      if (!engine) return null
+    }
+    const rd = (s) => { const c = engine.read(s, req.tf, { ext }); return packOnly && c?.pack !== true ? null : _withBuild(c, req.tf) }
+    return req.op === 'read' ? rd(req.sym) : (req.syms || []).map(rd)
   }
 
   const xt = createCrossTab({
@@ -395,7 +440,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       try {
         if (op === 'read' || op === 'readMany' || op === 'info' || op === 'ingest' || op === 'live' || op === 'why' || op === 'absent' || op === 'liveTiming') {
           const res = await xt.request({ op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}),
-            ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
+            ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) })
           post({ id, ok: true, res: res ?? null }, transferablesOf(res))
         } else {
           post({ id, ok: false, error: `unknown op ${op}` })
