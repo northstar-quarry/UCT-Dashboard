@@ -11,6 +11,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
   S3  a W at the right edge (second low in the last 5 weeks, price over its midpoint) is found from the latest left high
       and beats a falling wedge / descending triangle laid on the same lows; a deep undercut or price under the
       midpoint is no edge W; a W may follow a shallower advance when its left high is near the 52-week high
+  S4  a short flag whose top falls and floor rises by 0.04+ ATR per session each is a Pennant (the 0.5-ATR total flat
+      band called 5-session pennants "Flag"); a parallel or a flat-floored short flag stays a Flag
 """
 from __future__ import annotations
 
@@ -241,3 +243,21 @@ def test_s3_near_the_52_week_high_both_sides():
     assert P._near_52w(S, S.n - 1)                                   # 15% under the high
     S, _ = _series(_bars(_path((100, 150), (60, 40), start=50)))
     assert not P._near_52w(S, S.n - 1)                               # 40% under it
+
+
+# ---- S4 pennant per-session slope test -------------------------------------------------------------------------------
+def test_s4_a_five_session_pennant_with_small_converging_slopes_is_a_pennant():
+    atr, mid, bars = 1.0, 50.0, 5
+    flat = P.NR_FLAT_ATR * atr / mid
+    pflat = P.NR_PENNANT_BAR * bars * atr / mid
+    ru, rd = -0.3 / mid, 0.3 / mid                    # each rail moves 0.06 ATR per session: under the old 0.5 band
+    assert P.name_from_rails(ru, rd, 3.0, 2.4, flat, short=True) == "Flag"            # the old reading
+    assert P.name_from_rails(ru, rd, 3.0, 2.4, flat, short=True, pflat=pflat) == "Pennant"
+
+
+def test_s4_a_parallel_or_flat_floored_short_flag_stays_a_flag():
+    atr, mid, bars = 1.0, 50.0, 5
+    flat = P.NR_FLAT_ATR * atr / mid
+    pflat = P.NR_PENNANT_BAR * bars * atr / mid
+    assert P.name_from_rails(-0.3 / mid, -0.3 / mid, 3.0, 3.0, flat, short=True, pflat=pflat) == "Flag"
+    assert P.name_from_rails(-0.3 / mid, 0.1 / mid, 3.0, 2.6, flat, short=True, pflat=pflat) == "Flag"
