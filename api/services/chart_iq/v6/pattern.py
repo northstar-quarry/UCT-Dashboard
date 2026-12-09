@@ -379,6 +379,7 @@ class Pattern:
     clean: bool = True
     peak_gain: float = 0.0
     fail_k: Optional[int] = None
+    weak: bool = False              # r19 B4: failed a strictness rule (H&S prior move); drawn at sensitivity 5 only
 
     @property
     def depth(self) -> float:
@@ -1787,8 +1788,7 @@ def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
         ratio = (rs[0] - hd[0]) / max(1, hd[0] - ls[0])
         if head < HS_HEAD or abs(ls[1] - rs[1]) / max(ls[1], rs[1]) > HS_SHOULDER or prior < HS2_PRIOR or                 not (HS_SYM[0] <= ratio <= HS_SYM[1]):
             return None
-        if not _hs_prior_ok(S, ls[0], top):
-            return None
+        weak = not _hs_prior_ok(S, ls[0], top)      # r19 B4: no real trend into it -> level 5 only, not dropped
         sl = (t2[1] - t1[1]) / (t2[0] - t1[0])
         neck = lambda k: t1[1] + sl * (k - t1[0])          # noqa: E731
         if (top and S.c[end] > neck(end) * (1 + HS2_NECK_UP)) or (not top and S.c[end] < neck(end) * (1 - HS2_NECK_DN)):
@@ -1804,6 +1804,7 @@ def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
                     pivot=neck(end), pivot_k=t2[0], low=min(x[1] for x in q), low_k=min(q, key=lambda x: x[1])[0],
                     shape="w", long=False, role="bear" if top else "bull")
         p.bk = bk
+        p.weak = weak
         p.state = ("broke down" if top else "buy zone") if bk is not None else "forming"
         p.pts = [(x[0], x[1]) for x in q]
         p.path = [(x[0], x[1]) for x in q] + [(end, neck(end))]
@@ -2160,8 +2161,7 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     # a prior decline into the left shoulder
     if 1 - L1 / max(S.h[max(0, ls - 60):ls + 1]) < IH_PRIOR:
         return None
-    if not _hs_prior_ok(cx.S, ls, top_form):
-        return None
+    weak = not _hs_prior_ok(cx.S, ls, top_form)       # r19 B4: level 5 only, not dropped
     bk = next((j for j in range(n2 + 1, n) if S.c[j] > nl(j)), None)
     if bk is not None and bk < n - HS_RECENT:
         return None
@@ -2180,6 +2180,7 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
                 pivot_k=n2, low=min(ps), low_k=min(pts, key=lambda q: q[1])[0], shape="w", long=False,
                 role="bear" if top_form else "bull")
     p.bk = bk
+    p.weak = weak
     p.state = ("broke down" if top_form else "buy zone") if bk is not None else "forming"
     p.pts = pts
     p.path = list(pts) + ([(end, cx.S.c[end])] if rs < end else [])
@@ -2718,7 +2719,15 @@ def read(S, ctx) -> dict:
     if cwh is not None:
         cur, flag = cwh, None
         strong = True
-    ihs = _edge_ihs(cx) or _edge_ihs(cx, top_form=True)
+    weak_pats = []                                    # r19 B4: shapes that failed a strictness rule -> level 5
+    ihs = None
+    for _top in (False, True):
+        _h = _edge_ihs(cx, top_form=_top)
+        if _h is not None and _h.weak:
+            weak_pats.append(_h)
+        elif _h is not None:
+            ihs = _h
+            break
     lines = _edge_lines(cx)
     if ihs is not None and gap_inside(S, ihs.k0, ihs.k1) is not None:
         ihs = None                                    # r16 N3: no H&S across a catalyst gap
@@ -2786,6 +2795,9 @@ def read(S, ctx) -> dict:
         bc = [p for p in classic if p.role == "bear" and p.state != "failed" and p.name in BEAR_SECOND]
         if HS2_ON and not any(p.name == "H&S top" for p in bc + [cur, second] if p is not None):
             hs2 = _coarse_hs(cx, True)
+            if hs2 is not None and hs2.weak:
+                weak_pats.append(hs2)
+                hs2 = None
             if hs2 is not None and gap_inside(S, hs2.k0, hs2.k1) is None:
                 bc.append(hs2)
         if RW_ON and not any(f is not None and f.name == "Rising wedge" for f in (cur, second)):
@@ -2808,6 +2820,9 @@ def read(S, ctx) -> dict:
     # otherwise (beside a bull base on the same sessions it ships at level 4: one current shape per span)
     if HS2_ON and IHS2_ON and not any(f is not None and f.name == "Inverse H&S" for f in (cur, second)):
         ih2 = _coarse_hs(cx, False)
+        if ih2 is not None and ih2.weak:
+            weak_pats.append(ih2)
+            ih2 = None
         if ih2 is not None and gap_inside(S, ih2.k0, ih2.k1) is None:
             if cur is None:
                 cur = ih2
@@ -2883,7 +2898,7 @@ def read(S, ctx) -> dict:
     exh = G.exhaustion_gaps(S) if EXHAUSTION_ON else []
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
             "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far,
-            "failed_bo": failed_bo, "slingshot": sling, "twt": twt, "exhaustion": exh[-1] if exh else None}
+            "failed_bo": failed_bo, "slingshot": sling, "weak": weak_pats, "twt": twt, "exhaustion": exh[-1] if exh else None}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -3327,6 +3342,27 @@ def find(S, ctx, prev=None) -> dict:
         seen.add(m["id"])
         m["priority"] = max(10, min(m["priority"], SENS_PRIORITY) - 4 * i)
         m["sens"] = lvl
+        extra.append(m)
+    for p in r.get("weak") or []:
+        # r19 B4: an H&S without the 25% move into it: level 5 only, said in the hover (never the default read)
+        if gap_inside(S, p.k0, p.k1) is not None:
+            continue
+        try:
+            today_state(S, p)
+            name_guard(p)
+            m = _shape_mark(S, ctx, p, True)
+        except Exception:  # noqa: BLE001  an extra is optional
+            continue
+        if m["id"] in seen:
+            continue
+        seen.add(m["id"])
+        h = dict(m.get("hover") or {})
+        _t = (h.get("text", "") + " No 25% move into it: a weaker read.").strip()
+        h["text"] = _t if len(_t) <= K.HOVER_TEXT_MAX else "No 25% move into it: a weaker read. " + h.get("text", "")[:100]
+        h["text"] = h["text"][:K.HOVER_TEXT_MAX]
+        m["hover"] = h
+        m["priority"] = max(10, SENS_PRIORITY - 8)
+        m["sens"] = 5
         extra.append(m)
     if r.get("down_far") is not None:
         # r16 N2: a bull pattern forming far under its pivot in a downtrend ships at level 4 only
