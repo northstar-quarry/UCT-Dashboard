@@ -674,13 +674,21 @@ def _absent_range(entry) -> Optional[Tuple[date, date]]:
 
 def proved_absent(asof: date, universe: Optional[Iterable[str]] = None, *,
                   last_ts: Callable[[str, str], Optional[int]] = None,
-                  days: Optional[Dict[str, int]] = None) -> Optional[List[str]]:
+                  days: Optional[Dict[str, int]] = None,
+                  reach: Optional[Callable[[str], int]] = None) -> Optional[List[str]]:
     """The symbols PROVEN to have no intraday bars through `asof` (sorted), or None: the feature is off
     (`FFSEED_ABSENT=0`) or the ledger cannot be read, and then nothing is claimed, not even an empty list.
 
     A symbol is named only when EVERY provider timeframe (5m and 15m) has an entry that reaches `asof` and began at
-    least that timeframe's depth window before it, the store holds nothing of it at 1m / 5m / 15m / 30m / 60m, and it
-    is in `universe` (default: the builder's fill universe). Anything that cannot be read leaves the symbol out."""
+    least that timeframe's depth window before it AND at least as far back as the serve path reads every timeframe the
+    entry speaks for (`reach`, default `serve_reach_days`: 5m its own, 15m the 15m / 30m / 60m it feeds), the store
+    holds nothing of it at 1m / 5m / 15m / 30m / 60m, and it is in `universe` (default: the builder's fill universe).
+    Anything that cannot be read leaves the symbol out.
+    ⛔ (2026-12-09) THE CLAIM SPEAKS FOR THE WHOLE CHART, SO ITS PROOF SPANS WHAT THE CHART CAN ASK FOR. The list names
+    a symbol "no data" at 5m / 15m / 30m / 60m; the serve path reads 15m / 30m / 60m back 3,200 days (`bars_fetch`
+    max_lookback). Proved over the 15m depth window alone (400 days), SJW (renamed in 2025, last 60m bar 2025-09) was
+    named absent on 2026-12-07 while every 60m ask of it answered rows: a device painted "no data" for a ticker with
+    data. An entry shorter than that reach proves nothing: no claim."""
     if not absent_enabled():
         return None
     led = load_absent()
@@ -692,12 +700,17 @@ def proved_absent(asof: date, universe: Optional[Iterable[str]] = None, *,
         uni = {str(s).upper() for s in (universe if universe is not None else ffseed.fill_universe()) if s}
     except Exception:  # noqa: BLE001 - no universe: no claim
         return None
+    reach = reach or serve_reach_days
     cand: Optional[set] = None
     for tf in base_tfs:
         window = int((days if days is not None else {t: depth_days(t) for t in base_tfs}).get(tf, 0) or 0)
         ok = set()
+        try:
+            spoken = max(int(reach(t)) for t in (tf,) + (tuple(derived_tfs) if tf == _base else ()))
+        except Exception:  # noqa: BLE001 - a reach that cannot be read: no claim
+            return []
         if window > 0:                               # the depth request off: nothing was ever asked that far back
-            start = asof - timedelta(days=window)
+            start = asof - timedelta(days=max(window, spoken))
             for sym, e in (led.get(tf) or {}).items():
                 r = _absent_range(e)
                 if r is not None and r[0] <= start and r[1] >= asof:
