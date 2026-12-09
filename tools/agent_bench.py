@@ -2330,6 +2330,10 @@ def git_head(root: str | None = None) -> str:
 #   UCT_AGENT_V2_FASTPATH               =yield  planner v2 fast-path yield (unset = "all", today)
 #   UCT_AGENT_PROPRIETARY_MENTION_ENABLED =1    a proprietary field mentioned only to exclude it is not vetoed
 #   UCT_AGENT_ROUTING_59_ENABLED        =1      the 59-tool routing budget (#4153 option B)
+#   UCT_AGENT_SHORTCUT_TARGETS          =1      shortcut (fast-path) family-level target resolution, delivered to the browser
+#                                               as the config key `shortcut_targets`. ALLOWED NAME ONLY: whether it is in
+#                                               the frozen B / C set is decided at the freeze (value list "1" ASSUMED until
+#                                               the product branch lands)
 #   UCT_AGENT_PLANNER                   =v2     the planner selector: set from --arm (v2), never by hand against --arm
 #   UCT_AGENT_ROUTING_V2                =0 | 1  the routing selector (unset = ON, the product default; 0 = the kill switch)
 # The 8e-8g flags (plan repair, asked-for, carry-over, choose-lines) are NOT in the B/C sets: they stay POPPED ALWAYS and
@@ -2337,7 +2341,8 @@ def git_head(root: str | None = None) -> str:
 SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
                       "UCT_AGENT_V2_TARGET_CHECK_INSIST": ("apply",), "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
                       "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
-                      "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
+                      "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_SHORTCUT_TARGETS": ("1",),
+                      "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
 SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
 #: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
 #: other allowlisted flag not given = "off"
