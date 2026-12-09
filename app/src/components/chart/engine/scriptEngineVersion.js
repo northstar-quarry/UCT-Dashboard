@@ -368,6 +368,11 @@
  *  LITERAL WITH NO FORMAT IS THAT LITERAL in a drawing's text (it went to the numeric reader and dropped
  *  `pine:text-value`). Labels that dropped now draw; re-keys translation caches. Rail:
  *  __tests__/objectTostringOfText.test.js (object-runtime replays, synthetic bars). */
+/** NUMBER PENDING = (census-fn2; census-fn2-sar) `timestamp(zone, …)` AND `<field>(t, zone)` IN ANY IANA ZONE
+ *  (`"Europe/Sofia"`, `"Asia/Tokyo"`), read from the IANA database the JS engine ships (`clockFns.js::ianaParts`);
+ *  it was refused `runtime:clock-zone` unless New York or a fixed UTC offset. An abbreviation or an unknown name
+ *  stays refused; the fall-back / spring-forward rules are New York's. Rail:
+ *  runtime/__tests__/runtimeClockCalls.test.js (offsets written out by hand). */
 export const SCRIPT_ENGINE_VERSION = 104
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
