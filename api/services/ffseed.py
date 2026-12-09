@@ -1023,32 +1023,64 @@ def absent_delisted_enabled() -> bool:
     return os.environ.get("FFSEED_ABSENT_DELISTED", "1").strip() != "0"
 
 
+def absent_npd_enabled() -> bool:
+    return os.environ.get("FFSEED_ABSENT_NPD", "1").strip() != "0"
+
+
+def _default_npd(asof: date) -> Callable[[set], Optional[List[str]]]:
+    """The no_provider_data list as the server decides it: the search universe's index rows
+    (`ticker_search_index.reference_index_rows`) through `routers/bars.no_provider_data_intraday_symbols`, its sample
+    chosen by the as-of session (a new one each night)."""
+    def npd(active: set) -> Optional[List[str]]:
+        from api.routers import bars as _bars_router
+        from api.services import ticker_search_index as _tsi
+        return _bars_router.no_provider_data_intraday_symbols([s for s, _r in _tsi.reference_index_rows()], active,
+                                                              seed=asof.isoformat())
+    return npd
+
+
 def _absent_reasons(delisted: Optional[Callable[[set], Optional[List[str]]]], symbols: List[str],
-                    ext_syms: List[str], packed: set) -> Optional[dict]:
-    """(2026-12-08) The `absent` list's symbols that the server answers with ANOTHER no-data reason than "the provider
-    has none", by that reason: `{delisted_registry.NO_DATA_REASON: [...]}` (the dead entities every intraday ask
-    answers `reason: "delisted"` for, routers/bars.delisted_intraday_symbols), so a device says what the server says.
+                    ext_syms: List[str], packed: set,
+                    no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
+                    asof: Optional[date] = None, plain: Iterable[str] = ()) -> Optional[dict]:
+    """(2026-12-08) The `absent` list's symbols that the server answers with a no-data reason of its own, by that reason,
+    so a device says what the server says, and holds it as long as the reason does (the client's per-reason bound):
+      - `delisted_registry.NO_DATA_REASON`: the dead entities every intraday ask answers `reason: "delisted"` for
+        (routers/bars.delisted_intraday_symbols);
+      - `bars_fetch.NO_PROVIDER_DATA_REASON`: the index names of the search universe every intraday ask answers
+        `reason: "no_provider_data"` for, the night's proof holding (routers/bars.no_provider_data_intraday_symbols).
     Kept apart from `symbols`: a client that does not read this field never claims one of them at all.
     ⛔ FAIL CLOSED: only when the build knows the ACTIVE universe (its ext universe is the barspack universe, the active
     reference feed; without it, by default, nothing is listed), never a symbol of that universe or one a pack of this
-    build holds (a dead record for a symbol trading again stays the server's to answer), never with the switch off,
-    and nothing on any error (the build is published without the field)."""
-    if not absent_delisted_enabled() or (delisted is None and not ext_syms):
-        return None
-    try:
-        from api.services.delisted_registry import NO_DATA_REASON
-        active = {str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed
-        if delisted is None:
-            from api.routers import bars as _bars_router
-            delisted = _bars_router.delisted_intraday_symbols
-        got = delisted(active)
-        if got is None:
-            return None
-        dead = sorted({str(s).upper() for s in got if s} - active)
-        return {NO_DATA_REASON: dead} if dead else None
-    except Exception:  # noqa: BLE001
-        log.exception("[ffseed] the delisted list could not be read (the absent list is published without it)")
-        return None
+    build holds (a dead record for a symbol trading again, an index name that is also a listed security, stay the
+    server's to answer), never a symbol of the plain list or of another reason (one claim per symbol), never with a
+    reason's switch off, and nothing of a reason on any error of its own (the build is published without it)."""
+    active = {str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed
+    out: dict = {}
+    if absent_delisted_enabled() and (delisted is not None or ext_syms):
+        try:
+            from api.services.delisted_registry import NO_DATA_REASON
+            if delisted is None:
+                from api.routers import bars as _bars_router
+                delisted = _bars_router.delisted_intraday_symbols
+            got = delisted(active)
+            dead = sorted({str(s).upper() for s in got if s} - active) if got is not None else []
+            if dead:
+                out[NO_DATA_REASON] = dead
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] the delisted list could not be read (the absent list is published without it)")
+    if absent_npd_enabled() and (no_provider_data is not None or (ext_syms and asof is not None)):
+        try:
+            from api.services.bars_fetch import NO_PROVIDER_DATA_REASON
+            npd = no_provider_data or _default_npd(asof)
+            taken = active | {str(s).upper() for s in plain if s} | {s for v in out.values() for s in v}
+            got = npd(set(taken))
+            none = sorted({str(s).upper() for s in got if s} - taken) if got is not None else []
+            if none:
+                out[NO_PROVIDER_DATA_REASON] = none
+        except Exception:  # noqa: BLE001
+            log.exception("[ffseed] the no_provider_data list could not be read (the absent list is published without it)")
+    return out or None
 
 
 def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
@@ -1060,7 +1092,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           ext_symbols: Optional[List[str]] = None,
           on_ext: Optional[Callable[[str, bytes, dict], None]] = None,
           absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None,
-          delisted: Optional[Callable[[set], Optional[List[str]]]] = None) -> dict:
+          delisted: Optional[Callable[[set], Optional[List[str]]]] = None,
+          no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1201,7 +1234,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         log.exception("[ffseed] the absent list could not be read (published without it)")
         manifest.pop("absent", None)
     if "absent" in manifest:
-        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed)
+        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed, no_provider_data, asof,
+                                    manifest["absent"]["symbols"])
         if by_reason:
             manifest["absent"]["reasons"] = by_reason
     if ext_syms:

@@ -111,7 +111,7 @@ import { askPersistOnce } from '../../lib/storagePersist'
 import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS } from './tfs'
 import { noteDeviceFiles } from './residue'
-import { absentProofUntil } from './sessions'
+import { absentClaimUntil } from './sessions'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -242,18 +242,26 @@ export function createDeviceClient({
       if (tfs && typeof tfs === 'object') {
         for (const tf of Object.keys(tfs)) {
           const a = tfs[tf]
-          // (2026-12-08) held to the proof's own end too (sessions.absentProofUntil of its `asof`: the next session's
-          // open), whatever `until` the leader named: a leader tab on older code named the next session's END, and a
-          // symbol that trades that session would paint "no data" before its candles. No `asof`: no claim.
-          const until = a && Number.isFinite(a.until) ? Math.min(a.until, absentProofUntil(a.asof) ?? -Infinity) : NaN
+          // (2026-12-08) held to the proof's own end too (sessions.absentClaimUntil of its `asof`: the plain list, the next
+          // session's open), whatever `until` the leader named: a leader tab on older code named the next session's END,
+          // and a symbol that trades that session would paint "no data" before its candles. No `asof`: no claim.
+          const until = a && Number.isFinite(a.until) ? Math.min(a.until, absentClaimUntil(a.asof, '') ?? -Infinity) : NaN
           if (!Number.isFinite(until) || !Array.isArray(a.symbols)) continue
           // (2026-12-08) `reasons` {reason: symbols}: the server's own no-data reason for those (engine.absentFor); a
-          // symbol is one claim, named once (the engine drops one named twice)
+          // symbol is one claim, named once (the engine drops one named twice). Each reason to its own end: the leader's
+          // `untilBy` (a leader on older code names none: the plain list's end, as that code meant), never past
+          // absentClaimUntil of that reason (only a STRUCTURAL one outlives the next session's open)
           const why = new Map()
+          const untilOf = new Map()
           if (a.reasons && typeof a.reasons === 'object') {
-            for (const r of Object.keys(a.reasons)) if (Array.isArray(a.reasons[r])) for (const s of a.reasons[r]) if (typeof s === 'string' && s) why.set(s, r)
+            for (const r of Object.keys(a.reasons)) {
+              if (!Array.isArray(a.reasons[r])) continue
+              const named = a.untilBy && typeof a.untilBy === 'object' && Number.isFinite(a.untilBy[r]) ? a.untilBy[r] : until
+              untilOf.set(r, Math.min(named, absentClaimUntil(a.asof, r) ?? -Infinity))
+              for (const s of a.reasons[r]) if (typeof s === 'string' && s) why.set(s, r)
+            }
           }
-          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set([...a.symbols, ...why.keys()]), why })
+          if (a.symbols.length || why.size) next.set(String(tf), { until, set: new Set([...a.symbols, ...why.keys()]), why, untilOf })
         }
       }
       absent = next   // (no answer, or a leader that knows no such list: nothing is claimed)
@@ -570,7 +578,11 @@ export function createDeviceClient({
     isAbsent(sym, tf) {
       if (dead || !sym) return false
       const a = absent.get(String(tf))
-      return !!a && now() < a.until && a.set.has(String(sym).toUpperCase())
+      const S = String(sym).toUpperCase()
+      if (!a || !a.set.has(S)) return false
+      // (2026-12-08) a symbol named under a reason holds to that reason's end (sessions.absentClaimUntil), the plain list to `until`
+      const r = a.why.get(S)
+      return now() < (r ? a.untilOf.get(r) : a.until)
     },
     /** (2026-12-08) The server's no-data reason for an `isAbsent` symbol the list names under one (`delisted`), else null
      *  (not absent, or the plain list: the provider has none). Same guards as isAbsent. */

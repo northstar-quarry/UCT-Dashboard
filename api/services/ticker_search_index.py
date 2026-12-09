@@ -311,6 +311,22 @@ def _sort_key(rank: int, row: dict, liq: dict) -> tuple:
 
 
 # ── Build ────────────────────────────────────────────────────────────────────
+def reference_index_rows():
+    """(2026-12-08) The INDEX rows of the search universe: `(symbol, reference row)` for every active row of Massive's
+    market='indices' reference, keyed as this index keys it (`I:` dropped, `_canonical_massive_ticker`). ONE source:
+    `_collect_rows` makes the index rows a member can type from it, and the device seed's no_provider_data list takes
+    its candidates from it (ffseed._absent_reasons -> routers/bars.no_provider_data_intraday_symbols). A read that fails
+    raises or yields nothing (`list_reference_tickers` is best-effort): the callers decide."""
+    from api.services import massive
+    for r in massive.list_reference_tickers(active=True, market="indices"):
+        sym = (r.get("ticker") or "").strip().upper()
+        if sym.startswith("I:"):
+            sym = sym[2:]
+        sym = _canonical_massive_ticker(sym)
+        if sym:
+            yield sym, r
+
+
 def _collect_rows() -> list[dict]:
     """Pull the reference universe from Massive + merge our own extras. Returns a
     deduped list of {sym, name, type, exch, entity_id, ...}. Best-effort; partial
@@ -372,12 +388,7 @@ def _collect_rows() -> list[dict]:
 
     # 2) Indices (market='indices' — the query itself is the classifier)
     try:
-        for r in massive.list_reference_tickers(active=True, market="indices"):
-            sym = (r.get("ticker") or "").strip().upper()
-            if sym.startswith("I:"):
-                sym = sym[2:]
-            if not sym:
-                continue
+        for sym, r in reference_index_rows():
             _put(sym, r.get("name"), "INDEX", "Index", ref=r)
     except Exception as e:
         logger.warning("[ticker_search_index] indices fetch failed: %s", e)

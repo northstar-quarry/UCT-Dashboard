@@ -73,7 +73,7 @@ import { decodeRecord, trailerLengthOf, parseTrailer, PACK_TAIL_BYTES, DeviceFor
 import { parseDelta, applyDelta, newSetOf } from './delta'
 import { createSha256 } from './sha256'
 import { deriveFromDaily } from './resample'
-import { isoOfYmd, nextSessionISO, absentProofUntil } from './sessions'
+import { isoOfYmd, nextSessionISO, absentClaimUntil } from './sessions'
 import { closeMinuteOf } from './fresh'
 import { etDateLabel, etMinuteOfDay } from '../../components/chart/barTime'
 
@@ -631,30 +631,43 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
      *   - `tf` is one the list covers (the build's `absent.tfs`: never 1m, D, W or M);
      *   - the MAIN pack of `tf` is held and its newest as-of session IS the list's `asof` (the list and the pack are of one
      *     build's session: a list beside an older or newer pack, or beside none, claims nothing);
-     *   - now is before the session after `asof` OPENS (sessions.absentProofUntil: 04:00 ET of that date or earlier). The
-     *     proof is through `asof`; from the next session's first minute the symbol may trade, and a claim then would paint
-     *     "no data" ahead of the server's candles (2026-12-08: six listed through 12/07 traded on 12/08). From then until
-     *     the next build's list lands, such a symbol waits on the server exactly as any symbol in no pack does;
+     *   - now is before the claim's own end, ONE predicate (sessions.absentClaimUntil of `asof` and the list's reason):
+     *       - the plain list: before the session after `asof` OPENS (04:00 ET of that date or earlier). The proof is
+     *         through `asof`; from the next session's first minute the symbol may trade, and a claim then would paint
+     *         "no data" ahead of the server's candles (2026-12-08: six listed through 12/07 traded on 12/08). From then
+     *         until the next build's list lands, such a symbol waits on the server exactly as any symbol in no pack does;
+     *       - (2026-12-08) a STRUCTURAL reason (`delisted`, `no_provider_data`): through the END of that session, which
+     *         no trade in it can undo (the server answers it so all session); the next build's list replaces it;
      *   - a symbol the main pack or the held ext pack of `tf` holds, in either spelling, is never listed (the build drops
      *     those itself; held here too, against a list and a pack that disagree).
-     * `until` (epoch ms): that bound, so a page that asks nothing again stops claiming no later than this engine would.
+     * `until` (epoch ms): the plain list's bound, so a page that asks nothing again stops claiming no later than this
+     * engine would (a page on code before the per-reason bound holds EVERY symbol to it). `untilBy` {reason: ms}: each
+     * reason list's own bound (only with `reasons`).
      */
     absentFor(tf) {
       const T = String(tf)
       if (!absent || !absent.tfs.has(T)) return null
       const M = live.get(T)
       if (!M || M.asofMax !== absent.asof) return null
-      const until = absentProofUntil(absent.asof)
-      if (!(until > now())) return null
+      const until = absentClaimUntil(absent.asof, '')
+      if (until == null) return null
+      const t = now()
       const X = EXT_TFS.includes(T) ? live.get(extSlot(T)) : null
       const unheld = (s) => _rowName(M, s) == null && (!X || _rowName(X, s) == null)
-      const symbols = absent.symbols.filter(unheld)
-      // (2026-12-08) the reason lists under the same guards, apart (`reasons`: a page that does not read it claims none)
+      const symbols = until > t ? absent.symbols.filter(unheld) : []
+      // (2026-12-08) the reason lists under the same guards, apart (`reasons`: a page that does not read it claims none),
+      // each to its own bound
       const reasons = {}
-      for (const r of Object.keys(absent.reasons || {})) { const k = absent.reasons[r].filter(unheld); if (k.length) reasons[r] = k }
+      const untilBy = {}
+      for (const r of Object.keys(absent.reasons || {})) {
+        const u = absentClaimUntil(absent.asof, r)
+        if (!(u > t)) continue
+        const k = absent.reasons[r].filter(unheld)
+        if (k.length) { reasons[r] = k; untilBy[r] = u }
+      }
       const anyReason = Object.keys(reasons).length > 0
       if (!symbols.length && !anyReason) return null
-      return { asof: absent.asof, until, symbols, ...(anyReason ? { reasons } : {}) }
+      return { asof: absent.asof, until, symbols, ...(anyReason ? { reasons, untilBy } : {}) }
     },
     /** (2026-12-06) `absentFor` of every timeframe the list covers, as the page keeps it: {tfs: {tf: {asof, until,
      *  symbols}}} (a timeframe that claims nothing is left out), or null with no list. */
