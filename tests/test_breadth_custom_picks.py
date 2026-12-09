@@ -148,3 +148,35 @@ def test_a_name_history_travels_from_the_runner_as_text(tmp_path, monkeypatch):
     assert r.status_code == 200
     assert bcd.series(key) == [["2026-12-01", "AI"], ["2026-12-02", "Solar, Banks"]]
     bc.reset()
+# ── breadth of groups (owner 2026-12-09, step 4) ──────────────────────────────────────────────────
+
+def test_how_many_themes_are_up_live_and_in_history():
+    rule = {"measure": "groups", "group": "theme", "of": CHG, "test": [">", 0]}
+    assert _live(rule) == 1                                         # AI up, Solar down, Banks flat
+    fr, lv = _frame([DAY1, DAY2])
+    assert bcd.values(bc.validate(rule), fr, lv, VOCAB) == [_live(rule, DAY1), _live(rule, DAY2)] == [1, 1]
+
+
+def test_share_of_themes_with_most_of_their_stocks_up():
+    rule = {"measure": "groups", "group": "theme", "stat": "pct", "when": UP, "test": [">=", 50], "as": "pct"}
+    assert _live(rule) == 33.3
+
+
+def test_group_breadth_skips_groups_under_the_minimum_and_is_not_a_list():
+    p = list(DAY1)
+    p[3] = p[4] = np.nan                                            # Solar has no score that day
+    r = {"measure": "groups", "group": "theme", "of": CHG, "test": [">", 0], "as": "pct"}
+    assert _live(r, p) == 50.0                                      # 1 of the 2 themes with a score
+    assert not bcd.listable(bc.validate(r))
+    assert bc.readback(bc.validate(r)).startswith("Each minute, the % of themes whose score")
+
+
+@pytest.mark.parametrize("bad", [
+    {"measure": "groups", "group": "stock", "of": CHG, "test": [">", 0]},
+    {"measure": "groups", "group": "theme", "of": CHG},
+    {"measure": "groups", "group": "theme", "of": CHG, "test": ["=", 0]},
+    {"measure": "groups", "group": "theme", "of": CHG, "test": [">", 0], "as": "ratio"},
+])
+def test_group_breadth_grammar_rejects(bad):
+    with pytest.raises(bc.RuleError):
+        bc.validate(bad)

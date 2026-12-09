@@ -217,6 +217,10 @@ def _save_universe_snapshot(syms: list[str]) -> None:
         pass
 
 
+#: The reference markets the universe reads (`_reference_universe_syms`): ETFs are listed under `stocks`.
+REFERENCE_MARKETS = ("stocks",)
+
+
 def _reference_universe_syms() -> set:
     """Every ACTIVE US stock + ETF from the provider reference feed (~13k) — the
     real "obscure movers" set that goes far beyond the $300M cap list. This is what
@@ -230,11 +234,17 @@ def _reference_universe_syms() -> set:
     ADDS coverage.
     ⛔ (2026-12-09) WHOLE OR NOTHING: `massive.list_reference_tickers_complete` (never cached, None on any failed
     page). The best-effort `list_reference_tickers` keeps a list CUT at a failed page and caches it for 24 h, and a
-    cut list saved as the snapshot would drop thousands of names for the snapshot's whole TTL."""
+    cut list saved as the snapshot would drop thousands of names for the snapshot's whole TTL.
+    ⛔ (2026-12-09) ONLY A MARKET THE VENDOR LISTS (`REFERENCE_MARKETS`). The reference endpoint's `market` is one of
+    stocks / crypto / fx / otc / indices; an ETF is `type: ETF` under `stocks`. This read asked `market=etf` too, which
+    the vendor does not list. `list_reference_tickers_complete` answers None for an HTTP error or a body without
+    `status: OK` (and [] only for an OK answer with no results), so IF the vendor refuses that market, the whole-or-
+    nothing read would empty the listing every night and the snapshot would never refresh. Not verified against
+    production: the market is simply not asked."""
     out: set = set()
     try:
         from api.services import massive
-        for mkt in ("stocks", "etf"):
+        for mkt in REFERENCE_MARKETS:
             refs = massive.list_reference_tickers_complete(mkt, active=True)
             if refs is None:
                 return set()

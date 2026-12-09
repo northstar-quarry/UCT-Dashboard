@@ -271,6 +271,20 @@ export function targetCheckSentence(v, refMap, host, { mode = 'card', capped = f
     return `Target check: the member's words ${cands ? `point at ${cands}` : 'do not say which chart'}, not ${wrote}, and this turn ` +
       'has no more target retries: ask the member which chart (ask_member); this step will not run.'
   }
+  if (v.why === 'declared') {
+    return `Target check: this step's own reference is ${name(v.reference)}, the chart to follow, not the one to change. Aim it at ` +
+      `the chart to change, or ask the member (ask_member); it will not run on ${wrote}.`
+  }
+  if (v.why === 'self-copy') {
+    return `Target check: this step copies ${wrote} onto itself. Aim it at the chart to change, or ask the member (ask_member).`
+  }
+  if (v.why === 'reference') {
+    const ref = v.reference ? name(v.reference) : null
+    return `Target check: the member named ${cands || 'another chart'} as the chart to change${ref ? ` and ${ref} only as the reference` : ''}, ` +
+      `not ${wrote}. Aim the step at ${cands || 'the chart they named'}` +
+      (v.tier === 'H' ? `; it will not run on ${wrote}.` : ', or ask_member if it is unclear. ' +
+        (mode === 'apply' ? 'Calling this same step again runs it as is.' : 'Calling this same step again shows it to the member for approval first.'))
+  }
   if (v.tier === 'H' && v.why === 'unread') {
     return 'Target check: UCT could not check which chart the member meant, so this step will not run. Ask them which chart (ask_member).'
   }
@@ -395,7 +409,10 @@ export function createStepRunner() {
       // challenges in a turn, ANY further objected attempt is refused, never run.
       const tcMode = !bodies && bound.length && typeof deps.targetCheckMode === 'function' ? deps.targetCheckMode() : null
       if (tcMode && typeof deps.targetCheck === 'function') {
-        const v = await deps.targetCheck(bound, words)
+        // (option 3) a reference a step of this group DECLARED (its `reference`, a context ref) → the real ref
+        const decl = run.map(r => r.ev.reference).find(x => typeof x === 'string' && x)
+        const declared = decl ? (active.refMap?.[decl]?.ref || null) : null
+        const v = await deps.targetCheck(bound, words, { declared })
         if (v) {
           const key = bound.map(o => `${o.action}|${o.target}`).join(';')
           active.challenged = active.challenged || new Set()

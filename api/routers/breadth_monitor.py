@@ -2612,11 +2612,25 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
     # one at a time (owner 2026-12-07): the runner asks again after each, so a column kept meanwhile goes next
     rules = rules[:1]
     out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
+    for item in out["rules"]:
+        w = item["rule"].get("within") or {}
+        if w.get("scan"):                        # (owner 2026-12-09) the scan itself, to re-run on each past day
+            item["scan"] = await asyncio.to_thread(_scan_for_runner, w)
     if meta and rules:
         m = await asyncio.to_thread(bc._static_meta)
         out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
                                                      for t, r in (m["rows"] or {}).items()}}
     return out
+
+
+def _scan_for_runner(w: dict) -> "dict | None":
+    """A member's saved scan as the runner needs it to re-run on past days: its spec and today's classification for
+    just the columns it reads. None when the scan is gone."""
+    from api.services.screener import asof_scan, saved_screens
+    rec = saved_screens.get(w["scan"], w.get("owner") or "") or {}
+    if rec.get("spec") is None:
+        return None
+    return {"spec": rec["spec"], "statics": asof_scan.statics_for(rec["spec"])}
 
 
 @router.post("/api/breadth-monitor/custom/internal/history")
@@ -2806,6 +2820,9 @@ async def get_breadth_custom_drill(mid: str, date: str, user: dict = Depends(req
     _custom_demo()
     if date in await asyncio.to_thread(bc.stored_sessions):
         return {**out, **await asyncio.to_thread(bc.drill_items, rule, date)}
+    if rule.get("within"):                       # an older day of a list / scan column: its count, not yet its list
+        return {**out, "items": [], "total": 0,
+                "reason": "The list of stocks is kept for recent sessions only on a list or scan column."}
     key = bc.rule_key(rule)
     got = await asyncio.to_thread(bcd.drill_get, key, date)
     # (owner 2026-12-08, "the faster the better") the sessions either side are asked for too, so stepping to a
