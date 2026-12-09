@@ -70,6 +70,15 @@
 // it did). A head without it (an older publisher), or a caller that names `pollDelayMs`, keeps the fixed timing. It
 // changes WHEN a frame is read, never what is applied: the same bytes, through the same check.
 //
+// ⭐ A REPAIRED HOLE IS TAKEN (2026-12-09). A gap the PUBLISHER has (`not-published`, `incomplete`,
+// `before-first-frame`) used to last the day: today.bin held it too. The publisher now repairs its own holes from the
+// vendor's 1m aggregates, strictly, and DECLARES it in head.json (`repaired_at_ms`, and the seq ranges still
+// `unproven`; api/services/minute_frame_publisher.py). While this device holds such a gap it reads the head at most
+// every `repairCheckMs` (and at every catch-up); when the head names a repair and none of the gap's seqs is unproven
+// any more and today.bin reaches past it, it tells the sink (`repaired`): the device store re-syncs through today.bin
+// (deviceStore/liveFeed.js), which now holds the repaired minutes, so its overlay is whole again. A head that does not
+// name a repair (an older publisher) changes nothing. tailOnly never reads the head, so never takes one.
+//
 // ⭐ EACH CATCH-UP IS TIMED, IN PHASES (2026-12-08, diagnostics only: a mid-session open missed 60 ms on its first ~33 s of
 // switches with the device copy refused not-fresh, and nobody knew WHERE that time goes). `status().catchUps` holds the
 // newest CATCHUP_LOG catch-ups that had work to do (a step that found the device current is not one), each:
@@ -104,6 +113,10 @@ export const FIRST_RETRY_MS = 1000
 export const MAX_HEAD_GRACE_MS = 30_000
 /** The feed's fetch priority (see the header): never ahead of the page's own requests. */
 export const FEED_FETCH_PRIORITY = 'low'
+/** The gaps the PUBLISHER has (in today.bin too): only its declared repair can lift them (see the header). */
+export const PUBLISHER_GAPS = new Set(['not-published', 'incomplete', 'before-first-frame'])
+/** While such a gap is held: how often head.json is read for a repair (ms). */
+export const REPAIR_CHECK_MS = 60_000
 /** The timed catch-ups `status()` keeps (see the header). */
 export const CATCHUP_LOG = 8
 
@@ -129,6 +142,7 @@ class HttpError extends Error {
  * @param {Function} [o.elapsed]           a monotonic ms clock for the slices (default performance.now)
  * @param {boolean} [o.tailOnly]           follow the newest minute only: never head.json, never today.bin (see the header)
  * @param {number} [o.tailRetries]         tailOnly: asks again for a minute file that is not there yet, before giving it up
+ * @param {number} [o.repairCheckMs]       while a publisher gap is held: how often head.json is read for its repair
  * @param {number|Function} [o.recheckMs]  while `isVisible` says no: when to look again (default a minute; a function
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
@@ -141,7 +155,7 @@ export function createMinuteFrameConsumer({
   clearTimer = (t) => clearTimeout(t), random = Math.random,
   sliceMs = 8, yieldTo = () => new Promise((r) => setTimeout(r, 0)),
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
-  tailOnly = false, tailRetries = 3, recheckMs = 60_000,
+  tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
@@ -166,6 +180,9 @@ export function createMinuteFrameConsumer({
   const tail = { want: null, tries: 0 }
   /** askMinute: the reads asked so far, one after the other. */
   let asking = Promise.resolve()
+  /** The publisher gaps this device holds today ({fromSeq, toSeq}) and when the head was last read for their repair. */
+  const pubGaps = []
+  let repairCheckedAt = -Infinity
 
   const visible = () => {
     // A gate that THROWS: the device store's consumer goes on as it always did (its gate is only "is a tab visible").
@@ -192,6 +209,7 @@ export function createMinuteFrameConsumer({
   function gap(fromSeq, toSeq, reason, minuteOf) {
     if (toSeq < fromSeq) return
     const info = { day, fromSeq, toSeq, reason }
+    if (PUBLISHER_GAPS.has(reason)) pubGaps.push({ fromSeq, toSeq })
     st.gaps.push(info)
     if (st.gaps.length > 50) st.gaps.shift()
     rollup.markGap(minuteOf(fromSeq), minuteOf(toSeq), info)
@@ -260,7 +278,32 @@ export function createMinuteFrameConsumer({
     rollup.reset()
     Object.assign(dly, { epoch: null, knownStart: false, seen: false, ok: false })
     st.gaps = []
+    pubGaps.length = 0
+    repairCheckedAt = -Infinity
     sink.reset?.({ day: d })
+  }
+
+  /** Does `head` declare a repair of EVERY publisher gap held here (see the header)? Fails closed on anything else. */
+  function repairCovers(head) {
+    if (!pubGaps.length || !head || !Number.isFinite(head.repaired_at_ms) || !Array.isArray(head.unproven)) return false
+    if (head.day != null && String(head.day) !== day.replaceAll('-', '')) return false
+    if (!Number.isInteger(head.today_seq)) return false
+    for (const g of pubGaps) {
+      if (g.toSeq > head.today_seq) return false                     // today.bin does not reach past it yet
+      for (const r of head.unproven) {
+        if (!Array.isArray(r) || !(g.fromSeq > r[1] || g.toSeq < r[0])) return false   // still unproven (or unreadable)
+      }
+    }
+    return true
+  }
+
+  /** A head was read: tell the sink when it declares the repair of what this device holds. */
+  function noteHead(head) {
+    repairCheckedAt = now()
+    if (tailOnly || !repairCovers(head)) return false
+    st.repairs = (st.repairs || 0) + 1
+    sink.repaired?.({ day, repairedAt: head.repaired_at_ms, todaySeq: head.today_seq, gaps: pubGaps.map((g) => ({ ...g })) })
+    return true
   }
 
   /** A head naming the publisher's grace times the reads from it (see the header); a caller's own delay wins. */
@@ -348,6 +391,7 @@ export function createMinuteFrameConsumer({
       throw e
     } finally { if (rec) rec.headMs = Math.round(stamp() - h0) }
     learnTiming(head)
+    noteHead(head)
     const target = head.seq
     if (target == null || (lastSeq != null && lastSeq >= target)) return { current: true }
     let from = lastSeq == null ? 0 : lastSeq + 1
@@ -409,6 +453,15 @@ export function createMinuteFrameConsumer({
     if (tailOnly) return stepTail()
     const d = etDateLabel(Math.floor(now() / 1000))
     if (d !== day || lastSeq == null) return catchUp()
+    if (pubGaps.length && now() - repairCheckedAt >= repairCheckMs) {
+      // a publisher gap is held: has the publisher repaired it? (see the header) A failed read is asked next time.
+      repairCheckedAt = now()
+      try {
+        const head = await getJson(`${base}/${day}/head.json`)
+        learnTiming(head)
+        if (noteHead(head)) return { current: true, repaired: true }
+      } catch { /* the step goes on */ }
+    }
     const due = dueSeq(now())
     if (due < 0 || lastSeq >= due) return { current: true }
     if (due - lastSeq > 1) return catchUp()             // more than one behind: let head decide
