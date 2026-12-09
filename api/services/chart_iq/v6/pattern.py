@@ -78,6 +78,8 @@ CUP_CRASH, CRASH_ATR = 0.10, 5.0 # a 10%+, 5-ATR one-day close drop on the left 
 HANDLE_MIN, HANDLE_MAX = 5, 25   # a handle is 1-5 weeks ...
 HANDLE_DEPTH = 0.15              # ... gives back <= 15% (IBD 8-12%, 15% in volatile names) ...
 HANDLE_UPPER = 0.50              # ... and stays in the upper half of the cup
+HANDLE_RIM = 3                   # r17 S5: an edge flag whose high is the cup's rim (within 3 sessions of where the cup's
+HANDLE_RIM_OVER = 0.05           # walk ended, the rim at most 5% over the left high) is the cup's HANDLE
 SAUCER_MIN, SAUCER_DEPTH, SAUCER_FLAT = 50, 0.30, 0.30   # saucer: 10+ weeks, <= 30% deep, 30%+ of bars in its bottom third
 DB_MIN, DB_SEP = 23, 10          # double bottom: 5+ weeks (23 sessions; PLUG 2-3/2026), the lows 2+ weeks apart
 DB_OVER = 0.01                   # the second low undercuts the first or ends within 1% over it (IBD: undercut)
@@ -731,6 +733,38 @@ def _cup(cx, k0, end, P0, L, lk, mk) -> Optional[Pattern]:
             p.facts.append("Handle %s-%s." % (C.px(hl), C.px(RH)))
         return p
     return mk("Saucer" if saucer else "Cup", P0, k0, shape="bowl")
+
+
+def _cup_with_edge_handle(cx: _Ctx, cups: list, flag: Optional[Pattern]) -> Optional[Pattern]:
+    """r17 S5: a right-edge flag that starts at a cup's right rim (its high within HANDLE_RIM sessions of where the cup's
+    walk ended, at most HANDLE_RIM_OVER over the left high), stays in the cup's upper half and gives back at most
+    HANDLE_DEPTH is the cup's handle: one "Cup w/ handle" from the cup's lip to today, pivot = the handle's high (the
+    structure library's cups with handle read "Flag" x26: the handle won as an edge flag and the cup was dropped)."""
+    if flag is None:
+        return None
+    S = cx.S
+    end = S.n - 1
+    for c in sorted(cups, key=lambda q: -q.k0):
+        if c.name not in ("Cup", "Saucer") or c.low_k >= flag.k0:
+            continue
+        rim_end = min(end, (c.bk if c.bk is not None else c.k1) + HANDLE_RIM)
+        rk = max(range(c.low_k + 1, rim_end + 1), key=lambda j: S.h[j]) if rim_end > c.low_k else None
+        if rk is None or abs(flag.k0 - rk) > HANDLE_RIM:
+            continue
+        RH, hl = flag.top, flag.low
+        if RH > c.top * (1 + HANDLE_RIM_OVER) or RH < c.low + CUP_RECOVER * (c.top - c.low):
+            continue
+        if 1 - hl / RH > HANDLE_DEPTH or hl < c.low + HANDLE_UPPER * (c.top - c.low):
+            continue
+        p = Pattern(name="Cup w/ handle", k0=c.k0, k1=end, top=c.top, pivot=RH,
+                    pivot_k=flag.k0, low=c.low, low_k=c.low_k, shape="bowl", stage=c.stage, after_peg=c.after_peg)
+        p.handle = (flag.k0, end, RH, hl, flag.low_k)
+        p.facts.append("Handle %s-%s." % (C.px(hl), C.px(RH)))
+        if S.c[end] > RH:
+            p.bk, p.state = end, "buy zone"
+        _geom(cx, p)
+        return p
+    return None
 
 
 def _vcp(cx, k0, end, P0, L, inner):
@@ -2262,6 +2296,10 @@ def read(S, ctx) -> dict:
     second = None
     strong = cur is not None and cur.long and cur.name not in UNNAMED
     flag = _edge_flag(cx)
+    cwh = _cup_with_edge_handle(cx, pats + inner, flag)      # r17 S5: the flag at the cup's rim is its handle
+    if cwh is not None:
+        cur, flag = cwh, None
+        strong = True
     ihs = _edge_ihs(cx) or _edge_ihs(cx, top_form=True)
     lines = _edge_lines(cx)
     if ihs is not None and gap_inside(S, ihs.k0, ihs.k1) is not None:

@@ -10,6 +10,8 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
       midpoint is no edge W; a W may follow a shallower advance when its left high is near the 52-week high
   S4  a 4-session flag's floor is laid on its own lows (only a flag under 4 sessions reaches back to the pole's
       last lows); the per-session pennant slope test was measured and dropped (gate: it moved bull flags to pennant)
+  S5  a right-edge flag that starts at a cup's rim, stays in its upper half and gives back <= 15% is the cup's HANDLE:
+      one "Cup w/ handle" (pivot = the handle high); a deeper pullback is no handle
 """
 from __future__ import annotations
 
@@ -212,3 +214,23 @@ def test_s4_a_four_session_flag_floor_starts_inside_the_flag():
 
 def test_s4_the_shortest_flags_may_still_reach_back():
     assert P.EF_FLOOR_SHORT == 4 and P.EF_FLOOR_BACK > 0
+
+
+# ---- S5 cup with handle from the edge flag ---------------------------------------------------------------------------
+def test_s5_an_edge_flag_at_the_cup_rim_is_its_handle():
+    S, ctx, res = _run(_bars(_path((100, 150), (80, 25), (80.5, 12), (101, 25), (95, 6), start=50)))
+    _valid(S, ctx, res)
+    m = res["marks"][0]
+    assert m["label"].startswith("Cup w/ handle"), [x["label"] for x in res["marks"]]
+    assert m["detail"]["handle"] is not None
+    assert not any(x["label"].startswith("Flag") for x in res["marks"])
+
+
+def test_s5_a_deep_pullback_at_the_rim_is_no_handle():
+    S, ctx, res = _run(_bars(_path((100, 150), (80, 25), (80.5, 12), (101, 25), (86, 6), start=50)))
+    assert not any(x["label"].startswith("Cup w/ handle") for x in res["marks"])
+
+
+def test_s5_no_flag_no_handle():
+    S, _ = _series(_bars(_path((100, 150), (80, 25), (80.5, 12), (101, 25), (95, 6), start=50)))
+    assert P._cup_with_edge_handle(_cx(S), [], None) is None
