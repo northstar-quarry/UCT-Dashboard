@@ -27,7 +27,7 @@ afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
 describe('the six switches', () => {
   it('are the owner\'s six areas with the plan\'s defaults (S/R, trend, patterns, gaps on; candles, cycle off)', () => {
     expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps'])
-    expect(defaultAreas()).toEqual({ sr: true, trend: true, pattern: true, candle: false, cycle: false, gap: true })
+    expect(defaultAreas()).toEqual({ sr: true, trend: true, pattern: true, candle: true, cycle: true, gap: true })   // owner 12/08: all six on by default
   })
   it('persist: a saved choice is the next load\'s start; a bad stored value falls back to the defaults', () => {
     saveAreas({ ...defaultAreas(), candle: true, gap: false })
