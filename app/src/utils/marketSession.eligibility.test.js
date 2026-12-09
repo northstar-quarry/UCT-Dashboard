@@ -111,8 +111,9 @@ describe('isCurrentEnoughForPaint — the FIRST VISIBLE FRAME gate', () => {
   // (barsBehindFrontier): a tail holding its last bucket is eligible with no fetch; one short of it never fills in.
   test('⭐ market shut → a tail at the last close is eligible (nothing newer exists); one short of it is not', () => {
     const sat = new Date('2026-09-19T12:00:00-04:00').getTime()
-    expect(isCurrentEnoughForPaint(bar('15:55'), '5', { nowMs: sat })).toBe(true)
-    expect(isCurrentEnoughForPaint(bar('10:00'), '5', { nowMs: sat })).toBe(false)
+    const fri = (hhmm) => Math.floor(new Date(`2026-09-18T${hhmm}:00-04:00`).getTime() / 1000)   // the last session: Friday
+    expect(isCurrentEnoughForPaint(fri('15:55'), '5', { nowMs: sat })).toBe(true)
+    expect(isCurrentEnoughForPaint(fri('10:00'), '5', { nowMs: sat })).toBe(false)
   })
 
   test('every intraday timeframe agrees on the MU case — the rule is not per-tf tuned', () => {
