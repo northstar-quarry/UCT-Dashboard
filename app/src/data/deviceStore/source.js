@@ -19,7 +19,7 @@
 // worker) is a dynamic import, started on the first ask. Until it has loaded, peek answers null and
 // read waits for it.
 
-import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState } from './switch'
+import { deviceStoreEnabled, deviceStoreOffReason, deviceStoreKeyState, deviceStoreOffDs } from './switch'
 import { SERVED_TFS, PACK_TFS } from './tfs'
 import { composeServed, sessionBegunSince } from './resample'
 import { deviceFilesMayExist, deviceFilesStaleConfirmed, removeDeviceFiles, whenIdle } from './residue'
@@ -53,6 +53,23 @@ function _load() {
       .catch(_clientUnavailable)
   }
   return _clientP
+}
+
+/**
+ * ⭐ (2026-12-08) THE SWITCH-SPEED REPORT'S `ds` FOR A CHART OF `tf` (the chart's own timeframe code), as one name of
+ * lib/switchSpeed SWITCH_DS: why this page's device store is off (switch.deviceStoreOffDs), 'no-worker' (the client chunk
+ * failed to load), 'unserved' (the device never serves this timeframe), 'starting' (the client not loaded yet), else the
+ * client's own facts (client.dsOf: no-opfs, no-quota, seeding, gap, ready). FIELD DATA ONLY: read by no decision, starts
+ * nothing, asks no worker in the call (hooks/useSymbolHandoff hands it to lib/switchSpeed, which reads it in a frame).
+ */
+export function deviceStoreDs(tf) {
+  const off = deviceStoreOffDs()
+  if (off) return off
+  if (_loadFailures > 0) return 'no-worker'
+  if (!_TFS.has(String(tf))) return 'unserved'
+  const c = _client
+  if (!c) return 'starting'
+  return typeof c.dsOf === 'function' ? c.dsOf(String(tf)) : 'unknown'
 }
 
 /** Columns → the cache's row shape. */
@@ -195,10 +212,21 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.inFlight ? c.inFlight() : 0 } catch { return 0 }
     },
+    /** Diagnostics (2026-12-09): what the worker still owes the page and in which order (client.pendingOps), null before
+     *  the client loaded or from a client without the read. */
+    pendingOps(max) {
+      const c = current()
+      try { return typeof c?.pendingOps === 'function' ? c.pendingOps(max) : null } catch { return null }
+    },
     /** Diagnostics: which file the page's cached device copy of (sym, tf) came from (client.packOf): 'main' | 'ext' | null. */
     packOf(sym, tf) {
       const c = current()
       try { return c?.packOf ? c.packOf(sym, String(tf)) : null } catch { return null }
+    },
+    /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
+    liveTiming() {
+      const c = current()
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) }
     },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */

@@ -114,6 +114,9 @@ function JournalSettings({ settings, api, onClose, opener }) {
 // Ask in your own words. The server turns the question into ONE widget and answers its name and the
 // sentence describing it; nothing is saved or placed until "Add to this board". Every refusal is the
 // server's own sentence (Compass off, today's limit, a question that is no widget).
+// What the numbers under an answer are: the member's own, or (with too few closed trades yet) the engine's examples.
+export const ASK_OWN = 'The numbers are worked out from your own trades.'
+export const ASK_SAMPLE = 'These are example numbers. Yours replace them once you have enough closed trades.'
 export const ASK_FAILED = 'The question could not be answered right now. Try again in a moment.'
 export const ASK_SAVE_FAILED = 'The widget could not be saved. Try again in a moment.'
 function AskBar({ board, api, full, onAdded }) {
@@ -131,7 +134,7 @@ function AskBar({ board, api, full, onAdded }) {
     if (!got.ok || !got.data.plan) { setSaid(got.message || ASK_FAILED); return }
     setSaid('')
     setAnswer({ plan: got.data.plan, name: String(got.data.name || 'My widget'), key: newIdempotencyKey(),
-      summary: typeof got.data.payload?.summary === 'string' ? got.data.payload.summary : '' })
+      summary: typeof got.data.payload?.summary === 'string' ? got.data.payload.summary : '', sample: got.data.payload?.sample === true })
   }
   const add = async () => {
     if (!answer || busy) return
@@ -158,7 +161,7 @@ function AskBar({ board, api, full, onAdded }) {
         <div className={s.card} data-testid="ask-answer">
           <div className={s.row} style={{ cursor: 'default' }}>
             <span className={s.rowText}><span className={s.rowName}>{answer.name}</span>
-              <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} The numbers are worked out from your own trades.</span></span>
+              <span className={s.rowHint}>{answer.summary || 'A widget made from your question.'} {answer.sample ? ASK_SAMPLE : ASK_OWN}</span></span>
           </div>
           <div className={s.askFoot}>
             <button type="button" className={s.quiet} onClick={() => setAnswer(null)}>Not this</button>

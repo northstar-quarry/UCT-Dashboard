@@ -93,6 +93,15 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-09, visual step 13) Pine's barcolor: the chart's own candles recoloured bar by bar
       plots.push(hidden(key, label))
       paints.push({ kind: 'barcolor', title: label, ...packed(key) })
+    } else if (o.type === 'arrow') {
+      // (2026-12-09, visual step 14) Pine's plotarrow: the value (hidden), an up arrow below the bar where it is above 0
+      // and a down arrow above the bar where below, each long in proportion to |value| between minHeight and maxHeight
+      const arrow = { of: key, min: Number.isFinite(o.minHeight) ? o.minHeight : 5, max: Number.isFinite(o.maxHeight) ? o.maxHeight : 100 }
+      plots.push(hidden(key, label),
+        { key: `${key}__up`, label: `${label} up`, color: o.colorUp || '#26A69A', style: 'markers',
+          marker: { shape: 'arrowUp', position: 'belowBar', arrow } },
+        { key: `${key}__down`, label: `${label} down`, color: o.colorDown || '#EF5350', style: 'markers',
+          marker: { shape: 'arrowDown', position: 'aboveBar', arrow } })
     } else if (o.type === 'hline') {
       plots.push({ key, label, style: 'hlines', levels: [o.price], ...(o.color ? { color: o.color } : {}),
         ...(o.lineStyle ? { lineStyle: o.lineStyle } : {}) })

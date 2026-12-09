@@ -46,6 +46,10 @@ export const CARRY_CODES = Object.freeze({
 export function carryoverOn() {
   try { return typeof agentClient.serverCarryover === 'function' && agentClient.serverCarryover() === true } catch { return false }
 }
+/** UCT_AGENT_TARGET_ROLES_ENABLED (config `target_roles`): the same strict reading, for the target-vs-reference check */
+export function targetRolesOn() {
+  try { return typeof agentClient.serverTargetRoles === 'function' && agentClient.serverTargetRoles() === true } catch { return false }
+}
 /** UCT_AGENT_V2_TARGET_CHECK_ENABLED (config `v2_target_check`): null (off) | 'apply' | 'card' — exactly those strings, else off */
 export function v2TargetCheckMode() {
   try {

@@ -118,7 +118,9 @@ STALE_PIVOT_PCT = 0.08       # ... and this share of its price is not drawn as a
 GENERIC_BOX_BARS = 100       # C15b (v11): an unnamed range box longer than this (sessions) ...
 GENERIC_BOX_DEPTH = 30.0     # ... or deeper than this (%) is not drawn
 FOCUS_MAX = 4                # Focus (roadmap item 1): at most 4 items (the base + its pivot are one item) ...
-FOCUS_AREAS = ("sr", "pattern", "gap", "trend")   # ... from these areas only: no candle or cycle ink in Focus
+FOCUS_AREAS = ("sr", "pattern", "gap", "trend", "ref")   # ... from these areas only: no candle or cycle ink in Focus
+FOCUS_REF_ATR = 1.0          # r19 B4 (owner 12/09): Focus draws the one reference line (AVWAP or weekly level) nearest the
+                             # close when it is within this many ATR; the AVWAP behind an "AVWAP reclaim" trigger always
 FOCUS_TREND_MAX = 1          # r13 fix 1: Focus also draws the top-priority trendline (the traders' second most drawn object)
 FOCUS_SUPPORT2_ATR = 1.5     # r13 fix 2: plus a second support (base floor / breakout shelf) this far from every drawn
 FOCUS_SUPPORT2_DEPTH = 0.40  # horizontal and within this share of the close, a structural one first, else the nearest
@@ -1326,7 +1328,7 @@ def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: st
     chosen = []
     for area in C.AREAS:
         if lv[area]:
-            every = list(payload["areas"][area])
+            every = list(payload["areas"].get(area) or [])     # an older payload has no `ref` area
             ms = [m for m in every if K.sens_of(m) <= view_level(area, lv[area], on_set)]
             if area == "gap" and not any("sens" in m for m in every):
                 ms = gap_view_marks(ms, on_set)       # an older payload (no sens): the C13 view rule
@@ -1405,6 +1407,15 @@ def _gap_dist(m: dict, close: float) -> float:
     return 0.0 if lo <= close <= hi else min(abs(close - lo), abs(close - hi))
 
 
+def _ref_price(m: dict) -> Optional[float]:
+    """r19 B4: where a reference line is today: an AVWAP's value on the last session (detail.now), a weekly level's
+    price."""
+    d = m.get("detail") or {}
+    if d.get("kind") == "avwap":
+        return d.get("now") if isinstance(d.get("now"), (int, float)) else None
+    return m.get("price") if isinstance(m.get("price"), (int, float)) else None
+
+
 def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
     """The Focus view (roadmap item 1, owner ruling D2: selectable, default unchanged): at most FOCUS_MAX items, in
     this order, each only when its area is switched on and no item already drawn says the same price:
@@ -1419,7 +1430,9 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
     every drawn horizontal and within FOCUS_SUPPORT2_DEPTH of the close, a structural one (detail.structural) first,
     else the nearest. Plus the unfilled gaps within FOCUS_GAP_ATR of the close (at most FOCUS_GAPS_MAX, nearest first, no
     slivers). Candles and cycle get no ink here: candle_now / cycle_now go to the now chip. The reference for the
-    client's focusMarks (chartIqPlan.js); the two must agree."""
+    client's focusMarks (chartIqPlan.js); the two must agree.
+    r19 B4: the ref area joins Focus. The AVWAP behind an "AVWAP reclaim" trigger is the trigger item (2.); else the one
+    reference line nearest the close within FOCUS_REF_ATR is drawn, outside the FOCUS_MAX items."""
     A = default_areas(payload.get("areas"))         # v6.13: the default level's marks (all the gaps, as before)
     # r15 H8: a level held over from yesterday (sr.hold_identity, detail.held) is Full-view continuity, not a Focus pick
     A["sr"] = [m for m in A.get("sr") or [] if not (m.get("detail") or {}).get("held")]
@@ -1488,6 +1501,12 @@ def focus_marks(payload: dict, on=C.DEFAULT_AREAS) -> list:
         if cand:
             struct2 = [m for m in cand if (m.get("detail") or {}).get("structural")]
             marks.append(max(struct2 or cand, key=near_price))
+    if "ref" in on and not any(m.get("area") == "ref" for m in marks):
+        # r19 B4: the one reference line nearest the close, within FOCUS_REF_ATR (an AVWAP's price is today's value)
+        near = [(abs(p - close), i, m) for i, m in enumerate(A.get("ref") or []) for p in (_ref_price(m),) if p is not None]
+        best = min(near, default=None)
+        if best is not None and best[0] <= FOCUS_REF_ATR * atr:
+            marks.append(best[2])
     if "gap" in on:
         gaps = [m for m in A.get("gap") or [] if not (m.get("detail") or {}).get("sliver")
                 and m.get("lo") is not None and _gap_dist(m, close) <= FOCUS_GAP_ATR * atr]
@@ -1520,6 +1539,33 @@ def build_plan(payload: dict, debug: Optional[dict] = None) -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------------------------------------------- payload
+
+def build_ref(S, ctx, areas: dict, dates: set, debug: Optional[dict], extras_raw: Optional[dict] = None) -> list:
+    """r19 B3: the reference lines (v6/ref.py) into areas["ref"] (in place, validated and capped; a weekly level a drawn
+    S/R level holds joins it there instead). Returns the ref extras (level 4). Never raises: a failure ships no lines."""
+    mod = area_module("ref")
+    build = getattr(mod, "build", None) if mod is not None else None
+    if build is None or S.n < C.FLOORS["ref"]:
+        return []
+    try:
+        rb = build(S, ctx, areas, extras_raw)
+        areas["ref"] = _cap("ref", _valid("ref", [plain(m) for m in rb.get("marks") or []], ctx.asof, dates, debug),
+                            debug)
+        extra = _valid("ref", [plain(m) for m in rb.get("extra") or []], ctx.asof, dates, debug)
+        for m in areas["ref"]:
+            m.pop("sens", None)
+        return extra
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: ref failed for %s %s", ctx.ticker, ctx.asof)
+        if debug is not None:
+            debug.setdefault("errors", []).append("ref: %s: %s" % (type(e).__name__, e))
+        return []
+
+
+def _facts_sep() -> str:
+    from . import facts as _facts
+    return _facts.SEP
+
 
 def _empty(ticker: str, bars: list, notice: Optional[str]) -> dict:
     last = bars[-1]["t"] if bars else None
@@ -1590,6 +1636,7 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
         if dbg is not None:
             dbg.setdefault("errors", []).append("compose: %s: %s" % (type(e).__name__, e))
 
+    ref_extra = build_ref(S, ctx, areas, dates, dbg, extras_raw)   # r19 B3: AVWAP + weekly levels (read the finished areas)
     cyc_now = results["cycle"]["now"] if isinstance(results["cycle"]["now"], dict) else None
     can_now = results["candle"]["now"] if isinstance(results["candle"]["now"], dict) else None
     notes = []
@@ -1628,10 +1675,39 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     if pl is not None:
         payload["plan"] = pl
     extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)
+    extras["ref"] = ref_extra               # the ref area's own level-4 weekly level (it is built after the cross-area pass)
     ev_keep, ev_bumped = biggest_event(areas, S, ctx)
     demoted = declutter(areas, [b["t"] for b in raw], pl, keep=ev_keep)
     demoted["pattern"] = ev_bumped + demoted.get("pattern", [])
     payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
+    try:                                    # r19 B2: the health marks (dated holding facts) into the cycle area
+        from . import health as _health
+        hb = _health.build(S, ctx, payload["areas"])
+        good = [m for m in hb["marks"] if not K.validate_mark(m, ctx.asof, dates)]
+        moved = hb.get("moved") or {}
+        cyc = []
+        for m in payload["areas"]["cycle"]:
+            if m["id"] in moved:
+                if moved[m["id"]] is None:
+                    continue                # level-5 history pushed off by a health mark
+                m = dict(m, sens=moved[m["id"]])
+            cyc.append(m)
+        payload["areas"]["cycle"] = cyc + good
+        if moved:
+            _prune_yields(payload["areas"])
+        f = payload.get("facts")
+        if isinstance(f, dict):
+            f["health"] = hb["events"]
+            if hb["item"]:
+                items = [i for i in f.get("items") or [] if i.get("key") != "health"]
+                at = next((i for i, x in enumerate(items) if x.get("key") == "tight"), len(items))
+                items.insert(at, {"key": "health", "text": hb["item"]})
+                f["items"] = items
+                f["line"] = _facts_sep().join(i["text"] for i in items)
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: health failed for %s %s", ticker, ctx.asof)
+        if dbg is not None:
+            dbg.setdefault("errors", []).append("health: %s: %s" % (type(e).__name__, e))
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
     if probs:

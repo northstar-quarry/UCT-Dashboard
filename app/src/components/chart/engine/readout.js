@@ -109,6 +109,25 @@ import { endLabelChipModel } from './endLabel'
 import { inputsAsRead } from './legacyInputs'
 import { identityTextFor } from './defSchema'
 import { plotHiddenAt } from './knobBind.js'
+import { plotPrecisionOverride, plotValueFormatOverride } from './presentation'
+
+/** ⭐ visual step 12 — the chip reads a member's per-output Decimals and Format (the settings
+ *  panel's `presentation.plots[key]`), as the axis and the crosshair do (`presentedPlot`). */
+function withMemberLegend(plot, inst) {
+  if (!plot || !plot.legend || !inst) return plot
+  const dec = plotPrecisionOverride(inst, plot)
+  const fmtChoice = plotValueFormatOverride(inst, plot)
+  if (dec === null && fmtChoice === null) return plot
+  const legend = { ...plot.legend }
+  if (dec !== null) legend.decimals = dec
+  if (fmtChoice !== null) {
+    delete legend.compact
+    delete legend.percent
+    if (fmtChoice === 'volume') legend.compact = true
+    if (fmtChoice === 'percent') legend.percent = true
+  }
+  return { ...plot, legend }
+}
 
 /** LWC's own default when a plot declares no `legend.decimals`. Two, because
  *  that is `seriesOptionsDefaults.priceFormat.precision` and a chip with no
@@ -231,6 +250,8 @@ export function chipValueText(chip) {
     return typeof chip.observation === 'string' && chip.observation ? `${text} · ${chip.observation}` : text
   }
   if (chip.compact === true) return compactValue(chip.value)
+  // ⭐ visual step 12 — an output a member reads as a percent (its value is already in percent units)
+  if (chip.percent === true) return `${chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)}%`
   return chip.value.toFixed(Number.isInteger(chip.decimals) ? chip.decimals : DEFAULT_DECIMALS)
 }
 
@@ -564,7 +585,8 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     if (!e || !e.series) continue
     const def = get(e.defId)
     if (!def) continue
-    const plot = (def.plots || []).find(p => p && p.key === e.plotKey)
+    const plot = withMemberLegend((def.plots || []).find(p => p && p.key === e.plotKey),
+      (Array.isArray(instances) ? instances : []).find((i) => i && e.instanceId && i.instanceId === e.instanceId))
     // No `legend` block at all ⇒ no chip. Emitting an undeclared chip here would
     // put a second, differently-formatted line into the readout for any plot
     // whose author never asked for one.
@@ -618,6 +640,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     const decimals = Number.isInteger(plot.legend.decimals) ? plot.legend.decimals : DEFAULT_DECIMALS
     // ⭐ THE DECLARATION TRAVELS WITH THE CHIP — see `chipValueText`.
     const compact = plot.legend.compact === true
+    const percent = plot.legend.percent === true
     // ⭐ F3 — and so does `showValue: false` (`valueHidden`): the chip keeps its
     // `value` (the line-end tag and the info-value reader still read the number),
     // and every surface that prints through `chipValueText` prints nothing.
@@ -648,11 +671,12 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       color: resolved,
       decimals,
       compact,
+      ...(percent ? { percent: true } : {}),
       ...(format ? { format } : {}),
       ...(observation ? { observation } : {}),
       ...(valueHidden ? { valueHidden: true } : {}),
       value,
-      text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, format, observation })}`,
+      text: valueHidden ? label : `${label} ${chipValueText({ value, decimals, compact, percent, format, observation })}`,
       ...(frameSuffix ? { frameSuffix } : {}),
     })
     inputsByChip.set(out.length - 1, inputs)
@@ -1095,7 +1119,8 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     const instHidden = inst.hidden === true
     const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
 
-    for (const plot of (def.plots || [])) {
+    for (const rawPlot of (def.plots || [])) {
+      const plot = withMemberLegend(rawPlot, inst)
       if (!plot || !plot.legend || plot.legend.hide === true) continue
       // ⛔⛔ A PLOT-LEVEL `hidden` IS HIDDEN TOO, and reading only the INSTANCE's
       // flag was a real member-visible bug.
@@ -1129,6 +1154,7 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
         color: resolvePlotColor(plot, inputs, def, chipThemeOf(opts)),
         decimals: Number.isInteger(plot.legend.decimals) ? plot.legend.decimals : DEFAULT_DECIMALS,
         compact: plot.legend.compact === true,
+        ...(plot.legend.percent === true ? { percent: true } : {}),
         value: null,
         hidden: isHidden,
         // ⭐⭐ DID THIS PLOT COMPUTE ANYTHING? MEASURED, A VISIBLE INDICATOR THAT

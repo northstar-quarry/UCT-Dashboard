@@ -447,7 +447,11 @@ function precisionFor(plot) {
  */
 function priceFormatFor(plot) {
   const precision = precisionFor(plot)
-  return { type: 'price', precision, minMove: Number(`1e-${precision}`) }
+  // ⭐ visual step 12 — a member's per-output value format: LWC's own volume (K / M / B) and
+  // percent (`%`) formatters, at the same precision and step
+  const vf = plot && plot.valueFormat
+  const type = vf === 'volume' || vf === 'percent' ? vf : 'price'
+  return { type, precision, minMove: Number(`1e-${precision}`) }
 }
 
 /** The engine's own default line width. NOT LWC's (which is 3): every indicator

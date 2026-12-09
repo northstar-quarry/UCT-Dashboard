@@ -224,7 +224,8 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
         from api.services.chart_iq import pack_v6
         hit = await run_in_threadpool(pack_v6.get, sym)
         if hit:
-            res = hit
+            # r19 B4: the market / group / leaders chips come from what THIS server holds, not the build PC
+            res = await run_in_threadpool(pipeline.v6_rehold, hit, sym, True)
             served = "pack"
             _CACHE.set(key, res, ttl=900)
     if res is None:

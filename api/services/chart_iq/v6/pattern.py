@@ -223,6 +223,13 @@ IHS2_ON = True
 HS2_LOOK, HS2_RECENT, HS2_MIN = 160, 20, 30
 HS2_PRIOR = 0.12
 HS2_NECK_UP, HS2_NECK_DN = 0.02, 0.05
+# r19 B4 (owner 12/09, ADNT 10/2024 drew an H&S top on a 12% bounce): a top needs a real uptrend into its left shoulder,
+# an advance of HS_PRIOR_ADV+ from the lowest low of the HS_PRIOR_LOOK sessions before it, or the shoulder over a 200-day
+# that rose over the HS_PRIOR_RISE sessions before. One that fails ships at level 5 (Pattern.weak). The inverse keeps its
+# own prior-decline tests (a 25% rule there halved the traders' drawn inverse H&S at level 3).
+HS_PRIOR_ADV = 0.25
+HS_PRIOR_LOOK = 60
+HS_PRIOR_RISE = 22
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
 IH_LOOK, IH_GAP, IH_SIDE = 80, 8, 45   # inverse H&S: the head in the last 16 weeks, 8+ sessions back; the left side 9w
 IH_RALLY = 0.04                  # ... a 4%+ rally from the left shoulder to the first neckline peak
@@ -372,6 +379,7 @@ class Pattern:
     clean: bool = True
     peak_gain: float = 0.0
     fail_k: Optional[int] = None
+    weak: bool = False              # r19 B4: failed a strictness rule (H&S prior move); drawn at sensitivity 5 only
 
     @property
     def depth(self) -> float:
@@ -1133,13 +1141,50 @@ def _pullbacks(cx: _Ctx) -> list:
     return res
 
 
-def _stage(S, bases: list) -> None:
+BEAR_DD = 0.15                   # r19 B2: a market close this far under its 52-week high close is a bear leg ...
+BEAR_LOOK = 252                  # ... (SPY's held closes, ctx.opts["market"]); the next base counts from 1 again
+
+
+def bear_bars(S, ctx) -> set:
+    """r19 B2: the sessions (indexes of S) on which the market (SPY's closes routed in ctx.opts["market"]["closes"],
+    {date: close}) closed BEAR_DD+ under its own 252-session high close. Empty when the market is not held (the lab's
+    bars-only runs) or the chart is SPY's own (its bars are the market)."""
+    opts = getattr(ctx, "opts", None) or {}
+    mk = opts.get("market")
+    closes = mk.get("closes") if isinstance(mk, dict) else None
+    if not isinstance(closes, dict) or not closes:
+        return set()
+    days = sorted(closes)
+    from collections import deque
+    out_days = set()
+    dq = deque()                     # monotonic max over the last BEAR_LOOK closes
+    for i, d in enumerate(days):
+        c = closes[d]
+        while dq and closes[days[dq[-1]]] <= c:
+            dq.pop()
+        dq.append(i)
+        if dq[0] <= i - BEAR_LOOK:
+            dq.popleft()
+        top = closes[days[dq[0]]]
+        if top > 0 and c <= top * (1 - BEAR_DD):
+            out_days.add(d)
+    return {k for k in range(S.n) if S.t(k) in out_days}
+
+
+def _stage(S, bases: list, bear: Optional[set] = None) -> None:
     """IBD base count over the long bases, oldest first: a base after a breakout that worked (+20%) counts one more; a
     base whose low undercuts the prior base's low resets to 1; a base after a breakout that did not work keeps the count
-    (base on base). The first base is 1 only when it comes out of a 35%+ decline (or is an IPO base); else unknown."""
+    (base on base). The first base is 1 only when it comes out of a 35%+ decline (or is an IPO base); else unknown.
+    r19 B2: a bear leg in the market (`bear`, bear_bars) after the prior base ended and before this one ends restarts
+    the count at 1 (a base built in or out of a bear market is a first-stage base)."""
     prev = None
+    bear = bear or set()
     for b in bases:
         if not b.long:
+            continue
+        if prev is not None and bear and any(prev.k1 < j <= b.k1 for j in bear):
+            b.stage = 1
+            prev = b
             continue
         if prev is None:
             a = max(0, b.k0 - 250)
@@ -1703,6 +1748,19 @@ def _coarse_swings(S, back: int) -> list:
     return out
 
 
+def _hs_prior_ok(S, ls: int, top: bool) -> bool:
+    """r19 B4: the move into a head and shoulders' left shoulder (session `ls`, real series) is a trend, not a bounce."""
+    a = max(0, ls - HS_PRIOR_LOOK)
+    if top:
+        lo = min(S.l[a:ls]) if ls - a >= 10 else None
+        if lo and S.h[ls] / lo - 1 >= HS_PRIOR_ADV:
+            return True
+        m, m0 = S.s200[ls], (S.s200[ls - HS_PRIOR_RISE] if ls >= HS_PRIOR_RISE else None)
+        return bool(m and m0 and S.c[ls] > m and m > m0)
+    return True       # r19 B4 gate (12/09): the inverse keeps its own prior-decline tests (IH_PRIOR / HS2_PRIOR); a 25%
+                      # rule cut the traders' drawn inverse H&S in half at level 3 (26.4% -> 13.9%)
+
+
 def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
     """r18 S2: a head and shoulders (top) or an inverse one on the coarse swings (HS2_*). The neckline runs through the
     two troughs (peaks); it is the breakdown (breakout) level. A right shoulder on lighter volume than the left is said."""
@@ -1730,6 +1788,7 @@ def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
         ratio = (rs[0] - hd[0]) / max(1, hd[0] - ls[0])
         if head < HS_HEAD or abs(ls[1] - rs[1]) / max(ls[1], rs[1]) > HS_SHOULDER or prior < HS2_PRIOR or                 not (HS_SYM[0] <= ratio <= HS_SYM[1]):
             return None
+        weak = not _hs_prior_ok(S, ls[0], top)      # r19 B4: no real trend into it -> level 5 only, not dropped
         sl = (t2[1] - t1[1]) / (t2[0] - t1[0])
         neck = lambda k: t1[1] + sl * (k - t1[0])          # noqa: E731
         if (top and S.c[end] > neck(end) * (1 + HS2_NECK_UP)) or (not top and S.c[end] < neck(end) * (1 - HS2_NECK_DN)):
@@ -1745,6 +1804,7 @@ def _coarse_hs(cx: _Ctx, top: bool) -> Optional[Pattern]:
                     pivot=neck(end), pivot_k=t2[0], low=min(x[1] for x in q), low_k=min(q, key=lambda x: x[1])[0],
                     shape="w", long=False, role="bear" if top else "bull")
         p.bk = bk
+        p.weak = weak
         p.state = ("broke down" if top else "buy zone") if bk is not None else "forming"
         p.pts = [(x[0], x[1]) for x in q]
         p.path = [(x[0], x[1]) for x in q] + [(end, neck(end))]
@@ -2101,6 +2161,7 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
     # a prior decline into the left shoulder
     if 1 - L1 / max(S.h[max(0, ls - 60):ls + 1]) < IH_PRIOR:
         return None
+    weak = not _hs_prior_ok(cx.S, ls, top_form)       # r19 B4: level 5 only, not dropped
     bk = next((j for j in range(n2 + 1, n) if S.c[j] > nl(j)), None)
     if bk is not None and bk < n - HS_RECENT:
         return None
@@ -2119,6 +2180,7 @@ def _edge_ihs(cx: _Ctx, top_form: bool = False) -> Optional[Pattern]:
                 pivot_k=n2, low=min(ps), low_k=min(pts, key=lambda q: q[1])[0], shape="w", long=False,
                 role="bear" if top_form else "bull")
     p.bk = bk
+    p.weak = weak
     p.state = ("broke down" if top_form else "buy zone") if bk is not None else "forming"
     p.pts = pts
     p.path = list(pts) + ([(end, cx.S.c[end])] if rs < end else [])
@@ -2161,7 +2223,19 @@ def _edge_flat_top(cx: _Ctx) -> Optional[Pattern]:
 
 # ---- catalysts ------------------------------------------------------------------------------------------------------
 def _suspects(S) -> set:
-    """Sessions whose opening gap is implausible for the stock (a split not adjusted, a bad print): never a catalyst."""
+    """Sessions whose opening gap is implausible for the stock (a split not adjusted, a bad print): never a catalyst.
+    Memoised on the Series (r19 B3: the reference lines read it too; a Series is one chart's immutable bars)."""
+    memo = getattr(S, "_ciq_suspects", None)
+    if memo is None:
+        memo = _suspects_raw(S)
+        try:
+            S._ciq_suspects = memo
+        except AttributeError:      # a frozen Series: no memo, same answer
+            pass
+    return memo
+
+
+def _suspects_raw(S) -> set:
     out = set()
     for j in range(1, S.n):
         if S.c[j - 1] <= 0:
@@ -2232,6 +2306,21 @@ def _quarter_partner(S, cal: dict, k: int) -> bool:
 
 
 def _events(S, ctx) -> list:
+    """_events_raw memoised on the Series for one earnings list (r19 B3: the reference lines anchor on the same
+    catalysts the pattern area names; one reading, never two)."""
+    key = id((getattr(ctx, "opts", None) or {}).get("earnings"))
+    memo = getattr(S, "_ciq_events", None)
+    if memo is not None and memo[0] == key:
+        return memo[1]
+    out = _events_raw(S, ctx)
+    try:
+        S._ciq_events = (key, out)
+    except AttributeError:
+        pass
+    return out
+
+
+def _events_raw(S, ctx) -> list:
     """Catalyst sessions: [{k, gap, vm, kind: PEG|ER Gapper|ER gap down|HVE, earnings: confirmed|inferred|None, hve,
     upper, held}]. PEG = an earnings gap up 4%+ on 2x+ volume closing in the upper half and up on the day (the gap
     area's PEG rule); ER Gapper = any other earnings gap UP; ER gap down = an earnings gap down; HVE = the highest
@@ -2561,7 +2650,7 @@ def read(S, ctx) -> dict:
         pats.append(a)
     pats.sort(key=lambda p: p.k0)
     _base_on_base(S, pats)
-    _stage(S, pats)
+    _stage(S, pats, bear_bars(S, ctx))
     # inside a past UNNAMED range (a deep Base or a loose Consolidation) the market often traded a tighter, named base
     # on its right side first (PLUG 2026: the Feb-Mar base under the 11/2025 high launched the run; PLTR: the PEG flag
     # in August). Those are drawn in the history too (never counted: the count follows the outer walk).
@@ -2630,7 +2719,15 @@ def read(S, ctx) -> dict:
     if cwh is not None:
         cur, flag = cwh, None
         strong = True
-    ihs = _edge_ihs(cx) or _edge_ihs(cx, top_form=True)
+    weak_pats = []                                    # r19 B4: shapes that failed a strictness rule -> level 5
+    ihs = None
+    for _top in (False, True):
+        _h = _edge_ihs(cx, top_form=_top)
+        if _h is not None and _h.weak:
+            weak_pats.append(_h)
+        elif _h is not None:
+            ihs = _h
+            break
     lines = _edge_lines(cx)
     if ihs is not None and gap_inside(S, ihs.k0, ihs.k1) is not None:
         ihs = None                                    # r16 N3: no H&S across a catalyst gap
@@ -2698,6 +2795,9 @@ def read(S, ctx) -> dict:
         bc = [p for p in classic if p.role == "bear" and p.state != "failed" and p.name in BEAR_SECOND]
         if HS2_ON and not any(p.name == "H&S top" for p in bc + [cur, second] if p is not None):
             hs2 = _coarse_hs(cx, True)
+            if hs2 is not None and hs2.weak:
+                weak_pats.append(hs2)
+                hs2 = None
             if hs2 is not None and gap_inside(S, hs2.k0, hs2.k1) is None:
                 bc.append(hs2)
         if RW_ON and not any(f is not None and f.name == "Rising wedge" for f in (cur, second)):
@@ -2720,6 +2820,9 @@ def read(S, ctx) -> dict:
     # otherwise (beside a bull base on the same sessions it ships at level 4: one current shape per span)
     if HS2_ON and IHS2_ON and not any(f is not None and f.name == "Inverse H&S" for f in (cur, second)):
         ih2 = _coarse_hs(cx, False)
+        if ih2 is not None and ih2.weak:
+            weak_pats.append(ih2)
+            ih2 = None
         if ih2 is not None and gap_inside(S, ih2.k0, ih2.k1) is None:
             if cur is None:
                 cur = ih2
@@ -2795,7 +2898,7 @@ def read(S, ctx) -> dict:
     exh = G.exhaustion_gaps(S) if EXHAUSTION_ON else []
     return {"cur": cur, "hist": hist, "events": eps_win, "setup": setup, "downtrend": downtrend, "stage4": stage4,
             "note": note, "prior": prior, "all": pats, "second": second, "hist_extra": hist_extra, "down_far": down_far,
-            "failed_bo": failed_bo, "slingshot": sling, "twt": twt, "exhaustion": exh[-1] if exh else None}
+            "failed_bo": failed_bo, "slingshot": sling, "weak": weak_pats, "twt": twt, "exhaustion": exh[-1] if exh else None}
 
 
 # ---- the marks ------------------------------------------------------------------------------------------------------
@@ -2860,6 +2963,19 @@ def _counted(p: Pattern) -> bool:
     return bool(p.stage) and p.long and p.name not in UNNAMED and p.depth <= DEPTH_MAX
 
 
+def _life(S, p: Pattern, current: bool) -> Optional[dict]:
+    """r19 B2 item 8: facts.life for a shape: the current pattern's live steps, a past base's ending (failed, extended
+    when it worked, else expired BREAKOUT_RECENT sessions after its breakout, the day it left the current read)."""
+    if p.role != "bull":
+        return None
+    if current:
+        return F.life(S, p.bk, p.pivot, p.state, p.fail_k, k0=p.k0)
+    exp = None
+    if p.bk is not None and p.state not in ("failed", "worked") and p.bk + BREAKOUT_RECENT < S.n:
+        exp = p.bk + BREAKOUT_RECENT
+    return F.life(S, p.bk, p.pivot, p.state, p.fail_k, k0=p.k0, expired_k=exp)
+
+
 def _path_json(S, path):
     return [{"d": S.t(k), "p": C.rp(p)} for k, p in path]
 
@@ -2917,6 +3033,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
               "breakout_d": d(p.bk) if p.bk is not None else None, "buy_zone": buy_zone(p) if current else None,
               "fail_d": d(p.fail_k) if p.fail_k is not None else None,
               "base_count": p.stage if _counted(p) else None, "contractions": p.contractions or None,
+              "life": _life(S, p, current),
               "clean": p.clean, "path": _path_json(S, _clip(p, ctx.w0) if not p.lines else p.path),
               "draw": ("bracket" if getattr(p, "rect", False) else "u" if p.shape == "bowl" else
                        "w" if p.name == "Double bottom" else "lines" if p.lines else "legs"),
@@ -2970,17 +3087,22 @@ def _pivot_mark(S, ctx, p: Pattern, absorbed_prior: Optional[Pattern]) -> dict:
     if p.role == "bull":
         bo = F.breakout(S, p.bk, p.pivot, F.rs_nh_dates(ctx.opts)) if p.bk is not None else None
         ps = F.pivot_state(S, p.bk, p.pivot, p.state, p.fail_k)
+        lf = F.life(S, p.bk, p.pivot, p.state, p.fail_k, k0=p.k0)
         if bo is not None:
             extra.insert(0, F.breakout_text(bo, ref=ctx.asof))
     text = _fit(text, extra)
     word = "Pivot" if p.role == "bull" else "Breakdown"
     since = (" since %s" % _md(S, S.idx()[ps["since"]], ctx)) if ps and ps.get("since") and ps["state"] != "active" else ""
+    # r19 B2 item 8: "a refit gets a new id" was built (the anchor bar, pivot_k, in the id) and MEASURED: on the two
+    # 100-stock rotations it added 11 on-off-on flickers each (NET, CRWV, HOOD, URI, NEM, ENTG: fits that alternate
+    # between two anchor bars day to day), so the id stays the base start and the anchor bar is detail.pivot_d. The
+    # alternating fit itself is the defect to fix (pattern hysteresis), not the id.
     return K.mark(AREA, "pivot", "pivot", C.pivot_label(p.pivot), anchors=("pivot", S.t(p.k0)),
                   priority=PRIORITY["pivot"], status=STATUS.get(p.state, "active"),
                   hover_title=("%s %s · %s%s" % (word, C.px(p.pivot), p.state, since))[:K.HOVER_TITLE_MAX],
                   hover_text=text,
                   detail={"state": p.state, "buy_zone": bz, "role": p.role, "pivot_d": S.t(p.pivot_k),
-                          "breakout": bo, "pivot_state": ps},
+                          "breakout": bo, "pivot_state": ps, "life": lf if p.role == "bull" else None},
                   price=p.pivot, d0=S.t(max(p.pivot_k, S.n - 1 - PIVOT_STUB)), d1=None)
 
 
@@ -3220,6 +3342,27 @@ def find(S, ctx, prev=None) -> dict:
         seen.add(m["id"])
         m["priority"] = max(10, min(m["priority"], SENS_PRIORITY) - 4 * i)
         m["sens"] = lvl
+        extra.append(m)
+    for p in r.get("weak") or []:
+        # r19 B4: an H&S without the 25% move into it: level 5 only, said in the hover (never the default read)
+        if gap_inside(S, p.k0, p.k1) is not None:
+            continue
+        try:
+            today_state(S, p)
+            name_guard(p)
+            m = _shape_mark(S, ctx, p, True)
+        except Exception:  # noqa: BLE001  an extra is optional
+            continue
+        if m["id"] in seen:
+            continue
+        seen.add(m["id"])
+        h = dict(m.get("hover") or {})
+        _t = (h.get("text", "") + " No 25% move into it: a weaker read.").strip()
+        h["text"] = _t if len(_t) <= K.HOVER_TEXT_MAX else "No 25% move into it: a weaker read. " + h.get("text", "")[:100]
+        h["text"] = h["text"][:K.HOVER_TEXT_MAX]
+        m["hover"] = h
+        m["priority"] = max(10, SENS_PRIORITY - 8)
+        m["sens"] = 5
         extra.append(m)
     if r.get("down_far") is not None:
         # r16 N2: a bull pattern forming far under its pivot in a downtrend ships at level 4 only

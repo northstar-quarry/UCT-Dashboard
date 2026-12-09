@@ -190,3 +190,81 @@ def test_split_end_to_end(env):
     assert rows[0]["shares"] == 90
     assert rows[0]["entry_price"] == 10.0  # $1 basis × 10 after reverse split
     assert out["openPositions"] == []
+
+
+# ── a provisional fill becomes the official trade: the member's work follows it (workspace 1d) ──
+
+def _row(where="1=1"):
+    conn = auth_db.get_connection()
+    try:
+        return [dict(r) for r in conn.execute(f"SELECT * FROM j2_trades WHERE user_id='u1' AND {where} ORDER BY symbol")]
+    finally:
+        conn.close()
+
+
+def _exec(sql, args=()):
+    conn = auth_db.get_connection()
+    try:
+        conn.execute(sql, args); conn.commit()
+    finally:
+        conn.close()
+
+
+def test_the_official_trade_keeps_the_id_and_the_members_work_of_the_provisional_one(env):
+    prov = [_act("i1", "BUY", "AAPL", 10, 100, "2026-04-01"), _act("i2", "SELL", "AAPL", 10, 110.00, "2026-04-02"),
+            _act("i3", "BUY", "MSFT", 5, 50, "2026-04-01"), _act("i4", "SELL", "MSFT", 5, 55, "2026-04-02")]
+    reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], prov, env["settings"])
+    aapl, msft = _row()
+    _exec("UPDATE j2_trades SET setup='VCP', notes='held the 10 day', mistake_tags='[\"late\"]', "
+          "original_stop=97.0, r_multiple=3.33, analytics_excluded=1, analytics_excluded_reason='manual' WHERE id=?",
+          (aapl["id"],))
+    # the official record: AAPL's exit price differs by a cent, MSFT's fill was voided
+    real = [_act("a1", "BUY", "AAPL", 10, 100, "2026-04-01"), _act("a2", "SELL", "AAPL", 10, 110.01, "2026-04-02")]
+    out = reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], real, env["settings"])
+    assert out["prunedTrades"] == 2
+    rows = _row()
+    assert len(rows) == 1                                           # MSFT gone, no AAPL twin
+    t = rows[0]
+    assert t["id"] == aapl["id"] and t["created_at"] == aapl["created_at"]   # reviews and links still point here
+    assert t["external_id"] != aapl["external_id"] and t["exit_price"] == 110.01   # the broker's facts are the new ones
+    assert (t["setup"], t["notes"], t["mistake_tags"]) == ("VCP", "held the 10 day", '["late"]')
+    assert (t["original_stop"], t["r_multiple"]) == (97.0, 3.33)
+    assert (t["analytics_excluded"], t["analytics_excluded_reason"]) == (1, "manual")
+    assert msft["id"] not in {r["id"] for r in rows}
+
+
+def test_a_replacement_is_used_once_and_never_one_of_another_day_size_or_already_written_on(env):
+    prov = [_act("i1", "BUY", "AAPL", 10, 100, "2026-04-01"), _act("i2", "SELL", "AAPL", 10, 110, "2026-04-02"),
+            _act("i3", "BUY", "AAPL", 10, 101, "2026-04-01"), _act("i4", "SELL", "AAPL", 10, 111, "2026-04-02")]
+    reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], prov, env["settings"])
+    first, second = sorted(_row(), key=lambda r: r["entry_price"])
+    _exec("UPDATE j2_trades SET setup='A' WHERE id=?", (first["id"],))
+    _exec("UPDATE j2_trades SET setup='B' WHERE id=?", (second["id"],))
+    # one official trade of the same day and size, one of another size: only ONE of the two is carried
+    real = [_act("a1", "BUY", "AAPL", 10, 100.5, "2026-04-01"), _act("a2", "SELL", "AAPL", 10, 110.5, "2026-04-02"),
+            _act("a3", "BUY", "AAPL", 7, 101, "2026-04-01"), _act("a4", "SELL", "AAPL", 7, 111, "2026-04-02")]
+    reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], real, env["settings"])
+    rows = _row()
+    assert sorted(r["shares"] for r in rows) == [7, 10]
+    ten = [r for r in rows if r["shares"] == 10][0]
+    seven = [r for r in rows if r["shares"] == 7][0]
+    assert ten["id"] in (first["id"], second["id"]) and ten["setup"] in ("A", "B")
+    assert seven["id"] not in (first["id"], second["id"]) and not seven["setup"]
+    # a placeholder stop (the entry price) never travels: the new row keeps its own
+    assert ten["original_stop"] == ten["entry_price"] == 100.5
+
+
+def test_a_trade_of_another_day_or_one_the_member_already_wrote_on_is_never_the_replacement(env):
+    keep = [_act("k1", "BUY", "AAPL", 10, 100, "2026-04-01"), _act("k2", "SELL", "AAPL", 10, 110, "2026-04-02")]
+    gone = [_act("i3", "BUY", "AAPL", 10, 101, "2026-04-01"), _act("i4", "SELL", "AAPL", 10, 111, "2026-04-02")]
+    reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], keep + gone, env["settings"])
+    kept, old = sorted(_row(), key=lambda r: r["entry_price"])
+    _exec("UPDATE j2_trades SET setup='KEEP' WHERE id=?", (kept["id"],))
+    _exec("UPDATE j2_trades SET setup='OLD' WHERE id=?", (old["id"],))
+    # `gone` was voided; a new AAPL trade of the same size closes four days later
+    later = [_act("a5", "BUY", "AAPL", 10, 101, "2026-04-03"), _act("a6", "SELL", "AAPL", 10, 111, "2026-04-06")]
+    reconstruct.reconstruct_account("u1", "ba1", env["acct_id"], keep + later, env["settings"])
+    rows = {r["exit_date"][:10]: r for r in _row()}
+    assert len(rows) == 2 and old["id"] not in {r["id"] for r in rows.values()}
+    assert (rows["2026-04-02"]["id"], rows["2026-04-02"]["setup"]) == (kept["id"], "KEEP")
+    assert not rows["2026-04-06"]["setup"]

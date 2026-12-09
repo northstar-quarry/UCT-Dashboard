@@ -454,7 +454,7 @@ const VALUE_CH = {
 function valueCh(col) {
   if (!col) return 5
   if (VALUE_CH[col.key] != null) return VALUE_CH[col.key]
-  if (col.custom) return col.measure === 'net' || col.measure === 'median' || col.measure === 'mean' ? 6 : 5
+  if (col.custom) return col.ch ?? (col.measure === 'net' || col.measure === 'median' || col.measure === 'mean' ? 6 : 5)
   if (col.fmt === fmtPct) return 5          // 100.0
   // Counts: a count of stocks can never exceed the universe (~2,700 names), so the
   // widest is four digits and a comma, "0,000" — 5ch, not a 6ch "00,000".

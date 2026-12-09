@@ -137,6 +137,77 @@ def pivot_state(S, bk: Optional[int], pivot: float, state: str, fail_k: Optional
     return {"state": state, "since": None}
 
 
+# ---- life stage (r19 B2 item 8) -------------------------------------------------------------------------------------------
+# One pattern's life with the date of each step: forming -> actionable -> triggered -> working | extended -> failed /
+# expired. Built ON pivot_state (one reading of the close against the pivot, never a second one): the post-breakout
+# step is pivot_state's, and its date is pivot_state's `since`.
+ACTIONABLE = 0.05          # forming with the close within 5% under the pivot: in reach, actionable
+TRIGGER_DAYS = 2           # the breakout session and the next one are "triggered"; after that "working" (or extended)
+LIFE_WORDS = {"forming": "forming", "actionable": "actionable", "triggered": "triggered", "working": "working",
+              "extended": "extended", "failed": "failed", "expired": "expired"}
+
+
+def life(S, bk: Optional[int], pivot: float, state: str, fail_k: Optional[int] = None, k0: Optional[int] = None,
+         role: str = "bull", expired_k: Optional[int] = None) -> Optional[dict]:
+    """{stage, since, path: [{stage, d}]} for a pattern's pivot (bull), None for a bear pattern or no pivot. `state` is
+    the pattern's own state word (forming / buy zone / retest / extended / failed / broke out / worked / open);
+    `expired_k` the session its breakout aged out of the current read (a past base that neither failed nor worked)."""
+    if role != "bull" or not pivot or S.n == 0:
+        return None
+    n = S.n
+    path = []
+    if k0 is not None and 0 <= k0 < n:
+        path.append({"stage": "forming", "d": S.t(k0)})
+    if bk is None or state == "forming":
+        top, lo = pivot, pivot * (1 - ACTIONABLE)
+        j = n - 1
+        if lo <= S.c[j] <= top:
+            while j - 1 >= max(0, k0 or 0) and lo <= S.c[j - 1] <= top:
+                j -= 1
+            path.append({"stage": "actionable", "d": S.t(j)})
+        cur = path[-1] if path else {"stage": "forming", "d": None}
+        return {"stage": cur["stage"], "since": cur["d"], "path": path}
+    path.append({"stage": "triggered", "d": S.t(bk)})
+    if state == "failed" or (fail_k is not None and state not in ("worked",)):
+        if fail_k is not None:
+            path.append({"stage": "failed", "d": S.t(fail_k)})
+        cur = path[-1]
+        return {"stage": cur["stage"] if fail_k is not None else "failed", "since": cur["d"], "path": path}
+    if state in ("worked", "open") or expired_k is not None:
+        # a past base: worked (+20%) reads as extended, the rest aged out
+        if state == "worked":
+            path.append({"stage": "extended", "d": None})
+        elif expired_k is not None and 0 <= expired_k < n:
+            path.append({"stage": "expired", "d": S.t(expired_k)})
+        cur = path[-1]
+        return {"stage": cur["stage"], "since": cur["d"], "path": path}
+    ps = pivot_state(S, bk, pivot, state, fail_k) or {}
+    if ps.get("state") == "extended":
+        if n - 1 - bk >= TRIGGER_DAYS and ps.get("since") and S.idx().get(ps["since"], bk) > bk + TRIGGER_DAYS - 1:
+            path.append({"stage": "working", "d": S.t(bk + TRIGGER_DAYS)})
+        path.append({"stage": "extended", "d": ps.get("since")})
+    elif n - 1 - bk >= TRIGGER_DAYS:
+        path.append({"stage": "working", "d": S.t(bk + TRIGGER_DAYS)})
+    cur = path[-1]
+    return {"stage": cur["stage"], "since": cur["d"], "path": path}
+
+
+def life_text(lf: Optional[dict], ref: Optional[str] = None) -> str:
+    """'Forming 10/1, triggered 11/24, extended since 12/3.' (dated steps; an undated one says its word only)."""
+    if not lf or not lf.get("path"):
+        return ""
+    bits = []
+    last = len(lf["path"]) - 1
+    for i, st in enumerate(lf["path"]):
+        w = LIFE_WORDS.get(st["stage"], st["stage"])
+        if st.get("d"):
+            w = "%s %s%s" % (w, "since " if i == last and st["stage"] in ("actionable", "working", "extended") else "",
+                             C.md(st["d"], ref=ref))
+        bits.append(w)
+    out = ", ".join(bits) + "."
+    return out[0].upper() + out[1:]
+
+
 # ---- trend template ------------------------------------------------------------------------------------------------------
 
 def template(S, rs_rating: Optional[int] = None) -> dict:

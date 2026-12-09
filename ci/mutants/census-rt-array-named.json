@@ -1,0 +1,42 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Runtime lane: a named argument on an array write (`array.push/unshift/set/insert`) takes its declared position, so the call is the positional call (census rt-lane decline runtime:statement). Each rule, broken once, must turn the rail red.",
+ "mutants": [
+  {
+   "id": "RTA-1",
+   "mutant": "a named argument on `array.unshift` keeps its refusal (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    'array.unshift': Object.freeze(['id', 'value']),",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.unshift\\(id, value =\\)\"",
+   "expectRed": "array.unshift(id, value =)"
+  },
+  {
+   "id": "RTA-2",
+   "mutant": "a named argument on `array.push` keeps its refusal (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    'array.push': Object.freeze(['id', 'value']),",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.push\\(value =, id =\\)\"",
+   "expectRed": "array.push(value =, id =)"
+  },
+  {
+   "id": "RTA-3",
+   "mutant": "a named argument on `array.set` keeps its refusal (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    'array.set': Object.freeze(['id', 'index', 'value']),",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.set\\(id, value =, index =\\)\"",
+   "expectRed": "array.set(id, value =, index =)"
+  },
+  {
+   "id": "RTA-4",
+   "mutant": "a named argument on `array.insert` keeps its refusal (the pre-change state)",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    'array.insert': Object.freeze(['id', 'index', 'value']),",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/namedBuiltinArgs.test.js -t \"array.insert\\(id, index =, value =\\)\"",
+   "expectRed": "array.insert(id, index =, value =)"
+  }
+ ]
+}

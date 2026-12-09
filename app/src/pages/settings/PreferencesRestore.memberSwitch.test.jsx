@@ -45,7 +45,7 @@ async function confirmRestore() {
   const file = { text: () => Promise.resolve(JSON.stringify(BACKUP)) }
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }) })
   await flush()
-  fireEvent.click(screen.getByRole('button', { name: 'Import 3' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Replace 3' }))
   await flush()
 }
 
@@ -98,7 +98,7 @@ describe('preferences restore across an account switch', () => {
     const input = screen.getByLabelText('Choose a preferences backup file')
     await act(async () => { fireEvent.change(input, { target: { files: [{ text: () => Promise.resolve(JSON.stringify(BACKUP)) }] } }) })
     await flush()
-    fireEvent.click(screen.getByRole('button', { name: 'Import 3' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace 3' }))
     act(() => { publishPrefsUser('B') })                 // the head read is still awaiting
     await flush()
     expect(posts).toEqual([])
