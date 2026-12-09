@@ -2330,6 +2330,9 @@ def git_head(root: str | None = None) -> str:
 #   UCT_AGENT_V2_FASTPATH               =yield  planner v2 fast-path yield (unset = "all", today)
 #   UCT_AGENT_PROPRIETARY_MENTION_ENABLED =1    a proprietary field mentioned only to exclude it is not vetoed
 #   UCT_AGENT_ROUTING_59_ENABLED        =1      the 59-tool routing budget (#4153 option B)
+#   UCT_AGENT_ROUTING_57_ENABLED        =1      the 57-tool routing budget (config key `routing_57`). ALLOWED NAME ONLY (frozen-set
+#                                               membership decided at the freeze; value list "1" ASSUMED, no product branch
+#                                               reads this name yet)
 #   UCT_AGENT_SHORTCUT_TARGETS          =1      shortcut (fast-path) family-level target resolution, delivered to the browser
 #                                               as the config key `shortcut_targets`. ALLOWED NAME ONLY: whether it is in
 #                                               the frozen B / C set is decided at the freeze (value list "1" ASSUMED until
@@ -2341,7 +2344,8 @@ def git_head(root: str | None = None) -> str:
 SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_CHECK_ENABLED": ("1",),
                       "UCT_AGENT_V2_TARGET_CHECK_INSIST": ("apply",), "UCT_AGENT_TARGET_ROLES_ENABLED": ("1",),
                       "UCT_AGENT_V2_FASTPATH": ("yield",), "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": ("1",),
-                      "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_SHORTCUT_TARGETS": ("1",),
+                      "UCT_AGENT_ROUTING_59_ENABLED": ("1",), "UCT_AGENT_ROUTING_57_ENABLED": ("1",),
+                      "UCT_AGENT_SHORTCUT_TARGETS": ("1",),
                       "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
 SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
 #: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
