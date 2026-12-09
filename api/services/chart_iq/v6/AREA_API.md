@@ -146,3 +146,13 @@ projection reach is `compose.PROJ_MAX_BARS` = 10.
 - v7 (12/07): the word "EP" is gone from the vocabulary and refused by `C.check`; catalysts are `PEG`, `ER Gapper`,
   `ER gap down`, `HVE`. C4 is retired: every unfilled gap is drawn (Deepvue); an S/R band over a gap only names it in its
   hover. Confirmed earnings dates reach `ctx.opts["earnings"]` from `pipeline.earnings_dates` (calendar_dates.db).
+
+## r13 (v6.14, owner grade 5.3/10)
+
+- Focus (`compose.focus_marks`, client `focusMarks`) adds the top-priority trendline and one second support (structural
+  first, more than `FOCUS_SUPPORT2_ATR` from every drawn horizontal, within `FOCUS_SUPPORT2_DEPTH` of the close).
+- `compose.declutter`: a candle / cycle / pattern event marker shows at levels 1-3 only from the last
+  `DECLUTTER_SESSIONS` sessions and not older than the current base (Exhaustion ext., Inside day, the plan's trigger mark
+  and the latest catalyst within 40 sessions keep their own rules); the rest ships at level 4 / 5 inside the ladder.
+- `pattern.name_from_rails` names every two-rail pattern; `cycle_now.state` reads the leg as a state; the wedge drop is
+  a level-4 mark; a structure stop is always under the tight stop (`plan.find_structure`).
