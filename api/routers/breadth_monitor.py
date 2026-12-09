@@ -2461,6 +2461,13 @@ def _universe_arg(body: dict):
 def _custom_now(rule: dict) -> dict:
     from api.services import breadth_custom as bc
     _custom_demo()
+    if rule.get("measure") == "formula":          # (owner 2026-12-09) the latest session of the Monitor's columns
+        try:
+            pts = bc.formula_points(rule, _formula_rows()[:5])
+            return {"value": pts[-1][1], "count": 0, "of": 0} if pts else {}
+        except Exception as e:  # noqa: BLE001
+            print(f"[breadth_custom] formula now failed: {e}")
+            return {}
     try:
         return bc.now(rule)
     except Exception as e:      # noqa: BLE001 - the read-back still works without a number
@@ -2485,6 +2492,9 @@ async def post_breadth_custom_compile(request: Request, user: dict = Depends(req
 def _custom_compile(text: str, body: dict, uid: str) -> dict:
     from api.services import breadth_custom as bc
     mine = _custom_mine(uid)
+    # (owner 2026-12-09) a formula may read the member's other columns, by key
+    mine = {**mine, "columns": [{"id": m["key"], "name": m["name"]} for m in bc.list_metrics(uid)
+                                if m["rule"].get("measure") != "formula"]}
     out = _with_within(bc.compile_text(text, universe=_universe_arg(body), mine=mine, owner=uid), body, uid, mine)
     if out.get("ok"):
         out["now"] = _custom_now(out["rule"])
@@ -2670,7 +2680,11 @@ def get_breadth_custom_daily(user: dict = Depends(require_paid)):
     from api.services import breadth_custom_daily as bcd
     _record_closes_soon()
     out = {}
-    for m in bc.list_metrics(str(user["id"])):
+    metrics = bc.list_metrics(str(user["id"]))
+    formulas = [m for m in metrics if m["rule"].get("measure") == "formula"]
+    for m in metrics:
+        if m in formulas:
+            continue
         key = bc.rule_key(m["rule"])
         try:
             st = bcd.request_history(m["rule"])
@@ -2678,7 +2692,36 @@ def get_breadth_custom_daily(user: dict = Depends(require_paid)):
         except Exception as e:  # noqa: BLE001
             print(f"[breadth_custom] daily {m['key']} failed: {e}")
             out[m["key"]] = {"points": [], "history": {"state": None}}
+    # (owner 2026-12-09) a formula reads the Monitor's own columns (full history) and the member's other columns
+    if formulas:
+        try:
+            rows = _formula_rows()
+        except Exception as e:  # noqa: BLE001
+            print(f"[breadth_custom] formula rows failed: {e}")
+            rows = []
+        custom = {k: dict((d, v) for d, v in c["points"]) for k, c in out.items()}
+        for m in formulas:
+            try:
+                out[m["key"]] = {"points": bc.formula_points(m["rule"], rows, custom), "history": {"state": "done"}}
+            except Exception as e:  # noqa: BLE001
+                print(f"[breadth_custom] formula {m['key']} failed: {e}")
+                out[m["key"]] = {"points": [], "history": {"state": None}}
     return {"ok": True, "columns": out}
+
+
+#: the Monitor's full history for formula columns, kept a few minutes (every member's formulas read the same rows)
+_FORMULA_ROWS_TTL_S = 300
+_FORMULA_DAYS = 7000
+_formula_rows_cache: dict = {"at": 0.0, "rows": None}
+_formula_rows_lock = threading.Lock()
+
+
+def _formula_rows() -> list:
+    with _formula_rows_lock:
+        if _formula_rows_cache["rows"] is None or time.monotonic() - _formula_rows_cache["at"] > _FORMULA_ROWS_TTL_S:
+            _formula_rows_cache["rows"] = svc.get_history_deep(_FORMULA_DAYS)
+            _formula_rows_cache["at"] = time.monotonic()
+        return _formula_rows_cache["rows"]
 
 
 @router.get("/api/breadth-monitor/custom/{mid}/path")
@@ -2850,6 +2893,9 @@ async def post_breadth_custom_ask(request: Request, user: dict = Depends(require
         _custom_rate(str(user["id"]))
     uid = str(user["id"])
     mine = _custom_mine(uid)
+    # (owner 2026-12-09) a formula may read the member's other columns, by key
+    mine = {**mine, "columns": [{"id": m["key"], "name": m["name"]} for m in bc.list_metrics(uid)
+                                if m["rule"].get("measure") != "formula"]}
     out = _with_within(bc.compile_text(text, universe=_universe_arg(body), mine=mine, owner=uid), body, uid, mine)
     if not out.get("ok"):
         return out

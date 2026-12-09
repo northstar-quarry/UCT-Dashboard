@@ -484,6 +484,8 @@ def set_status(rule_key: str, rule: dict, state: str, reason: Optional[str] = No
 
 def request_history(rule: dict) -> dict:
     """Queue a rule's backfill (once). A rule with intraday-only parts is marked `today` with its reason."""
+    if rule.get("measure") == "formula":         # read off the Monitor's own history: nothing to build
+        return {"state": "done"}
     key = bc.rule_key(rule)
     st = status(key)
     if st.get("state"):
