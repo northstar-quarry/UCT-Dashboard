@@ -841,7 +841,8 @@ export function nowChip(payload) {
     }
     if (fx(an.dryup) != null && an.dryup < 0.7) parts.push('volume drying up')
   }
-  const cyc = payload.cycle_now && payload.cycle_now.phase
+  // r13 fix 9: the cycle as a state ("Wedge pop 3/20 → EMA crossback, day 4"); the phase word for an older payload
+  const cyc = payload.cycle_now && (payload.cycle_now.state || payload.cycle_now.phase)
   if (cyc) parts.push(`Kell: ${cyc}`)
   const can = payload.candle_now && payload.candle_now.text
   if (can) {
