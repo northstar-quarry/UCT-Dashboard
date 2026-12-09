@@ -183,7 +183,8 @@ IH_TRI_EARLY = 10                # a triangle starting 2+ weeks before an iHS's 
 IH_NEAR = 0.05                   # ... price not more than 5% over the neckline
 FT_LOOK, FT_MIN, FT_RECENT = 130, 20, 15   # flat top: the high 4-26 weeks back, retested in the last 3 weeks
 FT_TOL, FT_OVER = 0.025, 0.01    # ... the retest within 2.5% under it (or a 1% wick over it), never a close over it
-FT_DEPTH, FT_FLAT = (0.08, 0.35), 0.25   # ... after an 8-35% pullback (a flat base to 25%: the top is what is flat)
+FT_DEPTH, FT_FLAT = (0.08, 0.35), 0.15   # ... after an 8-35% pullback (r15 H11: named a flat base to 15%, else Consolidation)
+FT_CLEAN = 0.25                  # ... a clean flat top to 25% (the selection's clean flag, unchanged by H11)
 FT_SUPPLY = 250                  # ... and that top is the high of the year before it (no overhead supply)
 FT_NEAR = 0.10                   # ... and price within 10% of the top now
 TL_LOOK = (12, 120)              # the major high is 12-120 sessions back
@@ -1723,7 +1724,7 @@ def _edge_flat_top(cx: _Ctx) -> Optional[Pattern]:
         return None                                   # a lower high under overhead supply is no flat top
     piv = max(top, S.h[B])
     p = Pattern(name="Flat base" if depth <= FT_FLAT else "Consolidation", k0=A, k1=end, top=top, pivot=piv,
-                pivot_k=B if S.h[B] >= top else A, low=S.l[lk], low_k=lk, long=True, clean=depth <= FT_FLAT)
+                pivot_k=B if S.h[B] >= top else A, low=S.l[lk], low_k=lk, long=True, clean=depth <= FT_CLEAN)
     p.facts.append("Tops %s and %s." % (C.px(top), C.px(S.h[B])))
     _geom(cx, p)
     return p
