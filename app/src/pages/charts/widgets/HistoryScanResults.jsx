@@ -77,9 +77,17 @@ const fmtLongDay = (v) => {
   return new Date(y, m - 1, dd).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 }
 
+const _addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+const _isWeekend = (iso) => { const wd = new Date(`${iso}T12:00:00Z`).getUTCDay(); return wd === 0 || wd === 6 }
+/** The weekday before / after 'YYYY-MM-DD'. */
+const prevWeekday = (iso) => { let d = _addDays(iso, -1); while (_isWeekend(d)) d = _addDays(d, -1); return d }
+const nextWeekday = (iso) => { let d = _addDays(iso, 1); while (_isWeekend(d)) d = _addDays(d, 1); return d }
+/** Yesterday on the member's calendar (the newest day the date picker offers). */
+const yesterdayIso = () => { const d = new Date(); return _addDays(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, -1) }
+
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
-export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday }) {
+export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday, onDate = null, earliest = null }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = useWorkspace() || {}
   const widgetId = useId()
   const run = useAsOfRun(spec, date)
@@ -123,6 +131,25 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     if (replayingDay) exitReplay?.()
     else startReplayAt?.(day)
   }, [day, replayingDay, exitReplay, startReplayAt])
+  // (owner 12-09) ‹ › walk the scan one trading day at a time. Back = the weekday before the screened session (a holiday
+  // there shows the day before it, as any picked date does); forward = the weekday after the REQUESTED day, so a holiday
+  // that showed the day before is stepped past, not repeated. Bounded by the earliest archived day and yesterday. A replay
+  // this scan started follows the walk: it restarts at each new screened day once that day's result is in.
+  const prevDay = day ? prevWeekday(day) : null
+  const nextDay = day ? nextWeekday([day, isoDay(date) || day].sort()[1]) : null
+  const canPrev = !!onDate && !!prevDay && (!earliest || prevDay >= earliest)
+  const canNext = !!onDate && !!nextDay && nextDay <= yesterdayIso()
+  const followReplayRef = useRef(false)
+  const walkDay = useCallback((to) => {
+    if (!to) return
+    followReplayRef.current = replayingDay
+    onDate?.(to)
+  }, [replayingDay, onDate])
+  useEffect(() => {
+    if (!day || !followReplayRef.current) return
+    followReplayRef.current = false
+    if (replayCutoff && (replayOrigin ?? replayCutoff) !== day) startReplayAt?.(day)
+  }, [day]) // eslint-disable-line react-hooks/exhaustive-deps -- once per new screened day
   const goToday = useCallback(() => {
     if (replayingDay) exitReplay?.()
     onToday?.()
@@ -140,6 +167,14 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     banner = (
       <div className={styles.banner} role="status">
         <div className={styles.line}>
+          {onDate && (
+            <span className={styles.dayNav}>
+              <button type="button" className={styles.dayStep} onClick={() => walkDay(prevDay)} disabled={!canPrev}
+                aria-label="Previous trading day" title={canPrev ? `Scan ${fmtDay(prevDay)}` : 'No earlier day'}>‹</button>
+              <button type="button" className={styles.dayStep} onClick={() => walkDay(nextDay)} disabled={!canNext}
+                aria-label="Next trading day" title={canNext ? `Scan ${fmtDay(nextDay)}` : 'No later day yet'}>›</button>
+            </span>
+          )}
           <span className={styles.day}>{fmtLongDay(result.session)}</span>
           {!result.refused && (
             <span className={styles.count} title={notes}>

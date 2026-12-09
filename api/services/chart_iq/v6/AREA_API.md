@@ -295,3 +295,80 @@ Dated facts for the trader who already owns the stock, never advice words ("sell
 - Bars: `common.clean` drops any bar whose open / high / low / close is not a finite number and zeroes a non-finite
   volume before v5's cleaner (a NaN price passed its truthiness test, reached the payload, and the route's JSON
   encoder refuses NaN: a 500).
+
+## r19 B3 (v6.20, reference lines)
+
+A seventh area, `ref` (client switch "AVWAP & weekly levels", Off | 1-5 like the others; a member's saved levels from
+before it keep every saved level and get the new switch at the default). It has no `find`: `compose.build_ref` calls
+`v6/ref.py build(S, ctx, areas)` after the cross-area pass and before the plan, because it reads what the other areas
+found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone 1.
+- Anchored VWAP (item 4), at most two lines, each the ONE authority `indicator_compute.compute_avwap_raw` (an instant
+  anchor at the session; daily bars; no second formula). `event`: the latest PEG / ER Gapper / HVE session in the window
+  (`pattern._events`, now memoised on the Series with `_suspects`, so the pattern area and the lines read one answer).
+  `anchor`: the 52-week high while the close is 8%+ under it and at most 5% over that line (a correction: the line to
+  reclaim), else the base low (the
+  lowest low since that high, else of the last 63 sessions; "undercut low" when it took out a swing low of the 40
+  sessions before it and price closed back over it). Price alone decides, so the choice moves only when price does
+  (choosing by closes against the line flickered in the rotation). A second line on the first one's anchor or within
+  0.25 ATR of it on average over the sessions both cover is not drawn. Type `line`, one `pts` point a session; labels
+  `AVWAP PEG | ER Gapper | HVE | 52w high | undercut low | base low`; the hover says the anchor and its date,
+  where price is against the line and since when; `detail.kind = "avwap"`, `slot`, `anchor`, `anchor_d`, `now`.
+- AVWAP reclaim: `plan.find_trigger` candidate 7 (source `avwap`, label "AVWAP reclaim"): a default-level AVWAP within
+  1.5 ATR (and 15%) over the close that price closed on or over within 10 sessions, with no drawn resistance over it
+  closer than the trigger-day risk; its fail price is the low since it lost the line; it joins the earliest-valid-call
+  rule; a pivot / setup / trigger level within 1 ATR over it keeps the call (the AVWAP moves every session).
+- Weekly levels (item 13), from the ONE weekly resample (`bars_fetch._resample_weekly_iso`): a completed week's high (low)
+  over (under) the two weeks each side with no completed weekly close through it since, within 20% of the close; the
+  LATEST high and the latest low (latest, not nearest: the pick changes when a week completes, not when the daily close
+  moves), labelled by the side of the close they sit on. The running week is never judged (a Friday as-of completes it). The level is anchored on the
+  DAILY bar that made the week's extreme (`d0`), never on the weekly bar's date (the calendar Friday: a holiday, or a day
+  after the as-of). Within max(0.5 ATR, 1%) of a default-level S/R level or the pivot it JOINS that mark
+  (`detail.weekly` + one hover sentence; the client's tag adds "· W"). Otherwise a `level` labelled `W R 123.45` /
+  `W S 98.10` (a level-4/5 S/R extra at its price gives way to it: the extras never move the default level), tagged (TAG_TYPES gains ("ref", "level")), long-dashed (`STYLE["ref"]["weekly_dash"]`); the overhead one
+  is the level-3 one when a swing high is drawn, the other level 4.
+- Volume-by-price shelves (item 14): `v6/vprofile.py` is a line-for-line port of
+  `app/src/components/chart/volumeProfileCompute.js` (parity cases in `tests/test_chart_iq_v6_b3.py`). `sr.add_shelves`
+  takes the point of control and the top 2 high-volume nodes (>= 55% of the POC row) of the last 252 sessions (40 rows,
+  from the split start): a shelf within max(tolerance, 0.5 ATR) of a candidate level JOINS it (tag `vp-poc` / `vp-node`,
+  `detail.shelf`, a hover phrase; its strength is its own, `VP_HOST_BONUS` off: on, it re-ranked levels the rotation
+  then found drawn off their touches), else it is its own candidate on a real price (the high or low of the year inside
+  the row nearest its middle, one `P` touch) with `VP_BONUS` as its strength. No histogram. sr's own log-binned `Profile` stays the internal heavy-volume bonus.
+- The two authorities are imported lazily (heavy imports the web process already holds); without one there is no line,
+  never a local formula. The lab loads them beside an extracted engine (`lab/.../eval/authorities.py`).
+
+## r19 B4 (v6.21, context chips from the existing authorities)
+
+No new area and no new payload key: everything rides `payload["context"]` (v6/context.py), built by the pipeline from
+held reads, each from ONE existing authority and cached per session (never per chart). Each strip item is
+`{key, text, title?, dot?}`: `title` is its hover sentence (<= 160, passes `common.check`), `dot` the RS line's blue dot.
+A fact that is not held is left out (no empty chip); a held read more than `STALE_SESSIONS` (1) sessions behind the chart
+says "(as of M/D)" in its text.
+- RS line (item 5): `relative_strength.compute_phase1_columns` (unchanged since B1) and the authority's own `last_rs_high`
+  and `DEFAULT_LOOKBACK`; nothing here defines an RS line. `rs_line.last_high` {d, before_price, ago}: the latest rsNH (the
+  blue dot), shown while `RS_RECENT` (5) sessions old or newer ("RS line new high[ before price][ M/D]"). Else
+  `rs_line.divergence` {d, rs_off_pct, ago}: the authority's pxNH (price at its 52-week high) on a day the RS line sat
+  `RS_DIV_PCT` (3%)+ under its own 52-week high, in the last `RS_DIV_SESSIONS` (10), no RS new high since ("Price high
+  M/D, RS line 4.1% under"). B1's breakout-day "RS line new high that day" stays in the pivot card only.
+- Market (item 7): `breadth_monitor.get_history(90, end=)` (the Monitor's own default window, one shared 5-minute cache
+  entry; point in time for a past date): the newest row's `qqq_dist_days` / `spy_dist_days` (the Morning Wire's count) and
+  the newest `is_ftd` (O'Neil, `breadth_bottoming`). The regime label only for the latest session, read with
+  `voice_regime_held.held_regime` (never computed, never a vendor call) in `voice_regime_classifier.label_of`'s words.
+  "Market: <label>, FTD 11/26, 4 dist. days" (Nasdaq 100 count; the hover gives both). POWER TREND IS NOT SHOWN (owner
+  direction 2026-04-17, pending a ruling).
+- Group (item 12): GRPS's rank as before (`read_group_fields`, latest session only) plus, from `group_stats.held_answer`,
+  the industry's name and its breadth shares (over the 50- / 200-day, within 5% of the 52-week high) in the hover, and
+  the 4-week rank change in the text ("Group 12/197, up 19 in 4w"). Leaders setting up: the group's members on the
+  nightly at-a-trigger list (`state.scan`, `daily.MAX_DIST_ATR`, the Tonight list's read) with an RS rating of
+  `LEADER_RS` (80)+, at most 3 ("Leaders setting up: AAA, BBB"). GRPS holds no group STAGE: none is shown (no second
+  authority invented here).
+- The nightly pack is built on the build PC, which holds no Breadth Monitor, GRPS answer or pack state: the route re-reads
+  the market / group / leaders on the serving pod for a packed read (`pipeline.v6_rehold` -> `context.rehold`).
+Owner additions 12/09 (each gated):
+- (a) `pattern._hs_prior_ok`: an H&S top needs an advance of `HS_PRIOR_ADV` (25%) from the lowest low of the 60 sessions
+  before its left shoulder, or the shoulder over a 200-day that rose over the prior 22 sessions; an inverse one a
+  `HS_PRIOR_DEC` (25%) decline into its left shoulder (both coarse-swing and edge readers).
+- (b) `health.largest_down`: 1.5x+ the 50-day volume (`DOWN_VOL`, was 1.0) and, when SPY's closes are held
+  (`ctx.opts["market"]`), at least `DOWN_VS_MKT` (2x) the market's drop that day.
+- (c) Focus (`compose.focus_marks` / client `focusMarks`): the ref area joins `FOCUS_AREAS`; the AVWAP behind an "AVWAP
+  reclaim" trigger is the trigger item; else the one reference line (AVWAP's today value, a weekly level's price) nearest
+  the close within `FOCUS_REF_ATR` (1 ATR) is drawn, outside the `FOCUS_MAX` items.

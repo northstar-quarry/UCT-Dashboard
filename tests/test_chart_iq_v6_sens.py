@@ -49,7 +49,7 @@ def _count(p, area, lv):
 # ------------------------------------------------------------------------------------------------------------ stamping
 
 def test_every_mark_has_a_sens_1_to_5_and_the_payload_validates(payloads):
-    assert compose.VERSION == "v6.19"
+    assert compose.VERSION == "v6.21"
     for p in payloads:
         assert K.validate(p) == [] and p["validated"] is True, K.validate(p)[:5]
         for a in C.AREAS:
@@ -175,8 +175,8 @@ def test_level_caps_and_levels_of():
     assert compose.level_cap(b, "sr", 3, phone=True) == 4 and compose.level_cap(b, "sr", 5, phone=True) == 8
     assert compose.global_cap_at(b, {"sr": 5, "trend": 3}) == b["desktop"]["global"] + 4
     assert compose.levels_of({"sr": True, "trend": False, "gap": 9, "cycle": 2}) == \
-        {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 2, "gap": 5}
-    assert compose.levels_of(("sr",)) == {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 0, "gap": 0}
+        {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 2, "gap": 5, "ref": 0}
+    assert compose.levels_of(("sr",)) == {"sr": 3, "trend": 0, "pattern": 0, "candle": 0, "cycle": 0, "gap": 0, "ref": 0}
     assert compose.view_level("gap", 3, {"gap"}) == 5 and compose.view_level("gap", 3, {"gap", "sr"}) == 3
 
 

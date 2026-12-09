@@ -36,6 +36,7 @@ export const OUTCOME_MAP = Object.freeze({
   'clarify-save-target': o('asked', 'question'),
   'clarify-spatial': o('asked', 'question'),
   'clarify-target': o('asked', 'pick'),
+  'clarify-target-role': o('asked', 'pick'),          // target vs reference (targetRoles.js): which chart should change — a pick
   'clarify-target-ticker': o('asked', 'question'),
   'clarify-unnamed-chart': o('asked', 'question'),
   'clarify-watchlist-widget': o('asked', 'question'),
