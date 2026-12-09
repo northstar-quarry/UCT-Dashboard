@@ -31,7 +31,8 @@ vi.mock('../components/chart/engine/serverCompute', () => ({
 const sw = { on: true }
 vi.mock('../data/deviceStore/switch', () => ({ deviceStoreEnabled: () => sw.on }))
 const why = vi.fn(async () => 'split')
-vi.mock('../data/deviceStore/source', () => ({ deviceSource: () => ({ why: (...a) => why(...a) }) }))
+const liveTiming = vi.fn(async () => null)
+vi.mock('../data/deviceStore/source', () => ({ deviceSource: () => ({ why: (...a) => why(...a), liveTiming: (...a) => liveTiming(...a) }) }))
 
 let useSymbolHandoff
 let diag
@@ -56,6 +57,8 @@ beforeEach(() => {
   Object.assign(st, { displayable: true, lake: false, deep: false, device: true, held: true, verdict: { paints: true, reason: 'paints', held: 'device' }, prepared: null, errWhy: null })
   sw.on = true
   why.mockClear()
+  liveTiming.mockReset()
+  liveTiming.mockImplementation(async () => null)
 })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem(DIAG_KEY); localStorage.removeItem(STORE_KEY) })
 
@@ -69,6 +72,27 @@ describe('the switch records whether the device painted it', () => {
     expect(log[0]).toMatchObject({ sym: 'B', tf: '5', painted: 'device', reason: 'paints', why: null })
     expect(typeof log[0].at).toBe('number')
     expect(why).not.toHaveBeenCalled()
+  })
+
+  it('(2026-12-08) every record carries the live overlay lag at its commit: wall s since its through; null without one', async () => {
+    const through = Math.floor(Date.now() / 1000) - 95
+    liveTiming.mockImplementation(async () => ({ through, day: '2026-12-08' }))
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const [rec] = window.__uctDeviceDiag.log()
+    expect(rec.lag).toBeGreaterThanOrEqual(95)
+    expect(rec.lag).toBeLessThanOrEqual(97)
+    expect(liveTiming).toHaveBeenCalled()
+    // the overlay holds no minute yet: null
+    liveTiming.mockImplementation(async () => ({ through: null }))
+    await load()
+    switchTo('5')
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(window.__uctDeviceDiag.log()[0].lag).toBeNull()
+    // ...and the feed's own timing is one read on the same object
+    liveTiming.mockImplementation(async () => ({ gate: { startedBy: 'page-open' } }))
+    expect(await window.__uctDeviceDiag.liveTiming()).toEqual({ gate: { startedBy: 'page-open' } })
   })
 
   it('a switch the device did not paint: the refusing rule, then the worker\'s rule', async () => {
