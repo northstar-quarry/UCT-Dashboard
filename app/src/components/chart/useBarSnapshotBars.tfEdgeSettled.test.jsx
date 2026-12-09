@@ -72,7 +72,8 @@ function world(vt1, { local = false, noK1 = false, landedAt = null } = {}) {
     // dispatches it then (default: now, Saturday morning)
     if (landedAt != null) vi.setSystemTime(landedAt * 1000)
     store.registry.dispatch(K1, { type: 'rest-full', key: K1, gen: 0, payload: friday(1, 387, vt1) })   // 1m: last print 15:57
-    vi.setSystemTime(utc(14, 15, 0))
+    // (...and its status read again on Saturday morning, as the registry's tick does)
+    if (landedAt != null) { vi.setSystemTime(utc(14, 15, 0)); store.registry.tick() }
   }
   // (the fixture is the A/B's: the store itself does not call this tail current, so only the proof can release it)
   if (!noK1) expect(['updating', 'provisional']).toContain(store.peek(K1).status)
