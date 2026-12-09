@@ -245,6 +245,8 @@ function _metaOf(s, sealedT, sealedH) {
     // (review of #3448) optional: the oldest row a SERVER answer carried (older copies: absent -> keep everything)
     serverFrom: s.serverFrom ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
+    // (2026-12-08, review of #4348 F2) the tail judgement the proof came with: decodeEntry restores the proof only beside it
+    tailStatus: s.tailStatus ?? null,
     spans: (s.sealedSpans || []).map(([a, c]) => [a, c]), gen: s.gen,
     sealed: { t: sealedT, h: sealedH, hk: ROW_HASH_KIND },
   }
@@ -277,7 +279,10 @@ export function decodeEntry(key, entry) {
   const out = { bars, cache_key: m.cacheKey ?? null, history_rev: m.historyRev ?? null, series_rev: m.seriesRev ?? null,
     adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null }
   if (m.grid != null) out.grid = m.grid
-  if (m.verifiedThrough != null) out.verified_through = m.verifiedThrough
+  // ⛔ (2026-12-08, review of #4348 F2) THE PROOF COMES BACK ONLY WITH THE TAIL JUDGEMENT IT WAS SAVED WITH, AND NOT `unverified`.
+  // `verified_through` of a tail the server marked `unverified` vouches for nothing (prefetch provenThroughClose), and a copy
+  // saved without its tail status (older code) cannot say which it was: both come back with no proof, so they are asked.
+  if (m.verifiedThrough != null && typeof m.tailStatus === 'string' && m.tailStatus !== 'unverified') out.verified_through = m.verifiedThrough
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out
 
   const st = { key, tf: p.tf, grid: m.grid ?? null }
