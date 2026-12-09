@@ -426,8 +426,8 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
         peg = next((g for g in cx.pegs if 0 <= k0 - g <= PEG_FLAG_NEAR), None)
         if peg is not None and depth <= PEG_FLAG_DEPTH:
             return _flag(cx, mk, k0, end, "PEG flag", after_peg=peg)
-        if _pole(S, k0, HTF_POLE_BARS) >= HTF_POLE and depth <= HTF_DEPTH and seg_n >= 10:
-            return _flag(cx, mk, k0, end, "High tight flag")
+        if _pole(S, k0, HTF_POLE_BARS) >= HTF_POLE and depth <= HTF_DEPTH:
+            return _flag(cx, mk, k0, end, "High tight flag")     # r13 fix 6: checked before Flag, any length
         if _pole(S, k0, FLAG_POLE_BARS) >= FLAG_POLE and depth <= FLAG_DEPTH:
             return _flag(cx, mk, k0, end, "Flag")
         return None
@@ -489,6 +489,61 @@ def classify(cx: _Ctx, k0: int, E: Optional[int]) -> Optional[Pattern]:
     return best
 
 
+# r13 fix 6: ONE naming function for every two-rail pattern (the flag walk, the right-edge flag, the swing-fit
+# triangles / wedges and the major-high triangles named the same rails three different ways).
+NR_FLAT = 0.03          # a rail that moves under 3% of the mid price across the pattern is flat ...
+NR_FLAT_ATR = 0.5       # ... a short flag's rail: under 0.5 ATR
+NR_CONV = 0.80          # the rails converge when the width at the end is under 80% of the width at the start
+
+
+def name_from_rails(ru: float, rd: float, w0: float, w1: float, flat: float = NR_FLAT, short: bool = False,
+                    htf: bool = False) -> Optional[str]:
+    """The trader's name for two rails. ru / rd: the top / bottom rail's move across the pattern as a share of the mid
+    price; w0 / w1: the width at the start / end; flat: the share under which a rail is flat. short = the flag family
+    after a pole: High tight flag (htf: the pole qualifies; checked first), falling highs over rising lows a Pennant,
+    both rails falling and converging a Falling wedge, else a Flag. Otherwise: flat top + rising floor Asc. triangle,
+    falling top + flat floor Desc. triangle, falling top + rising floor Sym. triangle, both falling and converging
+    Falling wedge, both rising and converging Rising wedge, else None (parallel rails are a channel, not a pattern)."""
+    conv = w0 > 0 and 0 < w1 < NR_CONV * w0
+    if short:
+        if htf:
+            return "High tight flag"
+        if ru < -flat and rd > flat:
+            return "Pennant"
+        if ru < -flat and rd < -flat and conv:
+            return "Falling wedge"
+        return "Flag"
+    if abs(ru) <= flat and rd > flat:
+        return "Asc. triangle"
+    if ru < -flat and abs(rd) <= flat:
+        return "Desc. triangle"
+    if ru < -flat and rd > flat:
+        return "Sym. triangle"
+    if ru < -flat and rd < -flat and conv:
+        return "Falling wedge"
+    if ru > flat and rd > flat and conv:
+        return "Rising wedge"
+    return None
+
+
+def _short_name(S, k0: int, end: int, htf: bool = False) -> str:
+    """name_from_rails over a short pullback's rails as they are drawn (_hug on the highs, _flag_floor on the lows)."""
+    if htf:
+        return "High tight flag"
+    if end - k0 < 2:
+        return "Flag"
+    up = _hug(S, k0, end, "H")
+    dn = _flag_floor(S, k0, end)
+    if dn is None:
+        return "Flag"
+    u = lambda k: up[1] + up[2] * (k - up[0])        # noqa: E731
+    d = lambda k: dn[1] + dn[2] * (k - dn[0])        # noqa: E731
+    mid = max(1e-9, (u(end) + d(end)) / 2)
+    flat = NR_FLAT_ATR * S.atr[end] / mid
+    return name_from_rails((u(end) - u(k0)) / mid, (d(end) - d(k0)) / mid, u(k0) - d(k0), u(end) - d(end), flat,
+                           short=True)
+
+
 def _flag(cx, mk, k0, end, name, after_peg=None) -> Pattern:
     """A flag is a short pullback after a pole. It is a PENNANT when its highs fall and its lows rise (converging)."""
     S = cx.S
@@ -497,8 +552,8 @@ def _flag(cx, mk, k0, end, name, after_peg=None) -> Pattern:
     piv_k = k0
     if name in ("Flag", "PEG flag") and hk:
         piv_k = hk[-1][0]                          # the flag's last lower high is the breakout trigger
-    if name == "Flag" and hk and len(lows) >= 2 and lows[-1][1] > lows[0][1] * 1.005 and hk[-1][1] < S.h[k0] * 0.995:
-        name = "Pennant"
+    if name == "Flag":
+        name = _short_name(S, k0, end)            # r13 fix 6: Flag / Pennant / Falling wedge from the drawn rails
     p = mk(name, S.h[piv_k], piv_k, long=(name == "High tight flag"), after_peg=after_peg)
     return p
 
@@ -1111,18 +1166,7 @@ def _classic(cx: _Ctx, ctx, atr: float) -> list:
         rd = ls_ * span / max(1e-9, mid)
         if u(n - 1) <= d(n - 1) or u(k0) <= d(k0):
             continue                                       # the lines crossed: the apex is behind us
-        conv = (u(k0) - d(k0)) > (u(n - 1) - d(n - 1)) * 1.25
-        name = None
-        if abs(ru) <= CL_FLAT and rd > CL_FLAT:
-            name = "Asc. triangle"
-        elif abs(rd) <= CL_FLAT and ru < -CL_FLAT:
-            name = "Desc. triangle"
-        elif ru < -CL_FLAT and rd > CL_FLAT:
-            name = "Sym. triangle"
-        elif ru < -CL_FLAT and rd < -CL_FLAT and conv and us < ls_:
-            name = "Falling wedge"
-        elif ru > CL_FLAT and rd > CL_FLAT and conv and ls_ > us:
-            name = "Rising wedge"
+        name = name_from_rails(ru, rd, u(k0) - d(k0), u(n - 1) - d(n - 1), CL_FLAT)
         if name is None:
             continue
         if name in ("Falling wedge", "Rising wedge", "Sym. triangle") and min(tu, td) < 3:
@@ -1320,12 +1364,10 @@ def _edge_flag(cx: _Ctx) -> Optional[Pattern]:
     w0, w1 = u(hk) - d(hk), u(end) - d(end)
     if w1 <= 0 or w0 <= 0:
         return None
-    length = end - hk + 1
-    name = "Flag"
-    if dn[2] * (end - dn[0]) > EF_RISE * S.c[end] and up[2] < 0 and length >= 4:
-        name = "Pennant"
-    elif up[2] < 0 and dn[2] < 0 and w1 < EF_WEDGE * w0 and length >= EF_WEDGE_MIN:
-        name = "Falling wedge"
+    mid = max(1e-9, (u(end) + d(end)) / 2)
+    htf = H / PL - 1 >= HTF_POLE and 1 - low / H <= HTF_DEPTH
+    name = name_from_rails((u(end) - u(hk)) / mid, (d(end) - d(hk)) / mid, w0, w1, NR_FLAT_ATR * S.atr[end] / mid,
+                           short=True, htf=htf)
     lk = min(range(hk, end + 1), key=lambda j: S.l[j])
     p = Pattern(name=name, k0=hk, k1=end, top=H, pivot=u(end), pivot_k=hk, low=low, low_k=lk, long=False)
     if S.c[end] > u(end):
@@ -1503,17 +1545,8 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
                     continue                              # an event chart, not a coil
                 mid = (u(end) + d(end)) / 2
                 ru, rd = su * span / mid, sl * span / mid
-                if ru < -TL_FLAT and abs(rd) <= TL_FLAT:
-                    name = "Desc. triangle"
-                elif abs(ru) <= TL_FLAT and rd > TL_FLAT:
-                    name = "Asc. triangle"
-                elif ru < -TL_FLAT and rd > TL_FLAT:
-                    name = "Sym. triangle"
-                elif ru < -TL_FLAT and rd < -TL_FLAT and sl > su:
-                    name = "Falling wedge"
-                elif ru > TL_FLAT and rd > TL_FLAT and sl > su:
-                    name = "Rising wedge"
-                else:
+                name = name_from_rails(ru, rd, w0, w1, TL_FLAT)
+                if name is None:
                     continue
                 if name == "Falling wedge" and 1 - min(S.l[k0:n]) / S.h[A] > WEDGE_DROP:
                     continue

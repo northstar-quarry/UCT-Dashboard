@@ -52,6 +52,7 @@ let _mono = _defaultMono
 let _learned = false          // a sample was ever taken (from then on serverNow never moves backwards, even on the wall)
 let _anchorMono = null        // the two clocks at the newest sample: what `_clocksApart` measures from
 let _anchorWall = null
+let _skew = null              // the server minus the WALL clock at the newest sample (ms): kept through a sleep (below)
 
 /**
  * ⛔ (review of #2733, round 2) THE MONOTONIC CLOCK CAN PAUSE: on macOS and Linux `performance.now()` stops while the system
@@ -61,6 +62,11 @@ let _anchorWall = null
  * CLOCK_JUMP_MS is a sleep (or a forward NTP step, the wall now nearer the truth): every sample is dropped and the wall
  * clock answers until new samples arrive (held, never backwards). The wall running BEHIND is an NTP step back: the
  * monotonic base did not move, so the offset still holds; only the anchors move.
+ * ⭐ (2026-12-08, review of #4330) ...AND THE WALL CLOCK'S OWN ERROR IS KEPT. The server minus the wall clock at the newest
+ * sample (`_skew`, read from the anchors, never from the paused monotonic clock) is still the best estimate after a wake:
+ * a PC 48 s SLOW that answered with its bare wall clock read a copy missing the just-closed bucket as current until the
+ * next sample. Until one arrives `serverNow()` is the wall clock plus it (held, never backwards). The case it cannot tell
+ * from a sleep, a forward NTP step on a slow PC, then reads up to that step AHEAD: a refusal, never a stale paint.
  */
 function _clocksApart() {
   if (!_samples.length || _anchorMono == null) return
@@ -68,6 +74,7 @@ function _clocksApart() {
   const w = _wall()
   const drift = (w - _anchorWall) - (m - _anchorMono)
   if (drift > CLOCK_JUMP_MS) {
+    _skew = _anchorMono + _offset - _anchorWall
     _samples = []
     _offset = 0
     _anchorMono = null
@@ -131,12 +138,39 @@ export function serverNow() {
     // sample cannot step serverNow back once (review of #2733, round 2, LOW); after a sleep dropped the samples: the wall
     // clock, held, never backwards
     if (!_learned) { if (w > _last) _last = w; return w }
-    if (w > _last) _last = w
+    const t = _skew != null ? w + _skew : w
+    if (t > _last) _last = t
     return _last
   }
   const t = _mono() + _offset
   if (t > _last) _last = t
   return _last
+}
+
+/**
+ * ⭐ (2026-12-08, the device path's clock) THE SERVER'S TIME MINUS THE MEMBER'S WALL CLOCK, NOW (ms), or null when nothing
+ * was ever learned. What a context without this module's samples adds to its own `Date.now()` to read the server's
+ * clock: the device store's worker (its client posts it with every request, deviceStore/client.js; workerCore reads its
+ * minute feed and its ET day with it). ⛔ (review of #4330) THE RAW ESTIMATE, NEVER `serverNow()`'s HOLD: a tab that read
+ * the member's clock before its first sample holds `serverNow()` there (never backwards) for up to the clock's error, so
+ * the held value posted ~0 from a fresh tab on a PC 48 s fast and slid to -48 s, and the leader's clock flipped with it
+ * (across midnight ET: a new day, the feed's rollup reset). After a sleep dropped the samples: the last one known.
+ */
+export function serverSkewMs() {
+  _clocksApart()
+  if (_samples.length) return _mono() + _offset - _wall()
+  return _skew
+}
+
+/**
+ * ⭐ (2026-12-08, review of #4330) THE SERVER'S TIME FOR A STAMP (a saved copy's `savedAt`): the raw estimate, without
+ * `serverNow()`'s never-backwards hold. During the hold (a PC 48 s fast, its first seconds) `serverNow()` runs up to the
+ * clock's error AHEAD, and a stamp taken then dated the copy in the future: the 90 s daily age rule then passed a bar
+ * 138 s old. Read for an age it is the hold's (ahead: older, refused sooner); written as a stamp it is this.
+ */
+export function serverStampNow() {
+  const k = serverSkewMs()
+  return k == null ? _wall() : _wall() + k
 }
 
 /** The server's clock minus the member's (ms; 0 while nothing is learned): diagnostics. */
@@ -151,6 +185,7 @@ export function __resetServerClockForTests({ wall, mono } = {}) {
   _learned = false
   _anchorMono = null
   _anchorWall = null
+  _skew = null
   _wall = wall || (() => Date.now())
   _mono = mono || wall || _defaultMono
 }

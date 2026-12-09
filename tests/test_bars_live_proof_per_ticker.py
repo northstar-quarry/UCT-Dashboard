@@ -189,3 +189,17 @@ def test_a_minute_that_lands_after_the_quiet_floor_vouched_for_it_is_counted(liv
     live.clock.now = M(10, 8, 40)                              # AAA's 10:07 arrives 40 s after it closed
     _push(m1=[_row("AAA", M(10, 7)), _row("BBB", M(10, 7))], wm=M(10, 7) * 1000, seq=3)
     assert bls.status()["late_rows"] == 2                      # both later than LIVE_LATE_S: LIVE_LATE_S is too short
+    past = bls.status()["late_rows_past_s"]
+    assert past["1"]["<=15"] == 2, past                        # 10 s past the 30 s margin
+    assert sum(n for h in past.values() for n in h.values()) == 2
+
+
+def test_a_late_rows_bucket_says_how_far_past_the_margin_it_landed(live):
+    """The switch-on read for the stream's no-trade watermark (#4354): HOW late, not only how many."""
+    _begin("AAA")
+    live.clock.now = M(10, 7, 3)
+    _push(m1=[_row("AAA", M(10, 6))], wm=M(10, 6) * 1000, seq=2)
+    live.clock.now = M(10, 10, 10)                             # 10:07 (closed 10:08:00) lands 100 s past 10:08:30
+    _push(m1=[_row("AAA", M(10, 7))], wm=M(10, 7) * 1000, seq=3)
+    past = bls.status()["late_rows_past_s"]["1"]
+    assert past["<=120"] == 1 and sum(past.values()) == 1, past

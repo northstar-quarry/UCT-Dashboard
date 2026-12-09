@@ -147,6 +147,7 @@ const TickerResearchSurface = lazy(() => import('./pages/journal-2-0/surfaces/Ti
 const SetupsBoard = lazy(() => import('./pages/journal-2-0/components/notebook/SetupsBoard'))
 const JournalSurface = lazy(() => import('./pages/journal-2-0/surfaces/JournalSurface'))
 const InsightsSurface = lazy(() => import('./pages/journal-2-0/surfaces/InsightsSurface'))
+const BoardsSurface = lazy(() => import('./pages/journal-2-0/surfaces/BoardsSurface'))
 const CompassSurface = lazy(() => import('./pages/journal-2-0/surfaces/CompassSurface'))
 const CommunitySurface = lazy(() => import('./pages/journal-2-0/surfaces/CommunitySurface'))
 const AccountsSurface = lazy(() => import('./pages/journal-2-0/surfaces/AccountsSurface'))
@@ -777,6 +778,9 @@ export default function App() {
                   {/* Legacy grouped route — redirects to calendar/notebook. */}
                   <Route path="journal" element={<JournalSurface />} />
                   <Route path="insights" element={<InsightsSurface />} />
+                  {/* The Journal workspace (boards of widgets), dark behind journal_workspace_enabled:
+                      the surface sends anyone without it back to Today. */}
+                  <Route path="boards" element={<BoardsSurface />} />
                   <Route path="compass" element={<CompassSurface />} />
                   <Route path="community" element={<CommunitySurface />} />
                   <Route path="accounts" element={<AccountsSurface />} />

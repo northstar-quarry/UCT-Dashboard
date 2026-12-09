@@ -48,7 +48,7 @@
      "formula": "Y", "pine": "Y", "js": "Y",
      "said": "The {name} level is drawn dashed, not {value}: a level's style is not drawn here."},
     {"id": "paint.barcolor", "feature": "recolouring the chart's own candles (barcolor)",
-     "formula": "Y", "pine": "Y", "js": "N",
+     "formula": "Y", "pine": "Y", "js": "Y",
      "said": "The {name} candle colours are not drawn: recolouring the chart's candles is not drawn in this lane; a coloured line or background can show the same state."},
     {"id": "fill.gradient", "feature": "a gradient fill between two plots (top and bottom colours)",
      "formula": "N", "pine": "Y", "js": "P",

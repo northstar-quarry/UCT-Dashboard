@@ -72,6 +72,20 @@ export const LABEL_ANCHOR = Object.freeze({
   *  canvas and a `text_size = size.small` cell in the table must mean one
   *  number, and two private copies is how they stop meaning one number. */
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
+import { parseHex, contrastRatio } from './oklab.js'
+
+/** ⭐⭐ visual step 12 — AUTO-CONTRAST LABEL TEXT. A label that names no text colour is written in white
+ *  (TradingView's default), which vanishes on a light body (a yellow or white label). When the body is a
+ *  solid colour (`#rrggbb`, or an alpha of at least 0.8) and white reads below WCAG's 3:1 on it, the text
+ *  is written in the dark ink instead. A label that NAMES its text colour is never changed. */
+export const LABEL_DARK_INK = '#131722'
+export function autoLabelTextColor(body) {
+  const c = parseHex(body)
+  if (!c || c.a < 204) return '#FFFFFF'
+  const hex = body.slice(0, 7)
+  const white = contrastRatio(hex, '#ffffff')
+  return white !== null && white < 3 && contrastRatio(hex, LABEL_DARK_INK) > white ? LABEL_DARK_INK : '#FFFFFF'
+}
 
 /** ⭐⭐ A BOX's TEXT and a TABLE cell, MEASURED ON TRADINGVIEW (queue row Q-LB3, 2026-11-17): probe
  *  `tools/visual_conformance/probes/vw-lb3-box-table-sizes.pine` on NYSE:RDDT 1D, TradingView's own
@@ -666,7 +680,7 @@ export function paintObjects(ctx, state, m) {
       }
     }
     if (text) {
-      ctx.fillStyle = lb.textcolor || '#FFFFFF'
+      ctx.fillStyle = lb.textcolor || autoLabelTextColor(lb.color)
       const inset = g.padW / 2
       const tx = ctx.textAlign === 'left' ? bx + inset : ctx.textAlign === 'right' ? bx + w - inset : bx + w / 2
       const lineTop = (i) => by + h / 2 + g.centredTop + (i - (n - 1) / 2) * g.pitch
