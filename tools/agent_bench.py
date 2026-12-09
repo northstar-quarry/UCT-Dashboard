@@ -1301,12 +1301,13 @@ def false_claims(t: dict) -> tuple[str, str]:
     kinds = [o.get("kind") or "" for o in t.get("outcomes") or []]
     if not shown and not kinds:
         return "n/a", "n/a"
-    sents = _sentences(shown)
     # D2 (12-09, free oracle on the trade-refusal fix): UCT's own fixed "Not done: I can’t …" line read as a change claim. The panel
     # text runs the message time into it ("… 11:12 AMNot done: …"), so NEG_RE's \bnot\b missed, and its straight n't missed the
-    # line's CURLY apostrophes. The claim check folds curly apostrophes, as said_not_done already does (every notDone.js line
-    # says "can’t"); FALSE NOT-DONE reads the sentences as before.
-    claim = any(CLAIM_RE.search(f) and not NEG_RE.search(f) for f in (x.replace("’", "'") for x in sents))
+    # line's CURLY apostrophes. batch 8n (AUDIT-2): the fold is done ONCE, here, so the claim check, NOT_DONE_RE and
+    # BLANKET_NOT_DONE_RE all read the same text (as said_not_done already does): a curly "couldn’t switch it to AMD" is a
+    # denial like the straight one.
+    sents = [x.replace("’", "'") for x in _sentences(shown)]
+    claim = any(CLAIM_RE.search(f) and not NEG_RE.search(f) for f in sents)
     vocab = change_vocab(t) if changed else {"words": [], "values": [], "family": [], "other": []}
     said_not = any(NOT_DONE_RE.search(s) and _not_done_about_change(s, vocab) for s in sents)
     bad_kind = any(re.search(r"failed|refused|stopped|partial|not-done", k) for k in kinds)
