@@ -4,6 +4,9 @@ SYNTHETIC bars and hand-built patterns only (no bars.db, no real market data, no
   S1  the bear side: a bear flag at the right edge (a sharp drop, a shallow bounce on a rising floor, price weak) is
       named "Bear flag" (role bear); a bounce that retraced most of the drop, or no drop at all, is not; a bearish
       second beside a bullish base is a different read and ships at the default level (same-role seconds stay level 4)
+  S2  one rails namer: two rails converge only over the span BOTH cover (a parallel falling channel is no wedge, a
+      converging one is); trend's own two-rail flag is named by pattern.name_from_rails ("Falling wedge" when its rails
+      converge); a channel under a short pattern keeps both rails when each is touched twice over 6+ weeks
 """
 from __future__ import annotations
 
@@ -12,8 +15,10 @@ import datetime
 import math
 
 from api.services.chart_iq.v6 import common as C
+from api.services.chart_iq.v6 import compose as CO
 from api.services.chart_iq.v6 import contract as K
 from api.services.chart_iq.v6 import pattern as P
+from api.services.chart_iq.v6 import trend as TR
 
 
 # ---- fixtures -------------------------------------------------------------------------------------------------------
@@ -146,3 +151,51 @@ def test_s1_a_same_role_second_over_the_same_span_stays_level_4(monkeypatch):
 def test_s1_bear_flag_is_in_the_label_vocabulary():
     assert C.label_ok("pattern", "Bear flag 6d") == []
     assert C.label_ok("pattern", "Bear flag 3w") == []
+
+
+# ---- S2 one rails namer ----------------------------------------------------------------------------------------------
+def _channel(conv, n=60):
+    """An advance, then n sessions swinging down a falling path; the swing shrinks by `conv` (0 = parallel rails)."""
+    xs = list(_path((100, 150), start=50))
+    for i in range(n):
+        xs.append(100 - 0.25 * i + 6 * (1 - conv * i / n) * math.sin(2 * math.pi * (i + 4) / 15))
+    return xs
+
+
+def test_s2_a_parallel_falling_channel_is_not_a_wedge():
+    S, ctx = _series(_bars(_channel(0.0)))
+    e = P._edge_lines(_cx(S))
+    assert e is None or e.name != "Falling wedge"
+    assert all(p.name != "Falling wedge" for p in P._classic(_cx(S), ctx, ctx.atr))
+
+
+def test_s2_converging_falling_rails_are_a_falling_wedge():
+    S, ctx = _series(_bars(_channel(0.7)))
+    e = P._edge_lines(_cx(S))
+    assert e is not None and e.name == "Falling wedge"
+
+
+def _line(side, a, pa, slope, touches):
+    return TR.Line(side, a, touches[-1], pa, slope, touches=list(touches))
+
+
+def test_s2_trend_rails_are_named_by_the_pattern_namer():
+    top = _line("resistance", 0, 100.0, -0.5, [0, 10, 20])
+    wedge_floor = _line("support", 2, 90.0, -0.15, [2, 12, 22])        # falls slower: the rails converge
+    channel_floor = _line("support", 2, 89.0, -0.5, [2, 12, 22])      # parallel
+    assert TR.rails_name(top, wedge_floor, 24) == "Falling wedge"
+    assert TR.rails_name(top, channel_floor, 24) is None
+    assert C.label_ok("trend", "Falling wedge") == []
+
+
+def _chan_mark(base, opp):
+    return {"type": "channel", "label": "Falling channel", "detail": {"touches": {"base": base, "opposite": opp}}}
+
+
+def test_s2_a_channel_with_two_proved_rails_keeps_both():
+    assert CO._proved_rails(_chan_mark(["2024-01-02", "2024-02-20"], ["2024-01-15", "2024-02-28"]))
+
+
+def test_s2_a_channel_with_a_one_touch_rail_or_a_short_span_is_reduced():
+    assert not CO._proved_rails(_chan_mark(["2024-01-02", "2024-02-20"], ["2024-01-15"]))
+    assert not CO._proved_rails(_chan_mark(["2024-01-02", "2024-01-20"], ["2024-01-10", "2024-01-25"]))

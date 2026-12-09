@@ -484,7 +484,8 @@ _P = r"\d+\.\d{2}(?:\d{2})?"                  # a px() price
 _MD = r"\d{1,2}/\d{1,2}"
 _N = r"[1-9]\d{0,2}"
 
-TREND_LABELS = ("Uptrend line", "Downtrend line", "Support line", "Resistance line", "Rising channel", "Falling channel")
+TREND_LABELS = ("Uptrend line", "Downtrend line", "Support line", "Resistance line", "Rising channel", "Falling channel",
+                "Falling wedge")      # r17 S2: two converging falling rails, named by pattern.name_from_rails
 PATTERN_NAMES = ("Flat base", "Cup", "Cup w/ handle", "Double bottom", "Flag", "High tight flag", "PEG flag", "Base")
 SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivot")   # v7: the old EP word is gone
 # One binding (tests/test_no_shadowed_definitions.py): the v6 words, then the v7 library (owner 12/07: "much much better
