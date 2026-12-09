@@ -78,8 +78,12 @@ describe('the ingest ask carries the PC free disk where the desktop app can tell
     expect(ops(h.w, 'ingest')).toHaveLength(1)
   })
 
-  it('a rejected, throwing or malformed answer: unknown (no disk), never a lost ask', async () => {
-    for (const diskSpace of [() => Promise.reject(new Error('gone')), () => { throw new Error('gone') }, () => Promise.resolve({ free: 'x', total: 1 }), () => Promise.resolve({ free: -1, total: 1 })]) {
+  // ⛔ the engine reads a `disk` it cannot use as a FULL disk (review of #4332): the field is sent only with finite,
+  // non-negative free and a positive total, and is otherwise ABSENT (never null, 0 or '')
+  it('an unknown or failed statfs (the shell answers null), a rejected, throwing or malformed answer: NO disk field, never a lost ask', async () => {
+    for (const diskSpace of [() => Promise.resolve(null), () => Promise.resolve(undefined), () => Promise.reject(new Error('gone')), () => { throw new Error('gone') },
+      () => Promise.resolve({ free: null, total: 256 * GiB }), () => Promise.resolve({ free: 4 * GiB, total: null }), () => Promise.resolve({ free: '', total: '' }),
+      () => Promise.resolve({ free: 'x', total: 1 }), () => Promise.resolve({ free: -1, total: 1 }), () => Promise.resolve({ free: 1, total: 0 }), () => Promise.resolve({ free: NaN, total: 2 })]) {
       const h = harness({ diskSpace })
       h.c.start(); h.idleNow()
       await flush()
