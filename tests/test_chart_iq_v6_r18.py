@@ -101,6 +101,23 @@ def test_s1_a_rising_wedge_is_named_with_its_floor_as_the_breakdown_level():
     assert any("floor rises faster" in f for f in w.facts)
 
 
+def test_s1_the_wedge_starts_at_its_lowest_swing_low(monkeypatch):
+    S, _ = _series(_bars(RISING_WEDGE))
+    w = P._rising_wedge(_cx(S))
+    real = P._coarse_swings(S, P.RW_LOOK)
+    lows = [q for q in real if q[2] == "L"]
+    # a higher low and a high before the wedge's low (the end of a slide into it) enter the swing window
+    k = lows[-3][0]
+    fake = [q for q in real if q[0] < k - 12] + [(k - 12, lows[-3][1] * 1.08, "L"), (k - 6, lows[-3][1] * 1.12, "H")] +         [q for q in real if q[0] >= k]
+    monkeypatch.setattr(P, "_coarse_swings", lambda S_, back: fake)
+    monkeypatch.setattr(P, "RW_PIVOTS", P.RW_PIVOTS + 2)
+    w2 = P._rising_wedge(_cx(S))
+    assert w2 is not None and w2.k0 == w.k0 and S.l[w2.k0] <= min(S.l[w2.k0:]) + 1e-9
+    monkeypatch.setattr(P, "RW_FROM_LOW", False)
+    w3 = P._rising_wedge(_cx(S))
+    assert w3 is None or w3.k0 != w.k0
+
+
 def test_s1_parallel_rising_rails_are_no_wedge():
     S, _ = _series(_bars(RISING_CHANNEL))
     assert P._rising_wedge(_cx(S)) is None

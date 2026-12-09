@@ -209,6 +209,7 @@ RW_TOP, RW_FLOOR = 0.03, 0.04                    # the top rail rises 3%+ (a fla
                                                  # the floor 4%+ and faster than the top ...
 RW_CONV = 0.75                                   # ... converging: the width at the end under 75% of the start
 RW_ON = True
+RW_FROM_LOW = True               # r18 render check: the wedge starts at its lowest swing low
 RW_INSIDE = 0.90                                 # 90%+ of the closes within 0.5 ATR of the rails
 RW_HEIGHT = 0.35                                 # at most 35% tall at its start
 # r18 S2: head and shoulders on the same coarse swings (the 1.5-ATR swings split a shoulder into two or three swings:
@@ -1768,6 +1769,10 @@ def _rising_wedge(cx: _Ctx) -> Optional[Pattern]:
     pv = _coarse_swings(S, RW_LOOK)[-RW_PIVOTS:]
     while pv and pv[0][2] != "L":
         pv = pv[1:]
+    if RW_FROM_LOW and pv:
+        lo = min((q for q in pv if q[2] == "L"), key=lambda q: q[1])
+        pv = [q for q in pv if q[0] >= lo[0]]    # a rising wedge starts at its low: no lower low inside it (XPO 2/2025:
+                                                 # a slide into April read as the wedge's first leg)
     hs = [q for q in pv if q[2] == "H"]
     ls = [q for q in pv if q[2] == "L"]
     if len(hs) < 2 or len(ls) < 2:

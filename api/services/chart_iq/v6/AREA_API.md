@@ -212,7 +212,7 @@ false-name rate up over 5 points). Each rule has a switch in pattern.py and was 
 - Coarse swings (`_coarse_swings`): a percent zigzag at the classic-pattern scale (2.5x the median ATR% of 500
   sessions, kept in 4-15%). The 1.5-ATR swings (`swings`) cut a 4-month wedge or a shoulder into several swings.
 - Rising wedge (`_rising_wedge`, `RW_ON`): regression lines through the highs and the lows of the last 6 coarse swings
-  from a swing low; top +3%+ (flatter is an ascending triangle), floor +4%+ and faster, converging under 75%, 90% of
+  from the lowest swing low in them (`RW_FROM_LOW`); top +3%+ (flatter is an ascending triangle), floor +4%+ and faster, converging under 75%, 90% of
   closes within 0.5 ATR of the rails. Role bear, the floor is the breakdown level.
 - H&S top / inverse H&S (`_coarse_hs`, `HS2_ON`, `IHS2_ON`): five alternating coarse swings, the right shoulder in the
   last 20 sessions, the head 3%+ beyond both shoulders, shoulders within 10% and 1/3-3x in time, a 12% move into it,
