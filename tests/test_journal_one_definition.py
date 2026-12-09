@@ -245,3 +245,27 @@ def test_the_verdict_scorecard_leaves_out_a_left_out_trade(conn):
     go = next(b for b in got["byVerdict"] if b["label"] == "GO")["taken"]
     assert (go["n"], go["netPnl"], go["winRate"]) == (1, 196.0, 1.0)
     assert got["coverage"] == {"tradesWithVerdict": 1, "tradesTotal": 1}
+
+
+def test_the_playbook_cards_agree_with_the_widgets_setup_by_setup(conn):
+    from api.services.journal_two import playbook_stats
+
+    aid = add_account(conn, UID, "Main", size=10_000)
+    for i, (day, pnl, fees, side, setup, *marked) in enumerate(BOOK):
+        add_trade(conn, UID, day=day, pnl=pnl, fees=fees, side=side, setup=setup, symbol=f"S{i}",
+                  result=marked[0] if marked else None, account=aid,
+                  exit_iso=f"{day}T{15 + i % 4}:00:00Z", commit=False)
+    add_trade(conn, UID, day="2026-10-09", pnl=-5000, fees=9.0, setup="Flag", symbol="OUT", account=aid,
+              excluded=1, commit=False)
+    conn.commit()
+    cards = {c["setup"]: c for c in playbook_stats.get_playbook_stats(UID, aid, conn=conn, with_trades=True)}
+    want = {k: _split(conn, k, "setup") for k in ("net_pnl", "win_rate", "trades", "expectancy", "profit_factor")}
+    assert set(cards) == set(want["trades"]) and len(cards) >= 2
+    for setup, card in cards.items():
+        assert card["tradeCount"] == want["trades"][setup]
+        assert card["totalPnlDollar"] == pytest.approx(want["net_pnl"][setup], abs=0.01)
+        assert card["winRate"] == pytest.approx(want["win_rate"][setup])
+        assert card["expectancy"] == pytest.approx(want["expectancy"][setup], abs=0.01)
+        assert card["profitFactor"] == pytest.approx(want["profit_factor"][setup], abs=1e-4)
+        # the trades behind a card add up to the card
+        assert sum(t["pnlDollar"] for t in card["trades"]) == pytest.approx(card["totalPnlDollar"], abs=0.01)
