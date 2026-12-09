@@ -18,9 +18,10 @@
 //   C4 told while a poll may not go (hidden, outside the session, nothing to feed, killed): no read
 //   C5 anything else on the channel is ignored; no BroadcastChannel: nothing is read
 //   (P3 / P4 also pin WHEN it looks again after a "not now": when the next minute file is due, never a minute late)
-//   ONLY WHILE THERE IS SOMETHING TO FEED (an idle regular 1m key is held):
+//   ONLY WHILE THERE IS SOMETHING TO FEED (an idle regular 1m key, or a 5m / 15m / 30m / 60m key it rolls, is held):
 //   G1 no 1m key held: no request at all                     G2 only a 1m key a chart is on: none
-//   G3 only 5m / 15m / D keys: none                          G4 only a windowed (replay) 1m key: none
+//   G3 only D / extended 60m / windowed 5m keys: none        G4 only a windowed (replay) 1m key: none
+//   G3b only an idle regular 5m key: it is fed (rolled, minuteFeed.rollup.test.js), so the minute file is asked
 //   G5 the first idle 1m key held starts it within seconds, at the minute then due (no backlog)
 //   G6 the last one gone (a chart is now on it, or it was evicted) stops it within one minute; held again, it resumes
 import { describe, it, expect, afterEach } from 'vitest'
@@ -412,13 +413,24 @@ describe('the page minute feed polls only while an idle regular 1m key is held',
     expect(e.asked).toEqual([])
   })
 
-  it('G3 only 5m, 15m and D keys held (no 1m chart anywhere): none', async () => {
+  it('G3 only D, extended 60m and windowed 5m keys held (nothing the feed brings forward): none', async () => {
     const e = edge()
     const p = page(e, at(32, 20), { hold: false })
-    for (const tf of ['5', '15', '60', 'D']) p.registry.acquire(keyOf({ sym: 'AAA', tf }))
+    p.registry.acquire(keyOf({ sym: 'AAA', tf: 'D' }))
+    p.registry.acquire(keyOf({ sym: 'AAA', tf: '60', session: 'eth' }))
+    p.registry.acquire(keyOf({ sym: 'AAA', tf: '5', window: { to: T(10) } }))
     p.feed.start()
     await p.runUntil(at(36, 20))
     expect(e.asked).toEqual([])
+  })
+
+  it('G3b only an idle regular 5m key held: it is something to feed, so the minute file is asked', async () => {
+    const e = edge()
+    const p = page(e, at(32, 20), { hold: false })
+    p.registry.acquire(keyOf({ sym: 'AAA', tf: '5' }))
+    p.feed.start()
+    await p.run()
+    expect(e.paths()).toEqual([name(31)])                        // 10:02:20: the minute then due, 10:01
   })
 
   it('G4 only a windowed (replay) 1m key: none', async () => {
