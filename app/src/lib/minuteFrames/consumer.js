@@ -147,6 +147,10 @@ class HttpError extends Error {
  *                                         is asked each time, so a caller can look sooner for a reason it knows).
  *                                         A value that names no time (null): tailOnly looks again when the next
  *                                         minute file is DUE, so the first poll after a "not now" is never a minute late
+ * @param {Function} [o.decode]            (raw u8) => frame | Promise<frame>: how a MINUTE FILE is decoded (default
+ *                                         codec.decodeFrame). The page's feed decodes off the main thread and keeps
+ *                                         only the symbols it holds (lib/minuteFrames/pickFrame.js); it must throw what
+ *                                         decodeFrame throws (a FrameError with `.frame` for a refusal).
  */
 export function createMinuteFrameConsumer({
   sink, base = DEFAULT_BASE, fetchImpl = (...a) => fetch(...a), now = () => Date.now(),
@@ -157,6 +161,7 @@ export function createMinuteFrameConsumer({
   elapsed = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
   tailOnly = false, tailRetries = 3, recheckMs = 60_000, repairCheckMs = REPAIR_CHECK_MS,
   stamp = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+  decode = decodeFrame,
 } = {}) {
   const rollup = createMinuteRollup({ sink, ...rollupOpts })
   // the read's timing: fixed, or set by the head's `grace_ms` when the caller named no delay (see the header)
@@ -417,7 +422,7 @@ export function createMinuteFrameConsumer({
   async function fetchFrame(seq) {
     try {
       const raw = await getBytes(`${base}/${day}/${hhmmOfSeq(seq)}.bin`)
-      return decodeFrame(raw)
+      return await decode(raw)
     } catch (e) {
       if (e.status === 404) return null
       if (e instanceof FrameError && e.frame) return { refused: true, error: e.message, ...e.frame }

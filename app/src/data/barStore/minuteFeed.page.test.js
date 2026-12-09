@@ -22,9 +22,12 @@
 //   G1 no 1m key held: no request at all                     G2 only a 1m key a chart is on: none
 //   G3 only D / extended 60m / windowed 5m keys: none        G4 only a windowed (replay) 1m key: none
 //   G3b only an idle regular 5m key: it is fed (rolled, minuteFeed.rollup.test.js), so the minute file is asked
+//   D5 every minute file is decoded through the decoder (minuteFrameDecode.js: off the main thread), cut to the held symbols
 //   G5 the first idle 1m key held starts it within seconds, at the minute then due (no backlog)
 //   G6 the last one gone (a chart is now on it, or it was evicted) stops it within one minute; held again, it resumes
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { decodeFrame } from '../../lib/minuteFrames/codec'
+import { pickSymbols } from '../../lib/minuteFrames/pickFrame'
 import { createRegistry } from './registry'
 import {
   createPageMinuteFeed, FAIL_PAUSE_MS, REFUSED_PAUSE_MS, WANT_RECHECK_MS, CACHE_RETRY_MS, CACHE_RETRIES,
@@ -422,6 +425,20 @@ describe('the page minute feed polls only while an idle regular 1m key is held',
     p.feed.start()
     await p.runUntil(at(36, 20))
     expect(e.asked).toEqual([])
+  })
+
+  it('D5 every minute file is decoded through the decoder (off the main thread), cut to the held symbols', async () => {
+    const e = edge()
+    const calls = []
+    const decoder = { decode: (u8, keep) => { calls.push([...keep].sort()); return pickSymbols(decodeFrame(u8), keep) }, stop: vi.fn() }
+    const p = page(e, at(32, 20), { decoder })
+    p.registry.acquire(keyOf({ sym: 'AAA', tf: '5' }))
+    p.feed.start()
+    await p.run()
+    expect(calls).toEqual([['AAA', 'HOLD']])
+    expect(p.feed.status()).toMatchObject({ frames: 1 })
+    p.feed.stop()
+    expect(decoder.stop).toHaveBeenCalledTimes(1)
   })
 
   it('G3b only an idle regular 5m key held: it is something to feed, so the minute file is asked', async () => {

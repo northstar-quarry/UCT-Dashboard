@@ -62,9 +62,9 @@
 // bucketEnd on the key's grid: 09:30-10:30 ... 15:30-16:00 on the session 60m grid, 12:30-13:00 on a half day), and its
 // bar is the SERVER's aggregation of those minutes: open of the first, the highest high, the lowest low, close of the
 // last, the volume summed (api/services/bars_live_ingest.bucket_row for 5m, bars_fetch._resample_derived for 15m from
-// 5m and 30m / 60m from 15m; prices at the server's grain, which commutes with every one of them). Rail: the real
-// publisher's day frames, replayed through this walk, give exactly the bars that server chain makes of the same minutes
-// (minuteFeed.rollup.test.js, tests/fixtures/minute_frames/day_<name>.rest.json, written by tests/minute_frames_fixture.py).
+// 5m and 30m / 60m from 15m). Rail: the real publisher's day frames, replayed through this walk, give exactly the bars
+// GET /api/bars serves of the same minutes, the real route over a real store filled by the live tier's own ingest
+// (minuteFeed.rollup.test.js P1, tests/fixtures/minute_frames/day_<name>.served.json, tests/test_minute_rollup_served.py).
 // A bucket's revision is that of its newest minute, a forming bar the copy holds for it is closed by the rolled bar
 // (as for 1m), and a LATE or REPLACE record for a minute inside a bucket at or before the copy's newest closed row is
 // offered as that whole bucket again, rolled from the kept minutes, so the server's rank decides exactly as for 1m.
@@ -72,6 +72,24 @@
 // from an earlier session: the overnight is never stepped over), the extended 60m key ('60e'), any other timeframe.
 // Nothing in the switch changes: `_behindClock` reads the newest closed row, so a rolled copy is current at the press,
 // in the switch's own first paint, by construction; a copy that could not be rolled is behind and asks, as today.
+//
+// ⛔ THE SERVER'S OWN BAR (review of #4424): A COPY IS ROLLED ONLY WHILE ITS NEWEST SERVER BAR IS THE ROLLUP OF THE KEPT
+// MINUTES. The server's 5m-60m bar of a bucket is the stream's only when the live tier wrote it from the stream: a new
+// socket epoch backfills from the provider's native 5m, a read of a ticker the stream does not cover (or whose proof
+// trails) heals today's rows from it, the derived 15m falls back to the provider's own 15m (and 30m / 60m with it), and
+// none of that is marked in the answer (no per-bucket provenance: bars_fetch / bars_live_store, traced 2026-12-09).
+// A bar rolled over such a series would be corrected by the next answer: a visible one-bar repaint. So, per key:
+//
+//     the newest closed row the SERVER answered ('rest') must equal, value for value, the rollup of the kept minutes of
+//     its bucket; until that is seen (its minutes not kept: answered before the name was read, before the open) or
+//     when it differs (a provider bar), the key is not rolled at all. The verdict is kept for that row's values.
+//
+// And a minute is rolled only at the server's grain: a vendor price finer than PRICE_DP, or a fractional volume, is
+// stored by the live tier AS SENT and served so (tests/test_minute_rollup_served.py), while this page holds it rounded:
+// a bucket holding one is never rolled (`onGrain`), and the walk stops there. The page's minutes are never the
+// provider's: the tail-only consumer reads only the per-minute files, which a repair never rewrites (it rewrites
+// today.bin alone, which this page never reads). Left to the next answer: a server event between the agreed bar and
+// the rolled bucket (a new epoch mid-bucket); that answer then disagrees, and the key stops rolling.
 //
 // NOT IN THIS SLICE (each left exactly as it is today):
 //   • extended-hours minutes (only regular-session minutes are fed, and nothing is polled outside the regular session);
@@ -101,6 +119,7 @@ import { serverNow } from '../../lib/serverClock'
 import { serverPrice } from '../deviceStore/price'
 import { ACTION, parseKey } from './types'
 import { bucketOf, bucketEnd } from './reducer'
+import { createFrameDecoder } from './minuteFrameDecode'
 
 /** The timeframe fed minute by minute. */
 export const FEED_TF = '1'
@@ -147,6 +166,9 @@ export const FAIL_PAUSE_MS = 2 * 60_000
 export const REFUSED_PAUSE_MS = 10 * 60_000
 export const MAX_PAUSE_MS = 60 * 60_000
 
+/** Is a closed bar `a` the same bar as `b`, value for value? */
+const _same = (a, b) => a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
+
 const _perfNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 /**
@@ -178,7 +200,7 @@ export function createMinuteFeeder({
   let busy = false
   let dirty = false
   let done = Promise.resolve()
-  const stats = { frames: 0, breaks: 0, appended: 0, rolled: 0, corrected: 0, rejected: 0 }
+  const stats = { frames: 0, breaks: 0, appended: 0, rolled: 0, corrected: 0, rejected: 0, disagreed: 0 }
 
   /** The regular 1m and ROLL_TFS keys the registry holds (those `only` accepts, when given), as Map<sym, {one, roll}>. */
   function _heldNow(only = null) {
@@ -272,12 +294,13 @@ export function createMinuteFeeder({
   }
 
   /** The closed bar of the bucket [t, end) of `st`'s symbol, as the SERVER aggregates it (the header: 5m-60m), or null
-   *  when ANY minute of it is not kept (no bar never proves a minute was empty). Its revision: its newest minute's. */
+   *  when ANY minute of it is not kept (no bar never proves a minute was empty) or carried a price finer than the
+   *  server's grain (the header: THE SERVER'S OWN BAR). Its revision: its newest minute's. */
   function _bucketRow(st, t, end) {
     let row = null
     for (let m = t / 60; m < end / 60; m++) {
       const b = st.bars.get(m)
-      if (!b) return null
+      if (!b || !b.onGrain) return null
       if (!row) { row = { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, rev: b.rev }; continue }
       if (b.h > row.h) row.h = b.h
       if (b.l < row.l) row.l = b.l
@@ -288,10 +311,28 @@ export function createMinuteFeeder({
     return row
   }
 
+  /** Is the SERVER's newest closed bar of this copy (its newest 'rest' row) the rollup of the kept minutes of its
+   *  bucket, value for value (the header: THE SERVER'S OWN BAR)? Unproven (no such row, or a minute of it not kept) is
+   *  NO. The verdict is kept per key for that row's values: its minutes leave the ring long before the next roll. */
+  function _agrees(st, key, s) {
+    let r = null
+    for (let i = s.bars.length - 1; i >= 0 && !r; i--) if (s.bars[i].src === 'rest') r = s.bars[i]
+    if (!r) return false
+    const was = st.agree.get(key)
+    if (was && _same(was.row, r)) return was.ok
+    const mine = _bucketRow(st, r.t, bucketEnd(r.t, s))
+    if (!mine) return false
+    const ok = _same(mine, r)
+    st.agree.set(key, { row: { t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v }, ok })
+    if (!ok) stats.disagreed++
+    return ok
+  }
+
   /** Bring ONE held ROLL_TFS key forward, a closed bucket at a time (the header: 5m-60m). */
   function _rollKey(sym, st, key) {
     let s = registry.peek(key)
     if (!_feedable(s, key)) return
+    if (!_agrees(st, key, s)) return                                  // the server's bar is not (shown to be) the stream's
     const tf = s.tf
     // 1) a LATE or REPLACE record for a minute inside a bucket at or before the newest closed row: that bucket again,
     //    whole, as a closed row (the reducer's rank decides, as for 1m)
@@ -369,7 +410,7 @@ export function createMinuteFeeder({
       for (const [sym, e] of held) {
         const st = syms.get(sym)
         if (st) { st.one = e.one; st.roll = e.roll }
-        else syms.set(sym, { one: e.one, roll: e.roll, bars: new Map(), redo: new Set() })
+        else syms.set(sym, { one: e.one, roll: e.roll, bars: new Map(), redo: new Set(), agree: new Map() })
       }
       for (const sym of [...syms.keys()]) if (!held.has(sym)) syms.delete(sym)
       held = null
@@ -378,8 +419,12 @@ export function createMinuteFeeder({
         if (!st) continue
         if (!isRthBar(minute * 60)) continue                    // NOT KEPT: a minute outside the regular session
         if (unusable && minute === M) continue                  // NOT KEPT: the own minute of an INCOMPLETE frame
+        const px = [bar.o, bar.h, bar.l, bar.c].map(serverPrice)
         st.bars.set(minute, {
-          t: minute * 60, o: serverPrice(bar.o), h: serverPrice(bar.h), l: serverPrice(bar.l), c: serverPrice(bar.c), v: bar.v,
+          t: minute * 60, o: px[0], h: px[1], l: px[2], c: px[3], v: bar.v,
+          // the vendor's prices were already at the server's grain, and the volume a whole number: the server's stream
+          // row of this minute holds exactly these (it stores the stream's price as sent: the header)
+          onGrain: px[0] === bar.o && px[1] === bar.h && px[2] === bar.l && px[3] === bar.c && Number.isInteger(bar.v),
           // the earliest instant this bar can have been observed (the header): the end of its own minute, or for a
           // record that rode a LATER frame the start of that frame's minute
           rev: Math.max(minute + 1, M) * 60_000,
@@ -405,6 +450,8 @@ export function createMinuteFeeder({
     /** Is there anything to feed: a regular 1m / ROLL_TFS key that is held and that no chart is on? (The page's gate asks before
      *  every poll: with none, a frame would be downloaded for nothing.) */
     wanted: () => _heldNow((key) => !isActive(key)).size > 0,
+    /** The symbols of every held key fed (what a frame is cut down to before it is applied: minuteFrameDecode.js). */
+    heldSymbols: () => [..._heldNow().keys()],
     /** Resolves when the appends of every frame applied so far are done (tests). */
     settled: () => done,
     stop() { stopped = true; syms.clear(); pend = []; held = null },
@@ -443,14 +490,17 @@ function _onVisible(cb) {
  *                                      only when the device store's worker says a minute is there (above)
  * @param {Function} [o.makeChannel]    (name) => BroadcastChannel-like | null (cacheOnly: where the worker tells)
  * @param {Function} [o.setTimer] / [o.clearTimer]   cacheOnly: the one retry after a miss
+ * @param {object} [o.decoder]          how a minute file is decoded: off the main thread, cut down to the held symbols
+ *                                      (minuteFrameDecode.createFrameDecoder, the default)
  * @param {object} [o.consumerOpts] / [o.feederOpts]   tests
  */
 export function createPageMinuteFeed({
   store, fetchImpl = (...a) => fetch(...a), now = serverNow, visible = isAppVisible, killed = _killedNow,
   inSession = inRegularSession, onVisible = _onVisible, cacheOnly = false, consumerOpts = {}, feederOpts = {},
   makeChannel = (name) => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null),
-  setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
+  setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), decoder = null,
 } = {}) {
+  let dec = decoder
   const feeder = createMinuteFeeder({
     registry: store.registry, isActive: (key) => !!store.isActive?.(key), ...feederOpts,
   })
@@ -542,6 +592,8 @@ export function createPageMinuteFeed({
         tailOnly: true, tailRetries: retries, pollDelayMs,
         recheckMs: () => (st.waiting ? WANT_RECHECK_MS : null),
         rollup: { tfs: [FEED_TF], accept: feeder.accept },
+        // ⭐ (#4424) decoded OFF the main thread and cut down to the held symbols (minuteFrameDecode.js: measured there)
+        decode: (u8) => { if (!dec) dec = createFrameDecoder(); return dec.decode(u8, feeder.heldSymbols()) },
         ...consumerOpts,
       })
       if (cacheOnly) {
@@ -562,6 +614,7 @@ export function createPageMinuteFeed({
       if (retryTimer != null) { try { clearTimer(retryTimer) } catch { /* ignore */ } retryTimer = null }
       try { if (channel) { channel.onmessage = null; channel.close() } } catch { /* ignore */ }
       channel = null
+      try { dec?.stop() } catch { /* ignore */ }
       feeder.stop()
     },
     /** cacheOnly: resolves when the read a message started has settled (tests). */
@@ -574,7 +627,7 @@ export function createPageMinuteFeed({
         running: !!consumer && !st.stopped, stopped: st.stopped, cacheOnly, requests: st.requests, answered: st.answered,
         told: st.told, listening: !!channel,
         refused: st.refused, pausedUntil: back.until, pauses: back.pauses, waiting: st.waiting,
-        lastSeq: c?.lastSeq ?? null, lastAppliedAt: c?.lastAppliedAt ?? 0, bytes: c?.bytes ?? 0, ...feeder.stats(),
+        lastSeq: c?.lastSeq ?? null, lastAppliedAt: c?.lastAppliedAt ?? 0, bytes: c?.bytes ?? 0, ...feeder.stats(), decode: dec?.stats?.() ?? null,
       }
     },
   }

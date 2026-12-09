@@ -1,10 +1,11 @@
 // ⭐ THE MINUTE FEED ROLLS HELD 5m-60m COPIES FORWARD AT THEIR BUCKET'S ROLL (2026-12-09, minuteFeed.js header: 5m-60m).
 // Real registry, real reducer, the real minute-frame consumer (its chain / INCOMPLETE / link check), real frame bytes.
 //
-//   PARITY      P1 the real publisher's day frames, replayed, roll EXACTLY the bars the server's REST chain makes of the
-//                  same minutes (tests/fixtures/minute_frames/day_<name>.rest.json): 5m, 15m, 30m and the session 60m,
+//   PARITY      P1 the real publisher's day frames, replayed, roll EXACTLY the bars GET /api/bars SERVES of the same
+//                  minutes (tests/fixtures/minute_frames/day_<name>.served.json: the real route over a real store the live
+//                  tier's own ingest filled, tests/test_minute_rollup_served.py): 5m, 15m, 30m and the session 60m,
 //                  the 15:30 short hour, a 13:00 half day
-//               P2 ...the first bucket after the open included, over a copy that holds the bucket before it
+//               P2 ...but never over a copy whose newest server bar is from before the open (its minutes are never kept)
 //               P3 a name with a quiet minute in every bucket is never rolled (no bar never proves a minute empty)
 //   ROLL        R1 a bucket rolls at its LAST minute's frame, not before, and the switch's own count then reads it current
 //               R2 a forming bar of the bucket, stamped after the rolled revision, is closed with the ROLLED values
@@ -13,9 +14,12 @@
 //               R7 the overnight is never stepped over
 //               R7b a bucket the reducer refuses (the server sealed it) ends the walk: the bucket after it is not rolled
 //   RECORDS     R8 a REPLACE for a minute of a bucket already rolled rolls that bucket again, corrected
+//   THE SERVER'S OWN BAR  A1 a copy whose newest server bar is NOT the rollup of its kept minutes (a provider bar) is not
+//                  rolled, until an answer whose newest bar is   A2 one whose minutes the page did not keep: unproven, not
+//                  rolled   A3 a minute priced finer than the server's grain, or with a fractional volume, is never rolled
 //   LEFT ALONE  R9 a key a chart is on, a saved copy, the '60e' and D keys          R10 1m and 5m keys of one name are both fed
 //   COST        R11 a held 5m key alone is something to feed (the page polls), and its symbol is read from a frame
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRegistry } from './registry'
@@ -68,11 +72,11 @@ function world({ at0 }) {
 
 // ── PARITY: the server's REST chain, over the minutes the real publisher's frames carry ──────────────────────────────
 
-describe.each(['regular', 'halfday'])('P the %s day: rolled bars ARE the server REST chain bars', (name) => {
-  const rest = json(`day_${name}.rest.json`).bars
+describe.each(['regular', 'halfday'])('P the %s day: rolled bars ARE the bars /api/bars serves', (name) => {
+  const served = json(`day_${name}.served.json`).bars
   const ws = json(`day_${name}.json`).expected
   const frames = [...todayFrames(new Uint8Array(fixture(`day_${name}.today.bin`)))]
-  const open = rest.DENSE['5'][0][0]                                    // 09:30 ET of the day (unix s)
+  const open = served.DENSE['5'][0][0]                                    // 09:30 ET of the day (unix s)
   const strip = (rows) => rows.map((r) => r.slice(0, 6))
 
   function replay(answers) {
@@ -84,22 +88,22 @@ describe.each(['regular', 'halfday'])('P the %s day: rolled bars ARE the server 
 
   for (const tf of ROLL_TFS) {
     it(`P1 ${tf}: over a copy answered through the first bucket, every later bucket of the session rolls exactly`, () => {
-      const w = replay(['DENSE', 'RTHONLY'].map((sym) => [sym, tf, strip(rest[sym][tf].slice(0, 1))]))
-      for (const sym of ['DENSE', 'RTHONLY']) expect(w.rows(sym, tf, open)).toEqual(strip(rest[sym][tf]))
-      expect(w.feeder.stats()).toMatchObject({ rolled: 2 * (rest.DENSE[tf].length - 1), rejected: 0 })
+      const w = replay(['DENSE', 'RTHONLY'].map((sym) => [sym, tf, strip(served[sym][tf].slice(0, 1))]))
+      for (const sym of ['DENSE', 'RTHONLY']) expect(w.rows(sym, tf, open)).toEqual(strip(served[sym][tf]))
+      expect(w.feeder.stats()).toMatchObject({ rolled: 2 * (served.DENSE[tf].length - 1), rejected: 0 })
     })
 
-    it(`P2 ${tf}: over a copy holding the bucket before the open, the FIRST bucket after it rolls too`, () => {
+    it(`P2 ${tf}: over a copy whose newest server bar is from before the open, nothing rolls (unproven: the switch asks)`, () => {
       const pre = ws.DENSE[tf].filter((r) => r[0] < open)
       expect(pre.length).toBeGreaterThan(0)
       const w = replay([['DENSE', tf, pre]])
-      expect(w.rows('DENSE', tf, open)).toEqual(strip(rest.DENSE[tf]))
+      expect(w.rows('DENSE', tf, open)).toEqual([])
+      expect(w.feeder.stats()).toMatchObject({ rolled: 0, disagreed: 0 })
     })
 
     it(`P3 ${tf}: a name with a quiet minute in every bucket is never rolled`, () => {
-      expect(rest.THIN[tf].every((r) => r[6] < (tf === '60' ? 30 : Number(tf)))).toBe(true)   // (the fixture's premise)
-      const w = replay([['THIN', tf, strip(rest.THIN[tf].slice(0, 1))]])
-      expect(w.rows('THIN', tf, open)).toEqual(strip(rest.THIN[tf].slice(0, 1)))
+      const w = replay([['THIN', tf, strip(served.THIN[tf].slice(0, 1))]])
+      expect(w.rows('THIN', tf, open)).toEqual(strip(served.THIN[tf].slice(0, 1)))
       expect(w.feeder.stats().rolled).toBe(0)
     })
   }
@@ -144,7 +148,7 @@ describe('R roll', () => {
   it('R1 a bucket rolls at its LAST minute frame, not before; the switch count then reads the copy current', () => {
     const w = synth()
     w.answer5('AAA', 25)                                          // 09:55 closed, answered 09:56:03
-    w.frames(26, 29)                                              // 09:56 - 09:59: the 09:55 bucket's minutes ride later frames...
+    w.frames(25, 29)                                              // 09:55 - 09:59: the answered bucket, every minute kept...
     w.frames(30, 33)                                              // 10:00 - 10:03: four minutes of the 10:00 bucket
     expect(w.rows('AAA', '5').at(-1)[0]).toBe(T(25))
     expect(barsBehindFrontier(T(25), '5', w.clock.ms)).toBe(0)    // 10:04:06: 09:55 still the newest closed bucket
@@ -159,7 +163,7 @@ describe('R roll', () => {
   it('R2 a forming bar of the bucket stamped AFTER the rolled revision is closed with the ROLLED values, never the partial', () => {
     const w = synth()
     w.answer5('AAA', 25)
-    w.frames(26, 33)
+    w.frames(25, 33)
     w.clock.ms = (M(35) * 60_000) + 2000                          // 10:05:02: a later answer still shows 10:00 forming
     w.answer5('AAA', 25, { dev: { t: T(30), o: 40, h: 41, l: 39.5, c: 40.2, v: 7, rev: w.clock.ms } })
     expect(w.snap('AAA', '5').developing).toMatchObject({ t: T(30), v: 7 })
@@ -221,7 +225,7 @@ describe('R never a hole · the reducer has the last word', () => {
   it('R7b a bucket the reducer refuses (inside the span the server sealed) ends the walk: the next one is not rolled', () => {
     const w = synth()
     w.answer5('AAA', 25, { seal: T(35) })                         // the server's seal covers 10:00-10:04 (no row: none traded)
-    w.frames(26, 39)                                              // ...though this page holds a bar for each of its minutes
+    w.frames(25, 39)                                              // ...though this page holds a bar for each of its minutes
     expect(w.rows('AAA', '5', T(30))).toEqual([])                 // 10:00 refused, and 10:05 never rolled over the hole
     expect(w.feeder.stats()).toMatchObject({ rolled: 0 })
     expect(w.feeder.stats().rejected).toBeGreaterThan(0)
@@ -232,11 +236,78 @@ describe('R records', () => {
   it('R8 a REPLACE for a minute of a bucket already rolled rolls that bucket again, with the corrected minute', () => {
     const w = synth()
     w.answer5('AAA', 25)
-    w.frames(26, 34)
+    w.frames(25, 34)
     expect(w.rows('AAA', '5').at(-1)).toEqual(agg(30))
     w.frame(35, { blocks: [{ minute: M(32), kind: KIND_REPLACE, rows: [rec('AAA', 32, 5)] }] })
     expect(w.rows('AAA', '5', T(30))[0]).toEqual(agg(30, 5, { [32]: 5 }))
     expect(w.feeder.stats().corrected).toBe(1)
+  })
+})
+
+describe("A the server's own bar: a copy is rolled only while its newest server bar IS the rollup of the kept minutes", () => {
+  it('A1 a provider bar (the same bucket, another volume) stops the rolls, until an answer whose newest bar agrees', () => {
+    const w = synth()
+    const rows = []
+    for (let k = -30; k <= 25; k += 5) rows.push(agg(k))
+    rows[rows.length - 1] = [...agg(25).slice(0, 5), agg(25)[5] + 3]      // 09:55 from the provider: its volume differs
+    w.answer('AAA', '5', rows)
+    w.frames(25, 39)                                              // 10:00 and 10:05, every minute kept
+    expect(w.rows('AAA', '5').at(-1)[0]).toBe(T(25))
+    expect(w.feeder.stats()).toMatchObject({ rolled: 0, disagreed: 1 })
+    w.answer5('AAA', 35)                                          // the next answer: 10:05 the stream's own bar
+    w.frames(40, 44)
+    expect(w.rows('AAA', '5').at(-1)).toEqual(agg(40))
+    expect(w.feeder.stats()).toMatchObject({ rolled: 1, disagreed: 1 })
+  })
+
+  it('A1b a later answer that replaces the AGREED bar with a provider bar of the same bucket stops the rolls (the verdict is per value)', () => {
+    const w = synth()
+    w.answer5('AAA', 25)
+    w.frames(25, 29)                                              // 09:55 agreed (every minute kept), nothing to roll yet
+    const rows = []
+    for (let k = -30; k <= 25; k += 5) rows.push(agg(k))
+    rows[rows.length - 1] = [...agg(25).slice(0, 5), agg(25)[5] + 3]      // the server's 09:55 now the provider's
+    w.answer('AAA', '5', rows)
+    w.frames(30, 34)
+    expect(w.rows('AAA', '5').at(-1)).toEqual(rows.at(-1))
+    expect(w.feeder.stats()).toMatchObject({ rolled: 0, disagreed: 1 })
+  })
+
+  it('A2 a newest server bar whose minutes the page did not keep (answered before the name was read) is unproven: not rolled', () => {
+    const w = synth()
+    w.answer5('AAA', 25)
+    w.frames(26, 34)                                              // 09:55 itself never kept: 10:00 whole, but not rolled
+    expect(w.rows('AAA', '5').at(-1)[0]).toBe(T(25))
+    expect(w.feeder.stats()).toMatchObject({ rolled: 0, disagreed: 0 })
+  })
+
+  it('A2b a copy the server answered with no closed row of its own (its rows a saved copy) is unproven: not rolled', () => {
+    const w = synth()
+    w.registry.dispatch(keyOf({ sym: 'AAA', tf: '5' }), { type: ACTION.MEM_HIT, payload: {
+      bars: [agg(20), agg(25)].map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v })),
+      complete_through: T(25) + 300, cache_key: 'b1:AAA:5:eth-clock', history_rev: 1, series_rev: w.clock.ms,
+    } })
+    w.answer('AAA', '5', [], { dev: { t: T(30), o: 40, h: 41, l: 39.5, c: 40.2, v: 7, rev: w.clock.ms } })
+    const s = w.snap('AAA', '5')
+    expect(s.restSeen).toBe(true)
+    expect(s.bars.length).toBeGreaterThan(0)
+    expect(s.bars.some((b) => b.src === 'rest')).toBe(false)     // (the premise: no closed row is the server's)
+    w.frames(25, 39)
+    expect(w.rows('AAA', '5').at(-1)[0]).toBe(T(25))
+    expect(w.feeder.stats().rolled).toBe(0)
+  })
+
+  it('A3 a minute priced finer than the server grain, or with a fractional volume, is never rolled (the server serves it as sent)', () => {
+    for (const odd of [{ h: 41.123456 }, { v: 130.5 }]) {
+      const w = synth()
+      w.answer5('AAA', 25)
+      w.frames(25, 31)
+      w.frame(32, { rows: [{ ...rec('AAA', 32), ...odd }, rec('BBB', 32)] })
+      w.frames(33, 34)
+      expect(w.rows('AAA', '5').at(-1)[0]).toBe(T(25))
+      w.frames(35, 39)
+      expect(w.rows('AAA', '5').at(-1)[0]).toBe(T(25))         // ...and the walk stops there: nothing is stepped over
+    }
   })
 })
 
@@ -265,8 +336,8 @@ describe('R left alone, and what is fed', () => {
   it('R10 a 1m and a 5m key of the same name are both brought forward by the same frames', () => {
     const w = synth()
     w.answer5('AAA', 25)
-    w.answer('AAA', '1', [[T(29), 1, 2, 0.5, 1.5, 10]])
-    w.frames(30, 34)
+    w.answer('AAA', '1', [[T(24), 1, 2, 0.5, 1.5, 10]])
+    w.frames(25, 34)
     expect(w.rows('AAA', '5').at(-1)).toEqual(agg(30))
     expect(w.rows('AAA', '1').at(-1)[0]).toBe(T(34))
   })

@@ -11,13 +11,6 @@ Everything here is SYNTHETIC (seeded random walks): no vendor data is ever writt
   (`bar_rollup.tv_bucket_bounds` + `bar_rollup.aggregate`; D by the documented daily rule).
   app/src/lib/minuteFrames/rollup.test.js replays the frames through the browser's rollup and
   must get exactly these bars.
-* `day_<name>.rest.json`: for every symbol, the 5m / 15m / 30m / 60m bars of the REGULAR session that the
-  SERVER's REST chain makes of the minutes those same frames carry: 5m by the live tier's own
-  aggregation (`bars_live_ingest.on_am` -> `bucket_row`), stored at `bars_fetch.PRICE_DP`; 15m from that
-  5m and 30m / 60m from that 15m by `bars_fetch._resample_derived` (the derived tiers' one derivation).
-  Each row ends with the number of minutes that traded in its bucket. app/src/data/barStore/
-  minuteFeed.rollup.test.js replays the frames through the page's minute feed and must roll exactly
-  these bars, and only those whose every minute traded.
 * `day_daily.today.bin` + `day_daily.json`: a day whose frames carry the DAILY section after the close
   (FLAG_DAILY: a synthetic server daily feed handed to the real Publisher), with a publisher restart
   after the close (a new epoch: every row again), and every DAILY section as Python decodes it. The
@@ -36,8 +29,6 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from api.services import bar_rollup
-from api.services import bars_fetch
-from api.services import bars_live_ingest
 from api.services import minute_frame_publisher as mfp
 from api.services import minute_frames as mf
 
@@ -301,59 +292,6 @@ def server_buckets(delivered: dict, day_ymd: int) -> dict:
     return out
 
 
-#: The live tier's module state `rest_buckets` drives through its own `on_am` (saved and put back around it).
-_INGEST_STATE = ("_epoch_ms", "_first_full_bucket_s", "_minutes", "_dirty", "_b0_bucket_s", "_b0_minutes", "_b0_dirty",
-                 "_inflight", "_pending", "_send_seq", "_epoch_flushes", "_watermark_ms", "_stats")
-REST_TFS = ("5", "15", "30", "60")
-
-
-def rest_buckets(delivered: dict, day_ymd: int) -> dict:
-    """{sym: {tf: [[t, o, h, l, c, v, n], ...]}} for tf in REST_TFS, the regular session only, by the SERVER's REST
-    chain (see the module docstring); `n` = the minutes of the bucket that carried a bar."""
-    close_min = bar_rollup._rth_close_min(day_ymd)
-    rth = sorted(m for m in delivered
-                 if 570 <= (lambda d: d.hour * 60 + d.minute)(datetime.fromtimestamp(m * 60, tz=ET)) < close_min)
-    saved = {k: getattr(bars_live_ingest, k) for k in _INGEST_STATE}
-    rows5: dict = {}
-    try:
-        for k, v in saved.items():
-            setattr(bars_live_ingest, k, type(v)() if isinstance(v, (dict, set)) else v)
-        bars_live_ingest._stats = dict(saved["_stats"])
-        bars_live_ingest.mark_connected(rth[0] * 60000 - 600_000)        # the socket is up 10 min before the open
-        for m in rth:
-            for sym, row in delivered[m].items():
-                bars_live_ingest.on_am(sym, {"t": m * 60000, "o": row[0], "h": row[1], "l": row[2], "c": row[3],
-                                             "v": row[4]})
-            bucket = m * 60 // bars_live_ingest.BUCKET_S * bars_live_ingest.BUCKET_S
-            if (m + 1) * 60 % bars_live_ingest.BUCKET_S == 0:          # the bucket's last minute: read it, acknowledge it
-                for sym in delivered[m].keys() | {s for (s, b) in bars_live_ingest._dirty if b == bucket}:
-                    r = bars_live_ingest.bucket_row(sym, bucket)
-                    if r is not None:
-                        dp = bars_fetch.PRICE_DP
-                        rows5.setdefault(sym, {})[bucket] = {"t": bucket, "o": round(float(r[2]), dp),
-                                                             "h": round(float(r[3]), dp), "l": round(float(r[4]), dp),
-                                                             "c": round(float(r[5]), dp), "v": r[6]}
-                bars_live_ingest._dirty.clear()
-    finally:
-        for k, v in saved.items():
-            setattr(bars_live_ingest, k, v)
-    out: dict = {}
-    for sym, by_t in rows5.items():
-        b5 = [by_t[t] for t in sorted(by_t)]
-        b15 = bars_fetch._resample_derived("15", b5)
-        tiers = {"5": b5, "15": b15, "30": bars_fetch._resample_derived("30", b15),
-                 "60": bars_fetch._resample_derived("60", b15)}
-        for tf, bars in tiers.items():
-            start = (lambda t: bars_fetch.bucket_60_et_unix_seconds(t)) if tf == "60" else (
-                lambda t, s=int(tf) * 60: t // s * s)
-            n: dict = {}
-            for m in rth:
-                if sym in delivered[m]:
-                    n[start(m * 60)] = n.get(start(m * 60), 0) + 1
-            out.setdefault(sym, {})[tf] = [[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"], n[b["t"]]] for b in bars]
-    return out
-
-
 DAYS = {
     # a regular day, with a late bar and an exact correction riding the frames
     "regular": dict(day="2026-11-18", seed=11),
@@ -428,8 +366,6 @@ def build_day_fixtures() -> dict:
         expected = server_buckets(delivered, ymd)
         today = mf.maybe_gunzip(r2.objects[f"live1m/{day}/today.bin"])
         out[f"day_{name}.today.bin"] = today
-        out[f"day_{name}.rest.json"] = (json.dumps({"day": day, "bars": rest_buckets(delivered, ymd)},
-                                                   sort_keys=True, separators=(",", ":")) + "\n").encode()
         out[f"day_{name}.json"] = (json.dumps({
             "day": day, "frames": mf.decode_today(today)["seq"] + 1,
             "late": [[s, m] for s, m in late], "replace": [[s, m, list(r)] for s, m, r in replace],

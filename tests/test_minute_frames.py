@@ -418,33 +418,6 @@ def test_day_fixture_frames_carry_the_late_bar_and_the_exact_correction():
     assert all(f["prev_seq"] == (f["seq"] - 1 if f["seq"] else mf.NO_SEQ) for f in t["frames"])
 
 
-@pytest.mark.parametrize("name", ["regular", "halfday"])
-def test_rest_fixture_is_the_server_rest_chain_and_agrees_with_the_stream_rollup(name):
-    """The page's minute feed rolls held 5m-60m copies forward (app/src/data/barStore/minuteFeed.js) and is pinned to
-    day_<name>.rest.json: the bars the REST chain (live tier 5m -> derived 15m -> 30m / 60m) makes of the minutes the
-    frames carry. That chain and the stream's own bucketing (bar_rollup, day_<name>.json) are two server functions over
-    the same minutes: they must agree bar for bar on the regular session, the 09:30 open's first bucket, the 15:30
-    (or half day 12:30) short hour and the volume included."""
-    rest = json.loads((fx.FIXTURE_DIR / f"day_{name}.rest.json").read_text())["bars"]
-    ws = json.loads((fx.FIXTURE_DIR / f"day_{name}.json").read_text())["expected"]
-    close = 13 * 60 if name == "halfday" else 16 * 60
-    for sym, tfs in rest.items():
-        for tf in fx.REST_TFS:
-            got = [r[:6] for r in tfs[tf]]
-            assert got, (sym, tf)
-            starts = {r[0] for r in got}
-            want = [r for r in ws[sym][tf] if r[0] in starts]
-            assert got == want, (name, sym, tf)
-            # every regular-session bucket the stream rollup has is one the REST chain has: nothing dropped
-            reg = [r for r in ws[sym][tf] if 570 <= (lambda d: d.hour * 60 + d.minute)(
-                fx.datetime.fromtimestamp(r[0], tz=fx.ET)) < close]
-            assert [r[0] for r in reg] == [r[0] for r in got], (name, sym, tf)
-    dense60 = rest["DENSE"]["60"]
-    assert [(fx.datetime.fromtimestamp(r[0], tz=fx.ET).strftime("%H:%M"), r[6]) for r in dense60][-1] == (
-        "12:30" if name == "halfday" else "15:30", 30)
-    assert fx.datetime.fromtimestamp(dense60[0][0], tz=fx.ET).strftime("%H:%M") == "09:30"
-
-
 def test_daily_day_fixture_each_epochs_first_post_close_frame_carries_every_row():
     """What the device's trust rule (app/src/lib/minuteFrames/consumer.js, DAILY) stands on, read from frames the
     real Publisher wrote (its feed models the post-close rows only): no section before the feed has rows; an epoch's
