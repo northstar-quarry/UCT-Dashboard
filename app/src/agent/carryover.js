@@ -46,6 +46,13 @@ export const CARRY_CODES = Object.freeze({
 export function carryoverOn() {
   try { return typeof agentClient.serverCarryover === 'function' && agentClient.serverCarryover() === true } catch { return false }
 }
+/** UCT_AGENT_V2_TARGET_CHECK_ENABLED (config `v2_target_check`): null (off) | 'apply' | 'card' — exactly those strings, else off */
+export function v2TargetCheckMode() {
+  try {
+    const m = typeof agentClient.serverV2TargetCheck === 'function' ? agentClient.serverV2TargetCheck() : null
+    return m === 'apply' || m === 'card' ? m : null
+  } catch { return null }
+}
 /** UCT_AGENT_CHOOSE_LINES (config `choose_lines`): the same reading, for capabilities.manifestFor's `chooseLines` */
 export function chooseLinesOn() {
   try { return typeof agentClient.serverChooseLines === 'function' && agentClient.serverChooseLines() === true } catch { return false }
