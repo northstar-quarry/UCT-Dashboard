@@ -3,9 +3,9 @@
 // `delivering` after ~150 s of silence and rule a needed `pushState`. The server now states on the stream "every frame of
 // this pair from `since` through `through` went out on this connection" (lib/barsStreamManager `proof`). Rule a takes it
 // as a second source, every other guard unchanged:
-//   W1  a quiet copy (ends 10:00, no frame since, NOT delivering) with a statement from before 10:01 through the 10:02
+//   W1  a quiet copy (read at 10:00:50: 10:00 is its first missing bucket, no frame since, NOT delivering) with a statement from before 10:00 through the 10:02
 //       roll: current, no request
-//   W2  the statement began AFTER the first bucket the copy lacks: behind (the switch asks)
+//   W2  the statement began AFTER the first bucket the copy lacks opened: behind (the switch asks)
 //   W3  the statement stops before the roll (the newest closed bucket not covered): behind
 //   W4  a frame came for 10:01 (the copy lacks it): behind
 //   W5  no statement (an older server): behind, today's behaviour
@@ -45,7 +45,7 @@ async function boot(mode = 'ok') {
     isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
   })
   const pf = P.createPrefetch({ store, tickerMeta: () => {}, extended: () => false, visible: () => true, random: () => 0, deepNeighbors: () => false })
-  return { server, store, stream, P, pf }
+  return { server, store, stream, P, pf, k: (sym) => pf.keyFor(sym, '1') }
 }
 const tick = (ms) => vi.advanceTimersByTimeAsync(ms)
 async function serve(w, ms) {
@@ -65,7 +65,7 @@ async function quietRow(w) {
   expect(w.stream.ahead(), 'the row does not ride the stream').toEqual(['AAA:1'])
   return hold
 }
-const proof = (w, p) => w.stream.st.proof.set('AAA:1', { since: at(10, 0, 55), through: at(10, 2, 0), lastBarT: null, ...p })
+const proof = (w, p) => w.stream.st.proof.set('AAA:1', { since: at(9, 59, 30), through: at(10, 2, 0), lastBarT: null, ...p })
 
 describe('rule a takes the server\'s no-trade watermark as a second source', () => {
   it('W1 a quiet copy the server vouches for through the roll is current, without delivering and without a request', async () => {
@@ -86,11 +86,11 @@ describe('rule a takes the server\'s no-trade watermark as a second source', () 
     w.store.dispose()
   })
 
-  it('W2 a statement that began after the first bucket the copy lacks (10:01) vouches for nothing: behind', async () => {
+  it('W2 a statement that began after the first bucket the copy lacks (10:00) opened vouches for nothing: behind', async () => {
     vi.setSystemTime(at(10, 0, 50))
     const w = await boot()
     const hold = await quietRow(w)
-    proof(w, { since: at(10, 1, 0) + 1 })
+    proof(w, { since: at(10, 0, 0) + 1 })
     vi.setSystemTime(at(10, 2, 31))
     expect(w.pf.peekDisplayable('AAA', '1')).toBe(false)
     hold.clear()

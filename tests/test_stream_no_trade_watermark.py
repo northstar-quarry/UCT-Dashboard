@@ -177,6 +177,9 @@ def test_W3_a_remove_and_re_add_between_two_statements_still_restamps():
         await until(lambda: ("w1", "ZZA", "1") in rig.rt._wm_since)
         client = rig.srv.clients["w1"]
         now = rig.srv._mono()
+        # a second holder keeps the key in the union, so only the per-client drop can forget w1's stamp
+        rig.srv._apply(rig.srv.union.hello("w2", 1, now))
+        rig.srv._apply(rig.srv.union.set_desired("w2", fp.Desired(gen=1, owners=OWN, keys=frozenset({("ZZA", "1")})), now))
         # synchronously, no await: the send loop cannot compute a statement in between
         rig.srv._apply(rig.srv.union.set_desired("w1", fp.Desired(gen=1, owners=OWN, keys=frozenset()), now))
         rig.srv._data_call("client_updated", client)
