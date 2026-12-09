@@ -18,7 +18,7 @@ import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
 import { _resetAgentConfig, loadAgentConfig, serverPlanner } from '../../agentClient'
-import { workspaceOf, panelOf, choiceRefs } from './workspace'
+import { workspaceOf, panelOf, choiceRefs, targetChartIndex } from './workspace'
 import './boards'
 
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -192,8 +192,8 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             if (steps.length) L.v2_rounds = (L.v2_rounds || 0) + 1
             for (const o of ops) {
               const ctx = Object.values(ctxBody?.context || {}).flatMap(v => (Array.isArray(v) ? v : [v])).find(x => x && x.ref === o.target) || null
-              // a chart target: the j-th context chart is the j-th chart the host lists (the provider maps them in order)
-              const j = (ctxBody?.context?.charts || []).findIndex(x => x && x.ref === o.target)
+              // the chart the target is on (a chart ref, or a chart-scoped entry's chart — D1, workspace.targetChartIndex)
+              const j = targetChartIndex(ctxBody?.context, o.target)
               const chartId = j >= 0 ? (m.h?.charts?.list?.() || [])[j]?.ref ?? null : null
               L.planned_ops.push({ action: o.action, target: o.target, target_id: chartId, target_name: ctx?.name ?? null,
                 target_ctx: ctx ? { label: ctx.label ?? null, symbol: ctx.symbol ?? null, name: ctx.name ?? null } : null, args: o.args ?? parseArgs(o.args_json) })

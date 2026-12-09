@@ -81,3 +81,19 @@ export function choiceRefs(m, questions) {
   const refs = buttons.map(b => byLabel.get((b.textContent || '').trim()) || null)
   return refs.every(Boolean) ? refs : null
 }
+
+// D1 (a2x-02, 12-09): the index, in the request's context.charts, of the chart a planned op's TARGET is on — the j-th context
+// chart is the j-th chart the host lists (the provider maps them in order). A chart ref is its own chart. A CHART-SCOPED entry
+// (indicatorEdits, indicators, drawings …: it names its chart by `chart`, the chart's label, and `position`) is ON that chart:
+// indicator.add's correct target is the chart's indicatorEdits ref, never a chart ref, so reading chart refs alone scored every
+// correct indicator add a target FAIL, in every arm. The ONE context chart with that label (and that position, when both carry
+// one); none or several, or any other target → -1 (unresolved, as before).
+export function targetChartIndex(context, target) {
+  const cc = Array.isArray(context?.charts) ? context.charts : []
+  const j = cc.findIndex(x => x && x.ref === target)
+  if (j >= 0 || typeof target !== 'string' || !target) return j
+  const ctx = Object.entries(context || {}).filter(([k]) => k !== 'charts').flatMap(([, v]) => (Array.isArray(v) ? v : [v])).find(x => x && x.ref === target) || null
+  if (!ctx || typeof ctx.chart !== 'string') return -1
+  const hits = cc.map((x, i) => [x, i]).filter(([x]) => x && x.label === ctx.chart && (ctx.position == null || x.position == null || x.position === ctx.position))
+  return hits.length === 1 ? hits[0][1] : -1
+}
