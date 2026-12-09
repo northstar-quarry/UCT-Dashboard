@@ -14,7 +14,10 @@ resistance. It also gives the size at the member's own account risk %. Long side
                 setup          a pattern setup marker (Inside day, UnR, Pullback 10 EMA, ...) on the last SETUP_RECENT
                                sessions whose trigger price the close has not taken out yet;
                 trigger level  sr.trigger_level (the prior-day / mother-bar high just over the close);
-                candle         candle_now's confirm price on a bull now-candle.
+                candle         candle_now's confirm price on a bull now-candle;
+                avwap          r19 B3: "AVWAP reclaim", a drawn anchored VWAP (v6/ref.py) within RECLAIM_ATR over the
+                               close that price closed on or over within RECLAIM_LOOK sessions (an undercut of the
+                               line); its fail price is the low since it lost the line.
               A pivot over the earlier trigger is then the room line ("to the pivot"): the breakout is the add.
               r16 N11: a day-high call with a pivot / setup / trigger level within SAME_CALL_ATR over it gives way to
               that structural call (the day high moves daily; the source flipped on 27 of 60 day-to-day transitions).
@@ -75,6 +78,10 @@ STRUCT_KINDS = ("holding", "reclaimed", "breakout", "base-floor", "gap-low", "hv
 FLAG_NAMES = ("Flag", "PEG flag", "High tight flag", "Pennant", "Bull flag")
 LIVE_PIVOT = ("forming", "retest")
 TWT_ADDON = True             # r19 B1: 3 weeks tight's high is a trigger candidate (the add-on point)
+AVWAP_RECLAIM = True         # r19 B3: a drawn AVWAP just over the close that price lost lately is a trigger candidate
+RECLAIM_LOOK = 10            # ... "lately": a close on or over the line within this many sessions (an undercut of the
+                             # line, not a stock living under it)
+RECLAIM_ATR = 1.5            # ... and the line within this many ATR over the close
 EDUCATION = "Education only, not advice."
 NO_TRIGGER = "no trigger"
 BLOCK_PHASES = ("Exhaustion extension", "Reversal extension", "Bear crossback", "Wedge drop", "Down phase",
@@ -240,6 +247,26 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
                           "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
                           "fail": float(d["low"]) if _num(d.get("low")) else None,
                           "fail_why": "the tight weeks end on a close under their low", "mark_id": m["id"]})
+    # 7. r19 B3 item 4: AVWAP reclaim. A drawn AVWAP (the ref area's, default level) just over the close that price
+    # closed on or over within RECLAIM_LOOK sessions: a move back over it is the call; it fails under the undercut's low
+    if AVWAP_RECLAIM and not downtrend:
+        for m in _marks(payload, "ref"):
+            d = m.get("detail") or {}
+            if d.get("kind") != "avwap" or not _num(d.get("now")):
+                continue
+            v = float(d["now"])
+            if not (close < v <= min(close + RECLAIM_ATR * atr, close * (1 + TRIGGER_REACH))):
+                continue
+            line = {q.get("d"): q.get("p") for q in m.get("pts") or [] if isinstance(q, dict)}
+            over = [i for i in range(max(0, k - RECLAIM_LOOK), k) if _num(line.get(bars[i]["t"]))
+                    and bars[i]["c"] >= line[bars[i]["t"]]]
+            if not over:
+                continue
+            low = min(b["l"] for b in bars[over[-1] + 1:k + 1])
+            cands.append({"price": v, "source": "avwap", "label": "AVWAP reclaim", "state": "waiting",
+                          "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
+                          "fail": low, "fail_why": "the reclaim fails on a close under the undercut's low",
+                          "mark_id": m["id"]})
     # r15 H6: a candidate whose own fail price the close is already under has failed: it is not a live call
     cands = [c for c in cands if not (_num(c.get("fail")) and close < c["fail"])]
     if not cands:
@@ -248,7 +275,7 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
     if best["source"] == "day high":
         # r16 N11: the day high moves every session and the earliest-call rule flipped the source daily (pivot -> day
         # high -> pivot); a structural call within SAME_CALL_ATR over it is the same call, and it is the stable one
-        near = [c for c in cands if c["source"] in ("pivot", "setup", "trigger level")
+        near = [c for c in cands if c["source"] in ("pivot", "setup", "trigger level", "avwap")
                 and c["price"] - best["price"] <= SAME_CALL_ATR * atr]
         if near:
             best = min(near, key=lambda c: c["price"])
