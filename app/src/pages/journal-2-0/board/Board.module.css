@@ -66,7 +66,26 @@
 .wBtn:hover { background: rgba(248, 247, 243, 0.07); color: #ededed; }
 .wBody { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; scrollbar-color: #2c2e33 transparent; }
 .wInner { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 100%; }
-.part { min-width: 0; container-type: inline-size; }
+.part {
+  min-width: 0; container-type: inline-size;
+  /* A piece of the Journal drawn in a board widget reads the Signature tokens: it sits on the widget's card, so
+     its own surfaces are the card's colour (no box inside the box), its lines are hairlines and its corners soft. */
+  --bg: #151619; --bg-surface: #1a1b1f; --bg-elevated: #222327; --bg-hover: #222327;
+  --border: #26282c; --border-accent: #383b41; --text-muted: #a9a59b;
+  --radius-xl: 9px; --radius-lg: 7px; --radius-md: 6px;
+  --gain: #3fbf9a; --loss: #e8665a; --success-ink: #3fbf9a; --danger-ink: #e8665a;
+}
+/* Plain words, sentence case: no capitals-only or tracked-out labels inside a board widget. */
+.part * { text-transform: none !important; letter-spacing: 0 !important; }
+.part input[type='checkbox'], .part input[type='radio'] { accent-color: #c9c6be; }
+.part select, .part input[type='text'], .part input[type='search'], .part input[type='date'], .part input[type='number'] {
+  background: #0f1012; border-color: transparent; border-radius: 7px;
+}
+.part select:hover, .part input:hover { border-color: #26282c; }
+/* The one primary action of a piece ("+ Add trade") is the soft primary button, never a gold fill. */
+.part :global(.btn-primary) { background: rgba(248, 247, 243, 0.08) !important; border-color: transparent !important; color: #f8f7f3 !important; box-shadow: none !important; }
+.part :global(.btn-primary):hover { background: rgba(248, 247, 243, 0.13) !important; }
+.part :global(.btn) { border-radius: 7px; }
 /* A piece with nothing to say right now (no nudges, no goals set) says so instead of leaving a blank frame. */
 .part:empty::after { content: 'Nothing to show here right now.'; color: #a9a59b; font-size: 13px; }
 .wNote { margin: 0; color: #a9a59b; font-size: 13px; line-height: 1.45; padding: 8px 0; }
