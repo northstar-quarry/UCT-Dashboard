@@ -1449,6 +1449,11 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
         if m["id"] not in seen:
             seen.add(m["id"])
             uniq.append(m)
+    if prev and HOLD_IDS:
+        try:
+            uniq = hold_identity(uniq, prev, S, k)
+        except Exception:  # noqa: BLE001  stability is a refinement; today's levels still ship
+            pass
     try:
         tag_structural(uniq, S, k)
     except Exception:  # noqa: BLE001  a tag is a hint; the levels still ship
@@ -1472,6 +1477,80 @@ def find(S: C.Series, ctx: Optional[C.Ctx] = None, prev: Optional[list] = None) 
             out["extra"] = sens_extras(S, prev, k, uniq)
         except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
             out["extra"] = []
+    return out
+
+
+# r15 H8 (stress audit: S/R day-over-day survival 59.6%, 29 levels re-issued under a new id within 2%, on-off-on
+# flicker): one-step identity and keep rules over yesterday's drawn levels (`prev`, the composer's yesterday run on the
+# same bars minus one: still a pure function of the bars). (1) A level today within HOLD_TOL of yesterday's level of
+# the same role takes yesterday's id, price and label (the same level, not a new one). (2) Yesterday's level that today
+# lost only on ranking is kept while no hard rule kills it: the close has not crossed it by HOLD_CROSS_ATR, it is within
+# HOLD_MAX_DIST of the close, and its side has room (MAX_PER_SIDE).
+HOLD_IDS = True
+HOLD_TOL_ATR, HOLD_TOL_PCT = 0.5, 0.02   # match: within max(0.5 ATR, 1%), never more than 2% of price
+HOLD_CROSS_ATR = 0.25
+HOLD_MAX_DIST = 0.15
+
+
+def _near_of(m: dict) -> float:
+    if m.get("lo") is not None and m.get("hi") is not None:
+        return float(m["hi"] if m["role"] == "support" else m["lo"])
+    return float(m["price"])
+
+
+def hold_identity(marks: list, prev: list, S: C.Series, k: int) -> list:
+    """H8 (module note above). Pure over today's marks, yesterday's and the bars."""
+    a = S.atr[k] or 1e-9
+    close = S.c[k]
+    olds = [m for m in prev or [] if m.get("area") == "sr" and m.get("type") in ("level", "band")
+            and not (m.get("detail") or {}).get("trigger")]
+    today_ids = {m["id"] for m in marks}
+    claimed = set()
+    out = []
+    for m in marks:
+        if m["id"] in {o["id"] for o in olds} or (m.get("detail") or {}).get("trigger") or m.get("type") not in ("level", "band"):
+            claimed.add(m["id"])
+            out.append(m)
+            continue
+        p = _near_of(m)
+        tol = min(HOLD_TOL_PCT * p, max(HOLD_TOL_ATR * a, 0.01 * p))
+        best = None
+        for o in olds:
+            if o["role"] != m["role"] or o["id"] in claimed or o["id"] in today_ids:
+                continue
+            d = abs(_near_of(o) - p)
+            if d <= tol and (best is None or d < best[0]):
+                best = (d, o)
+        if best is None:
+            out.append(m)
+            continue
+        o = best[1]
+        claimed.add(o["id"])
+        keep = dict(m)
+        keep["hover"] = dict(m.get("hover") or {}, title=(o.get("hover") or {}).get("title") or (m.get("hover") or {}).get("title"))
+        for f in ("id", "label", "price", "lo", "hi", "type"):
+            keep.pop(f, None)
+            if o.get(f) is not None:
+                keep[f] = o[f]
+        if keep.get("type") == "level":
+            keep.pop("lo", None)
+            keep.pop("hi", None)
+        else:
+            keep.pop("price", None)
+        out.append(keep)
+    # (2) yesterday's levels lost only on ranking
+    for o in olds:
+        if o["id"] in claimed or any(x["id"] == o["id"] for x in out):
+            continue
+        p = _near_of(o)
+        side = [x for x in out if x["role"] == o["role"] and not (x.get("detail") or {}).get("trigger")]
+        crossed = (close < p - HOLD_CROSS_ATR * a) if o["role"] == "support" else (close > p + HOLD_CROSS_ATR * a)
+        if crossed or abs(p / close - 1) > HOLD_MAX_DIST or len(side) >= MAX_PER_SIDE:
+            continue
+        if any(abs(_near_of(x) - p) <= HOLD_TOL_ATR * a for x in out):
+            continue
+        out.append(dict(o, priority=min([x["priority"] for x in side] or [PRIORITIES[-1]]) - 1,
+                        detail=dict(o.get("detail") or {}, held=True)))
     return out
 
 

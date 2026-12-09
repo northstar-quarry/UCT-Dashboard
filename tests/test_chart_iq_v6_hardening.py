@@ -22,6 +22,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N9  (r16) a failed past base price closed back over reads "reclaimed"; level 1 is the current pattern's only
   N6  (r16) one current shape per span: a second name over the same sessions ships at level 4
   N8  (r16) a trend line from a drawn pattern rail's anchor with a different slope goes (C17); one that agrees stays
+  H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id and
+      price) and yesterday's level lost only on ranking stays while no hard rule kills it
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -41,6 +43,7 @@ from api.services.chart_iq.v6 import compose
 from api.services.chart_iq.v6 import contract as K
 from api.services.chart_iq.v6 import pattern as PA
 from api.services.chart_iq.v6 import plan as PL
+from api.services.chart_iq.v6 import sr as SR
 from api.services.chart_iq.v6 import trend as TR
 
 V = 1_000_000
@@ -678,3 +681,37 @@ def test_h7_raising_a_level_never_hides_what_a_lower_level_shows():
     pay["areas"]["trend"] = [early]
     got = {m["id"]: (th, gh) for m, th, gh in compose.select_view(pay, on={a: 1 for a in C.AREAS})}
     assert got[box["id"]] != (False, False)            # same level: the yield still applies
+
+
+# ------------------------------------------------------------------------------------------------------------ H8 S/R
+
+def _lvl(role, p, d0, tests=None):
+    return K.mark("sr", "level", role, C.sr_label(role, p), anchors=(float(p),), price=p, d0=d0,
+                  detail={"tests": tests or [d0]})
+
+
+def test_h8_a_level_that_moved_a_little_keeps_yesterdays_id_and_price():
+    bars = flat()
+    S = C.build(bars)
+    k = S.n - 1
+    y = [_lvl("support", 96.00, bars[30]["t"]), _lvl("resistance", 104.0, bars[40]["t"])]
+    t = [_lvl("support", 96.40, bars[30]["t"]), _lvl("resistance", 104.0, bars[40]["t"])]
+    out = SR.hold_identity(t, y, S, k)
+    sup = next(m for m in out if m["role"] == "support")
+    assert sup["id"] == y[0]["id"] and sup["price"] == 96.0 and sup["label"] == y[0]["label"]
+    far = [_lvl("support", 90.0, bars[30]["t"])]                          # 6% away: a different level
+    out = SR.hold_identity(far, y, S, k)
+    assert far[0]["id"] in [m["id"] for m in out]
+
+
+def test_h8_yesterdays_level_lost_on_ranking_stays_until_a_hard_rule_kills_it():
+    bars = flat()
+    S = C.build(bars)
+    k = S.n - 1
+    y = [_lvl("support", 96.0, bars[30]["t"])]
+    out = SR.hold_identity([], y, S, k)
+    assert [m["id"] for m in out] == [y[0]["id"]] and out[0]["detail"]["held"] is True
+    crossed = [_lvl("support", 101.5, bars[30]["t"])]                     # the close (100) is under it: broken
+    assert SR.hold_identity([], crossed, S, k) == []
+    distant = [_lvl("support", 80.0, bars[30]["t"])]                      # 20% away
+    assert SR.hold_identity([], distant, S, k) == []
