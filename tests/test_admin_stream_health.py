@@ -84,8 +84,8 @@ def test_H1_a_member_is_refused_and_an_admin_reads_both_sides(upstream):
     assert i["ok"] and i["am_first_lag_ms"] == {"<=1000": 40, ">60000": 1}
     assert i["vendor_epoch_ms"] == 1_765_000_000_500 and i["feed_epoch"] == 3 and i["vendor_socket"] == "connected"
     assert i["upstream_connected"] is True and i["clients"] == 2
-    assert sorted(u for u, _ in seen) == [BARS + "/internal/live-status",
-                                          "http://stream-ingest.railway.internal:8080/status"]
+    assert sorted(u for u, _ in seen) == sorted([BARS + "/internal/live-status",
+                                                 "http://stream-ingest.railway.internal:8080/status"])
     assert {a for _, a in seen} == {f"Bearer {SECRET}"}
 
 
