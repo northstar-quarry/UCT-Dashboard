@@ -1084,6 +1084,38 @@ def _hand_cuts(V: _View, side, a, j) -> bool:
     return bool((s * (V.c[a + 1:j] - ln) / V.atr[a + 1:j]).max() > HAND_BODY_CUT)
 
 
+HAND_PICK_TOUCHES = True    # r13 fix 7: the second anchor is the most-touched ruler (else the most prominent pivot)
+
+
+def _hand_closes_over(V: _View, side, a, j) -> bool:
+    """A close between a and j goes through the ruler a -> j by more than BODY_TOL ATR."""
+    if j - a < 2:
+        return False
+    x = V.wick_arr(side)
+    s = 1.0 if side == "resistance" else -1.0
+    ks = np.arange(a + 1, j)
+    ln = x[a] + (x[j] - x[a]) / (j - a) * (ks - a)
+    return bool((s * (V.c[a + 1:j] - ln) / V.atr[a + 1:j]).max() > BODY_TOL)
+
+
+def _hand_touch_count(V: _View, side, a, j) -> int:
+    """Touches (1-bar swings within HAND_TOUCH_ATR, HAND_TOUCH_SEP apart) of the ruler a -> j from a to its first
+    break (or today)."""
+    x = V.wick_arr(side)
+    sl = (x[j] - x[a]) / (j - a)
+    at = lambda k: x[a] + sl * (k - a)  # noqa: E731
+    br = _first_break(V, side, at, j + 1)
+    end = br if br is not None else V.last + 1
+    loc = _hand_local(V, side)
+    d = np.abs(x[a:end] - at(np.arange(a, end))) / V.atr[a:end]
+    n, last = 0, -10 ** 9
+    for q in np.nonzero((d <= HAND_TOUCH_ATR) & loc[a:end])[0]:
+        if q - last >= HAND_TOUCH_SEP:
+            n += 1
+            last = q
+    return n
+
+
 def _hand_pick(V: _View, side, a, min_gap=2, end=None):
     """The second anchor a trader lays the ruler on. A line older than HAND_PROM_AGE bars goes through the most
     prominent lower high after the origin (the 1-bar swing that dominates the most bars on its left: the obvious pivot),
@@ -1099,6 +1131,12 @@ def _hand_pick(V: _View, side, a, min_gap=2, end=None):
         loc = _hand_local(V, side)
         cand = [int(j) for j in js if loc[j] and s * (x[j] - x[a]) < 0]
         if cand:
+            if HAND_PICK_TOUCHES:
+                # r13 fix 7: the lower high whose ruler the most highs touch, with no close over it between the anchors
+                # (ties: the most prominent pivot)
+                ok = [j for j in cand if not _hand_closes_over(V, side, a, j)]
+                if ok:
+                    return max(ok, key=lambda j: (_hand_touch_count(V, side, a, j), V.strength(side, j)[0], -j))
             # the team redraws through the most prominent pivot even when an earlier line broke before it (train:
             # preferring the pre-break line lost 5 of 39 hits)
             return max(cand, key=lambda j: (V.strength(side, j)[0], -j))
