@@ -373,10 +373,11 @@ def test_universe_falls_back_to_floor_when_no_snapshot_and_feed_down(tmp_path, m
 import pytest as _pytest
 
 
-def _fake_reference(monkeypatch, stocks, etfs=()):
+def _fake_reference(monkeypatch, stocks):
+    # the vendor's listing: ETFs are `type: ETF` under `stocks`; a market it does not list is refused (None)
     from api.services import massive
     monkeypatch.setattr(massive, "list_reference_tickers_complete",
-                        lambda market, active=True: [{"ticker": t} for t in (stocks if market == "stocks" else etfs)])
+                        lambda market, active=True: [{"ticker": t} for t in stocks] if market == "stocks" else None)
 
 
 @_pytest.mark.parametrize("vendor, spellings", [
@@ -386,7 +387,7 @@ def _fake_reference(monkeypatch, stocks, etfs=()):
     ("BCpC", ("BC-PC", "BC.PC", "BCpC")),                  # Brunswick pref C; Balchem's common BCPC stays (below)
 ])
 def test_a_vendor_marked_ticker_is_in_the_universe_under_no_spelling(monkeypatch, vendor, spellings):
-    _fake_reference(monkeypatch, [vendor, "BCPC", "BRK.B", "SJW", "AAPL"], ["SPY"])
+    _fake_reference(monkeypatch, [vendor, "BCPC", "BRK.B", "SJW", "AAPL", "SPY"])
     got = barspack._reference_universe_syms()
     assert got == {"BCPC", "BRK.B", "SJW", "AAPL", "SPY"}         # the plain and class-share names exactly as before
     for s in spellings:
@@ -422,13 +423,37 @@ def test_the_universe_reads_the_whole_listing_or_none(tmp_path, monkeypatch):
     monkeypatch.setattr(massive, "list_reference_tickers",
                         lambda **k: (_ for _ in ()).throw(AssertionError("the best-effort listing was read")))
     monkeypatch.setattr(massive, "list_reference_tickers_complete",
-                        lambda market, active=True: None if market == "etf" else [{"ticker": "AAPL"}])
+                        lambda market, active=True: None)                  # the listing cut at a failed page
     assert barspack._reference_universe_syms() == set()
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE_V1, "w") as f:
         json.dump(_fake_syms(2000, "V1"), f)
     assert "V10" in barspack._universe()                                     # the last snapshot, as when the feed is down
     assert not os.path.exists(barspack._universe_snapshot_path())            # and nothing saved
+
+
+def test_a_market_the_vendor_does_not_list_never_blocks_the_refresh(tmp_path, monkeypatch):
+    # (2026-12-09) the reference endpoint lists stocks / crypto / fx / otc / indices, ETFs under `stocks`. The universe
+    # asked `market=etf` too; once the read was whole-or-nothing, the vendor's refusal of that market emptied the listing
+    # every night, so the snapshot was never refreshed and a symbol listed after it never joined the packs.
+    asked = []
+    from api.services import massive
+
+    def listing(market, active=True):
+        asked.append(market)
+        if market not in ("stocks", "crypto", "fx", "otc", "indices"):
+            return None                                                   # the vendor refuses a market it does not list
+        return [{"ticker": t} for t in _fake_syms(2000, "NEW") + ["SPY", "MTEKW", "CAQUU"]] if market == "stocks" else []
+    monkeypatch.setattr(massive, "list_reference_tickers_complete", listing)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with open(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE, "w") as f:      # last week's snapshot, past its TTL
+        json.dump(_fake_syms(2000, "OLD"), f)
+    old = _time.time() - (barspack._UNIVERSE_SNAPSHOT_TTL_DAYS + 1) * 86400
+    os.utime(tmp_path / barspack._UNIVERSE_SNAPSHOT_FILE, (old, old))
+    uni = barspack._universe()
+    assert {"NEW0", "SPY", "MTEKW", "CAQUU"} <= set(uni) and "OLD0" not in uni       # refreshed: the new listing
+    assert "NEW0" in json.load(open(barspack._universe_snapshot_path()))             # and saved as the snapshot
+    assert asked and set(asked) <= {"stocks", "crypto", "fx", "otc", "indices"}
 
 
 @_pytest.mark.parametrize("v2_first", [False, True])
