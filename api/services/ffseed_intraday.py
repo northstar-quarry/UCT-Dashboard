@@ -416,6 +416,32 @@ def same_basis(stored: Optional[list], rows: list) -> Optional[bool]:
     return False if seen else None
 
 
+def basis_reread_enabled() -> bool:
+    """BASIS RE-READ (2026-12-09), on unless `FFSEED_BASIS_REREAD=0`: see `complete_session`'s `reread`."""
+    return os.environ.get("FFSEED_BASIS_REREAD", "1").strip() != "0"
+
+
+def _stored_opens(sym: str, tf: str) -> Dict[int, float]:
+    """`{bucket start: stored open}` of EVERY stored row of (sym, tf) (the basis re-read's coverage and check)."""
+    from api.services import bars_sqlite
+    n = int(bars_sqlite.get_count(sym, tf) or 0)
+    rows = bars_sqlite.get_bars(sym, tf, n) if n > 0 else []
+    return {int(r[0]): float(r[1]) for r in rows if r[1] is not None}
+
+
+def whole_basis(stored: Dict[int, float], rows: list) -> bool:
+    """Does the answer `rows` hold EVERY stored bucket of `stored` (`_stored_opens`) at its stored open (within
+    `SEAM_OPEN_TOL`)? Then not one stored row is on another price basis than the answer. Nothing stored: False."""
+    if not stored:
+        return False
+    by_t = {int(b["t"]): float(b["o"]) for b in rows or ()}
+    for t, a in stored.items():
+        o = by_t.get(int(t))
+        if o is None or abs(o - a) > SEAM_OPEN_TOL * max(abs(a), abs(o)):
+            return False
+    return True
+
+
 def _daily_ymd(sym: str) -> Optional[int]:
     """YYYYMMDD of the newest stored DAILY bar of `sym` (the store keeps D keyed by day), or None."""
     from api.services import bars_sqlite
@@ -761,6 +787,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      day_volume: Callable[[str, str, date], float] = None,
                      count: Callable[[str, str], int] = None,
                      tail_source: Callable[[str, str, int], Optional[str]] = None,
+                     stored_opens: Callable[[str, str], Dict[int, float]] = None,
                      depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
@@ -777,6 +804,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     day_volume = day_volume or _stored_day_volume
     count = count or _stored_count
     tail_source = tail_source or _tail_source
+    stored_opens = stored_opens or _stored_opens
     asof_ymd = int(asof.strftime("%Y%m%d"))
     # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
     # (ffseed.main_first). A caller's own list keeps the sorted order it always had.
@@ -784,7 +812,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             else ffseed.main_first(ffseed.fill_universe()))
     base_tfs, derived_tfs, derived_base = tf_roles()
     counters = ("current", "done", "rows", "empty", "failed", "short_answer", "behind", "no_base", "not_reached", "quiet",
-                "basis", "deepened", "absent", "thin")
+                "basis", "deepened", "absent", "thin", "rebased")
     stats: Dict[str, object] = {"asof": asof.isoformat(), "symbols": len(syms), "requests": 0, "secs": 0.0,
                                 "tfs": {tf: dict.fromkeys(counters, 0) for tf in base_tfs + derived_tfs}}
     now_ts = time.time() if now is None else float(now)
@@ -984,6 +1012,39 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             bump(tf, "deepened")
         return rows, frm, checked, tail, seam, deep is not None
 
+    # BASIS RE-READ (2026-12-09). On the 2026-12-08 pass 91 symbols' 5m and 21 symbols' 15m were answered on another
+    # price basis than their stored tail (`basis`: a split or reverse split the provider has applied since those rows
+    # were stored), so they were never joined and stayed out of every pack, every night, until something else rewrote
+    # the series. Such a series is now asked again WHOLE, from its first stored row's day, on the provider's basis as
+    # of now, and joined only when that answer holds EVERY stored bucket of it (`whole_basis` on the timestamps):
+    # then the write replaces every stored row, the tail and the history agree, and the session is proven by the
+    # usual rules on that answer. A derived series reaching back before its base's first row (rows that cannot be
+    # derived again) or a stored bucket the answer does not hold: not joined (`basis`, as before). One request.
+    basis_on = basis_reread_enabled()
+
+    def reread(sym: str, tf: str) -> Optional[tuple]:
+        """(rows, first day asked, check instant) of the whole series asked again, or None (not joined)."""
+        if not basis_on or clock() > stop_at:
+            return None
+        own = stored_opens(sym, tf)
+        if not own:
+            return None
+        first = min(own)
+        if tf == derived_base:
+            for d_tf in derived_tfs:
+                held = stored_opens(sym, d_tf)
+                if held and min(held) < first:
+                    return None              # derived rows older than the base: they could not be derived again
+        frm = _et_day(first)
+        checked = time.time()
+        with lock:
+            stats["requests"] += 1
+        rows = fetch(sym, tf, frm, asof)     # raises on a failed read: counted `failed` by the caller
+        got = {int(b["t"]) for b in rows or ()}
+        if not rows or any(t not in got for t in own):
+            return None
+        return rows, frm, checked
+
     def refuse_short(sym: str, tf: str, last: int, gap: Tuple[str, int]) -> None:
         bump(tf, "short_answer")
         log.info("[ffseed-intraday] %s tf=%s short answer: ends %s ET, but %s holds a bar at %s ET",
@@ -1029,6 +1090,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             if t is not None:
                 records.append((f"the {tf}m answer", t))
         checked_base: Optional[float] = None
+        rebased: Dict[str, bool] = {}
 
         def answered(tf: str) -> bool:
             """Is provider timeframe `tf` a record the quiet / thin rules may read: proven earlier, or answered in this
@@ -1114,11 +1176,15 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 # series marked complete, and a tail up to `reach_days` old makes that 13 months of splits. Joined only
                 # unless the answer holds the stored tail's buckets and opens EVERY one of them elsewhere (`same_basis`).
                 if tail is not None and rows and same_basis(tail, rows) is False:
-                    bump(tf, "basis")
-                    log.info("[ffseed-intraday] %s tf=%s not joined: the answer opens none of the stored tail's buckets "
-                             "(to %s ET) at its stored open", sym, tf,
-                             datetime.fromtimestamp(int(tail[-1]["t"]), ffseed.ET).strftime("%m-%d %H:%M"))
-                    continue
+                    again = reread(sym, tf)  # BASIS RE-READ (above): the whole series, on the provider's basis now
+                    if again is None:
+                        bump(tf, "basis")
+                        log.info("[ffseed-intraday] %s tf=%s not joined: the answer opens none of the stored tail's "
+                                 "buckets (to %s ET) at its stored open", sym, tf,
+                                 datetime.fromtimestamp(int(tail[-1]["t"]), ffseed.ET).strftime("%m-%d %H:%M"))
+                        continue
+                    rows, frm, checked = again
+                    rebased[tf] = True
                 last = last_bar_of_day(rows, asof)
                 quiet = False
                 if last is None:
@@ -1145,6 +1211,11 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 if not n:
                     bump(tf, "failed")            # the provider answered and nothing reached the store
                     continue
+                if rebased.get(tf) and not whole_basis(stored_opens(sym, tf), rows):
+                    bump(tf, "basis")             # a stored row kept another basis than the answer: nothing proved
+                    continue
+                if rebased.get(tf):
+                    bump(tf, "rebased")
                 mark(tf, sym, frm, checked)
                 bump(tf, "done")
                 bump(tf, "rows", n)
@@ -1207,6 +1278,9 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                 n = int(store(sym, tf, rows, base_checked) or 0)
                 if not n:
                     bump(tf, "failed")
+                    continue
+                if rebased.get(derived_base) and not whole_basis(stored_opens(sym, tf), rows):
+                    bump(tf, "basis")             # a stored bucket the re-read base did not derive again: unproven
                     continue
                 mark(tf, sym, base_from, base_checked)
                 bump(tf, "done")

@@ -166,12 +166,16 @@ class FakeStore:
         ts_ = sorted(t for t in held if t <= ts)[-intraday.SEAM_BARS:]
         return [{"t": t, "o": held[t]["o"]} for t in ts_] or None
 
+    def stored_opens(self, sym, tf):
+        return {t: float(b["o"]) for t, b in self.rows.get((sym, tf), {}).items()}
+
     def kw(self, fetch, **more):
         more.setdefault("daily_ymd", lambda sym: None)
         more.setdefault("day_shares", lambda sym, d: None)   # no daily volume known: the thin-day rule names nothing
         more.setdefault("day_volume", self.day_volume)
         more.setdefault("depth", {})                 # the depth request is off unless a test asks for it
         more.setdefault("count", self.count)
+        more.setdefault("stored_opens", self.stored_opens)
         return dict(fetch=fetch, derive=self.derive, store=self.put, rev=self.rev, last_ts=self.last_ts,
                     day_tail=self.day_tail, seal_checked=self.seal_checked, stored_bar=self.stored_bar,
                     n_workers=1, now=AFTER, **more)
@@ -1698,9 +1702,11 @@ def test_the_builder_packs_a_proven_thin_day_symbol_that_stops_before_the_asof_s
 
 # ---- review of #3948 / #3950 ---------------------------------------------------------------------
 
-def test_an_answer_on_another_price_basis_is_never_joined_to_the_rows_stored_before_it():
+def test_an_answer_on_another_price_basis_is_never_joined_to_the_rows_stored_before_it(monkeypatch):
     # the stored tail is two months back; since then the provider applied a 1-for-10 reverse split: its answer for
     # those same buckets opens ten times higher. Joined, the series would hold a tenfold cliff and be "complete".
+    # (the BASIS RE-READ off here: this is the join rule alone; with it on, see the tests below)
+    monkeypatch.setenv("FFSEED_BASIS_REREAD", "0")
     st, calls = FakeStore(), []
     old = date(2026, 9, 21)
     for sym in ("SPLIT", "SAME", "ONEFIX"):
@@ -2089,3 +2095,111 @@ def test_an_absent_proof_spans_what_the_chart_can_ask_for():
     intraday.save_absent({"5": {"OLD": e(365)}, "15": {"OLD": e(3200)}})
     assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days) == ["OLD"]
     assert intraday.proved_absent(FRI, ["OLD"], last_ts=st.last_ts, days=days, reach=boom) == []
+
+
+# ---- BASIS RE-READ (2026-12-09: 91 symbols' 5m and 21 symbols' 15m `basis` on the 2026-12-08 pass) -----------------
+
+def _ten_for_one(fetch, names, missing=None):
+    """The provider after a 1-for-10 reverse split of `names`: every price ten times what the store holds.
+    `missing` = {(symbol, tf): bucket start}: a bucket the provider no longer holds."""
+    missing = missing or {}
+
+    def answer(sym, tf, frm, to):
+        rows = fetch(sym, tf, frm, to)
+        if sym in names:
+            rows = [dict(b, **{k: round(b[k] * 10, 4) for k in "ohlc"}) for b in rows]
+        gone = missing.get((sym, tf))
+        return [b for b in rows if b["t"] != gone] if gone is not None else rows
+    return answer
+
+
+def test_a_series_on_another_basis_is_asked_again_whole_and_proven_on_the_new_basis():
+    st, calls = FakeStore(), []
+    first, old = date(2026, 9, 18), date(2026, 9, 21)
+    _held_through(st, "SPLIT", first)
+    _held_through(st, "SPLIT", old)                                   # two stored days, the older one is its first
+    stats = intraday.complete_session(FRI, ["SPLIT"], **st.kw(_ten_for_one(provider(calls), {"SPLIT"})))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    # asked from the tail's day (the join), then WHOLE from the first stored row's day (the re-read): one more each
+    assert [c for c in calls if c[0] == "SPLIT"] == [("SPLIT", "5", old, FRI), ("SPLIT", "15", old, FRI),
+                                                      ("SPLIT", "5", first, FRI), ("SPLIT", "15", first, FRI)]
+    assert stats["requests"] == 4
+    assert all(proven("SPLIT", tf) for tf in ffseed.GATED_TFS)
+    for tf in ("5", "15"):
+        assert (stats["tfs"][tf]["rebased"], stats["tfs"][tf]["basis"], stats["tfs"][tf]["done"]) == (1, 0, 1)
+    # every stored row is on the provider's basis now: the first day's as well as the tail's (no cliff anywhere)
+    for tf in ffseed.GATED_TFS:
+        held = st.rows[("SPLIT", tf)]
+        assert min(held) == et(first, 4, 0) and all(b["o"] > 900 for b in held.values()), tf
+
+
+def test_a_re_read_that_does_not_hold_every_stored_bucket_is_never_joined():
+    st, calls = FakeStore(), []
+    old = date(2026, 9, 21)
+    for sym in ("GAP5", "OLD30"):
+        _held_through(st, sym, old)
+    st.put("OLD30", "30", [bar(et(date(2026, 9, 17), 10, 0))])        # a 30m reaching back before its 15m's first row
+    gap = sorted(st.rows[("GAP5", "5")])[5]                             # a stored 5m bucket the provider no longer holds
+    before = {k: dict(v) for k, v in st.rows.items()}
+    fetch = _ten_for_one(provider(calls), {"GAP5", "OLD30"}, missing={("GAP5", "5"): gap})
+    stats = intraday.complete_session(FRI, ["GAP5", "OLD30"], **st.kw(fetch))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert not proven("GAP5", "5") and st.rows[("GAP5", "5")] == before[("GAP5", "5")]
+    assert not any(proven("OLD30", tf) for tf in ("15", "30", "60")) and proven("OLD30", "5")
+    assert st.rows[("OLD30", "15")] == before[("OLD30", "15")]
+    assert ("OLD30", "15", old, FRI) in calls and not [c for c in calls if c[:2] == ("OLD30", "15") and c[2] != old]
+    assert stats["tfs"]["5"]["basis"] == 1 and stats["tfs"]["15"]["basis"] == 1
+    assert stats["tfs"]["5"]["rebased"] == 1 and proven("GAP5", "15")     # OLD30 5m, GAP5 15m: their own series
+
+
+def test_a_rebased_write_that_leaves_a_row_on_the_old_basis_proves_nothing():
+    # the answer holds every stored bucket, but the write does not replace one (a row a newer provider check sealed,
+    # which `_store` never overwrites): the series would hold both bases, so it is not proven
+    st, calls = FakeStore(), []
+    old = date(2026, 9, 21)
+    _held_through(st, "SEALED", old)
+    kept = sorted(st.rows[("SEALED", "5")])[3]
+    put = st.put
+
+    def sealed_put(sym, tf, rows, checked_at=0.0):
+        return put(sym, tf, [b for b in rows if not (sym == "SEALED" and tf == "5" and b["t"] == kept)], checked_at)
+    kw = st.kw(_ten_for_one(provider(calls), {"SEALED"}))
+    kw["store"] = sealed_put
+    stats = intraday.complete_session(FRI, ["SEALED"], **kw)
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert not proven("SEALED", "5") and proven("SEALED", "15")
+    assert (stats["tfs"]["5"]["basis"], stats["tfs"]["5"]["rebased"], stats["tfs"]["5"]["done"]) == (1, 0, 0)
+
+
+def test_a_rebased_derived_series_is_proven_only_when_every_stored_bucket_was_derived_again():
+    st, calls = FakeStore(), []
+    old = date(2026, 9, 21)
+    _held_through(st, "ODD", old)
+    st.rows[("ODD", "60")][et(old, 21, 0)] = bar(et(old, 21, 0))       # a 60m bucket no 15m row lies in
+    stats = intraday.complete_session(FRI, ["ODD"], **st.kw(_ten_for_one(provider(calls), {"ODD"})))
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert proven("ODD", "15") and proven("ODD", "30") and not proven("ODD", "60")
+    assert stats["tfs"]["60"]["basis"] == 1 and stats["tfs"]["30"]["basis"] == 0
+
+
+def test_the_basis_re_read_on_the_real_store_leaves_no_row_on_the_old_basis(store):
+    sym = "ZZSPLIT"
+    first, old = date(2026, 9, 18), date(2026, 9, 21)
+    for d in (first, old):
+        whole15 = day_bars(d, 15)
+        bs.put_bars(sym, "5", day_bars(d, 5))
+        bs.put_bars(sym, "15", whole15)
+        for tf in ("30", "60"):
+            bs.put_bars(sym, tf, bars_fetch._resample_derived(tf, whole15))
+    assert intraday._stored_opens(sym, "5")[et(first, 4, 0)] == 100.24
+    assert intraday._stored_opens("ZZNONE", "5") == {}
+    calls = []
+    stats = intraday.complete_session(FRI, [sym], fetch=_ten_for_one(provider(calls), {sym}), n_workers=1, now=AFTER)
+    assert (stats["tfs"]["5"]["rebased"], stats["tfs"]["15"]["rebased"]) == (1, 1)
+    assert all(intraday.known_complete(FRI)(sym, tf) for tf in ffseed.GATED_TFS)
+    for tf in ffseed.GATED_TFS:
+        opens = intraday._stored_opens(sym, tf)
+        assert min(opens) == et(first, 4, 0) and min(opens.values()) > 900, tf      # no row left on the old basis
+        data, st = ffseed.build_tf(tf, [sym], FRI, "B")
+        assert st["symbols"] == 1, tf
+
