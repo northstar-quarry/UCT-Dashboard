@@ -43,6 +43,7 @@ from . import common as C
 from . import contract as K
 
 AREA = "pattern"
+USES_PREV = True                 # r15 H8: the composer passes yesterday's pattern marks (name hysteresis, hold_name)
 
 # ---- swings ---------------------------------------------------------------------------------------------------------
 SW_MIN, SW_ATR = 0.035, 1.5      # a swing is a reversal of >= 3.5% AND >= 1.5 ATR (percent of price): bases are % shapes
@@ -2472,11 +2473,56 @@ def same_span(a: Pattern, b: Pattern) -> bool:
     return hi >= lo and (hi - lo + 1) >= SAME_SPAN * long_
 
 
+RAIL_NAMES = ("Asc. triangle", "Desc. triangle", "Sym. triangle", "Falling wedge", "Rising wedge")
+NAME_HOLD = (0.6, 1.6)           # r15 H8: yesterday's two-rail name stands while today's rails still read it with the
+NAME_HOLD_START = 5              # flat threshold scaled within this band (and the pattern starts within 5 sessions)
+
+
+def hold_name(S, cur: Optional[Pattern], prev) -> None:
+    """r15 H8 (stress audit: the current pattern's name changed 16 times in 60 transitions, Asc -> Sym -> Asc triangle):
+    a two-rail pattern keeps yesterday's name unless the geometry changed clearly: today's rails, read with the flat
+    threshold anywhere in NAME_HOLD x NR_FLAT, still give yesterday's name, the role is the same and the pattern starts
+    within NAME_HOLD_START sessions of yesterday's. Pure over the bars and yesterday's marks."""
+    if cur is None or not prev or cur.name not in RAIL_NAMES or len(cur.lines or []) < 2:
+        return
+    pm = next((m for m in prev if m.get("type") in SHAPES_ and (m.get("detail") or {}).get("current")), None)
+    if pm is None:
+        return
+    pd = pm.get("detail") or {}
+    pn = pd.get("name")
+    if pn == cur.name or pn not in RAIL_NAMES or (pn in CLASSIC_BULL) != (cur.name in CLASSIC_BULL):
+        return
+    ix = S.idx()
+    start = min(q[0] for q in cur.path) if cur.path else cur.k0
+    if pd.get("start") not in ix or abs(ix[pd["start"]] - start) > NAME_HOLD_START:
+        return
+    (a0, pa0), (a1, pa1) = cur.lines[0][0], cur.lines[0][-1]
+    (b0, pb0), (b1, pb1) = cur.lines[1][0], cur.lines[1][-1]
+    if a1 == a0 or b1 == b0:
+        return
+    u = lambda k: pa0 + (pa1 - pa0) * (k - a0) / (a1 - a0)        # noqa: E731
+    d = lambda k: pb0 + (pb1 - pb0) * (k - b0) / (b1 - b0)        # noqa: E731
+    k0, end = cur.k0, S.n - 1
+    mid = max(1e-9, (u(end) + d(end)) / 2)
+    for f in NAME_HOLD:
+        if name_from_rails((u(end) - u(k0)) / mid, (d(end) - d(k0)) / mid, u(k0) - d(k0), u(end) - d(end),
+                           NR_FLAT * f) == pn:
+            cur.name = pn
+            return
+
+
+SHAPES_ = ("box", "bowl", "w")
+
+
 def find(S, ctx, prev=None) -> dict:
     """Area entry point (AREA_API.md). Marks ranked: current shape > pivot > setup > a recent PEG / ER Gapper >
     historical bases (newest first) > HVE > older catalysts. The composer caps the area."""
     r = read(S, ctx)
     cur = r["cur"]
+    try:
+        hold_name(S, cur, prev)
+    except Exception:  # noqa: BLE001  stability is a refinement; today's name still ships
+        pass
     marks = []
     if cur is not None:
         marks.append(_shape_mark(S, ctx, cur, True))

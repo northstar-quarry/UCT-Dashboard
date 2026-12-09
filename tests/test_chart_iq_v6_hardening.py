@@ -23,6 +23,7 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   N6  (r16) one current shape per span: a second name over the same sessions ships at level 4
   N8  (r16) a trend line from a drawn pattern rail's anchor with a different slope goes (C17); one that agrees stays
   H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id) and yesterday's level lost only on ranking stays while no hard rule kills it
+  H8  a two-rail pattern keeps yesterday's name while today's rails still read it within the flat-threshold band
   N11 (r16) a day-high call with a structural call within 0.25 ATR over it gives way to the structural one
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
@@ -728,3 +729,29 @@ def test_n11_a_structural_call_just_over_the_day_high_is_the_trigger():
     far = K.mark("sr", "level", "resistance", C.sr_label("resistance", 102.5), anchors=(102.5, "trigger"), price=102.5,
                  d0=bars[-2]["t"], detail={"trigger": "prior-day high"})
     assert PL.build(pl_payload(bars, sr=[far]))["trigger"]["source"] == "day high"     # 0.75 ATR over: the earlier call
+
+
+# ------------------------------------------------------------------------------------------------------------ H8 names
+
+def _tri(S, top0, top1, bot0, bot1, k0, name):
+    end = S.n - 1
+    p = PA.Pattern(name=name, k0=k0, k1=end, top=top0, pivot=top1, pivot_k=k0, low=bot0, low_k=k0, long=False)
+    p.lines = [[(k0, top0), (end, top1)], [(k0, bot0), (end, bot1)]]
+    p.path = [(end, top1), (k0, top0), (k0, bot0), (end, bot1)]
+    return p
+
+
+def test_h8_a_near_flat_top_keeps_yesterdays_ascending_name_and_a_clear_slope_does_not():
+    bars = flat()
+    S = C.build(bars)
+    k0 = S.n - 30
+    prev = [{"type": "box", "detail": {"current": True, "name": "Asc. triangle", "start": S.t(k0)}}]
+    edge = _tri(S, 104.0, 100.6, 90.0, 98.0, k0, "Sym. triangle")      # top -3.4%: just past the 3% flat line
+    PA.hold_name(S, edge, prev)
+    assert edge.name == "Asc. triangle"
+    clear = _tri(S, 108.0, 100.0, 90.0, 98.0, k0, "Sym. triangle")     # top -8%: a real change
+    PA.hold_name(S, clear, prev)
+    assert clear.name == "Sym. triangle"
+    moved = _tri(S, 104.0, 100.6, 90.0, 98.0, k0 - 10, "Sym. triangle")   # started 10 sessions earlier: another fit
+    PA.hold_name(S, moved, prev)
+    assert moved.name == "Sym. triangle"
