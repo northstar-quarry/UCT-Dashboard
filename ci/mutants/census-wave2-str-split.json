@@ -37,6 +37,15 @@
    "to": "      if (false && b.kind === 'vector' && b.splitNodes) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/engine52ServeNeverDefault.test.js -t \"untouched str.split\"",
    "expectRed": "untouched str.split"
+  },
+  {
+   "id": "SPL-5",
+   "mutant": "a `str.split` in a block or a function body is read as a fixed split",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "        if (vec && !vec.splitNodes) {",
+   "to": "        if (vec) {",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/watchlistDashboard.test.js -t \"SYMBOL column\"",
+   "expectRed": "SYMBOL column"
   }
  ]
 }

@@ -22787,7 +22787,8 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       if (ctx && (ctx.loopStepOver || ctx.fnArrays) && !mark && first.value !== 'var'
           && blockVectorReadsOnly(stmts, i, nameTok.value, !!(ctx.fnArrays && declarationIsValue))) {
         const vec = vectorFromRhs(rhs, nameTok, false, env, [], () => {})
-        if (vec) {
+        // ⛔ a `str.split` array is the top level's alone: in a block or a body its text is not fixed
+        if (vec && !vec.splitNodes) {
           env.set(nameTok.value, { ...vec, writers: [], blockVector: true })
           record(st, nameTok.value)
           i += 1
