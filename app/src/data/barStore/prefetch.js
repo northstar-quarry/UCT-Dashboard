@@ -398,6 +398,8 @@ export const ROLL_HOLD_MAX_MS = 400
  *  its end: until then "no frame" can mean "not delivered yet" (the server's 0.25 s ahead poll plus 100-300 ms delivery). Inside
  *  it the copy is behind: the roll hold, then UPDATING. (Every missing bucket older than M closed a bucket ago: no margin.) */
 export const RULE_A_MARGIN_MS = 1500
+/** The no-trade watermark's `since` must precede the first missing bucket's open by this much (review of #4354, N1). */
+export const PROOF_EDGE_GUARD_MS = 1000
 /** (review of #2721, LOW) How often a hold re-checks its rows ahead on the push stream: released when the page turns hidden
  *  or the session ends; a row the page cap refused is asked once more. */
 export const LIVE_RECHECK_MS = 10_000
@@ -813,7 +815,10 @@ export function createPrefetch(o = {}) {
         let first = _firstMissingUnix(tailT, s, p.tf, ext)
         const vt = s.tailStatus !== 'unverified' && Number.isFinite(s.verifiedThrough) ? s.verifiedThrough - TAIL_LAG_WINDOW_MS / 1000 : NaN
         if (Number.isFinite(first) && Number.isFinite(vt) && vt > first) first = bucketStartUnix(Math.floor(vt), p.tf)
-        if (Number.isFinite(first) && pr.since <= first * 1000 && !(Number.isFinite(pr.lastBarT) && pr.lastBarT >= first * 1000)) return 0
+        // (review N1) a statement that began at the very instant the bucket opened does not count: PROOF_EDGE_GUARD_MS before
+        // it, on the safe side. (`through` >= the roll is exact by meaning: m is a minute boundary, "every minute ending at
+        // or before m"; the server keeps m a second short of now - LIVE_LATE_S, ingest_runtime.WM_GUARD_MS.)
+        if (Number.isFinite(first) && pr.since <= first * 1000 - PROOF_EDGE_GUARD_MS && !(Number.isFinite(pr.lastBarT) && pr.lastBarT >= first * 1000)) return 0
       }
     }
     return n

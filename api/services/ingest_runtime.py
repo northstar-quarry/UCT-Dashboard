@@ -76,6 +76,7 @@ from typing import Callable, Optional
 from api.services import bar_broadcaster as bbm
 from api.services import bar_stream
 from api.services import feed_protocol as fp
+from api.services import ingest_core
 from api.services import ingest_side_feeds
 from api.services import massive_reconnect
 
@@ -129,6 +130,8 @@ WM_ENV = "INGEST_NO_TRADE_WATERMARK"
 WM_LATE_S = max(30.0, float(os.environ.get("BARS_LIVE_LATE_S", "30")))
 #: How often a client's watermark is recomputed (and sent when it changed).
 WM_EVERY_S = 1.0
+#: (review N1) `m` stays this far short of now - WM_LATE_S: at the exact boundary instant the statement waits one more second.
+WM_GUARD_MS = 1000
 
 
 def watermark_enabled() -> bool:
@@ -140,7 +143,7 @@ def wm_through_ms(watermark_ms: int, now_ms: int, late_s: float = WM_LATE_S) -> 
     (`watermark_ms` is the newest AM minute's START) and now - late_s. None without a watermark."""
     if not watermark_ms or watermark_ms <= 0:
         return None
-    bound = min(int(watermark_ms) + 60_000, int(now_ms) - int(late_s * 1000))
+    bound = min(int(watermark_ms) + 60_000, int(now_ms) - int(late_s * 1000) - WM_GUARD_MS)
     return bound // 60_000 * 60_000
 
 
@@ -232,7 +235,10 @@ class IngestRuntime:
         # the no-trade watermark (WM_ENV): (cid, sym, key) -> (vendor epoch ms, since ms); cid -> (mono s, n, sig)
         self._wm_since: dict = {}
         self._wm_last: dict = {}
-        self.wm_counters = {"sent": 0, "stamps": 0, "dropped": 0, "voided_epoch": 0, "voided_down": 0}
+        self.wm_counters = {"sent": 0, "stamps": 0, "dropped": 0, "voided_epoch": 0, "voided_down": 0,
+                            "wm_late": 0, "refused_spelling": 0, "dropped_held": 0, "dropped_invalid": 0}
+        #: (vendor epoch, the newest `m` any statement of that epoch claimed): an AM for a minute it covered is LATE
+        self._wm_m_sent: Optional[tuple] = None
         self.counters = {"bars_routed": 0, "bars_unrouted": 0, "bars_superseded": 0,
                          "prices_offered": 0, "snapshot_bars": 0, "snapshots": 0,
                          "forgets": 0, "seeds_started": 0, "seeds_applied": 0,
@@ -395,6 +401,8 @@ class IngestRuntime:
         `_publish` synchronously), then mark the quote dirty."""
         self.bc.push_aggregate(sym, payload, kind)
         su = sym.upper()
+        if kind == "AM" and self._wm_m_sent is not None:
+            self._wm_late_check(su, payload)
         if kind == "T":
             # coverage: wake a seed waiting for this symbol's first trade, and redo a seed that
             # ran before the flow began (both cheap no-ops when nothing waits)
@@ -424,6 +432,7 @@ class IngestRuntime:
         final = bool(bar.get("final"))
         if not final and sym in self._seed_hold and self._holding(sym):
             self.counters["bars_held_for_seed"] += 1
+            self._wm_void_key(sym, key, "dropped_held")     # a frame withheld: nothing may vouch for this key now
             return
         for client in targets:
             try:
@@ -433,6 +442,7 @@ class IngestRuntime:
                 # into the broadcaster's flush, which runs inside the reader's frame loop.
                 self.counters["bars_invalid"] += 1
                 log.warning("[stream-ingest] unsendable bar %s/%s: %s", sym, key, e)
+                self._wm_void_key(sym, key, "dropped_invalid")   # a frame never sent: nothing may vouch for it
                 return
             if r is fp.Offer.ACCEPTED:
                 self.counters["bars_routed"] += 1
@@ -460,6 +470,34 @@ class IngestRuntime:
         for k in gone:
             del self._wm_since[k]
         self.wm_counters["dropped"] += len(gone)
+
+    def _wm_void_key(self, sym: str, key, why: str) -> None:
+        """Drop every client's stamp for (sym, key) (every key of sym when `key` is None) and make each client routed to
+        client compute its statement again at the next flush: the key leaves it (re-stamped later, `since` = then)."""
+        if not self._wm_since:
+            return
+        n0 = self.wm_counters["dropped"]
+        self._wm_forget(lambda c, s, k: s == sym and (key is None or k == key))
+        if self.wm_counters["dropped"] != n0:
+            self.wm_counters[why] += 1
+            self._wm_last.clear()
+
+    def _wm_late_check(self, sym: str, payload) -> None:
+        """(review S1) An AM for a minute a statement of this epoch already covered (its end <= that `m`) is a LATE
+        print: counted (`wm_late`), and every stamp of `sym` is voided at once (the next statement drops it; the edge
+        and the browser follow). A late print can never be vouched past."""
+        epoch, _wm = self._wm_market()
+        sent = self._wm_m_sent
+        if sent is None or epoch is None or sent[0] != epoch:
+            return
+        try:
+            t = int(payload.get("t"))
+        except (TypeError, ValueError, AttributeError):
+            return
+        if t + 60_000 <= sent[1]:
+            self.wm_counters["wm_late"] += 1
+            self._wm_forget(lambda c, s, k: s == sym)
+            self._wm_last.clear()
 
     @staticmethod
     def _wm_market() -> tuple:
@@ -505,7 +543,11 @@ class IngestRuntime:
                 del self._wm_since[k3]
                 self.wm_counters["voided_epoch"] += 1
                 st = None
-            if (sym, key) not in self._keys or sym not in active:
+            ok = (sym, key) in self._keys and sym in active and not (sym in self._seed_hold and self._holding(sym))
+            if ok and not ingest_core.spelling_proven(sym):
+                self.wm_counters["refused_spelling"] += 1
+                ok = False
+            if not ok:
                 if st is not None:
                     del self._wm_since[k3]
                     self.wm_counters["dropped"] += 1
@@ -520,6 +562,8 @@ class IngestRuntime:
         if not force and last is not None and last[2] == sig:
             return None
         self.wm_counters["sent"] += 1
+        prev = self._wm_m_sent
+        self._wm_m_sent = (epoch, max(int(m), prev[1]) if prev is not None and prev[0] == epoch else int(m))
         return {"e": int(epoch), "m": int(m), "n": n, "s": since}
 
     def watermark_unsent(self, client) -> None:

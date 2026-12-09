@@ -164,4 +164,17 @@ describe('rule a takes the server\'s no-trade watermark as a second source', () 
     hold.clear()
     w.store.dispose()
   })
+
+  it('W9 (review N1) a statement that began at the very instant the first missing bucket opened does not count; a second before does', async () => {
+    vi.setSystemTime(at(10, 0, 50))
+    const w = await boot()
+    const hold = await quietRow(w)
+    proof(w, { since: at(10, 0, 0) })                                  // exactly 10:00:00.000
+    vi.setSystemTime(at(10, 2, 31))
+    expect(w.pf.peekDisplayable('AAA', '1'), 'a statement from the boundary instant vouched for the bucket').toBe(false)
+    proof(w, { since: at(10, 0, 0) - w.P.PROOF_EDGE_GUARD_MS })
+    expect(w.pf.peekDisplayable('AAA', '1')).toBe(true)
+    hold.clear()
+    w.store.dispose()
+  })
 })

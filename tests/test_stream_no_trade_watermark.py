@@ -51,8 +51,13 @@ def test_W1_m_is_never_past_the_watermark_or_now_minus_30s_and_is_a_minute_bound
     for wm in range(T0, T0 + 5 * MIN, 7_000):
         for now in range(T0, T0 + 8 * MIN, 11_000):
             m = ir.wm_through_ms(wm, now)
-            assert m % MIN == 0 and m <= wm + MIN and m <= now - 30_000
+            assert m % MIN == 0 and m <= wm + MIN and m <= now - 31_000
     assert ir.WM_LATE_S >= 30.0
+
+
+def test_N1_at_the_exact_boundary_instant_m_waits_one_more_second():
+    assert ir.wm_through_ms(T0 + 10 * MIN, T0 + 10 * MIN + 30_000) == T0 + 9 * MIN   # now-30 s IS 10:00: not yet
+    assert ir.wm_through_ms(T0 + 10 * MIN, T0 + 10 * MIN + 31_000) == T0 + 10 * MIN
 
 
 def test_W1_the_margin_is_the_servers_quiet_name_margin():
@@ -246,6 +251,96 @@ def test_W2_every_AM_routed_before_the_statement_rides_the_same_or_an_earlier_ba
         first_wm_after = next(i for i in range(k, len(c.sent)) if c.sent[i].ext and "wm" in c.sent[i].ext)
         bar_at = next(i for i, b in enumerate(c.sent) if any(u.bar["t"] == T0 - MIN and u.final for u in b.bars))
         assert bar_at <= first_wm_after
+        await c.close()
+        await asyncio.wait_for(t, 2)
+    asyncio.run(go())
+
+
+# ── review of #4354: B1 spelling, B2 withheld frames, S1 late prints ─────────
+
+ALL = frozenset({"AM", "A", "T"})
+
+
+def _rig_with(syms):
+    rig = Rig()
+    keys = frozenset((s, "1") for s in syms)
+    return rig, FakeConn([hello("w1"), desired(1, {"bars": {s: ALL for s in syms}}, keys)]), keys
+
+
+def test_B1_only_a_spelling_the_router_files_under_is_stamped():
+    syms = ("BRK-B", "BRK.B", "ZZAW", "ZZAU", "ZZA.U", "ZZA-WS", "ZZA")
+    rig, c, keys = _rig_with(syms)
+
+    async def go():
+        t = await run_until(c, rig.srv, lambda: all(k in rig.rt._key_routes for k in keys))
+        for s in syms:
+            bs._active.add(s)                 # even when the resolver's name is subscribed upstream
+        w = rig.rt.watermark_ext(rig.srv.clients["w1"], force=True)
+        assert sorted(w["s"]) == ["ZZA|1", "ZZAU|1", "ZZAW|1"], w["s"]
+        assert rig.rt.wm_counters["refused_spelling"] >= 4
+        await c.close()
+        await asyncio.wait_for(t, 2)
+    asyncio.run(go())
+
+
+def test_B1_the_stamp_and_the_router_share_one_name():
+    from api.services import ingest_core as ic
+    for s in ("ZZA", "ZZAW", "BRK.B", "BRK-B", "A"):
+        assert ic.route_name(s) == s                          # the router files the vendor's own string
+        assert not ic.spelling_proven(s) or ic.route_name(s) == s
+    assert ic.spelling_proven("ZZAW") and not ic.spelling_proven("BRK-B") and not ic.spelling_proven("BRK.B")
+    # the router: a BRK.B AM never reaches a BRK-B subscriber (so a BRK-B stamp would vouch for nothing it saw)
+    got = []
+    frame = json.dumps([{"ev": "AM", "sym": "BRK.B", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1, "s": T0, "e": T0 + MIN}])
+    ic.apply_frame(frame, ic.FrameContext(on_bar=lambda s, p, k: got.append(s), active={"BRK-B", "ZZAW"},
+                                          trade_listeners=[], universe=True))
+    frame_w = frame.replace("BRK.B", "ZZAW")
+    ic.apply_frame(frame_w, ic.FrameContext(on_bar=lambda s, p, k: got.append(s), active={"BRK-B", "ZZAW"},
+                                            trade_listeners=[], universe=True))
+    assert got == ["ZZAW"], got                                # the W name, spelled alike, is routed under its name
+
+
+def test_B2_a_frame_withheld_for_the_seed_or_unsendable_voids_the_key():
+    rig, c, keys = _rig_with(("ZZA",))
+
+    async def go():
+        t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
+        client = rig.srv.clients["w1"]
+        assert "ZZA|1" in rig.rt.watermark_ext(client, force=True)["s"]
+        rig.rt._seed_hold["ZZA"] = rig.rt._now()
+        rig.rt._publish(rig.rt.sink, None, {"tf": "1", "sym": "ZZA", "bar": {"t": T0, "o": 1.0, "h": 1.0, "l": 1.0,
+                                                                         "c": 1.0, "v": 5, "final": False}})
+        assert ("w1", "ZZA", "1") not in rig.rt._wm_since and rig.rt.wm_counters["dropped_held"] == 1
+        assert "ZZA|1" not in rig.rt.watermark_ext(client, force=True)["s"], "a key stamped while its frames are held"
+        rig.rt._seed_hold.pop("ZZA")
+        rig.now[0] += 4_000
+        assert rig.rt.watermark_ext(client, force=True)["s"]["ZZA|1"] == T0 + 49_000
+        rig.rt._publish(rig.rt.sink, None, {"tf": "1", "sym": "ZZA", "bar": {"t": T0, "o": float("nan"), "h": 1.0,
+                                                                         "l": 1.0, "c": 1.0, "v": 5, "final": True}})
+        assert rig.rt.counters["bars_invalid"] == 1
+        assert ("w1", "ZZA", "1") not in rig.rt._wm_since and rig.rt.wm_counters["dropped_invalid"] == 1
+        await c.close()
+        await asyncio.wait_for(t, 2)
+    asyncio.run(go())
+
+
+def test_S1_a_late_AM_for_a_stated_minute_is_counted_and_voids_the_stamp():
+    rig, c, keys = _rig_with(("ZZA",))
+
+    async def go():
+        t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
+        client = rig.srv.clients["w1"]
+        rig.now[0] = T0 + 95_000                                  # m = T0 + 1 min
+        w = rig.rt.watermark_ext(client, force=True)
+        assert w["m"] == T0 + MIN and w["s"]["ZZA|1"] == T0 + 95_000
+        bar = {"o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 5}
+        rig.rt.on_bar("ZZA", {"t": T0 + MIN, **bar}, "AM")        # the minute after m: on time
+        assert rig.rt.wm_counters["wm_late"] == 0 and ("w1", "ZZA", "1") in rig.rt._wm_since
+        rig.rt.on_bar("ZZA", {"t": T0, **bar}, "AM")              # T0's minute ended AT m: late
+        assert rig.rt.wm_counters["wm_late"] == 1
+        assert ("w1", "ZZA", "1") not in rig.rt._wm_since, "a late print left the stamp that vouched for its minute"
+        rig.now[0] += 1_000
+        assert rig.rt.watermark_ext(client, force=True)["s"]["ZZA|1"] == T0 + 96_000   # re-stamped from now only
         await c.close()
         await asyncio.wait_for(t, 2)
     asyncio.run(go())
