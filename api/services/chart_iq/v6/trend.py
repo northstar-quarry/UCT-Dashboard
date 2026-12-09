@@ -1413,7 +1413,9 @@ def _hand_flag(V: _View, L: Line):
         return None
     lo = V.l
     k = V.last
-    b0 = int(L.a - 1 + np.argmin(lo[L.a - 1:L.a + 3])) if L.a >= 1 else L.a
+    # r13 fix 4: the rail starts at the flag high's own bar or just after, never the bar before (a gap-up high day's
+    # lower rail starts at the gap-day low, not the pre-gap low: MEDP, U)
+    b0 = int(L.a + np.argmin(lo[L.a:L.a + 3]))
     if k - b0 < 3:
         return None
     js = np.arange(b0 + 3, k + 1)
