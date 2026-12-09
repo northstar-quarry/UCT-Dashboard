@@ -23,8 +23,10 @@ import { PRESETS } from './presets'
 
 const number = (label, value) => ({ view: 'number', sourceKey: 'closed_trades', measures: [{ key: 'net_pnl', label, format: 'money' }], rows: [{ values: [value], counts: [3] }], scope: {} })
 let posts
+let myWidgets
 function fakeServer() {
   posts = []
+  myWidgets = [{ id: 'def-7', name: 'Friday fades' }, { id: 'def-8', name: 'Old one', archived: true }]
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const u = String(url)
     const body = init.body ? JSON.parse(init.body) : null
@@ -32,6 +34,7 @@ function fakeServer() {
       posts.push(body)
       return new Response(JSON.stringify({ cards: body.cards.map(c => ({ key: c.key, payload: number('Net P&L', 1234) })) }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
+    if (u.endsWith('/api/j2/widget-definitions')) return myWidgets ? new Response(JSON.stringify({ widgets: myWidgets }), { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 500 })
     if (u.includes('/vocabulary')) return new Response(JSON.stringify({ field: 'setup', values: ['Flag', 'VCP'] }), { status: 200, headers: { 'content-type': 'application/json' } })
     return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })
   })
@@ -236,6 +239,38 @@ describe('the Journal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Side/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'Long' }))
     expect(screen.getByTestId('own-filters').textContent).toBe('Uses its own filters')
+  })
+
+  it('lists the widgets the member built, and one added to a board runs by its id under its own name', async () => {
+    draw()
+    await waitFor(() => expect(posts.length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    const mine = await screen.findByTestId('my-widgets')
+    const row = await within(mine).findByRole('button', { name: /Friday fades/ })
+    expect(within(mine).queryByText(/Old one/)).toBeNull()                 // an archived widget is not offered
+    fireEvent.click(row)
+    await waitFor(() => expect(lastCards().some(c => c.defId === 'def-7')).toBe(true))
+    const card = lastCards().find(c => c.defId === 'def-7')
+    expect('def' in card).toBe(false)
+    expect(card.settings.range).toEqual({ token: 'last_90d' })
+    expect(card.settings.accountId).toBe('acc-1')
+    expect(screen.getAllByTestId('board-widget').some(w => w.textContent.includes('Friday fades'))).toBe(true)
+    expect(within(mine).getByText('On this board')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Find a widget or a stat'), { target: { value: 'zzzz' } })
+    expect(screen.queryByTestId('my-widgets')).toBeNull()
+    expect(screen.getByText('No widget matches that.')).toBeTruthy()
+  })
+
+  it('says so when the member has built nothing, or when their widgets cannot be read', async () => {
+    myWidgets = []
+    const { unmount } = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    expect((await screen.findByRole('link', { name: 'Build one in the Notebook' })).getAttribute('href')).toBe('/journal/notebook')
+    unmount()
+    myWidgets = null
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }))
+    expect(await screen.findByText('Your own widgets could not be read. Try again in a moment.')).toBeTruthy()
   })
 
   it('says a widget from a newer version needs a reload, and keeps it', async () => {

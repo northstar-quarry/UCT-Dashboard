@@ -4,6 +4,13 @@
 // controls: the board's filter bar is for the engine's widgets (`ownRange` says so in the UI).
 // The components are bound in PartWidget.jsx; parts.test.js holds the two lists together.
 export const PARTS_GROUP = 'Journal'
+// A widget the member built themselves in the Notebook's widget builder ("Build your own"). The board stores
+// only which one (`opts.defId`) and its name; the engine runs the member's saved plan, their newest revision.
+export const SAVED_TYPE = 'saved'
+export const SAVED_GROUP = 'My widgets'
+export const SAVED = Object.freeze({ id: SAVED_TYPE, name: 'My widget', group: SAVED_GROUP, saved: true, w: 6, h: 6, minW: 3, minH: 3,
+  blurb: 'A widget you built yourself.' })
+export const BUILD_HREF = '/journal/notebook'
 export const PARTS = Object.freeze([
   { id: 'trade-log', name: 'Trade log', group: PARTS_GROUP, part: 'trade-log', ownRange: true, w: 12, h: 12, minW: 6, minH: 6,
     blurb: 'Every closed trade, sortable, with its setup, tags and review.' },

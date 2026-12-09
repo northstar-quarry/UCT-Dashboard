@@ -10,6 +10,8 @@ import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
+import { BUILD_HREF, SAVED_GROUP, SAVED_TYPE } from './parts'
+import { loadWidgetList } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import useJournalBoards from './useJournalBoards'
@@ -80,13 +82,28 @@ function WidgetPicker({ board, api, onClose, opener }) {
     if (api.addWidget(w.id)) setSaid(`${w.name} added to ${board.name}.`)
     else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
   }
+  // The member's own widgets (built in the Notebook's widget builder), read when the picker opens.
+  const [mine, setMine] = useState(null)            // null = loading, false = could not read, else the list
+  useEffect(() => {
+    let live = true
+    loadWidgetList().then(list => { if (live) setMine(list) }, () => { if (live) setMine(false) })
+    return () => { live = false }
+  }, [])
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const mineFound = Array.isArray(mine) ? mine.filter(d => words.every(x => `${d.name || ''} ${SAVED_GROUP}`.toLowerCase().includes(x))) : []
+  const onBoardMine = id => board.widgets.filter(w => w.type === SAVED_TYPE && w.opts?.defId === id).length
+  const addMine = (d) => {
+    const name = String(d.name || 'My widget').slice(0, 60)
+    if (api.addWidget(SAVED_TYPE, { title: name, opts: { defId: d.id } })) setSaid(`${name} added to ${board.name}.`)
+    else setSaid(`A board holds up to ${MAX_WIDGETS} widgets. Remove one to add another.`)
+  }
   return (
     <Panel title="Add a widget" onClose={onClose} opener={opener} testId="widget-picker"
       foot={<><span className={s.rowCount}>{`${board.widgets.length} on this board · ${WIDGET_LIST.length} to choose from`}</span><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
       <input className={`${s.input} ${s.search}`} type="search" value={q} placeholder="Find a widget or a stat" aria-label="Find a widget or a stat"
         onChange={e => setQ(e.target.value)} />
       <p className={s.said} role="status" aria-live="polite">{said}</p>
-      {!found.length && <p className={s.wNote}>No widget matches that.</p>}
+      {!found.length && !mineFound.length && <p className={s.wNote}>No widget matches that.</p>}
       {GROUPS.map((g) => {
         const rows = found.filter(w => w.group === g)
         if (!rows.length) return null
@@ -107,6 +124,27 @@ function WidgetPicker({ board, api, onClose, opener }) {
           </div>
         )
       })}
+      {(!words.length || mineFound.length > 0) && (
+        <div data-testid="my-widgets">
+          <p className={s.group}>{SAVED_GROUP}</p>
+          {mine === null && <p className={s.wNote} role="status">Loading</p>}
+          {mine === false && <p className={s.wNote}>Your own widgets could not be read. Try again in a moment.</p>}
+          {Array.isArray(mine) && !mine.length && <p className={s.wNote}>You have not built a widget yet. <a className={s.wLink} href={BUILD_HREF}>Build one in the Notebook</a> and it shows up here.</p>}
+          {mineFound.length > 0 && (
+            <div className={s.card}>
+              {mineFound.map((d) => {
+                const n = onBoardMine(d.id)
+                return (
+                  <button key={d.id} type="button" className={s.row} disabled={full} onClick={() => addMine(d)} data-my-widget={d.id}>
+                    <span className={s.rowText}><span className={s.rowName}>{d.name || 'My widget'}</span><span className={s.rowHint}>Built by you.</span></span>
+                    {n > 0 && <span className={s.rowCount}>{n === 1 ? 'On this board' : `${n} on this board`}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </Panel>
   )
 }
@@ -116,7 +154,7 @@ function WidgetSettings({ widget, api, onClose, opener }) {
   const [title, setTitle] = useState(widget.title || '')
   const name = widgetTitle(widget)
   const saveTitle = () => api.setWidget(widget.id, { title: title.trim() === def.name ? '' : title })
-  const canTable = Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table'
+  const canTable = def.saved === true || (Boolean(def.plan?.view?.type) && def.plan.view.type !== 'table')
   return (
     <Panel title={name} onClose={onClose} opener={opener} testId="widget-settings"
       foot={<>
@@ -151,7 +189,7 @@ function WidgetSettings({ widget, api, onClose, opener }) {
       <p className={s.group}>Display</p>
       <div className={s.card}>
         {canTable && <Tick name="Show as a table" checked={widget.opts?.table === true} onChange={on => api.setWidget(widget.id, { opts: { table: on ? true : undefined } })} />}
-        {def.plan && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
+        {!def.part && <Tick name="Click a number to open its trades" checked={widget.opts?.drill !== false} onChange={on => api.setWidget(widget.id, { opts: { drill: on ? undefined : false } })} />}
         {def.part && <p className={s.wNote} style={{ padding: '8px 12px' }}>This is the Journal's own view. It keeps its own filters and is not changed by the board's.</p>}
       </div>
     </Panel>
