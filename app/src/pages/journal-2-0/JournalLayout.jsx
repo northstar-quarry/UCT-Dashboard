@@ -40,6 +40,8 @@ import { useIsPaid } from '../../context/AuthContext'
 import useJ2Settings from './hooks/useJ2Settings'
 import useBrokerSync from './hooks/useBrokerSync'
 import useInstantFills from './hooks/useInstantFills'
+import useJournalDataVersion from './hooks/useJournalDataVersion'
+import { useFeatureFlag } from './featureFlags'
 import { mapJ2TabToRoute } from './j2tabRedirect'
 import { isCompactHeaderRoute } from './lib/compactHeaderRoute'
 import { NOTEBOOK_PATH } from './lib/journalRoutes'
@@ -123,7 +125,11 @@ export default function JournalLayout() {
   const isPaid = useIsPaid()
   // Best-effort refresh of broker-synced trades when the journal opens
   // (server-side cooldown keeps it cheap; no-op if broker sync unconfigured).
-  useBrokerSync()
+  // The change signal: an open page refreshes itself when the member's journal data
+  // changes (a sync, an import, another device). The on-open sync asks it to look again
+  // once the sync has had time to land.
+  const { recheck: recheckJournalData } = useJournalDataVersion({ enabled: useFeatureFlag('dataSignal') })
+  useBrokerSync(recheckJournalData)
   // Instant fills: opening/focusing the journal polls Recent Orders NOW so a
   // trade placed a minute ago is already here (budget-shared with the
   // background sweep; market hours only).

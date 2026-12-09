@@ -27,7 +27,7 @@ afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
 describe('the six switches', () => {
   it('are the owner\'s six areas with the plan\'s defaults (S/R, trend, patterns, gaps on; candles, cycle off)', () => {
     expect(AREAS.map((a) => a.label)).toEqual(['Support & resistance', 'Trendlines & channels', 'Patterns & setups', 'Candlesticks', 'Cycle', 'Gaps'])
-    expect(defaultAreas()).toEqual({ sr: true, trend: true, pattern: true, candle: false, cycle: false, gap: true })
+    expect(defaultAreas()).toEqual({ sr: true, trend: true, pattern: true, candle: true, cycle: true, gap: true })   // owner 12/08: all six on by default
   })
   it('persist: a saved choice is the next load\'s start; a bad stored value falls back to the defaults', () => {
     saveAreas({ ...defaultAreas(), candle: true, gap: false })
@@ -144,8 +144,12 @@ describe('label rules (C5, C6)', () => {
 })
 
 describe('buildMarks / buildPlan', () => {
-  it('the default view: S/R + pivot in the tag column, the base box, the trendline, the gap band; no markers, no EMAs', () => {
+  it('the default view: S/R + pivot in the tag column, the base box, the trendline, the gap band; markers only from candles and cycle, no EMAs', () => {
     const m = buildMarks(FIX, TIMES, defaultAreas())
+    expect(m.markers.length).toBeGreaterThan(0)                         // owner 12/08: candles and cycle are on by default
+    const quiet = buildMarks(FIX, TIMES, { ...defaultAreas(), candle: false, cycle: false })
+    expect(quiet.markers).toEqual([])
+    expect(quiet.series).toEqual([])                                     // the cycle's EMAs come with the cycle switch
     expect(m.tags.map((t) => t.text)).toEqual(['S 104.00', 'R 112.00–113.50', 'S 98.00', 'R 125.00', 'Pivot 110.00'])
     expect(m.tags.find((t) => t.text.startsWith('R 112')).price).toBe(112)   // a zone is tagged at its near edge
     expect(m.shapes.map((s) => s.kind)).toEqual(['box'])
@@ -156,8 +160,6 @@ describe('buildMarks / buildPlan', () => {
     expect(FIX.areas.sr.find((x) => x.id === zone.id).d_fill).toBe(TIMES[40])
     expect(zone).toMatchObject({ t0: TIMES[10], halfBar: false, lo: 112, hi: 113.5 })
     expect(zone.t0).not.toBe(TIMES[40])
-    expect(m.markers).toEqual([])
-    expect(m.series).toEqual([])
     expect(m.read).toBe(FIX.read_line)
   })
   it('colours come from chartIqStyle.json (C11)', () => {
@@ -257,11 +259,11 @@ describe('ChartIqPanel', () => {
     const sw = screen.getAllByRole('switch')
     expect(sw.map((b) => b.labels?.[0]?.textContent)).toEqual(AREAS.map((a) => a.label))   // each named by its own <label>
     for (const a of AREAS) expect(screen.getByRole('switch', { name: a.label })).toBeTruthy()
-    expect(sw.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'false', 'false', 'true'])
+    expect(sw.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true', 'true', 'true'])
     expect(document.querySelectorAll('[data-glyph]').length).toBe(6)
     fireEvent.click(screen.getByRole('switch', { name: 'Candlesticks' }))
-    expect(seen).toEqual([['candle', true]])
-    expect(loadAreas().candle).toBe(true)                    // the switch persists
+    expect(seen).toEqual([['candle', false]])
+    expect(loadAreas().candle).toBe(false)                   // the switch persists
     expect(screen.queryByTestId('chart-iq-key')).toBeNull()
     fireEvent.click(screen.getByText('? What the marks mean'))
     expect(screen.getByTestId('chart-iq-key').querySelectorAll('li')).toHaveLength(KEY.length)

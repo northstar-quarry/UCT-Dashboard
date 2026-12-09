@@ -456,7 +456,7 @@ export function presentedPlot(plot, instance, ctx) {
   const sign = effective === 'histogram'
     ? resolveSignColors(instance, plot, ctx && ctx.candles) : null
   const styleChanged = !!defStyle && defStyle !== plot.style
-  const look = lineLookPatch(instance, effective)
+  const look = lineLookPatch(instance, effective, plot)
   const bar = effective === 'histogram' ? histogramBarOf(instance) : null
   // ⭐ AUDIT P0-5 (2026-10-13): `lastValueHorizontal` was offered and drew the whole
   // line, because nothing ever asked `drawsHistory`. It asks here, and the pool reads
@@ -552,6 +552,30 @@ export const LINE_STYLE_CHOICES = Object.freeze(['solid', 'dashed', 'dotted'])
 export const DEFAULT_LINE_WIDTH_CHOICE = 1
 export const DEFAULT_LINE_STYLE_CHOICE = 'solid'
 
+/** The line style a member stored for ONE output (`presentation.plots[key].lineStyle`),
+ *  or `null` when they stored none (the output draws as its author declared). */
+export function plotLineStyleOverride(instance, plot) {
+  const pres = instance && instance.presentation
+  const key = plot && plot.key
+  if (!pres || !pres.plots || typeof key !== 'string' || !key) return null
+  const entry = pres.plots[key]
+  const v = entry && entry.lineStyle
+  return LINE_STYLE_CHOICES.includes(v) ? v : null
+}
+
+/** Does ONE output offer its own Line style control? Only an output whose line style
+ *  nothing else already owns: a setting (`$refs.lineStyle`), a setting-chosen arm
+ *  (`lineStyleWhen`), or the instance-level Line style a definition declares
+ *  (`meta.appearance`) would be a second authority over the one stroke. */
+export function plotLineStyleEditable(def, plot) {
+  if (!plot || typeof plot.key !== 'string' || !plot.key) return false
+  if (plot.$refs && plot.$refs.lineStyle) return false
+  if (typeof plot.lineStyle === 'string' && plot.lineStyle.startsWith('$')) return false
+  if (Array.isArray(plot.lineStyleWhen) && plot.lineStyleWhen.length) return false
+  const app = def && def.meta && Array.isArray(def.meta.appearance) ? def.meta.appearance : []
+  return !app.includes('lineStyle')
+}
+
 /**
  * The stroke a LINE-SHAPED output wears — as distinct from its GEOMETRY.
  *
@@ -571,7 +595,7 @@ export const DEFAULT_LINE_STYLE_CHOICE = 'solid'
  *
  * Returns `null` when nothing applies, so the common case allocates nothing.
  */
-export function lineLookPatch(instance, effectiveStyle) {
+export function lineLookPatch(instance, effectiveStyle, plot) {
   const pres = instance && instance.presentation
   const look = instance && instance.renderLook
   if (!pres && !look) return null
@@ -582,6 +606,11 @@ export function lineLookPatch(instance, effectiveStyle) {
     const w = Number(pres.lineWidth)
     if (LINE_WIDTH_CHOICES.includes(w)) put('width', w)
     if (LINE_STYLE_CHOICES.includes(pres.lineStyle)) put('lineStyle', pres.lineStyle)
+    // ⭐ visual step 7 — ONE OUTPUT's own line style (the settings panel's per-output
+    // "Line style", `setInstancePlotLineStyle`), over the instance-level answer: the
+    // per-output-over-instance chain `resolvePlotStyle` and `resolveDotSize` walk.
+    const own = plotLineStyleOverride(instance, plot)
+    if (own) put('lineStyle', own)
   }
   if (look && typeof look === 'object') {
     // ⛔ CURVES ARE A LINE'S, NEVER A STEP'S. A step drawn with `Curved` would stop

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, searchWidgets, widgetTitle } from './widgetRegistry'
 import { COLS, MAX_ID } from './boardModel'
+import { BOARD_DATA_KEY } from './useBoardData'
+import { isJournalDataKey } from '../lib/invalidateJournal'
 
 describe('the journal widget list', () => {
   it('holds real widgets, each one of a kind and each in a known group', () => {
@@ -49,5 +51,11 @@ describe('what a widget asks the engine for', () => {
   })
   it('offers only ranges the catalogue itself uses or the engine names', () => {
     for (const w of WIDGET_LIST) expect(RANGE_KEYS).toContain(w.plan.range.token)
+  })
+})
+
+describe('a board and the journal change signal', () => {
+  it('reloads when the journal changes: its key is one the signal refreshes', () => {
+    expect(isJournalDataKey([BOARD_DATA_KEY, '[]'])).toBe(true)
   })
 })
