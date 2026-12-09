@@ -309,25 +309,28 @@ found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone
   lowest low since that high, else of the last 63 sessions; "undercut low" when it took out a swing low of the 40
   sessions before it and price closed back over it). Price alone decides, so the choice moves only when price does
   (choosing by closes against the line flickered in the rotation). A second line on the first one's anchor or within
-  0.25 ATR of it today is not drawn. Type `line`, one `pts` point a session; labels
+  0.25 ATR of it on average over the sessions both cover is not drawn. Type `line`, one `pts` point a session; labels
   `AVWAP PEG | ER Gapper | HVE | 52w high | undercut low | base low`; the hover says the anchor and its date,
   where price is against the line and since when; `detail.kind = "avwap"`, `slot`, `anchor`, `anchor_d`, `now`.
 - AVWAP reclaim: `plan.find_trigger` candidate 7 (source `avwap`, label "AVWAP reclaim"): a default-level AVWAP within
-  1.5 ATR (and 15%) over the close that price closed on or over within 10 sessions; its fail price is the low since it
-  lost the line; it joins the earliest-valid-call rule and the day-high same-call rule.
+  1.5 ATR (and 15%) over the close that price closed on or over within 10 sessions, with no drawn resistance over it
+  closer than the trigger-day risk; its fail price is the low since it lost the line; it joins the earliest-valid-call
+  rule; a pivot / setup / trigger level within 1 ATR over it keeps the call (the AVWAP moves every session).
 - Weekly levels (item 13), from the ONE weekly resample (`bars_fetch._resample_weekly_iso`): a completed week's high (low)
   over (under) the two weeks each side with no completed weekly close through it since, within 20% of the close; the
-  nearest over and under. The running week is never judged (a Friday as-of completes it). The level is anchored on the
+  LATEST high and the latest low (latest, not nearest: the pick changes when a week completes, not when the daily close
+  moves), labelled by the side of the close they sit on. The running week is never judged (a Friday as-of completes it). The level is anchored on the
   DAILY bar that made the week's extreme (`d0`), never on the weekly bar's date (the calendar Friday: a holiday, or a day
   after the as-of). Within max(0.5 ATR, 1%) of a default-level S/R level or the pivot it JOINS that mark
   (`detail.weekly` + one hover sentence; the client's tag adds "· W"). Otherwise a `level` labelled `W R 123.45` /
   `W S 98.10` (a level-4/5 S/R extra at its price gives way to it: the extras never move the default level), tagged (TAG_TYPES gains ("ref", "level")), long-dashed (`STYLE["ref"]["weekly_dash"]`); the overhead one
-  is the level-3 one, the other level 4.
+  is the level-3 one when a swing high is drawn, the other level 4.
 - Volume-by-price shelves (item 14): `v6/vprofile.py` is a line-for-line port of
   `app/src/components/chart/volumeProfileCompute.js` (parity cases in `tests/test_chart_iq_v6_b3.py`). `sr.add_shelves`
   takes the point of control and the top 2 high-volume nodes (>= 55% of the POC row) of the last 252 sessions (40 rows,
   from the split start): a shelf within max(tolerance, 0.5 ATR) of a candidate level JOINS it (tag `vp-poc` / `vp-node`,
-  `detail.shelf`, a hover phrase, `VP_BONUS` in the strength), else it is its own candidate (one `P` touch at the latest
-  session that traded through it). No histogram. sr's own log-binned `Profile` stays the internal heavy-volume bonus.
+  `detail.shelf`, a hover phrase; its strength is its own, `VP_HOST_BONUS` off: on, it re-ranked levels the rotation
+  then found drawn off their touches), else it is its own candidate on a real price (the high or low of the year inside
+  the row nearest its middle, one `P` touch) with `VP_BONUS` as its strength. No histogram. sr's own log-binned `Profile` stays the internal heavy-volume bonus.
 - The two authorities are imported lazily (heavy imports the web process already holds); without one there is no line,
   never a local formula. The lab loads them beside an extracted engine (`lab/.../eval/authorities.py`).

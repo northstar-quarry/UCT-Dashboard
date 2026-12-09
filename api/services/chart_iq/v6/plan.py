@@ -266,6 +266,13 @@ def find_trigger(payload: dict, bars: list, atr: float, downtrend: bool) -> Opti
             if not over:
                 continue
             low = min(b["l"] for b in bars[over[-1] + 1:k + 1])
+            # a reclaim straight into a drawn resistance closer than its own risk is no call (the room check below
+            # would only warn about it): the next resistance must sit at least the trigger-day risk over the line
+            risk = v - bars[-1]["l"]
+            over_line = [p for mm in _marks(payload, "sr") if mm.get("role") == "resistance"
+                         for p in (_lo_hi(mm)[0],) if p > v + ROOM_MIN_ATR * atr]
+            if over_line and min(over_line) - v < risk:
+                continue
             cands.append({"price": v, "source": "avwap", "label": "AVWAP reclaim", "state": "waiting",
                           "d": bars[-1]["t"], "low": bars[-1]["l"], "low_why": "the low of the bar before the trigger day",
                           "fail": low, "fail_why": "the reclaim fails on a close under the undercut's low",

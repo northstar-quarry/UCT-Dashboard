@@ -232,6 +232,10 @@ def test_avwap_reclaim_is_a_trigger_candidate_in_the_earliest_valid_call():
     m2 = dict(m, pts=under, detail=dict(m["detail"], now=100.0))
     assert PL.find_trigger({"areas": {"ref": [m2], "pattern": [], "sr": [], "candle": []}}, bars, 1.0, False) is None
     assert PL.find_trigger(payload, bars, 1.0, True) is None                    # never in a downtrend
+    # a reclaim straight into a drawn resistance closer than its risk is no call
+    wall = K.mark("sr", "level", "resistance", "R 100.30", anchors=(100.3,), price=100.3, d0=bars[0]["t"], hover_title="R")
+    boxed = {"areas": {"ref": [m], "pattern": [], "sr": [wall], "candle": []}, "candle_now": None}
+    assert PL.find_trigger(boxed, bars, 1.0, False) is None
 
 
 # ---- 13: weekly levels --------------------------------------------------------------------------------------------------

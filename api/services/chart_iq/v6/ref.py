@@ -19,7 +19,8 @@ the drawn S/R levels), so compose calls `build(S, ctx, areas)` after the cross-a
   W       the weekly swing levels on the daily (TrendSpider's convention: dashed, tagged W, at most 2), from the ONE weekly
           resample authority (api.services.bars_fetch._resample_weekly_iso). A weekly swing high (low) is a COMPLETED
           week's high (low) over (under) the two weeks each side, with no completed weekly close through it since; the
-          nearest one over the close and the nearest under it, within W_REACH. The running week is never judged (a Friday
+          latest high and the latest low within W_REACH (latest, not nearest: the pick changes only when a week does),
+          each labelled by the side of the close it sits on. The running week is never judged (a Friday
           bar completes it). The line is ANCHORED ON THE DAILY BAR THAT MADE THE WEEK'S EXTREME, never the weekly bar's
           date (the weekly bar is dated the calendar Friday: a holiday, or a day after the as-of in the running week;
           TrendSpider's documented bug snapped a daily anchor to the next weekly candle). A weekly level within
@@ -29,7 +30,7 @@ the drawn S/R levels), so compose calls `build(S, ctx, areas)` after the cross-a
   Plan    plan.py's "AVWAP reclaim" trigger candidate reads these marks (detail.kind "avwap").
 
 Sensitivity (BUDGET["sens"]["ref"] = [1, 2, 3, 4, 4]): the event AVWAP first, the anchored AVWAP, then one weekly level
-(the overhead one when there is one: it does not change side as price wiggles), the other weekly level at level 4.
+(the weekly swing high when there is one: it does not change as price wiggles), the other weekly level at level 4.
 """
 from __future__ import annotations
 
@@ -223,6 +224,14 @@ def avwap_mark(S, ctx, j0: int, key: str, vals: list, priority: int, slot: str) 
                           "basis": "daily"})
 
 
+def _same_line(a: list, ja: int, b: list, jb: int, k: int, atr: float) -> bool:
+    """Two AVWAPs that run within SAME_LINE_ATR of each other on average over the sessions both cover are one line (the
+    mean over the overlap, not today's gap alone: that flipped the second line on and off day to day)."""
+    j0 = max(ja, jb)
+    xs = [abs(a[j - ja] - b[j - jb]) for j in range(j0, k + 1) if a[j - ja] is not None and b[j - jb] is not None]
+    return bool(xs) and sum(xs) / len(xs) <= SAME_LINE_ATR * (atr or 1e-9)
+
+
 def avwap_marks(S, ctx, areas: dict) -> list:
     """The event AVWAP and the anchored one (high or low), at most two, never two saying the same thing."""
     k = ctx.k
@@ -230,14 +239,14 @@ def avwap_marks(S, ctx, areas: dict) -> list:
         return []
     out = []
     ev = event_anchor(S, ctx)
-    ev_now = None
+    ev_vals = None
     if ev is not None:
         vals = avwap_series(S, ev[0], k)
         if vals is not None:
             m = avwap_mark(S, ctx, ev[0], ev[1], vals, PRI["event"], "event")
             if m is not None:
                 out.append(m)
-                ev_now = vals[-1]
+                ev_vals = vals
     j_hi = high_anchor(S, ctx)
     pick = None
     close = S.c[k]
@@ -252,7 +261,7 @@ def avwap_marks(S, ctx, areas: dict) -> list:
             if vl is not None:
                 pick = (lo[0], lo[1], vl)
     if pick is not None and (ev is None or pick[0] != ev[0]):
-        if ev_now is None or abs(pick[2][-1] - ev_now) > SAME_LINE_ATR * (ctx.atr or 1e-9):
+        if ev_vals is None or not _same_line(ev_vals, ev[0], pick[2], pick[0], k, ctx.atr):
             m = avwap_mark(S, ctx, pick[0], pick[1], pick[2], PRI["anchor"], "anchor")
             if m is not None:
                 out.append(m)
@@ -303,13 +312,13 @@ def weekly_levels(S, ctx) -> list:
             if kind == "high":
                 if not (p > max(x[i - W_F:i]) and p >= max(x[i + 1:i + W_F + 1])):
                     continue
-                if any(d["c"] > p for d in done[i + 1:]) or p <= close:
+                if any(d["c"] > p for d in done[i + 1:]):
                     continue
                 jj = next((j for j in days if S.h[j] == p), max(days, key=lambda j: S.h[j]))
             else:
                 if not (p < min(x[i - W_F:i]) and p <= min(x[i + 1:i + W_F + 1])):
                     continue
-                if any(d["c"] < p for d in done[i + 1:]) or p >= close:
+                if any(d["c"] < p for d in done[i + 1:]):
                     continue
                 jj = next((j for j in days if S.l[j] == p), min(days, key=lambda j: S.l[j]))
             if abs(p / close - 1) > W_REACH:
@@ -346,8 +355,11 @@ def _append_hover(m: dict, text: str) -> None:
 
 
 def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
-    """(base marks, extra marks): the nearest unmerged weekly level over the close (the base one when there is one) and
-    under it. A level a drawn S/R line or the pivot already holds joins it instead (in place)."""
+    """(base marks, extra marks): the LATEST unbroken weekly swing high and swing low (the high the base one), each a
+    line on the side of the close it sits (W R over, W S under). Latest, not nearest, and broken only by a completed
+    weekly close: the pick changes when a week completes, never because the daily close moved (r19 B3 rotation: the
+    nearest level over the close switched on and off as price crossed it). A level a drawn S/R line or the pivot
+    already holds joins it instead (in place)."""
     levels = weekly_levels(S, ctx)
     if not levels:
         return [], []
@@ -356,7 +368,7 @@ def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
     hz = _horizontals(areas)
     picks = {}
     for kind in ("high", "low"):
-        side = sorted((x for x in levels if x["kind"] == kind), key=lambda x: abs(x["price"] - close))
+        side = sorted((x for x in levels if x["kind"] == kind), key=lambda x: -x["k"])
         if not side:
             continue
         x = side[0]
@@ -376,11 +388,12 @@ def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
         extras["sr"] = [m for m in extras["sr"] if not any(_near(m, q, tol) for q in drawn)]
     marks = []
     for kind, (x, d) in picks.items():
-        res = kind == "high"
         p = x["price"]
+        res = p > close
         label = "W %s %s" % ("R" if res else "S", C.px(p))
         week_of = _day(d, ctx.asof)
-        text = "Weekly swing %s, made %s. No weekly close %s it since." % (kind, week_of, "over" if res else "under")
+        text = "Weekly swing %s, made %s. No weekly close %s it since." % (
+            kind, week_of, "over" if kind == "high" else "under")
         marks.append(K.mark(AREA, "level", "resistance" if res else "support", label, anchors=("w", d), price=p, d0=d,
                             priority=PRI["w1"], tag=True,
                             hover_title="Weekly %s %s" % ("resistance" if res else "support", C.px(p)),
@@ -389,8 +402,8 @@ def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
                                     "dist_pct": round(100.0 * (p / close - 1), 2)}))
     if not marks:
         return [], []
-    # the overhead level is the base one when there is one (it does not change side as price wiggles)
-    marks.sort(key=lambda m: 0 if m["role"] == "resistance" else 1)
+    # the swing high is the base one when there is one (it does not change as price wiggles)
+    marks.sort(key=lambda m: 0 if m["detail"]["kind"] == "high" else 1)
     base, extra = marks[:1], marks[1:]
     for m in extra:
         m["priority"] = PRI["w2"]

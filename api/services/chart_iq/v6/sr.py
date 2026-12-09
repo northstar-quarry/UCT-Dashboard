@@ -128,7 +128,9 @@ STICKY_TOL = 0.25           # ATR: yesterday's line or band within this of today
 USE_VP = True
 VP_MERGE_ATR = 0.5
 VP_BONUS = {"vp-poc": 2.0, "vp-node": 1.5}
-VP_HOST_BONUS = True        # the bonus also on a level a shelf joined (False: a lone shelf's strength only)
+VP_HOST_BONUS = False       # the bonus also on a level a shelf joined (False: a lone shelf's strength only). True passed
+                            # the truth gate but re-ranked a few existing levels (rotation: a drawn level moved off its
+                            # touches); a joined level keeps its own strength and only gains the tag and the words
 MIN_SCORE = 3.0
 MIN_NEAR = 2.5              # the nearest level per side (and an anchor) may be a little weaker
 NEAR_LOSES = 1.4           # ... unless a clashing one is this much stronger
