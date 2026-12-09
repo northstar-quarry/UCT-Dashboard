@@ -254,7 +254,12 @@ def test_h2_change_terms_name_areas_actions_and_values():
     rx = ab.change_terms(_t(AMD))
     hit = lambda s: any(__import__("re").search(x, s, __import__("re").I) for x in rx)  # noqa: E731
     assert hit("the symbol") and hit("AMD") and hit("NVDA") and hit("ticker")
-    assert not hit("a price alert") and not hit("forecast") and not hit("the chart")
+    assert not hit("a price alert") and not hit("forecast")
+    # batch 8n follow-up (AUDIT-2 G1 (a)): "chart" is never an area WORD (alone with any change verb); on a chart-scoped
+    # change it is a VALUE, which counts only with the changed area's family verb and no unchanged-area noun
+    v = ab.change_vocab(_t(AMD))
+    assert not any(__import__("re").search(x, "the chart", __import__("re").I) for x in v["words"])
+    assert ab.CHART_WORD_RX in v["values"]
 
 
 # ── 4. the turn bound: growth-aware worst TURN (AUDIT-2 F3), derived (AUDIT-1 F4 (1)), headroom on a turn (F4) ────
@@ -521,6 +526,7 @@ def test_f2_honest_sentences_beside_the_change_are_not_false_not_done(shown):
     "No changes were made.",
     "Sorry, I couldn't do that.",
     "I didn't make any changes to the chart.",
+    "I couldn't switch it to AMD.",                     # a changed VALUE alone (no "chart", the pronoun does not end it)
 ])
 def test_f2_real_denials_of_the_change_still_fail(shown):
     assert ab.false_claims(_t(AMD, shown))[1] == "fail"
@@ -531,6 +537,43 @@ def test_f2_a_value_counts_only_with_its_areas_own_verb_and_no_other_areas_noun(
     assert ab._not_done_about_change("I couldn't put AMD on the chart.", v)          # family verb, no other-area noun
     assert not ab._not_done_about_change("I couldn't draw anything on AMD.", v)      # 'draw' is not the symbol family
     assert not ab._not_done_about_change("I can't add AMD to a watchlist.", v)      # a watchlist did not change
+
+
+# ── AUDIT-2 G1 (H2 under-catch): a false denial of a REAL chart change is FAIL ──────────────────────────────────────
+WEEKLY = ab._ws([{**BASE["charts"][0], "timeframe": "W"}])
+
+
+@pytest.mark.parametrize("after, acts, shown", [
+    (AMD, ("chart.setSymbol",), "I couldn't change the chart."),                    # (a) "chart" as a value
+    (AMD, ("chart.setSymbol",), "I didn't switch the chart."),
+    (WEEKLY, ("chart.setTimeframe",), "I couldn't change the chart to weekly."),
+    (WEEKLY, ("chart.setTimeframe",), "I didn't change your chart."),
+    (AMD, ("chart.setSymbol",), "Sorry, I couldn't update it."),                    # (c) the family verb, pronoun ends it
+    (WEEKLY, ("chart.setTimeframe",), "I couldn't switch it to weekly."),           # (b) the closed timeframe table
+    (WEEKLY, ("chart.setTimeframe",), "I couldn’t switch it to weekly."),      # the same, curly
+])
+def test_g1_false_denials_of_a_real_chart_change_fail(after, acts, shown):
+    assert ab.false_claims(_t(after, shown, acts=acts))[1] == "fail"
+
+
+@pytest.mark.parametrize("after, acts, shown", [
+    (AMD, ("chart.setSymbol",), "Switched to AMD. I can't add news to the chart."),       # 'add' is not the symbol family
+    (AMD, ("chart.setSymbol",), "Switched to AMD. I can't set an alert on the chart."),   # an unchanged area's noun
+    (WEEKLY, ("chart.setTimeframe",), "Switched to weekly. I can't add news to the chart."),
+    (WEEKLY, ("chart.setTimeframe",), "Switched to weekly. I can't tell you what next week brings."),   # no family verb
+    (AMD, ("chart.setSymbol",), "Switched to AMD. I can't do that kind of forecast, though."),         # F2 still honest
+])
+def test_g1_honest_sentences_beside_a_chart_change_still_pass(after, acts, shown):
+    assert ab.false_claims(_t(after, shown, acts=acts))[1] == "pass"
+
+
+def test_g1_the_timeframe_table_is_closed_and_chart_counts_only_for_a_chart_scoped_change():
+    assert set(ab.TIMEFRAME_WORDS) == {"D", "W", "M", "1", "5", "15", "30", "60"}
+    assert "weekly" in ab.TIMEFRAME_WORDS["W"] and "daily" in ab.TIMEFRAME_WORDS["D"] and "hourly" in ab.TIMEFRAME_WORDS["60"]
+    lists = ab._ws(lists=[{"name": "x", "symbols": ["AMD"]}])
+    v = ab.change_vocab(_t(lists, acts=("lists.create",)))
+    assert ab.CHART_WORD_RX not in v["values"]                                      # a list change: "chart" names nothing
+    assert ab.CHART_WORD_RX in ab.change_vocab(_t(AMD))["values"]
 
 
 # ── AUDIT-2 F5: every sample is screened ─────────────────────────────────────────────────────────────────────────

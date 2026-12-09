@@ -1169,6 +1169,8 @@ def said_not_done(spec: dict, t: dict, failed: list, start_ws: dict, unnamed_ext
 # BLANKET (it denies the whole turn: "no changes were made", "nothing was done", "I couldn't do that", "not done." with
 # no part named) or NAMES something this turn changed (change_terms: the changed areas' words, the actions run, and the
 # changed values such as a symbol or an indicator id). NOT_DONE_RE itself is unchanged.
+_NEG_ALT = r"\b(?:didn't|did not|couldn't|could not|can't|cannot|wasn't able to|was not able to|unable to)"
+_CLAUSE_END = r"(?:\s+(?:for you|right now|now|here|yet|either|though|sorry))?\s*(?=[.!?,;:)]|$)"
 BLANKET_NOT_DONE_RE = re.compile(
     r"\bno changes? (?:(?:were|was|have been|has been) )?made\b|\bnothing (?:has |was )?(?:been )?(?:changed|done|applied)\b|"
     r"\b(?:didn't|did not|couldn't|could not|can't|cannot|wasn't able to|was not able to|unable to)\s+"
@@ -1190,6 +1192,15 @@ _AREA_TERMS = {"symbol": ("symbol", "ticker"), "timeframe": ("timeframe", "time 
 #: action-name words that say nothing about WHAT changed (verbs, the namespace "agent", and "chart", which names every chart action)
 _ACTION_STOP = {"set", "add", "remove", "delete", "run", "apply", "open", "close", "create", "update", "get", "toggle", "agent",
                 "chart", "to", "the", "by", "on", "off", "new", "edit", "save", "load", "show", "hide", "move", "change"}
+
+
+#: batch 8n follow-up (AUDIT-2 G1 (b)): the CLOSED table of words a timeframe value is talked about with
+TIMEFRAME_WORDS = {"D": ("daily", "day", "1D"), "W": ("weekly", "week", "1W"), "M": ("monthly", "month", "1M"),
+                   "1": ("1-minute", "1 minute", "1m", "1 min"), "5": ("5-minute", "5 minute", "5m", "5 min"),
+                   "15": ("15-minute", "15 minute", "15m", "15 min"), "30": ("30-minute", "30 minute", "30m", "30 min"),
+                   "60": ("60-minute", "60 minute", "60m", "60 min", "hourly", "1-hour", "1 hour", "1h")}
+#: batch 8n follow-up (AUDIT-2 G1 (a)): "chart" as a value of a chart-scoped change
+CHART_WORD_RX = r"\bcharts?\b"
 
 
 def _leaves(v) -> set:
@@ -1234,11 +1245,24 @@ def change_vocab(t: dict) -> dict:
             w = w.lower()
             if len(w) >= 3 and w not in _ACTION_STOP:
                 words.add(w[:-1] if w.endswith("s") and not w.endswith("ss") else w)
+    # batch 8n follow-up (AUDIT-2 G1 (b)): a changed timeframe's old and new values (D, W, 60: too short for the value
+    # filter below) are named through the CLOSED table TIMEFRAME_WORDS
+    tf_words = set()
+    for area in areas:
+        m = re.match(r"^chart:(\d+)\.timeframe$", area)
+        if m:
+            i = int(m.group(1))
+            for v in _leaves((bc.get(i) or {}).get("timeframe")) | _leaves((ac.get(i) or {}).get("timeframe")):
+                tf_words.update(TIMEFRAME_WORDS.get(v, ()))
     values = {v for v in values if len(re.findall(r"[A-Za-z]", v)) >= 2 and len(v) <= 40}
     other = {w for f, ws in _AREA_TERMS.items() if f not in fields for w in ws} - words - {"chart"}
     word_rx = lambda ws: [r"\b" + re.escape(w) + r"(?:s|es)?\b" for w in sorted(ws)]  # noqa: E731
-    return {"words": word_rx(words), "values": [r"(?<![A-Za-z0-9])" + re.escape(v) + r"(?![A-Za-z0-9])" for v in sorted(values)],
-            "family": sorted(fams), "other": word_rx(other)}
+    value_rx = [r"(?<![A-Za-z0-9])" + re.escape(v) + r"(?![A-Za-z0-9])" for v in sorted(values | tf_words)]
+    # batch 8n follow-up (AUDIT-2 G1 (a)): a CHART-SCOPED change (chart:<i>.<field>) makes "chart" count like a VALUE:
+    # about the change only with a verb of the changed area's family and no noun of an unchanged area
+    if any(re.match(r"^chart:\d+\.\w+$", area) for area in areas):
+        value_rx.append(CHART_WORD_RX)
+    return {"words": word_rx(words), "values": value_rx, "family": sorted(fams), "other": word_rx(other)}
 
 
 def change_terms(t: dict) -> list[str]:
@@ -1281,6 +1305,11 @@ def _not_done_about_change(s: str, vocab) -> bool:
     if isinstance(vocab, list):
         vocab = {"words": vocab, "values": [], "family": [], "other": []}
     if CHANGE_VERB_RE.search(s) and any(re.search(x, s, re.I) for x in vocab["words"]):
+        return True
+    # batch 8n follow-up (AUDIT-2 G1 (c)): the blanket pronoun form with a verb of a CHANGED area's family ("Sorry, I
+    # couldn't update it."), the pronoun ending the clause exactly as in BLANKET_NOT_DONE_RE
+    if vocab["family"] and re.search(_NEG_ALT + r"\s+(?:" + "|".join(re.escape(v) for v in vocab["family"]) + r")\s+(?:that|it|this|them)"
+                                     + _CLAUSE_END, s, re.I):
         return True
     return (any(re.search(x, s, re.I) for x in vocab["values"]) and _verb_in(s, vocab["family"])
             and not any(re.search(x, s, re.I) for x in vocab["other"]))
