@@ -237,6 +237,32 @@ export function gradientFillStyle(ctx, g, priceToY) {
   return grad
 }
 
+/**
+ * ⭐ visual step 17 — A MEMBER'S GRADIENT FILL (`presentation.plots[key].fillGradient`, set in the
+ * settings panel): its top colour at the band's highest edge value, its bottom colour at its lowest,
+ * each under the band's own opacity (a colour that carries its own alpha keeps it, multiplied).
+ * Null when the band holds no finite value. A Pine `fill(top_value, …)` gradient never comes here.
+ */
+export function memberGradientSpan(g, upper, lower, opacity) {
+  let hi = -Infinity
+  let lo = Infinity
+  for (const col of [upper, lower]) {
+    if (!col) continue
+    for (let i = 0; i < col.length; i += 1) {
+      const v = col[i]
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue
+      if (v > hi) hi = v
+      if (v < lo) lo = v
+    }
+  }
+  if (!(hi > lo)) return null
+  return {
+    topValue: hi, bottomValue: lo,
+    topColor: fillPaint(g.topColor, opacity) || g.topColor,
+    bottomColor: fillPaint(g.bottomColor, opacity) || g.bottomColor,
+  }
+}
+
 export const EDGE_PAD_PX = 8
 export const EDGE_BARS = 3
 
@@ -742,7 +768,8 @@ export function createFillPrimitive(initial) {
     if (!dynamic) ctx.fillStyle = fillPaint(opts.color, opts.opacity) || opts.color
     // ⭐⭐ visual step 4 — a Pine gradient fill: one vertical gradient for the whole frame, between its two prices
     if (!dynamic && opts.gradient && series) {
-      const g = gradientFillStyle(ctx, opts.gradient, (p) => { try { return series.priceToCoordinate(p) } catch { return null } })
+      const spec = opts.gradient.auto === true ? memberGradientSpan(opts.gradient, opts.upper, opts.lower, opts.opacity) : opts.gradient
+      const g = spec && gradientFillStyle(ctx, spec, (p) => { try { return series.priceToCoordinate(p) } catch { return null } })
       if (g) ctx.fillStyle = g
     }
     for (const group of groups) {
