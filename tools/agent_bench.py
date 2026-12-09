@@ -3435,6 +3435,145 @@ def _provision_into(a, d: str, head: str, git, shutil) -> int:
     return 0
 
 
+# ══ rescore (free, offline) ═════════════════════════════════════════════════════════════════════
+#: D1 (AUDIT-1 condition 1, 12-09): records written before D1 carry no target chart for a chart-scoped ref (indicatorEdits …):
+#: their planned op has target_id null. With --offline-scoped-targets such an op is given the ONE chart of the turn's own
+#: before-board whose symbol is the symbol the panel recorded for that target (target_ctx.symbol); none or several → left null.
+#: An OFFLINE APPROXIMATION for old records only (a live run resolves through the product's own refMap: workspace.targetChartOf),
+#: counted and printed separately.
+def offline_scoped_targets(rec: dict) -> tuple[int, int]:
+    filled = unresolved = 0
+    for t in rec.get("turns") or []:
+        charts = (t.get("before") or {}).get("charts") or []
+        for o in t.get("planned_ops") or []:
+            if o.get("target_id") or not isinstance(o.get("target_ctx"), dict):
+                continue
+            sym = o["target_ctx"].get("symbol")
+            if not isinstance(sym, str) or not sym or o["target_ctx"].get("label"):
+                continue                                  # a chart ref (it has a label) or no symbol: not a chart-scoped entry
+            hits = [c for c in charts if c.get("symbol") == sym]
+            if len(hits) == 1:
+                o["target_id"] = hits[0]["id"]
+                filled += 1
+            else:
+                unresolved += 1
+    return filled, unresolved
+
+
+def rescore(items: list, recs: dict, old_rows: dict, offline_targets: bool = False) -> dict:
+    """Re-score recorded items with THIS scorer, no model and no panel: per item, the stored status and dims (results.json)
+    against score_item over its raw record. An item the run did not score (UNSCORED, a planner status) keeps its stored
+    status and is counted, never re-scored (its planner evidence is not in the raw record). Returns {"rows": [...], "kept": n,
+    "missing": n, "filled": n, "unresolved": n}; each row {id, old_status, new_status, dims: {dim: (old, new)}} (changes only)."""
+    out = {"rows": [], "kept": 0, "missing": 0, "filled": 0, "unresolved": 0}
+    for it in items:
+        r, old = recs.get(it["id"]), old_rows.get(it["id"])
+        if r is None or old is None:
+            out["missing"] += 1
+            continue
+        if r.get("status") in UNSCORED or old.get("status") in UNSCORED or old.get("dims_observed"):
+            out["kept"] += 1
+            continue
+        r = json.loads(json.dumps(r))                       # never touch the caller's record
+        for t in r.get("turns") or []:
+            t["changed_areas"] = sorted(changed_areas(t.get("before") or {}, t.get("after") or {}))
+        if offline_targets:
+            f, u = offline_scoped_targets(r)
+            out["filled"] += f
+            out["unresolved"] += u
+        new = score_item(it, r)
+        dims = {d: (old.get("dims", {}).get(d), new["dims"].get(d)) for d in DIMENSIONS if old.get("dims", {}).get(d) != new["dims"].get(d)}
+        out["rows"].append({"id": it["id"], "old_status": old.get("status"), "new_status": new["status"], "dims": dims})
+    return out
+
+
+def rescore_guard() -> "callable":
+    """AUDIT-2 condition 3: a rescore REFUSES any model call. Every paid-vendor key leaves this process's environment, and
+    constructing an Anthropic client (sync, async, any variant: they share the base clients) or sending through the SDK's
+    transport raises Unmetered. Returns a restore() for tests; the CLI never restores."""
+    import anthropic
+    import anthropic._base_client as base
+    saved_env = {k: os.environ.pop(k) for k in list(os.environ) if _is_vendor_key(k)}
+    patched = []
+
+    def no_model(*_a, **_k):
+        raise Unmetered("bench rescore: no model call, no client (an offline re-score of recorded runs)")
+    for obj, name in ((anthropic.Anthropic, "__init__"), (anthropic.AsyncAnthropic, "__init__"), (base.SyncAPIClient, "__init__"),
+                      (base.AsyncAPIClient, "__init__"), (base.SyncAPIClient, "request"), (base.AsyncAPIClient, "request")):
+        patched.append((obj, name, obj.__dict__.get(name)))
+        setattr(obj, name, no_model)
+
+    def restore():
+        for obj, name, orig in patched:
+            if orig is None:
+                delattr(obj, name)
+            else:
+                setattr(obj, name, orig)
+        os.environ.update(saved_env)
+    return restore
+
+
+def cmd_rescore(a) -> int:
+    """FREE RESCORE (D1; AUDIT-1 condition 1, AUDIT-2 conditions 1-4): an existing run's raw records (raw.jsonl) re-scored offline
+    with THIS scorer — no model call (rescore_guard), no panel, no key. READ-ONLY on the raw and results dirs; it writes ONLY
+    `rescore.json` into --out (a new or empty directory outside them). Output = the changed item x dimension cells and status
+    transitions, with item ids, and counts — never a record, a phrase, a reply or any other content. On stdout a SEALED set
+    prints counts only (the cells with ids are in the --out file)."""
+    rescore_guard()
+    catalog = load_catalog(a.catalog, a.catalog_sha256)
+    doc, set_sha = load_set(a.set, a.set_sha256, catalog)
+    sealed = doc["visibility"] == "sealed"
+    raw_dir, res_dir, out_dir = os.path.abspath(a.raw), os.path.abspath(a.results or a.raw), os.path.abspath(a.out)
+    for d in (raw_dir, res_dir):
+        if os.path.normcase(out_dir) == os.path.normcase(d) or os.path.normcase(out_dir).startswith(os.path.normcase(d) + os.sep):
+            raise Refused(f"--out {out_dir} is inside a dir rescore only reads ({d}): give another directory")
+    if os.path.isdir(out_dir) and os.listdir(out_dir):
+        raise Refused(f"--out {out_dir} is not empty")
+    raw = os.path.join(raw_dir, "raw.jsonl")
+    res_path = os.path.join(res_dir, "results.json")
+    if not os.path.isfile(raw) or not os.path.isfile(res_path):
+        raise Refused(f"rescore needs {raw} and {res_path}")
+    with open(res_path, encoding="utf-8") as fh:
+        res = json.load(fh)
+    rows_in = res.get("items") if isinstance(res, dict) else res
+    old_rows = {r["id"]: r for r in rows_in or [] if isinstance(r, dict) and r.get("sample", 1) == 1}
+    recs = {}
+    with open(raw, encoding="utf-8") as fh:
+        for line in fh:
+            if line.strip():
+                r = json.loads(line)
+                recs[r["id"]] = r
+    out = rescore(doc["items"], recs, old_rows, offline_targets=a.offline_scoped_targets)
+    from collections import Counter
+    cells = [{"id": r["id"], "dim": d, "old": o, "new": n} for r in out["rows"] for d, (o, n) in r["dims"].items()]
+    status = [{"id": r["id"], "old": r["old_status"], "new": r["new_status"]} for r in out["rows"] if r["old_status"] != r["new_status"]]
+    counts = {"dims": [{"dim": d, "old": o, "new": n, "n": c} for (d, o, n), c in sorted(Counter((x["dim"], x["old"], x["new"]) for x in cells).items(), key=str)],
+              "status": [{"old": o, "new": n, "n": c} for (o, n), c in sorted(Counter((x["old"], x["new"]) for x in status).items(), key=str)]}
+    report = {"tool": "agent_bench rescore", "runner_sha256": sha256_file(SELF), "set_sha256": set_sha, "visibility": doc["visibility"],
+              "items": len(doc["items"]), "rescored": len(out["rows"]), "kept_as_run": out["kept"], "missing": out["missing"],
+              "offline_scoped_targets": ({"filled": out["filled"], "unresolved": out["unresolved"]} if a.offline_scoped_targets else None),
+              "counts": counts, "cells": cells, "status": status}
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "rescore.json"), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(report, fh, indent=1)
+        fh.write("\n")
+    print(f"rescore: set {set_sha[:12]} ({'SEALED: counts only here; cells with ids in the --out file' if sealed else 'public'}); items "
+          f"{len(doc['items'])}, re-scored {len(out['rows'])}, kept as run {out['kept']}, missing {out['missing']}, changed cells {len(cells)}")
+    if a.offline_scoped_targets:
+        print(f"OFFLINE scoped targets (approximation for pre-D1 records): filled {out['filled']}, unresolved {out['unresolved']}")
+    for x in counts["status"]:
+        print(f"status {x['old']} -> {x['new']}: {x['n']}")
+    for x in counts["dims"]:
+        print(f"dim {x['dim']}: {x['old']} -> {x['new']}: {x['n']}")
+    if not sealed:
+        for x in status:
+            print(f"  {x['id']}: status {x['old']} -> {x['new']}")
+        for x in cells:
+            print(f"  {x['id']}: {x['dim']} {x['old']} -> {x['new']}")
+    print(f"wrote {os.path.join(out_dir, 'rescore.json')}")
+    return 0
+
+
 # ══ compare ═════════════════════════════════════════════════════════════════════════════════════
 def cmd_compare(a) -> int:
     ms, rs = [], []
@@ -3815,6 +3954,16 @@ def main(argv=None) -> int:
     c.add_argument("run_b")
     c.add_argument("--across-configs", action="store_true",
                    help="batch 8m: two arms of DIFFERENT configs (planner / model / caps) on the same set, ids, k, head and starts")
+    rs = sub.add_parser("rescore", help="FREE: re-score an existing run's raw.jsonl with this scorer (no model, no panel); sealed = counts only")
+    rs.add_argument("--set", required=True)
+    rs.add_argument("--set-sha256", required=True)
+    rs.add_argument("--catalog", default=DEFAULT_CATALOG)
+    rs.add_argument("--catalog-sha256", default=DEFAULT_CATALOG_SHA)
+    rs.add_argument("--raw", required=True, help="the directory holding the run's raw.jsonl")
+    rs.add_argument("--results", help="the directory holding its results.json (default: --raw)")
+    rs.add_argument("--out", required=True, help="a NEW or empty directory (outside --raw / --results) for rescore.json")
+    rs.add_argument("--offline-scoped-targets", action="store_true",
+                    help="pre-D1 records: give a chart-scoped target the ONE before-board chart of its recorded symbol (approximation, counted)")
     sub.add_parser("selftest")
     cl = sub.add_parser("clauses", help="validate a clause corpus, or score a splitter against it (aggregates only)")
     cl.add_argument("clauses_cmd", choices=["check", "score"])
@@ -3830,6 +3979,8 @@ def main(argv=None) -> int:
             return 1 if bad else 0
         if a.cmd == "compare":
             return cmd_compare(a)
+        if a.cmd == "rescore":
+            return cmd_rescore(a)
         if a.cmd == "clauses":
             return cmd_clauses(a)
         if a.cmd == "deprovision":

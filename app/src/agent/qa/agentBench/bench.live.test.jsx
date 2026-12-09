@@ -18,7 +18,7 @@ import { _resetRecentlyDeleted } from '../../capabilities/recentlyDeleted'
 import { groupOfAction } from '../../routing'
 import { lastTurns, _resetTurns } from '../../trace'
 import { _resetAgentConfig, loadAgentConfig, serverPlanner } from '../../agentClient'
-import { workspaceOf, panelOf, choiceRefs, targetChartIndex } from './workspace'
+import { workspaceOf, panelOf, choiceRefs, productRefMap, targetChartOf } from './workspace'
 import './boards'
 
 vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
@@ -107,6 +107,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
       if (s.selected_chart != null) m.p.select(chartRef(m, s.selected_chart))
       const inner = globalThis.fetch
       let log = null
+      const refMapOf = new WeakMap()      // D1: request body → the product's ref map at send time (productRefMap)
       const oracleGroups = Object.fromEntries((item.turns || []).flatMap(t => (t.oracle_plan?.ops || []).map(o => [o.action, groupOfAction(o.action)])))
       globalThis.fetch = async (url, init = {}) => {
         const u = String(url)
@@ -158,6 +159,8 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
         let sent = init.body
         if (MODEL_ROUTES.has(u) && u !== '/api/agent/turn/resume') {
           if (log) log.offered.push({ reroute: !!body.reroute, selected: body.routing?.selected || null })
+          // D1: the product's own ref map for THIS request, taken at send time (before anything of the turn runs)
+          if (log) refMapOf.set(body, productRefMap(m.h || m.board?.host, body))
           // PUBLIC sets only (the runner sets it): keep the request context, to write oracle plans against its real shape
           if (log && env.BENCH_KEEP_CONTEXT === '1') log.contexts = [...(log.contexts || []), body.context || null]
           // ORACLE: this turn's correct plan, its symbolic targets ("$charts[0]", "$board" ...) resolved against THIS request's context
@@ -192,9 +195,11 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             if (steps.length) L.v2_rounds = (L.v2_rounds || 0) + 1
             for (const o of ops) {
               const ctx = Object.values(ctxBody?.context || {}).flatMap(v => (Array.isArray(v) ? v : [v])).find(x => x && x.ref === o.target) || null
-              // the chart the target is on (a chart ref, or a chart-scoped entry's chart — D1, workspace.targetChartIndex)
-              const j = targetChartIndex(ctxBody?.context, o.target)
-              const chartId = j >= 0 ? (m.h?.charts?.list?.() || [])[j]?.ref ?? null : null
+              // D1: the chart the target is ON, through the product's board model (workspace.targetChartOf); a request whose context
+              // the product's build did not reproduce resolves nothing (null), and says so
+              const rm = ctxBody ? refMapOf.get(ctxBody) : null
+              const chartId = rm ? targetChartOf(m.h || m.board?.host, rm, o.target) : null
+              if (ctxBody && !rm) L.target_unresolved = 'context-not-reproduced'
               L.planned_ops.push({ action: o.action, target: o.target, target_id: chartId, target_name: ctx?.name ?? null,
                 target_ctx: ctx ? { label: ctx.label ?? null, symbol: ctx.symbol ?? null, name: ctx.name ?? null } : null, args: o.args ?? parseArgs(o.args_json) })
             }
@@ -264,7 +269,7 @@ describe.skipIf(!SET)('agent bench (driven by tools/agent_bench.py)', () => {
             before, after, changed: JSON.stringify(before) !== JSON.stringify(after),
             panel_after: { ...panelOf(), undo_available: undoable(), pending_cards: c2.cards, pending_cards_added: Math.max(0, c1.cards - c0.cards), pending_actions: c2.cards ? pendingActions : [] },
             questions_added: Math.max(0, c1.questions - c0.questions), receipts_added: c2.receipts - c0.receipts,
-            outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action),
+            outcomes: log.outcomes, planned_ops: log.planned_ops, planned_actions: log.planned_ops.map(o => o.action), ...(log.target_unresolved ? { target_unresolved: log.target_unresolved } : {}),
             reply_text: log.reply_text, shown, last_run: log.last_run, asof_runs: log.asof_runs, last_spec: specOf(lastScreenNow()), error_status: log.error_status, then_missing: log.then_missing || null,
             ...(log.contexts ? { contexts: log.contexts } : {}), ...(log.v2_rounds ? { v2_step_rounds: log.v2_rounds } : {}),
           })
