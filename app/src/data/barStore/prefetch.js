@@ -773,6 +773,16 @@ export function createPrefetch(o = {}) {
     const live = _pushState(key, showExtended)
     if (dev && Number.isFinite(dev.t) && (_devHoldsFrontier(dev, p.tf) || (live && live.since <= _rollMs(p.tf)))) tailT = Math.max(tailT, dev.t)
     let n = expectedBarsBehind(tailT, p.tf, now(), { session: ext ? 'extended' : 'rth' })
+    // ⛔ (2026-12-08) WITH NO SESSION RUNNING THE FRONTIER IS THE LAST CLOSE, NOT "NO EXPECTATION". On a weekend, a holiday
+    // and before the open the clock expects no bucket of today (marketSession expectedLatestCompletedBar: null), and this
+    // count read 0: a copy warmed on Friday at 14:00 (its tail `verified` then) painted on Saturday, or at 02:00 on any
+    // weekday, without 14:00-16:00. The view's last closed session (the regular 16:00 or the half day's 13:00, the extended
+    // 20:00 / 17:00: _lastCloseUnix) is the frontier the copy must reach: its buckets are counted at that close, as the
+    // clock would have counted them then. The server's proof through that close is judged where it always is (_ownGrace).
+    if (n == null) {
+      const close = _lastCloseUnix(ext)
+      if (close != null) n = expectedBarsBehind(tailT, p.tf, close * 1000, { session: ext ? 'extended' : 'rth' })
+    }
     if (n == null || n < 1) {
       // ⭐ (2026-11-25, #2733) THE SESSION'S FIRST BUCKET. The count above walks CLOSED buckets only, so inside the session's
       // first bucket (09:30-09:45 on 15m; 5m, 30m and 60m alike) a copy ending yesterday read 0 behind and painted
@@ -871,6 +881,9 @@ export function createPrefetch(o = {}) {
    * evening is already the next day locally (utils/marketSession expectedLatestCompletedBar reads the local weekday).
    */
   function _proofRollMs(key, tf, showExtended) { return _proofRoll(key, tf, showExtended).ms }
+  /** The close (unix s) of the view's last CLOSED session now (`ext`: the extended view's), or null while it runs: the one
+   *  reader of the closed-hours frontier (_proofRoll, _bucketsBehind). */
+  function _lastCloseUnix(ext) { return closedSessionCloseUnix(Math.floor(now() / 1000), ext) }
   /** The proof roll (ms) and whether the view's session is over (`out`: its roll then stands still at the close). */
   function _proofRoll(key, tf, showExtended) {
     const clock = _rollMs(tf)
@@ -878,7 +891,7 @@ export function createPrefetch(o = {}) {
     const ext = p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
     const sec = Math.floor(now() / 1000)
     if (sessionRunningAt(sec, ext)) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
-    const close = (closedSessionCloseUnix(sec, ext) ?? NaN) * 1000       // (the one closed-session reader)
+    const close = (_lastCloseUnix(ext) ?? NaN) * 1000                     // (the one closed-session reader)
     return { ms: Number.isFinite(close) && close < clock ? close : clock, out: true }
   }
   /**
