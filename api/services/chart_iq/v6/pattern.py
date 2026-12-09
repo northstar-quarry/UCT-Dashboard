@@ -171,6 +171,8 @@ BF_BACK = 30                     # the pole's low is in the last 6 weeks ...
 BF_LEN = (3, 20)                 # ... with a 3-20 session bounce that never undercut it ...
 BF_DROP, BF_DROP_ATR, BF_POLE_BARS = 0.15, 3.5, 25   # ... after a drop of 15%+ and 3.5+ ATR within 5 weeks ...
 BF_RETRACE = 0.50                # ... retracing at most half of the drop ...
+BEAR_SECOND = ("Rising wedge", "H&S top")   # r17 S1 gate: the bearish classics this read adds (a descending triangle
+                                            # added here raised its near-miss false names 20.6% -> 26.5%)
 BF_FLOOR = -0.02                 # ... on a rising or flat floor (lows regression >= -0.02 ATR per session) ...
                                  # ... and price under the 21 EMA or the 50-day (it is weak)
 # a triangle / wedge drawn from the structure's major high (two pivots per line, not five touches)
@@ -2255,7 +2257,7 @@ def read(S, ctx) -> dict:
     if bflag is not None and gap_inside(S, bflag.k0, bflag.k1) is None:
         bear = bflag
     else:
-        bc = [p for p in classic if p.role == "bear" and p.state != "failed"]
+        bc = [p for p in classic if p.role == "bear" and p.state != "failed" and p.name in BEAR_SECOND]
         if bc:
             bear = max(bc, key=lambda p: RANK[p.name])
     if bear is not None and not any(bear is f for f in (cur, second)):
