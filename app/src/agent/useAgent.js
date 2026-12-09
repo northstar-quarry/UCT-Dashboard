@@ -1848,7 +1848,7 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
   }, [host, push, patchItem, record, capCtx, withdrawPending])
 
   // Every execution is traced (agent/trace.js): phase timestamps, memory only.
-  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null }) => {
+  const execute = useCallback(async (opsIn, { path, mode: suggested, member, voice, chosen = false, approval = null, card = null, onTarget = null, binding = null, subset = false, noDuplicates = null, more = false, words = null, proposedWords = null, copyResolved = false, holdNoop = null, onExcluded = null }) => {
     L().tag(opsIn, null)
     L().onPath(path, opsIn)
     // ⛔ #988 (AUDIT GO): the words the excluded-chart gate reads — an approved card carries the words it was PROPOSED
@@ -1887,6 +1887,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
           record({ member, outcome: text, outcomeData: { kind: 'clarify-excluded', actions: (opsIn || []).map(o => o?.action) }, telemetry: { path, disposition: 'clarify', voice } })
           return undefined
         }
+        // AUDIT-2 P2 (12-09, planner v2): the caller learns WHICH ops this gate left out (the same objects it passed in), so a
+        // v2 plan group tells the server those steps did not run — never that they wait on the card or were done (steps.js)
+        onExcluded?.((opsIn || []).filter(o => !g.ops.includes(o) && !g.ops.some(k => k?.action === o?.action && k?.target === o?.target)))
         opsIn = g.ops
         if (suggested === 'apply') suggested = 'propose'
         // (AUDIT-1, 12-02) said, never silent: the part that would have changed a chart the words leave alone is not on the card

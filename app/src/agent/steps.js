@@ -254,6 +254,9 @@ export function resumedTurn(p, deps) {
  *  outcome is not done (a card, a refusal, a failure), it is every member's — nothing of the plan ran. */
 const DONE_KINDS = new Set(['applied', 'noop', 'applied-unsaved'])
 export const NOT_RUN = 'UCT did not run this part of the plan (the reply above says why); the rest of the plan ran'
+/** AUDIT-2 P2 (12-09): the step result of a group member the executor's excluded-chart gate (useAgent execute, #988) left out
+ *  before anything ran — it neither waits on the card nor ran, so the server never settles it as done when the card is approved */
+export const EXCLUDED_NOT_RUN = 'UCT left this step out before it ran: it would have changed a chart the member’s request leaves alone (the member was told). Nothing changed there'
 export function groupOutcomes(bodies, ops, final) {
   if (ops.length <= 1 || final.status !== 'done') return ops.map(() => final)
   const done = (bodies || []).filter(b => DONE_KINDS.has(String(b?.outcomeData?.kind || '')))
@@ -352,10 +355,13 @@ export function createStepRunner() {
       const mode = run.some(r => r.ev.mode === 'propose') && !explicitIndicatorCreate(bound) ? 'propose' : 'apply'
       if (!bodies && !bound.length) bodies = [{ outcome: 'UCT dropped that step before it ran (see above)', outcomeData: { kind: 'refused', actions: ops.map(o => o.action) } }]
       const pre = active.stepRefs && !bodies ? snapshotInstances(host) : null
+      // AUDIT-2 P2 (12-09: "I meant A, not B" = set A AND put B back, one group → a ONE-op card, B's step told `proposed`, then
+      // `done` on Apply): the ops the excluded-chart gate left out, by identity — those steps are told they did not run
+      let excluded = []
       if (!bodies) {
         tapRef.current = []
         try {
-          await execute(bound, { path: 'model', mode, member: null, voice: active.voice, words: active.text || null })
+          await execute(bound, { path: 'model', mode, member: null, voice: active.voice, words: active.text || null, onExcluded: (d) => { excluded = Array.isArray(d) ? d : [] } })
         } catch (e) {
           bodies = [{ outcome: `That didn't work: ${e?.message || 'error'}`, outcomeData: { kind: 'failed', actions: ops.map(o => o.action) } }]
         } finally {
@@ -363,8 +369,12 @@ export function createStepRunner() {
           tapRef.current = null
         }
       }
+      // each group member's own op as the executor received it (screenModelOps keeps one op per step, in order; a screen that
+      // changed the count leaves no per-step mapping, and then no member is singled out)
+      const leftOut = bound.length === run.length ? run.map((_, i) => excluded.includes(bound[i])) : run.map(() => false)
+      const keptIdx = run.map((_, i) => i).filter(i => !leftOut[i])
       const set = deps.memoryRef?.current?.latestResults?.()
-      const last = run[run.length - 1]
+      const last = run[keptIdx[keptIdx.length - 1] ?? run.length - 1]
       const shown = set && set.source === last.op.action ? set.symbols : null
       const res = outcomeOf(bodies, bound[bound.length - 1] || last.op, shown)
       if (res.status === 'done') {
@@ -384,7 +394,9 @@ export function createStepRunner() {
           undoBefore: active.undoBefore, changeSteps: active.changeSteps }
         tapRef.current = []
       }
-      const each = groupOutcomes(bodies, ops, res)
+      // the members the gate left out did not run; the rest share the group's outcome, credited op by op among THEMSELVES
+      const sub = groupOutcomes(bodies, keptIdx.map(i => ops[i]), res)
+      const each = run.map((_, i) => (leftOut[i] ? { status: 'refused', refusal: EXCLUDED_NOT_RUN } : sub[keptIdx.indexOf(i)]))
       if (active.stepRefs) {
         // each step from its OWN result (never the group's): ran = its own status is done; an explicit no-op is known only
         // for a step that was its group alone (a group's records do not say which op found nothing to do)
