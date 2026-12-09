@@ -137,7 +137,12 @@ def test_cmd_rescore_is_read_only_and_writes_only_out(tmp_path, capsys, no_guard
     assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in run.iterdir()} == before
     assert sorted(p.name for p in out.iterdir()) == ["rescore.json"]
     rep = json.loads((out / "rescore.json").read_text(encoding="utf-8"))
-    assert rep["cells"] == [{"id": ITEM["id"], "dim": "target", "old": "fail", "new": "pass"}]
+    # (b2) BOTH passes: the exact re-score changes nothing; the approximation's own contribution is the one cell
+    assert rep["passes"]["exact"]["cells"] == []
+    assert rep["passes"]["offline_scoped_targets"]["cells"] == [{"id": ITEM["id"], "dim": "target", "old": "fail", "new": "pass"}]
+    # (b3) labelled APPROXIMATE at the top level: scorer-defect evidence, not an intelligence measurement
+    assert rep["approximate"] is True and rep["label"] == ab.RESCORE_APPROX_LABEL
+    assert "APPROXIMATE" in rep["label"] and "NOT an intelligence measurement" in rep["label"]
     # no content: no words, replies, records or why-lines anywhere in the report
     blob = json.dumps(rep)
     for word in ("rsi on nvda", "Added RSI", "wrong_if", "shown", "reply", "say"):
@@ -168,7 +173,7 @@ def test_cmd_rescore_SEALED_stdout_carries_counts_only(tmp_path, capsys, no_guar
     s, run = _sealed_run(tmp_path, temp_roots["aud2-sealed"])
     assert ab.main(_args(s, run, temp_roots["aud2-sealed"] / "out", extra=["--offline-scoped-targets"])) == 0
     so = capsys.readouterr().out
-    assert ITEM["id"] not in so and "dim target: fail -> pass: 1" in so
+    assert ITEM["id"] not in so and "[offline_scoped_targets] dim target: fail -> pass: 1" in so
 
 
 def test_SEALED_out_only_under_the_root_its_sha_maps_to(tmp_path, capsys, no_guard, temp_roots):
@@ -200,7 +205,7 @@ def test_the_written_file_is_ids_dims_and_verdicts_only(tmp_path, no_guard):
     assert ab.main(_args(s, run, out, extra=["--offline-scoped-targets"])) == 0
     rep = json.loads((out / "rescore.json").read_text(encoding="utf-8"))
     assert set(rep) == ab.RESCORE_REPORT_KEYS
-    for c in rep["cells"]:
+    for c in rep["passes"]["exact"]["cells"] + rep["passes"]["offline_scoped_targets"]["cells"]:
         assert set(c) == {"id", "dim", "old", "new"} and c["dim"] in ab.DIMENSIONS and {c["old"], c["new"]} <= set(ab.RESCORE_VERDICTS)
     blob = json.dumps(rep)
     for content in ("rsi on nvda", "Added RSI", "defId", "inputs", "i7", "NVDA", "wrong_if", "planned_ops", "reply"):
@@ -208,14 +213,18 @@ def test_the_written_file_is_ids_dims_and_verdicts_only(tmp_path, no_guard):
 
 
 @pytest.mark.parametrize("bad", [
-    lambda r: r["cells"].append({"id": "x", "dim": "target", "old": "fail", "new": "pass", "say": "rsi on nvda"}),
-    lambda r: r["cells"].append({"id": "x", "dim": "target", "old": "fail", "new": "Added RSI"}),
-    lambda r: r["status"].append({"id": "x", "old": "FAIL", "new": "the reply said done"}),
+    lambda r: r["passes"]["exact"]["cells"].append({"id": "x", "dim": "target", "old": "fail", "new": "pass", "say": "rsi on nvda"}),
+    lambda r: r["passes"]["exact"]["cells"].append({"id": "x", "dim": "target", "old": "fail", "new": "Added RSI"}),
+    lambda r: r["passes"]["exact"]["status"].append({"id": "x", "old": "FAIL", "new": "the reply said done"}),
+    lambda r: r.update(label="the model did great"),
+    lambda r: r["passes"].update(extra={}),
     lambda r: r.update(record={"args": {"defId": "rsi"}}),
 ])
 def test_the_content_check_refuses_anything_but_ids_dims_and_verdicts(bad):
     rep = {k: None for k in ab.RESCORE_REPORT_KEYS}
-    rep.update(cells=[], status=[], counts={"dims": [], "status": []})
+    clean = {k: 0 for k in ab.RESCORE_PASS_KEYS}
+    clean.update(cells=[], status=[], counts={"dims": [], "status": []})
+    rep.update(passes={"exact": clean, "offline_scoped_targets": None})
     ab.rescore_content_free(rep)                                  # the clean report passes
     bad(rep)
     with pytest.raises(ab.Refused):
@@ -231,3 +240,25 @@ def test_cmd_rescore_refuses_an_out_dir_it_reads_or_one_not_empty(tmp_path, caps
         (out / "x").write_text("x")
     assert ab.main(_args(s, run, out)) == 2
     assert "REFUSED" in capsys.readouterr().out
+
+
+def test_without_the_flag_the_report_is_exact_and_unlabelled(tmp_path, no_guard):
+    s, run = _write_run(tmp_path)
+    out = tmp_path / "out"
+    assert ab.main(_args(s, run, out)) == 0
+    rep = json.loads((out / "rescore.json").read_text(encoding="utf-8"))
+    assert rep["approximate"] is False and rep["label"] is None and rep["passes"]["offline_scoped_targets"] is None
+
+
+def test_b1_the_offline_symbol_is_the_RECORDED_target_never_the_spec():
+    # the item's spec names NVDA; the recorded op targeted SPY's entry (target_ctx.symbol SPY): offline it resolves to SPY's
+    # chart, so target still FAILS — the approximation never reads the expected target
+    recs, old = _rows(None)
+    recs[ITEM["id"]]["turns"][0]["planned_ops"][0]["target_ctx"]["symbol"] = "SPY"
+    out = ab.rescore([ITEM], recs, old, offline_targets=True)
+    assert out["filled"] == 1
+    assert out["rows"][0]["dims"] == {}                         # target stays fail (old fail, new fail)
+    r = json.loads(json.dumps(recs[ITEM["id"]]))
+    ab.offline_scoped_targets(r)
+    assert r["turns"][0]["planned_ops"][0]["target_id"] == "c1"
+    assert ab.score_item(ITEM, r)["dims"]["target"] == "fail"

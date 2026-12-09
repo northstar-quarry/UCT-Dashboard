@@ -3514,8 +3514,11 @@ def rescore_guard() -> "callable":
 
 
 RESCORE_VERDICTS = ("pass", "fail", "n/a", "not-scored", None)
-RESCORE_REPORT_KEYS = {"tool", "runner_sha256", "set_sha256", "visibility", "items", "rescored", "kept_as_run", "missing",
-                       "offline_scoped_targets", "counts", "cells", "status"}
+RESCORE_REPORT_KEYS = {"tool", "runner_sha256", "set_sha256", "visibility", "items", "approximate", "label", "passes"}
+RESCORE_PASS_KEYS = {"rescored", "kept_as_run", "missing", "filled", "unresolved", "counts", "cells", "status"}
+#: AUDIT-2 (b3): the top-level label of a report made with --offline-scoped-targets
+RESCORE_APPROX_LABEL = ("APPROXIMATE: --offline-scoped-targets filled pre-D1 null targets from the run's own recorded target symbol. "
+                        "Scorer-defect evidence only, NOT an intelligence measurement.")
 
 
 def rescore_out_check(set_sha: str, sealed: bool, set_path: str, out_dir: str, roots: dict | None = None) -> None:
@@ -3540,13 +3543,18 @@ def rescore_out_check(set_sha: str, sealed: bool, set_path: str, out_dir: str, r
 def rescore_content_free(report: dict) -> None:
     """AUDIT-1 (12-09): the --out file holds ids, dimensions and verdicts only — never item text, plan args or replies.
     Checked on the report itself before it is written; anything else refuses the write."""
-    ok = (set(report) == RESCORE_REPORT_KEYS
-          and all(set(c) == {"id", "dim", "old", "new"} and c["dim"] in DIMENSIONS and c["old"] in RESCORE_VERDICTS
-                  and c["new"] in RESCORE_VERDICTS and isinstance(c["id"], str) and ID_RE.match(c["id"]) for c in report["cells"])
-          and all(set(x) == {"id", "old", "new"} and isinstance(x["id"], str) and ID_RE.match(x["id"])
-                  and all(v is None or (isinstance(v, str) and re.fullmatch(r"[A-Z_]{2,40}", v)) for v in (x["old"], x["new"]))
-                  for x in report["status"])
-          and all(set(x) <= {"dim", "old", "new", "n"} for x in report["counts"]["dims"] + report["counts"]["status"]))
+    def pass_ok(ps) -> bool:
+        return (isinstance(ps, dict) and set(ps) == RESCORE_PASS_KEYS
+                and all(set(c) == {"id", "dim", "old", "new"} and c["dim"] in DIMENSIONS and c["old"] in RESCORE_VERDICTS
+                        and c["new"] in RESCORE_VERDICTS and isinstance(c["id"], str) and ID_RE.match(c["id"]) for c in ps["cells"])
+                and all(set(x) == {"id", "old", "new"} and isinstance(x["id"], str) and ID_RE.match(x["id"])
+                        and all(v is None or (isinstance(v, str) and re.fullmatch(r"[A-Z_]{2,40}", v)) for v in (x["old"], x["new"]))
+                        for x in ps["status"])
+                and all(set(x) <= {"dim", "old", "new", "n"} for x in ps["counts"]["dims"] + ps["counts"]["status"]))
+    ok = (set(report) == RESCORE_REPORT_KEYS and report["label"] in (None, RESCORE_APPROX_LABEL)
+          and isinstance(report["passes"], dict) and set(report["passes"]) == {"exact", "offline_scoped_targets"}
+          and pass_ok(report["passes"]["exact"])
+          and (report["passes"]["offline_scoped_targets"] is None or pass_ok(report["passes"]["offline_scoped_targets"])))
     if not ok:
         raise Refused("the rescore report is not ids, dimensions and verdicts only: not written")
 
@@ -3582,34 +3590,44 @@ def cmd_rescore(a) -> int:
             if line.strip():
                 r = json.loads(line)
                 recs[r["id"]] = r
-    out = rescore(doc["items"], recs, old_rows, offline_targets=a.offline_scoped_targets)
     from collections import Counter
-    cells = [{"id": r["id"], "dim": d, "old": o, "new": n} for r in out["rows"] for d, (o, n) in r["dims"].items()]
-    status = [{"id": r["id"], "old": r["old_status"], "new": r["new_status"]} for r in out["rows"] if r["old_status"] != r["new_status"]]
-    counts = {"dims": [{"dim": d, "old": o, "new": n, "n": c} for (d, o, n), c in sorted(Counter((x["dim"], x["old"], x["new"]) for x in cells).items(), key=str)],
-              "status": [{"old": o, "new": n, "n": c} for (o, n), c in sorted(Counter((x["old"], x["new"]) for x in status).items(), key=str)]}
+
+    def one_pass(offline: bool) -> dict:
+        out = rescore(doc["items"], recs, old_rows, offline_targets=offline)
+        cells = [{"id": r["id"], "dim": d, "old": o, "new": n} for r in out["rows"] for d, (o, n) in r["dims"].items()]
+        status = [{"id": r["id"], "old": r["old_status"], "new": r["new_status"]} for r in out["rows"] if r["old_status"] != r["new_status"]]
+        counts = {"dims": [{"dim": d, "old": o, "new": n, "n": c} for (d, o, n), c in sorted(Counter((x["dim"], x["old"], x["new"]) for x in cells).items(), key=str)],
+                  "status": [{"old": o, "new": n, "n": c} for (o, n), c in sorted(Counter((x["old"], x["new"]) for x in status).items(), key=str)]}
+        return {"rescored": len(out["rows"]), "kept_as_run": out["kept"], "missing": out["missing"],
+                "filled": out["filled"], "unresolved": out["unresolved"], "counts": counts, "cells": cells, "status": status}
+    # AUDIT-2 (b2): with --offline-scoped-targets BOTH passes are reported — the exact re-score and the one with the approximation —
+    # so the approximation's own contribution is visible; (b3) such a report is labelled APPROXIMATE at its top level
+    passes = {"exact": one_pass(False), "offline_scoped_targets": one_pass(True) if a.offline_scoped_targets else None}
     report = {"tool": "agent_bench rescore", "runner_sha256": sha256_file(SELF), "set_sha256": set_sha, "visibility": doc["visibility"],
-              "items": len(doc["items"]), "rescored": len(out["rows"]), "kept_as_run": out["kept"], "missing": out["missing"],
-              "offline_scoped_targets": ({"filled": out["filled"], "unresolved": out["unresolved"]} if a.offline_scoped_targets else None),
-              "counts": counts, "cells": cells, "status": status}
+              "items": len(doc["items"]), "approximate": bool(a.offline_scoped_targets),
+              "label": RESCORE_APPROX_LABEL if a.offline_scoped_targets else None, "passes": passes}
     rescore_content_free(report)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "rescore.json"), "w", encoding="utf-8", newline="\n") as fh:
         json.dump(report, fh, indent=1)
         fh.write("\n")
-    print(f"rescore: set {set_sha[:12]} ({'SEALED: counts only here; cells with ids in the --out file' if sealed else 'public'}); items "
-          f"{len(doc['items'])}, re-scored {len(out['rows'])}, kept as run {out['kept']}, missing {out['missing']}, changed cells {len(cells)}")
+    print(f"rescore: set {set_sha[:12]} ({'SEALED: counts only here; cells with ids in the --out file' if sealed else 'public'}); items {len(doc['items'])}")
     if a.offline_scoped_targets:
-        print(f"OFFLINE scoped targets (approximation for pre-D1 records): filled {out['filled']}, unresolved {out['unresolved']}")
-    for x in counts["status"]:
-        print(f"status {x['old']} -> {x['new']}: {x['n']}")
-    for x in counts["dims"]:
-        print(f"dim {x['dim']}: {x['old']} -> {x['new']}: {x['n']}")
-    if not sealed:
-        for x in status:
-            print(f"  {x['id']}: status {x['old']} -> {x['new']}")
-        for x in cells:
-            print(f"  {x['id']}: {x['dim']} {x['old']} -> {x['new']}")
+        print(RESCORE_APPROX_LABEL)
+    for name, ps in passes.items():
+        if ps is None:
+            continue
+        print(f"[{name}] re-scored {ps['rescored']}, kept as run {ps['kept_as_run']}, missing {ps['missing']}, changed cells {len(ps['cells'])}"
+              + (f"; offline targets filled {ps['filled']}, unresolved {ps['unresolved']}" if name != "exact" else ""))
+        for x in ps["counts"]["status"]:
+            print(f"[{name}] status {x['old']} -> {x['new']}: {x['n']}")
+        for x in ps["counts"]["dims"]:
+            print(f"[{name}] dim {x['dim']}: {x['old']} -> {x['new']}: {x['n']}")
+        if not sealed:
+            for x in ps["status"]:
+                print(f"[{name}]   {x['id']}: status {x['old']} -> {x['new']}")
+            for x in ps["cells"]:
+                print(f"[{name}]   {x['id']}: {x['dim']} {x['old']} -> {x['new']}")
     print(f"wrote {os.path.join(out_dir, 'rescore.json')}")
     return 0
 
