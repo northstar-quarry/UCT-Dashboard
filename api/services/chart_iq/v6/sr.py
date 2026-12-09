@@ -128,9 +128,9 @@ STICKY_TOL = 0.25           # ATR: yesterday's line or band within this of today
 USE_VP = True
 VP_MERGE_ATR = 0.5
 VP_BONUS = {"vp-poc": 2.0, "vp-node": 1.5}
-VP_HOST_BONUS = False       # the bonus also on a level a shelf joined (False: a lone shelf's strength only). True passed
-                            # the truth gate but re-ranked a few existing levels (rotation: a drawn level moved off its
-                            # touches); a joined level keeps its own strength and only gains the tag and the words
+VP_HOST_BONUS = {"vp-poc": 1.0, "vp-node": 0.5}   # a level a shelf joined gains this much (the full VP_BONUS is a
+                            # lone shelf's whole strength). Measured: the full bonus on hosts +1.7 truth objects but it
+                            # re-ranked a few levels the rotation then found drawn off their touches; none: +0
 MIN_SCORE = 3.0
 MIN_NEAR = 2.5              # the nearest level per side (and an anchor) may be a little weaker
 NEAR_LOSES = 1.4           # ... unless a clashing one is this much stronger
@@ -680,10 +680,9 @@ def _score(lv: Level, k: int) -> float:
 
 def _vp_bonus(lv: "Level") -> float:
     """r19 B3: a volume shelf's strength (the POC over a node); a joined level only when VP_HOST_BONUS."""
-    b = max((VP_BONUS.get(t, 0.0) for t in lv.tags), default=0.0)
-    if not b or (not VP_HOST_BONUS and any(t.kind != "P" for t in lv.tests)):
-        return 0.0
-    return b
+    host = any(t.kind != "P" for t in lv.tests)
+    table = (VP_HOST_BONUS or {}) if host else VP_BONUS
+    return max((table.get(t, 0.0) for t in lv.tags), default=0.0)
 
 
 def add_shelves(S: C.Series, k: int, start: int, out: list, env: "Env", prof: "Profile") -> None:
@@ -699,7 +698,8 @@ def add_shelves(S: C.Series, k: int, start: int, out: list, env: "Env", prof: "P
 
         near = [lv for lv in out if dist(lv) <= reach]
         if near:
-            host = min(near, key=dist)
+            host = max(near, key=lambda lv: (lv.score, -dist(lv)))   # the strongest level there (the one drawn),
+                                                                         # never a weaker one the bonus would promote
             if not any(t.startswith("vp-") for t in host.tags):
                 host.tags = host.tags + [tag]
                 _rescore(host, k)
