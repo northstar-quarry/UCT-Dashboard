@@ -341,8 +341,8 @@ describe('Focus view (compose.focus_marks is the reference)', () => {
     const p = { ...FIX, plan: { ...PLAN, trigger: { ...PLAN.trigger, mark_id: 'sr:125.00' } } }
     const got = focusMarks(p, ALL).map((m) => m.id)
     expect(got).toEqual(expect.arrayContaining(['sr:125.00', 'sr:98.00']))
-    const items = got.filter((id) => !id.startsWith('gap:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
-    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX)
+    const items = got.filter((id) => !id.startsWith('gap:') && !id.startsWith('trend:') && id !== 'pattern:2026-11-02:pivot')   // base + pivot = one item
+    expect(items.length).toBeLessThanOrEqual(FOCUS_MAX + 1)          // r13: + one second support (and the trendline, excluded)
   })
   it('a switch turned off stays off in Focus', () => {
     expect(focusMarks(FIX, { ...defaultAreas(), sr: false }).filter((m) => m.area === 'sr')).toEqual([])

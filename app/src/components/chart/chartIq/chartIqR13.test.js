@@ -26,8 +26,9 @@ describe('r13 Focus (compose.focus_marks is the reference)', () => {
     const p = clone(FIX)
     const close = p.bars[p.bars.length - 1].c
     const atr = wilderAtr(p.bars)
-    const lvl = (price, structural) => ({ ...p.areas.sr.find((m) => m.id === 'sr:98.00'), id: `sr:${price.toFixed(2)}`,
-      price, detail: structural ? { structural } : {} })
+    const tmpl = p.areas.sr.find((m) => m.id === 'sr:98.00')
+    const lvl = (price, structural) => ({ ...tmpl, id: `sr:${price.toFixed(2)}`,
+      price, sens: 3, status: 'active', detail: structural ? { structural } : {} })
     p.areas.sr = p.areas.sr.filter((m) => m.id !== 'sr:98.00')
     const near = lvl(104 - 1.0 * atr)                               // within 1.5 ATR of the drawn 104.00: never
     const plain = lvl(104 - 2.5 * atr)
