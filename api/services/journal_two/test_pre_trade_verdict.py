@@ -239,3 +239,53 @@ def test_verdict_prompt_names_the_backdrop_yellow(db_conn, monkeypatch):
     msg = fake.calls[-1]["user_message"]
     assert "## Current Exposure Backdrop: Yellow" in msg
     assert amb not in msg.lower()
+
+
+# ── the daily-loss hard check: net of fees, on the ET trading day (2026-12-09) ─────────────
+
+
+def _loss_today(db_conn, acc, *, pnl, fees, exit_iso, trading_day):
+    db_conn.execute(
+        """INSERT INTO j2_trades (id, user_id, position_id, symbol, side, shares,
+           entry_price, entry_date, exit_price, exit_date, original_stop, setup,
+           notes, pnl_dollar, pnl_percent, r_multiple, hold_days, result,
+           context_at_entry, created_at, account_id, mistake_tags, emotion_tags, fees, regime,
+           trading_day_et)
+           VALUES (?, 'u_v', ?, 'XYZ', 'Long', 100, 100, ?, 95, ?, 99, 'Pullback',
+           NULL, ?, -3.0, -1, 0, 'Loss', '{}', ?, ?, '[]', '[]', ?, NULL, ?)""",
+        (str(uuid.uuid4()), str(uuid.uuid4()), exit_iso, exit_iso, pnl, exit_iso, acc["id"], fees,
+         trading_day))
+    db_conn.commit()
+
+
+def _failed(db_conn, acc):
+    from api.services.journal_two import pre_trade_verdict as ptv
+    got = ptv._hard_checks(user_id="u_v", account_id=acc["id"], conn=db_conn, params={
+        "symbol": "NVDA", "side": "Long", "shares": 100,
+        "entry_price": 200.0, "stop_price": 199.0, "setup": "Bull Flag"})
+    return got and got.get("hard_check_failed")
+
+
+def test_the_daily_loss_check_counts_fees(db_conn):
+    """A 3% limit on 100,000 is 3,000. A 2,990 loss is inside it gross, and past it with its 20
+    of fees."""
+    from api.services.journal_two.calendar import et_today
+    acc = _seed_account(db_conn)
+    today = et_today()
+    _loss_today(db_conn, acc, pnl=-2990, fees=20, exit_iso=f"{today}T18:00:00+00:00", trading_day=today)
+    assert _failed(db_conn, acc) == "daily_loss_limit_breach"
+
+
+def test_the_daily_loss_check_reads_the_trading_day_not_the_utc_date(db_conn):
+    """A loss closed in the evening in New York carries tomorrow's date in UTC; it is still
+    today's loss. One stamped on another trading day is not, whatever its UTC date says."""
+    from datetime import date, timedelta
+
+    from api.services.journal_two.calendar import et_today
+    today = et_today()
+    tomorrow = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
+    acc = _seed_account(db_conn)
+    _loss_today(db_conn, acc, pnl=-3500, fees=0, exit_iso=f"{today}T18:00:00+00:00", trading_day=tomorrow)
+    assert _failed(db_conn, acc) is None
+    _loss_today(db_conn, acc, pnl=-3500, fees=0, exit_iso=f"{tomorrow}T00:30:00+00:00", trading_day=today)
+    assert _failed(db_conn, acc) == "daily_loss_limit_breach"

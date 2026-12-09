@@ -470,7 +470,7 @@ def my_tilt_check(user_id: str, params: dict, now: datetime) -> dict:
                     no_result += 1
                 continue
             t = _times(e)
-            if e["net"] < 0:
+            if revenge_detect.is_loss(e["net"], e.get("result")):
                 x = revenge_detect.timed_instant(e["exit_date"])
                 if x is not None:
                     loss_exits.append(x)
@@ -648,7 +648,8 @@ def my_revenge_clean_days(user_id: str, params: dict, now: datetime) -> dict:
                 continue
             got = revenge_detect.detect(
                 [{"tradeRef": e["ref"], "symbol": sym, "entry_date": e["entry_date"],
-                  "exit_date": e["exit_date"], "pnlDollarNet": e["net"]} for e in prior + rows],
+                  "exit_date": e["exit_date"], "pnlDollarNet": e["net"], "result": e.get("result")}
+                 for e in prior + rows],
                 suppressed_pairs=suppressed)
             by_ref = {e["ref"]: e for e in rows}
             for f in got["flags"]:

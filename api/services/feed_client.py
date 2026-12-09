@@ -321,6 +321,12 @@ class FeedClient:
                            compression=None) as ws:
             self.gen = max(self.gen + 1, int(self._clock_ms()))
             self.seq.reset()
+            # the no-trade watermark is a statement about ONE ingest connection: a new one starts with none, and its
+            # desired messages are counted from 1 again (ingest counts the ones it applied on the same connection)
+            self._desired_n = 0
+            _void = getattr(self.rb, "void_watermark", None)
+            if _void is not None:
+                _void(self.gen)
             await ws.send(fp.encode(fp.Hello(client_id=self.client_id, gen=self.gen)))
             if self.side is not None:
                 # ingest may have lost its NH/NL marks: re-seed. On the build thread, never
@@ -368,12 +374,22 @@ class FeedClient:
             return
         payload, sig, keys, syms = prepared
         await ws.send(payload)
+        self._desired_n = getattr(self, "_desired_n", 0) + 1
+        n = self._desired_n
         self._last_sent = sig
         self.counters["desired_sent"] += 1
         # Only now may the mirror forget what is no longer wanted: ingest knows, so a
         # later re-add is a visible change and brings a fresh snapshot. (A walk of the
         # mirror under the broadcaster's lock: the build thread, not the loop.)
-        await self._off_loop(self.rb.sent_desired, keys, syms)
+        await self._off_loop(self._sent_desired, keys, syms, n, self.gen)
+
+    def _sent_desired(self, keys, syms, n: int, gen: int) -> None:
+        """BUILD THREAD. The mirror's prune, then (stream-edge) which send last (re)included each key: the no-trade
+        watermark's `n` check (remote_broadcaster.watermark_for)."""
+        self.rb.sent_desired(keys, syms)
+        note = getattr(self.rb, "note_desired_sent", None)
+        if note is not None:
+            note(keys, n, gen)
 
     async def _desired_loop(self, ws, stop: asyncio.Event) -> None:
         while not stop.is_set():

@@ -7,8 +7,8 @@ HELD DATA ONLY (no vendor call on the request path). Each fact comes from ONE au
   * RS rating   the nightly IBD-style rating the chart's own RS pane prints (``screener.rs_history``, column ``ibd``),
                 read point in time: the stored session on or before the as-of day, and only when it is fresh for that
                 day (``RS_FRESH_DAYS``). Its digits are the table's, untouched.
-  * RS line     the stock's close over SPY's close on the same sessions (the v4 context layer's ``rs()``, ported): at a
-                new 52-week high, and "before price" when that high comes while price is still under its own high.
+  * RS line     ``relative_strength.compute_phase1_columns`` (the chart's RS pane, the screener and the alerts read the
+                same columns): at a 52-week new high (rsNH), and "before price" (rsNHbeforePx).
   * Group       GRPS's held industry rank (``screener.store_columns.read_group_fields``, the Screener's Industry Group
                 Rank column), for the LATEST session only: the held answer is not point in time, and its own session
                 check withholds it when it is ahead of or too far behind the day asked.
@@ -37,11 +37,7 @@ from . import common as C
 logger = logging.getLogger(__name__)
 
 # ---- knobs ---------------------------------------------------------------------------------------------------------------
-RS_LINE_MIN = 70          # sessions with a SPY close needed before the RS line says anything (v4 rule)
-RS_LINE_YEAR = 252        # the "new high" lookback (52 weeks)
-RS_LINE_QTR = 63          # ... and the 3-month one
-NEW_HIGH_TOL = 0.999      # within 0.1% of the high counts as at it (v4 rule)
-LEADS_BELOW = 0.98        # "before price": price at least 2% under its own 3-month high (v4 rule)
+RS_LINE_MIN = 70          # sessions with a SPY close needed before the RS line says anything
 ADR_N = 20                # ADR window (sessions)
 DVOL_N = 50               # $ volume window (sessions)
 RS_FRESH_DAYS = 7         # a stored RS rating older than this (calendar days) before the as-of day is not shown
@@ -51,29 +47,42 @@ SEP = " · "
 
 # ---- pure arithmetic ------------------------------------------------------------------------------------------------------
 
-def rs_line(bars: list, bench: Optional[dict]) -> Optional[dict]:
-    """The RS line (close / SPY close on the same session) and its highs. `bench` = {date: SPY close}. None when there
-    are fewer than RS_LINE_MIN shared sessions or no benchmark."""
-    if not bench:
+def rs_columns(bars: list, bench: Optional[dict] = None, spy_bars: Optional[list] = None) -> Optional[dict]:
+    """THE RS line's columns (``relative_strength.compute_phase1_columns``: rsLine, rsNH, rsNHbeforePx, ...), aligned to
+    `bars`. The benchmark is SPY's bars, or a {date: close} map. None without one or when the module is not installed."""
+    if spy_bars is None and bench:
+        spy_bars = [{"t": t, "c": c} for t, c in sorted(bench.items())]
+    if not spy_bars or not bars:
         return None
-    pts = [(b["t"], b["c"] / bench[b["t"]], b["c"]) for b in bars if bench.get(b["t"]) and b.get("c")]
-    if len(pts) < RS_LINE_MIN:
+    try:
+        from api.services import relative_strength as RS
+    except Exception:  # noqa: BLE001  the lab's engine copy carries only chart_iq
         return None
-    v = [x for _, x, _ in pts]
-    c = [p for _, _, p in pts]
-    nh52 = v[-1] >= max(v[-RS_LINE_YEAR:]) * NEW_HIGH_TOL
-    nh63 = v[-1] >= max(v[-RS_LINE_QTR:]) * NEW_HIGH_TOL
-    px_hi = c[-1] >= max(c[-RS_LINE_YEAR:]) * NEW_HIGH_TOL
-    leads = bool((nh52 or nh63) and not px_hi and c[-1] < max(c[-RS_LINE_QTR:]) * LEADS_BELOW)
+    return RS.compute_phase1_columns(bars, spy_bars)
+
+
+def rs_line(bars: list, bench: Optional[dict] = None, spy_bars: Optional[list] = None,
+            cols: Optional[dict] = None) -> Optional[dict]:
+    """The RS line facts from the ONE RS authority (r19 B1: this replaced a v4 copy with its own 0.999 tolerance and
+    63-bar lookback): at a 52-week new high (rsNH), and "before price" (rsNHbeforePx: an RS new high while price is
+    not within 2% of its own). None with fewer than RS_LINE_MIN shared sessions or no benchmark."""
+    if cols is None or len(cols.get("rsLine") or []) != len(bars):
+        cols = rs_columns(bars, bench, spy_bars)       # r19 B2: the pipeline's columns when they align, else compute
+    if not cols:
+        return None
+    v = [x for x in cols["rsLine"] if x is not None]
+    if len(v) < RS_LINE_MIN:
+        return None
     m1 = round(100.0 * (v[-1] / v[-22] - 1.0), 1) if len(v) > 21 else None
-    return {"new_high": bool(nh52), "new_high_3m": bool(nh63), "leads_price": leads, "vs_spy_1m_pct": m1,
-            "sessions": len(pts)}
+    return {"new_high": cols["rsNH"][-1] == 1.0, "leads_price": cols["rsNHbeforePx"][-1] == 1.0,
+            "vs_spy_1m_pct": m1, "sessions": len(v)}
 
 
 def adr_pct(S: C.Series, n: int = ADR_N) -> Optional[float]:
-    """Average daily range in percent: mean of (high / low - 1) over the last n sessions."""
-    xs = [S.h[k] / S.l[k] - 1.0 for k in range(max(0, S.n - n), S.n) if S.l[k] > 0]
-    return round(100.0 * sum(xs) / len(xs), 2) if xs else None
+    """Average daily range in percent: mean of (high / low - 1) over the last n sessions (``common.adr_pct_at``, the
+    one ADR the pinned / extreme guards and the fact row read)."""
+    x = C.adr_pct_at(S.h, S.l, S.n - 1, n) if S.n else None
+    return round(x, 2) if x is not None else None
 
 
 def atr_pct(S: C.Series) -> Optional[float]:
@@ -180,7 +189,8 @@ def strip(ctx: dict) -> list:
 
 
 def build(bars: list, ticker: str, asof: Optional[str] = None, *, bench: Optional[dict] = None,
-          rs_rating: Optional[dict] = None, group: Optional[dict] = None, earnings_next=None) -> Optional[dict]:
+          spy_bars: Optional[list] = None, rs_rating: Optional[dict] = None, group: Optional[dict] = None,
+          earnings_next=None, rs_cols: Optional[dict] = None) -> Optional[dict]:
     """The context block for one chart as of one day. `bars` are the pipeline's daily bars (cleaned and cut at `asof`
     here, as compose does); the rest are the held reads (None = not held, the fact is left out). None when there
     are no bars."""
@@ -192,7 +202,7 @@ def build(bars: list, ticker: str, asof: Optional[str] = None, *, bench: Optiona
     ctx = {
         "asof": day,
         "rs_rating": rs_rating if isinstance(rs_rating, dict) and rs_rating.get("rating") is not None else None,
-        "rs_line": rs_line(raw, bench) if ticker.upper() != "SPY" else None,
+        "rs_line": rs_line(raw, bench, spy_bars, cols=rs_cols) if ticker.upper() != "SPY" else None,
         "group": group if isinstance(group, dict) and group.get("rank") else None,
         "earnings": earnings_clock(day, earnings_next) if earnings_next else None,
         "adr_pct": adr_pct(S),

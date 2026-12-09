@@ -306,6 +306,166 @@
       "unit": "trades"
     },
     {
+      "key": "avg_mfe_r",
+      "kind": "average",
+      "label": "Average best point (R)",
+      "meaning": "How far the average trade ran in your favour, in R. Trades with no price path are left out.",
+      "needs": [
+        "mfe_r"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "avg_mae_r",
+      "kind": "average",
+      "label": "Average worst point (R)",
+      "meaning": "How far the average trade went against you, in R. Trades with no price path are left out.",
+      "needs": [
+        "mae_r"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "avg_exit_efficiency",
+      "kind": "average",
+      "label": "Exit efficiency",
+      "meaning": "Share of a trade's best point you kept at the exit, on average.",
+      "needs": [
+        "exit_efficiency"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "process",
+      "unit": "trades"
+    },
+    {
+      "key": "avg_adherence",
+      "kind": "average",
+      "label": "Rules followed %",
+      "meaning": "Average share of your rules followed. Trades with no rules checked are left out.",
+      "needs": [
+        "adherence_pct"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "process",
+      "unit": "trades"
+    },
+    {
+      "key": "avg_risk",
+      "kind": "average",
+      "label": "Average risk",
+      "meaning": "Average money at risk to the original stop. Trades with no stop are left out.",
+      "needs": [
+        "risk_dollars"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "avg_return_pct",
+      "kind": "average",
+      "label": "Average return %",
+      "meaning": "Average percent made or lost per trade.",
+      "needs": [
+        "pct_return"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "r_spread",
+      "kind": "average",
+      "label": "R spread",
+      "meaning": "How much your results vary from trade to trade, in R (standard deviation).",
+      "needs": [
+        "r"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "sqn",
+      "kind": "average",
+      "label": "System quality (SQN)",
+      "meaning": "Average R divided by how much R varies, times the square root of the trade count.",
+      "needs": [
+        "r"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "breakeven_win_rate",
+      "kind": "rate",
+      "label": "Breakeven win rate",
+      "meaning": "The win rate at which your payoff ratio breaks even.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "winloss",
+      "unit": "decisive"
+    },
+    {
+      "key": "kelly",
+      "kind": "rate",
+      "label": "Kelly size",
+      "meaning": "The share of capital the Kelly formula gives your win rate and payoff. Below zero means no edge.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "decisive"
+    },
+    {
+      "key": "recovery_factor",
+      "kind": "extreme",
+      "label": "Recovery factor",
+      "meaning": "Net P&L divided by your max drawdown.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "top_win_share",
+      "kind": "extreme",
+      "label": "Profit from the best trade",
+      "meaning": "The single best winner as a share of everything your winners made.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
       "key": "avg_day_pnl",
       "kind": "average",
       "label": "Average day P&L",
@@ -328,6 +488,116 @@
       ],
       "theme": "time",
       "unit": "days"
+    },
+    {
+      "key": "expectancy_low",
+      "kind": "average",
+      "label": "Expectancy, low end",
+      "meaning": "The low end of the range your true average per trade likely sits in (95 in 100).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "expectancy_high",
+      "kind": "average",
+      "label": "Expectancy, high end",
+      "meaning": "The high end of the range your true average per trade likely sits in (95 in 100).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "results",
+      "unit": "trades"
+    },
+    {
+      "key": "sim_loss_chance",
+      "kind": "rate",
+      "label": "Chance of a losing 100 trades",
+      "meaning": "Replaying your own trades at random: how often the next 100 trades end in a loss.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "sim_drawdown",
+      "kind": "extreme",
+      "label": "Drawdown to expect",
+      "meaning": "Replaying your own trades at random: the drop from a high that a typical 100 trades holds.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "sim_drawdown_bad",
+      "kind": "extreme",
+      "label": "Drawdown in a bad stretch",
+      "meaning": "Replaying your own trades at random: the drop that only 1 run in 20 goes beyond in 100 trades.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
+    },
+    {
+      "key": "day_spread",
+      "kind": "extreme",
+      "label": "Day-to-day swing",
+      "meaning": "How much the net P&L of your trading days varies (standard deviation).",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "days"
+    },
+    {
+      "key": "day_sharpe",
+      "kind": "average",
+      "label": "Sharpe ratio (per day)",
+      "meaning": "Average day P&L divided by the day-to-day swing. Per trading day, not annualised.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "days"
+    },
+    {
+      "key": "day_sortino",
+      "kind": "average",
+      "label": "Sortino ratio (per day)",
+      "meaning": "Average day P&L divided by the swing of red days only. Per trading day, not annualised.",
+      "needs": [],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "days"
+    },
+    {
+      "key": "risk_variation",
+      "kind": "average",
+      "label": "Risk variation",
+      "meaning": "How much your money at risk varies from trade to trade, as a share of its average. Trades with no stop are left out.",
+      "needs": [
+        "risk_dollars"
+      ],
+      "sources": [
+        "closed_trades"
+      ],
+      "theme": "risk",
+      "unit": "trades"
     },
     {
       "key": "open_positions",
@@ -1192,21 +1462,108 @@
               "value": "Over 3R"
             }
           ]
+        },
+        {
+          "filter": true,
+          "key": "prior_result",
+          "label": "The trade before",
+          "ops": [
+            "in",
+            "not_in"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "enum",
+          "values": [
+            {
+              "label": "After a win",
+              "value": "After a win"
+            },
+            {
+              "label": "After a loss",
+              "value": "After a loss"
+            },
+            {
+              "label": "After a breakeven",
+              "value": "After a breakeven"
+            }
+          ]
+        },
+        {
+          "filter": true,
+          "key": "day_order",
+          "label": "First or later trade of the day",
+          "ops": [
+            "in",
+            "not_in"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "enum",
+          "values": [
+            {
+              "label": "First trade of the day",
+              "value": "First trade of the day"
+            },
+            {
+              "label": "Later trades",
+              "value": "Later trades"
+            }
+          ]
+        },
+        {
+          "filter": true,
+          "key": "day_load",
+          "label": "Trades that day",
+          "ops": [
+            "in",
+            "not_in"
+          ],
+          "refKind": null,
+          "split": true,
+          "type": "enum",
+          "values": [
+            {
+              "label": "1 trade that day",
+              "value": "1 trade that day"
+            },
+            {
+              "label": "2 to 3 trades",
+              "value": "2 to 3 trades"
+            },
+            {
+              "label": "4 or more trades",
+              "value": "4 or more trades"
+            }
+          ]
         }
       ],
       "key": "closed_trades",
       "label": "Closed trades",
       "measures": [
+        "avg_adherence",
+        "avg_exit_efficiency",
         "avg_hold_days",
         "avg_loss",
+        "avg_mae_r",
+        "avg_mfe_r",
+        "avg_return_pct",
+        "avg_risk",
         "avg_win",
         "best_trade",
+        "breakeven_win_rate",
         "current_streak",
+        "day_sharpe",
+        "day_sortino",
+        "day_spread",
         "days_traded",
         "expectancy",
+        "expectancy_high",
+        "expectancy_low",
         "expectancy_r",
         "fees",
         "gross_pnl",
+        "kelly",
         "losses",
         "max_drawdown",
         "max_loss_streak",
@@ -1216,6 +1573,14 @@
         "profit_factor",
         "profitable_days",
         "profitable_days_pct",
+        "r_spread",
+        "recovery_factor",
+        "risk_variation",
+        "sim_drawdown",
+        "sim_drawdown_bad",
+        "sim_loss_chance",
+        "sqn",
+        "top_win_share",
         "total_r",
         "trades",
         "win_rate",

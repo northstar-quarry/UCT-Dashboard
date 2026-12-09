@@ -103,6 +103,7 @@
         "api/routers/admin_llm_usage.py",
         "api/routers/admin_patterns.py",
         "api/routers/admin_purge.py",
+        "api/routers/admin_stream_health.py",
         "api/routers/admin_twitter.py",
         "api/routers/ai_search.py",
         "api/routers/alert_taxonomy.py",

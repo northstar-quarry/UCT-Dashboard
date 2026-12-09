@@ -94,7 +94,7 @@ export default function TrackRecordPage() {
         <Stat label="Payoff" value={num(s.payoff)} />
         <Stat label="Avg win" value={usd(s.avgWin)} />
         <Stat label="Avg loss" value={usd(s.avgLoss)} neg />
-        <Stat label="Sharpe" value={num(s.sharpe)} />
+        <Stat label="Sharpe (annualized)" value={num(s.sharpe)} />
         <Stat label="Annualized" value={pct(s.annualizedReturn)} />
         <Stat label="Max drawdown" value={pct(s.maxDrawdownPct)} neg />
         <Stat label="Profitable days" value={pct(s.profitableDayPct)} />

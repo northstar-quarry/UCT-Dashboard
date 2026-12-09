@@ -56,6 +56,22 @@ def record(ticker: str, tf: str, depth: int, now: float | None = None) -> None:
         return
 
 
+def recorded_first(ticker: str, tf: str) -> int | None:
+    """The store's first row when the newest full fetch was recorded (`first_ts`), or None (no marker, the switch off,
+    a failed read). ⭐ (2026-12-09, third review of #4378) bars `_stamp_series_from` states the series' oldest row only
+    while the store still starts THERE: an admin wipe clears the memory markers of the one process that handled it, and
+    another process's memory marker (up to 6 h) never reads `held`'s "still starts at its first row" check."""
+    if not enabled():
+        return None
+    try:
+        from api.services import bars_sqlite as _bs
+        row = _bs._conn().execute(f"SELECT first_ts FROM {TABLE} WHERE ticker=? AND tf=?",
+                                  (str(ticker).upper(), str(tf))).fetchone()
+    except Exception:  # noqa: BLE001 - no table yet / a failed read: nothing recorded
+        return None
+    return None if not row or row[0] is None else int(row[0])
+
+
 def held(ticker: str, tf: str, now: float | None = None):
     """(depth, seconds left) of a still-valid marker, or None."""
     if not enabled():

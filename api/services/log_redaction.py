@@ -162,6 +162,22 @@ def install_on_root_handlers() -> int:
     return n
 
 
+#: The per-request loggers a worker process quiets to WARNING (api/worker_main.py, and the seed build's pack child
+#: `api/services/ffseed_pack_child.py`): at INFO httpx logs one "GET <url> 200 OK" line per vendor request.
+QUIET_LOGGERS = ("httpx", "httpcore", "websockets.client", "websockets.server", "websockets.protocol", "asyncio",
+                 "uvicorn.access")
+
+
+def configure_process_logging(fmt: str = "%(asctime)s [%(name)s] %(message)s") -> None:
+    """A worker process's logging, in one place: the redaction (before and after `basicConfig`, so the factory AND the
+    handlers it makes scrub), INFO to stderr, and `QUIET_LOGGERS` at WARNING."""
+    install()
+    logging.basicConfig(level=logging.INFO, format=fmt)
+    install()            # (log_redaction) again: the filter on the handlers basicConfig just made
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def install() -> bool:
     """Idempotently wrap the global LogRecordFactory AND put the filter on the root
     logger's handlers. Returns True if the factory was newly installed."""

@@ -728,7 +728,7 @@ const toBuilder = ({ editor, range }) => {
   const via = insertVia()   // follow-up A fix I4: what the builder inserts on its own press is this press's insert
   editor.chain().focus().deleteRange(range).run()
   return import('./widgetBuilder/openWidgetBuilder.js')
-    .then((m) => { m.openWidgetBuilder({ editor, start: 'examples', via, ...routerOf(editor) }) }, () => doorLost(editor))
+    .then((m) => { m.openWidgetBuilder({ editor, start: 'examples', via, snapshot: snapshotCommand, ...routerOf(editor) }) }, () => doorLost(editor))
 }
 const TOOLS_ROW = {
   title: 'Manage my tools', cmd: 'tools', keywords: ['tools', 'my tools', 'manage', 'widgets'],

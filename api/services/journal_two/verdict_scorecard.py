@@ -176,6 +176,8 @@ def get_verdict_scorecard(
             "SELECT result, r_multiple, pnl_dollar, fees, context_at_entry "
             "  FROM j2_trades "
             " WHERE user_id = ?"
+            # a trade left out of the statistics is left out of the scorecard too
+            "   AND (analytics_excluded IS NULL OR analytics_excluded = 0)"
         )
         params: list[Any] = [user_id]
         if account_id:

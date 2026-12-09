@@ -28,7 +28,26 @@ from ..v5 import swings as _swings
 
 Series = _series.Series
 build = _series.build            # bars -> Series (c/h/l/o/v, e9/e10/e20, s50/s200, Wilder atr, av50)
-clean = _series.clean            # drop broken bars, repair h/l, clip lone vendor wicks
+
+
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and x not in (float("inf"), float("-inf"))
+
+
+def clean(bars):
+    """Drop broken bars, repair h/l, clip lone vendor wicks (v5 series.clean), after dropping any bar whose open / high /
+    low / close is not a finite number and zeroing a non-finite volume. r19 B2: a NaN price passed v5's truthiness test
+    (NaN is truthy and never <= 0) and reached the payload, whose JSON encoder refuses NaN: a 500 on the route."""
+    out = []
+    for b in bars or []:
+        if not isinstance(b, dict) or not all(_finite(b.get(x)) for x in ("o", "h", "l", "c")):
+            continue
+        v = b.get("v")
+        if v is not None and not _finite(v):
+            b = dict(b, v=0)
+        out.append(b)
+    return _series.clean(out)
+
 ema = _series.ema
 sma = _series.sma
 wilder_atr = _series.wilder_atr
@@ -43,6 +62,93 @@ SHORT_HISTORY_NOTICE = "◆ Chart IQ needs ~6 weeks of daily history"
 def latest_day():
     from .. import pipeline
     return pipeline.latest_day()
+
+
+# ------------------------------------------------------------------------------------------------- bad-data guard (H1)
+# r15 H1 (stress audit 12/08): an unadjusted split, a run of missing sessions or a one-day move over +300% inside the
+# window read as real price action (a resistance at 22x the price, a gap box under the whole chart, a "3093% run").
+# The pipeline runs bars_sanitize first (it heals the splits it knows); this is the guard for what it cannot fix. The
+# engine reads only the bars AFTER the latest break in the visible window and says so; the plan is withheld.
+SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50)   # a split or a reverse split (1:R / R:1)
+SPLIT_TOL = 0.03              # the close ratio within 3% of 1/R (or R) ...
+SPLIT_OPEN_TOL = 0.06         # ... and the open ratio within 6% of it (the whole session is on the new basis) ...
+SPLIT_VOL = 0.6               # ... and the volume moves the other way: x R (at least 0.6 R) after a split, under 2.5 / R
+SPLIT_VOL_REV = 2.5           #     after a reverse split; no volume (zeros) = not judged by the split rule
+SPLIT_VOL_BARS = 10           # sessions averaged on each side for that volume test
+SPLIT_VOL_MAX = 1.6           # ... and no more than 1.6 R (the day itself too): a -50% crash on 18x volume is no split
+BREAK_MOVE = 4.0              # a one-day close ratio of 4x (+300%) or 1/4 is a break whatever its cause
+BREAK_GAP_DAYS = 10           # more than this many calendar days between two sessions: a run of missing sessions
+DATA_CHECK = "Data check"
+
+
+def _ordinal(t: str) -> int:
+    import datetime as _d
+    return _d.date.fromisoformat(str(t)[:10]).toordinal()
+
+
+def _mean_v(bars: list, a: int, b: int) -> float:
+    xs = [float(x.get("v") or 0) for x in bars[max(0, a):max(0, b)]]
+    return sum(xs) / len(xs) if xs else 0.0
+
+
+def data_break(bars: list, look: int = WINDOW) -> Optional[dict]:
+    """The latest bad-data break among the last `look` sessions, or None. Pure, never raises on a well-formed list.
+
+    {"k": index of the first bar AFTER the break, "kind": split | reverse split | move | missing, "d": its date,
+     "ratio": close ratio, "missing": sessions missing (kind missing), "read": <= 90-char read line, "notice": sentence}"""
+    n = len(bars)
+    found = None
+    try:
+        for k in range(max(1, n - look), n):
+            a, b = bars[k - 1], bars[k]
+            pc = float(a.get("c") or 0)
+            c = float(b.get("c") or 0)
+            if pc <= 0 or c <= 0:
+                continue
+            r = c / pc
+            ro = float(b.get("o") or c) / pc
+            kind, ratio = None, None
+            v0 = _mean_v(bars, k - SPLIT_VOL_BARS, k)
+            v1 = _mean_v(bars, k, k + SPLIT_VOL_BARS)
+            for R in SPLIT_RATIOS:
+                vd = float(b.get("v") or 0)
+                if abs(r * R - 1) <= SPLIT_TOL and abs(ro * R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and                         SPLIT_VOL * R * v0 <= v1 <= SPLIT_VOL_MAX * R * v0 and vd <= SPLIT_VOL_MAX * R * v0:
+                    kind, ratio = "split", R
+                    break
+                if abs(r / R - 1) <= SPLIT_TOL and abs(ro / R - 1) <= SPLIT_OPEN_TOL and v0 > 0 and v1 * R <= SPLIT_VOL_REV * v0:
+                    kind, ratio = "reverse split", R
+                    break
+            if kind is None and (r >= BREAK_MOVE or r <= 1.0 / BREAK_MOVE):
+                kind = "move"
+            miss = 0
+            days = _ordinal(b["t"]) - _ordinal(a["t"])
+            if kind is None and days > BREAK_GAP_DAYS:
+                kind = "missing"
+                miss = max(1, int(round(days * 5 / 7.0)) - 1)
+            if kind is not None:
+                found = {"k": k, "kind": kind, "d": b["t"], "ratio": round(r, 4), "split": ratio, "missing": miss}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if found is None:
+        return None
+    when = md(found["d"])
+    if found["kind"] == "split":
+        what = "an unadjusted %d:1 split on %s" % (found["split"], when)
+        short = "unadjusted %d:1 split %s" % (found["split"], when)
+    elif found["kind"] == "reverse split":
+        what = "an unadjusted 1:%d reverse split on %s" % (found["split"], when)
+        short = "unadjusted 1:%d reverse split %s" % (found["split"], when)
+    elif found["kind"] == "move":
+        pct = 100 * (found["ratio"] - 1)
+        what = "a one-day move of %+.0f%% on %s" % (pct, when)
+        short = "one-day move %+.0f%% %s" % (pct, when)
+    else:
+        what = "about %d missing sessions before %s" % (found["missing"], when)
+        short = "%d missing sessions before %s" % (found["missing"], when)
+    found["read"] = ("%s: %s; read starts there, no plan" % (DATA_CHECK, short))[:90]
+    found["notice"] = "%s: the price history has %s. Chart IQ reads only the sessions from %s on and shows no plan." % (
+        DATA_CHECK, what, when)
+    return found
 
 
 def load_bars(ticker: str, asof: Optional[str] = None, n: int = N_BARS) -> list:
@@ -85,10 +191,35 @@ def avg_volume(S: Series, k: int, n: int = 50, min_n: int = 10, include_today: b
     uses what exists if at least `min_n` (the IPO fallback); under that, None."""
     end = k + 1 if include_today else k
     start = max(0, end - n)
-    xs = [x for x in S.v[start:end] if x > 0]
-    if len(xs) < min_n:
+    if start >= end:
         return None
-    return sum(xs) / len(xs)
+    pre = _vol_prefix(S)
+    cnt = pre[1][end] - pre[1][start]
+    if cnt < min_n:
+        return None
+    return (pre[0][end] - pre[0][start]) / cnt
+
+
+def _vol_prefix(S: Series) -> tuple:
+    """r19 B2 (perf): running sums of the positive volumes and their count, kept on the Series, so avg_volume is O(1)
+    (it was a 50-bar list per call, ~300k calls a chart: the largest single cost of a build). Volumes are whole
+    numbers of shares, so the sums are exact in a float and every average equals the one the slice gave."""
+    pre = getattr(S, "_vpre", None)
+    if pre is None or pre[2] is not S.v or len(pre[0]) != len(S.v) + 1:
+        s, c = [0.0], [0]
+        for x in S.v:
+            if x > 0:
+                s.append(s[-1] + x)
+                c.append(c[-1] + 1)
+            else:
+                s.append(s[-1])
+                c.append(c[-1])
+        pre = (s, c, S.v)
+        try:
+            S._vpre = pre
+        except AttributeError:      # a frozen / slotted Series: compute every time
+            pass
+    return pre
 
 
 def vol_mult(S: Series, k: int, n: int = 50, min_n: int = 10) -> Optional[float]:
@@ -169,15 +300,73 @@ STAGE_LOOK = 20               # stage 4: the 200-day falling over 20 bars (patte
 TREND_LABEL = {"up": "Uptrend", "down": "Downtrend", "sideways": "Sideways"}
 
 
+# r15 H5 / H12 (stress audit 12/08): two tapes where the normal read is wrong. A PINNED stock (a pending deal: a month
+# of sub-0.6% days in a few-percent range) read "Uptrend, pullback to the EMAs" with a 0.19% stop at full size; an
+# EXTREME one (ADR over 15%, or a sub-$3 lottery name) read "Uptrend" 30% under its 20 EMA, with a normal plan.
+PIN_ADR = 0.6                 # % mean daily range ...
+PIN_BARS = 30                 # ... over this many sessions ...
+PIN_RANGE = 6.0               # ... inside a range this narrow (% high over low): pinned (likely a pending deal)
+EXTREME_ADR = 15.0            # % mean daily range over the last ADR_BARS sessions: high volatility
+EXTREME_PRICE = 3.0           # a close under $3: a lottery price
+ADR_BARS = 20
+
+
+def adr_pct_at(h: list, l: list, k: int, n: int = ADR_BARS) -> Optional[float]:
+    """Mean (high / low - 1) in % over the n sessions ending at k (the community's ADR%); None without data."""
+    xs = [h[j] / l[j] - 1 for j in range(max(0, k - n + 1), k + 1) if l[j] and l[j] > 0]
+    return 100.0 * sum(xs) / len(xs) if xs else None
+
+
+def pinned(h: list, l: list, k: Optional[int] = None) -> Optional[dict]:
+    """{"adr", "range"} when the last PIN_BARS sessions to k are pinned (H5), else None."""
+    k = len(h) - 1 if k is None else k
+    if k + 1 < PIN_BARS:
+        return None
+    adr = adr_pct_at(h, l, k, PIN_BARS)
+    lo = min(l[k - PIN_BARS + 1:k + 1])
+    rng = 100.0 * (max(h[k - PIN_BARS + 1:k + 1]) / lo - 1) if lo > 0 else None
+    if adr is None or rng is None or adr >= PIN_ADR or rng >= PIN_RANGE:
+        return None
+    return {"adr": round(adr, 2), "range": round(rng, 1)}
+
+
+def extreme(h: list, l: list, c: list, k: Optional[int] = None) -> Optional[dict]:
+    """{"adr", "close", "why"} when the tape is extreme at k (H12): ADR over EXTREME_ADR or a close under $3."""
+    k = len(c) - 1 if k is None else k
+    if k < 0:
+        return None
+    adr = adr_pct_at(h, l, k)
+    if adr is not None and adr > EXTREME_ADR:
+        return {"adr": round(adr, 1), "close": c[k], "why": "ADR %.0f%%" % adr}
+    if 0 < c[k] < EXTREME_PRICE:
+        return {"adr": round(adr, 1) if adr is not None else None, "close": c[k], "why": "under $3"}
+    return None
+
+
 def regime(S: Series, k: Optional[int] = None) -> dict:
     """The ONE trend-state authority (pattern's regime gate, the read line, cycle NOW).
 
     down      close under a 50-day that is not rising, and the 10 EMA under the 20 (pattern review)
-    up        close over a rising 50-day
+    up        close over a rising 50-day, and not under a 200-day that is falling or over the 50 (r16 N5: a -42% chart
+              bouncing under a falling 200-day read "Uptrend")
     sideways  anything else, and any chart under 50 bars
     stage4    close under a 200-day that is falling (or the 50-day under it); False under 200 bars (gate skipped)
+    r15 H12: on an EXTREME tape (ADR over 15% or a close under $3) the 50-day is too slow to be honest (a name 30%
+    under its 20 EMA read "Uptrend"; one up 387% in two weeks read "Sideways"): the state comes from the 10/20 EMA
+    (up: close over the 20 and the 10 over the 20; down: both under; else sideways) and `extreme` carries why.
     """
     k = S.n - 1 if k is None else k
+    ex = extreme(S.h, S.l, S.c, k)
+    if ex is not None:
+        c, e10, e20 = S.c[k], S.e10[k], S.e20[k]
+        st = "up" if (c > e20 and e10 > e20) else "down" if (c < e20 and e10 < e20) else "sideways"
+        s200 = S.s200[k]
+        s200p = S.s200[k - STAGE_LOOK] if k >= STAGE_LOOK else None
+        s50 = S.s50[k]
+        s50p = S.s50[k - REGIME_SLOPE_BARS] if k >= REGIME_SLOPE_BARS else None
+        stage4 = bool(s200 and s200p and c < s200 and (s200 < s200p or (s50 or 0) < s200))
+        return {"state": st, "label": TREND_LABEL[st], "tone": st, "downtrend": st == "down", "stage4": stage4,
+                "s50_rising": bool(s50 is not None and s50p is not None and s50 >= s50p), "extreme": ex}
     s50 = S.s50[k]
     s50p = S.s50[k - REGIME_SLOPE_BARS] if k >= REGIME_SLOPE_BARS else None
     rising = bool(s50 is not None and s50p is not None and s50 >= s50p)
@@ -186,6 +375,8 @@ def regime(S: Series, k: Optional[int] = None) -> dict:
     up = bool(s50 is not None and c > s50 and rising)
     s200 = S.s200[k]
     s200p = S.s200[k - STAGE_LOOK] if k >= STAGE_LOOK else None
+    if up and s200 is not None and c < s200 and (s50 < s200 or (s200p is not None and s200 < s200p)):
+        up = False          # r16 N5: a bounce over a rising 50-day under a falling (or overhead) 200-day is no uptrend
     stage4 = bool(s200 and s200p and c < s200 and (s200 < s200p or (s50 or 0) < s200))
     state = "down" if downtrend else "up" if up else "sideways"
     return {"state": state, "label": TREND_LABEL[state], "tone": state, "downtrend": downtrend, "stage4": stage4,
@@ -353,9 +544,11 @@ CANDLE_LABELS = (
     "Inside day",
     "Red day", "Undercut")
 CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
-                "Bear crossback")
-GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island",
-             "PEG", "ER Gapper", "HVE")       # v7 (owner 12/07): PEG / ER Gapper / HVE, never "EP"
+                "Bear crossback",
+                # r19 B2 (v6.19) health marks (v6/health.py): dated facts about holding the stock, never advice words
+                "Climax run", "Largest down day", "50-day break", "Far over 200-day", "Late-stage base", "10-week break")
+GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island", "Runaway gap",
+             "PEG", "ER Gapper", "ER gap down", "HVE")   # v7 (owner 12/07): never "EP"; r15 H10: "ER gap down"
 
 
 def _alt(xs):
@@ -379,9 +572,12 @@ LABEL_RES = {
 # is banned by check() (owner 12/07: "Dont use the word EP"), so no label, hover, note or read line can carry it.
 PATTERN_NAMES_V7 = ("Saucer", "Ascending base", "Base on base", "IPO base", "Consolidation", "Asc. triangle",
                     "Desc. triangle", "Sym. triangle", "Falling wedge", "Rising wedge", "H&S top", "Inverse H&S")
-PATTERN_FLAGS_V7 = ("Pennant",)
+PATTERN_FLAGS_V7 = ("Pennant", "Bear flag")      # r17 S1: the bear flag
 SETUP_LABELS_V7 = ("Pullback 10 EMA", "Pullback 21 EMA", "PEG", "ER Gapper", "HVE",
-                   "ER gap down", "Pullback 50-day")    # v7 fix round: an earnings gap DOWN is not an "ER Gapper"
+                   "ER gap down", "Pullback 50-day",    # v7 fix round: an earnings gap DOWN is not an "ER Gapper"
+                   "Gap up", "Gap down",                # r15 H9: the window's biggest event when no other mark holds it
+                   "Failed breakout",                   # r17 S7: the first close 3%+ back under a pivot after a breakout
+                   "Slingshot", "3 weeks tight", "Exhaustion gap")     # r17 S9: the traders' words
 _PATTERN_V6_RX = LABEL_RES["pattern"]
 _PATTERN_V7_RX = re.compile(r"^(?:(?:%s) %sw|(?:%s) %s[dw]|VCP [1-9]T %sw|%s)$"
                             % (_alt(PATTERN_NAMES_V7), _N, _alt(PATTERN_FLAGS_V7), _N, _N, _alt(SETUP_LABELS_V7)))
@@ -468,8 +664,10 @@ BUDGET = {
     # it shows at; 3 is the default and equals the pre-v6.13 read (the engine never trims at 3); 4-5 add the weaker
     # candidates the areas used to drop. Pattern counts the current shape + its pivot as one; gap: the key gaps by level
     # 3, the full Deepvue set by 5. The client caps an area at level 4-5 by these numbers (compose.level_cap).
-    "sens": {"sr": [2, 4, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
-             "cycle": [2, 4, 6, 9, 14], "gap": [1, 3, 3, 12, 50]},
+    # r15 H13: level 2 is its own step under level 3 (S/R 2 -> 3; it was 4, so L2 == L3 on most charts) and the
+    # gap ladder climbs 3 -> 6 -> 50 (the level-4 jump was 3 -> 12 key and hairline gaps at once)
+    "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
+             "cycle": [2, 4, 6, 9, 14], "gap": [1, 2, 3, 6, 50]},
 }
 SENS_LEVELS = 5               # the control: Off, 1..5
 SENS_DEFAULT = 3              # every area starts here; a mark without `sens` (an older payload) counts as this

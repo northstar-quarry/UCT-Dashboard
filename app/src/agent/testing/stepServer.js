@@ -10,9 +10,11 @@
 //
 //   const srv = installStepServer(p, [ { action, target: (c) => c.body.context.charts[0].ref, args, mode }, { reply: 'Done.' } ])
 //   … say('…') …  srv.results  srv.bodies  srv.resumes
-export function installStepServer(harness, script, { planner = 'v2', board = null } = {}) {
+// `pauseError`: the stream that showed a card ends in an ERROR event instead of the paused final (the browser then drops
+// the turn it was serving; "do it" resumes the card from what the card itself carries — steps.js resumedTurn)
+export function installStepServer(harness, script, { planner = 'v2', board = null, pauseError = false } = {}) {
   const prev = globalThis.fetch
-  const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board }
+  const srv = { bodies: [], results: [], resumes: [], events: [], turnId: 'v2_test1', idx: 0, steps: 0, stream: null, board, turnSteps: [], pauseError }
   const enc = new TextEncoder()
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } })
 
@@ -40,8 +42,12 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       return
     }
     if (item.reply !== undefined) {
+      // as the server (turn_v2._final): the turn's steps (across its pause) with what each came to
+      const steps = srv.turnSteps.map(x => ({ ...x, status: srv.results.find(r => r.id === x.id)?.status || 'sent' }))
+      srv.turnSteps = []
       srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: 70 + srv.idx, usage: { citations: item.sources || [] },
-        envelope: { disposition: 'answer', reply: item.reply, question: null, ops: [], unsupported_category: null, planner: 'v2', steps: [] } })
+        envelope: { disposition: 'answer', reply: item.reply, question: null, ops: [], unsupported_category: null, planner: 'v2', steps,
+          ...(item.not_done ? { not_done: item.not_done } : {}) } })
       srv.stream.close()
       return
     }
@@ -52,7 +58,9 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
     srv.waiting = { left: items.length, proposed: false }
     items.forEach((it, i) => {
       srv.steps += 1
-      srv.stream.emit({ t: 'step', turnId: srv.turnId, id: `s${srv.steps}`, round: srv.steps, action: it.action, target: it.target,
+      srv.turnSteps.push({ id: `s${srv.steps}`, action: it.action, target: it.target, mode: it.mode || 'apply' })
+      // as the server (routers/uct_agent._with_conversation): every step event names the turn's chat
+      srv.stream.emit({ t: 'step', turnId: srv.turnId, conversationId: 'ac_1', id: `s${srv.steps}`, round: srv.steps, action: it.action, target: it.target,
         args: it.args || {}, mode: it.mode || 'apply', ...(gid ? { group: { id: gid, index: i, size: items.length } } : {}),
         ...(it.reference ? { reference: it.reference } : {}) })   // (option 3) a declared reference rides on the step
     })
@@ -77,7 +85,8 @@ export function installStepServer(harness, script, { planner = 'v2', board = nul
       if (w.left > 0) return json({ ok: true })              // more results of this plan group to come
       if (w.proposed) {
         srv.stream.emit({ t: 'paused', turnId: srv.turnId, id: body.id })
-        srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: null, usage: {},
+        if (srv.pauseError) srv.stream.emit({ t: 'error', status: 500, detail: 'The connection dropped.' })
+        else srv.stream.emit({ t: 'final', conversationId: 'ac_1', turnId: null, usage: {},
           envelope: { disposition: 'answer', reply: '', question: null, ops: [], unsupported_category: null, planner: 'v2', paused: true } })
         srv.stream.close()
       } else {

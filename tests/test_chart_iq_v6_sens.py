@@ -49,7 +49,7 @@ def _count(p, area, lv):
 # ------------------------------------------------------------------------------------------------------------ stamping
 
 def test_every_mark_has_a_sens_1_to_5_and_the_payload_validates(payloads):
-    assert compose.VERSION == "v6.13"
+    assert compose.VERSION == "v6.19"
     for p in payloads:
         assert K.validate(p) == [] and p["validated"] is True, K.validate(p)[:5]
         for a in C.AREAS:
@@ -130,7 +130,7 @@ def _m(area, mid, priority, **kw):
 def test_stamp_base_sens_ranks_by_priority_and_never_trims_the_default_level():
     ms = [_m("sr", i, 90 - 5 * i) for i in range(10)]
     compose.stamp_base_sens("sr", ms, 50.0)
-    assert [m["sens"] for m in ms] == [1, 1, 2, 2, 3, 3, 3, 3, 3, 3]       # sr ladder 2/4/6: the rest stay at 3
+    assert [m["sens"] for m in ms] == [1, 1, 2, 3, 3, 3, 3, 3, 3, 3]       # sr ladder 2/3/6 (r15 H13): the rest stay at 3
 
 
 def test_stamp_base_sens_puts_the_current_pattern_and_its_pivot_at_level_1():

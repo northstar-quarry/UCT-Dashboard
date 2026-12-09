@@ -18,6 +18,9 @@
  * a whole pack in the data center's Cache API under /api/seed/__edge/ (a path only this Worker serves, so
  * the copy is reachable only through handleSeed, i.e. after the entitlement check, exactly as history.js
  * does for pieces). The manifest changes every build: `private, max-age=60`, never copied.
+ * (2026-12-09) It carries R2's ETag, and an `If-None-Match` that still names it is answered 304 with no body (R2's own
+ * conditional read, so not even the object is read): the leader re-checks it every few minutes while tonight's build
+ * is due (app/src/data/deviceStore/successor.js), and the browser revalidates with `cache: 'no-cache'`.
  *
  * RANGES. A single `Range: bytes=a-b` / `a-` / `-n` is answered 206 from R2 (resuming an interrupted
  * download); an unsatisfiable one 416. Ranged reads bypass the edge copy.
@@ -136,10 +139,16 @@ export async function handleSeed(request, env, entitled, ctx, { cache = defaultC
 
   try {
     if (what.kind === "manifest") {
-      const obj = await bucket.get(key);
+      const inm = request.headers.get("if-none-match");
+      const obj = await bucket.get(key, inm ? { onlyIf: request.headers } : undefined);
       if (!obj) return plain(404, "no_seed_published", { "cache-control": SHORT });
+      const etag = typeof obj.httpEtag === "string" && obj.httpEtag ? { etag: obj.httpEtag } : {};
+      // R2 answers an object WITHOUT a body when the precondition failed: the client's copy is current
+      if (inm && !("body" in obj)) {
+        return new Response(null, { status: 304, headers: { "cache-control": SHORT, "x-bars-edge": "seed", ...etag } });
+      }
       return new Response(head ? null : obj.body, {
-        status: 200, headers: { "content-type": "application/json", "cache-control": SHORT, "x-bars-edge": "seed" },
+        status: 200, headers: { "content-type": "application/json", "cache-control": SHORT, "x-bars-edge": "seed", ...etag },
       });
     }
 
