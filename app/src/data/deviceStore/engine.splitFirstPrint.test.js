@@ -137,6 +137,7 @@ describe('the split guard past the next session (FIRST_PRINT_MINUTE)', () => {
 
   it('a reload keeps `following` (SPLITS_FILE): the guard reads the same after the engine reopens', async () => {
     const h = await held(A, { ...LIST, following: { session: N2, symbols: { [OTHER]: 3 } } })
+    h.eng.close()                                                            // (releases the pack's handle, as a page unload does)
     const pack = seedPackOf({ [SYM]: dailyRows(A), [OTHER]: dailyRows(A) }, { tf: 'D', asof: A, build: 'b1' })
     const clock = { ms: ET(2026, 11, 19, 2, 0) }
     const again = createDeviceEngine({ io: memoryIO(h.disk), fetchFn: async () => new Response(pack), now: () => clock.ms })
