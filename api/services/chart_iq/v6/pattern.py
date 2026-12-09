@@ -2699,10 +2699,12 @@ def read(S, ctx) -> dict:
             hs2 = _coarse_hs(cx, True)
             if hs2 is not None and gap_inside(S, hs2.k0, hs2.k1) is None:
                 bc.append(hs2)
-        if RW_ON and not any(p.name == "Rising wedge" for p in bc + [cur, second] if p is not None):
+        if RW_ON and not any(f is not None and f.name == "Rising wedge" for f in (cur, second)):
             rw = _rising_wedge(cx)
             if rw is not None and gap_inside(S, rw.k0, rw.k1) is None:
-                bc.append(rw)
+                # the coarse-swing wedge replaces one the 1.5-ATR swings laid (XPO 7/2025: from a February low,
+                # across the slide into April)
+                bc = [p for p in bc if p.name != "Rising wedge"] + [rw]
         if bc:
             bear = max(bc, key=lambda p: RANK[p.name])
     if bear is not None and not any(bear is f for f in (cur, second)):

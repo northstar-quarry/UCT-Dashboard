@@ -139,6 +139,22 @@ def test_s1_the_rising_wedge_is_drawn_beside_the_bull_read():
     assert m["role"] == "bear" and "breakdown level" in m["hover"]["text"]
 
 
+def test_s1_the_coarse_wedge_replaces_a_fine_swing_one(monkeypatch):
+    S, ctx = _series(_bars(RISING_WEDGE))
+    w = P._rising_wedge(_cx(S))
+    old = P._classic
+
+    def classic_plus(cx, ctx_, atr):
+        fake = P.Pattern(name="Rising wedge", k0=w.k0 - 40, k1=S.n - 1, top=w.top, pivot=w.pivot, pivot_k=w.pivot_k,
+                         low=w.low, low_k=w.low_k, long=False, role="bear")
+        fake.state = "forming"
+        return old(cx, ctx_, atr) + [fake]
+    monkeypatch.setattr(P, "_classic", classic_plus)
+    r = P.read(S, ctx)
+    got = [f for f in (r["cur"], r["second"]) if f is not None and f.name == "Rising wedge"]
+    assert got and got[0].k0 == w.k0
+
+
 def test_s1_switched_off_draws_no_coarse_wedge(monkeypatch):
     monkeypatch.setattr(P, "RW_ON", False)
     S, ctx = _series(_bars(RISING_WEDGE))
