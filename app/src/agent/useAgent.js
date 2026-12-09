@@ -30,7 +30,7 @@ import { useCreateIndicatorAccess } from '../components/chart/builder/studio/cre
 import { useUserDefinitions, USER_DEFINITIONS_KEY } from '../hooks/useUserDefinitions'
 import { mutate } from 'swr'
 import { setOwnedDefinitionSource } from './capabilities/indicatorEdits'
-import { setAuthoringSources, setExceptSetReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
+import { setAuthoringSources, setExceptSetReader, setAddsIdentifiedReader, draftAmbiguity, selectDraft, isDraftAction, lastSaved, screenModelOps, PROPOSAL_TTL_MS, saveReferent, splitSaveAs, renameBeforeSave, explicitIndicatorCreate } from './capabilities/indicatorAuthoring'
 import { fastParse, matchPosition } from './fastPath'
 import { screenNewChart, screenEmptyBoardChart } from './capabilities/workspace'
 import { resolveDeictic, screenDeicticOps, screenUnnamedTargets, pickedChoice, chartRefOf, selectedChart, chartNameWord, clausesNameDifferentCharts, targetTickerConflict, lowerTickerCandidates, TARGET_CHECK_FAILED, timeframeSetOf, chartsNamedBy, changeWordsOf, pointsAtClick, wordsNameASet, wordsNameAChart, wordsGroundWrites, anaphorsOnSubject, targetTickers } from './deixis'
@@ -116,6 +116,25 @@ registerBuiltins()
 // (H-RDR-1) F5's "all charts" check reads "every chart less the exclusions" as the set the words name (indicatorAuthoring)
 // …and (C2 family) "all the daily charts": the charts on that timeframe (deixis.timeframeSetOf) are a set the words name too
 setExceptSetReader((text, charts, sel) => everyExceptSet(text, charts, sel) || timeframeSetOf(text, charts))
+// (AUDIT-2 B1, 12-09) F5's "the plural is the plan's other changes": the adds must be identified by the words on their own (the
+// unnamed rail with the count set aside); unset in indicatorAuthoring = never identified (F5 asks, as before)
+// IDENTIFIED BY THE WORDS (AUDIT-2 B1: "named, a position the spatial rail checks, or the subject"): the unnamed rail passes these ops
+// with the stated count set aside, or the positions the words state (spatialConstraints.allowed) place every op's chart. Fail closed.
+function wordsIdentify(host, ops, text, { subject = null, context = null, pickedRefs = [] } = {}) {
+  try {
+    if (!(ops || []).length) return true
+    if (!screenUnnamedTargets({ host, ops, text, context, pickedRefs, getTargetKind, getCapability, subject, ignoreCount: true })) return true
+    const allowed = spatialConstraints(String(text || ''), host?.charts?.list?.() || [], selectedChart(host), { subject })?.allowed
+    if (!allowed?.size) return false
+    return ops.every(o => {
+      const cap = getCapability(o?.action)
+      const kind = cap && !cap.query ? getTargetKind(cap.target) : null
+      const snap = kind ? (kind.list(host) || []).find(x => x.ref === o.target) : null
+      return !!snap && allowed.has(chartRefOf(kind, snap))
+    })
+  } catch { return false }
+}
+setAddsIdentifiedReader((host, ops, text) => wordsIdentify(host, ops, text))
 
 // ⛔ Charts operator P1 hardening: a model QUESTION's choices become buttons. Only a non-empty string, or an
 // object with a non-empty string `label` (NL-1: plus a context `ref`, translated back to a real target), ever
@@ -2641,6 +2660,8 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       },
       deictic: (ops) => screenDeicticOps({ host, ops, text, getTargetKind, getCapability, parse: fastParse, subject: subject() }),
       unnamed: (ops) => screenUnnamedTargets({ host, ops, text, context, pickedRefs, getTargetKind, getCapability, subject: subject() }),
+      // (AUDIT-2 B1) are these ops identified by the words on their own (the stated count set aside)?
+      identified: (ops) => wordsIdentify(host, ops, text, { subject: subject(), context, pickedRefs }),
       spatial: (ops) => checkSpatialConstraints({ host, ops, text, pickedRefs, getTargetKind, getCapability, subject: subject() }),
       // ⭐ AUDIT ruling (11-13): a ticker the words name as the TARGET outranks the only chart, the click and "the one left". A word NOT
       // in capitals counts as a ticker only when the client knows it as one: a board symbol, or the ticker search's own verdict
@@ -4137,7 +4158,10 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       if (!nl1 && disposition === 'propose' && explicitIndicatorCreate(screened.ops)) { mark('deescalate', 'explicit-create'); disposition = 'apply' }
       let unnamed = onSubject ? null : rails.unnamed(screened.ops)
       // A2 (structural): a stated count ("both") that ONE action of the plan covers exactly is not a mismatch (railStructure)
-      if (unnamed?.propose && unnamed.count && countCovered(unnamed.count, screened.ops, chartOfOp)) { mark('unnamed', 'count-covered'); unnamed = null }
+      // (AUDIT-2 B1, 12-09) ONLY the covered action's ops: every other op is judged on its own by the same rail, the count set aside
+      // ("set both top charts to weekly" + an RSI on a chart the words never identify stays carded)
+      const covering = unnamed?.propose && unnamed.count ? countCovered(unnamed.count, screened.ops, chartOfOp) : null
+      if (covering && rails.identified(screened.ops.filter(o => o?.action !== covering))) { mark('unnamed', 'count-covered'); unnamed = null }
       if (unnamed?.ask) unnamed.ask = dropExcluded(unnamed.ask)
       if ((unnamed?.ask || (unnamed?.propose && disposition === 'apply')) && (challengeKept || await challenge(unnamed.ask ? 'unnamed:ask' : 'unnamed:card', RAIL_FINDING.unnamed))) unnamed = null
       if (unnamed?.ask && askEveryExcept(disposition)) return

@@ -113,7 +113,10 @@ export function countCovered(count, ops, chartOf) {
     set.add(String(c))
     by.set(o.action, set)
   }
-  return [...by.values()].some(set => set.size === count)
+  // (AUDIT-2 B1, 12-09) the action whose charts the count covers, or null: the count excuses ONLY that action's ops; every
+  // other op must be identified by the words on its own (the caller judges them with the unnamed rail, count aside)
+  for (const [action, set] of by) if (set.size === count) return action
+  return null
 }
 
 /**

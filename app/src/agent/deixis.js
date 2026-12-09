@@ -1235,7 +1235,7 @@ function clickFits(said, charts, sel) {
   return said.some(w => { const parts = w.split('-'); return charts.some(c => c.ref === sel && c.position && parts.every(p => c.position.split('-').includes(p))) })
 }
 
-export function screenUnnamedTargets({ host, ops, text, context = null, pickedRefs = [], getTargetKind, getCapability, subject = null }) {
+export function screenUnnamedTargets({ host, ops, text, context = null, pickedRefs = [], getTargetKind, getCapability, subject = null, ignoreCount = false }) {
   if (pointsAtChart(text, { chartOp: true, charts: host?.charts?.list?.() || [] })) return null
   // an ANSWER to the model's question is read with the words that question was about (`context`)
   const words = context ? `${text} ${context}` : String(text || '')
@@ -1262,7 +1262,7 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   // ⭐ PACKAGE 3: "apply it to my other chart" on a board of TWO — the other chart is the one the plan does NOT read from
   // (a copy's `from`) and does not already carry what it adds; then the member named it
   if (targets.size === 1 && otherChartMeant(words, charts, [...targets.keys()][0], ops)) return null
-  const many = MANY_COUNT.exec(words)
+  const many = ignoreCount ? null : MANY_COUNT.exec(words)
   if (many) {
     const count = many[1] ? 2 : many[2] ? (COUNT_WORDS[many[2].toLowerCase()] || Number(many[2])) : null
     return count && count !== targets.size

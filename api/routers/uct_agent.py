@@ -779,6 +779,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
                                  reroute=body.reroute,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
+                                 repair_admin=user.get("role") == "admin",
                                  headline=headline, answer_only=answer_only, v2=v2, ref_targets=body.refTargets,
                                  **({"items": True} if _ledger_items(user, body.ledger) else {}))
     except budget.BudgetRefused as e:

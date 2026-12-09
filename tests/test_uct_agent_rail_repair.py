@@ -54,7 +54,8 @@ def test_config_serves_rail_repair_to_admins_only_and_only_while_on(monkeypatch)
 def test_flag_on_a_default_path_repair_reaches_the_model_as_a_validation_error(monkeypatch):
     monkeypatch.setenv(turn.RAIL_REPAIR_ENV, "1")
     c = caller_of(_resp(env("apply", ops=[GOOD])))
-    out = run(c, reroute=True, repair={"errors": ["UCT could not match a position the request states."], "plan": [GOOD]})
+    out = run(c, reroute=True, repair={"errors": ["UCT could not match a position the request states."], "plan": [GOOD]},
+              repair_admin=True)
     assert "UCT could not match a position" in _sent(c)
     assert out["usage"]["repaired"] == "browser"
     assert len(c.calls) == 1                                         # the repair is the reroute call itself: never a further round
@@ -89,3 +90,44 @@ def test_config_serves_revert_exception_to_admins_only_independent_of_rail_repai
     cfg = router.agent_config(user={"id": 1, "role": "admin"})
     assert cfg["revert_exception"] is True and "rail_repair" not in cfg
     assert "revert_exception" not in router.agent_config(user={"id": 2, "role": "member"})
+
+
+# ── AUDIT-2 N1 (12-09): the server enforces the admin-only serving: a member's hand-made repair is ignored ──
+def test_flag_on_a_members_repair_is_ignored_exactly_as_with_the_flag_off(monkeypatch):
+    monkeypatch.setenv(turn.RAIL_REPAIR_ENV, "1")
+    for kw in ({}, {"repair_admin": False}):
+        c = caller_of(_resp(env("apply", ops=[GOOD])))
+        out = run(c, reroute=True, repair={"errors": ["UCT could not match a position the request states."], "plan": [GOOD]}, **kw)
+        assert "UCT could not match a position" not in _sent(c)
+        assert out["usage"].get("repaired") is None
+
+
+def test_the_router_passes_repair_admin_from_the_users_role(monkeypatch):
+    """the turn route (not the browser) decides who may repair: admin -> True, a paid member -> False"""
+    from tests.test_uct_agent import ADMIN, MEMBER
+    from api.routers import uct_agent as rx
+    from api.services.uct_agent import store
+    from api.services import daily_counters
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api.middleware.auth_middleware import get_current_user_with_plan
+    monkeypatch.setenv("UCT_AGENT_MEMBERS_ENABLED", "1")
+    monkeypatch.setenv(turn.RAIL_REPAIR_ENV, "1")
+    monkeypatch.setattr(rx, "is_paid_user", lambda u: True)
+    monkeypatch.setattr(rx, "_et_day", lambda: "2026-10-07")
+    seen = []
+
+    def fake(**kw):
+        seen.append(kw.get("repair_admin"))
+        return {"envelope": env("answer", reply="hi"), "usage": {}, "title": None}
+    monkeypatch.setattr(turn, "run_turn", fake)
+    for user, want in ((ADMIN, True), (MEMBER, False)):
+        daily_counters.clear()
+        store._reset_for_tests()
+        app = FastAPI()
+        app.include_router(rx.router)
+        app.dependency_overrides[get_current_user_with_plan] = lambda u=user: u
+        r = TestClient(app).post("/api/agent/turn", json={"message": "hi", "context": CTX})
+        assert r.status_code == 200, r.text
+        assert seen[-1] is want
+    daily_counters.clear()

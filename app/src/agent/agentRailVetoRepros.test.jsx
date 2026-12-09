@@ -103,35 +103,43 @@ describe('A1: tickers the plan puts into a LIST the words name are a list reques
 })
 
 // ── A2 ──
-const A2 = 'set both top charts to weekly and put an RSI on the right bottom one'
+// (AUDIT-2 B1, 12-09) the stated count excuses ONLY the action it covers; the add on another chart must be identified by the words on
+// its own (named / a place the readers read / the subject — useAgent.wordsIdentify). The readers read "the bottom right chart"; they
+// do NOT read the reversed "right bottom" (no reader has that order: a KNOWN-GAP, pinned below — teaching it is a phrase change).
+const A2 = 'set both top charts to weekly and put an RSI on the bottom right chart'
+const A2_RB = 'set both top charts to weekly and put an RSI on the right bottom one'
 const A2_OPS = [TF('c1', 'W'), TF('c2', 'W'), RSI('c4')]
-describe('A2: a plural the plan\'s other chart changes cover is theirs, not the add\'s or the whole plan\'s', () => {
-  it('v1: both top charts weekly, the RSI on the right bottom one; no question, no card', async () => {
+const optsA = (m, id) => JSON.stringify(m.board.state.widgets.find(x => x.id === id)?.opts || null)
+describe('A2: a plural the plan’s other chart changes cover is theirs, not the add’s or the whole plan’s', () => {
+  it('v1: both top charts weekly, the RSI on the bottom right chart; no question, no card', async () => {
     const m = await playV1('FOUR', [[A2, A2_OPS]])
     const s = last(A2)
     expect(s, s).not.toMatch(/Which two charts|You said 2 charts/)
     expect([tfOf(m, 'c1'), tfOf(m, 'c2'), tfOf(m, 'c3')]).toEqual(['W', 'W', null])
-    expect(rsiOn(m, 'c4')).toBe(true)
+    expect(optsA(m, 'c4')).not.toBe(optsA(m, 'c3'))                                       // the RSI landed on c4 (c3 untouched)
     expect(screen.queryAllByTestId('agent-proposal').length).toBe(0)
   }, 60000)
   it('v2: the same (the turn no longer ends with nothing planned)', async () => {
     const m = await playV2('FOUR', [[A2, A2_OPS]])
     expect(last(A2)).not.toMatch(/Which two charts/)
     expect([tfOf(m, 'c1'), tfOf(m, 'c2')]).toEqual(['W', 'W'])
-    expect(rsiOn(m, 'c4')).toBe(true)
+    expect(optsA(m, 'c4')).not.toBe(optsA(m, 'c3'))
   }, 60000)
+  it('KNOWN-GAP (v1 + v2): "…the RIGHT BOTTOM one" — no reader reads that order, so the add is not identified: asked, nothing written', async () => {
+    for (const play of [playV1, playV2]) {
+      const m = await play('FOUR', [[A2_RB, A2_OPS]])
+      expect(last(A2_RB)).toMatch(/Which two charts|You said 2 charts|check this first|Which chart/)
+      expect([tfOf(m, 'c1'), tfOf(m, 'c2')]).toEqual([null, null])
+      expect(optsA(m, 'c4')).toBe(optsA(m, 'c3'))
+      cleanup()
+    }
+  }, 120000)
   // (unit: a panel sentence of this shape is taken by the instant path before any plan; F5 itself is judged directly)
   const host2 = { charts: { list: () => [{ ref: 'c1', symbol: 'NVDA', label: 'Chart (NVDA)' }, { ref: 'c2', symbol: 'AMD', label: 'Chart (AMD)' }] } }
   it('SAFETY (F5 unit): "an RSI on both charts" with the add on only ONE of the charts the plan changes is still asked', () => {
     const r = screenModelOps(host2, [RSI('c1'), TF('c1', 'W'), TF('c2', 'W')], 'put an RSI on both charts and make them weekly')
     expect(r.ask?.text).toBe('Which two charts should it go on?')
     expect(r.ops).toEqual([])
-  })
-  it('F5 unit: the plural the OTHER changes cover is theirs (A2 shape on two charts + a third)', () => {
-    const host4 = { charts: { list: () => ['c1', 'c2', 'c3', 'c4'].map(ref => ({ ref, symbol: ref, label: ref })) } }
-    const r = screenModelOps(host4, A2_OPS, A2)
-    expect(r.ask).toBeUndefined()
-    expect(r.ops.length).toBe(3)
   })
 })
 
@@ -342,4 +350,33 @@ describe('exclusion gate: the left-out line names the chart and survives Apply',
     expect(excludedLine([TF('zz', 'W')], [], C)).toBe('I left part of this out: it would have changed a chart your request leaves alone, so that part isn’t on the card.')
     for (const t of [excludedLine([TF('c4', 'W')], [], C), excludedLine([TF('zz', 'W')], [], C)]) expect(t).not.toMatch(/nothing has changed/i)
   })
+})
+
+// ── AUDIT-2 B1 (12-09, NO-GO on 7cd3af04): the stated count excuses ONLY the ops it covers. "set both top charts to weekly" with a
+// plan that ALSO writes a chart the words never identify (c4, bottom right) is asked or carded, and nothing is written — on v1 (the
+// unnamed count card, railStructure.countCovered) and v2 (F5, indicatorAuthoring.pluralIsOthers). A2's correct plan (above) runs.
+const B1 = 'set both top charts to weekly'
+const SCALE = (c) => ({ action: 'chart.setScale', target: c, args: { scale: 'log' } })
+const optsOf = (m, id) => JSON.stringify(m.board.state.widgets.find(x => x.id === id)?.opts || null)
+const askedOrCarded = (s) => /Which two charts|You said 2 charts|check this first|Which chart do you mean|name the ones you mean/i.test(s) || screen.queryAllByTestId('agent-proposal').length > 0
+const nothingWritten = (m) => {
+  expect([tfOf(m, 'c1'), tfOf(m, 'c2'), tfOf(m, 'c3'), tfOf(m, 'c4')]).toEqual([null, null, null, null])
+  expect(optsOf(m, 'c4')).toBe(optsOf(m, 'c3'))                                            // c4's settings: untouched (as c3's)
+}
+describe('AUDIT-2 B1: the count excuses only the ops it covers', () => {
+  it('v1, count card (countCovered): both top weekly + a log scale on c4 the words never name → asked or carded, nothing written', async () => {
+    const m = await playV1('FOUR', [[B1, [TF('c1', 'W'), TF('c2', 'W'), SCALE('c4')]]])
+    expect(askedOrCarded(last(B1)), last(B1)).toBe(true)
+    nothingWritten(m)
+  }, 60000)
+  it('v1, AUDIT-2 P1: both top weekly + an RSI on c4 → asked or carded, nothing written (c4 untouched)', async () => {
+    const m = await playV1('FOUR', [[B1, [TF('c1', 'W'), TF('c2', 'W'), RSI('c4')]]])
+    expect(askedOrCarded(last(B1)), last(B1)).toBe(true)
+    nothingWritten(m)
+  }, 60000)
+  it('v2 (F5, pluralIsOthers): the same P1 plan → asked, nothing written (c4 untouched)', async () => {
+    const m = await playV2('FOUR', [[B1, [TF('c1', 'W'), TF('c2', 'W'), RSI('c4')]]])
+    expect(askedOrCarded(last(B1)), last(B1)).toBe(true)
+    nothingWritten(m)
+  }, 60000)
 })
