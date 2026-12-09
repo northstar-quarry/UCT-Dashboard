@@ -38,7 +38,8 @@ MARK_KEYS = ("id", "area", "type", "role", "label", "tag", "priority", "status",
 PAYLOAD_KEYS = ("engine", "version", "ui_version", "ticker", "asof", "window", "bars", "read_line", "trend_state",
                 "cycle_now", "candle_now", "notes", "card", "budget", "series", "areas", "validated")
 OPTIONAL_PAYLOAD_KEYS = ("requested", "built_s", "debug", "notice", "context",   # context: v6/context.py (pipeline)
-                         "plan")                                                 # plan: v6/plan.py (compose, after the areas)
+                         "plan",                                                 # plan: v6/plan.py (compose, after the areas)
+                         "facts")                                                # facts: v6/facts.py (r19 B1 fact row)
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -281,6 +282,17 @@ def validate(payload) -> list:
                     p += ["card.%s: %s" % (k, x) for x in C.check(s)]
     if payload.get("plan") is not None:
         p += ["plan: %s" % x for x in validate_plan(payload["plan"])]
+    fa = payload.get("facts")
+    if fa is not None:                            # r19 B1: the fact row's words pass the same guard as every member text
+        items = fa.get("items") if isinstance(fa, dict) else None
+        if not isinstance(items, list):
+            p.append("facts.items must be a list")
+        else:
+            for it in items:
+                if not (isinstance(it, dict) and isinstance(it.get("key"), str) and isinstance(it.get("text"), str)):
+                    p.append("facts item %r" % (it,))
+                else:
+                    p += ["facts.%s: %s" % (it["key"], x) for x in C.check(it["text"])]
     try:                                          # the router returns this dict through a JSON encoder
         json.dumps(payload, allow_nan=False)
     except (TypeError, ValueError) as e:

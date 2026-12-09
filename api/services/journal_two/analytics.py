@@ -1658,8 +1658,11 @@ def _options_section(
         win_rate = (wins / len(decided)) if decided else None
         rs_valid = [r for r in rs if r is not None]
         avg_r = (sum(rs_valid) / len(rs_valid)) if rs_valid else None
-        sum_wins = sum(p for p in pnls if p > 0)
-        sum_losses = abs(sum(p for p in pnls if p < 0))
+        # The one profit factor (journal_two.measures._profit_factor): a win or a loss is the
+        # trade's STORED result, a breakeven is on neither side. (It was the sign of the amount,
+        # so a scratch the member marked breakeven fed one side.)
+        sum_wins = sum(p for p, res in zip(pnls, results) if res == "Win" and p > 0)
+        sum_losses = abs(sum(p for p, res in zip(pnls, results) if res == "Loss" and p < 0))
         if sum_losses == 0:
             profit_factor = None if sum_wins == 0 else float("inf")
         else:

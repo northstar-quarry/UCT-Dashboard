@@ -761,6 +761,17 @@ MEASURES = ("count", "pct", "net", "ratio", "median", "mean")
 WEIGHTS = ("market_cap", "volume")
 STATS = ("median", "mean")
 MAX_CONDS = 8
+#: (owner 2026-12-09: "top-performing theme on the day … the column would list which theme") a column whose answer is
+#: a NAME: the top / bottom sector, industry, theme or stock by a score, each session.
+PICKS = ("top", "bottom")
+PICK_GROUPS = CATEGORIES + ("stock",)
+PICK_STATS = ("median", "mean", "pct", "count")
+PICK_MAX = 5
+#: a group with fewer stocks than this that day is not ranked (a 1-stock theme up 30% is not "the top theme")
+PICK_MIN_SIZE = 3
+#: (owner 2026-12-09) how a number is SHOWN: a ✓ / ✗ against a threshold, or the member's own words for ranges.
+#: Presentation only (`_PRESENTATION_KEYS`): the history behind it is the same number.
+MAX_BANDS = 6
 
 
 class RuleError(ValueError):
@@ -896,12 +907,14 @@ def validate(rule) -> dict:
     if not isinstance(rule, dict):
         raise RuleError("a rule must be an object")
     measure = rule.get("measure", "count")
-    if measure not in MEASURES:
-        raise RuleError("measure is count, pct, net, ratio, median or mean")
+    if measure not in MEASURES + PICKS:
+        raise RuleError("measure is count, pct, net, ratio, median, mean, top or bottom")
     universe = rule.get("universe") or "uct"
     if universe not in UNIVERSES:
         raise RuleError(f"universe is one of {', '.join(UNIVERSES)}")
     budget = [0]
+    if measure in PICKS:
+        return _validate_pick(rule, measure, universe, budget)
     if measure in STATS:
         # (owner 2026-12-06) "the median stock's % change": `of` the term, optionally only where `when`
         out = {"measure": measure, "of": _check_term(rule.get("of"))}
@@ -929,7 +942,151 @@ def validate(rule) -> dict:
     # (owner 2026-12-05) the member's own "good when": kept only when they chose it; else it is read off the rule
     if rule.get("better") in BETTER:
         out["better"] = rule["better"]
+    if rule.get("show") is not None:
+        out["show"] = _check_show(rule["show"])
     return out
+
+
+def _check_show(s) -> dict:
+    """{"check": [op, X]} → ✓ when the value op X, else ✗; {"bands": [[X, words], …], "else": words} → the words of
+    the first band the value is under (ascending X), else the `else` words."""
+    if not isinstance(s, dict):
+        raise RuleError("show is a check or bands")
+    if "check" in s:
+        v = s["check"]
+        if not (isinstance(v, list) and len(v) == 2 and v[0] in OPS):
+            raise RuleError("check is [op, number]")
+        return {"check": [v[0], _num(v[1], "check")]}
+    if "bands" in s:
+        bands = s["bands"]
+        if not (isinstance(bands, list) and 1 <= len(bands) <= MAX_BANDS):
+            raise RuleError(f"bands is 1-{MAX_BANDS} [number, words] pairs")
+        out = []
+        for b in bands:
+            if not (isinstance(b, list) and len(b) == 2 and isinstance(b[1], str) and b[1].strip()):
+                raise RuleError("a band is [number, words]")
+            out.append([_num(b[0], "band"), " ".join(b[1].split())[:24]])
+        out.sort(key=lambda b: b[0])
+        rest = " ".join(str(s.get("else") or "").split())[:24]
+        if not rest:
+            raise RuleError("bands need the words for values above the last band (else)")
+        return {"bands": out, "else": rest}
+    raise RuleError("show is a check or bands")
+
+
+def shown(rule: dict, value) -> Optional[str]:
+    """The value as the rule's `show` words ("✓", "✗", "Risk-on"), or None when it is shown as a number."""
+    s = rule.get("show")
+    if not s or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return None
+    if "check" in s:
+        op, x = s["check"]
+        return "✓" if bool(OPS[op](value, x)) else "✗"
+    for upper, words in s["bands"]:
+        if value < upper:
+            return words
+    return s["else"]
+
+
+def _validate_pick(rule: dict, measure: str, universe: str, budget: list) -> dict:
+    """{"measure": "top"|"bottom", "group": sector|industry|theme|stock, "stat": median|mean|pct|count,
+    "of": term (median / mean, and a stock's own score), "when": cond (pct / count: the share / number of the group's
+    stocks meeting it; median / mean / stock: only those stocks), "n": 1-5}."""
+    group = rule.get("group")
+    if group not in PICK_GROUPS:
+        raise RuleError("group is sector, industry, theme or stock")
+    out: dict = {"measure": measure, "group": group}
+    if group == "stock":
+        out["of"] = _check_term(rule.get("of"))
+    else:
+        stat = rule.get("stat") or ("median" if rule.get("of") is not None else "pct")
+        if stat not in PICK_STATS:
+            raise RuleError("stat is median, mean, pct or count")
+        out["stat"] = stat
+        if stat in STATS:
+            out["of"] = _check_term(rule.get("of"))
+        elif rule.get("when") is None:
+            raise RuleError(f"a {stat} needs a when")
+    if rule.get("when") is not None:
+        out["when"] = _check_cond(rule["when"], budget)
+    n = rule.get("n", 1)
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= PICK_MAX:
+        raise RuleError(f"n is 1-{PICK_MAX}")
+    if n != 1:
+        out["n"] = n
+    if rule.get("within") is not None:
+        out["within"] = _check_within(rule["within"])
+    if universe != "uct":
+        out["universe"] = universe
+    if rule.get("among") is not None:
+        out["among"] = _check_cond(rule["among"], budget)
+    return out
+
+
+def pick(rule: dict, fr, lv, ctx: Ctx, have: np.ndarray, tickers=None):
+    """A top / bottom rule's answer: the names, comma-joined: str | None for one frame (`have` = stocks), or a list
+    per day for a block (`have` = stocks × days). Ties keep the vocabulary / ticker order."""
+    one = np.ndim(have) == 1
+    have2 = have[:, None] if one else have
+    shp = have2.shape
+
+    def as2(a):
+        a = np.asarray(a, dtype=np.float64)
+        if a.ndim == 0:
+            return np.full(shp, float(a))
+        return np.broadcast_to(a[:, None] if a.ndim == 1 else a, shp)
+    sign = 1.0 if rule["measure"] == "top" else -1.0
+    n = int(rule.get("n", 1))
+    group = rule["group"]
+    with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        hit = as2(_mask(rule["when"], fr, lv, ctx)) > 0.5 if rule.get("when") else None
+        if group == "stock":
+            vals = as2(_term(rule["of"], fr, lv, ctx))
+            ok = have2 & ~np.isnan(vals)
+            if hit is not None:
+                ok &= hit
+            scores = np.where(ok, vals, np.nan)
+            labels = list(tickers if tickers is not None else ctx.tickers or [])
+        else:
+            stat = rule["stat"]
+            codes = np.asarray(lv[_LI[f"{group}_code"]], dtype=np.float64)
+            codes = codes[:, -1] if codes.ndim == 2 else codes
+            labels = list((ctx.vocab or {}).get(group) or [])
+            vals = as2(_term(rule["of"], fr, lv, ctx)) if stat in STATS else None
+            scores = np.full((len(labels), shp[1]), np.nan)
+            for code in np.unique(codes[~np.isnan(codes)]).astype(int):
+                if not 0 <= code < len(labels):
+                    continue
+                rows = codes == code
+                pop = have2[rows]
+                size = pop.sum(axis=0)
+                if stat in STATS:
+                    sel = pop & ~np.isnan(vals[rows])
+                    if hit is not None:
+                        sel &= hit[rows]
+                    m = np.where(sel, vals[rows], np.nan)
+                    s = np.nanmedian(m, axis=0) if stat == "median" else np.nanmean(m, axis=0)
+                else:
+                    k = (hit[rows] & pop).sum(axis=0).astype(np.float64)
+                    s = k if stat == "count" else 100.0 * k / np.maximum(size, 1)
+                scores[code] = np.where(size >= PICK_MIN_SIZE, s, np.nan)
+    if not labels or scores.shape[0] == 0:
+        return None if one else [None] * shp[1]
+    key = np.where(np.isnan(scores), np.inf, -sign * scores)
+    take = min(n, key.shape[0])
+    if take < key.shape[0]:
+        part = np.argpartition(key, take - 1, axis=0)[:take]          # the best `take` per day, unordered
+    else:
+        part = np.broadcast_to(np.arange(key.shape[0])[:, None], key.shape)
+    out = []
+    for d in range(shp[1]):
+        idx = part[:, d]
+        col = key[idx, d]
+        order = np.lexsort((idx, col))                               # by score, ties by vocabulary / ticker order
+        names = [labels[idx[j]] for j in order if np.isfinite(col[j])]
+        out.append(", ".join(names) if names else None)
+    return out[0] if one else out
 
 
 # ── which way is good, and when the line starts (owner 2026-12-05) ────────────────────────────────
@@ -972,7 +1129,7 @@ def better_of(rule: dict) -> str:
     """"higher" or "lower": the member's choice, else read off the rule. A net (strong minus weak) reads higher."""
     if rule.get("better") in BETTER:
         return rule["better"]
-    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS or not rule.get("when"):
+    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS + PICKS or not rule.get("when"):
         return "higher"
     return "lower" if _lean(rule["when"]) < 0 else "higher"
 
@@ -1078,7 +1235,7 @@ def _start_epoch(session_date: str, minutes: int = LATE_START_MIN) -> float:
 
 
 #: what the member reads it as, not what it counts: flipping "Good when" keeps the same values (and history)
-_PRESENTATION_KEYS = ("better",)
+_PRESENTATION_KEYS = ("better", "show")
 
 
 def rule_key(rule: dict) -> str:
@@ -1329,6 +1486,8 @@ def evaluate(rule: dict, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> 
         return {"value": None, "count": 0, "of": 0}
     if have.any() and _unknown_field(rule, fr, lv, ctx, have):
         return {"value": None, "count": 0, "of": 0}
+    if rule["measure"] in PICKS:
+        return {"value": pick(rule, fr, lv, ctx, have), "count": int(have.sum()), "of": int(have.sum())}
     return _measure(rule, fr, lv, ctx, have)
 
 
@@ -1700,8 +1859,46 @@ def _say_cond(c: dict) -> str:
 
 
 def readback(rule: dict) -> str:
-    out = _readback(rule)
-    return out[:-1] + f", split by {rule['by']}." if rule.get("by") else out
+    out = _readback_pick(rule) if rule.get("measure") in PICKS else _readback(rule)
+    out = out[:-1] + f", split by {rule['by']}." if rule.get("by") else out
+    return out[:-1] + _say_show(rule["show"]) + "." if rule.get("show") else out
+
+
+def _say_show(s: dict) -> str:
+    if "check" in s:
+        op, x = s["check"]
+        return f", shown as ✓ when it {_OP_WORDS[op]} {_fmt_num(x)} (else ✗)"
+    parts = [f"{w} under {_fmt_num(x)}" for x, w in s["bands"]]
+    return f", shown as {', '.join(parts)}, else {s['else']}"
+
+
+def _readback_pick(rule: dict) -> str:
+    """"Each minute, the top theme by the median of the % change from yesterday's close to price now (at least 3
+    stocks)." """
+    u = rule.get("universe") or "uct"
+    pop = "stocks" if u == "uct" else f"{UNIVERSE_LABEL[u]} stocks"
+    n = int(rule.get("n", 1))
+    word = rule["measure"]
+    group = rule["group"]
+    many = {"industry": "industries"}.get(group, group + "s")
+    head = f"the {word} {n} {many}" if n > 1 else f"the {word} {group}"
+    when = _say_cond(rule["when"]) if rule.get("when") else None
+    among = f", among {pop} where {_say_cond(rule['among'])}" if rule.get("among") else (
+        f", among {pop}" if u != "uct" else "")
+    if group == "stock":
+        by = f"by {_say_term(rule['of'])}"
+        only = f", counting only stocks where {when}" if when else ""
+        return f"Each minute, {head} {by}{among}{only}."
+    stat = rule["stat"]
+    if stat in STATS:
+        by = f"by the {stat} of {_say_term(rule['of'])} across its stocks"
+        if when:
+            by += f" where {when}"
+    elif stat == "pct":
+        by = f"by the % of its stocks where {when}"
+    else:
+        by = f"by the number of its stocks where {when}"
+    return f"Each minute, {head} {by}{among} (at least {PICK_MIN_SIZE} stocks)."
 
 
 def _readback(rule: dict) -> str:
@@ -1892,6 +2089,17 @@ Grammar:
     among: narrows the stocks first (a sector, a market-cap band); pct, median, ranks are then out of those stocks.
     W: one of the member's own lists or saved scans, by id, from the list below: {"list": ID} or {"scan": ID}.
     by: split the metric into one bar per sector / industry / theme ("… by sector", "per theme").
+  A NAME answer ("which theme is strongest today", "weakest sector", "top 3 stocks by relative volume"):
+    {"measure": "top"|"bottom", "group": "sector"|"industry"|"theme"|"stock", "stat": S, "of": term, "when": cond,
+     "n": 1-5 (how many names, default 1), "universe"/"among"/"within" as above}
+    group sector / industry / theme: ranked by S: "median"|"mean" of `of` across its stocks (`when` optional: only
+      those stocks), or "pct"|"count" = the % / number of its stocks where `when`. "Top theme" with no score named =
+      median of change_pct prev_close→price. Groups with fewer than 3 stocks are skipped.
+    group stock: ranked by `of` itself (no stat); `when` optional (only those stocks).
+  show (optional, on any number answer): how the number is displayed
+    {"check": [op, X]} = ✓ when the value op X, else ✗ ("check mark when more than 60% are above the 50-day")
+    {"bands": [[X1, "words"], [X2, "words"]], "else": "words"} = the words of the first band the value is below
+      (ascending X), else the else words ("Risk-off under 40, Neutral under 60, else Risk-on")
   cond := {"all":[cond,...]} | {"any":[cond,...]} | {"not":cond} | {"cmp":[term, op, term]}   op: ">" ">=" "<" "<="
         | {"is":["sector"|"industry"|"theme", [NAME, ...]]} (names from the lists below; a word like "semiconductor"
           matches every industry containing it)

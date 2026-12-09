@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from . import common as C
+from . import facts as F
 from . import contract as K
 
 AREA = "pattern"
@@ -2309,7 +2310,7 @@ def best_setup(S, cur: Optional[Pattern], ema21: list, sw: list) -> Optional[dic
             light = vr is not None and vr < BO_VOL
             why = "Closed over the %s pivot%s%s." % (C.px(cur.pivot), (" on %.1fx volume" % vr) if vr else "",
                                                      " (light volume)" if light else "")
-            cands.append({"rank": 1, "k": j, "name": "Breakout", "why": why, "trigger": S.h[j],
+            cands.append({"rank": 1, "k": j, "name": "Breakout", "why": why, "trigger": S.h[j], "pivot": cur.pivot,
                           "invalid": max(S.l[j], cur.pivot * (1 - FAIL_CUT)), "light": light})
         # UnR: undercut a swing low that held for 5+ sessions (or the base low) and closed back over it
         refs = [("swing low", p, kk) for kk, p in lows if kk < j - 4]
@@ -2963,12 +2964,23 @@ def _pivot_mark(S, ctx, p: Pattern, absorbed_prior: Optional[Pattern]) -> dict:
     if absorbed_prior is not None:
         extra.append("Prior base: %s, broke out %s." % (label(absorbed_prior).lower(),
                                                         _md(S, absorbed_prior.bk, ctx)))
+    # r19 B1 item 1: the breakout day's facts (volume vs the 50-day, close in range, gap over the pivot, RS line at a
+    # new high) and the pivot's state with the day it began (facts.py); the hover gets them last, the card all of them
+    bo = ps = None
+    if p.role == "bull":
+        bo = F.breakout(S, p.bk, p.pivot, F.rs_nh_dates(ctx.opts)) if p.bk is not None else None
+        ps = F.pivot_state(S, p.bk, p.pivot, p.state, p.fail_k)
+        if bo is not None:
+            extra.insert(0, F.breakout_text(bo, ref=ctx.asof))
     text = _fit(text, extra)
     word = "Pivot" if p.role == "bull" else "Breakdown"
+    since = (" since %s" % _md(S, S.idx()[ps["since"]], ctx)) if ps and ps.get("since") and ps["state"] != "active" else ""
     return K.mark(AREA, "pivot", "pivot", C.pivot_label(p.pivot), anchors=("pivot", S.t(p.k0)),
                   priority=PRIORITY["pivot"], status=STATUS.get(p.state, "active"),
-                  hover_title=("%s %s · %s" % (word, C.px(p.pivot), p.state))[:K.HOVER_TITLE_MAX], hover_text=text,
-                  detail={"state": p.state, "buy_zone": bz, "role": p.role, "pivot_d": S.t(p.pivot_k)},
+                  hover_title=("%s %s · %s%s" % (word, C.px(p.pivot), p.state, since))[:K.HOVER_TITLE_MAX],
+                  hover_text=text,
+                  detail={"state": p.state, "buy_zone": bz, "role": p.role, "pivot_d": S.t(p.pivot_k),
+                          "breakout": bo, "pivot_state": ps},
                   price=p.pivot, d0=S.t(max(p.pivot_k, S.n - 1 - PIVOT_STUB)), d1=None)
 
 
@@ -3018,6 +3030,10 @@ def _event_mark(S, ctx, e: dict) -> dict:
 
 def _setup_mark(S, ctx, x: dict) -> dict:
     d0 = S.t(x["k"])
+    bo = None
+    if x["name"] == "Breakout" and x.get("pivot") is not None:
+        # r19 B1 item 1: the breakout bar's own facts (facts.breakout), dated, in the card and the hover
+        bo = F.breakout(S, x["k"], x["pivot"], F.rs_nh_dates(ctx.opts))
     done = next((j for j in range(x["k"] + 1, S.n) if S.c[j] > x["trigger"]), None)
     if done is not None:
         text = "%s Confirmed by the close over %s on %s; a close under %s ends it." % (
@@ -3025,11 +3041,14 @@ def _setup_mark(S, ctx, x: dict) -> dict:
     else:
         text = "%s A close over %s confirms it; a close under %s ends it." % (x["why"], C.px(x["trigger"]),
                                                                              C.px(x["invalid"]))
+    if bo is not None:
+        more = F.breakout_text(dict(bo, vol_x=None), ref=ctx.asof).split(": ", 1)[-1]   # its volume is said
+        text = _fit(text, [more[0].upper() + more[1:]])
     return K.mark(AREA, "marker", "bull", x["name"], anchors=("setup", d0), priority=PRIORITY["setup"],
                   status="active", hover_title=("%s %s" % (x["name"], _md(S, x["k"], ctx)))[:K.HOVER_TITLE_MAX],
                   hover_text=text.strip()[:K.HOVER_TEXT_MAX], d0=d0, at="low",
                   detail={"trigger": C.rp(x["trigger"]), "invalid": C.rp(x["invalid"]), "p": C.rp(S.l[x["k"]]),
-                          "light_volume": bool(x.get("light"))})
+                          "light_volume": bool(x.get("light")), **({"breakout": bo} if bo is not None else {})})
 
 
 def _word_marker(S, ctx, k: int, word: str, role: str, pri: int, text: str) -> dict:

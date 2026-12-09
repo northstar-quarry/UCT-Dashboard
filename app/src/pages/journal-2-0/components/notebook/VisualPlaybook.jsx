@@ -83,6 +83,7 @@ export function buildPlaybookQuery({ setupChoice = '', outcome = '', timeframe =
 }
 
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
+export const LEFT_OUT = 'left out of your statistics'
 const rFmt = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}R`)
 
 function SliceStats({ stats }) {
@@ -151,6 +152,8 @@ function Card({ card }) {
           {OUTCOME_WORDS[card.outcome]}
           {primary ? ` · ${rFmt(primary.rMultiple)}` : ''}
           {card.trades.length > 1 ? ` · ${card.trades.length} trades` : ''}
+          {/* a trade the member left out of their statistics is shown, and is in none of the numbers above */}
+          {primary?.excluded ? ` · ${LEFT_OUT}` : ''}
         </p>
         <a className={styles.linkBtn} href={`/journal?j2tab=notebook&note=${encodeURIComponent(card.noteId)}`}>
           Open “{card.noteTitle || 'note'}”

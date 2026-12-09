@@ -200,6 +200,11 @@ export function createDeviceSource({ load = _load, current = () => _client, now 
       const c = current()
       try { return c?.packOf ? c.packOf(sym, String(tf)) : null } catch { return null }
     },
+    /** Diagnostics: the leader's minute feed, timed (client.liveTiming), or null; never loads the store. */
+    liveTiming() {
+      const c = current()
+      try { return c?.liveTiming ? Promise.resolve(c.liveTiming()).catch(() => null) : Promise.resolve(null) } catch { return Promise.resolve(null) }
+    },
     /** Diagnostics: the worker's rule for (sym, tf) (client.why); 'no-client' when the store never loaded; 'tf' for a
      *  timeframe the device does not serve (W / M: asked nothing, loads nothing). */
     why(sym, tf) {

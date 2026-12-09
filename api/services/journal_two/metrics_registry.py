@@ -168,7 +168,8 @@ def _consistency(ctx: Ctx) -> dict[str, Any]:
     pnls = [p for _d, p in daily]
     prof = sum(1 for p in pnls if p > 0)
     mean = sum(pnls) / n
-    stdev = (sum((p - mean) ** 2 for p in pnls) / n) ** 0.5 if n > 1 else None
+    # ONE DEFINITION: the sample spread (n - 1), as journal_two.measures' "Day P&L spread".
+    stdev = (sum((p - mean) ** 2 for p in pnls) / (n - 1)) ** 0.5 if n > 1 else None
     gross_profit = sum(p for p in pnls if p > 0)
     top = sorted(pnls, reverse=True)
     largest_share = (top[0] / gross_profit) if gross_profit > 0 else None
@@ -749,7 +750,7 @@ METRICS: dict[str, MetricDef] = {m.key: m for m in [
     MetricDef("consistency", "Consistency",
               "Profitable-day %, daily P&L volatility, and how much of your "
               "profit depends on your best day(s).", "discipline", _consistency),
-    MetricDef("risk_ratios", "Sharpe / Sortino / Calmar",
+    MetricDef("risk_ratios", "Sharpe / Sortino / Calmar (annualized)",
               "Institutional risk-adjusted return ratios on your daily equity "
               "returns (annualized).", "risk", _risk_ratios),
     MetricDef("payoff_kelly", "Payoff & Kelly",
