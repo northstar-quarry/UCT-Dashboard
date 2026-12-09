@@ -310,6 +310,7 @@ from api.routers import admin_twitter as admin_twitter_router
 from api.routers import admin_purge as admin_purge_router
 from api.routers import desk as desk_router
 from api.routers import admin_api_health as admin_api_health_router
+from api.routers import admin_stream_health as admin_stream_health_router
 from api.routers import admin_llm_usage as admin_llm_usage_router  # /admin/ai-spend: every Claude call, by feature
 from api.routers import indicator_demand as indicator_demand_router  # Create Indicator demand log + digest
 from api.services import llm_usage as _llm_usage
@@ -13173,6 +13174,7 @@ app.include_router(admin_twitter_router.router)
 app.include_router(admin_purge_router.router)
 app.include_router(desk_router.router)
 app.include_router(admin_api_health_router.router)
+app.include_router(admin_stream_health_router.router)   # GET /api/admin/stream-health (require_admin): #4354's switch-on read
 app.include_router(admin_llm_usage_router.router)
 app.include_router(admin_llm_usage_router.internal_router)  # PUSH_SECRET ingest from other services / sibling repos
 app.include_router(indicator_demand_router.router)  # demand log: member report + admin digest + worker trigger
