@@ -37,8 +37,8 @@ export const BUDGET = Object.freeze({
   phone: { sr: 2, trend: 1, pattern: 2, candle: 1, cycle: 2, gap: 2, global: 7 },
   // v6.13 (common.BUDGET["sens"]): how many marks an area shows at levels 1..5
   sens: {
-    sr: [2, 4, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
-    cycle: [2, 4, 6, 9, 14], gap: [1, 3, 3, 12, 50],
+    sr: [2, 3, 6, 9, 14], trend: [1, 2, 3, 5, 8], pattern: [1, 2, 3, 4, 6], candle: [1, 3, 5, 8, 14],
+    cycle: [2, 4, 6, 9, 14], gap: [1, 2, 3, 6, 50],     // r15 H13 (common.BUDGET["sens"])
   },
 })
 

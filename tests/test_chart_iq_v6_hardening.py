@@ -25,6 +25,9 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   H8  S/R levels keep their identity day to day (a level within max(0.5 ATR, 1%) <= 2% of yesterday's takes its id) and yesterday's level lost only on ranking stays while no hard rule kills it
   H8  a two-rail pattern keeps yesterday's name while today's rails still read it within the flat-threshold band
   N7  (r16) a flag's lower rail is drawn from the flag-high bar (the edge-triangle first-third rule is measured off)
+  H13 level 2 is its own S/R step (2 -> 3 -> 6) and the gap ladder climbs 3 -> 6 -> 50; an S/R level more than 50% from
+      the close is a level-4 mark
+  H14 a flat tape is fast and draws no trend line or pattern
   N11 (r16) a day-high call with a structural call within 0.25 ATR over it gives way to the structural one
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
@@ -770,3 +773,25 @@ def test_n7_rail_start_share_and_a_flag_rail_drawn_from_its_high():
         if d.get("name") in ("Flag", "Pennant", "Falling wedge", "High tight flag") and d.get("lines") and d.get("current"):
             top, bot = d["lines"][0], d["lines"][1]
             assert bot[0]["d"] >= top[0]["d"]                              # never left of the flag's high
+
+
+# ------------------------------------------------------------------------------------------------------------ H13 / H14
+
+def test_h13_ladders_step_and_a_far_level_is_level_four():
+    assert C.BUDGET["sens"]["sr"][:3] == [2, 3, 6] and C.BUDGET["sens"]["gap"] == [1, 2, 3, 6, 50]
+    near = [_lvl("support", 95.0 + i, "2025-01-02") for i in range(4)]
+    far = _lvl("resistance", 160.0, "2025-01-02")
+    ms = [dict(m, priority=90 - i) for i, m in enumerate(near)] + [dict(far, priority=99)]
+    compose.stamp_base_sens("sr", ms, 100.0)
+    by = {m["price"]: m["sens"] for m in ms}
+    assert by[160.0] == 4 and sorted(v for k, v in by.items() if k != 160.0) == [1, 1, 2, 3]
+
+
+def test_h14_a_flat_tape_is_fast_and_draws_no_line_or_pattern():
+    import time
+    bars = flat(n=300, close=10.0, rng=0.0)
+    t0 = time.time()
+    p = compose.analyze("SYN", bars=bars)
+    assert time.time() - t0 < 5.0 and p["validated"] is True
+    assert p["areas"]["trend"] == [] and not [m for m in p["areas"]["pattern"] if m["type"] in ("box", "w", "bowl")]
+    assert PA.flat_tape(C.build(bars), 100) and not PA.flat_tape(C.build(wave()), 100)

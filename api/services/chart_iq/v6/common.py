@@ -616,8 +616,10 @@ BUDGET = {
     # it shows at; 3 is the default and equals the pre-v6.13 read (the engine never trims at 3); 4-5 add the weaker
     # candidates the areas used to drop. Pattern counts the current shape + its pivot as one; gap: the key gaps by level
     # 3, the full Deepvue set by 5. The client caps an area at level 4-5 by these numbers (compose.level_cap).
-    "sens": {"sr": [2, 4, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
-             "cycle": [2, 4, 6, 9, 14], "gap": [1, 3, 3, 12, 50]},
+    # r15 H13: level 2 is its own step under level 3 (S/R 2 -> 3; it was 4, so L2 == L3 on most charts) and the
+    # gap ladder climbs 3 -> 6 -> 50 (the level-4 jump was 3 -> 12 key and hairline gaps at once)
+    "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
+             "cycle": [2, 4, 6, 9, 14], "gap": [1, 2, 3, 6, 50]},
 }
 SENS_LEVELS = 5               # the control: Off, 1..5
 SENS_DEFAULT = 3              # every area starts here; a mark without `sens` (an older payload) counts as this

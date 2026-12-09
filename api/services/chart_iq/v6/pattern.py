@@ -1517,6 +1517,8 @@ def _edge_lines(cx: _Ctx) -> Optional[Pattern]:
     end = n - 1
     if n < TL_LOOK[1] + TL_LBACK + 5:
         return None
+    if flat_tape(S, TL_LOOK[1] + TL_LBACK):
+        return None                                   # r15 H14: a flat tape has no triangle (and made this 200x slower)
     a0 = n - 1 - TL_LOOK[1]
     mask_all = _outliers(S, a0 - TL_LBACK, end)
     best = None
@@ -2467,6 +2469,17 @@ def _setup_mark(S, ctx, x: dict) -> dict:
                   hover_text=text.strip()[:K.HOVER_TEXT_MAX], d0=d0, at="low",
                   detail={"trigger": C.rp(x["trigger"]), "invalid": C.rp(x["invalid"]), "p": C.rp(S.l[x["k"]]),
                           "light_volume": bool(x.get("light"))})
+
+
+FLAT_TAPE = 0.005                # r15 H14: a window whose whole range is under 0.5% of the price is a flat tape
+
+
+def flat_tape(S, bars: int) -> bool:
+    """r15 H14: the last `bars` sessions trade inside FLAT_TAPE of the price (no structure to fit; every bar ties as a
+    pivot and the rail search went quadratic: 16.5 s on a flat series)."""
+    a = max(0, S.n - bars)
+    lo = min(S.l[a:])
+    return lo > 0 and max(S.h[a:]) / lo - 1 < FLAT_TAPE
 
 
 SAME_SPAN = 0.5                  # r16 N6: two shapes sharing half of the LONGER one's sessions are one base (a W inside

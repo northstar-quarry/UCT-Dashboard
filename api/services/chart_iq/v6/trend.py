@@ -1487,6 +1487,9 @@ def find(S, ctx, prev=None) -> dict:
     empty = {"marks": [], "note": None, "card": None, "now": None}
     if ctx.k - ctx.w0 + 1 < MIN_BARS:
         return empty                      # IPOs: too few bars on screen for ATR and swings to mean anything
+    lo = min(S.l[ctx.w0:])
+    if lo > 0 and max(S.h[ctx.w0:]) / lo - 1 < FLAT_TAPE:
+        return empty                      # r15 H14: a flat tape has no trend line (it drew two on a constant series)
     V, chosen = analyse(S, ctx, prev)
     marks = []
     for i, (kind, x, rails) in enumerate(chosen):
@@ -1503,6 +1506,9 @@ def find(S, ctx, prev=None) -> dict:
         except Exception:  # noqa: BLE001  the extras are optional; the default read still ships
             out["extra"] = []
     return out
+
+
+FLAT_TAPE = 0.005           # r15 H14: the visible window's whole range under 0.5% of the price: no trend line
 
 
 def unique_ids(marks: list) -> list:

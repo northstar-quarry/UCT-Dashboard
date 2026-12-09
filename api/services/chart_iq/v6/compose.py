@@ -836,6 +836,9 @@ def _sens_for_rank(r: int, lad: list) -> int:
     return C.SENS_LEVELS
 
 
+FAR_LEVEL = 0.5                 # r16: an S/R level this far from the close (share) is a level-4 mark
+
+
 def stamp_base_sens(area: str, marks: list, close: Optional[float]) -> None:
     """`sens` 1-3 on the marks the area draws at the default level: ranked by priority (the area's own strength
     order), the current pattern's shape and pivot one unit at level 1, the key gaps 1-2 and every other gap 4-5 (the
@@ -857,6 +860,14 @@ def stamp_base_sens(area: str, marks: list, close: Optional[float]) -> None:
         return
     units = []
     taken = set()
+    if area == "sr" and close:
+        # r16: a level more than FAR_LEVEL from the close (an all-time high 148-495% over price) is context, not a
+        # default-level line: it ships at level 4
+        for m in marks:
+            p = near_price(m)
+            if p is not None and abs(p / close - 1) > FAR_LEVEL:
+                m["sens"] = 4
+                taken.add(id(m))
     if area == "pattern":
         shape = _shape({"pattern": marks})
         if shape is not None and (shape.get("detail") or {}).get("current", True):
