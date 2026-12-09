@@ -655,29 +655,32 @@ def _load_lists():
     return _apply_overlay([{**l, "tickers": list(l["tickers"])} for l in _load_committed()])
 
 
-def _member_refs(ids) -> dict:
+def _member_refs(ids):
     """{list id: how many member references}: linked copies (`watchlist_origins.source_id`) plus
     saved preferences naming `community:<id>` (a watchlist widget's pick in a layout). Asked only
-    when one name has duplicate rows, to keep the row members point at. Never raises (0 = unknown)."""
-    out = {i: 0 for i in ids}
+    when one name has duplicate rows. ⛔ UNKNOWN IS NEVER ZERO: any read failure returns None, and
+    the caller then deletes nothing. A missing `watchlist_origins` table is a KNOWN zero (no member
+    has made a copy or link yet), checked by name, never inferred from an exception."""
     try:
         from api.services import auth_db
         conn = auth_db.get_connection()
         try:
+            has_origins = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                       "AND name='watchlist_origins'").fetchone() is not None
+            out = {}
             for i in ids:
                 n = conn.execute("SELECT COUNT(*) FROM user_preferences WHERE pref_value LIKE ?",
                                  (f'%community:{i}"%',)).fetchone()[0]
-                try:
+                if has_origins:
                     n += conn.execute("SELECT COUNT(*) FROM watchlist_origins WHERE source_id = ?",
                                       (i,)).fetchone()[0]
-                except Exception:
-                    pass                                   # the copy/link table not created yet
                 out[i] = int(n or 0)
+            return out
         finally:
             conn.close()
-    except Exception:
-        pass
-    return out
+    except Exception as e:
+        _log.warning("[prebuilt] member references unreadable (%s): no prebuilt row is deleted", e)
+        return None
 
 
 def _reconcile_in_place(rows, tickers, desc) -> tuple:
@@ -688,10 +691,16 @@ def _reconcile_in_place(rows, tickers, desc) -> tuple:
     change gave the list a NEW id. Members refer to a prebuilt list BY ID: a watchlist widget's pick
     (`community:<id>` in the saved layout) then opened 0 rows, and a member's linked copy
     (`watchlist_origins.source_id`) went `source_unavailable` for good. Same rule as `write_rs_list`:
-    keep ONE row, the one members reference most (then one already right, then the first), rewrite
-    its members (`replace_items`) and description in place; delete only the other duplicates.
+    rewrite members (`replace_items`) and description in place.
 
-    Returns (kept row or None when there is none, duplicates deleted, members rewritten)."""
+    ⛔ DUPLICATES: A STOP IS NEVER A DELETE OF MEMBER DATA. Of several rows under one name, the one
+    members reference most (then one already right, then the first) is THE list. Another row is
+    deleted ONLY when it is known that no member refers to it. A referenced duplicate STAYS, with its
+    membership and description brought in line in place: deleting it would empty a member's pick or
+    orphan a linked copy, and leaving it stale would serve the very dead names this exists to drop.
+    When the references cannot be read, nothing is deleted this pass (every row is brought in line).
+
+    Returns (the list's row or None when there is none, rows deleted, the list's members rewritten)."""
     rows = [w for w in rows if w.get("user_id")]
     if not rows:
         return None, 0, False
@@ -699,22 +708,31 @@ def _reconcile_in_place(rows, tickers, desc) -> tuple:
 
     def _syms(w):
         return {(i.get("sym") or "").upper() for i in (w.get("items") or [])}
+
+    def _in_line(w) -> bool:
+        changed = False
+        if _syms(w) != desired:
+            changed = bool(wl.replace_items(w["user_id"], w["id"], [{"sym": t} for t in tickers]))
+            if changed:
+                _log.info("[prebuilt] updated '%s' (%s) in place: %d tickers", w.get("name"), w["id"], len(tickers))
+            else:
+                _log.warning("[prebuilt] in-place update of '%s' (%s) failed", w.get("name"), w["id"])
+        if desc is not None and "description" in w and (w.get("description") or "") != desc:
+            wl.update_watchlist(w["user_id"], w["id"], {"description": desc})
+        return changed
+
     refs = _member_refs([w["id"] for w in rows]) if len(rows) > 1 else {}
-    keep = max(rows, key=lambda w: (refs.get(w["id"], 0), _syms(w) == desired))   # first wins a tie
+    keep = max(rows, key=lambda w: ((refs or {}).get(w["id"], 0), _syms(w) == desired))   # first wins a tie
     deleted = 0
     for w in rows:
-        if w is not keep:
+        if w is keep:
+            continue
+        if refs is None or refs.get(w["id"], 0) > 0:
+            _in_line(w)                                # referenced, or unknown: never deleted
+        else:
             wl.delete_watchlist(w["user_id"], w["id"])
             deleted += 1
-    updated = False
-    if _syms(keep) != desired:
-        updated = bool(wl.replace_items(keep["user_id"], keep["id"], [{"sym": t} for t in tickers]))
-        if updated:
-            _log.info("[prebuilt] updated '%s' in place: %d tickers", keep.get("name"), len(tickers))
-        else:
-            _log.warning("[prebuilt] in-place update of '%s' failed", keep.get("name"))
-    if desc is not None and "description" in keep and (keep.get("description") or "") != desc:
-        wl.update_watchlist(keep["user_id"], keep["id"], {"description": desc})
+    updated = _in_line(keep)
     return keep, deleted, updated
 
 

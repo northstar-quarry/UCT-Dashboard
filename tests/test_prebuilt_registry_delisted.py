@@ -70,9 +70,24 @@ def test_the_shipped_registry_knows_the_names_this_guards():
         assert wp.served_delisted(sym), f"{sym}: no trade planted, so the rule must call it dead"
 
 
+#: Registry names measured TRADING AGAIN on production 2026-12-08 (tests/test_bars_delisted_reused_ticker_trading.py).
+#: A seed built against production may hold them; the fixture store gives them their recent trades.
+TRADING_AGAIN = ("AGII", "MAPS", "NLST", "SBDS")
+
+
 def test_the_committed_seed_as_served_holds_no_member_the_rule_calls_dead(monkeypatch):
+    """Machine-independent: the fixture store, not whichever store built the seed, decides. A registry name
+    the fixture gives trades to (NLST) is SERVED; one it cannot vouch for is dropped at load, never red here."""
+    for sym in TRADING_AGAIN:
+        assert delisted_registry.resolve(sym) is not None, f"{sym}: the fixture premise moved"
+        _trades_again(sym)
+    real = wp._load_committed_uncached
+    # A seed built against production: NLST in the Russell 2000, as the build would keep it.
+    monkeypatch.setattr(wp, "_load_committed_uncached", lambda: [
+        {**l, "tickers": l["tickers"] + (["NLST"] if l["name"] == "Russell 2000" else [])} for l in real()])
     lists = _served(monkeypatch, {})
     assert sum(len(v) for v in lists.values()) > 3000          # the real seed was read
+    assert "NLST" in lists["Russell 2000"], "a reused ticker that trades again was dropped"
     bad = {n: v for n, v in _dead_members(lists).items() if v}
     assert not bad, f"served members the bars endpoint answers as delisted: {bad}"
 
@@ -211,3 +226,63 @@ def test_a_dated_sunday_scans_issue_keeps_its_id_through_a_roster_drift(auth, mo
     [linked] = watchlist_origin.annotate(member, [wl.get_watchlist(copy["id"], member)])
     assert linked["origin"]["state"] == watchlist_origin.STATE_CURRENT, linked["origin"]
     assert sorted(i["sym"] for i in linked["items"]) == ["ARM", "INTC", "MU"]
+
+
+def _two_rows(admin):
+    from api.services import watchlist_service as wl
+    for _ in range(2):
+        made = wl.create_watchlist(admin, "S&P MidCap 400", "old desc", is_public=True)
+        wl.bulk_add_items(admin, made["id"], ["AAPL", "ROKU"])
+        wl.update_watchlist(admin, made["id"], {"is_prebuilt": 1})
+    return [w["id"] for w in wl.list_prebuilt_watchlists(500)]
+
+
+def _config(monkeypatch):
+    monkeypatch.setattr(wp, "_load_lists", lambda: [
+        {"name": "S&P MidCap 400", "desc": "new desc", "category": "UCT Index Components", "tickers": ["AAPL"]}])
+
+
+def test_duplicates_members_reference_are_never_deleted_only_brought_in_line(auth, monkeypatch):
+    from api.services import auth_service, watchlist_origin
+    from api.services import watchlist_service as wl
+    admin, member = auth
+    ids = _two_rows(admin)
+    auth_service.set_user_preference(member, "charts_workspace_layout",
+                                     json.dumps({"widgets": [{"opts": {"watchKey": f"community:{ids[0]}"}}]}))
+    monkeypatch.setenv(watchlist_origin.FLAG, "1")
+    assert watchlist_origin.save_from_list(member, ids[1], "link")
+    _config(monkeypatch)
+    wp.seed_prebuilt_watchlists()
+    rows = {w["id"]: w for w in wl.list_prebuilt_watchlists(500)}
+    assert set(rows) == set(ids), "a prebuilt row a member refers to was deleted"
+    for w in rows.values():
+        assert [i["sym"] for i in w["items"]] == ["AAPL"] and w["description"] == "new desc"
+
+
+def test_unreadable_references_delete_nothing(auth, monkeypatch):
+    from api.services import auth_db
+    from api.services import watchlist_service as wl
+    admin, _member = auth
+    ids = _two_rows(admin)
+    real = auth_db.get_connection
+
+    def broken():
+        raise RuntimeError("auth.db busy")
+    monkeypatch.setattr(auth_db, "get_connection", broken)
+    assert wp._member_refs(ids) is None                        # unknown, never zero
+    monkeypatch.setattr(auth_db, "get_connection", real)
+    monkeypatch.setattr(wp, "_member_refs", lambda _ids: None)
+    _config(monkeypatch)
+    wp.seed_prebuilt_watchlists()
+    rows = {w["id"]: w for w in wl.list_prebuilt_watchlists(500)}
+    assert set(rows) == set(ids), "a prebuilt row was deleted while its references were unknown"
+    assert all([i["sym"] for i in w["items"]] == ["AAPL"] for w in rows.values())
+
+
+def test_an_unreferenced_duplicate_is_still_deleted(auth, monkeypatch):
+    from api.services import watchlist_service as wl
+    admin, _member = auth
+    ids = _two_rows(admin)
+    _config(monkeypatch)
+    wp.seed_prebuilt_watchlists()
+    assert [w["id"] for w in wl.list_prebuilt_watchlists(500)] == ids[:1]    # control: the delete is alive
