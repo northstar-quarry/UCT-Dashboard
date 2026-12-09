@@ -1133,13 +1133,50 @@ def _pullbacks(cx: _Ctx) -> list:
     return res
 
 
-def _stage(S, bases: list) -> None:
+BEAR_DD = 0.15                   # r19 B2: a market close this far under its 52-week high close is a bear leg ...
+BEAR_LOOK = 252                  # ... (SPY's held closes, ctx.opts["market"]); the next base counts from 1 again
+
+
+def bear_bars(S, ctx) -> set:
+    """r19 B2: the sessions (indexes of S) on which the market (SPY's closes routed in ctx.opts["market"]["closes"],
+    {date: close}) closed BEAR_DD+ under its own 252-session high close. Empty when the market is not held (the lab's
+    bars-only runs) or the chart is SPY's own (its bars are the market)."""
+    opts = getattr(ctx, "opts", None) or {}
+    mk = opts.get("market")
+    closes = mk.get("closes") if isinstance(mk, dict) else None
+    if not isinstance(closes, dict) or not closes:
+        return set()
+    days = sorted(closes)
+    from collections import deque
+    out_days = set()
+    dq = deque()                     # monotonic max over the last BEAR_LOOK closes
+    for i, d in enumerate(days):
+        c = closes[d]
+        while dq and closes[days[dq[-1]]] <= c:
+            dq.pop()
+        dq.append(i)
+        if dq[0] <= i - BEAR_LOOK:
+            dq.popleft()
+        top = closes[days[dq[0]]]
+        if top > 0 and c <= top * (1 - BEAR_DD):
+            out_days.add(d)
+    return {k for k in range(S.n) if S.t(k) in out_days}
+
+
+def _stage(S, bases: list, bear: Optional[set] = None) -> None:
     """IBD base count over the long bases, oldest first: a base after a breakout that worked (+20%) counts one more; a
     base whose low undercuts the prior base's low resets to 1; a base after a breakout that did not work keeps the count
-    (base on base). The first base is 1 only when it comes out of a 35%+ decline (or is an IPO base); else unknown."""
+    (base on base). The first base is 1 only when it comes out of a 35%+ decline (or is an IPO base); else unknown.
+    r19 B2: a bear leg in the market (`bear`, bear_bars) after the prior base ended and before this one ends restarts
+    the count at 1 (a base built in or out of a bear market is a first-stage base)."""
     prev = None
+    bear = bear or set()
     for b in bases:
         if not b.long:
+            continue
+        if prev is not None and bear and any(prev.k1 < j <= b.k1 for j in bear):
+            b.stage = 1
+            prev = b
             continue
         if prev is None:
             a = max(0, b.k0 - 250)
@@ -2561,7 +2598,7 @@ def read(S, ctx) -> dict:
         pats.append(a)
     pats.sort(key=lambda p: p.k0)
     _base_on_base(S, pats)
-    _stage(S, pats)
+    _stage(S, pats, bear_bars(S, ctx))
     # inside a past UNNAMED range (a deep Base or a loose Consolidation) the market often traded a tighter, named base
     # on its right side first (PLUG 2026: the Feb-Mar base under the 11/2025 high launched the run; PLTR: the PEG flag
     # in August). Those are drawn in the history too (never counted: the count follows the outer walk).
@@ -2860,6 +2897,19 @@ def _counted(p: Pattern) -> bool:
     return bool(p.stage) and p.long and p.name not in UNNAMED and p.depth <= DEPTH_MAX
 
 
+def _life(S, p: Pattern, current: bool) -> Optional[dict]:
+    """r19 B2 item 8: facts.life for a shape: the current pattern's live steps, a past base's ending (failed, extended
+    when it worked, else expired BREAKOUT_RECENT sessions after its breakout, the day it left the current read)."""
+    if p.role != "bull":
+        return None
+    if current:
+        return F.life(S, p.bk, p.pivot, p.state, p.fail_k, k0=p.k0)
+    exp = None
+    if p.bk is not None and p.state not in ("failed", "worked") and p.bk + BREAKOUT_RECENT < S.n:
+        exp = p.bk + BREAKOUT_RECENT
+    return F.life(S, p.bk, p.pivot, p.state, p.fail_k, k0=p.k0, expired_k=exp)
+
+
 def _path_json(S, path):
     return [{"d": S.t(k), "p": C.rp(p)} for k, p in path]
 
@@ -2917,6 +2967,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
               "breakout_d": d(p.bk) if p.bk is not None else None, "buy_zone": buy_zone(p) if current else None,
               "fail_d": d(p.fail_k) if p.fail_k is not None else None,
               "base_count": p.stage if _counted(p) else None, "contractions": p.contractions or None,
+              "life": _life(S, p, current),
               "clean": p.clean, "path": _path_json(S, _clip(p, ctx.w0) if not p.lines else p.path),
               "draw": ("bracket" if getattr(p, "rect", False) else "u" if p.shape == "bowl" else
                        "w" if p.name == "Double bottom" else "lines" if p.lines else "legs"),
@@ -2970,17 +3021,22 @@ def _pivot_mark(S, ctx, p: Pattern, absorbed_prior: Optional[Pattern]) -> dict:
     if p.role == "bull":
         bo = F.breakout(S, p.bk, p.pivot, F.rs_nh_dates(ctx.opts)) if p.bk is not None else None
         ps = F.pivot_state(S, p.bk, p.pivot, p.state, p.fail_k)
+        lf = F.life(S, p.bk, p.pivot, p.state, p.fail_k, k0=p.k0)
         if bo is not None:
             extra.insert(0, F.breakout_text(bo, ref=ctx.asof))
     text = _fit(text, extra)
     word = "Pivot" if p.role == "bull" else "Breakdown"
     since = (" since %s" % _md(S, S.idx()[ps["since"]], ctx)) if ps and ps.get("since") and ps["state"] != "active" else ""
+    # r19 B2 item 8: "a refit gets a new id" was built (the anchor bar, pivot_k, in the id) and MEASURED: on the two
+    # 100-stock rotations it added 11 on-off-on flickers each (NET, CRWV, HOOD, URI, NEM, ENTG: fits that alternate
+    # between two anchor bars day to day), so the id stays the base start and the anchor bar is detail.pivot_d. The
+    # alternating fit itself is the defect to fix (pattern hysteresis), not the id.
     return K.mark(AREA, "pivot", "pivot", C.pivot_label(p.pivot), anchors=("pivot", S.t(p.k0)),
                   priority=PRIORITY["pivot"], status=STATUS.get(p.state, "active"),
                   hover_title=("%s %s · %s%s" % (word, C.px(p.pivot), p.state, since))[:K.HOVER_TITLE_MAX],
                   hover_text=text,
                   detail={"state": p.state, "buy_zone": bz, "role": p.role, "pivot_d": S.t(p.pivot_k),
-                          "breakout": bo, "pivot_state": ps},
+                          "breakout": bo, "pivot_state": ps, "life": lf if p.role == "bull" else None},
                   price=p.pivot, d0=S.t(max(p.pivot_k, S.n - 1 - PIVOT_STUB)), d1=None)
 
 

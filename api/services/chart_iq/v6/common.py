@@ -28,7 +28,26 @@ from ..v5 import swings as _swings
 
 Series = _series.Series
 build = _series.build            # bars -> Series (c/h/l/o/v, e9/e10/e20, s50/s200, Wilder atr, av50)
-clean = _series.clean            # drop broken bars, repair h/l, clip lone vendor wicks
+
+
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and x not in (float("inf"), float("-inf"))
+
+
+def clean(bars):
+    """Drop broken bars, repair h/l, clip lone vendor wicks (v5 series.clean), after dropping any bar whose open / high /
+    low / close is not a finite number and zeroing a non-finite volume. r19 B2: a NaN price passed v5's truthiness test
+    (NaN is truthy and never <= 0) and reached the payload, whose JSON encoder refuses NaN: a 500 on the route."""
+    out = []
+    for b in bars or []:
+        if not isinstance(b, dict) or not all(_finite(b.get(x)) for x in ("o", "h", "l", "c")):
+            continue
+        v = b.get("v")
+        if v is not None and not _finite(v):
+            b = dict(b, v=0)
+        out.append(b)
+    return _series.clean(out)
+
 ema = _series.ema
 sma = _series.sma
 wilder_atr = _series.wilder_atr
@@ -172,10 +191,35 @@ def avg_volume(S: Series, k: int, n: int = 50, min_n: int = 10, include_today: b
     uses what exists if at least `min_n` (the IPO fallback); under that, None."""
     end = k + 1 if include_today else k
     start = max(0, end - n)
-    xs = [x for x in S.v[start:end] if x > 0]
-    if len(xs) < min_n:
+    if start >= end:
         return None
-    return sum(xs) / len(xs)
+    pre = _vol_prefix(S)
+    cnt = pre[1][end] - pre[1][start]
+    if cnt < min_n:
+        return None
+    return (pre[0][end] - pre[0][start]) / cnt
+
+
+def _vol_prefix(S: Series) -> tuple:
+    """r19 B2 (perf): running sums of the positive volumes and their count, kept on the Series, so avg_volume is O(1)
+    (it was a 50-bar list per call, ~300k calls a chart: the largest single cost of a build). Volumes are whole
+    numbers of shares, so the sums are exact in a float and every average equals the one the slice gave."""
+    pre = getattr(S, "_vpre", None)
+    if pre is None or pre[2] is not S.v or len(pre[0]) != len(S.v) + 1:
+        s, c = [0.0], [0]
+        for x in S.v:
+            if x > 0:
+                s.append(s[-1] + x)
+                c.append(c[-1] + 1)
+            else:
+                s.append(s[-1])
+                c.append(c[-1])
+        pre = (s, c, S.v)
+        try:
+            S._vpre = pre
+        except AttributeError:      # a frozen / slotted Series: compute every time
+            pass
+    return pre
 
 
 def vol_mult(S: Series, k: int, n: int = 50, min_n: int = 10) -> Optional[float]:
@@ -500,7 +544,9 @@ CANDLE_LABELS = (
     "Inside day",
     "Red day", "Undercut")
 CYCLE_LABELS = ("Reversal ext.", "Wedge pop", "EMA crossback", "Base n' break", "Exhaustion ext.", "Wedge drop",
-                "Bear crossback")
+                "Bear crossback",
+                # r19 B2 (v6.19) health marks (v6/health.py): dated facts about holding the stock, never advice words
+                "Climax run", "Largest down day", "50-day break", "Far over 200-day", "Late-stage base", "10-week break")
 GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap", "Island", "Runaway gap",
              "PEG", "ER Gapper", "ER gap down", "HVE")   # v7 (owner 12/07): never "EP"; r15 H10: "ER gap down"
 

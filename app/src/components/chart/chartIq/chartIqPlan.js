@@ -232,6 +232,11 @@ export function displayLabel(m) {
   return lab
 }
 
+/** r19 B2: a health mark (engine v6/health.py) rides in the cycle area but is not a cycle turn: detail.kind 'health'. */
+export function isHealth(m) {
+  return !!(m && m.area === 'cycle' && m.detail && m.detail.kind === 'health')
+}
+
 /** Colour, width, dash and opacity of one mark (C11, v7 VISUAL.md). The only place a mark's look is decided. */
 export function styleOf(m) {
   const a = m.area, t = m.type
@@ -272,6 +277,11 @@ export function styleOf(m) {
     const now = m.detail && 'now' in m.detail ? !!m.detail.now : m.status === 'pending'
     return { color, width: 1, opacity: 1, dash: null, glyph: bear ? 'down' : 'up', size: CM.glyph_px,
       outline: now ? CM.pending_ring : null, outlineWidth: 1.2, hollow: now }
+  }
+  if (a === 'cycle' && isHealth(m)) {
+    // r19 B2: a health mark (a dated holding fact: 50-day break, largest down day, ...) is its own glyph, a hollow
+    // diamond in the bear colour over the bar, so it never reads as a cycle turn
+    return { color: CY.bear, width: 1, opacity: 1, dash: null, glyph: 'diamond', hollow: true }
   }
   if (a === 'cycle') {
     const color = m.role === 'bear' ? CY.bear : m.role === 'bull' ? CY.bull : (m.at === 'high' ? CY.bear : CY.neutral)
@@ -694,18 +704,19 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
       } else {
         out.bands.push({ ...base, kind: 'zone', t0: clip(m.d0), halfBar: false, t1: m.d1 ? clip(m.d1) : null, lo, hi,
           price: nearPrice(m), fill: st.fill, fillColor: st.color, edgeWidth: st.edgeWidth, edgeOpacity: st.edgeOpacity,
-          dots: dots(det.tests, det.touch_prices, nearPrice(m)), dotR: st.dot, geomHidden: !!geomHidden })
+          dots: dots(det.tests, det.touch_prices, nearPrice(m)), dotR: st.dot, geomHidden: !!geomHidden, lastAgo: fx(det.last_ago) })
       }
     } else if (m.type === 'level') {
       if (fx(m.price) == null) continue
       out.lines.push({ ...base, kind: 'level', t0: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
-        dots: dots(det.tests, det.touch_prices, m.price), dotR: st.dot })
+        dots: dots(det.tests, det.touch_prices, m.price), dotR: st.dot, lastAgo: fx(det.last_ago) })
     } else if (m.type === 'pivot') {
       if (fx(m.price) == null) continue
       const bz = Array.isArray(det.buy_zone) && fx(det.buy_zone[1]) != null ? det.buy_zone[1] : m.price * (1 + PT.buy_zone_pct / 100)
       out.lines.push({ ...base, kind: 'pivot', t0: clip(det.pivot_d || m.d0), tBox: clip(m.d0), price: m.price, t1: m.d1 ? clip(m.d1) : null,
         buyZone: m.role === 'bear' ? null : [m.price, bz], fill: st.fill, edgeOpacity: st.edgeOpacity,
-        breakout: breakoutOf(det), pivotState: det.pivot_state && typeof det.pivot_state === 'object' ? det.pivot_state : null })
+        breakout: breakoutOf(det), pivotState: det.pivot_state && typeof det.pivot_state === 'object' ? det.pivot_state : null,
+        life: det.life && typeof det.life === 'object' && Array.isArray(det.life.path) ? det.life : null })
     } else if (m.type === 'line' && m.area === 'pattern') {
       // a past base (v9): its box, quieter (never the zigzag of its legs)
       const g = shapeGeometry(m, pts, clip)
@@ -772,7 +783,7 @@ export function buildMarks(payload, barTimes, areas = defaultAreas(), { weekly =
   // the cycle ribbon: each cycle mark colours the floor strip from its session to the next mark's (Cycle on, daily)
   const focus = viewOf(areas) === 'focus'
   if (areas && areas.cycle && !weekly && !focus) {
-    const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && idx.has(m.d0) && m.status !== 'broken')
+    const cyc = sel.map((x) => x.m).filter((m) => m.area === 'cycle' && !isHealth(m) && idx.has(m.d0) && m.status !== 'broken')
       .sort((a, b) => String(a.d0).localeCompare(String(b.d0)))
     cyc.forEach((m, i) => {
       const t1 = i + 1 < cyc.length ? cyc[i + 1].d0 : last
