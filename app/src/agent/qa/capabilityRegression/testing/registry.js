@@ -12,6 +12,7 @@ import { registerBuiltins, registerServerGatedBuiltins } from '../../../builtins
 import '../../../terminalWaves'  // the Terminal data waves: registerServerGatedBuiltins() runs them only once this module has loaded (terminalWavesHook.js)
 import { allCapabilityNames } from '../../../capabilities'
 import { loadAgentConfig, _resetAgentConfig } from '../../../agentClient'
+import { ROUTING_59_ACTIONS } from '../../../routing59'
 
 // ⚠ keep equal to agentProdKinds.test.js PROD_KINDS (inventory.test.js pins the two by reading that file's text)
 // ⛔ (owner temporary disable 2026-11-28, until the #3066 follow-up GO) wave 13's six kinds are out of it, as in production; ALL_KINDS still holds them and wave 14's
@@ -72,19 +73,26 @@ export const ALL_KINDS = [...new Set([...PROD_KINDS, 'history.eventStudy', 'rese
  *  history.eventStudy and the terminal data waves); every other entry runs under PROD_KINDS. */
 export const kindsFor = (entry) => (entry?.kinds === 'ALL' ? ALL_KINDS : PROD_KINDS)
 export const isDark = (entry) => entry?.kinds === 'ALL'
+/** ROUTING BUDGET 59 (UCT_AGENT_ROUTING_59_ENABLED, routing59.js): an entry that NEEDS an action registered only behind that
+ *  flag. Derived from `needs` (never a list of ids). A dark entry that needs one runs in corpus.dark59.test.jsx (the explicit
+ *  flag-ON dark suite) and NOT in corpus.dark.test.jsx: the two sets partition the dark corpus (darkPartition.test.js). */
+export const needsRouting59 = (entry) => (entry?.needs || []).some(a => ROUTING_59_ACTIONS.includes(a))
+export const isDarkFlagOff = (entry) => isDark(entry) && !needsRouting59(entry)
+export const isDarkFlagOn = (entry) => isDark(entry) && needsRouting59(entry)
 
-/** The /api/agent/config answer for a kinds list (coach, study and routing_59 — UCT_AGENT_ROUTING_59_ENABLED, routing59.js — on only for
- *  the whole catalog). */
-export const configFor = (kinds) => ({ stream: false, nl1: false, data: true, scan: kinds.includes('screen.run'), data_kinds: kinds, news: true,
-  planner: 'v1', coach: kinds === ALL_KINDS, ...(kinds === ALL_KINDS ? { study: true, routing_59: true } : {}) })
+/** The /api/agent/config answer for a kinds list (coach on only for the whole catalog). `routing59: true` (an EXPLICIT
+ *  option, never a default) adds `routing_59: true` — UCT_AGENT_ROUTING_59_ENABLED on; without it the key is absent. */
+export const configFor = (kinds, { routing59 = false } = {}) => ({ stream: false, nl1: false, data: true, scan: kinds.includes('screen.run'), data_kinds: kinds, news: true,
+  planner: 'v1', coach: kinds === ALL_KINDS, ...(kinds === ALL_KINDS ? { study: true } : {}), ...(routing59 === true ? { routing_59: true } : {}) })
 
-/** Registers the built-ins and the server-gated capabilities a server serving `kinds` would activate. */
-export async function registerCatalog(kinds = PROD_KINDS) {
+/** Registers the built-ins and the server-gated capabilities a server serving `kinds` would activate (`routing59: true`: with
+ *  UCT_AGENT_ROUTING_59_ENABLED on, so its gated actions register too). */
+export async function registerCatalog(kinds = PROD_KINDS, { routing59 = false } = {}) {
   registerBuiltins()
   const ungated = new Set(allCapabilityNames())
   _resetAgentConfig()
   const saved = globalThis.fetch
-  globalThis.fetch = vi.fn(async (url) => new Response(JSON.stringify(String(url).endsWith('/api/agent/config') ? configFor(kinds) : {}),
+  globalThis.fetch = vi.fn(async (url) => new Response(JSON.stringify(String(url).endsWith('/api/agent/config') ? configFor(kinds, { routing59 }) : {}),
     { status: String(url).endsWith('/api/agent/config') ? 200 : 404, headers: { 'content-type': 'application/json' } }))
   await loadAgentConfig()
   registerServerGatedBuiltins()

@@ -13,7 +13,7 @@ import { routingBudget } from '../../../routing59'
 // selection alone (what the outside-budget rail compares)
 export function routedNames(text, { host = null, recentActions = [], pendingActions = [], v2 = false, after = null, surface = host?.surface || 'charts', armed = studyArmed(), outside = true } = {}) {
   const { pool: full, extras } = plannerV1Manifest(manifestFor({ surface, createIndicator: true, manageIndicators: true }), { armed })   // as useAgent's v1 request
-  const opts = { enabled: true, pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: routingBudget(),
+  const opts = { enabled: true, pendingActions, recentActions, limit: MANIFEST_CONTRACT.limits.maxCapabilities, budget: routingBudget({ extras: extras.length }),
     names: routingNames(host), correct: (t) => (correctTypos(t, lexiconFor(host)) || []).map(v => v.text) }
   if (after) opts.after = after
   const selected = (v2 ? routeManifestV2 : routeManifest)(full, text, opts)

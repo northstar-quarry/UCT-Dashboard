@@ -32,7 +32,7 @@ const UPDATE = process.env.UPDATE_CAPREG === '1'
 const write = (f, s) => fs.writeFileSync(path.join(HERE, f), s.replace(/\r\n/g, '\n'))
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(HERE, f), 'utf8'))
 
-const catalog = await registerCatalog(ALL_KINDS)
+const catalog = await registerCatalog(ALL_KINDS, { routing59: true })   // the WHOLE catalog: UCT_AGENT_ROUTING_59_ENABLED's gated actions too (the flag-OFF catalog: darkPartition.test.js)
 // production's server-gated set (agentProdKinds.test.js GATED_EXPECTED, armed 2026-11-24; wave 13's six out: owner temporary disable 2026-11-28, until the #3066 follow-up GO) — for the report only
 const PROD_GATED = new Set(['chart.describeSetup', 'cot.positioning', 'history.afterEvent', 'rs.compare',
   'stock.analystActions', 'stock.auctionCalendar', 'stock.companyDeals', 'stock.companyRecord',

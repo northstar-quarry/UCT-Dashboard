@@ -5,7 +5,7 @@
 // ones, so the behaviour an owner gets on enabling the kind is pinned before the flip. No model, no market value.
 import { describe, expect, vi, afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
-import { registerCatalog, ALL_KINDS, isDark } from './testing/registry'
+import { registerCatalog, ALL_KINDS, isDark, isDarkFlagOff } from './testing/registry'
 import { corpus, golden, phrasingsOf, gapIt, deterministicReading, equivalent } from './testing/corpus'
 import { routedNames } from './testing/route'
 import { wordsSelect, groupOfAction } from '../../routing'
@@ -20,7 +20,9 @@ vi.mock('../../../pages/journal-2-0/components/VoiceInputButton', () => ({ defau
 await registerCatalog(ALL_KINDS)
 afterEach(() => { vi.restoreAllMocks(); cleanup() })
 
-const dark = corpus.intents.filter(isDark)
+// a dark entry that needs a UCT_AGENT_ROUTING_59_ENABLED-gated action runs in corpus.dark59.test.jsx instead (the flag-ON dark
+// suite); the two partition the dark corpus (darkPartition.test.js)
+const dark = corpus.intents.filter(isDarkFlagOff)
 
 describe('dark corpus: every dark entry names a data kind production does not serve yet', () => {
   for (const e of [...dark, ...golden.workflows.filter(isDark), ...corpus.refusals.filter(isDark)]) {
@@ -56,7 +58,7 @@ for (const intent of dark) {
   })
 }
 
-finalStateSuite(0, { dark: true })
+finalStateSuite(0, { dark: true, only: isDarkFlagOff })
 
 describe('golden workflows [dark]', () => {
   for (const w of golden.workflows.filter(isDark)) {

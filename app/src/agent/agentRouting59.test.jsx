@@ -26,6 +26,9 @@ import { routing59On, routingBudget, ROUTING_59_BUDGET, ROUTING_59_ACTIONS } fro
 import { lexiconFor } from './nl/lexicon'
 import { routedNames } from './qa/capabilityRegression/testing/route'
 import { captureCase } from './testing/capture'
+import { TOPICS } from './discovery'
+import { LINK_FOLLOWING } from './chartLanding'
+import { PROD_KINDS } from './qa/capabilityRegression/testing/registry'
 
 registerBuiltins()
 // the registry as the page builds it BEFORE /api/agent/config answers (and before any test seam unregisters anything)
@@ -120,6 +123,21 @@ describe('flag OFF: the gated action does not exist anywhere the model or the ro
   })
 })
 
+describe('discovery topics and the link-following set name a gated action only while it is registered', () => {
+  it('flag OFF: no topic `caps` names a gated action (agentBatch4: every topic cap is registered); LINK_FOLLOWING is the base set', async () => {
+    await serve(BASE_CONFIG)
+    for (const a of ROUTING_59_ACTIONS) expect(TOPICS.filter(t => (t.caps || []).includes(a)).map(t => t.id), a).toEqual([])
+    for (const a of ROUTING_59_ACTIONS) expect(LINK_FOLLOWING.has(a), a).toBe(false)
+  })
+  it('flag ON: every gated action is offered by a discovery topic (`flagCaps`), and chart.setETF follows the link group', async () => {
+    await serve(ON)
+    for (const a of ROUTING_59_ACTIONS) expect(TOPICS.filter(t => (t.flagCaps || []).includes(a)).length, a).toBe(1)
+    expect(LINK_FOLLOWING.has('chart.setETF')).toBe(true)
+    await serve(BASE_CONFIG)
+    expect(LINK_FOLLOWING.has('chart.setETF')).toBe(false)
+  })
+})
+
 describe('flag ON: the gated action is registered and routed under 59, and chartGrid.set + calendar.day still route', () => {
   it('registered on Charts; the capability-regression router packs past the contract budget, up to 59, with chart.setETF', async () => {
     await serve(ON)
@@ -195,6 +213,21 @@ describe('the real panel on the 8 v1-fill SAT-1 questions', () => {
       for (const k of [...KEPT, 'chart.setETF']) expect(n).toContain(k)
       const base = names(RECORDED.manifests[RECORDED.requests[id].capabilities_ref])
       expect(base.filter(a => !n.includes(a))).toEqual([])
+    }, 30000)
+  }
+  // useAgent's own budget call: an ARMED admin (study.* outside the budget) with the flag on packs the routed selection under
+  // 60 − 2 = 58, so study.catalog + study.run ride along instead of being dropped whole (#4153 joint NO-GO, 12-07)
+  const ARMED = { ...BASE_CONFIG, data: true, data_kinds: [...PROD_KINDS, 'catalog.describe', 'study.run', 'study.explain'], study: true }
+  for (const id of ['d04', 'd13']) {
+    it(`${id} flag ON + an armed admin: 58 routed actions with the gated actions, then study.catalog + study.run (60)`, async () => {
+      config = { ...ARMED, routing_59: true }
+      const { say } = p.mount(...ONE())
+      await say(QUESTION[id])
+      const n = names(p.lastTurnBody().capabilities)
+      expect(n.filter(a => a.startsWith('study.'))).toEqual(['study.catalog', 'study.run'])
+      expect(n.filter(a => !a.startsWith('study.'))).toHaveLength(58)
+      expect(n.length).toBeLessThanOrEqual(MANIFEST_CONTRACT.limits.maxCapabilities)
+      for (const k of ROUTING_59_ACTIONS) expect(n).toContain(k)
     }, 30000)
   }
 })

@@ -10,10 +10,11 @@ import { isDark } from './registry'
 import clockExpectations from '../baseline/clockExpectations.json'
 
 export const SLICES = 4
-export function finalStateSuite(slice, { dark = false } = {}) {
+export function finalStateSuite(slice, { dark = false, only = null } = {}) {
   corpus.intents.forEach((intent, i) => {
     if (isDark(intent) !== dark) return                // a dark entry runs only in corpus.dark.test.jsx (every gated kind on)
     if (!dark && i % SLICES !== slice) return
+    if (only && !only(intent)) return                  // the dark suite's own partition (registry.isDarkFlagOff)
     describe(`(c) final state · ${intent.id}`, () => {
       for (const ph of phrasingsOf(intent)) {
         const { run, tag } = gapIt(ph.gaps?.c)

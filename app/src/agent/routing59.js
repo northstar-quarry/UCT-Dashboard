@@ -20,7 +20,15 @@ export function routing59On() {
   try { return typeof agentClient.serverRouting59 === 'function' && agentClient.serverRouting59() === true } catch { return false }
 }
 
-/** the per-request routing budget a routed request is packed under */
-export function routingBudget() {
-  return routing59On() ? ROUTING_59_BUDGET : MANIFEST_CONTRACT.routingThreshold
+/**
+ * The per-request routing budget a routed request is packed under. `extras` = how many armed OUTSIDE-budget actions
+ * (capabilities.plannerV1Manifest: study.* for an armed admin) this request appends after the routed selection.
+ * ⛔ (#4153 joint NO-GO 12-07) Flag ON leaves room for them: the budget is min(59, maxCapabilities − extras), so 59 never
+ * pushes routed + extras past the server's per-request ceiling, where withOutsideBudget would drop the armed domain WHOLE
+ * (study.catalog + study.run = 2 → 58). Flag OFF is the contract's threshold, exactly as before (57 + 2 fits under 60).
+ */
+export function routingBudget({ extras = 0 } = {}) {
+  if (!routing59On()) return MANIFEST_CONTRACT.routingThreshold
+  const n = Number.isInteger(extras) && extras > 0 ? extras : 0
+  return Math.min(ROUTING_59_BUDGET, MANIFEST_CONTRACT.limits.maxCapabilities - n)
 }
