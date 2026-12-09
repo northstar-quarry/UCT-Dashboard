@@ -66,7 +66,10 @@ describe('the ONE currentness rule (the store status reads it): the Friday 14:00
   it('its own evening (Friday 18:00): one bucket short of the close is not current without proof; at the close it is', () => {
     const eve = et('2026-12-04', 18, 0) * 1000
     expect(cur({ tailT: et('2026-12-04', 15, 50), nowMs: eve })).toBe(CURRENTNESS.UPDATING)
-    expect(cur({ tailT: et('2026-12-04', 15, 50), nowMs: eve, verifiedThrough: et('2026-12-04', 16, 0), serverStatus: 'verified' })).toBe(CURRENTNESS.CURRENT)
+    // (2026-12-09, second review of #4378) a proof counts once it LANDED after the close's lag window (proofLandedAfterClose):
+    // the answer's own landing, or, unknown, the proof's time (a proof stamped AT the close was built inside it)
+    expect(cur({ tailT: et('2026-12-04', 15, 50), nowMs: eve, verifiedThrough: et('2026-12-04', 16, 0), serverStatus: 'verified', verifiedAt: et('2026-12-04', 16, 1) * 1000 })).toBe(CURRENTNESS.CURRENT)
+    expect(cur({ tailT: et('2026-12-04', 15, 50), nowMs: eve, verifiedThrough: et('2026-12-04', 16, 0), serverStatus: 'verified' })).toBe(CURRENTNESS.UPDATING)
     expect(cur({ tailT: FRI_1555, nowMs: eve })).toBe(CURRENTNESS.CURRENT)
     expect(isCurrentnessSettled(cur({ tailT: FRI_1555, nowMs: eve }))).toBe(true)
   })

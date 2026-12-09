@@ -82,8 +82,8 @@ describe('a symbol switch onto D/W/M whose deep history is unavailable', () => {
 // bound, so paintsWholeNow treats the depth as due only while pending AND not failed: the switch commits at once, and the
 // chart's first paint carries the note (useBarSnapshotBars `_historyUnavailable`, tfViewShortIntraday F7)
 describe('an intraday symbol switch whose lake load failed', () => {
-  // (2026-12-09) ...ON THE NAME'S WHOLE SERIES (prefetch.holdsWholeSeries: a full answer that carried fewer rows than it asked
-  // for): with the lake failed, that is all there is. A saved copy topped up by a delta is not it (L3): the prepare asks its
+  // (2026-12-09) ...ON THE NAME'S WHOLE SERIES (prefetch.holdsWholeSeries: the server's stated oldest row reached,
+  // `series_from`): with the lake failed, that is all there is. A saved copy topped up by a delta is not it (L3): the prepare asks its
   // full read first.
   it('L1 300 rows held, the whole series, the lake pending but its load REJECTED: committed at once', async () => {
     Object.assign(st, { rows: 300, lake: true, lakeGone: true })

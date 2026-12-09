@@ -659,8 +659,7 @@ export function createNetwork({
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
-        // (2026-12-09) `asked`: the rows a full answer was asked for; fewer back is the whole series (reducer `wholeFrom`)
-        ...(delta ? {} : { neverShrink: true, asked: bars, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
+        ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars } : { json: landed.server, asked: landed.asked } } : {}) })
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another

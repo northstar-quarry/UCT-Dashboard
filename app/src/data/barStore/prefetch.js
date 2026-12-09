@@ -69,7 +69,7 @@ import { PREFETCH_WINDOWS, HISTORY_WINDOW_BARS, prefetchTargetBars } from '../..
 import { pageViewNeed } from '../../components/chart/paintLog'
 import { viewShowExtended } from '../../utils/viewSession'
 import { isNativeTf, fetchTf } from '../../components/chart/timeframes'
-import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS } from '../../utils/marketSession'
+import { isCacheCurrentForView, barsBehindFrontier, isHolidayISO, prevSessionCloseUnix, sessionRunningAt, closedSessionCloseUnix, TAIL_LAG_WINDOW_MS, proofLandedAfterClose } from '../../utils/marketSession'
 import { deviceCopyFresh, inRegularSession } from '../deviceStore/fresh'
 import { deviceServesTf } from '../deviceStore/tfs'
 import { deviceStoreKillSeen } from '../../lib/chartSpeed'
@@ -930,9 +930,7 @@ export function createPrefetch(o = {}) {
   // newest answer: an early answer's proof (close+3 s, the last bucket not stored yet) followed by a later answer that set
   // nothing (a delta the reducer refused) read as landed late, and the early proof counted.
   function _closeProofLanded(s, closeMs) {
-    if (!Number.isFinite(s?.verifiedThrough) || s.verifiedThrough * 1000 < closeMs) return false
-    if (Number.isFinite(s.verifiedAt)) return s.verifiedAt - closeMs >= TAIL_LAG_WINDOW_MS
-    return s.verifiedThrough * 1000 - closeMs >= TAIL_LAG_WINDOW_MS
+    return proofLandedAfterClose(s?.verifiedThrough, s?.verifiedAt, closeMs)   // (2026-12-09) the ONE rule (marketSession)
   }
   /**
    * ⭐ THE ONE AFTER-CLOSE SETTLED RULE (2026-12-08, review of #4348 F1): is `s` settled because the view's session is CLOSED
@@ -1388,7 +1386,7 @@ export function createPrefetch(o = {}) {
       /** the lake load a report waits for (bounded, `_joined`): none for a depth-only view whose rows cover it */
       const join = due ? () => (short() ? due.start() : null) : () => lake
       // ⛔ (2026-12-09) A COPY SHORT OF THE VIEW NOT PROVED THE WHOLE SERIES (_wholeSeries: a saved copy, a delta over one, a
-      // full answer that filled its ask) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and
+      // full answer with no `series_from`) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and
       // never covers the view, and the switch commits a short copy only on that proof (useSymbolHandoff
       // paintsWholeNow). The report waits for it while the rows stay short AND unproved, rechecked after the
       // join (a join that proved the series whole, or covered the view, reports at once). A copy that covers the view, the
@@ -1910,9 +1908,9 @@ export function createPrefetch(o = {}) {
    * its view at once only on this (useSymbolHandoff paintsWholeNow), and the prepare asks such a copy in full otherwise
    * (`stillShort`). "Nothing more is coming" was read off a lake that was not DUE, and a lake whose load FAILED is not due: a
    * saved 300-row copy topped up by a `since=` delta then painted short as if it were the whole series. Proof is one of:
-   *   * the server's full intraday answer carried FEWER rows than it was asked for, and the held rows still reach back to
-   *     its oldest (reducer `wholeFrom`: saved with the copy, so a thin name reloaded is proved before any request; a
-   *     delta keeps it; an entry rebuilt or saved shorter proves nothing). One that FILLED its ask proves nothing;
+   *   * the server's full intraday answer STATED the series' oldest row (`series_from`, never inferred from a row count),
+   *     and the held rows still reach back to it (reducer `wholeFrom`: saved with the copy, so a thin name reloaded is
+   *     proved before any request; a delta keeps it; an entry rebuilt, saved or served shorter proves nothing);
    *   * the lake's join that took every older piece, settled at the depth held (store historyComplete).
    * A delta, a saved, device or lake copy alone proves nothing. Keyed as heldRows keys it (`viewWindow`: a dated view).
    */

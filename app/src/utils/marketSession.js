@@ -808,6 +808,16 @@ export function tailStatusProven(status) { return TAIL_STATUSES_PROVEN.includes(
  *  bucket yet (prefetch's hold retries; the after-close proof guard, prefetch `_closeProofLanded`, and the one currentness
  *  rule below: a proof through the close that LANDED within it of the close proves nothing). */
 export const TAIL_LAG_WINDOW_MS = 8000
+/** ⛔ (2026-12-09, second review of #4378) THE ONE AFTER-CLOSE LANDING RULE: does a proof through `closeMs` count? Only one
+ *  reaching that close (`verifiedThrough`, unix s) that LANDED at least TAIL_LAG_WINDOW_MS after it: `verifiedAt` (ms,
+ *  the store's stamp of the answer that set it), or, unknown (a restored copy), the proof's own time. Read by the store's
+ *  status (intradayBarCurrentness, below) and the switch (prefetch `_closeProofLanded`): two copies disagreed on an
+ *  unknown landing. */
+export function proofLandedAfterClose(verifiedThrough, verifiedAt, closeMs) {
+  if (typeof verifiedThrough !== 'number' || !Number.isFinite(verifiedThrough) || verifiedThrough * 1000 < closeMs) return false
+  const at = typeof verifiedAt === 'number' && Number.isFinite(verifiedAt) ? verifiedAt : verifiedThrough * 1000
+  return at - closeMs >= TAIL_LAG_WINDOW_MS
+}
 
 export function intradayBarCurrentness({
   tf, tailT, nowMs = Date.now(), session = 'rth',
@@ -854,13 +864,11 @@ export function intradayBarCurrentness({
     // server's PROVEN judgement (tailStatusProven: `verified`, or `current`, a thin name one bucket short proved through
     // the close) AND its proof through that close (the judgement alone was the defect)
     const evening = etDateOf(lastClose) === etDateOf(nowSec)
-    // ⛔ (2026-12-09) ...and never a proof that LANDED within TAIL_LAG_WINDOW_MS of the close (`verifiedAt`, ms: the store's
-    // stamp of the answer that set it; unknown, as for a restored copy: as it was), the switch's own guard (prefetch
-    // _closeProofLanded): with `current` proven too, a Friday answer built one second after the close read settled here
-    // while the switch held it
-    const landedLate = !(typeof verifiedAt === 'number' && Number.isFinite(verifiedAt)) || verifiedAt - lastClose * 1000 >= TAIL_LAG_WINDOW_MS
-    const proved = typeof verifiedThrough === 'number' && Number.isFinite(verifiedThrough) && verifiedThrough >= lastClose
-      && serverStatus !== TAIL_STATUS_UNPROVEN && (evening || tailStatusProven(serverStatus)) && landedLate
+    // ⛔ (2026-12-09) ...and only a proof that LANDED after the close's lag window (proofLandedAfterClose, the ONE rule the
+    // switch reads too): with `current` proven, a Friday answer built one second after the close read settled here while
+    // the switch held it
+    const proved = proofLandedAfterClose(verifiedThrough, verifiedAt, lastClose * 1000)
+      && serverStatus !== TAIL_STATUS_UNPROVEN && (evening || tailStatusProven(serverStatus))
     if (behind === 0 || proved) return evening ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
     return notCurrent()
   }

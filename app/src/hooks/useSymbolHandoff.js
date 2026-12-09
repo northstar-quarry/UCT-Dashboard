@@ -208,8 +208,8 @@ function paintsWholeNow(sym, tf, sess, need = COVER_ROWS) {
   // lake's join, bounded by LAKE_JOIN_WAIT_MS), unless nothing more is coming: the lake settled and the server answered
   // this life (a young listing paints what there is).
   // ⛔ (2026-12-09) ...AND "NOTHING MORE IS COMING" IS PROVED, never read off a lake that is merely not due (a FAILED lake is
-  // not due): the store holds the name's whole series (prefetch.holdsWholeSeries: a full answer that carried fewer rows
-  // than it asked for, saved with the copy, or the lake's complete join). A saved copy topped up by a delta, its lake
+  // not due): the store holds the name's whole series (prefetch.holdsWholeSeries: the server's stated oldest row
+  // reached, `series_from`, saved with the copy, or the lake's complete join). A saved copy topped up by a delta, its lake
   // failed, painted short; the prepare now asks that copy's full read, and the switch commits on it. The proof stands in
   // for "the server answered this life": a thin name proved whole and reloaded paints at once, with no request.
   const rows = BARSTORE ? (storePrefetch.heldRows?.(sym, ftf, { ...sess, upTo: need }) ?? 0) : 0

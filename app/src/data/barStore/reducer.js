@@ -81,7 +81,7 @@ export function initialState(key, ctx = {}) {
     completeThrough: null, verifiedThrough: null, verifiedAt: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
     // ⭐ (2026-12-09) THE OLDEST ROW OF THE NAME'S WHOLE SERIES (unix s), or null: the server's newest full intraday answer
-    // carried FEWER rows than it was asked for (it holds no more), and this is its oldest row. The series is whole while the
+    // STATED it (`series_from`: every row an ask that deep can bring starts there). The series is whole while the
     // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
     // it; persist saves it with the copy (decodeEntry restores it)
     wholeFrom: null,
@@ -1223,12 +1223,13 @@ function applyRest(state, action, ctx, kind) {
     tailStatus: (p.tail_status != null && (inSeries == null || state.seriesRev == null || inSeries >= state.seriesRev))
       ? p.tail_status : state.tailStatus,
     source: 'rest', restSeen: true, needsFull: false, error: null,
-    // ⭐ (2026-12-09) THE WHOLE SERIES: set ONLY by a FULL intraday answer that carried FEWER rows than it was asked for
-    // (network passes `asked`, the request's `bars=`); its oldest row. One that FILLED its ask says nothing of what the
-    // server holds beyond it, and clears it, as does a full answer asked without a count. A delta keeps it.
+    // ⭐ (2026-12-09, second review of #4378) THE WHOLE SERIES IS THE SERVER'S STATEMENT, NEVER A ROW COUNT: a FULL intraday
+    // answer's `series_from` (api/routers/bars.py `_stamp_series_from`: the oldest row the server holds or would fetch,
+    // stamped only where a full fetch that deep is recorded). A count lied both ways: every ETH 60m answer is read from a
+    // capped 15m slice (short of its ask, ~300 of 600 hours), and the store serves what it holds while it backfills. A
+    // full answer without the stamp clears it (an older server, a backfill: not proven, as on master); a delta keeps it.
     wholeFrom: kind === 'full'
-      ? (isIntradayTf(state.tf) && p.filling !== true && rows.length && Number.isFinite(action.asked)
-        && Array.isArray(p.bars) && p.bars.length < action.asked ? rows[0].t : null)
+      ? (isIntradayTf(state.tf) && p.filling !== true && finite(numOrNull(p.series_from)) ? numOrNull(p.series_from) : null)
       : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent
