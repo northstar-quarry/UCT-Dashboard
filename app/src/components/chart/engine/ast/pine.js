@@ -22163,7 +22163,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     // under a guard that does not run every bar (`condCallMark`) is not modelled: the vector is
     // then refused by name where it is read.
     if (ctx && ctx.loopStepOver && !(st.sub && st.sub.length)) {
-      const pb = perBarPushOf(toks, env)
+      const pb = perBarPushOf(toks, env, false)
       const prior = pb && env.get(pb.name)
       if (prior && prior.blockVector) {
         if (condCallMark(ctx, pb.argToks, pb.name) || (prior.tail || []).length + 1 > VEC.MAX_PER_BAR_SLOTS) {
