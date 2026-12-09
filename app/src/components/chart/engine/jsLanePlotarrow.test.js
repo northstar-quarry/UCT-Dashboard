@@ -43,6 +43,13 @@ describe('JS plotarrow', () => {
     expect(def.plots.find((p) => p.key === 'mom').hidden).toBe(true)
   })
 
+  it('a zero value draws no arrow either way (both derived columns na)', () => {
+    const r = runScript(Q, `indicator({ pane: 'price', outputs: { mom: { type: 'arrow' } }, compute(bar) { return { mom: 0 } } })`, { bars: BARS })
+    expect(r.ok !== false).toBe(true)
+    expect(r.columns.mom__up.every((x) => x == null || Number.isNaN(x))).toBe(true)
+    expect(r.columns.mom__down.every((x) => x == null || Number.isNaN(x))).toBe(true)
+  })
+
   it('each arrow is long in proportion to |value| against the largest, between min and max', () => {
     const value = [2, -4, 0, 1, NaN]
     const up = value.map((x) => (x > 0 ? x : NaN))
