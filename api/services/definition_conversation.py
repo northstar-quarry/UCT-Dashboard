@@ -18740,8 +18740,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
             # ⭐⭐ (2026-12-08 maint1, 9) a build ask (a build verb AND an indicator object) answered in words only is
             # asked again as a build, whatever the ask's shape; the last attempt ships as it is (`build_ask`)
             # never on a picture turn: a picture's answer is the picture turn's own one-call reply (G1)
+            # ⭐ (2026-12-08 master-red5) never an answer that states a drawing limit the script lanes lack: that one
+            # is handed to the script lanes after the turn (`ok_with_lane_limit`, diag fc76b4b class D), and asking it
+            # again here spent the hand-off's call on a second formula attempt
             if (envelope.get("disposition") == "answer" and not soft_final and not picture
-                    and build_ask(message)):
+                    and build_ask(message) and not _lane_limit_sentences(envelope.get("reply"))):
                 raise _Refused(BUILD_ANSWERED_GATE,
                                "the member asked for something to be BUILT (a build verb and an indicator object) and "
                                "this answer builds nothing. " + BUILD_QUESTION_RULE)
