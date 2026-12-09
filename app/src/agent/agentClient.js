@@ -126,6 +126,7 @@ export function loadAgentConfig() {
       serverStream.carryover = !!(c && c.carryover === true)    // carry-over tools (UCT_AGENT_CARRYOVER, default OFF): absent = off
       serverStream.chooseLines = !!(c && c.choose_lines === true)  // tool-choice lines (UCT_AGENT_CHOOSE_LINES, default OFF): absent = off
       serverStream.planRepair = !!(c && c.plan_repair === true)  // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR): absent = off
+      serverStream.railRepair = !!(c && c.rail_repair === true)  // R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED, admin): absent = off
       serverStream.at = Date.now(); return serverStream.on
     })
     .catch(() => { serverStream.failed = true; return serverStream.on })
@@ -158,6 +159,7 @@ export const serverServesStudy = () => serverStream.study === true
 // PLAN REPAIR (UCT_AGENT_PLAN_REPAIR -> config `plan_repair`): false until the config has answered true, and on any error. Only
 // then does the browser compute and send refTargets (a3k) — while off, every turn request is master's (blind review B1, #4152).
 export const serverPlanRepair = () => serverStream.planRepair === true
+export const serverRailRepair = () => serverStream.railRepair === true
 // Wave 3 COACH (UCT_AGENT_COACH -> config `coach`): false until the config has answered true, and on any error.
 export const serverServesCoach = () => serverStream.coach === true
 // NLM-1 D1 (UCT_AGENT_ROUTING_V2 -> config `routing_v2`): false until the config has answered true, and on any error.

@@ -277,7 +277,9 @@ def agent_config(user: dict = Depends(require_admin_dark)):
             **({"choose_lines": True} if turn.choose_lines_enabled() else {}),
             # PLAN REPAIR (UCT_AGENT_PLAN_REPAIR=1): the browser then sends refTargets beside the context (a3k); ABSENT while off, so
             # this body — and every turn request the browser sends — is master's (blind review B1, #4152)
-            **({"plan_repair": True} if turn.plan_repair_enabled() else {})}
+            **({"plan_repair": True} if turn.plan_repair_enabled() else {}),
+            # R1 RAIL CHALLENGE (UCT_AGENT_RAIL_REPAIR_ENABLED=1): ADMINS only; ABSENT otherwise, so the body is master's
+            **({"rail_repair": True} if turn.rail_repair_enabled() and user.get("role") == "admin" else {})}
 
 
 def _study_config(user: dict) -> dict:

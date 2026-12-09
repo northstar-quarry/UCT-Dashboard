@@ -133,6 +133,9 @@ NL1_ENV = "UCT_AGENT_NL1"
 # server repair round for a plan UCT itself would reject (plan_faults: a closed set of validation faults, never a rail or a
 # refusal). Off: run_turn is byte-identical to before.
 PLAN_REPAIR_ENV = "UCT_AGENT_PLAN_REPAIR"
+#: R1 rail challenge (pl-notes LANGUAGE-RULES-R1R3-DESIGN-1208): a browser rail that would ask about the model's plan sends it back
+#: ONCE with the rail's finding (the reroute call). Default OFF; served to admins only (routers/uct_agent.agent_config).
+RAIL_REPAIR_ENV = "UCT_AGENT_RAIL_REPAIR_ENABLED"
 MAX_CAP_BYTES = 6000
 MAX_HINTS = 1000
 #: a capability's summary is cut to this on every request (validate_manifest). Named so the browser's rail
@@ -258,6 +261,11 @@ def choose_lines_enabled() -> bool:
 def plan_repair_enabled() -> bool:
     """The default path's plan repair: served only when the server's own flag is exactly "1"."""
     return os.environ.get(PLAN_REPAIR_ENV, "").strip() == "1"
+
+
+def rail_repair_enabled() -> bool:
+    """R1 rail challenge: the browser's rail finding is accepted as a repair on the default path only while this flag is "1"."""
+    return os.environ.get(RAIL_REPAIR_ENV, "").strip() == "1"
 
 
 def nl1_enabled() -> bool:
@@ -3124,7 +3132,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # (usage is bound below, before any finish runs: late binding)
         finish = lambda e, raw: ledger_items.finish_items(_finish0(e, raw), raw, msg, valid_refs, usage)  # noqa: E731
     blocks = [_block("workspace_context", context or {})]
-    repair_in = validate_repair(repair, {c["name"] for c in caps}) if nl1 else None
+    repair_in = validate_repair(repair, {c["name"] for c in caps}) if (nl1 or rail_repair_enabled()) else None
     ref_block = reference_block(reference) if nl1 else None
     if nl1:
         # NL-1's cache blocks, most stable first: [the core + rules + glossary] [reference data] [this request's

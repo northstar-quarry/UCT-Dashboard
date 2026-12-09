@@ -1266,7 +1266,7 @@ export function screenUnnamedTargets({ host, ops, text, context = null, pickedRe
   if (many) {
     const count = many[1] ? 2 : many[2] ? (COUNT_WORDS[many[2].toLowerCase()] || Number(many[2])) : null
     return count && count !== targets.size
-      ? { propose: true, note: `You said ${count} charts, and this changes ${targets.size} — check it first; nothing has changed yet.` }
+      ? { propose: true, count, note: `You said ${count} charts, and this changes ${targets.size} — check it first; nothing has changed yet.` }
       : null
   }
   // (#2532 follow-up) a BARE quantifier less an exclusion that places its chart(s) exactly ("set all to weekly but leave AAPL
