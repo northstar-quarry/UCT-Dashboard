@@ -319,10 +319,9 @@ found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone
   over (under) the two weeks each side with no completed weekly close through it since, within 20% of the close; the
   nearest over and under. The running week is never judged (a Friday as-of completes it). The level is anchored on the
   DAILY bar that made the week's extreme (`d0`), never on the weekly bar's date (the calendar Friday: a holiday, or a day
-  after the as-of). Within max(0.5 ATR, 1%) of an S/R level (any level: joining only the default ones flickered) or the
-  pivot it JOINS that mark
+  after the as-of). Within max(0.5 ATR, 1%) of a default-level S/R level or the pivot it JOINS that mark
   (`detail.weekly` + one hover sentence; the client's tag adds "· W"). Otherwise a `level` labelled `W R 123.45` /
-  `W S 98.10`, tagged (TAG_TYPES gains ("ref", "level")), long-dashed (`STYLE["ref"]["weekly_dash"]`); the overhead one
+  `W S 98.10` (a level-4/5 S/R extra at its price gives way to it: the extras never move the default level), tagged (TAG_TYPES gains ("ref", "level")), long-dashed (`STYLE["ref"]["weekly_dash"]`); the overhead one
   is the level-3 one, the other level 4.
 - Volume-by-price shelves (item 14): `v6/vprofile.py` is a line-for-line port of
   `app/src/components/chart/volumeProfileCompute.js` (parity cases in `tests/test_chart_iq_v6_b3.py`). `sr.add_shelves`

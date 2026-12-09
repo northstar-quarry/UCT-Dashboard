@@ -23,9 +23,9 @@ the drawn S/R levels), so compose calls `build(S, ctx, areas)` after the cross-a
           bar completes it). The line is ANCHORED ON THE DAILY BAR THAT MADE THE WEEK'S EXTREME, never the weekly bar's
           date (the weekly bar is dated the calendar Friday: a holiday, or a day after the as-of in the running week;
           TrendSpider's documented bug snapped a daily anchor to the next weekly candle). A weekly level within
-          max(W_MERGE_ATR ATR, 1%) of an S/R level (any level, the extras too) or the pivot JOINS it (detail.weekly +
-          a hover sentence): never a second line at that price (joining only the default-level ones flickered: a
-          level-4 S/R line moving in and out of level 3 took the W line with it).
+          max(W_MERGE_ATR ATR, 1%) of a default-level S/R level or the pivot JOINS it (detail.weekly + a hover
+          sentence): never a second line at that price. A level-4/5 S/R extra at that price gives way to the W line
+          instead (it is dropped from the extras): the extras never move what the default level draws.
   Plan    plan.py's "AVWAP reclaim" trigger candidate reads these marks (detail.kind "avwap").
 
 Sensitivity (BUDGET["sens"]["ref"] = [1, 2, 3, 4, 4]): the event AVWAP first, the anchored AVWAP, then one weekly level
@@ -318,9 +318,9 @@ def weekly_levels(S, ctx) -> list:
     return out
 
 
-def _horizontals(areas: dict, extras: Optional[dict] = None) -> list:
+def _horizontals(areas: dict) -> list:
     out = []
-    for m in list(areas.get("sr") or []) + list((extras or {}).get("sr") or []):
+    for m in areas.get("sr") or []:
         out.append(m)
     for m in areas.get("pattern") or []:
         if m.get("type") == "pivot":
@@ -353,7 +353,7 @@ def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
         return [], []
     close = S.c[ctx.k]
     tol = max(W_MERGE_ATR * (ctx.atr or 0.0), W_MERGE_PCT * close)
-    hz = _horizontals(areas, extras)
+    hz = _horizontals(areas)
     picks = {}
     for kind in ("high", "low"):
         side = sorted((x for x in levels if x["kind"] == kind), key=lambda x: abs(x["price"] - close))
@@ -370,6 +370,10 @@ def weekly_marks(S, ctx, areas: dict, extras: Optional[dict] = None) -> tuple:
                 _append_hover(host, "Also a weekly swing %s (%s)." % (kind, _day(d, ctx.asof)))
             continue
         picks[kind] = (x, d)
+    if extras and extras.get("sr"):
+        # a level-4/5 S/R extra on a drawn weekly level is that level: it gives way (in place)
+        drawn = [x["price"] for x, _ in picks.values()]
+        extras["sr"] = [m for m in extras["sr"] if not any(_near(m, q, tol) for q in drawn)]
     marks = []
     for kind, (x, d) in picks.items():
         res = kind == "high"
