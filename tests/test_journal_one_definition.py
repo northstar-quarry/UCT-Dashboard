@@ -269,3 +269,50 @@ def test_the_playbook_cards_agree_with_the_widgets_setup_by_setup(conn):
         assert card["profitFactor"] == pytest.approx(want["profit_factor"][setup], abs=1e-4)
         # the trades behind a card add up to the card
         assert sum(t["pnlDollar"] for t in card["trades"]) == pytest.approx(card["totalPnlDollar"], abs=0.01)
+
+
+#: one trade a day, so order is never in question: W W BE W W L L BE L W W W L L L W (13 decisive).
+#: Skipping the breakevens would read W W (BE) W W as a run of FOUR wins; ending the run at one, the
+#: longest is the later three.
+RUNS = [200, 150, ("BE", 3), 120, 125, -80, -90, ("BE", -2), -60, 100, 110, 130, -70, -75, -85, 90]
+
+
+def _runs_book(conn, extra=()):
+    for i, item in enumerate(RUNS):
+        marked, pnl = item if isinstance(item, tuple) else (None, item)
+        add_trade(conn, UID, day=f"2026-09-{i + 1:02d}", pnl=pnl, fees=2.0, result=marked, symbol=f"R{i}",
+                  exit_iso=f"2026-09-{i + 1:02d}T15:00:00Z", commit=False)
+    for day, pnl, hour in extra:
+        add_trade(conn, UID, day=day, pnl=pnl, fees=2.0, symbol="DIP", exit_iso=f"{day}T{hour}:00:00Z",
+                  commit=False)
+    conn.commit()
+
+
+def test_a_breakeven_ends_a_streak_on_the_insights_tabs_as_it_does_in_the_widgets(conn):
+    _runs_book(conn)
+    old = analytics.get_analytics(UID, conn=conn)
+    longest_win, longest_loss = _total(conn, "max_win_streak", "max_loss_streak")
+    assert (longest_win, longest_loss) == (3, 3)
+    risk = old["risk"]["streaks"]
+    assert (risk["longestWin"], risk["longestLoss"]) == (longest_win, longest_loss)
+    assert risk["current"] == {"type": "win", "length": 1}
+    runs = [(r["type"], r["length"]) for r in old["distribution"]["winLossStreaks"]]
+    assert runs == [("win", 2), ("win", 2), ("loss", 2), ("loss", 1), ("win", 3), ("loss", 3), ("win", 1)]
+
+
+def test_the_risk_tab_drawdown_is_by_day_and_equals_the_widgets(conn):
+    # a day that dips 500 and comes back to -10 right at the high: by trade a 502 drawdown, by day 14
+    _runs_book(conn, extra=[("2026-09-12", -500, 15), ("2026-09-12", 490, 16)])
+    old = analytics.get_analytics(UID, conn=conn)
+    deepest = _total(conn, "max_drawdown")[0]
+    assert old["risk"]["drawdown"]["maxDrawdownDollar"] == pytest.approx(abs(deepest))
+    assert old["equity"]["kpis"]["maxDrawdown"] == pytest.approx(deepest)      # the two tabs agree
+    assert abs(deepest) < 400
+
+
+def test_the_edge_score_profit_factor_counts_a_loss_by_its_stored_result(conn):
+    _runs_book(conn)
+    pf = _total(conn, "profit_factor")[0]
+    edge = analytics.get_analytics(UID, conn=conn)["edgeScore"]["components"]
+    # the breakeven that lost 2 and its fees is on neither side
+    assert edge["profitFactor"] == pytest.approx(pf, abs=1e-3)        # the score rounds to 3 places
