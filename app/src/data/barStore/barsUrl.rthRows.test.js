@@ -2,12 +2,12 @@
 // regular-hours chart draws only the regular-session rows of an answer, and `bars=` counts stored rows: the first ask drew
 // 390-468 rows, under COVER_ROWS, so every regular-hours first answer was short of the view and the switch waited on the
 // lake's depth join. A regular-hours intraday first read now also asks `rth_rows=<the view's need>`.
-//   U1 a native regular-hours intraday first read carries rth_rows = max(COVER_ROWS, need)
+//   U1 a native regular-hours intraday first read carries rth_rows = max(COVER_ROWS, need), rounded up onto the ladder
 //   U2 a delta, a replay, ETH, D, a custom timeframe and a deep ask carry nothing: their URL is spelled as before
 //   U3 the boot's first chart URL and the store's tail spell it the same (the boot's request is adopted by URL)
 //   U4 through the store: the prepare's `need` reaches the request; a warm asks COVER_ROWS
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
-import { barsUrlOf, barsCountOf, rthRowsOf } from './barsUrl'
+import { barsUrlOf, barsCountOf, rthRowsOf, RTH_ROWS_LADDER } from './barsUrl'
 import { barsUrl, barsCountFor } from './network'
 import { keyOf } from './types'
 import { COVER_ROWS } from './coverRows'
@@ -28,9 +28,15 @@ describe('U1 a regular-hours intraday first read asks its rows in drawn rows', (
     for (const tf of ['1', '5', '15', '30', '60']) {
       const bars = barsCountOf({ tf, intraday: true, eth: false })
       expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars }))).toBe(COVER_ROWS)
-      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 900 }))).toBe(900)
+      expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 900 }))).toBe(1000)
       expect(rthOf(barsUrlOf({ sym: 'AAPL', tf, intraday: true, bars, need: 120 }))).toBe(COVER_ROWS)
     }
+    // ...ONTO THE LADDER: pane widths between two rungs share one URL (one edge copy)
+    expect(RTH_ROWS_LADDER[0]).toBe(COVER_ROWS)
+    const at = (need) => rthOf(barsUrlOf({ sym: 'AAPL', tf: '5', intraday: true, bars: 1152, need }))
+    expect([601, 777, 800].map(at)).toEqual([800, 800, 800])
+    expect([801, 1000, 1001, 1500, 2000, 9000].map(at)).toEqual([1000, 1000, 1200, 1600, 2000, 2000])
+    for (const n of [600, 650, 812, 1234, 1999]) expect(RTH_ROWS_LADDER).toContain(at(n))
     // the param is appended: the old URL is its prefix (a server without it answers `bars`, as before)
     const old = '/api/bars/AAPL?tf=5&bars=1152&session=rth'
     expect(barsUrlOf({ sym: 'AAPL', tf: '5', intraday: true, bars: 1152 })).toBe(`${old}&rth_rows=${COVER_ROWS}`)
@@ -53,7 +59,7 @@ describe('U2 every other read is spelled exactly as before', () => {
   it('the store\'s builder: a window key and a 60m ETH key carry nothing', () => {
     expect(rthOf(barsUrl(keyOf({ sym: 'A', tf: '5', window: { to: Date.UTC(2026, 9, 15, 20) / 1000 } }), { bars: 1152 }))).toBe(null)
     expect(rthOf(barsUrl(keyOf({ sym: 'A', tf: '60', session: 'eth' }), { bars: 600 }))).toBe(null)
-    expect(rthOf(barsUrl(keyOf({ sym: 'A', tf: '60', session: 'rth' }), { bars: 1138, rthRows: 700 }))).toBe(700)
+    expect(rthOf(barsUrl(keyOf({ sym: 'A', tf: '60', session: 'rth' }), { bars: 1138, rthRows: 700 }))).toBe(800)
   })
 })
 
@@ -93,7 +99,7 @@ describe('U4 through the store', () => {
     w.pf.prepareForDisplay('WIDE', '5', { need: 1100 })
     await vi.advanceTimersByTimeAsync(50)
     expect(w.urls('WIDE').length).toBeGreaterThan(0)
-    expect(w.urls('WIDE').map(rthOf)).toContain(1100)
+    expect(w.urls('WIDE').map(rthOf)).toContain(1200)
     w.store.ensure(keyOf({ sym: 'PLAIN', tf: '5' }))
     await vi.advanceTimersByTimeAsync(50)
     expect(w.urls('PLAIN').length).toBeGreaterThan(0)

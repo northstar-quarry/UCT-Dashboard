@@ -45,5 +45,11 @@ export function barsUrlOf({ sym, tf, intraday, eth = false, bars, since = null, 
 export function rthRowsOf({ sess, bars, since = null, toDate = null, need = 0 }) {
   if (sess !== barsSessionQuery('5', false) || since != null || toDate) return 0
   if (!(Number.isFinite(bars) && bars > 0 && bars <= FIRST_PAINT_MAX)) return 0
-  return Math.max(COVER_ROWS, Number.isFinite(need) ? Math.floor(need) : 0)
+  const want = Math.max(COVER_ROWS, Number.isFinite(need) ? Math.floor(need) : 0)
+  // ⛔ (review of #4438) ROUNDED UP ONTO THE LADDER, never a value per pane width: the edge keeps one copy per URL, so a
+  // width-exact N would split one symbol's answer into a copy per pane width. Past the top rung: the top rung.
+  return RTH_ROWS_LADDER.find((v) => want <= v) ?? RTH_ROWS_LADDER[RTH_ROWS_LADDER.length - 1]
 }
+/** ⛔ THE ONE LADDER of `rth_rows` values (the server rounds up onto the same: api/services/bars_rth_window.py
+ *  RTH_ROWS_LADDER; tests/test_bars_rth_rows_ladder_parity.py pins the two equal). Its first rung is COVER_ROWS. */
+export const RTH_ROWS_LADDER = Object.freeze([600, 800, 1000, 1200, 1600, 2000])
