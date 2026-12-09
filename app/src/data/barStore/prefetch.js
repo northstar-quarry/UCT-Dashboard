@@ -540,7 +540,15 @@ export function createPrefetch(o = {}) {
     const s = st.peek(key)
     // a held DEVICE copy (no server answer) is brought forward to the device's newest first
     if (_deviceHeld(s)) return Promise.resolve(st.persist.refreshDevice?.(key, lane)).catch(() => false).then(() => st.peek(key))
-    if (s && (s.depth || s.restSeen || s.developing)) return Promise.resolve(s)
+    // ⭐ (2026-12-09, the whole-feed ledger's "local copy held" bucket: `pre=held:idb`, the device's copy good, the switch
+    // waiting ~90 ms for the server) A SAVED COPY BEHIND THE CLOCK, FOR THE MEMBER'S OWN ASK, IS READ WITH THE DEVICE'S COPY:
+    // the hydrate settles once the device read has (persist.savedBehind / _joinRefused: a fresh, newer copy on one price
+    // basis joins it; anything else leaves the saved copy exactly as it was), so the switch judges ONE entry, joined or
+    // not, and paints it once. A warm, a copy that is current, one a chart shows: as before.
+    const _withDevice = () => (lane?.urgent === true && st.persist.savedBehind?.(key) === true
+      ? Promise.resolve(st.persist.refreshDevice?.(key, lane)).catch(() => false).then(() => st.peek(key))
+      : st.peek(key))
+    if (s && (s.depth || s.restSeen || s.developing)) return !s.restSeen && lane?.urgent === true && st.persist.savedBehind?.(key) === true ? _withDevice() : Promise.resolve(s)
     // Pinned while it reads, so a herd hydrating more keys than the LRU holds cannot evict
     // the entry between its cache read and the verdict taken on it.
     // (2026-12-02) a WARM read held for input quiet is pinned only once it is released (`onRead`): a pin through the
@@ -552,7 +560,7 @@ export function createPrefetch(o = {}) {
     // TERM-033: a FAILED device-cache read hydrates nothing (NOTHING_HYDRATED). It is never read as
     // an answer: the verdict below is taken on what the store holds, so the warm asks the server.
     return st.persist.hydrate(key, warm ? { ...lane, onRead: pin } : lane).catch(nothingHydrated)
-      .then(() => st.peek(key))
+      .then(_withDevice)
       .finally(() => { if (pinned) st.registry.release(key) })
   }
 
