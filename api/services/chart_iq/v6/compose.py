@@ -898,6 +898,7 @@ def merge_extras(capped: dict, base: dict, extras_raw: dict, S, ctx, dates: set,
 # event marker shows only when it is from the last DECLUTTER_SESSIONS sessions and not older than the current base; the others
 # move to levels 4-5 (never deleted: they are what the top levels are for). Exhaustion ext. and Inside day keep their
 # area's own rules (the two families the ledger slice found well above their control); the plan's trigger mark stays.
+DECLUTTER = True                # the switch (tests of the older composer rules isolate their own rule with it)
 DECLUTTER_SESSIONS = 3
 DECLUTTER_KEEP = ("Exhaustion ext.", "Inside day")
 DECLUTTER_SENS4_SESSIONS = 20   # a demoted marker this recent shows at level 4, an older one at 5
@@ -911,6 +912,8 @@ def _event_marker(m: dict) -> bool:
 
 def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
     """Split the stale event markers out of `areas` (in place) -> {area: [mark with sens 4|5]} (fix 5 above)."""
+    if not DECLUTTER:
+        return {a: [] for a in C.AREAS}
     idx = {d: i for i, d in enumerate(dates)}
     k = len(dates) - 1
     shape = _shape({"pattern": [m for m in areas.get("pattern") or [] if (m.get("detail") or {}).get("current", True)

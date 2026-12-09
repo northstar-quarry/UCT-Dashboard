@@ -265,7 +265,7 @@ def test_a_gap_must_also_be_three_quarters_of_an_atr():
     bars = dated(rows + [p, (102.5, 106.0, 102.3, 105.5, 1.6 * V)])
     B = CA.Chart(C.build(bars))
     assert B.a[B.n - 1] > 5.0
-    assert not {"gap_go", "gap_up", "bull_kick"} & set(keys(B, B.n - 1))
+    assert not {"gap_go", "gap_up"} & set(keys(B, B.n - 1))   # (r13: the team's kicker reads no gap size)
     bars = dated(rows + [p, (105.0, 111.0, 104.8, 110.5, 1.6 * V)])                    # +5%, 5 points
     assert "gap_go" in keys(CA.Chart(C.build(bars)), B.n - 1)
 
