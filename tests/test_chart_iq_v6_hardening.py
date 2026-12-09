@@ -11,6 +11,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
   H12 an extreme tape (ADR over 15% or a close under $3): the trend state from the 10/20 EMA, levels only, no plan
+  H11 pattern names fit the geometry: high tight flag pole +100% (setup library), double bottom undercut <= 5%,
+      flat base <= 15% deep, ascending base pullbacks 10-20%
   H6  a failed setup has no live trigger; a bearish pattern "broke down" only while the close is under its level
 """
 import datetime as dt
@@ -389,3 +391,27 @@ def test_h12_a_sub_three_dollar_close_is_extreme_and_three_dollars_is_not():
     h, lo = [3.1] * 30, [2.9] * 30
     assert C.extreme(h, lo, [2.99] * 30)["why"] == "under $3"
     assert C.extreme(h, lo, [3.0] * 30) is None
+
+
+# ------------------------------------------------------------------------------------------------------------ H11
+
+def test_h11_thresholds_follow_the_library_and_ibd():
+    assert PA.HTF_POLE == 1.00 and PA.HTF_DEPTH == 0.25
+    assert PA.DB_UNDERCUT == 0.05 and PA.ASC_PULL == (0.10, 0.20) and PA.FLAT_DEPTH == 0.15
+
+
+def test_h11_a_double_bottom_undercut_by_more_than_five_percent_is_not_a_double_bottom():
+    from tests.test_chart_iq_v6_pattern import ADVANCE, _bars, _cur, _long, _run
+    _, _, ok = _run(_bars(_long(*ADVANCE, (80, 15), (90, 8), (78, 10), (93, 10))))     # 2.5% undercut: a W
+    assert _cur(ok)["label"].startswith("Double bottom ")
+    _, _, deep = _run(_bars(_long(*ADVANCE, (80, 15), (90, 8), (68, 10), (93, 10))))   # 15% undercut: a new low
+    assert not any(m["label"].startswith("Double bottom") for m in deep["marks"])
+
+
+def test_h11_a_flat_base_that_grew_past_fifteen_percent_is_an_unnamed_consolidation():
+    p = PA.Pattern(name="Flat base", k0=0, k1=30, top=100.0, pivot=100.0, pivot_k=0, low=83.0, low_k=10)
+    PA.name_guard(p)
+    assert p.name == "Consolidation" and p.clean is False
+    q = PA.Pattern(name="Flat base", k0=0, k1=30, top=100.0, pivot=100.0, pivot_k=0, low=86.0, low_k=10)
+    PA.name_guard(q)
+    assert q.name == "Flat base"

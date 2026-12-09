@@ -77,6 +77,8 @@ HANDLE_UPPER = 0.50              # ... and stays in the upper half of the cup
 SAUCER_MIN, SAUCER_DEPTH, SAUCER_FLAT = 50, 0.30, 0.30   # saucer: 10+ weeks, <= 30% deep, 30%+ of bars in its bottom third
 DB_MIN, DB_SEP = 23, 10          # double bottom: 5+ weeks (23 sessions; PLUG 2-3/2026), the lows 2+ weeks apart
 DB_OVER = 0.01                   # the second low undercuts the first or ends within 1% over it (IBD: undercut)
+DB_UNDERCUT = 0.05               # r15 H11: ... by at most 5% (a 10-17% undercut is a new low, not a W; the setup library
+                                 # has no name for a deeper one, so it is not a double bottom)
 DB_CLEAN = 0.60                  # ... and is a clean W: no rally back over 60% of the left side before the first low,
 DB_MID_LEG = 0.05                # ... and no swing inside the middle legs that gives back 95%+ of the leg (a higher-low
                                  #     retest inside a leg is still a W: XLE 4/17-5/20/2026)
@@ -88,14 +90,16 @@ DB_MID = 0.40                    # the middle peak rebuilds 40%+ of the depth
 DB_LOW_ZONE = 0.30               # each low of the W sits in the bottom 30% of the base
 DB_DEPTH = 0.12                  # a W is 12%+ deep; a shallower range with two dips is a flat base (with the middle-leg
                                  #     rule relaxed for XLE/AAPL 2026, depth is what keeps a flat base from reading as a W)
-HTF_POLE, HTF_POLE_BARS, HTF_DEPTH, HTF_MAX = 0.90, 40, 0.25, 30   # high tight flag: +90% in 8 weeks, then <= 25% over <= 6w
+HTF_POLE, HTF_POLE_BARS, HTF_DEPTH, HTF_MAX = 1.00, 40, 0.25, 30   # high tight flag: +100% in 8 weeks, then <= 25% over <= 6w
+# r15 H11: the pole is +100% (the setup library's textbook high tight flag: "flagpole up 100% or more over typically
+# 4-8 weeks"; three charts named one on a 48-58% pole at 90% under a looser window)
 FLAG_POLE, FLAG_POLE_BARS = 0.20, 25   # a flag (or pennant) needs a pole: +20% in 5 weeks into its high
 FLAG_MIN, FLAG_DEPTH = 5, 0.15   # ... is 1-5 weeks (5 to BASE_MIN-1 bars) and gives back <= 15%
 PEG_FLAG_NEAR, PEG_FLAG_DEPTH = 10, 0.25   # a flag starting within 10 sessions of a PEG: the gap is its pole
 PEG_HOLD = 10                    # ... while the gap-day low held for the next 10 sessions
 RANGE_DEPTH, RANGE_BREAK, RANGE_RECENT = 0.07, 0.01, 40   # a tight range (<= 7%) broken by a close 1% under its floor
                                                           # in the last 8 weeks: a bearish bracket (distribution)
-ASC_PULL = (0.07, 0.25)          # ascending base: 3 pullbacks of 7-25% ...
+ASC_PULL = (0.10, 0.20)          # ascending base: 3 pullbacks of 10-20% (IBD; r15 H11: 7% dips on a straight run were named one) ...
 ASC_SPAN = (35, 95)              # ... over 7-19 weeks, each high and each low higher than the one before
 ASC_GAP = 15                     # ... the next pullback starts within 3 weeks of the prior one's new high
 BOB_ADV, BOB_NEAR = 0.20, 40     # base on base: a breakout that never advanced 20% before the next base began ...
@@ -568,7 +572,7 @@ def _double_bottom(cx, k0, end, P0, L, inner) -> Optional[Pattern]:
     best = None
     for i, a in enumerate(lows):
         for b in lows[i + 1:]:
-            if b[0] - a[0] < DB_SEP or b[1] > a[1] * (1 + DB_OVER):
+            if b[0] - a[0] < DB_SEP or b[1] > a[1] * (1 + DB_OVER) or b[1] < a[1] * (1 - DB_UNDERCUT):
                 continue
             if min(a[1], b[1]) > L * 1.01:
                 continue
@@ -1995,6 +1999,14 @@ def today_state(S, p: Pattern) -> None:
     p.state = "retest" if c > p.pivot else "broke down"
 
 
+def name_guard(p: Pattern) -> None:
+    """r15 H11: a name that no longer fits the geometry as drawn. The namers check their own thresholds on the bars they
+    saw; a base that later grew (an extended flat base, a shelf top) can end deeper than its name allows: a "Flat base"
+    17% deep is an unnamed Consolidation."""
+    if p.name == "Flat base" and p.depth > FLAT_DEPTH + 1e-9:
+        p.name, p.clean = "Consolidation", False
+
+
 def read(S, ctx) -> dict:
     k = S.n - 1
     sw = swings(S)
@@ -2132,6 +2144,9 @@ def read(S, ctx) -> dict:
     for f in (cur, second):
         if f is not None:
             today_state(S, f)               # r15 H2/H6: every namer's state agrees with today's close
+    for f in [cur, second] + pats + extra + inner:
+        if f is not None:
+            name_guard(f)                   # r15 H11: the name fits the drawn geometry
     # the base history in view: every base (and PEG flag) that started in the visible window and broke out; named
     # shapes first, newest first (a Consolidation is drawn after the named ones)
     hist = [p for p in pats + extra if p is not cur and p.bk is not None and p.bk >= ctx.w0 + 5
