@@ -1,6 +1,6 @@
 /** (owner 2026-12-06) custom metrics as Monitor columns: shading by rarity in their own history, formats. Synthetic. */
 import { describe, it, expect } from 'vitest'
-import { shadeOf, fmtFor } from './customColumns'
+import { shadeOf, fmtFor, shownOf, displayFor, customCh, listable } from './customColumns'
 
 const hist = Array.from({ length: 200 }, (_, i) => i)          // 0 … 199
 
@@ -44,5 +44,37 @@ describe('listable (owner 2026-12-08)', () => {
     expect(listable({ id: '0123456789ab', measure: 'pct', rule: { measure: 'pct', when } })).toBe(true)
     expect(listable({ id: '0123456789ab', measure: 'median', rule: { measure: 'median', of: { field: 'rsi_14' } } })).toBe(false)
     expect(listable({ id: 'nothex', measure: 'count', rule: { when } })).toBe(false)
+  })
+})
+
+// (owner 2026-12-09) name answers and ✓ / ✗ / label columns
+describe('name and words columns', () => {
+  it('shows a name answer as it is, never as a number', () => {
+    const f = displayFor('top')
+    expect(f('Semiconductors')).toBe('Semiconductors')
+    expect(f(null)).toBe('')
+    expect(f(12)).toBe('')
+  })
+  it('turns a number into a check mark against its threshold', () => {
+    const f = displayFor('pct', { check: ['>', 50] })
+    expect(f(70)).toBe('✓')
+    expect(f(44.4)).toBe('✗')
+    expect(f(null)).toBe('')
+  })
+  it('reads the first band a value is under, else the top words (same rule as the server)', () => {
+    const show = { bands: [[40, 'Risk-off'], [60, 'Neutral']], else: 'Risk-on' }
+    expect([10, 40, 59.9, 60, 90].map(v => shownOf(show, v))).toEqual(['Risk-off', 'Neutral', 'Neutral', 'Risk-on', 'Risk-on'])
+  })
+  it('keeps the number format without show', () => {
+    expect(displayFor('pct')(44.44)).toBe('44.4')
+  })
+  it('sizes the column for its answer', () => {
+    expect(customCh('top', { n: 1 })).toBe(14)
+    expect(customCh('top', { n: 3 })).toBe(24)
+    expect(customCh('pct', { show: { check: ['>', 50] } })).toBe(3)
+    expect(customCh('pct', { show: { bands: [[40, 'Risk-off']], else: 'Constructive' } })).toBe(12)
+  })
+  it('a name answer has no stock list behind its cell', () => {
+    expect(listable({ id: 'abcdef123456', measure: 'top', rule: { when: {} } })).toBe(false)
   })
 })
