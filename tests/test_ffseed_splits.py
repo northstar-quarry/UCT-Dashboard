@@ -60,8 +60,9 @@ def test_names_every_seed_symbol_splitting_next_session_in_the_seed_spelling():
                      ("ZZODD", "2026-11-19", None, 2))     # no usable ratio: still named
     sp = ffseed.next_session_splits(date(2026, 11, 18), ["AAPL", "BRK-B", "ZZREV", "ZZLATER", "ZZODD"],
                                     massive_rows=massive_rows, fmp_cached=_no_fmp)
-    assert asked == ["2026-11-19"]
-    assert sp == {"session": "2026-11-19", "symbols": {"BRK-B": 2.0, "ZZODD": None, "ZZREV": 0.1}}
+    assert asked == ["2026-11-19", "2026-11-20"]                 # the next session, then the one after it
+    assert sp == {"session": "2026-11-19", "symbols": {"BRK-B": 2.0, "ZZODD": None, "ZZREV": 0.1},
+                  "following": {"session": "2026-11-20", "symbols": {"ZZLATER": 3.0}}}
 
 
 def test_symbols_is_the_object_the_device_reads_not_an_array():
@@ -72,7 +73,7 @@ def test_symbols_is_the_object_the_device_reads_not_an_array():
 
 def test_an_empty_list_only_when_massive_answered():
     sp = ffseed.next_session_splits(date(2026, 11, 18), ["AAPL"], massive_rows=lambda s: [], fmp_cached=_no_fmp)
-    assert sp == {"session": "2026-11-19", "symbols": {}}
+    assert sp == {"session": "2026-11-19", "symbols": {}, "following": {"session": "2026-11-20", "symbols": {}}}
 
     def down(session):
         raise rca.CorpActionsUnavailable("Massive /v3/reference/splits failed: MassiveTransient")
@@ -90,6 +91,7 @@ def test_the_serve_paths_fmp_list_can_add_a_name_and_never_remove_one():
     sp = ffseed.next_session_splits(date(2026, 11, 18), ["AAPL", "MSFT", "NVDA", "BOOM"],
                                     massive_rows=lambda s: _rows(("NVDA", s, 1, 10)), fmp_cached=fmp_cached)
     assert sp["symbols"] == {"AAPL": 2.0, "NVDA": 10.0}
+    assert sp["following"] == {"session": "2026-11-20", "symbols": {"MSFT": 3.0, "NVDA": 10.0}}
 
 
 def test_the_default_sources_are_massive_strict_and_the_fmp_cache(monkeypatch):
@@ -98,9 +100,35 @@ def test_the_default_sources_are_massive_strict_and_the_fmp_cache(monkeypatch):
     seen = []
     monkeypatch.setattr(ffseed, "_fmp_cached_splits", lambda sym: seen.append(sym) or [])
     sp = ffseed.next_session_splits(date(2026, 11, 18), ["TSLA", "AAPL"])
-    assert sp == {"session": "2026-11-19", "symbols": {"TSLA": 3.0}}
+    assert sp == {"session": "2026-11-19", "symbols": {"TSLA": 3.0}, "following": {"session": "2026-11-20", "symbols": {}}}
     assert "execution_date.gte=2026-11-19" in client.urls[0] and "execution_date.lte=2026-11-19" in client.urls[0]
-    assert seen == ["AAPL"]                                    # TSLA is already named
+    assert "execution_date.gte=2026-11-20" in client.urls[1] and "execution_date.lte=2026-11-20" in client.urls[1]
+    assert seen == ["AAPL", "TSLA", "AAPL"]                    # TSLA is already named for the next session only
+
+
+# (2026-12-09) `following`: the session after the next one, so a device can keep its copy past midnight after the
+# next session until the following session's 04:00 ET first print (engine.js, the split guard's doc)
+@pytest.mark.parametrize("asof, session, following", [
+    (date(2026, 11, 18), "2026-11-19", "2026-11-20"),       # Wed: Thu, then Fri
+    (date(2026, 11, 19), "2026-11-20", "2026-11-23"),       # Thu: Fri, then Mon (the weekend between)
+    (date(2026, 11, 24), "2026-11-25", "2026-11-27"),       # Tue: Wed, then Fri (Thanksgiving between)
+    (date(2026, 12, 23), "2026-12-24", "2026-12-28"),       # Wed: Thu, then Mon (Christmas Friday between)
+])
+def test_following_names_the_session_after_the_next_one(asof, session, following):
+    asked = []
+    sp = ffseed.next_session_splits(asof, ["AAPL"], massive_rows=lambda s: asked.append(s) or _rows(("AAPL", following, 1, 2)),
+                                    fmp_cached=_no_fmp)
+    assert asked == [session, following]
+    assert sp == {"session": session, "symbols": {}, "following": {"session": following, "symbols": {"AAPL": 2.0}}}
+
+
+def test_a_failed_following_read_omits_only_following():
+    def rows(session):
+        if session == "2026-11-20":
+            raise rca.CorpActionsUnavailable("Massive /v3/reference/splits failed: MassiveTransient")
+        return _rows(("AAPL", session, 1, 4))
+    sp = ffseed.next_session_splits(date(2026, 11, 18), ["AAPL"], massive_rows=rows, fmp_cached=_no_fmp)
+    assert sp == {"session": "2026-11-19", "symbols": {"AAPL": 4.0}}            # no `following`: devices end at midnight
 
 
 def test_the_fmp_supplement_never_calls_the_vendor(monkeypatch):
@@ -136,7 +164,8 @@ def test_the_manifest_carries_the_list_or_omits_it(monkeypatch):
     monkeypatch.setattr(ffseed, "_fmp_cached_splits", _no_fmp)
     monkeypatch.setattr(ffseed, "_massive_split_rows", lambda s: _rows(("AAA", s, 1, 2)))
     m = ffseed.build(tfs=["D"], symbols=["AAA"], asof=asof, read=read, min_symbols=1)["manifest"]
-    assert m["splits"] == {"session": "2026-11-19", "symbols": {"AAA": 2.0}}
+    assert m["splits"] == {"session": "2026-11-19", "symbols": {"AAA": 2.0},
+                           "following": {"session": "2026-11-20", "symbols": {"AAA": 2.0}}}
 
     def down(session):
         raise rca.CorpActionsUnavailable("down")

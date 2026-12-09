@@ -286,6 +286,14 @@ def next_session(asof: date) -> date:
 # usable ratio), because that is what the device reads (`Object.keys(sp.symbols)` in `_splitsOf`): an
 # array there would yield the keys "0", "1", ... and name nobody (fail OPEN). Symbols use the seed's own
 # spelling (BRK-B), the device folds '.' to '-'.
+#
+# (2026-12-09) `following`: the same list, by the same two sources, for the session AFTER that one
+# ({"session", "symbols"}). Without it a device's copy ended at ET midnight after the next session, and
+# the next build is published around that midnight (20261208T0213Z at 23:59:37 ET), so every device read
+# answered 'split' from 00:00 ET until the page took the new build. With it the device uses a copy no list
+# names until that following session's first print, 04:00 ET (engine.js, the split guard's doc). Its read
+# failing (any error, a page missing) OMITS `following` only: the list for the next session stands, and
+# devices end their copies at midnight as before. Older devices read `session` and `symbols` only.
 
 #: Seconds one page of a split-list read may take inside the build. ⛔ The adapter's `timeout=None` DISABLES the HTTP
 #: client's own default: a stalled socket then held the one seed-builder thread for ever (review of #3716), after the
@@ -344,9 +352,11 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
                         massive_rows: Optional[Callable[[str], List[dict]]] = None,
                         fmp_cached: Optional[Callable[[str], List[Tuple[str, float]]]] = None,
                         ) -> Optional[dict]:
-    """`{"session": <next trading day>, "symbols": {SYM: ratio}}` for every symbol of `symbols` with a
-    split executing on the session after `asof`, or None when Massive could not answer completely (the
-    manifest then carries no `splits` and devices keep their guard closed)."""
+    """`{"session": <next trading day>, "symbols": {SYM: ratio}, "following": {"session", "symbols"}}` for
+    every symbol of `symbols` with a split executing on the session after `asof` (and, under `following`, on
+    the session after that one), or None when Massive could not answer completely for the next session (the
+    manifest then carries no `splits` and devices keep their guard closed). `following` is omitted alone
+    when its own read fails."""
     session = next_session(asof).isoformat()
     massive_rows = massive_rows or _massive_split_rows
     fmp_cached = fmp_cached or _fmp_cached_splits
@@ -356,10 +366,27 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
         log.warning("[ffseed] next-session splits unavailable for %s: %s", session, e)
         return None
     from api.services.massive import to_polygon_symbol
-    from api.services.reference_corp_actions import split_ratio
     by_vendor: Dict[str, List[str]] = {}
     for sym in symbols:
         by_vendor.setdefault(to_polygon_symbol(sym), []).append(sym)
+    out: dict = {"session": session, "symbols": _named_on(session, rows, by_vendor, fmp_cached)}
+    # the session after it (`following`, see the block above): its own read; a failure omits only this field
+    following = next_session(next_session(asof)).isoformat()
+    try:
+        later = massive_rows(following)
+    except Exception as e:  # noqa: BLE001 - devices then end their copies at midnight after `session`, as before
+        log.warning("[ffseed] following-session splits unavailable for %s: %s (the list for %s stands alone)",
+                    following, e, session)
+        return out
+    out["following"] = {"session": following, "symbols": _named_on(following, later, by_vendor, fmp_cached)}
+    return out
+
+
+def _named_on(session: str, rows: List[dict], by_vendor: Dict[str, List[str]],
+              fmp_cached: Callable[[str], List[Tuple[str, float]]]) -> Dict[str, Optional[float]]:
+    """{SYM: ratio} for every symbol of `by_vendor` (vendor ticker -> seed spellings) with a split executing on
+    `session`: Massive's rows dated that session, then the serve path's cached FMP list (it can only add a name)."""
+    from api.services.reference_corp_actions import split_ratio
     named: Dict[str, Optional[float]] = {}
     for r in rows:
         if str(r.get("execution_date") or "")[:10] != session:
@@ -376,7 +403,7 @@ def next_session_splits(asof: date, symbols: Iterable[str], *,
                 hits = []
             if hits:
                 named[sym] = float(hits[0]) if hits[0] else None
-    return {"session": session, "symbols": dict(sorted(named.items()))}
+    return dict(sorted(named.items()))
 
 
 def session_ymd_of(bar: dict, tf: str) -> int:

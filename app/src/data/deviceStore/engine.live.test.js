@@ -195,6 +195,23 @@ describe('engine read with today', () => {
     expect(none.eng.read(SYM, '5')).toBeNull()                            // no list: fail closed
   })
 
+  // (2026-12-09) past N's midnight, until N2's first print, ONLY with the manifest's `following` list (engine.js, the split
+  // guard's doc): the copy read then is the SAME bars the page read the evening before (the seed + N joined across one night)
+  it("THE SPLIT GUARD'S FIRST-PRINT BOUND: with `following` for N2 the joined copy reads the same bars to 03:59 ET, none at 04:00", async () => {
+    const splits = { session: '2026-11-18', symbols: {}, following: { session: '2026-11-19', symbols: {} } }
+    const evening = (await engineWithToday({ splits })).eng.read(SYM, '5')
+    expect(evening).not.toBeNull()
+    const cols = (r) => ['t', 'o', 'h', 'l', 'c', 'v'].map((k) => Array.from(r[k]))
+    for (const nowMs of [Date.UTC(2026, 10, 19, 5, 0), Date.UTC(2026, 10, 19, 8, 59)]) {      // 00:00 and 03:59 EST
+      const got = (await engineWithToday({ splits, nowMs })).eng.read(SYM, '5')
+      expect(cols(got)).toEqual(cols(evening))
+      expect(got.through).toBe(evening.through)
+    }
+    expect((await engineWithToday({ splits, nowMs: Date.UTC(2026, 10, 19, 9, 0) })).eng.read(SYM, '5')).toBeNull()   // 04:00
+    // without `following`: midnight ends it, as before
+    expect((await engineWithToday({ nowMs: Date.UTC(2026, 10, 19, 5, 0) })).eng.read(SYM, '5')).toBeNull()
+  })
+
   it('a seed two sessions old is not used at all (never a missing session)', async () => {
     const { eng } = await engineWithToday({ asof: '2026-11-16', splits: { session: '2026-11-17', symbols: {} } })
     expect(eng.read(SYM, '5')).toBeNull()
