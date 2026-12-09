@@ -5,11 +5,13 @@
 //   R1 RAIL: the client's sets are the server's (TAIL_STATUSES_PROVEN, TAIL_STATUS_UNPROVEN), read from its source
 //   B1 Saturday, a Friday 15:50 tail (15:55 never printed), proved through 16:00, `current`: settled
 //   B2 CONTROLS: the same `unverified`, or `current` with no proof through the close: not settled
+//   B3 the switch's after-close lag guard is this rule's too: a proof that LANDED within TAIL_LAG_WINDOW_MS of the close
+//      proves nothing (prefetch _closeProofLanded); one landed after it, or of unknown landing (a restored copy), as before
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { intradayBarCurrentness, CURRENTNESS, TAIL_STATUSES_PROVEN, TAIL_STATUS_UNPROVEN, tailStatusProven } from './marketSession'
+import { intradayBarCurrentness, CURRENTNESS, TAIL_STATUSES_PROVEN, TAIL_STATUS_UNPROVEN, tailStatusProven, TAIL_LAG_WINDOW_MS } from './marketSession'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const PY = readFileSync(resolve(ROOT, 'api/services/bars_fetch.py'), 'utf8').replace(/\r\n/g, '\n')
@@ -50,5 +52,12 @@ describe('a weekend copy one bucket short, proved through the close', () => {
     expect(cur({ verifiedThrough: CLOSE, serverStatus: 'unverified' })).toBe(CURRENTNESS.UPDATING)
     expect(cur({ verifiedThrough: CLOSE - 300, serverStatus: 'current' })).toBe(CURRENTNESS.UPDATING)
     expect(cur({ verifiedThrough: null, serverStatus: 'current' })).toBe(CURRENTNESS.UPDATING)
+  })
+  it('B3 a proof that landed within the lag window of the close proves nothing; after it, it does', () => {
+    const at = (ms) => cur({ verifiedThrough: CLOSE, serverStatus: 'current', verifiedAt: CLOSE * 1000 + ms })
+    expect(at(1000)).toBe(CURRENTNESS.UPDATING)
+    expect(at(TAIL_LAG_WINDOW_MS - 1)).toBe(CURRENTNESS.UPDATING)
+    expect(at(TAIL_LAG_WINDOW_MS)).toBe(CURRENTNESS.NO_EXPECTATION)
+    expect(cur({ verifiedThrough: CLOSE, serverStatus: 'verified', verifiedAt: CLOSE * 1000 + 1000 }), 'verified too').toBe(CURRENTNESS.UPDATING)
   })
 })

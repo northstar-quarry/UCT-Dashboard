@@ -804,10 +804,14 @@ export const TAIL_STATUSES_PROVEN = Object.freeze(['current', 'verified'])
 export const TAIL_STATUS_UNPROVEN = 'unverified'
 /** Does the server's `tail_status` say its tail is proved (TAIL_STATUSES_PROVEN)? */
 export function tailStatusProven(status) { return TAIL_STATUSES_PROVEN.includes(status) }
+/** (review of fb6fed4328, MEDIUM-1) THE SERVER'S WRITE LAG: an answer built within this of a bucket's end may not hold that
+ *  bucket yet (prefetch's hold retries; the after-close proof guard, prefetch `_closeProofLanded`, and the one currentness
+ *  rule below: a proof through the close that LANDED within it of the close proves nothing). */
+export const TAIL_LAG_WINDOW_MS = 8000
 
 export function intradayBarCurrentness({
   tf, tailT, nowMs = Date.now(), session = 'rth',
-  verifiedThrough = null, serverStatus = null,
+  verifiedThrough = null, serverStatus = null, verifiedAt = null,
   pending = false, retriesExhausted = false, terminalNoData = false, historyStaging = false,
 } = {}) {
   if (terminalNoData) return CURRENTNESS.UNAVAILABLE
@@ -850,8 +854,13 @@ export function intradayBarCurrentness({
     // server's PROVEN judgement (tailStatusProven: `verified`, or `current`, a thin name one bucket short proved through
     // the close) AND its proof through that close (the judgement alone was the defect)
     const evening = etDateOf(lastClose) === etDateOf(nowSec)
+    // ⛔ (2026-12-09) ...and never a proof that LANDED within TAIL_LAG_WINDOW_MS of the close (`verifiedAt`, ms: the store's
+    // stamp of the answer that set it; unknown, as for a restored copy: as it was), the switch's own guard (prefetch
+    // _closeProofLanded): with `current` proven too, a Friday answer built one second after the close read settled here
+    // while the switch held it
+    const landedLate = !(typeof verifiedAt === 'number' && Number.isFinite(verifiedAt)) || verifiedAt - lastClose * 1000 >= TAIL_LAG_WINDOW_MS
     const proved = typeof verifiedThrough === 'number' && Number.isFinite(verifiedThrough) && verifiedThrough >= lastClose
-      && serverStatus !== TAIL_STATUS_UNPROVEN && (evening || tailStatusProven(serverStatus))
+      && serverStatus !== TAIL_STATUS_UNPROVEN && (evening || tailStatusProven(serverStatus)) && landedLate
     if (behind === 0 || proved) return evening ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
     return notCurrent()
   }
