@@ -905,11 +905,15 @@ export function createPrefetch(o = {}) {
    * evening is already the next day locally (utils/marketSession expectedLatestCompletedBar reads the local weekday).
    */
   function _proofRollMs(key, tf, showExtended) { return _proofRoll(key, tf, showExtended).ms }
+  /** Is the view of `key` the EXTENDED session's? The key's own session when it names one ('60e' grid), else the pane's. */
+  function _viewExt(key, showExtended) {
+    const p = parseKey(key)
+    return p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
+  }
   /** The proof roll (ms) and whether the view's session is over (`out`: its roll then stands still at the close). */
   function _proofRoll(key, tf, showExtended) {
     const clock = _rollMs(tf)
-    const p = parseKey(key)
-    const ext = p?.session ? p.session === 'eth' : session(showExtended) === 'eth'
+    const ext = _viewExt(key, showExtended)
     const sec = Math.floor(now() / 1000)
     if (sessionRunningAt(sec, ext)) return { ms: clock, out: false }   // in the session: the clock's roll IS the frontier's
     const close = (closedSessionCloseUnix(sec, ext) ?? NaN) * 1000       // (the one closed-session reader)
@@ -934,12 +938,8 @@ export function createPrefetch(o = {}) {
     if (!p || p.window || !isIntradayTf(p.tf)) return null
     const s = S().peek(key)
     if (!s?.bars?.length || _deviceRows(s)) return null
-    const ext = p.session ? p.session === 'eth' : session(showExtended) === 'eth'
-    const sec = Math.floor(now() / 1000)
-    if (!sessionRunningAt(sec, ext)) {
-      const close = closedSessionCloseUnix(sec, ext)
-      return close != null && provenThroughClose(s, close) && _closeProofLanded(key, s, close * 1000) ? 'closed' : null
-    }
+    const ext = _viewExt(key, showExtended)
+    if (!sessionRunningAt(Math.floor(now() / 1000), ext)) return _closedSettled(s, ext) ? 'closed' : null
     if (ext && Number(p.tf) >= 60) return null
     const live = _pushState(key, showExtended)
     if (!live) return null
@@ -954,18 +954,43 @@ export function createPrefetch(o = {}) {
    * ⛔ THE ONE AFTER-CLOSE LAG GUARD (2026-11-28; shared by _ownGrace's out-of-session proof and edgeSettled 'closed'): a
    * proof reaching the close `closeMs` counts only from an answer the server built at least TAIL_LAG_WINDOW_MS after that
    * close. The server can stamp `verified_through` at or past the roll before it has stored the session's last bucket (a
-   * heal asked at close+1 s), and such an answer paints the chart short. With this facade's record of the key's answer
-   * (`asked`: when ensure noted it landed) that is its landing time; with none (a saved copy, another door's answer) the
-   * proof itself must reach that far past the close (the server stamps it no later than its ask instant less its lag).
+   * heal asked at close+1 s), and such an answer paints the chart short. With the landing time of the answer that set the
+   * proof (reducer `verifiedAt`) that is the time; with none (a saved copy) the proof itself must reach that far past the
+   * close (the server stamps it no later than its ask instant less its lag).
    */
-  function _closeProofLanded(key, s, closeMs) {
+  // ⛔ (2026-12-08, review of #4348 F3) THE LANDING OF THE ANSWER THAT SET THE PROOF (reducer `verifiedAt`), never the key's
+  // newest answer: an early answer's proof (close+3 s, the last bucket not stored yet) followed by a later answer that set
+  // nothing (a delta the reducer refused) read as landed late, and the early proof counted.
+  function _closeProofLanded(s, closeMs) {
     if (!Number.isFinite(s?.verifiedThrough) || s.verifiedThrough * 1000 < closeMs) return false
-    const a = asked.get(key)
-    if (a?.answered && Number.isFinite(a.at)) return a.at - closeMs >= TAIL_LAG_WINDOW_MS
+    if (Number.isFinite(s.verifiedAt)) return s.verifiedAt - closeMs >= TAIL_LAG_WINDOW_MS
     return s.verifiedThrough * 1000 - closeMs >= TAIL_LAG_WINDOW_MS
   }
-  /** The switch's own answer, still `n` buckets behind: is it the name not printing (painted as it is), see below. */
+  /**
+   * ⭐ THE ONE AFTER-CLOSE SETTLED RULE (2026-12-08, review of #4348 F1): is `s` settled because the view's session is CLOSED
+   * and the server's proof (provenThroughClose: `verified_through` at or past that close, not `unverified`) landed at least
+   * TAIL_LAG_WINDOW_MS after it (_closeProofLanded)? `ext`: the view's session (_viewExt). Read by BOTH doors that may paint a
+   * copy without asking after the close: the chart's (edgeSettled 'closed', useBarSnapshotBars) and the switch's
+   * (_ownGrace, through _behindClock / peekDisplayable). False while the session runs.
+   */
+  function _closedSettled(s, ext) {
+    const sec = Math.floor(now() / 1000)
+    if (sessionRunningAt(sec, ext)) return false
+    const close = closedSessionCloseUnix(sec, ext)
+    return close != null && provenThroughClose(s, close) && _closeProofLanded(s, close * 1000)
+  }
+  /** The switch's own answer, still `n` buckets behind (or, outside the session, any answer proved through the close): is it
+   *  the name not printing (painted as it is), see below. */
   function _ownGrace(key, s, n, showExtended) {
+    // ⭐ (2026-12-08, the warm click on a quiet name after the close: WLCOW, GUAC, HACQU, IRAB... 40-90 ms each, every build)
+    // OUTSIDE THE SESSION A PROOF THROUGH THE CLOSE THAT LANDED AFTER IT IS THE NAME NOT PRINTING, WHOEVER ASKED AND HOWEVER
+    // LONG AGO. The view's frontier stands still at the close until the next session opens, so nothing the server could add
+    // is missing (the one after-close lag guard, _closeProofLanded, is what makes the proof count). Held to the switch's own
+    // answer and BEHIND_RECHECK_MS, a row the member had already viewed was asked again on every later click (the list's
+    // next-row warm re-answers it without `own`), although the chart's own paint rule reads the same proof as settled all
+    // evening (edgeSettled 'closed', useBarSnapshotBars): the one rule both read, _closedSettled. In the session the rule
+    // below is unchanged.
+    if (_closedSettled(s, _viewExt(key, showExtended))) return true
     const a = asked.get(key)
     // ⛔ (review of #2619, MEDIUM-1, and its re-review (A)) THE GRACE IS THE SWITCH'S OWN, BY CONSTRUCTION: only an answer to
     // an ask marked `own` (prepareForDisplay's and askForDisplay's, at `visible` rank) starts it. Any other ask made a few
@@ -986,16 +1011,18 @@ export function createPrefetch(o = {}) {
     // closed bucket's end. A thin name therefore paints at once from roll+8 s on (once the server's proof is stamped past
     // the roll) and holds only in the first 8 s of each bucket.
     const tf0 = parseKey(key)?.tf
-    if (tf0 && Number.isFinite(s?.verifiedThrough)) {
-      const { ms: roll, out } = _proofRoll(key, tf0, showExtended)
+    const proof = tf0 && Number.isFinite(s?.verifiedThrough) ? _proofRoll(key, tf0, showExtended) : null
+    // (outside the session the proof was read by _closedSettled above: here only the session's own roll)
+    if (proof && !proof.out) {
+      const roll = proof.ms
       // ⛔ (review of #2733) the proof must reach the ROLL itself (the newest closed bucket's END): one reaching only its
       // start says nothing about that bucket, and only #2732's server would then stop the short paint. With the proof
       // through the roll the client proves the newest closed bucket itself, in either deploy order.
       // ⛔ (2026-11-28, hardening) OUTSIDE THE SESSION the roll stands still (the close), so "TAIL_LAG_WINDOW_MS since the
       // roll" is true all evening of any answer, even one the server built before it had stored the session's last
-      // bucket. There the ANSWER itself must have landed that long after the close (`a.at`: when ensure noted it).
-      if (out) { if (_closeProofLanded(key, s, roll)) return true }
-      else if (now() - roll >= TAIL_LAG_WINDOW_MS && s.verifiedThrough * 1000 >= roll) return true
+      // bucket. There the ANSWER itself must have landed that long after the close: _closedSettled, the first test of this
+      // function.
+      if (now() - roll >= TAIL_LAG_WINDOW_MS && s.verifiedThrough * 1000 >= roll) return true
     }
     // ⛔ ...BUT, WITHOUT THAT PROOF, NOT WHERE IT CANNOT MEAN THAT (live session 2026-11-24: AMD and AMAT 3-5 s after a roll,
     // RDDT two closed bars short; each painted short for 166 ms to ~1 s):
@@ -1212,7 +1239,7 @@ export function createPrefetch(o = {}) {
 
   /** SYNCHRONOUS: how many rows (closed + the developing one) the store holds for the chart `sym` / `tf`
    *  would show, with no legacy array built. 0 for nothing held, and, with `answered`, 0 until the server
-   *  has answered the key in this life (network.answered: never a saved copy alone). Never hydrates: the
+   *  has answered the key in this life (never a saved copy alone: `_answeredHere`). Never hydrates: the
    *  handoff asks it after its own peek, which already did. `viewWindow` ({to}): the window an INTRADAY chart reads at a
    *  past date (a replay cutoff, the date box's anchor: chart/useBarSnapshotBars chartKeyFor), so the rows counted are
    *  the ones that chart draws, never the plain key's newest rows (owner, 2026-11-27: charts at any date). */
@@ -1221,8 +1248,25 @@ export function createPrefetch(o = {}) {
     const s = key ? S().peek(key) : null
     if (!s) return 0
     // ...and never a `filling` answer (review of #2947, M1): a window the server is still fetching is not its rows yet
-    if (answered && !(s.restSeen && S().network?.answered?.(key) && !S().network?.filling?.(key))) return 0
+    if (answered && !(_answeredHere(s, key) && !S().network?.filling?.(key))) return 0
     return _viewRows(s, key, extOf(showExtended), upTo)
+  }
+  /**
+   * ⛔ (2026-12-09, the paired A/B of #4348 after every session had closed: no warm gain, A 177/195, B 178/196) DOES `s` HOLD
+   * THE SERVER'S ANSWER OF THIS PAGE? D/W/M: the key's network record answered (network.answered), the only proof there
+   * that the copy is not an earlier day's (the daily hold reads no currentness: peekDisplayable passes every D/W/M key).
+   * INTRADAY: the entry's own server answer (`restSeen`, set only by a server answer reduced on this page: a saved,
+   * lake or device copy never carries it). The network record is COLLECTED once its one-shot ask settles and no chart
+   * holds the key (network `_gc`), so a thin name the member had viewed or the list had warmed read "never answered" on
+   * every later click: its whole series (MWHS: 14 rows at 5m, 200 at 1h; TVIVU 20-22) is short of COVER_ROWS, the
+   * switch's "nothing more is coming" rule (useSymbolHandoff paintsWholeNow) failed, and each click went through the
+   * prepare (`gate=route:prepare out=current`, 35-50 ms) to paint the very rows it held. Its currentness is
+   * peekDisplayable's, asked first on every intraday route (status, _behindClock, _closedSettled), never this.
+   */
+  function _answeredHere(s, key) {
+    if (!s?.restSeen) return false
+    if (S().network?.answered?.(key)) return true
+    return isIntradayTf(parseKey(key)?.tf)
   }
   /**
    * ⭐ (2026-11-26, review of #2871) THE ROWS THE VIEW DRAWS. A regular-hours view of an intraday key both sessions share
