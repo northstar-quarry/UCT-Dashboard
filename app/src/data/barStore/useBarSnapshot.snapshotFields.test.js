@@ -46,6 +46,7 @@ const IGNORED = Object.freeze({
   lakeOnly: 'merge bookkeeping of the store (its effect is in status)',
   awaitingClosed: 'the switch hold of the store (its effect is in status)',
   deviceThrough: 'the device copy stamp (deviceRows is compared)',
+  wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
 })
 
 const K = keyOf({ sym: 'AAA', tf: 'D' })
