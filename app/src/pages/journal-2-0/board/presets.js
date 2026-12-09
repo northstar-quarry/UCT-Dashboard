@@ -30,6 +30,15 @@ export const PRESETS = Object.freeze([
       W('plan-linked', 0, 6, 6, 4), W('result-split', 6, 6, 6, 4),
       W('day-result', 0, 10, 12, 6),
     ] },
+  { id: 'today', name: 'Today', blurb: 'Your open book, plan and risk for the session.',
+    widgets: [
+      W('coach-strip', 0, 0, 12, 3),
+      W('open-risk', 0, 3, 4, 3), W('open-pnl', 4, 3, 4, 3), W('days-open', 8, 3, 4, 3),
+      W('open-book', 0, 6, 12, 10),
+      W('today-note', 0, 16, 6, 6), W('checklist-today', 6, 16, 6, 6),
+      W('week-strip', 0, 22, 12, 4),
+      W('goals', 0, 26, 6, 6), W('regime', 6, 26, 6, 4),
+    ] },
   { id: 'trades', name: 'Trades', blurb: 'The full trade log with the headline numbers above it.',
     widgets: [
       W('net-pnl', 0, 0, 3, 3), W('win-rate', 3, 0, 3, 3), W('profit-factor', 6, 0, 3, 3), W('expectancy', 9, 0, 3, 3),
