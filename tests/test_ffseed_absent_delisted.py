@@ -28,6 +28,13 @@ ASOF = date(2026, 11, 18)
 NOW = datetime(2026, 11, 19, 1, 31, tzinfo=ZoneInfo("UTC"))
 
 
+@pytest.fixture(autouse=True)
+def _no_index_names(monkeypatch):
+    """(2026-12-08) The build's other reason list (no_provider_data, tests/test_ffseed_absent_npd.py) reads the provider's
+    reference feed by default: here it names nothing, so these builds stay off the network."""
+    monkeypatch.setattr(ffseed, "_default_npd", lambda asof: (lambda taken: []))
+
+
 def _build(**kw):
     days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= ASOF]
     table = {(s, "D"): [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
