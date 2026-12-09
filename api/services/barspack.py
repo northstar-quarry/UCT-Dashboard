@@ -41,6 +41,8 @@ import time
 import zlib
 from datetime import datetime, timedelta
 
+from api.services.vendor_symbols import marked as _vendor_marked
+
 try:
     import zoneinfo
     _ET = zoneinfo.ZoneInfo("America/New_York")
@@ -174,7 +176,11 @@ _HOT_UNIVERSE: list[str] = [
 # and since the delta path can only UPDATE existing tickers (never ADD), every seed
 # change forces every browser to re-download the WHOLE pack instead of a tiny delta.
 # The weekly refresh still folds in genuinely-new listings (one full re-ingest each).
-_UNIVERSE_SNAPSHOT_FILE = ".barspack_universe.json"
+# (2026-12-09) v2: written only from a reference read that skips the vendor's lowercase-marked tickers (preferreds,
+# rights: `WRBpF`, `OTAIr`; api/services/vendor_symbols.py). The v1 file holds them UPPER-CASED (`WRBPF`), a key the
+# app does not serve, so it is never read as fresh; it is only the feed-down fallback when no v2 file exists yet.
+_UNIVERSE_SNAPSHOT_FILE = ".barspack_universe.v2.json"
+_UNIVERSE_SNAPSHOT_FILE_V1 = ".barspack_universe.json"
 _UNIVERSE_SNAPSHOT_TTL_DAYS = _int_env("BARSPACK_UNIVERSE_TTL_DAYS", 7)
 
 
@@ -182,10 +188,10 @@ def _universe_snapshot_path() -> str:
     return os.path.join(os.environ.get("DATA_DIR", "/data"), _UNIVERSE_SNAPSHOT_FILE)
 
 
-def _load_universe_snapshot(max_age_days: int) -> list[str] | None:
+def _load_universe_snapshot(max_age_days: int, path: str | None = None) -> list[str] | None:
     """The persisted universe list if it exists and is younger than max_age_days
-    (and still clears the size floor), else None. Best-effort."""
-    path = _universe_snapshot_path()
+    (and still clears the size floor), else None. Best-effort. `path`: another snapshot file (the v1 fallback)."""
+    path = path or _universe_snapshot_path()
     try:
         if (time.time() - os.path.getmtime(path)) / 86400.0 > max_age_days:
             return None
@@ -226,7 +232,11 @@ def _reference_universe_syms() -> set:
             refs = massive.list_reference_tickers(active=True, market=mkt)
             for d in (refs or []):
                 t = d.get("ticker")
-                if t:
+                # (2026-12-09) a lowercase-marked vendor ticker (a preferred `WRBpF`, a right `OTAIr`) is a security the
+                # app does not serve (vendor_symbols.py): upper-cased, `WRBPF` entered the universe, the nightly pass
+                # asked the vendor for `WRBPF`, found nothing, and the device seed named it ABSENT while the serving
+                # pods still answer the 5m rows their minute stream wrote under that key before 2026-11-18.
+                if t and not _vendor_marked(t):
                     out.add(str(t).upper())
     except Exception:
         return set()
@@ -272,6 +282,8 @@ def _universe() -> list[str]:
     # (which then regrows, costing every browser TWO full re-ingests). Only when
     # there is no snapshot at all do we ship the floor.
     stale = _load_universe_snapshot(10 ** 6)  # any age
+    if stale is None:   # (no v2 file yet: the v1 one, marked names and all, still beats a 13k -> 3.8k shrink)
+        stale = _load_universe_snapshot(10 ** 6, os.path.join(os.environ.get("DATA_DIR", "/data"), _UNIVERSE_SNAPSHOT_FILE_V1))
     if stale is not None:
         return sorted(set(stale) | floor)
     return sorted(floor)
