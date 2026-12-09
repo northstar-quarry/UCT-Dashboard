@@ -204,3 +204,25 @@ more than 5 points) and only when it moved its target structure.
   tape (C16). Slingshot, Exhaustion gap and the gap-type words (Breakaway / Runaway gap, Island) are built and tested
   but OFF (`SLINGSHOT_ON`, `EXHAUSTION_ON`, `gap.GAP_TYPES_ON`): their false names failed the gate; owner to rule.
 - Base ladder: a 20-22 session range <= 15% deep after an advance is a Flat base, not a flag.
+
+## r18 (v6.17, the weakest structures of the library)
+
+Same gates as r17 (truth set; structure library train split: no level-3 recall drop over max(2 points, 1 example), no
+false-name rate up over 5 points). Each rule has a switch in pattern.py and was switched on in its own gated commit.
+- Coarse swings (`_coarse_swings`): a percent zigzag at the classic-pattern scale (2.5x the median ATR% of 500
+  sessions, kept in 4-15%). The 1.5-ATR swings (`swings`) cut a 4-month wedge or a shoulder into several swings.
+- Rising wedge (`_rising_wedge`, `RW_ON`): regression lines through the highs and the lows of the last 6 coarse swings
+  from a swing low; top +3%+ (flatter is an ascending triangle), floor +4%+ and faster, converging under 75%, 90% of
+  closes within 0.5 ATR of the rails. Role bear, the floor is the breakdown level.
+- H&S top / inverse H&S (`_coarse_hs`, `HS2_ON`, `IHS2_ON`): five alternating coarse swings, the right shoulder in the
+  last 20 sessions, the head 3%+ beyond both shoulders, shoulders within 10% and 1/3-3x in time, a 12% move into it,
+  price at the neckline (top: at most 2% over it; inverse: at most 5% under). A right shoulder on lighter volume is
+  said in the hover.
+- Placement: a rising wedge or H&S top is the read when nothing else is, else a second mark (`WARN_SECOND`) ranked at
+  `WARN_PRIORITY` 74, under the setup, the words and a recent catalyst (at 88 it pushed 3 weeks tight to level 4). An
+  inverse H&S is the read when nothing else is, else a second (level 4 beside a bull read on the same span).
+- Pennant (`_lsq_pennant`, `PN_ON`): a 4+ session edge flag whose regression line through every high falls 0.03+ ATR a
+  session and through every low after the high rises 0.03+, converging under 60%, is a Pennant drawn on those rails.
+- Flat base name guard reads the reported depth (from the higher of the left high and the pivot) (`FLAT_GUARD_PIVOT`).
+- Measured and OFF: the bear-flag pole guard over the 200-day (`BF_UP_POLE` 0; at 3 it cut library bear flags 45.6 ->
+  37.8%).

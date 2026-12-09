@@ -149,6 +149,9 @@ export const KEY = [
   // r17 STRUCTURES (v6.16): the new words
   'Bear flag: a weak bounce after a sharp drop (red, its lower line is the breakdown level). Failed breakout: the first close 3%+ back under a pivot within 3 weeks of the breakout.',
   '3 weeks tight: three weekly closes within 1.5% after an advance. PEG / ER Gapper may be inferred from the quarterly rhythm of earlier reactions (said in its card).',
+  // r18 (v6.17): the classic shapes now drawn
+  'Rising wedge: both lines rise, the lower one faster (red, a warning beside the main read; its lower line is the breakdown level). H&S top / Inverse H&S: three peaks or troughs with the middle one furthest out, and the neckline drawn.',
+  'Pennant: after a sharp run, falling highs and rising lows that close in on each other.',
 ]
 
 /** The words on the level control: Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
