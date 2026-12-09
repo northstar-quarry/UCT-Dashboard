@@ -609,6 +609,11 @@ export function plotMarkerEditable(def, plot) {
     && typeof plot.marker.shape === 'string')
 }
 
+/** A member's marker text: a non-empty string of at most 24 characters (the schema's cap). */
+export function isMarkerText(v) {
+  return typeof v === 'string' && v.length > 0 && v.length <= 24
+}
+
 /** The glyph / location a member stored for ONE marker output, as a `marker` patch, or `null`. */
 export function plotMarkerOverride(instance, plot) {
   if (!plotMarkerEditable(null, plot)) return null
@@ -618,6 +623,8 @@ export function plotMarkerOverride(instance, plot) {
   const out = {}
   if (MARKER_SHAPE_CHOICES.includes(e.markerShape)) out.shape = e.markerShape
   if (MARKER_POSITION_CHOICES.includes(e.markerPosition)) out.position = e.markerPosition
+  // ⭐ visual step 13 — the marker's own text (plotshape / plotchar `text`), at most 24 characters
+  if (isMarkerText(e.markerText)) out.text = e.markerText
   return Object.keys(out).length ? out : null
 }
 

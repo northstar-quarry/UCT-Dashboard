@@ -3581,6 +3581,26 @@ export default function ChartSettingsIndicators({
           </div>,
         )
       }
+      // ⭐ visual step 13 — the marker's own text; written on blur / Enter (one Undo step),
+      // empty = the author's text
+      const authorText = (plot.marker && typeof plot.marker.text === 'string') ? plot.marker.text : ''
+      const stored = typeof entry.markerText === 'string' ? entry.markerText : ''
+      const commitText = (el) => {
+        const v = el.value.slice(0, 24)
+        const next = setInstancePlotLook(settings, row.instanceId, plot.key, 'markerText', v === '' || v === authorText ? null : v, registry)
+        if (next !== settings) onChange?.({ ...next, preset: 'custom' })
+      }
+      rows.push(
+        <div className={styles.insField} data-field={`__markerText__:${plot.key}`} data-measure="medium" key={`markerText-${plot.key}-${stored}`}>
+          <span className={styles.insFieldLabel}>{`${nm} text`}</span>
+          <span className={styles.insFieldCtl}>
+            <input type="text" className={styles.insText} maxLength={24} defaultValue={stored}
+              placeholder={authorText || 'No text'} aria-label={`${row.label} ${nm} text`}
+              onBlur={(e) => commitText(e.target)}
+              onKeyDown={(e) => { if (e.key === 'Enter') commitText(e.target) }} />
+          </span>
+        </div>,
+      )
     }
     if (dots.length) {
       // ⭐ U8 #11 (2026-11-07): "Mixed" while a per-dot size disagrees with the
