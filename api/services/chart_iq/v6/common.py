@@ -55,7 +55,8 @@ wilder_atr = _series.wilder_atr
 WINDOW = 252          # the visible window: one trading year (owner 12/07: "go back historically over 250 days")
 N_BARS = 1260         # what the loader reads: five years, so S/R and bases can reach multi-year history
 MIN_BARS = 30         # global floor (BUILD-PLAN 1.2): under it the payload is empty with a notice
-FLOORS = {"sr": 30, "trend": 40, "candle": 21, "cycle": 60, "pattern": 10, "gap": 11}     # BUILD-PLAN section 4
+FLOORS = {"sr": 30, "trend": 40, "candle": 21, "cycle": 60, "pattern": 10, "gap": 11,     # BUILD-PLAN section 4
+          "ref": 30}                    # r19 B3: the reference lines (v6/ref.py)
 SHORT_HISTORY_NOTICE = "◆ Chart IQ needs ~6 weeks of daily history"
 
 
@@ -519,7 +520,8 @@ def check(s, label: bool = False, allow_date: bool = False) -> list:
 
 # --------------------------------------------------------------------------------------------------------------- vocab
 
-AREAS = ("sr", "trend", "pattern", "candle", "cycle", "gap")     # composer order; also the payload's `areas` keys
+AREAS = ("sr", "trend", "pattern", "candle", "cycle", "gap",     # composer order; also the payload's `areas` keys
+         "ref")                  # r19 B3 (v6.20): AVWAP + weekly levels, built after the cross-area pass (v6/ref.py)
 DEFAULT_AREAS = ("sr", "trend", "pattern", "gap")                # on by default; candle and cycle off (section 3)
 LABEL_MAX = 18                # C10
 GAP_LABEL_MAX = 19            # see AREA_API.md: "Breakaway gap 11/24" / "Breakdown gap 12/31" are 19 in the plan's own list
@@ -551,6 +553,9 @@ GAP_WORDS = ("Gap", "Power gap", "Earnings gap", "Breakaway gap", "Breakdown gap
              "PEG", "ER Gapper", "ER gap down", "HVE")   # v7 (owner 12/07): never "EP"; r15 H10: "ER gap down"
 
 
+REF_ANCHORS = ("PEG", "ER Gapper", "HVE", "52w high", "undercut low", "base low")   # r19 B3 AVWAP anchors
+
+
 def _alt(xs):
     return "|".join(re.escape(x) for x in sorted(xs, key=len, reverse=True))
 
@@ -565,6 +570,8 @@ LABEL_RES = {
     "candle": re.compile(r"^(?:%s)$" % _alt(CANDLE_LABELS)),
     "cycle": re.compile(r"^(?:%s)$" % _alt(CYCLE_LABELS)),
     "gap": re.compile(r"^(?:(?:%s) %s|Gaps %s \+ %s)$" % (_alt(GAP_WORDS), _MD, _MD, _MD)),
+    # r19 B3: the anchored VWAP lines (what they are anchored to; the date is in the hover) and the weekly levels
+    "ref": re.compile(r"^(?:AVWAP (?:%s)|W (?:R|S) %s)$" % (_alt(REF_ANCHORS), _P)),
 }
 
 # v7 pattern vocabulary (ADDITIVE, pattern area, owner 12/07: Deepvue's base names, Minervini VCP, classical patterns,
@@ -657,8 +664,8 @@ def gaps_label(d1: str, d2: str) -> str:
 
 BUDGET = {
     # v7 (owner 12/07, 3.5/10 "more lines, more patterns, more candles"): caps raised; gap 50 = Deepvue's Gap Limit.
-    "desktop": {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "global": 90},
-    "phone": {"sr": 4, "trend": 2, "pattern": 2, "candle": 3, "cycle": 4, "gap": 8, "global": 20},
+    "desktop": {"sr": 10, "trend": 4, "pattern": 4, "candle": 8, "cycle": 12, "gap": 50, "ref": 3, "global": 90},
+    "phone": {"sr": 4, "trend": 2, "pattern": 2, "candle": 3, "cycle": 4, "gap": 8, "ref": 1, "global": 20},
     # v6.13 sensitivity (owner 12/08: "5 different levels ... to show more stuff or less stuff for each of the
     # features"): how many marks an area shows at levels 1..5 (cumulative). Every mark carries `sens` = the lowest level
     # it shows at; 3 is the default and equals the pre-v6.13 read (the engine never trims at 3); 4-5 add the weaker
@@ -667,7 +674,9 @@ BUDGET = {
     # r15 H13: level 2 is its own step under level 3 (S/R 2 -> 3; it was 4, so L2 == L3 on most charts) and the
     # gap ladder climbs 3 -> 6 -> 50 (the level-4 jump was 3 -> 12 key and hairline gaps at once)
     "sens": {"sr": [2, 3, 6, 9, 14], "trend": [1, 2, 3, 5, 8], "pattern": [1, 2, 3, 4, 6], "candle": [1, 3, 5, 8, 14],
-             "cycle": [2, 4, 6, 9, 14], "gap": [1, 2, 3, 6, 50]},
+             "cycle": [2, 4, 6, 9, 14], "gap": [1, 2, 3, 6, 50],
+             # r19 B3: level 1 the event AVWAP, 2 the anchored AVWAP, 3 one weekly level, 4 the other weekly level
+             "ref": [1, 2, 3, 4, 4]},
 }
 SENS_LEVELS = 5               # the control: Off, 1..5
 SENS_DEFAULT = 3              # every area starts here; a mark without `sens` (an older payload) counts as this
@@ -752,6 +761,13 @@ STYLE = {'theme': {'bg': '#0f1217',
          'today_down': {'fill': '#b26bff', 'fill_alpha': 0.12, 'edge': '#b26bff', 'edge_alpha': 0.95, 'dash': [2, 2]},
          'edge_w': 1.0,
          'min_px': 1.0},
+ 'ref': {'avwap_event': '#f778ba',
+         'avwap_anchor': '#39c5cf',
+         'avwap_w': 1.3,
+         'avwap_alpha': 0.9,
+         'weekly_dash': [8, 4],
+         'weekly_w': 1.2,
+         'weekly_alpha': 0.8},
  'tag': {'w_px': 118, 'h_px': 17, 'min_sep_px': 18, 'text_dark': '#0f1217', 'text_light': '#ffffff'},
  'z': {'grid': 0,
        'gap': 1,
@@ -764,6 +780,7 @@ STYLE = {'theme': {'bg': '#0f1217',
        'trend': 6,
        'pattern': 6,
        'pivot': 7,
+       'ref': 6,
        'ribbon': 7,
        'marker': 8,
        'label': 9,
