@@ -1038,13 +1038,34 @@ def _pattern_words(shape: dict, pivot: Optional[dict]) -> str:
     return mid
 
 
+def c16_pinned(areas: dict, S, log: list) -> None:
+    """r15 H5: on a pinned tape (common.pinned: a month of sub-0.6% days in a narrow range, a pending deal) the current
+    pattern, its pivot and every setup marker are dropped: there is no setup to act on. History and levels stay."""
+    if C.pinned(S.h, S.l) is None:
+        return
+    keep = []
+    for m in areas.get("pattern") or []:
+        d = m.get("detail") or {}
+        if m["type"] == "pivot" or (m["type"] in SHAPES and d.get("current", True)) or                 (m["type"] == "marker" and d.get("trigger") is not None):
+            log.append(("C16", "pinned: drop %s" % m["id"]))
+            continue
+        keep.append(m)
+    areas["pattern"] = keep
+
+
 def read_line(S, ctx, areas: dict, cycle_now: Optional[dict]) -> str:
     """C12: <trend_state> · <pattern + state + pivot, else the cycle phase> · <nearest S/R by its near edge>. The S/R
     slot measures every drawn S/R mark by its near edge (a close inside a zone is 'at' it). Slots drop from the right
     to fit 90 characters."""
     parts = [ctx.regime["label"]]
     shape, pivot = _shape(areas), _pivot(areas)
-    if shape is not None:
+    pin = C.pinned(S.h, S.l)
+    ext = ctx.regime.get("extreme")
+    if pin is not None:            # r15 H5: a pinned tape has no setups and says so
+        parts.append("pinned %d sessions: ADR %s%%, %s%% range; no setups" % (C.PIN_BARS, pin["adr"], pin["range"]))
+    elif ext is not None:          # r15 H12: an extreme tape gets levels only
+        parts.append("high volatility (%s): levels only, no plan" % ext["why"])
+    elif shape is not None:
         parts.append(_pattern_words(shape, pivot))
     elif cycle_now and cycle_now.get("phase"):
         parts.append(cycle_now["phase"][0].lower() + cycle_now["phase"][1:])
@@ -1420,6 +1441,7 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     try:
         trial = {a: [dict(m) for m in areas[a]] for a in C.AREAS}
         cross_area(trial, S, ctx, log)
+        c16_pinned(trial, S, log)
         bad = [p for a in C.AREAS for m in trial[a] for p in K.validate_mark(m, ctx.asof, dates)]
         if bad:
             raise ValueError("cross-area pass produced invalid marks: %s" % bad[:3])

@@ -9,6 +9,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
       cycle's "next buy is a pullback to X" IS the trigger
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
+  H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
+  H12 an extreme tape (ADR over 15% or a close under $3): the trend state from the 10/20 EMA, levels only, no plan
   H6  a failed setup has no live trigger; a bearish pattern "broke down" only while the close is under its level
 """
 import datetime as dt
@@ -334,3 +336,56 @@ def test_h4_a_stop_past_the_floor_is_left_alone():
     pl = PL.build(pl_payload(bars, pattern=[su]))
     tight = next(s for s in pl["stops"] if s["kind"] == "tight")
     assert tight["price"] == bars[-2]["l"] and pl["stop_note"] is None
+
+
+# ------------------------------------------------------------------------------------------------------------ H5 / H12
+
+def pinned_bars(n=200, close=50.0, pin_from=150, day=0.003):
+    bars = wave(n=n, start=40.0, drift=0.002, rng=0.02)
+    for b in bars[pin_from:]:
+        b.update(o=close, h=close * (1 + day / 2), l=close * (1 - day / 2), c=close)
+    return bars
+
+
+def test_h5_a_pinned_tape_is_found_and_a_quiet_but_moving_one_is_not():
+    bars = pinned_bars()
+    h, lo = [b["h"] for b in bars], [b["l"] for b in bars]
+    pin = C.pinned(h, lo)
+    assert pin is not None and pin["adr"] < C.PIN_ADR and pin["range"] < C.PIN_RANGE
+    short = pinned_bars(pin_from=200 - C.PIN_BARS + 5)                     # only 25 quiet sessions
+    assert C.pinned([b["h"] for b in short], [b["l"] for b in short]) is None
+    drifting = [dict(b) for b in bars]
+    for i, b in enumerate(drifting[150:]):                                  # tight days, but the price walks 10%
+        c = 50.0 * (1 + 0.002 * i)
+        b.update(o=c, h=c * 1.0015, l=c * 0.9985, c=c)
+    assert C.pinned([b["h"] for b in drifting], [b["l"] for b in drifting]) is None
+
+
+def test_h5_pinned_read_says_so_has_no_setups_and_no_plan():
+    p = compose.analyze("SYN", bars=pinned_bars())
+    assert p["validated"] is True and "pinned" in p["read_line"] and "no setups" in p["read_line"]
+    assert not [m for m in p["areas"]["pattern"] if m["type"] == "pivot" or (m.get("detail") or {}).get("trigger")]
+    assert p["plan"]["status"] == "no trigger" and "pinned" in p["plan"]["note"]
+    free = compose.analyze("SYN", bars=wave(n=200))
+    assert "pinned" not in free["read_line"]
+
+
+def test_h12_an_extreme_tape_reads_from_the_10_20_ema_and_gets_levels_only():
+    bars = wave(n=200, start=40.0, drift=0.004, rng=0.02)
+    for i, b in enumerate(bars[-25:]):                                      # a violent slide, 25%+ daily ranges
+        c = 60.0 * (0.97 ** (i + 1))
+        b.update(o=c * 1.05, h=c * 1.15, l=c * 0.9, c=c)
+    S = C.build(bars)
+    r = C.regime(S)
+    assert r["extreme"] is not None and r["label"] == "Downtrend" and r["downtrend"] is True
+    p = compose.analyze("SYN", bars=bars)
+    assert "high volatility" in p["read_line"] and p["plan"]["status"] == "no trigger"
+    assert "high volatility" in p["plan"]["note"]
+    calm = C.build(wave(n=200, start=40.0, drift=0.004, rng=0.02))
+    assert "extreme" not in C.regime(calm)
+
+
+def test_h12_a_sub_three_dollar_close_is_extreme_and_three_dollars_is_not():
+    h, lo = [3.1] * 30, [2.9] * 30
+    assert C.extreme(h, lo, [2.99] * 30)["why"] == "under $3"
+    assert C.extreme(h, lo, [3.0] * 30) is None

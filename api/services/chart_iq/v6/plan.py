@@ -323,9 +323,17 @@ def withheld(payload: dict, bars: list, atr: float, close: float) -> Optional[st
     a trigger that the rest of the payload contradicts is worse than none.
       H1  a data notice (an unadjusted split, missing sessions, a +300% day in the window): the bars are not one series.
       H6  a downtrend (no long of any source: a setup or candle call slipped through before), a current bearish pattern
-          that broke down, a current bull pattern that failed (a close under max(low, pivot - 8%) after its breakout)."""
+          that broke down, a current bull pattern that failed (a close under max(low, pivot - 8%) after its breakout).
+      H5  a pinned tape (common.pinned: a pending deal), H12 an extreme one (ADR over 15% or a close under $3)."""
     if payload.get("notice"):
         return "data check: the price history has a break"
+    h, lo, c = [b["h"] for b in bars], [b["l"] for b in bars], [b["c"] for b in bars]
+    pin = C.pinned(h, lo)
+    if pin is not None:
+        return "pinned: %d sessions with ADR %s%% in a %s%% range, no setups" % (C.PIN_BARS, pin["adr"], pin["range"])
+    ext = C.extreme(h, lo, c)
+    if ext is not None:
+        return "high volatility (%s): levels only" % ext["why"]
     if (payload.get("trend_state") or {}).get("tone") == "down":
         return "downtrend: no long base trigger"
     shape = _current_shape(payload)

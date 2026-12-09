@@ -254,6 +254,49 @@ STAGE_LOOK = 20               # stage 4: the 200-day falling over 20 bars (patte
 TREND_LABEL = {"up": "Uptrend", "down": "Downtrend", "sideways": "Sideways"}
 
 
+# r15 H5 / H12 (stress audit 12/08): two tapes where the normal read is wrong. A PINNED stock (a pending deal: a month
+# of sub-0.6% days in a few-percent range) read "Uptrend, pullback to the EMAs" with a 0.19% stop at full size; an
+# EXTREME one (ADR over 15%, or a sub-$3 lottery name) read "Uptrend" 30% under its 20 EMA, with a normal plan.
+PIN_ADR = 0.6                 # % mean daily range ...
+PIN_BARS = 30                 # ... over this many sessions ...
+PIN_RANGE = 6.0               # ... inside a range this narrow (% high over low): pinned (likely a pending deal)
+EXTREME_ADR = 15.0            # % mean daily range over the last ADR_BARS sessions: high volatility
+EXTREME_PRICE = 3.0           # a close under $3: a lottery price
+ADR_BARS = 20
+
+
+def adr_pct_at(h: list, l: list, k: int, n: int = ADR_BARS) -> Optional[float]:
+    """Mean (high / low - 1) in % over the n sessions ending at k (the community's ADR%); None without data."""
+    xs = [h[j] / l[j] - 1 for j in range(max(0, k - n + 1), k + 1) if l[j] and l[j] > 0]
+    return 100.0 * sum(xs) / len(xs) if xs else None
+
+
+def pinned(h: list, l: list, k: Optional[int] = None) -> Optional[dict]:
+    """{"adr", "range"} when the last PIN_BARS sessions to k are pinned (H5), else None."""
+    k = len(h) - 1 if k is None else k
+    if k + 1 < PIN_BARS:
+        return None
+    adr = adr_pct_at(h, l, k, PIN_BARS)
+    lo = min(l[k - PIN_BARS + 1:k + 1])
+    rng = 100.0 * (max(h[k - PIN_BARS + 1:k + 1]) / lo - 1) if lo > 0 else None
+    if adr is None or rng is None or adr >= PIN_ADR or rng >= PIN_RANGE:
+        return None
+    return {"adr": round(adr, 2), "range": round(rng, 1)}
+
+
+def extreme(h: list, l: list, c: list, k: Optional[int] = None) -> Optional[dict]:
+    """{"adr", "close", "why"} when the tape is extreme at k (H12): ADR over EXTREME_ADR or a close under $3."""
+    k = len(c) - 1 if k is None else k
+    if k < 0:
+        return None
+    adr = adr_pct_at(h, l, k)
+    if adr is not None and adr > EXTREME_ADR:
+        return {"adr": round(adr, 1), "close": c[k], "why": "ADR %.0f%%" % adr}
+    if 0 < c[k] < EXTREME_PRICE:
+        return {"adr": round(adr, 1) if adr is not None else None, "close": c[k], "why": "under $3"}
+    return None
+
+
 def regime(S: Series, k: Optional[int] = None) -> dict:
     """The ONE trend-state authority (pattern's regime gate, the read line, cycle NOW).
 
@@ -261,8 +304,22 @@ def regime(S: Series, k: Optional[int] = None) -> dict:
     up        close over a rising 50-day
     sideways  anything else, and any chart under 50 bars
     stage4    close under a 200-day that is falling (or the 50-day under it); False under 200 bars (gate skipped)
+    r15 H12: on an EXTREME tape (ADR over 15% or a close under $3) the 50-day is too slow to be honest (a name 30%
+    under its 20 EMA read "Uptrend"; one up 387% in two weeks read "Sideways"): the state comes from the 10/20 EMA
+    (up: close over the 20 and the 10 over the 20; down: both under; else sideways) and `extreme` carries why.
     """
     k = S.n - 1 if k is None else k
+    ex = extreme(S.h, S.l, S.c, k)
+    if ex is not None:
+        c, e10, e20 = S.c[k], S.e10[k], S.e20[k]
+        st = "up" if (c > e20 and e10 > e20) else "down" if (c < e20 and e10 < e20) else "sideways"
+        s200 = S.s200[k]
+        s200p = S.s200[k - STAGE_LOOK] if k >= STAGE_LOOK else None
+        s50 = S.s50[k]
+        s50p = S.s50[k - REGIME_SLOPE_BARS] if k >= REGIME_SLOPE_BARS else None
+        stage4 = bool(s200 and s200p and c < s200 and (s200 < s200p or (s50 or 0) < s200))
+        return {"state": st, "label": TREND_LABEL[st], "tone": st, "downtrend": st == "down", "stage4": stage4,
+                "s50_rising": bool(s50 is not None and s50p is not None and s50 >= s50p), "extreme": ex}
     s50 = S.s50[k]
     s50p = S.s50[k - REGIME_SLOPE_BARS] if k >= REGIME_SLOPE_BARS else None
     rising = bool(s50 is not None and s50p is not None and s50 >= s50p)
