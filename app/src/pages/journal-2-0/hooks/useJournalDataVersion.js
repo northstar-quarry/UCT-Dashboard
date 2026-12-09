@@ -46,5 +46,5 @@ export default function useJournalDataVersion({ enabled = true } = {}) {
   }, [version, mutate])
 
   // `recheck` reads the counter now instead of at the next tick (after a sync was started).
-  return { version, updatedAt: data?.updatedAt ?? null, recheck }
+  return { version, changedAt: data ? data.updatedAt : null, recheck }
 }
