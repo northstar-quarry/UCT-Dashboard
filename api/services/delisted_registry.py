@@ -35,6 +35,11 @@ _OVERLAY_PATH = os.path.join(os.environ.get("DATA_DIR", "/data"), "delisted_tick
 # The provider floors ~2003 anyway, so a wide default just means "everything available".
 _DEFAULT_FIRST_DATE = "1990-01-01"
 
+#: The `reason` of the no-data answer a registered dead entity gets on every intraday timeframe
+#: (bars_fetch._get_delisted_bars_response). ONE spelling: the device seed's `absent` list names its
+#: delisted symbols under this same key (ffseed.build), and the chart's note keys on it.
+NO_DATA_REASON = "delisted"
+
 _lock = threading.Lock()
 _by_ticker: dict = {}
 # provider_symbol -> primary key, for DEAD bare symbols (safe to alias). Lets a user who
@@ -144,6 +149,13 @@ def resolve(sym: str) -> Optional[dict]:
 
 def is_delisted(sym: str) -> bool:
     return resolve(sym) is not None
+
+
+def resolvable() -> list:
+    """Every symbol `resolve` answers a record for, sorted: each key, and each dead bare provider
+    symbol aliased to one (never a bare symbol that is live: the alias map leaves those out)."""
+    _ensure_loaded()
+    return sorted(set(_by_ticker) | set(_provider_alias))
 
 
 def get(sym: str) -> Optional[dict]:

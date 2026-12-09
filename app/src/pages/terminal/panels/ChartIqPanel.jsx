@@ -25,6 +25,9 @@ import { CIQ_CODE, CIQ_SOURCE, CIQ_TF, ciqFailure, ciqRead, ciqUrl, closeWords }
 import styles from './marketPanels.module.css'
 import own from './seriesLine.module.css'
 
+// one label/value line per plan row (the Terminal's compact read), not a label line over a value line
+const PLAN_ROW = { display: 'grid', gridTemplateColumns: 'minmax(84px, 120px) 1fr', columnGap: 10, alignItems: 'baseline' }
+
 function Read({ sym, code, inPanel }) {
   const engine = useChartIqEngine()
   const { data, error, isLoading } = useChartIq(sym, CIQ_TF, true)
@@ -35,7 +38,8 @@ function Read({ sym, code, inPanel }) {
   const wrap = (state, body) => (
     <div className={`${styles.wrap} ${inPanel ? styles.inPanel : ''}`} data-testid="terminal-ciq" data-state={state} data-sym={sym}>{body}</div>
   )
-  const chartLink = <Link to={chartsLinkPath({ symbol: sym, tf: 'D' })} data-testid="terminal-ciq-open-chart">Open {sym} on the chart</Link>
+  const chartLink = <Link to={chartsLinkPath({ symbol: sym, tf: 'D' })} data-testid="terminal-ciq-open-chart"
+    style={{ color: 'var(--ut-gold, #e3b341)', textDecoration: 'none', fontWeight: 600 }}>Open {sym} on the chart</Link>
   if (!data && (isLoading || !error)) return wrap('loading', <PanelSkeleton label={`Chart IQ is reading ${sym}'s daily chart`} testId="terminal-ciq-loading" />)
   if (!data) {
     const f = ciqFailure(error)
@@ -94,8 +98,8 @@ function Read({ sym, code, inPanel }) {
           {plan.rows.length ? (
             <dl className={own.list}>
               {plan.rows.map((r, i) => (
-                <div key={`${r.k}${i}`} data-plan-row={r.k}>
-                  <dt className={own.sub}>{r.k}</dt>
+                <div key={`${r.k}${i}`} data-plan-row={r.k} style={PLAN_ROW}>
+                  <dt className={own.sub} style={{ paddingTop: 1 }}>{r.k}</dt>
                   <dd className={own.dd}>
                     {r.v}
                     {r.note ? <span className={own.sub}>{r.note}</span> : null}

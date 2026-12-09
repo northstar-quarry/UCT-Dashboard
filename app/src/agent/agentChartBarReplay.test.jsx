@@ -1,4 +1,5 @@
-// chartReplay.playback: ONE chart's bar replay (the toolbar's Replay / Time Machine bar), as vertical slices through the
+// chartReplay.playback: the replay STEP BAR on one chart (owner 12-08: it replaced the toolbar's index-based Replay / Time
+// Machine bar; it drives the workspace's ONE date replay), as vertical slices through the
 // REAL panel (scripted model). Request → the chart named → the replay bar's own handler (StockChart replayDo, via
 // ChartPane.viewDo 'replay') → read-back from getDateMeta().replay → the receipt, and Undo only where it is exact.
 // The stand-in chart keeps the replay the way getDateMeta reports it and runs the SAME op semantics as StockChart
@@ -82,7 +83,7 @@ describe('chartReplay.playback: the replay bar\'s own buttons, read back', () =>
     const { say, h } = p.mount(...ONE('NVDA'))
     const v = withReplay(h)('c')
     p.st.envelopes.push(R({ op: 'enter' }))
-    expect(await say('start the bar replay')).toMatch(/Started the bar replay on this chart/)
+    expect(await say('start the bar replay')).toMatch(/Started Replay on the charts \(the step bar\)/)
     expect(v.calls).toEqual([['replay', { op: 'enter' }]])
     expect(v).toMatchObject({ mode: true, playing: false, index: 70 })
     await say('undo')
@@ -148,7 +149,7 @@ describe('chartReplay.playback: the replay bar\'s own buttons, read back', () =>
     const { say, h } = p.mount(...ONE('NVDA'))
     const v = withReplay(h, { mode: true, index: 42 })('c')
     p.st.envelopes.push(R({ op: 'exit' }))
-    expect(await say('exit the bar replay')).toMatch(/Exited the bar replay on this chart: every bar is back/)
+    expect(await say('exit the bar replay')).toMatch(/Exited Replay: every bar is back on every chart/)
     expect(v.mode).toBe(false)
     await say('undo')
     expect(v.calls.at(-1)).toEqual(['replay', { op: 'restore', index: 42 }])
@@ -203,11 +204,11 @@ describe('honest no-ops and refusals: nothing is pressed, no Undo', () => {
   }, 40000)
 
   it('outside replay a play / pause / step / speed ASKS to start it — never a silent no-op, never enters on its own', async () => {
-    for (const args of [{ op: 'play' }, { op: 'pause' }, { op: 'forward', bars: 3 }, { op: 'speed', speed: 20 }, { op: 'date', date: '2026-01-10' }]) {
+    for (const args of [{ op: 'play' }, { op: 'pause' }, { op: 'forward', bars: 3 }, { op: 'speed', speed: 10 }, { op: 'date', date: '2026-01-10' }]) {
       const { say, h } = p.mount(...ONE('NVDA'))
       const v = withReplay(h)('c')
       p.st.envelopes.push(R(args))
-      expect(await say('replay control')).toMatch(/isn’t in bar replay\. Say “start the bar replay” first/)
+      expect(await say('replay control')).toMatch(/Replay isn’t on\. Say “start the bar replay” first/)
       expect(v.calls).toEqual([])
       cleanup()
     }
@@ -316,7 +317,7 @@ describe('the capability, its terms, and the other "replay"', () => {
     expect(c.undo).toBe('exact')
     expect(c.undoNote).toMatch(/no Undo for that: play, pause/)
     expect(c.args.properties.op.enum).toEqual(['enter', 'exit', 'play', 'pause', 'forward', 'back', 'first', 'last', 'date', 'speed'])
-    expect(c.args.properties.speed.enum).toEqual([1, 5, 20, null])
+    expect(c.args.properties.speed.enum).toEqual([1, 2, 5, 10, null])
     expect(c.hints).toMatch(/"Replay as of <date>" \/ "go back to <date>" \/ Replay Mode = chart\.replay/)
     expect(c.hints).toMatch(/NO bar replay on = chartSetup\.stepBars/)
     expect(getCapability('chart.replay').name).toBe('chart.replay')     // the cutoff stays its own action, unchanged
@@ -375,7 +376,7 @@ describe('which replay an exit means: from state (fast path, no model)', () => {
     const { say, h } = p.mount(...ONE('NVDA'))
     const view = withReplay(h, ON, { cutoff: null })
     const v = view('c')
-    expect(await say('stop the replay')).toMatch(/Exited the bar replay on this chart/)
+    expect(await say('stop the replay')).toMatch(/Exited Replay: every bar is back/)
     expect(v.mode).toBe(false)
     expect(view.cut.calls).toEqual([])
   }, 40000)
@@ -387,16 +388,17 @@ describe('which replay an exit means: from state (fast path, no model)', () => {
     expect(view.cut.calls).toEqual([null])
     expect(v.calls).toEqual([])
   }, 40000)
-  it('BOTH on and the words name neither → it ASKS which; nothing is written', async () => {
+  // (owner 12-08) the step bar IS Replay Mode now: with it on, an exit that names neither ends the ONE replay (every
+  // chart) through chart.replay — there is no second replay to ask about
+  it('the step bar on (it is Replay Mode) and the words name neither → it exits Replay Mode, no question', async () => {
     for (const msg of ['exit the replay', 'stop the replay', 'turn the replay off']) {
       const { say, h } = p.mount(...ONE('NVDA'))
       const view = withReplay(h, ON, { cutoff: CUT })
       const v = view('c')
-      expect(await say(msg)).toMatch(/Two replays are on: .*Which should I exit — the bar replay, or Replay Mode\?.*Nothing was changed/)
+      expect(await say(msg)).toMatch(/Exited Replay Mode/)
+      expect(document.body.textContent).not.toMatch(/Two replays are on/)
       expect(v.calls).toEqual([])
-      expect(v.mode).toBe(true)
-      expect(view.cut.calls).toEqual([])
-      expect(view.cut.value).toBe(CUT)
+      expect(view.cut.calls).toEqual([null])
       cleanup()
     }
   }, 90000)
@@ -421,7 +423,7 @@ describe('which replay an exit means: from state (fast path, no model)', () => {
       const view = withReplay(h, ON, { cutoff: CUT })
       const v = view('c')
       p.st.envelopes.push(R({ op: 'exit' }))
-      expect(await say('exit the bar replay')).toMatch(/Exited the bar replay/)
+      expect(await say('exit the bar replay')).toMatch(/Exited Replay: every bar is back/)
       expect(v.mode).toBe(false)
       expect(view.cut.value).toBe(CUT)
       cleanup()
@@ -443,10 +445,6 @@ describe('⛔ a model plan that picks the OTHER replay is refused or asked about
     // [what is on, bar replay state, cutoff, the member's words, the model's (wrong) plan, the answer]
     ['only the bar replay on, Replay Mode picked', ON, null, 'could you exit the replay for me', () => CR(null), /That is a chart’s bar replay .*, not Replay Mode/],
     ['only Replay Mode on, the bar replay picked', {}, CUT, 'could you exit the replay for me', () => R({ op: 'exit' }), /That is Replay Mode .* not a chart’s bar replay/],
-    ['both on, words name neither, Replay Mode picked', ON, CUT, 'could you exit the replay for me', () => CR(null), /Two replays are on: .*Which should I exit/],
-    ['both on, words name neither, the bar replay picked', ON, CUT, 'could you exit the replay for me', () => R({ op: 'exit' }), /Two replays are on: .*Which should I exit/],
-    ['both on, words name the bar replay, Replay Mode picked', ON, CUT, 'exit the bar replay', () => CR(null), /That is a chart’s bar replay .*, not Replay Mode: say “exit the bar replay”/],
-    ['both on, words name Replay Mode, the bar replay picked', ON, CUT, 'exit replay mode', () => R({ op: 'exit' }), /That is Replay Mode .* not a chart’s bar replay/],
   ]
   it.each(wrong)('%s', async (_name, start, cutoff, words, plan, re) => {
     const { say, h } = p.mount(...ONE('NVDA'))
@@ -460,6 +458,22 @@ describe('⛔ a model plan that picks the OTHER replay is refused or asked about
     expect(view.cut.calls).toEqual([])
     expect(v.mode).toBe(!!start.mode)
     expect(view.cut.value).toBe(cutoff)
+  }, 40000)
+  // (owner 12-08) the step bar and Replay Mode are ONE replay: with it on, either action's exit ends it, whatever the words
+  it.each([
+    ['words name neither, Replay Mode picked', 'could you exit the replay for me', () => CR(null), 'cut'],
+    ['words name neither, the step bar picked', 'could you exit the replay for me', () => R({ op: 'exit' }), 'bar'],
+    ['words name the bar replay, Replay Mode picked', 'please exit the bar replay for me', () => CR(null), 'cut'],
+    ['words name Replay Mode, the step bar picked', 'please exit replay mode for me', () => R({ op: 'exit' }), 'bar'],
+  ])('one replay on, %s: it exits, nothing asked', async (_name, words, plan, which) => {
+    const { say, h } = p.mount(...ONE('NVDA'))
+    const view = withReplay(h, ON, { cutoff: CUT })
+    const v = view('c')
+    p.st.envelopes.push(plan())
+    await say(words)
+    expect(document.body.textContent).not.toMatch(/Two replays are on|That is a chart’s bar replay|That is Replay Mode/)
+    if (which === 'cut') expect(view.cut.calls).toEqual([null])
+    else expect(v.calls).toEqual([['replay', { op: 'exit' }]])
   }, 40000)
 })
 

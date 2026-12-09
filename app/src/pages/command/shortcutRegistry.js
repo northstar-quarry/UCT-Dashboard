@@ -233,6 +233,13 @@ export const SHORTCUTS = Object.freeze([
       + 'or theme gallery inside it closes first (it acts only when none is open); in a text field it only blurs.',
   }),
   decl({
+    // c705ca4fe3 (breadth line style editor) added this raw on document; migrated here (master-red5 follow-up)
+    id: 'breadth.lineStyleEscape',
+    chord: { keys: ['Escape'] },
+    target: 'document', capture: false, inEditable: true, repeat: true,
+    why: 'Escape closes the breadth chart line style editor. Bound only while it is open.',
+  }),
+  decl({
     id: 'palette.close',
     chord: { keys: ['Escape'] },
     target: 'document', capture: true, inEditable: true, repeat: true,
@@ -804,6 +811,12 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   ack(['drill.primary', 'studyReview.card'], 'surface',
     'Enter matches both. A drill opens only from the Desk (CoursesSection), the review card lives '
       + 'on the admin pattern review; they are never mounted on the same page.'),
+  // The breadth line style editor (c705ca4fe3) bound Escape raw on document in the bubble phase; migrated as is. A
+  // bubble listener on document hears a press only after every window-capture Escape that stopped it did not.
+  ...['agent.guideEscape', 'agent.guideEscapeBoard', 'archive.lightboxClose', 'breadth.chartsMeasureKeys', 'breadth.popoverEscape', 'chartIq.panelEscape', 'myTools.tabEscape', 'notebook.builderEscape', 'notebook.toolEditorEscape', 'notebook.tourEscape', 'palette.close', 'screener.gridMenuClose', 'studyReview.card', 'video.escape', 'widgetSettings.windowEscape'].map((other) => ack(['breadth.lineStyleEscape', other], 'layer',
+    'Escape matches both. The breadth line style editor closes on it from a document bubble listener, bound only while '
+      + 'the editor is open, exactly as its raw listener did before the migration; a capture-phase Escape that acts and '
+      + 'stops propagation answers first, and otherwise both dismiss on the same press.')),
 ])
 
 // ── conflict detection ───────────────────────────────────────────────────────
