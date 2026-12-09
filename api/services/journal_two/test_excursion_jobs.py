@@ -375,23 +375,43 @@ def test_a_trade_whose_bars_were_late_is_tried_again_but_not_every_pass():
     assert again["trades_done"] == 0
 
 
-def test_both_jobs_are_scheduled_and_the_catchup_is_bounded(monkeypatch):
+def test_the_catchup_runs_in_the_jobs_process_never_as_a_job_beside_members(monkeypatch):
+    from api.services import jobs_split
     monkeypatch.setenv("EXCURSION_ENGINE_ENABLED", "1")
-    added = {}
+    added = []
 
     class Sched:
         def add_job(self, fn, trigger, **kw):
-            added[kw["id"]] = (fn, trigger, kw)
+            added.append(kw["id"])
 
     assert excursion_jobs.register_jobs(Sched()) is True
-    assert set(added) == {"j2_excursion_backfill", "j2_excursion_catchup"}
-    fn, trigger, kw = added["j2_excursion_catchup"]
-    assert kw["max_instances"] == 1
-    assert "day_of_week='mon-fri'" in str(trigger) and "minute='*/20'" in str(trigger)
-    seen = {}
-    monkeypatch.setattr(excursion_jobs, "run_backfill", lambda **k: seen.update(k))
-    fn()
-    assert seen == {"since_days": 5, "retry_insufficient": True, "limit": 300}
+    assert added == ["j2_excursion_backfill"]                     # the leader gains no job
+    assert jobs_split.MOVABLE["j2_excursion_catchup"][0] == \
+        "api.services.journal_two.excursion_jobs:start_catchup_in_jobs"
+    assert "j2_excursion_catchup" in jobs_split.MOVED_BY_DEFAULT   # live with the jobs process, no variable
+
+
+def test_the_loop_runs_a_bounded_pass_in_the_window_only_and_outlives_a_bad_pass(monkeypatch):
+    monkeypatch.setenv("EXCURSION_ENGINE_ENABLED", "1")
+    ny = timezone(timedelta(hours=-5))
+    clock = iter([datetime(2026, 12, 9, 8, 59, tzinfo=ny),     # Wed, before the window
+                  datetime(2026, 12, 9, 9, 0, tzinfo=ny),      # in: this pass raises
+                  datetime(2026, 12, 9, 20, 59, tzinfo=ny),    # in
+                  datetime(2026, 12, 9, 21, 0, tzinfo=ny),     # after
+                  datetime(2026, 12, 12, 12, 0, tzinfo=ny)])   # Saturday
+    calls, slept = [], []
+
+    def fake(**k):
+        calls.append(k)
+        if len(calls) == 1:
+            raise RuntimeError("bars down")
+
+    monkeypatch.setattr(excursion_jobs, "run_backfill", fake)
+    excursion_jobs._catchup_loop(sleep=slept.append, now_et=lambda: next(clock), passes=5)
+    assert calls == [{"since_days": 5, "retry_insufficient": True, "limit": 300}] * 2
+    assert slept == [20 * 60] * 5
+    # engine off: the loop idles, and the starter starts nothing
     monkeypatch.setenv("EXCURSION_ENGINE_ENABLED", "0")
-    added.clear()
-    assert excursion_jobs.register_jobs(Sched()) is False and added == {}
+    excursion_jobs._catchup_loop(sleep=slept.append, now_et=lambda: datetime(2026, 12, 9, 10, 0, tzinfo=ny), passes=1)
+    assert len(calls) == 2
+    assert excursion_jobs.start_catchup_in_jobs() is False

@@ -356,10 +356,46 @@ def _catchup() -> None:
     run_backfill(since_days=CATCHUP_DAYS, retry_insufficient=True, limit=CATCHUP_LIMIT)
 
 
+def in_catchup_window(now_et: datetime) -> bool:
+    """Mon-Fri, 09:00 to 20:59 New York: the session and the evening after it."""
+    return now_et.weekday() < 5 and 9 <= now_et.hour <= 20
+
+
+def _catchup_loop(sleep=None, now_et=None, passes: int | None = None) -> None:
+    """The catch-up's own loop, in web's JOBS process (never beside member requests). One bad
+    pass is logged and the loop goes on. `sleep`, `now_et` and `passes` are for tests."""
+    import time as _time
+    from zoneinfo import ZoneInfo
+    sleep = sleep or _time.sleep
+    now_et = now_et or (lambda: datetime.now(ZoneInfo("America/New_York")))
+    done = 0
+    while passes is None or done < passes:
+        done += 1
+        try:
+            if _enabled() and in_catchup_window(now_et()):
+                _catchup()
+        except Exception:  # noqa: BLE001 -- the loop must outlive one bad pass
+            logger.exception("[j2-excursion] catch-up pass failed")
+        sleep(CATCHUP_EVERY_MIN * 60)
+
+
+def start_catchup_in_jobs() -> bool:
+    """jobs_split starter (`j2_excursion_catchup`): start the day-time catch-up in web's jobs
+    process. Everything it produces is a `j2_trade_excursions` row in auth.db on the shared
+    volume, which every reader (Insights, the widgets, the trade drawer) reads from the
+    database, so no request path depends on this process's memory. False when the engine is
+    off. It is NOT an APScheduler job on the leader: new scheduled work does not go beside
+    member requests (tests/test_web_jobs_census.py)."""
+    if not _enabled():
+        return False
+    from api.services import bars_cpu_pin as _cpu_pin
+    threading.Thread(target=_cpu_pin.bg(_catchup_loop), daemon=True, name="j2-excursion-catchup").start()
+    return True
+
+
 def register_jobs(scheduler) -> bool:
-    """Nightly 03:10 ET Mon-Sat excursion backfill, plus the day-time catch-up every
-    `CATCHUP_EVERY_MIN` minutes, 09:00 to 20:59 ET Mon-Fri. Gated by
-    EXCURSION_ENGINE_ENABLED. Returns True iff the jobs were registered."""
+    """Nightly 03:10 ET Mon-Sat excursion backfill. Gated by EXCURSION_ENGINE_ENABLED. Returns
+    True iff the job was registered. (The day-time catch-up is `start_catchup_in_jobs`.)"""
     if not _enabled():
         logger.info("[j2-excursion] disabled (EXCURSION_ENGINE_ENABLED != 1)")
         return False
@@ -371,12 +407,5 @@ def register_jobs(scheduler) -> bool:
                     timezone=ZoneInfo("America/New_York")),
         id="j2_excursion_backfill", max_instances=1, replace_existing=True,
     )
-    scheduler.add_job(
-        _catchup,
-        CronTrigger(day_of_week="mon-fri", hour="9-20", minute=f"*/{CATCHUP_EVERY_MIN}",
-                    timezone=ZoneInfo("America/New_York")),
-        id="j2_excursion_catchup", max_instances=1, coalesce=True, replace_existing=True,
-    )
-    logger.info("[j2-excursion] scheduled 03:10 ET Mon-Sat, catch-up every %d min 09-20 ET Mon-Fri",
-                CATCHUP_EVERY_MIN)
+    logger.info("[j2-excursion] scheduled 03:10 ET Mon-Sat")
     return True
