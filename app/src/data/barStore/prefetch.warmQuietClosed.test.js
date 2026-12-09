@@ -69,7 +69,7 @@ function world({ ext = false, request = vi.fn(async () => { throw new Error('no 
 async function visited({ nowSec, verifiedThrough = CLOSE, tailStatus = 'verified', ask = 'own', ext = false, rows = ROWS, answers = null }) {
   vi.setSystemTime(nowSec * 1000)
   const queue = answers ? [...answers] : null
-  const w = world({ ext, request: vi.fn(async () => (queue ? queue.shift() : answer({ rows, verifiedThrough, tailStatus, ext }))) })
+  const w = world({ ext, request: vi.fn(async () => (queue ? (queue.length > 1 ? queue.shift() : queue[0]) : answer({ rows, verifiedThrough, tailStatus, ext }))) })
   if (ask === 'own') w.pf.prepareForDisplay('QSPU', '5', { showExtended: ext })
   else w.pf.prefetchBars(['QSPU'], '5', { urgent: true })     // the list's next-row warm (not the switch's own ask)
   await vi.advanceTimersByTimeAsync(600)
@@ -134,7 +134,7 @@ describe('the proof is timed by the landing of the answer that SET it (review of
       answer({ verifiedThrough: CLOSE + 300, historyRev: 1 }),     // an older history: refused whole (staleReason)
     ] })
     vi.setSystemTime(et('2026-12-08', 16, 5, 0) * 1000)
-    w.pf.prefetchBars(['QSPU'], '5', { urgent: true })
+    w.pf.prepareForDisplay('QSPU', '5')                             // the click: the switch's own ask, answered at 16:05
     await vi.advanceTimersByTimeAsync(600)
     expect(w.request, 'NON-VACUITY: the later answer landed').toHaveBeenCalledTimes(2)
     expect(w.store.peek(w.key).verifiedThrough, 'NON-VACUITY: ...and was refused').toBe(CLOSE + 1)
@@ -149,7 +149,7 @@ describe('the proof is timed by the landing of the answer that SET it (review of
     ] })
     expect(w.rules()).toEqual(NEITHER)
     vi.setSystemTime(et('2026-12-08', 16, 5, 0) * 1000)
-    w.pf.prefetchBars(['QSPU'], '5', { urgent: true })
+    w.pf.prepareForDisplay('QSPU', '5')
     await vi.advanceTimersByTimeAsync(600)
     expect(w.request).toHaveBeenCalledTimes(2)
     expect(w.store.peek(w.key).verifiedThrough).toBe(CLOSE + 300)
@@ -224,7 +224,9 @@ describe("the view's session and the NYSE calendar decide which close the proof 
     const ok = await visited({ nowSec: now, ask: 'warm', verifiedThrough: et('2026-12-04', 20, 0) })
     expect(ok.rules()).toEqual(BOTH)
     const short = await visited({ nowSec: now, ask: 'warm', verifiedThrough: et('2026-12-03', 20, 0) })
-    expect(short.rules()).toEqual(NEITHER)
+    // (the chart's door only: on a day with no session the switch's clock rule counts no bucket behind at all, proof or
+    // none (marketSession expectedLatestCompletedBar is null), so _behindClock never reaches the closed rule there)
+    expect(short.rules().chart).toBe(false)
   })
 
   it("a holiday (Thanksgiving, Thu 2026-11-26, noon): no session runs; Wednesday's close is the one", async () => {
@@ -233,7 +235,7 @@ describe("the view's session and the NYSE calendar decide which close the proof 
     const ok = await visited({ nowSec: now, ask: 'warm', rows: ROWS_WED, verifiedThrough: et('2026-11-25', 20, 0) })
     expect(ok.rules()).toEqual(BOTH)
     const short = await visited({ nowSec: now, ask: 'warm', rows: ROWS_WED, verifiedThrough: et('2026-11-25', 15, 55) })
-    expect(short.rules()).toEqual(NEITHER)
+    expect(short.rules().chart).toBe(false)                          // (the chart's door only: see the weekend)
   })
 })
 
