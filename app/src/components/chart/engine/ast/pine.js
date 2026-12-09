@@ -17278,6 +17278,21 @@ export class Resolver {
         + 'and this engine carries only the unrounded weighting — TO UNBLOCK: drop the fifth '
         + 'argument, or write it as `false`', locate(tok))
     }
+    // ⭐ (2026-12-08) — `ta.stdev`'s optional third argument, `biased`. A written
+    // `true` is Pine's default and the two-argument call exactly (this table's
+    // `stdev` is the POPULATION deviation, `interpret.js::windowStdev`), so it is
+    // dropped; a `false` is the SAMPLE deviation (divisor n - 1), which this table
+    // does not carry, and is refused by name rather than read as the biased one.
+    if (bare === 'stdev' && Array.isArray(args) && args.length === 3 && !args.some((a) => a && a.name)) {
+      const flag = foldWindow(this.resolve(args[2].value !== undefined ? args[2].value : args[2]))
+      if (flag && flag.type === 'num' && Number(flag.value) === 1) {
+        return this.resolveTableCall(pineName, base, args.slice(0, 2), tok)
+      }
+      throw new PineRefusal('pine:arity',
+        `\`${pineName}\` with \`biased = false\` is the sample deviation (divisor n - 1), `
+        + 'and this engine carries only the biased (population) one — TO UNBLOCK: drop the third '
+        + 'argument, or write it as `true`', locate(tok))
+    }
     const ownCross = this.crossOfOwnState(base, args, tok)
     if (ownCross) return ownCross
     // ⛔⛔ `ta.valuewhen`'S NAMESPACED SPELLING MEANS A DIFFERENT FUNCTION THAN
@@ -27375,7 +27390,11 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     if (!node || typeof node !== 'object' || depth > 16) return null
     const leaf = stateLeaf(node)
     if (leaf !== undefined) return leaf
-    if (node.type === 'binary' && (node.op === '+' || node.op === '-')) {
+    // ⭐ (2026-12-08) — `*` and `/` too: a setter's bar coordinate halfway between two
+    // getters (`label.set_x(lb, (box.get_left(b) + box.get_right(b)) / 2)`) was the
+    // update:props drop of a whole script. The caller truncates (`trunc`) a bar
+    // coordinate, as it already did for `math.avg`, which is this same `/` by 2.
+    if (node.type === 'binary' && (node.op === '+' || node.op === '-' || node.op === '*' || node.op === '/')) {
       const a = stateArith(node.left, depth + 1)
       const b = a && stateArith(node.right, depth + 1)
       return a && b ? { v: 'op', op: node.op, args: [a, b] } : null
