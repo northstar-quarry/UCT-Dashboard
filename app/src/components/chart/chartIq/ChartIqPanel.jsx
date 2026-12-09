@@ -136,6 +136,8 @@ export function AreaGlyph({ id }) {
     candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_mark.bull} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_mark.bear} /></>,
     cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
     gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
+    // r19 B3: a pink anchored VWAP curve over a long-dashed weekly level
+    ref: <><path d="M 1 10 C 6 9 9 4 13 4 S 19 3 21 2" fill="none" stroke={STYLE.ref.avwap_event} strokeWidth="1.3" /><line x1="1" y1="11" x2="21" y2="11" stroke={STYLE.sr.support} strokeWidth="1.1" strokeDasharray="4 2" /></>,
   }[id]
   return <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" data-glyph={id}>{g}</svg>
 }
@@ -162,6 +164,10 @@ export const KEY = [
   'Climax run: the largest up day of the advance, on a new high after 25%+ in 15 sessions (its opening gap is said in the card). Largest down day: the biggest one-day drop since the latest breakout on the chart.',
   "Far over 200-day: the first close 70%+ over the 200-day in the current run, with its peak. Late-stage base: the 3rd base or later of the advance; the count restarts when a base undercuts the prior base's low or after a 15%+ market drop.",
   'Level 3 shows at most one of these (the strongest recent one, also said in the fact row); levels 4-5 show the rest. Pivot card "Life": forming, actionable (within 5% under the pivot), triggered, working, extended, failed or expired, each with its date. S/R cards: how many times a level was tested and when it was last touched.',
+  // r19 B3 (v6.20): reference lines, their own switch "AVWAP & weekly levels"
+  'Pink curve: the anchored VWAP from the latest PEG / ER Gapper / HVE day (the volume-weighted average price of every session since). Teal curve: the anchored VWAP from the 52-week high while price is under it, else from the undercut, base or swing low. The card says the anchor and its date.',
+  'AVWAP reclaim: a plan trigger when price lost an AVWAP in the last 10 sessions and sits just under it; a close back over it is the call. Long-dashed red / green line tagged "W R" / "W S": a weekly swing high / low no weekly close has gone through, anchored on the day that made it.',
+  'An S/R tag ending in "· W" is also a weekly swing level; "· POC" is the most traded price of the last year and "· VP" another high-volume shelf (volume by price, as the chart volume profile reads it). Level 1-2 show the AVWAPs, 3 adds one weekly level, 4 the other.',
 ]
 
 const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }

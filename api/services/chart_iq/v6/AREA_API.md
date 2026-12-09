@@ -295,3 +295,37 @@ Dated facts for the trader who already owns the stock, never advice words ("sell
 - Bars: `common.clean` drops any bar whose open / high / low / close is not a finite number and zeroes a non-finite
   volume before v5's cleaner (a NaN price passed its truthiness test, reached the payload, and the route's JSON
   encoder refuses NaN: a 500).
+
+## r19 B3 (v6.20, reference lines)
+
+A seventh area, `ref` (client switch "AVWAP & weekly levels", Off | 1-5 like the others; a member's saved levels from
+before it keep every saved level and get the new switch at the default). It has no `find`: `compose.build_ref` calls
+`v6/ref.py build(S, ctx, areas)` after the cross-area pass and before the plan, because it reads what the other areas
+found. Ladder `BUDGET["sens"]["ref"]` = [1, 2, 3, 4, 4]; desktop budget 3, phone 1.
+- Anchored VWAP (item 4), at most two lines, each the ONE authority `indicator_compute.compute_avwap_raw` (an instant
+  anchor at the session; daily bars; no second formula). `event`: the latest PEG / ER Gapper / HVE session in the window
+  (`pattern._events`, now memoised on the Series with `_suspects`, so the pattern area and the lines read one answer).
+  `anchor`: the 52-week high while 2 of the last 3 closes are under its AVWAP (the line to reclaim), else the undercut
+  low (an UnR / Undercut & reclaim in the last 20 sessions), the current base's low, or the swing low. A second line on
+  the first one's anchor or within 0.25 ATR of it today is not drawn. Type `line`, one `pts` point a session; labels
+  `AVWAP PEG | ER Gapper | HVE | 52w high | undercut low | base low | swing low`; the hover says the anchor and its date,
+  where price is against the line and since when; `detail.kind = "avwap"`, `slot`, `anchor`, `anchor_d`, `now`.
+- AVWAP reclaim: `plan.find_trigger` candidate 7 (source `avwap`, label "AVWAP reclaim"): a default-level AVWAP within
+  1.5 ATR (and 15%) over the close that price closed on or over within 10 sessions; its fail price is the low since it
+  lost the line; it joins the earliest-valid-call rule and the day-high same-call rule.
+- Weekly levels (item 13), from the ONE weekly resample (`bars_fetch._resample_weekly_iso`): a completed week's high (low)
+  over (under) the two weeks each side with no completed weekly close through it since, within 20% of the close; the
+  nearest over and under. The running week is never judged (a Friday as-of completes it). The level is anchored on the
+  DAILY bar that made the week's extreme (`d0`), never on the weekly bar's date (the calendar Friday: a holiday, or a day
+  after the as-of). Within max(0.5 ATR, 1%) of a default-level S/R level or the pivot it JOINS that mark
+  (`detail.weekly` + one hover sentence; the client's tag adds "· W"). Otherwise a `level` labelled `W R 123.45` /
+  `W S 98.10`, tagged (TAG_TYPES gains ("ref", "level")), long-dashed (`STYLE["ref"]["weekly_dash"]`); the overhead one
+  is the level-3 one, the other level 4.
+- Volume-by-price shelves (item 14): `v6/vprofile.py` is a line-for-line port of
+  `app/src/components/chart/volumeProfileCompute.js` (parity cases in `tests/test_chart_iq_v6_b3.py`). `sr.add_shelves`
+  takes the point of control and the top 2 high-volume nodes (>= 55% of the POC row) of the last 252 sessions (40 rows,
+  from the split start): a shelf within max(tolerance, 0.5 ATR) of a candidate level JOINS it (tag `vp-poc` / `vp-node`,
+  `detail.shelf`, a hover phrase, `VP_BONUS` in the strength), else it is its own candidate (one `P` touch at the latest
+  session that traded through it). No histogram. sr's own log-binned `Profile` stays the internal heavy-volume bonus.
+- The two authorities are imported lazily (heavy imports the web process already holds); without one there is no line,
+  never a local formula. The lab loads them beside an extracted engine (`lab/.../eval/authorities.py`).

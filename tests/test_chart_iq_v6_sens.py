@@ -49,7 +49,7 @@ def _count(p, area, lv):
 # ------------------------------------------------------------------------------------------------------------ stamping
 
 def test_every_mark_has_a_sens_1_to_5_and_the_payload_validates(payloads):
-    assert compose.VERSION == "v6.19"
+    assert compose.VERSION == "v6.20"
     for p in payloads:
         assert K.validate(p) == [] and p["validated"] is True, K.validate(p)[:5]
         for a in C.AREAS:
