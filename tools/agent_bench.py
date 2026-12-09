@@ -2394,6 +2394,16 @@ SERVER_FLAG_VALUES = {"UCT_AGENT_V2_ASK_ENABLED": ("1",), "UCT_AGENT_V2_TARGET_C
                       "UCT_AGENT_SHORTCUT_TARGETS": ("1",),
                       "UCT_AGENT_PLANNER": ("v2",), "UCT_AGENT_ROUTING_V2": ("0", "1")}
 SERVER_FLAG_ALLOW = tuple(SERVER_FLAG_VALUES)
+#: batch 8n (AUDIT H): the browser-side config key each allowlisted flag is served as (None = server-only). AT THE FREEZE the
+#: allowlist must EQUAL the frozen B/C set: delete a name here AND in SERVER_FLAG_VALUES, and from workspace.js's
+#: FORWARDED_TRUE_KEYS when its key is listed there; test_agent_bench_batch8n pins the three to agree, so a partial edit fails.
+SERVER_FLAG_CONFIG_KEY = {"UCT_AGENT_V2_ASK_ENABLED": None, "UCT_AGENT_V2_TARGET_CHECK_ENABLED": "v2_target_check",
+                          "UCT_AGENT_V2_TARGET_CHECK_INSIST": "v2_target_check", "UCT_AGENT_TARGET_ROLES_ENABLED": "target_roles",
+                          "UCT_AGENT_V2_FASTPATH": "v2_fastpath", "UCT_AGENT_PROPRIETARY_MENTION_ENABLED": "proprietary_mention",
+                          "UCT_AGENT_ROUTING_59_ENABLED": "routing_59", "UCT_AGENT_ROUTING_57_ENABLED": "routing_57",
+                          "UCT_AGENT_SHORTCUT_TARGETS": "shortcut_targets", "UCT_AGENT_PLANNER": "planner", "UCT_AGENT_ROUTING_V2": "routing_v2"}
+#: the keys the overlay forwards as `true` booleans (workspace.js FORWARDED_TRUE_KEYS must equal this)
+FORWARDED_TRUE_KEYS = ("proprietary_mention", "routing_59", "routing_57", "shortcut_targets")
 #: the two selectors: not given = "unset" in server_flags_set (the product default: planner v1, routing v2 ON); every
 #: other allowlisted flag not given = "off"
 SERVER_SELECTORS = ("UCT_AGENT_PLANNER", "UCT_AGENT_ROUTING_V2")
@@ -2609,6 +2619,17 @@ def prelaunch_check(turn_usd, per_sample_usd: float, k: int, n_items: int, expec
     return bad
 
 
+def observed_sample_max_usd(results: list) -> float:
+    """batch 8n (AUDIT D cross-check): the dearest single SAMPLE a real (live) run recorded, from its results.json cost
+    aggregates only (samples_measured usd, else measured usd). A sample here is one item's turns, so it is >= any one turn."""
+    best = 0.0
+    for r in results or []:
+        for s_ in r.get("samples_measured") or [{"usd": (r.get("measured") or {}).get("usd")}]:
+            if isinstance(s_.get("usd"), (int, float)):
+                best = max(best, float(s_["usd"]))
+    return round(best, 6)
+
+
 def cmd_turn_bound(a) -> int:
     """`turn-bound --config A=RUN_DIR --config B=RUN_DIR --config C=RUN_DIR [--expected-arm-usd A=X ...]`: prints the
     per-configuration bound, the ONE --turn-usd, and per arm the headroom check. Counts and dollars only."""
@@ -2632,17 +2653,31 @@ def cmd_turn_bound(a) -> int:
               f"{c['max_tokens']} | {c['max_tool_bytes']} | {c['w_call_usd']:.4f} | {c['growth_bytes']} | {c['rounds']} + {c['max_calls'] - c['rounds']} | "
               f"{c['w_last_call_usd']:.4f} | {c['bound_usd']:.4f} |")
     print(f"--turn-usd = max(largest bound, ${TURN_USD_FLOOR:.2f}) rounded up to the cent = ${tb['turn_usd']:.2f} (identical in every configuration)")
+    rc = 0
     try:
         check_turn_usd(tb["turn_usd"], a.max_usd)
         print(f"check_turn_usd(${tb['turn_usd']:.2f}, per-sample ${a.max_usd:.2f}): ok")
     except Refused as e:
         print(f"check_turn_usd: REFUSED ({e})")
+        rc = 1                                 # batch 8n (AUDIT F): the AUTH launch gates on this exit code
+    if a.plan_arms is not None and a.plan_arms * a.max_usd * a.k > a.plan_total_usd + 1e-9:
+        print(f"plan: {a.plan_arms} arms x ${a.max_usd * a.k:.2f} > ${a.plan_total_usd:.2f}: FAILS")
+        rc = 1
     for spec in a.expected_arm_usd or []:
         name, _, v = spec.partition("=")
         h = arm_headroom(tb["turn_usd"], a.max_usd, a.k, float(v))
         print(f"arm {name}: cap ${h['cap_usd']:.2f} - one worst turn ${tb['turn_usd']:.2f} = ${h['left_after_one_worst_turn']:.4f} "
               f"{'>=' if h['ok'] else '<'} 1.5 x expected ${float(v):.4f} = ${h['need']:.4f}: {'ok' if h['ok'] else 'FAILS'}")
-    return 0
+        rc = rc or (0 if h["ok"] else 1)
+    for d in a.cross_check or []:
+        with open(os.path.join(d, "results.json"), encoding="utf-8") as fh:
+            seen = observed_sample_max_usd(json.load(fh))
+        ok = tb["turn_usd"] >= seen
+        print(f"cross-check (LOWER-BOUND sanity only; the run may be on another head): dearest real sample in "
+              f"{os.path.basename(os.path.normpath(d))} ${seen:.4f} {'<=' if ok else '>'} --turn-usd ${tb['turn_usd']:.2f}: {'ok' if ok else 'FAILS'}")
+        rc = rc or (0 if ok else 1)
+    print("turn-bound: " + ("OK (exit 0)" if rc == 0 else "NOT AFFORDABLE / REFUSED (exit 1): do not launch; never shrink k or drop items"))
+    return rc
 
 
 REACH_STATUSES = ("OK", "INTERCEPTED", "FAST_PATH_ONLY", "V1_FALLBACK", "WRONG_PLANNER", "NO_RECORD")
@@ -4208,7 +4243,10 @@ def rescore_content_free(report: dict) -> None:
                 and all(set(x) == {"id", "old", "new"} and isinstance(x["id"], str) and ID_RE.match(x["id"])
                         and all(v is None or (isinstance(v, str) and re.fullmatch(r"[A-Z_]{2,40}", v)) for v in (x["old"], x["new"]))
                         for x in ps["status"])
-                and all(set(x) <= {"dim", "old", "new", "n"} for x in ps["counts"]["dims"] + ps["counts"]["status"]))
+                and all(set(x) <= {"dim", "old", "new", "n"} for x in ps["counts"]["dims"] + ps["counts"]["status"])
+                # batch 8n (AUDIT-1 nit): every counter is an int (never text smuggled in a count field)
+                and all(isinstance(x.get("n"), int) and not isinstance(x.get("n"), bool) for x in ps["counts"]["dims"] + ps["counts"]["status"])
+                and all(isinstance(ps[k], int) and not isinstance(ps[k], bool) for k in ("rescored", "kept_as_run", "missing", "filled", "unresolved")))
     ok = (set(report) == RESCORE_REPORT_KEYS and report["label"] in (None, RESCORE_APPROX_LABEL)
           and isinstance(report["passes"], dict) and set(report["passes"]) == {"exact", "offline_scoped_targets"}
           and pass_ok(report["passes"]["exact"])
@@ -4223,7 +4261,14 @@ def cmd_rescore(a) -> int:
     `rescore.json` into --out (a new or empty directory outside them). Output = the changed item x dimension cells and status
     transitions, with item ids, and counts — never a record, a phrase, a reply or any other content. On stdout a SEALED set
     prints counts only (the cells with ids are in the --out file)."""
-    rescore_guard()
+    restore = rescore_guard()
+    try:
+        return _cmd_rescore(a)
+    finally:
+        restore()                              # batch 8n (AUDIT B): in-process callers (tests) get the SDK back
+
+
+def _cmd_rescore(a) -> int:
     catalog = load_catalog(a.catalog, a.catalog_sha256)
     doc, set_sha = load_set(a.set, a.set_sha256, catalog)
     sealed = doc["visibility"] == "sealed"
@@ -4722,6 +4767,10 @@ def main(argv=None) -> int:
     tb.add_argument("--max-usd", type=float, default=1.50, help="the per-sample cap of each arm")
     tb.add_argument("--k", type=int, default=2)
     tb.add_argument("--expected-arm-usd", action="append", metavar="NAME=USD", help="an arm's expected spend (stated, ASSUMED or measured)")
+    tb.add_argument("--plan-arms", type=int, default=None, help="with --plan-total-usd: arms x (k x --max-usd) must fit")
+    tb.add_argument("--plan-total-usd", type=float, default=None)
+    tb.add_argument("--cross-check", action="append", metavar="LIVE_RUN_DIR",
+                    help="a real run's dir (results.json cost aggregates only): its dearest sample must be <= --turn-usd")
     rc_ = sub.add_parser("reach", help="batch 8n: the planner-reach screens of several configurations' runs side by side")
     rc_.add_argument("run_dirs", nargs="+")
     rs = sub.add_parser("rescore", help="FREE: re-score an existing run's raw.jsonl with this scorer (no model, no panel); sealed = counts only")

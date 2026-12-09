@@ -51,7 +51,9 @@ def test_audit2s_r59_set_is_registered_on_aud2_and_the_public_routing59_set_is_n
 
 def test_the_superseded_audit1_file_is_not_registered_and_old_sets_stay_on_aud2():
     assert not any(k.startswith(SUPERSEDED_PREFIX) for k in ab.SEALED_SETS)
-    assert set(ab.SEALED_SET_ROOT) == {AUD1_NL}                          # every other set stays AUDIT-2's
+    # batch 8n: + AUDIT-1's EVAL9 set (AUD1_EVAL9_SET_SHA, aud-probes); every other set stays AUDIT-2's
+    assert set(ab.SEALED_SET_ROOT) == {AUD1_NL, ab.AUD1_EVAL9_SET_SHA}
+    assert ab.SEALED_SET_ROOT[ab.AUD1_EVAL9_SET_SHA] == "aud-probes"
     assert ab.sealed_root_of("d907db0e3dcb9531acbaf8d82b1743f8e38e36b4ee661298fa9dffb01a471016") == "aud2-sealed"
     assert ab.sealed_root_of("f" * 64) == "aud2-sealed"                  # an unregistered sealed-visibility set: as before
 

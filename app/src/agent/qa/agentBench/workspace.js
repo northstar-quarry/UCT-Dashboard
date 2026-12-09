@@ -117,6 +117,10 @@ export function configForwardWanted(env) {
   return env.BENCH_PLANNER === 'v2' || env.BENCH_DATA === '1' || env.UCT_AGENT_TARGET_ROLES_ENABLED === '1' || env.BENCH_FLAGS_SET === '1'
 }
 
+/** batch 8n (AUDIT H): the allowlisted flags' boolean browser keys forwarded when served `true`. AT THE FREEZE this list must equal
+ *  tools/agent_bench.py FORWARDED_TRUE_KEYS for the frozen B/C set (pinned in tests/test_agent_bench_batch8n.py). */
+export const FORWARDED_TRUE_KEYS = ['proprietary_mention', 'routing_59', 'routing_57', 'shortcut_targets']
+
 /** The keys the panel receives on top of the harness stand-in, each exactly as the bench server serves it (absent = off). */
 export function forwardedConfig(env, s) {
   let out = {}
@@ -131,7 +135,7 @@ export function forwardedConfig(env, s) {
   // v2_fastpath (UCT_AGENT_V2_FASTPATH=yield) never reached the panel. routing_v2 only when the run set UCT_AGENT_ROUTING_V2
   if (env.BENCH_FLAGS_SET === '1') {
     if (s.v2_fastpath === 'yield') out = { ...out, v2_fastpath: 'yield' }
-    for (const k of ['proprietary_mention', 'routing_59', 'routing_57', 'shortcut_targets']) if (s[k] === true) out = { ...out, [k]: true }
+    for (const k of FORWARDED_TRUE_KEYS) if (s[k] === true) out = { ...out, [k]: true }
     if (env.UCT_AGENT_ROUTING_V2 === '0' || env.UCT_AGENT_ROUTING_V2 === '1') out = { ...out, routing_v2: s.routing_v2 === true }
   }
   return out

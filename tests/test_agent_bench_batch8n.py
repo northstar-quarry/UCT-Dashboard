@@ -550,3 +550,57 @@ def test_the_k2_aggregate_keeps_every_samples_route():
             {**_row("a", "PASS", 2), "route": [{"path": "fast", "model_calls": 0}]}]
     out = ab.aggregate_samples(rows, 2)[0]
     assert [x["route"][0]["path"] for x in out["sample_routes"]] == ["model", "fast"]
+
+
+# ── AUDIT H: at the freeze, ONE edit (allowlist + config keys + the overlay's list), pinned to agree ──────────────────
+def test_the_allowlist_its_config_keys_and_the_overlays_list_agree():
+    import re as _re
+    assert set(ab.SERVER_FLAG_CONFIG_KEY) == set(ab.SERVER_FLAG_ALLOW)
+    true_keys = {"proprietary_mention", "routing_59", "routing_57", "shortcut_targets"} & set(ab.SERVER_FLAG_CONFIG_KEY.values())
+    assert set(ab.FORWARDED_TRUE_KEYS) == true_keys
+    js = open(os.path.join(ab.REPO, "app/src/agent/qa/agentBench/workspace.js"), encoding="utf-8").read()
+    m = _re.search(r"export const FORWARDED_TRUE_KEYS = \[([^\]]*)\]", js)
+    assert m and set(_re.findall(r"'([a-z0-9_]+)'", m.group(1))) == set(ab.FORWARDED_TRUE_KEYS)
+
+
+# ── AUDIT F: turn-bound exits non-zero when the turn cap is refused or an arm does not fit ───────────────────────────
+def _write_bound_run(d, b, tool_b=1500):
+    m, rs = _run("v2", b, 1024, tool_b=tool_b)
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    (d / "results.json").write_text(json.dumps(rs), encoding="utf-8")
+
+
+def test_turn_bound_command_exits_0_when_it_fits_and_1_when_refused_or_unaffordable(tmp_path, capsys):
+    small_caps = {"v2_rounds": 2, "v2_max_steps": 1, "v2_max_result_chars": 10, "v2_max_load": 1, "v2_max_tokens": 10}
+    d = tmp_path / "small"
+    d.mkdir()
+    m, rs = _run("v2", 1000, 10, tool_b=10, caps=small_caps)
+    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    (d / "results.json").write_text(json.dumps(rs), encoding="utf-8")
+    small = ["turn-bound", "--config", f"C={d}", "--k", "2", "--max-usd", "1.50"]
+    assert ab.main(small + ["--expected-arm-usd", "C=0.1"]) == 0
+    assert ab.main(small + ["--expected-arm-usd", "C=1.99"]) == 1                # $3 - $0.05 < 1.5 x 1.99: FAILS
+    assert ab.main(small + ["--plan-arms", "4", "--plan-total-usd", "9"]) == 1    # 4 x $3 > $9
+    _write_bound_run(tmp_path / "huge", 1_500_000)
+    assert ab.main(["turn-bound", "--config", f"C={tmp_path / 'huge'}", "--max-usd", "1.50"]) == 1   # the turn cap is REFUSED
+    assert "NOT AFFORDABLE / REFUSED (exit 1)" in capsys.readouterr().out
+
+
+
+def test_the_cross_check_reads_cost_aggregates_and_fails_when_a_real_sample_exceeds_the_bound(tmp_path, capsys):
+    rows = [{"id": "a", "samples_measured": [{"usd": 0.02}, {"usd": 0.03}]}, {"id": "b", "measured": {"usd": 0.01}}]
+    assert ab.observed_sample_max_usd(rows) == 0.03
+    small_caps = {"v2_rounds": 1, "v2_max_steps": 1, "v2_max_result_chars": 1, "v2_max_load": 1, "v2_max_tokens": 1}
+    d = tmp_path / "c"
+    d.mkdir()
+    m, rs = _run("v2", 10, 1, tool_b=1, caps=small_caps)
+    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    (d / "results.json").write_text(json.dumps(rs), encoding="utf-8")
+    live = tmp_path / "live"
+    live.mkdir()
+    (live / "results.json").write_text(json.dumps([{"id": "a", "samples_measured": [{"usd": 0.2}]}]), encoding="utf-8")
+    assert ab.main(["turn-bound", "--config", f"C={d}", "--cross-check", str(live)]) == 1      # $0.20 > $0.05
+    assert "LOWER-BOUND sanity only" in capsys.readouterr().out
+    (live / "results.json").write_text(json.dumps([{"id": "a", "samples_measured": [{"usd": 0.01}]}]), encoding="utf-8")
+    assert ab.main(["turn-bound", "--config", f"C={d}", "--cross-check", str(live)]) == 0

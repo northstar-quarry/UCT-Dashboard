@@ -7,6 +7,7 @@
   refuses any model client, and reports changed item x dimension cells with ids and no content (sealed stdout: counts only)."""
 import json
 import os
+import types
 
 import pytest
 
@@ -262,3 +263,43 @@ def test_b1_the_offline_symbol_is_the_RECORDED_target_never_the_spec():
     ab.offline_scoped_targets(r)
     assert r["turns"][0]["planned_ops"][0]["target_id"] == "c1"
     assert ab.score_item(ITEM, r)["dims"]["target"] == "fail"
+
+
+
+# ── batch 8n (AUDIT B): the rescore guard never leaks into later tests ─────────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def _client_buildable_after_each_test():
+    yield
+    import anthropic
+    c = anthropic.Anthropic(api_key="bench-isolation-check-not-a-key", max_retries=0)   # constructs; never sends
+    assert c.max_retries == 0
+
+
+def test_a_client_can_be_built_after_a_nested_guard_is_restored():
+    import anthropic
+    outer = ab.rescore_guard()
+    inner = ab.rescore_guard()
+    inner()
+    outer()
+    assert anthropic.Anthropic(api_key="bench-isolation-check-not-a-key", max_retries=0).max_retries == 0
+    assert anthropic.AsyncAnthropic(api_key="bench-isolation-check-not-a-key", max_retries=0).max_retries == 0
+
+
+def test_cmd_rescore_restores_the_sdk_even_when_it_refuses(tmp_path):
+    import anthropic
+    a = types.SimpleNamespace(catalog=ab.DEFAULT_CATALOG, catalog_sha256=ab.DEFAULT_CATALOG_SHA, set=str(tmp_path / "missing.json"),
+                              set_sha256="0" * 64, raw=str(tmp_path), results=None, out=str(tmp_path / "o"), offline_scoped_targets=False)
+    with pytest.raises(Exception):
+        ab.cmd_rescore(a)
+    assert anthropic.Anthropic(api_key="bench-isolation-check-not-a-key", max_retries=0).max_retries == 0
+
+
+def test_rescore_content_free_refuses_a_non_int_counter():
+    cell_pass = {"rescored": 1, "kept_as_run": 0, "missing": 0, "filled": 0, "unresolved": 0,
+                 "counts": {"dims": [{"dim": "target", "old": "fail", "new": "pass", "n": 1}], "status": []}, "cells": [], "status": []}
+    rep = {"tool": "agent_bench rescore", "runner_sha256": "x", "set_sha256": "y", "visibility": "public", "items": 1,
+           "approximate": False, "label": None, "passes": {"exact": cell_pass, "offline_scoped_targets": None}}
+    ab.rescore_content_free(rep)
+    for bad in ({**cell_pass, "rescored": "1"}, {**cell_pass, "counts": {"dims": [{"dim": "target", "old": "fail", "new": "pass", "n": "text"}], "status": []}}):
+        with pytest.raises(ab.Refused):
+            ab.rescore_content_free({**rep, "passes": {"exact": bad, "offline_scoped_targets": None}})
