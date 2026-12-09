@@ -544,9 +544,12 @@ def _stored_rth_count(sym: str, tf: str, newest: int) -> int:
 
 
 #: (2026-12-09) The depth record's mark of a series whose depth answer held MORE history than a pack needs: only the
-#: rows a pack needs were written (`keep_from`), so it is never named whole (`whole_series` reads no day in it) and
-#: never asked deeper again.
+#: rows a pack needs were written (`keep_from`), so it is never named whole (`whole_series` reads no day in it), and it
+#: is not asked deeper again while its store holds a pack's depth. A marked series whose store holds less (cut at the row
+#: cap before every timeframe reached that depth, or rows the store lost since) is asked again, once in
+#: `MORE_REASK_DAYS` at most: a cap cut answers the same every night.
 MORE_MARK = "more:"
+MORE_REASK_DAYS = 30
 
 
 def keep_from(rows: list, fed: Tuple[str, ...], need: Dict[str, int], cap: int) -> Optional[int]:
@@ -894,7 +897,13 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
         with lock:
             was = asked.get(tf, {}).get(sym)
         if was is not None and str(was).startswith(MORE_MARK):
-            return None                              # its history is deeper than a pack needs: it is not short
+            # its history is deeper than a pack needs: asked again only when the store is short of a pack's depth
+            # (below), and not within `MORE_REASK_DAYS` of the last ask
+            try:
+                if date.fromisoformat(str(was)[len(MORE_MARK):]) > start - timedelta(days=MORE_REASK_DAYS):
+                    return None
+            except ValueError:
+                return None
         try:
             if was is not None and date.fromisoformat(was) <= start:
                 return None
