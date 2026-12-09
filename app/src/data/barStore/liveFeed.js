@@ -435,6 +435,18 @@ export function createLiveFeed({
         return { since: st.liveSince, lastBarT: finite(st.lastBarT) ? st.lastBarT : null }
       } catch { return null }
     },
+    /** The server's no-trade watermark for `key` on its push connection (lib/barsStreamManager `proof`, stream.py
+     *  `event: through`): { since, through, lastBarT }, else null. Independent of `delivering`: a quiet name is exactly the
+     *  one that sends no frame. prefetch._bucketsBehind rule a's second source. */
+    pushProof(key, session) {
+      const p = parseKey(key)
+      if (!p || p.window || !isIntradayTf(p.tf) || !stream?.getStatus || !pushEnabled()) return null
+      try {
+        const pr = stream.getStatus(p.sym, streamTf(p), streamSession(p, session))?.proof
+        if (!(pr && finite(pr.since) && finite(pr.through))) return null
+        return { since: pr.since, through: pr.through, lastBarT: finite(pr.lastBarT) ? pr.lastBarT : null }
+      } catch { return null }
+    },
     /** Feed one push frame (tests / an external consumer). */
     applyFrame: _dispatchFrame,
     stats() { return { keys: attached.size, ahead: pushOnly.size } },
