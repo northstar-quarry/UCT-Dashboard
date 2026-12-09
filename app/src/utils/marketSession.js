@@ -537,19 +537,10 @@ export function expectedLatestCompletedBar(tf, nowMs = Date.now(), { session = '
   // the ET evening was already the next day (20:49 ET Friday = Saturday in Berlin / Tokyo): the frontier read null and no
   // intraday copy counted as behind. Every other reader here takes etWallDate (marketSession.localZone.test.js).
   const d = etWallDate(nowMs)
+  if (_isNonTradingDayET(d)) return null
   const nowSec = Math.floor(nowMs / 1000)
   const mins = _etMinutesOfUnix(nowSec)
   const open = session === 'extended' ? _EXT_OPEN_MINUTES : _RTH_OPEN_MINUTES
-  // ⛔⛔ (2026-12-08, the second review of #4348) WITH NO SESSION TODAY YET, THE LAST COMPLETED BAR IS THE ONE ENDING AT THE
-  // VIEW'S LAST CLOSE, NOT "NONE". On a weekend, a holiday and before the open this returned null ("no expectation"), and
-  // every reader took that as "nothing to be stale against": a thin name warmed on Friday at 14:00 (its tail `verified`
-  // then) painted as current on Saturday, or at 02:00 on any weekday, without 14:00-16:00. The view's last close is the
-  // regular 16:00 (the half day's 13:00) or the extended 20:00 (17:00): closedSessionCloseUnix, the one calendar reader.
-  // (Inside a running session's first bucket nothing of today has closed yet: still null, judged by the readers' rules.)
-  if (_isNonTradingDayET(d) || mins < open) {
-    const close = closedSessionCloseUnix(nowSec, session === 'extended')
-    return close == null ? null : _bucketStartUnix(close - 1, tfMin)
-  }
   const close = _sessionCloseMinutesET(d, session)   // early-close aware, one calendar, both sessions
   // Session over: the last completed bar is the one ending at the close.
   const probe = mins >= close ? nowSec - (mins - (close - 1)) * 60 : nowSec
@@ -631,10 +622,25 @@ export function expectedBarsBehind(lastTUnixSec, tf, nowMs = Date.now(), { sessi
   return CAP
 }
 
+/** ⭐ (2026-12-08, the second review of #4348) THE BUCKETS A COPY LACKS, WITH NO SESSION RUNNING COUNTED AT THE VIEW'S LAST
+ *  CLOSE. `expectedBarsBehind` answers null ("no expectation") on a weekend, a holiday and before the open, and every paint
+ *  rule read that as "nothing to be stale against": a thin name warmed on Friday at 14:00 (its tail `verified` then) read
+ *  current all weekend, and at 02:00 on any weekday, without 14:00-16:00. Here the frontier is then the bucket ending at the
+ *  view's last close (the regular 16:00 / the half day's 13:00, the extended 20:00 / 17:00: closedSessionCloseUnix, the one
+ *  calendar reader), counted as the clock counted it at that close. null only inside a RUNNING session's first bucket
+ *  (nothing of today has closed yet: each reader's own rule). Read by every currentness rule that decides a paint
+ *  (intradayBarCurrentness, isCurrentEnoughForPaint) and by the switch (barStore/prefetch `_bucketsBehind`). */
+export function barsBehindFrontier(lastTUnixSec, tf, nowMs = Date.now(), { session = 'rth' } = {}) {
+  const n = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session })
+  if (n != null) return n
+  const close = closedSessionCloseUnix(Math.floor(nowMs / 1000), session === 'extended')
+  return close == null ? null : expectedBarsBehind(lastTUnixSec, tf, close * 1000, { session })
+}
+
 /** May this cached tail be the FIRST VISIBLE FRAME for (tf)? */
 export function isCurrentEnoughForPaint(lastTUnixSec, tf, { nowMs = Date.now(), session = 'rth', toleranceBars = 1 } = {}) {
-  const behind = expectedBarsBehind(lastTUnixSec, tf, nowMs, { session })
-  // ⛔ (2026-12-08) NO SESSION RUNNING: the frontier is the view's last close (expectedLatestCompletedBar), and a tail short
+  const behind = barsBehindFrontier(lastTUnixSec, tf, nowMs, { session })
+  // ⛔ (2026-12-08) NO SESSION RUNNING: the frontier is the view's last close (barsBehindFrontier), and a tail short
   // of it never fills in by waiting, so the one-bucket tolerance (a name that may still print in the newest bucket) is 0:
   // only a tail holding the last bucket before the close paints here (this rule has no server proof to read).
   if (behind != null && !sessionRunningAt(Math.floor(nowMs / 1000), session === 'extended')) return behind === 0
@@ -692,8 +698,6 @@ export function isCacheCurrentForView(bars, lastT, tf, { session = 'rth', nowMs 
 /** The interval currently forming, or null when nothing is. */
 export function expectedFormingBar(tf, nowMs = Date.now(), { session = 'rth' } = {}) {
   if (expectedLatestCompletedBar(tf, nowMs, { session }) == null) return null
-  // (no session running: the last completed bar is the last close's, and nothing forms)
-  if (!sessionRunningAt(Math.floor(nowMs / 1000), session === 'extended')) return null
   const tfMin = Number(tf)
   const d = etWallDate(nowMs)   // (the ET calendar's date: the early close of the ET day, never the browser's)
   const nowSec = Math.floor(nowMs / 1000)
@@ -796,9 +800,9 @@ export function intradayBarCurrentness({
   if (historyStaging) return CURRENTNESS.UPDATING
   const notCurrent = () => ((pending || !retriesExhausted) ? CURRENTNESS.UPDATING : CURRENTNESS.DELAYED)
   if (typeof tailT !== 'number' || !Number.isFinite(tailT)) return notCurrent()
-  const behind = expectedBarsBehind(tailT, tf, nowMs, { session })
+  const behind = barsBehindFrontier(tailT, tf, nowMs, { session })
   if (behind == null) {
-    // No bucket of today is expected. The tail must still carry the last session to
+    // (only inside a running session's first bucket now: barsBehindFrontier) No bucket of today is expected. The tail must still carry the last session to
     // its close (the repair-base classifier owns that rule, weekend/holiday aware).
     if (serverStatus === 'verified') return CURRENTNESS.NO_EXPECTATION
     if (session === 'extended') {
@@ -826,9 +830,12 @@ export function intradayBarCurrentness({
   const lastClose = closedSessionCloseUnix(nowSec, session === 'extended')
   if (lastClose != null) {
     if (session === 'extended' && serverStatus === 'unverified') return notCurrent()   // (the server judges the full series)
+    // On its own evening the proof is the session's, as it was (any answer not `unverified`); on a later day it is the
+    // server's `verified` judgement AND its proof through that close (the `verified` alone was the defect)
+    const evening = etDateOf(lastClose) === etDateOf(nowSec)
     const proved = typeof verifiedThrough === 'number' && Number.isFinite(verifiedThrough) && verifiedThrough >= lastClose
-      && serverStatus !== 'unverified'
-    if (behind === 0 || proved) return etDateOf(lastClose) === etDateOf(nowSec) ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
+      && serverStatus !== 'unverified' && (evening || serverStatus === 'verified')
+    if (behind === 0 || proved) return evening ? CURRENTNESS.CURRENT : CURRENTNESS.NO_EXPECTATION
     return notCurrent()
   }
   if (behind <= 1) return CURRENTNESS.CURRENT
