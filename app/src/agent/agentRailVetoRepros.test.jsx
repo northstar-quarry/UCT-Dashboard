@@ -12,7 +12,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { cleanup, screen } from '@testing-library/react'
 import { registerCatalog } from './qa/capabilityRegression/testing/registry'
 import { pinClock } from './qa/capabilityRegression/testing/clock'
-import { mountCase, faithful, refusals, resolveOps } from './qa/capabilityRegression/testing/harness'
+import { mountCase, faithful, refusals, resolveOps, BOARDS } from './qa/capabilityRegression/testing/harness'
 import { _resetAgentConfig, loadAgentConfig } from './agentClient'
 import { screenModelOps } from './capabilities/indicatorAuthoring'
 import { spatialConstraints } from './spatialCheck'
@@ -275,5 +275,41 @@ describe('GAP 2 unit: previousTurnApplied + revertOps, condition by condition', 
     const prev = previousTurnApplied(mem(4, 5), [{ id: 'u1', items: [wl] }])
     const plan = { ok: true, plans: [{ ref: 'w1', kind: 'watchlist', patch: { remove: [{ sym: 'AMD' }, { sym: 'TSLA' }] } }] }
     expect(forStateRail(plan, prev).plans[0].patch.remove).toEqual([{ sym: 'TSLA' }])
+  })
+})
+
+// ── AUDIT-1's change-revert pins (12-09) ──
+// (a) END-TO-END at panel level: the previous turn changed the chart QQQ → SPY; "I meant QQQ, not SPY" writes QQQ back (the
+// exception passes it: the receipt's before-value) — and the REFUSAL twin: the chart was AAPL, the previous turn made it SPY,
+// "I meant QQQ, not SPY" is refused (QQQ is not the receipt's before-value).
+// (two charts: on a ONE-chart board the v1 nothing-left sentence — "the chart you asked me to leave alone is the only chart
+// here" — answers before the exclusion gate is reached; that word rail is outside this exception's scope)
+BOARDS.REVERT_QQQ = () => { const [w] = BOARDS.TWO(); return [w, { 'N:c1': 'QQQ', 'N:c2': 'NVDA' }] }
+BOARDS.REVERT_AAPL = () => { const [w] = BOARDS.TWO(); return [w, { 'N:c1': 'AAPL', 'N:c2': 'NVDA' }] }
+const SYM = (c, s) => ({ action: 'chart.setSymbol', target: c, args: { symbol: s } })
+describe('AUDIT-1 change-revert pins', () => {
+  const T1 = 'switch the left chart to SPY'                  // the instant path's change: a receipt, no model call
+  const T2 = 'I meant QQQ, not SPY'
+  it('(a) panel: QQQ → SPY last turn; "I meant QQQ, not SPY" writes QQQ back (flags ON)', async () => {
+    const m = await playV1('REVERT_QQQ', [[T1, null], [T2, [SYM('c1', 'QQQ')], [[SYM('c1', 'QQQ')]]]], both)
+    expect(m.p.st.calls.filter(c => c[1] === '/api/agent/record').map(c => c[2]?.outcomeData?.kind)[0]).toBe('applied')   // turn 1 landed SPY
+    expect(symOf(m, 'c1'), last(T2)).toBe('QQQ')
+  }, 60000)
+  it('(a) panel REFUSAL: AAPL → SPY last turn; "I meant QQQ, not SPY" is refused (QQQ is not the receipt’s before-value)', async () => {
+    const m = await playV1('REVERT_AAPL', [[T1, null], [T2, [SYM('c1', 'QQQ')], [[SYM('c1', 'QQQ')]]]], both)
+    expect(symOf(m, 'c1'), last(T2)).toBe('SPY')
+  }, 60000)
+  it('(a) panel, revert flag OFF: QQQ → SPY then "I meant QQQ, not SPY" stays blocked, as before', async () => {
+    const m = await playV1('REVERT_QQQ', [[T1, null], [T2, [SYM('c1', 'QQQ')], [[SYM('c1', 'QQQ')]]]], { railRepair: true })
+    expect(symOf(m, 'c1'), last(T2)).toBe('SPY')
+  }, 60000)
+  const mem = (lastId, cur) => ({ lastTurn: () => ({ id: lastId, undoIds: ['u1'] }), currentTurn: () => cur })
+  const recv = (ref) => [{ id: 'u1', items: [{ ref, kind: 'chart', before: { symbol: 'QQQ', tf: 'D' }, after: { symbol: 'SPY', tf: 'D' } }] }]
+  it('(b) unit: a change two turns back is refused', () => {
+    expect(revertOps([SYM('c1', 'QQQ')], previousTurnApplied(mem(3, 5), recv('c1'))).size).toBe(0)
+  })
+  it('(c) unit: the previous turn changed a DIFFERENT chart than the op’s target — refused', () => {
+    expect(revertOps([SYM('c1', 'QQQ')], previousTurnApplied(mem(4, 5), recv('c2'))).size).toBe(0)
+    expect(revertOps([SYM('c1', 'QQQ')], previousTurnApplied(mem(4, 5), recv('c1'))).size).toBe(1)          // (same receipt, same chart: passes)
   })
 })
