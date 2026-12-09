@@ -659,9 +659,10 @@ def pine_runtime_admission(script, registry) -> list[str]:
 #     RUN drawing them) AND `objectsPaired`, a positive count of the records that
 #     grade paired (`objectsV2.pairedNothing` false: a MATCH that paired nothing
 #     compared nothing). U1 (2026-11-15) admits line, label, delete and
-#     collection on that evidence, graded on y (owner ruling G1); `obj:box` passes
-#     it too but is WITHHELD by ruling (its v4 default border colour is wrong on
-#     the runtime lane: inside-bar-boxes-rddt-1d-2026-11-14), absent from the registry;
+#     collection on that evidence, graded on y (owner ruling G1). `obj:box` was
+#     withheld at U1 (its v4 default border colour was wrong on the runtime lane:
+#     inside-bar-boxes-rddt-1d-2026-11-14) and has since been admitted with the
+#     count-at-cap carve-out (`objects:count-at-cap`, 749d8dfd0c, 2026-11-16); it is in the registry;
 #   * ⛔ AND NO ENTRY OF AN `obj:*` ROW MAY CARRY AN x GRADE THAT DIVERGES
 #     (`objectsX: DIVERGE`, U13): one wrong bar vetoes the whole family, whatever
 #     else its evidence says (coordinator ruling 2026-11-15). Where an x grade

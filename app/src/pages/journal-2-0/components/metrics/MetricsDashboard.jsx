@@ -211,8 +211,9 @@ function CardBody({ metricKey, p }) {
     case 'risk_ratios':
       return (
         <div className={styles.stats}>
-          <Stat label="Sharpe" value={num(p.sharpe)} />
-          <Stat label="Sortino" value={num(p.sortino)} />
+          {/* annualized, on daily returns: a different figure from the widgets' per-day Sharpe and Sortino */}
+          <Stat label="Sharpe (annualized)" value={num(p.sharpe)} />
+          <Stat label="Sortino (annualized)" value={num(p.sortino)} />
           <Stat label="Calmar" value={num(p.calmar)} />
           <Stat label="Annualized" value={pct(p.annualizedReturn)} />
           <Stat label="Max DD" value={pct(p.maxDrawdownPct)} neg />

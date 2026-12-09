@@ -11,7 +11,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useSWRConfig } from 'swr'
-import { useHotkeys } from 'react-hotkeys-hook'
+import useTabHotkey from '../lib/tabHotkey'
 import useJ2Positions from '../hooks/useJ2Positions'
 import useJ2OptionStrategies from '../hooks/useJ2OptionStrategies'
 import useJ2OptionMarks from '../hooks/useJ2OptionMarks'
@@ -188,8 +188,8 @@ export default function OpenPositionsTab({ settings, onTradeWritten }) {
 
   // Tab-scoped shortcuts. react-hotkeys-hook skips input/textarea/
   // contenteditable by default — matches the cheat sheet's note.
-  useHotkeys('a', () => setAddOpen(true))
-  useHotkeys('c', () => setPickerOpen((x) => !x))
+  useTabHotkey('a', () => setAddOpen(true))
+  useTabHotkey('c', () => setPickerOpen((x) => !x))
 
   const showToast = useCallback((message, tone = 'info') => {
     setToast({ message, tone })

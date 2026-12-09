@@ -729,6 +729,11 @@ export function lowerIrProgram(ir, opts = {}) {
 
           const top = here()
           emit(OP.LOOP_TICK, loops.length + 1)
+          // ⭐⭐ CENSUS-RT-LOOP — Pine v6 (User Manual, Loops: "dynamically evaluates the `to_num` value at the
+          // start of every iteration"; "the direction does not change across iterations"): a `retest` loop
+          // re-reads its `to` bound here, before each test; the direction (the sign of `step`) stays the one
+          // fixed at entry above.
+          if (s.retest === true) { expr(s.to); store(toS) }
           // continue while (step > 0 ? i <= to : i >= to)
           load(stepS); emit(OP.CONST, constIndex(0)); emit(OP.GT)
           load(i); load(toS); emit(OP.LE)

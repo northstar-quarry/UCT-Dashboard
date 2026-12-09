@@ -438,6 +438,69 @@ def run_board(user: dict = Depends(require_paid), body: dict = Depends(board_bod
     return _ok({"cards": [by_key.get(k) or refused[k] for k in order]})
 
 
+#: Ask and pin. Short of the daily door (`compass_daily_caps.ASK_WIDGET`) this stops a burst.
+ASK_RATE = "10/minute"
+SCOPE_ASK = "journal-ask-widget"
+S_ASK_RATE = "That was a lot of questions at once. Wait a minute and ask again."
+S_ASK_NO_COMPASS = "Asking in your own words comes with Compass. Turn Compass on in Settings to use it."
+S_ASK_BUDGET = "Asking is paused for today. Every ready-made widget and the builder still work."
+
+#: The model client, made once per call; a test replaces this with a fake.
+ask_client_factory: Any = None
+
+
+def _ask_client() -> Any:
+    from api.services.journal_two.widget_engine import ask as wask
+    return ask_client_factory() if ask_client_factory else wask.AnthropicAskClient()
+
+
+@router.post("/ask")
+def ask_widget(user: dict = Depends(require_paid), body: dict = Depends(json_body)) -> Any:
+    """Ask and pin: `{"question", "settings"?}` -> `{"plan", "name", "payload"}`. The model is given
+    the question and the vocabulary only (never a row of the member's) and what it returns is a plan
+    the engine validates; the title, the sentence and every number in `payload` are the engine's.
+    For members with Compass on. A question that does not become a widget answers 422 `cannot` with
+    this route's own sentence."""
+    from api.services.journal_two import compass_cost_guard, compass_daily_caps, unified_coach
+    from api.services.journal_two.widget_engine import ask as wask
+
+    uid = _uid(user)
+    _rate(ASK_RATE, SCOPE_ASK, uid, "rate", S_ASK_RATE)
+    try:
+        question = wask.clean_question(body.get("question"))
+    except wask.AskRefused as e:
+        raise _err(400, "invalid", e.sentence)
+    if not unified_coach.get_or_create(None, uid).get("compassEnabled"):
+        raise _err(403, "compass_off", S_ASK_NO_COMPASS)
+    if compass_cost_guard.over_budget():
+        raise _err(429, "paused", S_ASK_BUDGET)
+    if not compass_daily_caps.take(compass_daily_caps.ASK_WIDGET, uid):
+        raise _err(429, "daily_cap", compass_daily_caps.ASK_WIDGET.sentence)
+    settings = _settings(body)
+
+    def validate(raw: dict) -> dict:
+        valid = wplan.validate_plan(json.loads(json.dumps(raw)), wsources.CATALOG)
+        try:
+            _gate_tools(valid)
+            _gate_w10(valid)
+        except HTTPException as e:                       # a dark wave: to the model, a refused plan
+            detail = e.detail if isinstance(e.detail, dict) else {}
+            raise wplan.PlanError(detail.get("message") or wplan.S_UNREADABLE)
+        return valid
+
+    try:
+        valid = wask.ask(question, _static_vocabulary(_tools_on(), _w10_on()), _ask_client(), validate,
+                         user_id=uid)
+    except wask.AskRefused as e:
+        raise _err(422, "cannot", e.sentence)
+
+    def _go() -> dict:
+        payload = wrun.run_plan(uid, valid, settings, lane="preview", sample=_wants_sample(uid))
+        return {"plan": valid, "name": wplan.default_name(valid, wsources.CATALOG), "payload": payload}
+
+    return _ok(_engine_errors(_go))
+
+
 @router.post("/drill")
 def drill_widget(user: dict = Depends(require_paid), body: dict = Depends(json_body)) -> Any:
     uid = _uid(user)

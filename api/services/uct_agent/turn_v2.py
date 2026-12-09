@@ -62,6 +62,13 @@ TOOLS_ENV = "UCT_AGENT_V2_TOOLS"
 #: call ALONE in its response ends the turn as a `clarify` envelope with {text, choices}, which the browser shows as a question
 #: with choices (steps.js). Off (default): the tool is not offered and every v2 request is byte for byte what it was.
 ASK_ENV = "UCT_AGENT_V2_ASK_ENABLED"
+#: V2 TARGET CHECK (2026-12-08, C:/w/pl-notes/V2-WRONG-CHART-SAFETY-1208.md): exactly "1" turns on the browser's per-step chart
+#: target check for planner v2 (steps.js): an objection goes back to the MODEL as a refused step (a tool error), never a browser
+#: ask; a soft one may be insisted on once. The browser reads it from /api/agent/config `v2_target_check` (ABSENT while off).
+TARGET_CHECK_ENV = "UCT_AGENT_V2_TARGET_CHECK_ENABLED"
+#: what a soft objection the model INSISTS on becomes: "card" (DEFAULT, AUDIT-2 12-08: an approval card, v1-equivalent safety) or
+#: exactly "apply" (it runs as planned) — apply is an owner decision, never the default
+TARGET_CHECK_INSIST_ENV = "UCT_AGENT_V2_TARGET_CHECK_INSIST"
 ASK_TOOL = "ask_member"
 MAX_ASK_CHARS = 600
 MAX_ASK_CHOICES = 12                         # the browser's MAX_CHOICES (useAgent.js)
@@ -194,6 +201,13 @@ def turn_usd() -> float:
     """The same switch, default and parsing as v1's per-request cap (budget.turn_cap_usd)."""
     from api.services.uct_agent import budget
     return budget.turn_cap_usd()
+
+
+def target_check_mode() -> str | None:
+    """None (off) | "card" (default) | "apply": the v2 target check, and what an insisted soft objection becomes."""
+    if os.environ.get(TARGET_CHECK_ENV, "") != "1":
+        return None
+    return "apply" if os.environ.get(TARGET_CHECK_INSIST_ENV, "") == "apply" else "card"
 
 
 def ask_enabled() -> bool:
@@ -348,13 +362,26 @@ def lean_description(a: dict) -> str:
     return d[cut + 2:] if d.startswith(a["name"] + "(") and cut > 0 else d
 
 
+#: DECLARED ROLES (option 3, UCT_AGENT_TARGET_ROLES_ENABLED): the target kinds that are charts or live on one - their tools
+#: carry an optional `reference` (the chart the member named ONLY as the model to follow); never a query
+CHART_TARGET_KINDS = frozenset({"chart", "indicatorEdits", "indicators", "drawing", "drawingBoards", "chartTemplates"})
+REFERENCE_DESC = "ref of a chart named only as the model to follow, else null"
+
+
+def declares_reference(a: dict) -> bool:
+    return t1.target_roles_enabled() and a.get("target") in CHART_TARGET_KINDS and not a.get("query")
+
+
 def cap_tool(a: dict, lean: bool = False) -> dict:
     """One capability as a strict tool (search layout: every one, deferred; index layout: only once loaded, lean)."""
+    props = {"target": {"type": "string", "description": "a ref from <workspace_context> (or the `as` name of a step earlier in this turn)"},
+             "args": t1.model_safe_schema(a["args"])}
+    required = ["target", "args"]
+    if declares_reference(a):
+        props["reference"] = {"type": ["string", "null"], "description": REFERENCE_DESC}
+        required.append("reference")
     return {"name": tool_name(a["name"]), "description": (lean_description(a) if lean else _description(a))[:1500],
-            "input_schema": {"type": "object",
-                             "properties": {"target": {"type": "string", "description": "a ref from <workspace_context> (or the `as` name of a step earlier in this turn)"},
-                                            "args": t1.model_safe_schema(a["args"])},
-                             "required": ["target", "args"], "additionalProperties": False},
+            "input_schema": {"type": "object", "properties": props, "required": required, "additionalProperties": False},
             "strict": True}
 
 
@@ -910,6 +937,10 @@ def _prepare(state: dict, use: dict, meter, extra_aliases: frozenset = frozenset
         _note_refused(state, cap, target, NOT_DONE_RESEARCH)
         return ("result", _tool_result(uid, NO_CHANGE_AFTER_RESEARCH, True))
     step = {"id": None, "round": state["round"], "action": cap["name"], "target": target, "args": args, "mode": mode, "status": "sent"}
+    # DECLARED ROLES (option 3): a declared reference that is a valid ref rides on the step (else nothing: master's step)
+    ref = inp.get("reference") if isinstance(inp, dict) else None
+    if declares_reference(cap) and isinstance(ref, str) and ref in state["valid_refs"] | state["aliases"]:
+        step["reference"] = ref
     return ("step", uid, cap, step)
 
 
@@ -1003,7 +1034,8 @@ def _send_group(state: dict, group: list, on_event, wait_step) -> dict | None:
         step["id"] = f"s{len(state['steps']) + 1}"
         state["steps"].append(step)
         if on_event is not None:
-            ev = {"t": "step", "turnId": state["token"], **{k: step[k] for k in ("id", "round", "action", "target", "args", "mode")}}
+            ev = {"t": "step", "turnId": state["token"], **{k: step[k] for k in ("id", "round", "action", "target", "args", "mode")},
+                  **({"reference": step["reference"]} if step.get("reference") else {})}
             if gid:
                 ev["group"] = {"id": gid, "index": i, "size": len(group)}
             on_event(ev)

@@ -423,3 +423,13 @@ def test_the_table_sorts_by_a_rollup(client, r_prop):
     f = json.dumps([{"propertyId": pid, "op": "gte", "value": 3}])
     got = {r["id"] for r in client.get("/api/j2/notes", params={"propertyFilter": f}).json()["notes"]}
     assert got == {parents[1], parents[2]}
+
+
+def test_a_number_win_rate_leaves_zeros_out_like_every_other_win_rate():
+    """One definition (2026-12-09): above zero over above-or-below zero; a zero is a breakeven."""
+    from api.services.journal_two import note_computed as nc
+    cfg = {"aggregate": "win_rate", "source": "trades", "tradeField": "r_multiple"}
+    value, reason = nc._aggregate(cfg, None, [2.0, 1.0, -1.0, 0.0, 0, None], 6, 6)
+    assert reason is None and value == pytest.approx(200 / 3)      # 2 of 3 decided; it read 2 of 5 = 40
+    value, reason = nc._aggregate(cfg, None, [0.0, 0, None], 3, 3)
+    assert value is None and "above or below zero" in reason

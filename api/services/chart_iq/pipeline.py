@@ -276,10 +276,32 @@ def _analyze_v6(ticker, asof, opts):
         cal = earnings_calendar(ticker, last)
         if cal["past"]:
             opts["earnings"] = cal["past"]
+    # r19 B1: the held RS reads the engine quotes (breakout day's RS new high, the trend template's RS 70+): the ONE RS
+    # line (relative_strength.compute_phase1_columns over SPY's bars from the same bars.db) and the nightly rating
+    # r19 B2: SPY's bars come from a short per-session cache (every chart of a session reads the same SPY), the RS
+    # columns are computed ONCE here and handed to the context strip, and SPY's closes reach the engine as the market
+    # (pattern.bear_bars: a 15%+ market drop restarts the base count)
+    spy = None
+    rs_cols = None
+    if opts.get("context", True):
+        try:
+            spy = _spy_daily(last, V6.C.N_BARS) if ticker != "SPY" else bars
+            from .v6 import context as CX
+            rs_cols = CX.rs_columns(bars, spy_bars=spy) if ticker != "SPY" else None
+        except Exception:  # noqa: BLE001  a missing benchmark leaves the RS facts unsaid
+            logger.exception("chart_iq v6 rs columns failed for %s %s", ticker, last)
+        if rs_cols is not None and "rs" not in opts:
+            opts["rs"] = {"nh": [b["t"] for b, x in zip(bars, rs_cols["rsNH"]) if x == 1.0]}
+        if spy and "market" not in opts:
+            opts["market"] = {"closes": {b["t"]: b["c"] for b in spy if b.get("c")}}
+        if "rs_rating" not in opts:
+            from .v6 import context as CX
+            opts["rs_rating"] = CX.read_rs_rating(ticker, last)
     out = V6.analyze(ticker, asof=asof, bars=bars, opts=opts)
     if isinstance(out, dict) and "error" not in out and opts.get("context", True):
         try:
-            ctx = _v6_context(ticker, last, latest, bars, cal)
+            ctx = _v6_context(ticker, last, latest, bars, cal, spy=spy if ticker != "SPY" else None,
+                              rs_rating=opts.get("rs_rating"), rs_cols=rs_cols)
         except Exception:  # noqa: BLE001  the strip is an extra: a failure leaves the read whole
             logger.exception("chart_iq v6 context failed for %s %s", ticker, last)
             ctx = None
@@ -288,14 +310,37 @@ def _analyze_v6(ticker, asof, opts):
     return out
 
 
-def _v6_context(ticker, last, latest, bars, cal):
-    """The context strip (v6/context.py) from HELD reads only: the bars already read, SPY's bars from the same bars.db,
-    the nightly RS rating table, GRPS's held group rank (latest session only) and the earnings calendar."""
+_SPY_CACHE: dict = {}            # (last session, n) -> (monotonic time, bars); r19 B2
+_SPY_TTL_S = 300.0
+
+
+def _spy_daily(last, n):
+    """SPY's daily bars up to `last`: one read per session per 5 minutes, not one per chart (the B1 profile: a full
+    1260-bar SPY read on every request). The intraday bar can move, so the cache is short; callers never mutate it."""
+    import time as _t
+    key = (last, n)
+    hit = _SPY_CACHE.get(key)
+    now = _t.monotonic()
+    if hit and now - hit[0] < _SPY_TTL_S:
+        return hit[1]
+    bars = _daily("SPY", last, n)
+    if len(_SPY_CACHE) > 8:
+        _SPY_CACHE.clear()
+    _SPY_CACHE[key] = (now, bars)
+    return bars
+
+
+def _v6_context(ticker, last, latest, bars, cal, spy=None, rs_rating=None, rs_cols=None):
+    """The context strip (v6/context.py) from HELD reads only: the bars already read, the RS line columns (one RS
+    authority: relative_strength), the nightly RS rating table, GRPS's held group rank (latest session only) and the
+    earnings calendar."""
     from .v6 import context as CX
-    bench = {b["t"]: b["c"] for b in _daily("SPY", last, 300)} if ticker != "SPY" else None
     if cal is None:
         cal = earnings_calendar(ticker, last)
-    return CX.build(bars, ticker, last, bench=bench, rs_rating=CX.read_rs_rating(ticker, last),
+    if spy is None and ticker != "SPY":
+        spy = _daily("SPY", last, 300)
+    return CX.build(bars, ticker, last, spy_bars=spy, rs_cols=rs_cols,
+                    rs_rating=rs_rating if rs_rating is not None else CX.read_rs_rating(ticker, last),
                     group=CX.read_group(ticker, last, latest), earnings_next=cal.get("next"))
 
 

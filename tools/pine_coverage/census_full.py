@@ -632,6 +632,7 @@ def cmd_assemble(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     rows, inputs, lane_lines, stores, reports = {}, [], [], set(), []
+    rt_rows = {}
     shard_dirs = sorted(d for d in os.listdir(a.shards) if os.path.isdir(os.path.join(a.shards, d)))
     if len(shard_dirs) != a.of:
         sys.exit("expected %d shard directories under %s, found %d" % (a.of, a.shards, len(shard_dirs)))
@@ -650,6 +651,13 @@ def cmd_assemble(a):
             if rc.row_lane(r) != a.lane and r.get("stuck") != "killed":
                 sys.exit("row %s is lane %s, not %s" % (r["key"], rc.row_lane(r), a.lane))
             rows[r["key"]] = l if l.endswith("\n") else l + "\n"
+        if a.lane == rc.LANE_PRODUCTION:
+            rt_path = os.path.join(sd, "rt", "census.jsonl")
+            if os.path.exists(rt_path):
+                for l in open(rt_path, encoding="utf-8"):
+                    if l.strip():
+                        r = json.loads(l)
+                        rt_rows[r["key"]] = r
     if len(stores) != 1:
         sys.exit("the shards were measured with different library stores")
     for key in sorted(rows):
@@ -665,6 +673,8 @@ def cmd_assemble(a):
         if sha256_text(read_text(p)) != want[key]["sha256"]:
             sys.exit("local text of %s is not the text the runner measured" % key)
         inputs.append({"key": key, "path": p, "cap": 8})
+    if a.lane == rc.LANE_PRODUCTION:
+        rows = member_served_rows(rows, rt_rows, {i["key"]: i["path"] for i in inputs})
     with open(os.path.join(out, "census.jsonl"), "w", encoding="utf-8", newline="\n") as f:
         for key in sorted(rows):
             f.write(rows[key])
@@ -682,6 +692,39 @@ def cmd_assemble(a):
     print("ASSEMBLED %s: %d rows (%d population scripts, %d examples), %d population scripts unmeasured -> %s" % (
         a.lane, n, sum(1 for k in rows if not k.startswith("example:")), sum(1 for k in rows if k.startswith("example:")),
         len(missing), out))
+
+
+def member_served_rows(rows, rt_rows, paths):
+    """⭐⭐ 2026-12-09 (owner decision, delegated) — THE PRODUCTION LANE AS PRODUCTION RUNS IT. Production runs the
+    runtime pane for every member (PINE_RUNTIME_STAGE=all, capability admission on), so each production row's `clean`
+    becomes `coverage_map.member_served` (the host verdict, OR the runtime lane's own clean result on a script the
+    server admits). The old host-only verdict is kept, unchanged, as `cleanHostOnly`, so history stays comparable.
+    A row whose runtime-on row or source is missing keeps its host verdict (no runtime credit without evidence).
+    ⭐ 2026-12-09 (coordinator): a runtime-on row whose RUN HALF served (`cleanByRunHalf`) is credited too, on the
+    same admission, `servedBy: runtime-run-half` (`coverage_map.served_by`).
+    {key: jsonl line} in, the same out."""
+    import coverage_map as cm
+    import parity_roadmap as prm
+    from api.services import runtime_definitions as rt
+    reg = rt.admitted_capabilities()
+    admitted, history_only = set(reg["admitted"]), set(reg.get("historyOnly") or [])
+    allow = rt.graded_allow_list()
+    out = {}
+    for key, line in rows.items():
+        r = json.loads(line)
+        host_only = bool(r.get("clean"))
+        by = "host" if host_only else None
+        p = paths.get(key)
+        rt_row = rt_rows.get(key)
+        if not host_only and rt_row and p and (cm.runtime_own_clean(rt_row) or rt_row.get("cleanByRunHalf")):
+            src = read_text(p)
+            by = cm.served_by(r, rt_row, cm.order_usage_of(src), src,
+                              prm._admission(src, admitted, allow, history_only), cm.is_host_listed(src))
+        r["cleanHostOnly"] = host_only
+        r["clean"] = by is not None
+        r["servedBy"] = by
+        out[key] = json.dumps(r, ensure_ascii=False) + "\n"
+    return out
 
 
 # ── operator: the record the full map carries, and the full-population demand view ───────────────────

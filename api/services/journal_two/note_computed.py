@@ -578,7 +578,12 @@ def _aggregate(config: dict, prop: dict | None, values: list[Any], set_size: int
         nums = [float(v) for v in values if _is_num(v)]
         if not nums:
             return None, f"None of these has a {label} yet"
-        return sum(1 for v in nums if v > 0) / len(nums) * 100.0, None
+        # The one win rate, on a number: above zero over above-or-below zero. A zero is a
+        # breakeven, on neither side (it was in the denominator, so it read as a loss).
+        decided = [v for v in nums if v != 0]
+        if not decided:
+            return None, f"None of these has a {label} above or below zero yet"
+        return sum(1 for v in decided if v > 0) / len(decided) * 100.0, None
     nums = [float(v) for v in values if _is_num(v)]
     if not nums:
         return None, f"None of these has a {label} yet"

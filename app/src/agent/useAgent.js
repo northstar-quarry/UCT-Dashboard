@@ -74,7 +74,8 @@ import { inheritStep } from './ledger/inherit'
 import { readerItems } from './ledger/stepTargets'   // fix A: the instant reader's own per-clause items (pre-execution)
 // M1 PR3 (dark): task accounting — the block, the dependency stop, the remainder (ledger/accounting*.js; registers itself)
 import { followUpDependsOn, droppedStep, droppedStepDone, labelSteps, reasonStep, aggregateSaid, oneClauseWords, heldNotesSaid, undoTarget, withStepParents } from './ledger/accountingRun.js'
-import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn } from './carryover'
+import { createCarryover, routeWith, isNewSubject, carryoverOn, chooseLinesOn, v2TargetCheckMode, targetRolesOn } from './carryover'
+import { targetRoleVerdict } from './targetRoles'
 import { buildContext, refreshContext, manifestFor, plannerV1Manifest, withOutsideBudget, getCapability, getTargetKind, allTargetKindNames, noTargetSentence, runWarmups, MANIFEST_VERSION, MANIFEST_CONTRACT, normalizeArgs } from './capabilities'
 import { UNDO_ACTION } from './capabilities/about'
 // the widget's own filter chips are not set from the Agent here (open owner decision); the member is pointed at the control itself
@@ -2647,6 +2648,77 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       },
     }
   }
+  // ⭐ V2 TARGET CHECK (UCT_AGENT_V2_TARGET_CHECK_ENABLED, default OFF; planner v2 only — steps.js runGroup; C:/w/pl-notes/
+  // V2-WRONG-CHART-SAFETY-1208.md): v1's chart-target rails (deictic, unnamed, spatial, target ticker — targetRailsRef, no new
+  // reader) read as VERDICTS on one v2 step group's ops, never asked in the browser. → null (nothing to object to) |
+  // { tier: 'H' | 'S', rails: [...], wrote: [real refs], candidates: [real refs] }. TIER H: on 2+ charts the member referred to no
+  // chart at all (no chart the change words name, no click, no subject), or a ticker the words name is on exactly ONE chart and
+  // the step writes another — never run; TIER S: every other objection — the model may correct it, or insist once.
+  const v2TargetCheckRef = useRef(null)
+  v2TargetCheckRef.current = async (ops, text, { declared = null } = {}) => {
+    try {
+      const live = host?.charts?.list?.() || []
+      // (one chart: no deictic / unnamed / spatial objection can arise, but the TARGET TICKER can — "retune the AAPL chart" on a
+      // QQQ-only board — so the rails run on any board with a chart; AUDIT-2 T9 review 12-08)
+      if (!ops?.length) return null                                     // (no chart written → `written` is empty, below)
+      const written = chartsWrittenOn(host, ops)
+      // TARGET vs REFERENCE (UCT_AGENT_TARGET_ROLES_ENABLED too; targetRoles.js): FIRST — a subject, a click or words that ground
+      // the write never excuse writing the chart named only as the reference. R1 (a copy onto itself) and a unique target are HARD
+      if (targetRolesOn()) {
+        const role = targetRoleVerdict({ host, ops, text, memory: memoryRef.current, epoch: epochOf(host), declared })
+        if (role) {
+          return { tier: role.rule === 'R1' || role.unique ? 'H' : 'S', why: role.rule === 'R1' ? 'self-copy' : role.rule === 'D' ? 'declared' : 'reference', rails: [`roles-${role.rule}`],
+            wrote: role.wrote, candidates: role.targets.filter(c => !role.wrote.includes(c)), reference: role.reference }
+        }
+      }
+      if (!written.size) return null
+      const rails = targetRailsRef.current(text)
+      if (rails.onSubject(ops)) return null
+      const sel = selectedChart(host)
+      const named = chartsNamedBy(changeWordsOf(text), live, sel)
+      // EXACT grounding: the words themselves name every chart written (by ticker, place, order, relation, or a plural place such as
+      // "the bottom two" — wordsGroundWrites), and name no chart OUTSIDE what is written (a ticker on two charts names neither)
+      const grounded = wordsGroundWrites(text, live, sel, written)
+      if (grounded && [...named].every(c => written.has(c))) return null
+      const found = []
+      const cands = new Set()
+      const take = (rail, choices) => { found.push(rail); for (const c of choices || []) if (c?.ref) cands.add(String(c.ref)) }
+      const d = rails.sw0.changed ? { ask: { choices: live.map(c => ({ ref: c.ref })) } } : rails.deictic(ops)
+      if (d?.ask || d?.refuse) take('deictic', d.ask?.choices)
+      else if (d?.aim && d.aim.some((o, i) => o.target !== ops[i]?.target)) take('deictic', d.aim.map(o => ({ ref: o.target })))
+      const u = rails.unnamed(ops)
+      if (u?.ask || u?.propose) take('unnamed', u.ask?.choices)
+      const sp = rails.spatial(ops)
+      if (sp?.ask) take('spatial', sp.ask.choices)
+      const tk = await rails.ticker(ops)
+      if (tk?.failed) return { tier: 'H', why: 'unread', rails: ['ticker-unread'], wrote: [...written], candidates: [] }      // ⛔ fail closed
+      let uniqueTicker = null
+      if (tk?.ask) {
+        const sym = (c) => String(c?.symbol || '').toUpperCase()
+        for (const t of targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)) {
+          const on = live.filter(c => sym(c) === t)
+          // (H-b only when no chart the step writes is one the words name: a plan that writes a named chart and misses another is SOFT)
+          if (on.length === 1 && !written.has(on[0].ref) && ![...written].some(c => named.has(c))) uniqueTicker = on[0].ref
+          for (const c of on) cands.add(String(c.ref))
+        }
+        found.push('ticker')
+      }
+      if (!found.length) return null
+      const subj = chartSubjectOf(memoryRef.current, host)
+      // "referred to no chart": no chart the change words name, no ticker of the board in them (a ticker on two charts names
+      // neither, yet it IS a reference — soft), no place / line / count the words state ("the bottom two": spatialCheck), no
+      // plural place that grounds the writes, no click, no subject
+      const boardTickers = targetTickers(changeWordsOf(text), live, new Map(), lexiconFor(host).words)
+        .filter(t => live.some(c => String(c?.symbol || '').toUpperCase() === t))
+      let placed = false
+      try { const k = spatialConstraints(text, live, sel, { subject: subj }); placed = !!(k.allowed?.size || k.excluded?.size || k.count != null) } catch { placed = true }
+      // (a plural place such as "the bottom two" grounds SOME chart even when the step writes another: still a reference)
+      const groundsAny = grounded || live.some(c => wordsGroundWrites(text, live, sel, new Set([c.ref])))
+      const noReference = !named.size && !boardTickers.length && !placed && !groundsAny && !sel && !subj
+      return { tier: noReference || uniqueTicker ? 'H' : 'S', why: noReference ? 'no-reference' : uniqueTicker ? 'unique-ticker' : 'soft', rails: [...new Set(found)], wrote: [...written],
+        candidates: uniqueTicker ? [uniqueTicker] : [...cands].filter(c => !written.has(c)) }
+    } catch { return { tier: 'H', why: 'unread', rails: ['failed'], wrote: [], candidates: [] } }                              // ⛔ fail closed
+  }
   // ⛔ G1/G2 (AUDIT 11-23): THE GATE IN FRONT OF EVERY NLM-1 INSTANT WRITE. NLM-1 reads a message the readers do not take as an
   // explicit form (a rewrite, steps, a follow-up over referents) and writes it instantly — it never ran the rails the model's plan
   // runs, so a deictic with no referent, or a click the words do not name, was written over silently. The same rails, on the
@@ -2913,7 +2985,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
     // v2-readiness-2: a v2 agent.undo step runs the receipt's own Undo (steps.js runUndoStep)
     doUndo, undoTurn, undoRef,
     // V2 STRUCTURED ASK: a v2 `clarify` keeps the member's words with its question, as v1's model clarify does
-    askedForRef, askedAtRef, carriedWordsRef })
+    askedForRef, askedAtRef, carriedWordsRef,
+    // V2 TARGET CHECK (dark): the mode (null = off) and the check itself (above)
+    targetCheckMode: v2TargetCheckMode, targetCheck: (ops, text, opts) => v2TargetCheckRef.current?.(ops, text, opts) })
 
   const send = useCallback(async (raw, { voice = false, answering = false, asNew = false, echo = true } = {}) => {
     let text = String(raw || '').trim()       // NLM-1 D2/D3 may read it as its explicit form (below; dark)
@@ -4056,6 +4130,42 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
       // verdict (groundSymbols, cached; bounded like nameSearch — no answer in time is "not known here").
       // (targetRailsRef: the grounding of lowercase words first; ⛔ fail closed — an unread check never writes)
       const tgtTicker = await rails.ticker(screened.ops)
+      // ⭐ TARGET vs REFERENCE (UCT_AGENT_TARGET_ROLES_ENABLED, default OFF; targetRoles.js — no new words): a plan that copies a
+      // chart onto itself is refused (R1); one that writes the chart the words name only as the REFERENCE (R2), or a copy that
+      // misses the destination they name (R3), is ASKED — the charts named as targets first, the reference last; a pick re-aims
+      // THIS plan (chooseTarget). Nothing runs before the answer.
+      if (targetRolesOn()) {
+        // (option 3) the reference the model DECLARED (envelope `roles.reference`, a context ref) as the real ref, else null
+        const declaredRef = typeof env.roles?.reference === 'string' ? (refMap?.[env.roles.reference]?.ref || null) : null
+        const role = targetRoleVerdict({ host, ops: screened.ops, text, memory: memoryRef.current, epoch: epochOf(host), declared: declaredRef })
+        if (role?.rule === 'R1') {
+          const said = 'I didn’t change anything: that would copy a chart onto itself. Which chart should it go to?'
+          push({ role: 'refusal', text: said })
+          record({ member: null, outcome: said, outcomeData: { kind: 'refused', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', refused: true, voice } })
+          return
+        }
+        if (role) {
+          const live = host?.charts?.list?.() || []
+          const lab = (r) => live.find(c => c.ref === r)?.label || r
+          const q = role.rule === 'D'
+            ? `I read ${lab(role.reference)} as the chart to follow, not the one to change — which chart should change?`
+            : `You named ${role.targets.map(lab).join(', ') || 'another chart'} as the chart to change` +
+              `${role.reference ? ` and ${lab(role.reference)} as the one to match` : ''} — which chart should change?`
+          const kinds = kindsOf(screened.ops)
+          const k = kinds.length === 1 ? getTargetKind(kinds[0]) : null
+          const order = [...new Set([...role.targets, ...(role.reference ? [role.reference] : [])])]
+          const list = k ? (k.list(host) || []) : []
+          const choices = order.map(c => list.find(snap => chartRefOf(k, snap) === c)).filter(Boolean).map(snap => ({ ref: snap.ref, label: snap.label }))
+          if (choices.length) {
+            pendingRef.current = { kind: 'target', ops: screened.ops, path: 'model', mode: disposition, member: text, voice, epoch: epochOf(host) }
+            push({ role: 'question', text: q, choices, local: true })
+          } else {
+            push({ role: 'agent', text: `${q} Nothing has changed yet.` })
+          }
+          record({ member: null, outcome: q, outcomeData: { kind: 'clarify-target-role', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })
+          return
+        }
+      }
       if (tgtTicker?.ask) {
         push({ role: 'agent', text: tgtTicker.ask.text })
         record({ member: null, outcome: tgtTicker.ask.text, outcomeData: { kind: 'clarify-target-ticker', actions: screened.ops.map(o => o?.action) }, telemetry: { path: 'model', disposition: 'clarify', voice } })

@@ -10,7 +10,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { AREAS, STYLE, SENS_LEVELS, levelOf, saveAreas, readLine, visibleIds } from './chartIqPlan'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
-import ChartIqContextStrip from './ChartIqContextStrip'
+import ChartIqContextStrip, { contextItems } from './ChartIqContextStrip'
+import ChartIqFactsRow, { factItems } from './ChartIqFactsRow'
 import ChartIqTonight from './ChartIqTonight'
 import { ChartIqViewToggle } from './ChartIqPlanCard'
 import { registerShortcuts } from '../../../pages/command/shortcutRegistry'
@@ -135,6 +136,8 @@ export function AreaGlyph({ id }) {
     candle: <><path d="M 6 4 L 3 10 L 9 10 Z" fill={STYLE.candle_mark.bull} /><path d="M 16 8 L 13 2 L 19 2 Z" fill={STYLE.candle_mark.bear} /></>,
     cycle: <><path d="M 1 9 C 6 9 8 3 12 3 S 18 6 21 5" fill="none" stroke={STYLE.ma.ema10.color} strokeWidth="1" /><path d="M 11 11 L 11 7 M 9 8.5 L 11 6.5 L 13 8.5" stroke={STYLE.cycle.bull} fill="none" strokeWidth="1" /></>,
     gap: <><rect x="1" y="3" width="20" height="6" fill={STYLE.gap.untagged.fill} fillOpacity="0.35" /></>,
+    // r19 B3: a pink anchored VWAP curve over a long-dashed weekly level
+    ref: <><path d="M 1 10 C 6 9 9 4 13 4 S 19 3 21 2" fill="none" stroke={STYLE.ref.avwap_event} strokeWidth="1.3" /><line x1="1" y1="11" x2="21" y2="11" stroke={STYLE.sr.support} strokeWidth="1.1" strokeDasharray="4 2" /></>,
   }[id]
   return <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" data-glyph={id}>{g}</svg>
 }
@@ -149,7 +152,25 @@ export const KEY = [
   // r17 STRUCTURES (v6.16): the new words
   'Bear flag: a weak bounce after a sharp drop (red, its lower line is the breakdown level). Failed breakout: the first close 3%+ back under a pivot within 3 weeks of the breakout.',
   '3 weeks tight: three weekly closes within 1.5% after an advance. PEG / ER Gapper may be inferred from the quarterly rhythm of earlier reactions (said in its card).',
+  // r18 (v6.17): the classic shapes now drawn
+  'Rising wedge: both lines rise, the lower one faster (red, a warning beside the main read; its lower line is the breakdown level). H&S top / Inverse H&S: three peaks or troughs with the middle one furthest out, and the neckline drawn.',
+  'Pennant: after a sharp run, falling highs and rising lows that close in on each other.',
+  // r19 B1 (v6.18): facts on the chart
+  "Pivot and Breakout cards: the breakout day's volume against its 50-day average, where it closed in the day's range, whether it opened over the pivot, whether the RS line made a new high that day, and the pivot's state (active, extended, failed) with the day it began.",
+  'Fact row under the read: the 8 trend-template checks as ticks (✓ passes, ✗ misses, – no data yet: a 200-day needs 200 sessions, RS 70+ needs the nightly RS rating), the stage on the 30-week average with the week it began, and how tight the last 5 sessions are: their range as a percentile of the past year (0 = the tightest; a window holding a gap day is left out).',
+  'Under a year of bars the fact row says "Short history" and the 52-week and 200-day checks are not judged; the first base can be an IPO base. Ants (12+ up days of the last 15) is said in the now chip.',
+  // r19 B2 (v6.19): holding the stock, dated facts in the Cycle switch (red hollow diamond over the bar)
+  'Red hollow diamond: a dated fact about holding the stock. 50-day break: the first close under the 50-day after 20+ sessions over it, on the heaviest down-day volume of that run. 10-week break: a finished week closing under the 10-week line after 6+ weeks over it.',
+  'Climax run: the largest up day of the advance, on a new high after 25%+ in 15 sessions (its opening gap is said in the card). Largest down day: the biggest one-day drop since the latest breakout on the chart.',
+  "Far over 200-day: the first close 70%+ over the 200-day in the current run, with its peak. Late-stage base: the 3rd base or later of the advance; the count restarts when a base undercuts the prior base's low or after a 15%+ market drop.",
+  'Level 3 shows at most one of these (the strongest recent one, also said in the fact row); levels 4-5 show the rest. Pivot card "Life": forming, actionable (within 5% under the pivot), triggered, working, extended, failed or expired, each with its date. S/R cards: how many times a level was tested and when it was last touched.',
+  // r19 B3 (v6.20): reference lines, their own switch "AVWAP & weekly levels"
+  'Pink curve: the anchored VWAP from the latest PEG / ER Gapper / HVE day (the volume-weighted average price of every session since). Teal curve: the anchored VWAP from the 52-week high while price is 8%+ under it, else from the base low (or the undercut low when that low took out an earlier one and price came back). The card says the anchor and its date.',
+  'AVWAP reclaim: when price lost an AVWAP in the last 10 sessions and sits just under it, a close back over it is the call (the chart’s levels card names it). Long-dashed red / green line tagged "W R" / "W S": a weekly swing high / low no weekly close has gone through, anchored on the day that made it.',
+  'An S/R tag ending in "· W" is also a weekly swing level; "· POC" is the most traded price of the last year and "· VP" another high-volume shelf (volume by price, as the chart volume profile reads it). Level 1-2 show the AVWAPs, 3 adds one weekly level, 4 the other.',
 ]
+
+const UNDER_ROW = { maxWidth: '100%', padding: '1px 8px', borderRadius: 4, background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }
 
 /** The words on the level control: Off, then 1 (only the strongest marks) to 5 (everything the engine finds). */
 export const LEVEL_WORDS = ['Off', ...Array.from({ length: SENS_LEVELS }, (_, i) => String(i + 1))]
@@ -185,6 +206,33 @@ export function SensControl({ id, label, level, onPick, sheet = false, labelId }
   )
 }
 
+// r19 B1 (owner: "the Chart IQ panel overlaps the plan card when open"): the switches popover hangs from the read line and
+// is taller than a board pane, so it covered the plan card docked at the foot of the same chart. It now ends above the
+// dock (scrolling inside that room); with too little room above the dock it ends at the chart's foot instead, still
+// scrolling. Measured in the same chart only (the host is the nearest ancestor that holds a plan dock).
+export const SWITCHES_MIN_PX = 160
+export function switchesRoom(popTop, dockTop, hostBottom, gap = 6) {
+  if (popTop == null) return null
+  if (dockTop != null && dockTop - popTop - gap >= SWITCHES_MIN_PX) return Math.floor(dockTop - popTop - gap)
+  if (hostBottom != null) return Math.max(SWITCHES_MIN_PX, Math.floor(hostBottom - popTop - gap))
+  return null
+}
+function useSwitchesRoom(ref, on) {
+  const [room, setRoom] = useState(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!on || !el) return
+    let host = el.parentElement
+    while (host && !(host.querySelector && host.querySelector('[data-testid="chart-iq-plan-dock"]'))) host = host.parentElement
+    if (!host) { if (room !== null) setRoom(null); return }
+    const dock = host.querySelector('[data-testid="chart-iq-plan-dock"]')
+    const next = switchesRoom(el.getBoundingClientRect().top, dock ? dock.getBoundingClientRect().top : null,
+      host.getBoundingClientRect().bottom)
+    if (next !== room) setRoom(next)
+  })
+  return room
+}
+
 export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone = null, weekly = false, onPickSymbol = null }) {
   const [key, setKey] = useState(false)
   const uid = useId()
@@ -193,6 +241,8 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     saveAreas({ ...(layers || {}), [id]: level })
   }
   const ids = data && data.areas ? visibleIds(data, layers, { weekly }) : []
+  const popRef = useRef(null)
+  const popMax = useSwitchesRoom(popRef, !sheet)
   const body = (
     <>
       <ChartIqViewToggle layers={layers} onLayer={onLayer} sheet={sheet} />
@@ -241,8 +291,9 @@ export function ChartIqSwitches({ data, layers, onLayer, sheet = false, onDone =
     )
   }
   return (
-    <div role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches"
+    <div ref={popRef} role="group" aria-label="Chart IQ switches" data-testid="chart-iq-switches"
       style={{ position: 'absolute', top: '100%', right: 0, marginTop: 4, width: 240, boxSizing: 'border-box', padding: 6, zIndex: 7,
+        ...(popMax != null ? { maxHeight: popMax, overflowY: 'auto', overscrollBehavior: 'contain' } : null),
         background: 'var(--bg-elevated, #161a1f)', border: '1px solid var(--border, #2a2f36)', borderRadius: 6,
         color: 'var(--text, #c9d1d9)', boxShadow: '0 4px 16px rgba(0,0,0,0.35)' }}>
       {body}
@@ -335,10 +386,13 @@ export default function ChartIqPanel({ data, loading, error, layers, onLayer, on
       {closeBtn}
       {/* the context strip (RS, group, ER clock, ADR, stretch, $ volume) hangs one line under the read; the switches
           popover takes that spot while it is open */}
-      {v6 && !open ? (
-        <ChartIqContextStrip data={data} style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
-          maxWidth: 'min(640px, calc(100vw - 96px))', padding: '1px 8px', borderRadius: 4,
-          background: 'var(--chart-panel-bg, rgba(22,26,31,0.88))' }} />
+      {v6 && !open && (contextItems(data).length || factItems(data).length) ? (
+        <div data-testid="chart-iq-under" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, width: 'max-content',
+          maxWidth: 'min(640px, calc(100vw - 96px))', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+          <ChartIqContextStrip data={data} style={UNDER_ROW} />
+          {/* r19 B1: the fact row (trend template ticks, stage, tightness, short history) */}
+          <ChartIqFactsRow data={data} style={UNDER_ROW} />
+        </div>
       ) : null}
       {open ? <ChartIqSwitches data={data} layers={layers} onLayer={onLayer} sheet={touch} weekly={weekly} onDone={() => setOpen(false)}
         onPickSymbol={onPickSymbol ? (s) => { setOpen(false); onPickSymbol(s) } : null} /> : null}

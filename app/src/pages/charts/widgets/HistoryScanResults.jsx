@@ -77,16 +77,19 @@ const fmtLongDay = (v) => {
   return new Date(y, m - 1, dd).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 }
 
+const _addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+const _isWeekend = (iso) => { const wd = new Date(`${iso}T12:00:00Z`).getUTCDay(); return wd === 0 || wd === 6 }
+/** The weekday before / after 'YYYY-MM-DD'. */
+const prevWeekday = (iso) => { let d = _addDays(iso, -1); while (_isWeekend(d)) d = _addDays(d, -1); return d }
+const nextWeekday = (iso) => { let d = _addDays(iso, 1); while (_isWeekend(d)) d = _addDays(d, 1); return d }
+/** Yesterday on the member's calendar (the newest day the date picker offers). */
+const yesterdayIso = () => { const d = new Date(); return _addDays(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, -1) }
+
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
-export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday }) {
+export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null, onToday, onDate = null, earliest = null }) {
   const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = useWorkspace() || {}
   const widgetId = useId()
-  const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
-  const scopedSymContext = useMemo(
-    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
-    [groupSyms, groupTfs, color, setSym],
-  )
   const run = useAsOfRun(spec, date)
   const stale = run.state === 'done' && !run.result?.refused?.length && run.result?.entry_rule !== ENTRY_RULE
   const result = run.state === 'done' && !stale ? run.result : null
@@ -103,6 +106,22 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   // ⭐ "Replay this day" (owner 12-03): the workspace's replay cutoff set to the screened day, so every linked chart
   // stops at that close while the member walks the list. Back to today ends a replay this banner started.
   const day = result ? isoDay(result.session) : null
+  // (owner 12-09) while a replay is on, every stock picked from this list opens at the SCANNED day: steps taken on the
+  // last ticker (Nov 15 → Nov 27) don't carry to the next one, and after the scanner moves to another day the next pick
+  // replays from that new day, not the old one. No replay on → a pick only changes the ticker, as before.
+  // The replay is read through a ref so setSym stays stable while the step bar plays (no table re-render per candle).
+  const replayNow = useRef(null)
+  useEffect(() => { replayNow.current = { day, cutoff: replayCutoff, origin: replayOrigin, startReplayAt } })
+  const setSym = useCallback((s) => {
+    if (!color) return
+    setGroupSym?.(color, s)
+    const { day: d, cutoff, origin, startReplayAt: restart } = replayNow.current || {}
+    if (d && cutoff && (cutoff !== d || (origin ?? cutoff) !== d)) restart?.(d)
+  }, [color, setGroupSym])
+  const scopedSymContext = useMemo(
+    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
+    [groupSyms, groupTfs, color, setSym],
+  )
   // (owner 12-08) the scanner STAYS on its own day while the charts step: the chip reads "Replaying" for as long as the
   // replay that STARTED at this day is on (its origin), wherever the step bar has moved the charts since; it ends that
   // replay. A replay started at another day (Tools → Replay) leaves the chip off, as before.
@@ -112,6 +131,25 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     if (replayingDay) exitReplay?.()
     else startReplayAt?.(day)
   }, [day, replayingDay, exitReplay, startReplayAt])
+  // (owner 12-09) ‹ › walk the scan one trading day at a time. Back = the weekday before the screened session (a holiday
+  // there shows the day before it, as any picked date does); forward = the weekday after the REQUESTED day, so a holiday
+  // that showed the day before is stepped past, not repeated. Bounded by the earliest archived day and yesterday. A replay
+  // this scan started follows the walk: it restarts at each new screened day once that day's result is in.
+  const prevDay = day ? prevWeekday(day) : null
+  const nextDay = day ? nextWeekday([day, isoDay(date) || day].sort()[1]) : null
+  const canPrev = !!onDate && !!prevDay && (!earliest || prevDay >= earliest)
+  const canNext = !!onDate && !!nextDay && nextDay <= yesterdayIso()
+  const followReplayRef = useRef(false)
+  const walkDay = useCallback((to) => {
+    if (!to) return
+    followReplayRef.current = replayingDay
+    onDate?.(to)
+  }, [replayingDay, onDate])
+  useEffect(() => {
+    if (!day || !followReplayRef.current) return
+    followReplayRef.current = false
+    if (replayCutoff && (replayOrigin ?? replayCutoff) !== day) startReplayAt?.(day)
+  }, [day]) // eslint-disable-line react-hooks/exhaustive-deps -- once per new screened day
   const goToday = useCallback(() => {
     if (replayingDay) exitReplay?.()
     onToday?.()
@@ -129,6 +167,14 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     banner = (
       <div className={styles.banner} role="status">
         <div className={styles.line}>
+          {onDate && (
+            <span className={styles.dayNav}>
+              <button type="button" className={styles.dayStep} onClick={() => walkDay(prevDay)} disabled={!canPrev}
+                aria-label="Previous trading day" title={canPrev ? `Scan ${fmtDay(prevDay)}` : 'No earlier day'}>‹</button>
+              <button type="button" className={styles.dayStep} onClick={() => walkDay(nextDay)} disabled={!canNext}
+                aria-label="Next trading day" title={canNext ? `Scan ${fmtDay(nextDay)}` : 'No later day yet'}>›</button>
+            </span>
+          )}
           <span className={styles.day}>{fmtLongDay(result.session)}</span>
           {!result.refused && (
             <span className={styles.count} title={notes}>

@@ -1326,7 +1326,7 @@ def select_view(payload: dict, on=C.DEFAULT_AREAS, phone: bool = False, view: st
     chosen = []
     for area in C.AREAS:
         if lv[area]:
-            every = list(payload["areas"][area])
+            every = list(payload["areas"].get(area) or [])     # an older payload has no `ref` area
             ms = [m for m in every if K.sens_of(m) <= view_level(area, lv[area], on_set)]
             if area == "gap" and not any("sens" in m for m in every):
                 ms = gap_view_marks(ms, on_set)       # an older payload (no sens): the C13 view rule
@@ -1521,6 +1521,33 @@ def build_plan(payload: dict, debug: Optional[dict] = None) -> Optional[dict]:
 
 # ---------------------------------------------------------------------------------------------------------- payload
 
+def build_ref(S, ctx, areas: dict, dates: set, debug: Optional[dict], extras_raw: Optional[dict] = None) -> list:
+    """r19 B3: the reference lines (v6/ref.py) into areas["ref"] (in place, validated and capped; a weekly level a drawn
+    S/R level holds joins it there instead). Returns the ref extras (level 4). Never raises: a failure ships no lines."""
+    mod = area_module("ref")
+    build = getattr(mod, "build", None) if mod is not None else None
+    if build is None or S.n < C.FLOORS["ref"]:
+        return []
+    try:
+        rb = build(S, ctx, areas, extras_raw)
+        areas["ref"] = _cap("ref", _valid("ref", [plain(m) for m in rb.get("marks") or []], ctx.asof, dates, debug),
+                            debug)
+        extra = _valid("ref", [plain(m) for m in rb.get("extra") or []], ctx.asof, dates, debug)
+        for m in areas["ref"]:
+            m.pop("sens", None)
+        return extra
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: ref failed for %s %s", ctx.ticker, ctx.asof)
+        if debug is not None:
+            debug.setdefault("errors", []).append("ref: %s: %s" % (type(e).__name__, e))
+        return []
+
+
+def _facts_sep() -> str:
+    from . import facts as _facts
+    return _facts.SEP
+
+
 def _empty(ticker: str, bars: list, notice: Optional[str]) -> dict:
     last = bars[-1]["t"] if bars else None
     w = bars[-C.WINDOW:]
@@ -1590,6 +1617,7 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
         if dbg is not None:
             dbg.setdefault("errors", []).append("compose: %s: %s" % (type(e).__name__, e))
 
+    ref_extra = build_ref(S, ctx, areas, dates, dbg, extras_raw)   # r19 B3: AVWAP + weekly levels (read the finished areas)
     cyc_now = results["cycle"]["now"] if isinstance(results["cycle"]["now"], dict) else None
     can_now = results["candle"]["now"] if isinstance(results["candle"]["now"], dict) else None
     notes = []
@@ -1617,14 +1645,50 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     if brk is not None:
         payload["notice"] = brk["notice"]
         payload["read_line"] = brk["read"]
+    try:                                    # r19 B1: the fact row (template, stage, tightness, history, ants)
+        from . import facts as _facts
+        payload["facts"] = _facts.build(S, ctx, broken=brk is not None)
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: facts failed for %s %s", ticker, ctx.asof)
+        if dbg is not None:
+            dbg.setdefault("errors", []).append("facts: %s: %s" % (type(e).__name__, e))
     pl = build_plan(payload, dbg)           # the plan reads the default level's marks only
     if pl is not None:
         payload["plan"] = pl
     extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)
+    extras["ref"] = ref_extra               # the ref area's own level-4 weekly level (it is built after the cross-area pass)
     ev_keep, ev_bumped = biggest_event(areas, S, ctx)
     demoted = declutter(areas, [b["t"] for b in raw], pl, keep=ev_keep)
     demoted["pattern"] = ev_bumped + demoted.get("pattern", [])
     payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
+    try:                                    # r19 B2: the health marks (dated holding facts) into the cycle area
+        from . import health as _health
+        hb = _health.build(S, ctx, payload["areas"])
+        good = [m for m in hb["marks"] if not K.validate_mark(m, ctx.asof, dates)]
+        moved = hb.get("moved") or {}
+        cyc = []
+        for m in payload["areas"]["cycle"]:
+            if m["id"] in moved:
+                if moved[m["id"]] is None:
+                    continue                # level-5 history pushed off by a health mark
+                m = dict(m, sens=moved[m["id"]])
+            cyc.append(m)
+        payload["areas"]["cycle"] = cyc + good
+        if moved:
+            _prune_yields(payload["areas"])
+        f = payload.get("facts")
+        if isinstance(f, dict):
+            f["health"] = hb["events"]
+            if hb["item"]:
+                items = [i for i in f.get("items") or [] if i.get("key") != "health"]
+                at = next((i for i, x in enumerate(items) if x.get("key") == "tight"), len(items))
+                items.insert(at, {"key": "health", "text": hb["item"]})
+                f["items"] = items
+                f["line"] = _facts_sep().join(i["text"] for i in items)
+    except Exception as e:  # noqa: BLE001  an extra: a bug ships the read without it
+        logger.exception("chart_iq v6: health failed for %s %s", ticker, ctx.asof)
+        if dbg is not None:
+            dbg.setdefault("errors", []).append("health: %s: %s" % (type(e).__name__, e))
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
     if probs:
