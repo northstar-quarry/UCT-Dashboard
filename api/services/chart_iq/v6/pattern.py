@@ -67,7 +67,7 @@ NEAR_HIGH = 0.85                 # ... from a left high within 15% of the prior 
 FAR_ADV = 0.30                   # ... or, from further down (a stage-1 base after a decline), an advance of 30%+
 FLAT_DEPTH = 0.15                # flat base: <= 15% deep, 5+ weeks
 FLAT_TOL = 0.04                  # ... and a flat top: highs within 4% of the pivot belong to the same base
-FLAT_GUARD_PIVOT = False         # r18 S6: the name guard reads the reported depth (name_guard)
+FLAT_GUARD_PIVOT = True         # r18 S6: the name guard reads the reported depth (name_guard)
 FLAT_RISE = 0.40                 # ... and does not trend: the regression rise of closes <= 40% of its height
 CUP_MIN, CUP_DEPTH = 30, 0.12    # cup: 6+ weeks, 12%+ deep
 CUP_LOW_POS = (0.2, 0.8)         # the low in the middle 60% of the cup (not a V at either end)
