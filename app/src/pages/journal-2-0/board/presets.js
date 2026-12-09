@@ -28,7 +28,9 @@ export const PRESETS = Object.freeze([
     widgets: [
       W('mistake-cost', 0, 0, 6, 6), W('emotion-net', 6, 0, 6, 6),
       W('plan-linked', 0, 6, 6, 4), W('result-split', 6, 6, 6, 4),
-      W('day-result', 0, 10, 12, 6),
+      W('after-result', 0, 10, 6, 6), W('first-vs-later', 6, 10, 6, 6),
+      W('day-load', 0, 16, 6, 6), W('day-load-net', 6, 16, 6, 6),
+      W('day-result', 0, 22, 12, 6),
     ] },
   { id: 'today', name: 'Today', blurb: 'Your open book, plan and risk for the session.',
     widgets: [

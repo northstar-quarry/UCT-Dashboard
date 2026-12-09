@@ -3324,7 +3324,7 @@
       "key": "win_rate"
      },
      {
-      "key": "expectancy_r"
+      "key": "expectancy"
      }
     ],
     "range": {
@@ -3402,7 +3402,7 @@
   },
   {
    "id": "day-load",
-   "name": "More trades, better days",
+   "name": "Quiet days against busy days",
    "group": "Psychology",
    "blurb": "How trades do on quiet days against busy ones.",
    "w": 6,
