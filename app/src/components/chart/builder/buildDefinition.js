@@ -360,6 +360,9 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // `set_style.breaks`. Only a row that carries `true` writes it, so every
       // document whose rows do not stays byte-identical and keeps drawing joined.
       ...(r.sparse === true ? { sparse: true } : {}),
+      // ⭐ visual step 20 — the neon look's glow (a capped shadow under the line, never a value), written by the
+      // plain-words presets exactly as the Look picker's: only a row that carries `true` writes it
+      ...(r.glow === true ? { glow: true } : {}),
       // ⭐⭐ LINE IDENTITY (owner decision 2026-11-02) — a row ADDED in this edit (or
       // re-keyed) tells the store it is a NEW line, so a key removed and typed again
       // before one save does not inherit the removed line's references or alerts

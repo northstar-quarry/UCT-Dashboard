@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The plain-words looks write the neon glow, as the Look picker does (visual step 20, 2026-12-09). Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "WG-1",
+      "mutant": "the neon words write no glow",
+      "file": "app/src/components/chart/builder/authoring/stylePresets.js",
+      "from": "    glow: p.glow === true && !line.histogram,\n",
+      "to": "    glow: false,\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/wordPresetGlow.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "WG-2",
+      "mutant": "a histogram glows",
+      "file": "app/src/components/chart/builder/authoring/stylePresets.js",
+      "from": "    glow: p.glow === true && !line.histogram,\n",
+      "to": "    glow: p.glow === true,\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/wordPresetGlow.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "WG-3",
+      "mutant": "another look leaves the glow",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "    else if (op.glow !== undefined) delete row.glow\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/wordPresetGlow.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "WG-4",
+      "mutant": "the glow never reaches the definition",
+      "file": "app/src/components/chart/builder/buildDefinition.js",
+      "from": "      ...(r.glow === true ? { glow: true } : {}),\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/wordPresetGlow.test.js",
+      "expectRed": "failed"
+    },
+    {
+      "id": "WG-5",
+      "mutant": "the row model drops the glow on reopen",
+      "file": "app/src/components/chart/builder/authoring/model.js",
+      "from": "\n  'glow'])",
+      "to": "])",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/wordPresetGlow.test.js",
+      "expectRed": "failed"
+    }
+  ]
+}
