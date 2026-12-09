@@ -206,7 +206,7 @@ RW_ZZ = (2.5, 0.04, 0.15)                        # swing size: 2.5x the median A
 RW_TOP, RW_FLOOR = 0.03, 0.04                    # the top rail rises 3%+ (a flatter top is an ascending triangle),
                                                  # the floor 4%+ and faster than the top ...
 RW_CONV = 0.75                                   # ... converging: the width at the end under 75% of the start
-RW_ON = False
+RW_ON = True
 RW_INSIDE = 0.90                                 # 90%+ of the closes within 0.5 ATR of the rails
 RW_HEIGHT = 0.35                                 # at most 35% tall at its start
 # r18 S2: head and shoulders on the same coarse swings (the 1.5-ATR swings split a shoulder into two or three swings:
