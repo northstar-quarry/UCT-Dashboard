@@ -43,7 +43,7 @@ function dayBars(tfMin, d, uptoMs) {
 /** The server's answer at `nowMs`: today's session only (a few bars), developing bar included. */
 function answer(tfMin, nowMs) {
   const bars = []
-  if (DEEP.on && tfMin === 60) for (let d = -90; d < 13; d++) bars.push(...dayBars(60, d, nowMs))
+  if (DEEP.on && tfMin === 60) for (let d = -160; d < 13; d++) bars.push(...dayBars(60, d, nowMs))
   for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
   const nowS = Math.floor(nowMs / 1000)
   const last = bars.at(-1)
