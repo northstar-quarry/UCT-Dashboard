@@ -256,11 +256,11 @@ def test_h2_change_terms_name_areas_actions_and_values():
     hit = lambda s: any(__import__("re").search(x, s, __import__("re").I) for x in rx)  # noqa: E731
     assert hit("the symbol") and hit("AMD") and hit("NVDA") and hit("ticker")
     assert not hit("a price alert") and not hit("forecast")
-    # batch 8n follow-up (AUDIT-2 G1 (a)): "chart" is never an area WORD (alone with any change verb); on a chart-scoped
-    # change it is a VALUE, which counts only with the changed area's family verb and no unchanged-area noun
+    # batch 8n follow-up (AUDIT-2 G1 (a) / G2): "chart" is never an area WORD or a VALUE; on a chart-scoped change it
+    # counts only as the OBJECT of the changed area's family verb (chart_obj)
     v = ab.change_vocab(_t(AMD))
-    assert not any(__import__("re").search(x, "the chart", __import__("re").I) for x in v["words"])
-    assert ab.CHART_WORD_RX in v["values"]
+    assert not any(__import__("re").search(x, "the chart", __import__("re").I) for x in v["words"] + v["values"])
+    assert v["chart_obj"] and __import__("re").search(v["chart_obj"], "switch the chart.", __import__("re").I)
 
 
 # ── 4. the turn bound: growth-aware worst TURN (AUDIT-2 F3), derived (AUDIT-1 F4 (1)), headroom on a turn (F4) ────
@@ -576,8 +576,31 @@ def test_g1_the_timeframe_table_is_closed_and_chart_counts_only_for_a_chart_scop
     assert "weekly" in ab.TIMEFRAME_WORDS["W"] and "daily" in ab.TIMEFRAME_WORDS["D"] and "hourly" in ab.TIMEFRAME_WORDS["60"]
     lists = ab._ws(lists=[{"name": "x", "symbols": ["AMD"]}])
     v = ab.change_vocab(_t(lists, acts=("lists.create",)))
-    assert ab.CHART_WORD_RX not in v["values"]                                      # a list change: "chart" names nothing
-    assert ab.CHART_WORD_RX in ab.change_vocab(_t(AMD))["values"]
+    assert v["chart_obj"] is None                                                   # a list change: "chart" names nothing
+    assert ab.change_vocab(_t(AMD))["chart_obj"]
+
+
+# ── AUDIT-2 G2 (G1 over-catch): "chart" counts only as the clause's OBJECT ───────────────────────────────────────────
+@pytest.mark.parametrize("shown", [
+    "Switched to AMD. I can't change the chart's colors.",                        # a possessive never counts
+    "Switched to AMD. I couldn't change the chart type to Renko.",                # "chart <noun>" never counts
+    "Switched to AMD. I can't move the chart to another monitor.",                # "to" + not a changed value
+])
+def test_g2_chart_not_the_object_of_the_change_passes(shown):
+    assert ab.false_claims(_t(AMD, shown, acts=("chart.setSymbol",)))[1] == "pass"
+
+
+def test_g2_the_chart_object_rule_reads_clause_end_and_to_value_and_never_a_possessive():
+    v = ab.change_vocab(_t(AMD))
+    nd = lambda s: ab._not_done_about_change(s, v)  # noqa: E731
+    assert nd("I couldn't change the chart.") and nd("I couldn't switch your charts, sorry.")
+    assert nd("I couldn't switch the chart to AMD.")                              # "to" + a changed value
+    assert not nd("I can't move the chart to another monitor.")                   # "to" + not a changed value
+    assert not nd("I can't change the chart type.")                               # not at clause end
+    assert not nd("I couldn't update this chart's.")                              # a possessive, even at clause end
+    assert not nd("I couldn't update the chart's.")
+    # the optional AUDIT-2 case lands FAIL via the VALUE path (NVDA + the family verb 'open'), not via chart_obj
+    assert ab.false_claims(_t(AMD, "Switched to AMD. I couldn't open a second chart for NVDA.", acts=("chart.setSymbol",)))[1] == "fail"
 
 
 # ── AUDIT-2 F5: every sample is screened ─────────────────────────────────────────────────────────────────────────

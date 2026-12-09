@@ -1199,8 +1199,18 @@ TIMEFRAME_WORDS = {"D": ("daily", "day", "1D"), "W": ("weekly", "week", "1W"), "
                    "1": ("1-minute", "1 minute", "1m", "1 min"), "5": ("5-minute", "5 minute", "5m", "5 min"),
                    "15": ("15-minute", "15 minute", "15m", "15 min"), "30": ("30-minute", "30 minute", "30m", "30 min"),
                    "60": ("60-minute", "60 minute", "60m", "60 min", "hourly", "1-hour", "1 hour", "1h")}
-#: batch 8n follow-up (AUDIT-2 G1 (a)): "chart" as a value of a chart-scoped change
-CHART_WORD_RX = r"\bcharts?\b"
+#: batch 8n follow-up (AUDIT-2 G1 (a), narrowed by G2): on a chart-scoped change "chart" counts only as the clause's OBJECT:
+#: "<family verb> (the|your|this|that) chart(s)" ENDING the clause, or followed by "to <a changed value / its timeframe
+#: word>". A possessive ("the chart's colors") or "chart <noun>" ("the chart type") never counts.
+#: (A possessive is excluded by the shape itself: after "chart(s)" only the clause end or "to" may follow.)
+CHART_DET_RX = r"\s+(?:the|your|this|that)\s+charts?\b"
+
+
+def chart_object_rx(family, value_rx) -> str:
+    """batch 8n follow-up (AUDIT-2 G1 (a) / G2): the regex for "chart" as the OBJECT of a changed area's family verb."""
+    to_value = r"\s+to\s+(?:" + "|".join(value_rx) + ")" if value_rx else r"(?!)"
+    return (r"\b(?:" + "|".join(re.escape(v) for v in family) + r")(?:s|es|ed|d|ing|ting|ped|ping)?" + CHART_DET_RX
+            + r"(?:" + _CLAUSE_END + "|" + to_value + ")")
 
 
 def _leaves(v) -> set:
@@ -1258,11 +1268,12 @@ def change_vocab(t: dict) -> dict:
     other = {w for f, ws in _AREA_TERMS.items() if f not in fields for w in ws} - words - {"chart"}
     word_rx = lambda ws: [r"\b" + re.escape(w) + r"(?:s|es)?\b" for w in sorted(ws)]  # noqa: E731
     value_rx = [r"(?<![A-Za-z0-9])" + re.escape(v) + r"(?![A-Za-z0-9])" for v in sorted(values | tf_words)]
-    # batch 8n follow-up (AUDIT-2 G1 (a)): a CHART-SCOPED change (chart:<i>.<field>) makes "chart" count like a VALUE:
-    # about the change only with a verb of the changed area's family and no noun of an unchanged area
-    if any(re.match(r"^chart:\d+\.\w+$", area) for area in areas):
-        value_rx.append(CHART_WORD_RX)
-    return {"words": word_rx(words), "values": value_rx, "family": sorted(fams), "other": word_rx(other)}
+    # batch 8n follow-up (AUDIT-2 G1 (a), narrowed by G2): a CHART-SCOPED change (chart:<i>.<field>) makes "chart" count
+    # only as the OBJECT of the changed area's family verb (chart_object_rx)
+    chart_obj = None
+    if fams and any(re.match(r"^chart:\d+\.\w+$", area) for area in areas):
+        chart_obj = chart_object_rx(sorted(fams), value_rx)
+    return {"words": word_rx(words), "values": value_rx, "family": sorted(fams), "other": word_rx(other), "chart_obj": chart_obj}
 
 
 def change_terms(t: dict) -> list[str]:
@@ -1310,6 +1321,9 @@ def _not_done_about_change(s: str, vocab) -> bool:
     # couldn't update it."), the pronoun ending the clause exactly as in BLANKET_NOT_DONE_RE
     if vocab["family"] and re.search(_NEG_ALT + r"\s+(?:" + "|".join(re.escape(v) for v in vocab["family"]) + r")\s+(?:that|it|this|them)"
                                      + _CLAUSE_END, s, re.I):
+        return True
+    # batch 8n follow-up (AUDIT-2 G1 (a) / G2): "chart" as the object of a changed area's family verb
+    if vocab.get("chart_obj") and re.search(vocab["chart_obj"], s, re.I):
         return True
     return (any(re.search(x, s, re.I) for x in vocab["values"]) and _verb_in(s, vocab["family"])
             and not any(re.search(x, s, re.I) for x in vocab["other"]))
