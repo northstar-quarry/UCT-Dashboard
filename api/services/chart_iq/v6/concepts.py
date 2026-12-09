@@ -21,6 +21,16 @@ IBD / Market School (owner 12/09: "I like the powertrend and most IBD/Market Sch
                       within DR_BACK sessions
   Stalling            near the high, up under 0.5% on higher, above-average volume, closing in the lower half (level 4+)
 
+Round 2 (12/09, concept recall half A: slingshot 0%, delayed ER 0%, capitulation 18%):
+  Slingshot setup     the state BEFORE the slingshot: 3+ closes under the 4-day EMA of the highs in an uptrend, not yet
+                      crossed (the traders name it the day before: "hope ... we get a slingshot"); its trigger is that EMA
+  Delayed ER          the first close over the report reaction day's high 2-10 sessions after a CONFIRMED report
+                      ("buy it day 3 post-earnings", "delayed ER remounting the 50-day")
+  Rubber band         a close RB_ATR+ ATR under the 21 EMA and RB_50+ under the 50-day: the snap-back setup
+  Capitulation        a CAP_VOL x volume new 120-day low CAP_ATR+ ATR under the 21 EMA that closes in the upper half
+  RS line new high    IBD's blue dot, dated: the RS line (close / SPY, ctx.opts["market"]) at a 52-week high while price is
+                      RSNH_UNDER+ under its own 52-week high (the line leads price)
+
 Every concept is a dated marker (or a band for the launch pad) in the pattern area with `sens`: 3 when it fired in the last
 LIVE sessions, 4 within RECENT, 5 anywhere else in the window. CONCEPTS_ON / per-concept OFF switches below. Facts only.
 """
@@ -49,12 +59,19 @@ PT_LOW_DAYS, PT_CROSS_DAYS = 10, 5
 SO3_PCT, SO3_WITHIN, SO3_LOOK = 0.07, 15, 40
 SO3_UNDER, SO3_BOX = 0.05, 0.35       # a shallow undercut of a base's low (the range within 35%)
 DR_BACK = 3
+SL_UNDER, SL_NEAR = 3, 0.90       # slingshot setup: 3+ closes under the 4-EMA of the highs, the close within 10% of it
+DER_MIN, DER_MAX = 2, 10          # delayed ER: 2-10 sessions after the reaction session
+RB_ATR, RB_50 = 3.5, 0.20         # rubber band: 3.5+ ATR under the 21 EMA and 20%+ under the 50-day
+CAP_VOL, CAP_ATR, CAP_LOW = 2.0, 4.0, 120
+RSNH_LOOK, RSNH_UNDER = 252, 0.05
 
 # the name each concept's own on/off switch carries in the panel (detail.kind_label; the client lists the kinds a chart has)
 KIND_LABELS = {"ma_pullback": "MA pullback", "launch_pad": "Launch pad", "reclaim": "MA reclaim",
                "higher_low": "Higher low d1/d2", "go_signal": "Go signal", "dry_up": "Volume dry-up",
                "stage1": "Stage 1 base", "power_trend": "Power trend", "shakeout3": "Shakeout +3",
-               "dr_buyback": "DR buyback", "stalling": "Stalling"}
+               "dr_buyback": "DR buyback", "stalling": "Stalling", "slingshot_setup": "Slingshot setup",
+               "delayed_er": "Delayed ER", "rubber_band": "Rubber band", "capitulation": "Capitulation",
+               "rs_new_high": "RS line new high"}
 
 
 def _e(S, n):
@@ -234,6 +251,73 @@ def stalling(S, j):
                 and (S.c[j] - S.l[j]) / rng < 0.5)
 
 
+def slingshot_setup(S, j):
+    """-> the trigger (today's 4-EMA of the highs) when bar j closes the SL_UNDER+ run under it in an uptrend."""
+    if j < 60 or S.s50[j] is None or S.s50[j - 10] is None:
+        return None
+    e4h = _e4h(S)
+    e21 = _e(S, 21)
+    if not (e21[j] > S.s50[j] and S.s50[j] > S.s50[j - 10] and S.c[j] > S.s50[j] * 0.97):
+        return None
+    if not all(S.c[j - i] < e4h[j - i] for i in range(SL_UNDER)) or S.c[j] < SL_NEAR * e4h[j]:
+        return None
+    return e4h[j]
+
+
+def _e4h(S):
+    if not hasattr(S, "_ce4h"):
+        S._ce4h = C.ema(S.h, 4)
+    return S._ce4h
+
+
+def delayed_er(S, j, ers):
+    """-> the reaction session when bar j is the first close over its high DER_MIN..DER_MAX sessions after it."""
+    for e in ers:
+        if DER_MIN <= j - e <= DER_MAX:
+            top = max(S.h[e:j])
+            if S.c[j] > top and all(S.c[i] <= max(S.h[e:i]) for i in range(e + 1, j)):
+                return e
+    return None
+
+
+def rubber_band(S, j):
+    a = S.atr[j]
+    if not a or j < 60 or S.s50[j] is None:
+        return False
+    return bool(_e(S, 21)[j] - S.c[j] >= RB_ATR * a and S.c[j] <= (1 - RB_50) * S.s50[j])
+
+
+def capitulation(S, j):
+    a = S.atr[j]
+    rng = S.h[j] - S.l[j]
+    if not a or j < CAP_LOW or rng <= 0:
+        return False
+    vm = C.vol_mult(S, j)
+    return bool(vm is not None and vm >= CAP_VOL and S.l[j] <= min(S.l[j - CAP_LOW:j])
+                and _e(S, 21)[j] - S.l[j] >= CAP_ATR * a and (S.c[j] - S.l[j]) / rng >= 0.5)
+
+
+def rs_line(S, ctx):
+    """-> the RS line (close / SPY close) per session, None where the market's close is not held."""
+    mk = ((getattr(ctx, "opts", None) or {}).get("market") or {}).get("closes") or {}
+    if not mk:
+        return None
+    out = []
+    for i in range(S.n):
+        m = mk.get(S.t(i))
+        out.append(S.c[i] / m if m else None)
+    return out
+
+
+def rs_new_high(S, j, rs):
+    if rs is None or j < RSNH_LOOK or rs[j] is None:
+        return False
+    prior = [x for x in rs[j - RSNH_LOOK:j] if x is not None]
+    if len(prior) < RSNH_LOOK // 2 or rs[j] <= max(prior):
+        return False
+    return S.c[j] <= (1 - RSNH_UNDER) * max(S.h[j - RSNH_LOOK:j])
+
+
 def _marker(S, ctx, j, label, role, text, lvl, kind):
     d0 = S.t(j)
     m = K.mark(AREA, "marker", role, label, anchors=("cx", kind, d0), priority=PRIORITY - (lvl - 3) * 5,
@@ -259,7 +343,29 @@ def find(S, ctx, prev=None) -> dict:
             return
         out.setdefault(kind, []).append(_marker(S, ctx, j, label, role, text, _level(k, j), kind))
 
+    try:
+        from . import gap as G
+        ers = sorted(G.confirmed_sessions(S, (getattr(ctx, "opts", None) or {}).get("earnings")))
+    except Exception:  # noqa: BLE001  no confirmed dates: no delayed ER (never guessed)
+        ers = []
+    rs = rs_line(S, ctx)
     for j in range(max(w0, 60), k + 1):
+        de = delayed_er(S, j, ers)
+        if de is not None:
+            add("delayed_er", j, "Delayed ER", "bull",
+                "Closed over the report reaction day's high (%s, %s) %d sessions after it."
+                % (C.md(S.t(de), ctx.asof), C.px(max(S.h[de:j])), j - de))
+        if rubber_band(S, j) and not (j > w0 and rubber_band(S, j - 1)):
+            add("rubber_band", j, "Rubber band", "bull",
+                "Stretched %.0f%% under the 50-day and far under the 21 EMA: the snap-back setup."
+                % (100 * (1 - S.c[j] / S.s50[j])))
+        if capitulation(S, j):
+            add("capitulation", j, "Capitulation", "bull",
+                "A new %d-day low on %.1fx volume, far under the 21 EMA, that closed in the upper half of its range."
+                % (CAP_LOW, C.vol_mult(S, j) or 0))
+        if rs_new_high(S, j, rs) and not (j > w0 and rs_new_high(S, j - 1, rs)):
+            add("rs_new_high", j, "RS line new high", "bull",
+                "The RS line (the close against SPY's) made a 52-week high while price is still under its own.")
         pb = ma_pullback(S, j)
         if pb:
             add("ma_pullback", j, "%s pullback" % pb, "bull",
@@ -312,6 +418,11 @@ def find(S, ctx, prev=None) -> dict:
                         "The power trend from %s ended: the 21 EMA crossed under the 50-day." % C.md(S.t(a_), ctx.asof),
                         _level(k, b_) if _level(k, b_) > 3 else 3, "power_trend")
         out.setdefault("power_trend", []).append(m)
+    sl = slingshot_setup(S, k)
+    if sl is not None:
+        add("slingshot_setup", k, "Slingshot setup", "bull",
+            "%d+ closes under the 4-day EMA of the highs in an uptrend; a close over %s is the slingshot."
+            % (SL_UNDER, C.px(sl)))
     if stage1(S, k):
         add("stage1", k, "Stage 1 base", "bull",
             "A %d-week range after a %.0f%%+ decline; the 200-day is flattening and price is over it."

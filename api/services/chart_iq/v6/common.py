@@ -537,7 +537,8 @@ SETUP_LABELS = ("Breakout", "Breakout retest", "UnR", "Inside day", "Pocket pivo
 # r19 B7 (v6/concepts.py): the traders' named setups and the IBD / Market School stock signals (owner 12/09)
 CONCEPT_LABELS = ("8 EMA pullback", "21 EMA pullback", "50-day pullback", "Launch pad", "Bear launch pad",
                   "50-day reclaim", "200-day reclaim", "Higher low d1", "Higher low d2", "Go signal", "Volume dry-up",
-                  "Stage 1 base", "Power trend", "Power trend ends", "Shakeout +3", "DR buyback", "Stalling")
+                  "Stage 1 base", "Power trend", "Power trend ends", "Shakeout +3", "DR buyback", "Stalling",
+                  "Slingshot setup", "Delayed ER", "Rubber band", "Capitulation", "RS line new high")
 # One binding (tests/test_no_shadowed_definitions.py): the v6 words, then the v7 library (owner 12/07: "much much better
 # and more", every label <= 18 characters), v8's inside day (a candle read on the now bar; also a pattern setup label,
 # C5 dedupes), and the fix round's setup-bar reads (with the trigger price).
