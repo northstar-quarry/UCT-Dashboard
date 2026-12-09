@@ -1,9 +1,11 @@
-// ⛔ (2026-12-09) A SHORT COPY PAINTS AT ONCE ONLY ON PROOF THAT IT IS THE SERVER'S WHOLE ANSWER (prefetch.holdsWholeAnswer).
+// ⛔ (2026-12-09) A SHORT COPY PAINTS AT ONCE ONLY ON PROOF THAT IT IS THE NAME'S WHOLE SERIES (prefetch.holdsWholeSeries).
 // The switch's short-copy rule (useSymbolHandoff paintsWholeNow) read "nothing more is coming" off a lake that was not DUE,
 // and a lake whose load FAILED is not due. So a saved 300-row copy topped up by a `since=` delta painted short as if it were
-// the whole series, although the server's full read covers the view. Proof now: the server's FULL answer of this page, every
-// row still held (network.fullAnswerHeld), or the lake's complete join (store historyComplete); without it the prepare asks
-// the full read and the switch commits on that.
+// the whole series, although the server's full read covers the view. Proof now: a FULL answer that carried FEWER rows than
+// it asked for (reducer `wholeFrom`, saved with the copy, while the held rows reach back to it), or the lake's complete
+// join (store historyComplete); without it the prepare asks the full read and the switch commits on that.
+// (review of #4378) 1: a thin name proved whole paints after a RELOAD with no request, and a join that proves it stops the
+// wait at once; 2: an answer that FILLED its ask proves nothing; 3: a copy saved shorter than the series proves nothing.
 // Real store, network, persist and facade; the saved copy is the one an earlier page wrote (persist encodeMeta).
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
@@ -37,6 +39,13 @@ const answer = (sym, rows, extra = {}) => ({
   developing: null, ...extra,
 })
 const urlOf = (c) => String(c[0])
+const askedOf = (url) => Number(/[?&]bars=(\d+)/.exec(url)?.[1])
+const plain = (calls) => calls.map(urlOf).filter((u) => !/[?&]to=/.test(u))
+/** the copy an earlier page saved of `s` (persist encodeMeta), its rows optionally cut to the newest `keep` */
+const savedOf = (s, keep = null) => {
+  const bars = (keep ? s.bars.slice(-keep) : s.bars).map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v }))
+  return { bars, savedAt: NOW - 120_000, meta: encodeMeta(keep ? { ...s, bars: s.bars.slice(-keep) } : s) }
+}
 
 let fakeDb
 beforeAll(() => { fakeDb = installFakeIndexedDB() })
@@ -64,7 +73,7 @@ function rule(w, sym) {
     rows: w.pf.heldRows(sym, '5', { ...sess, upTo: COVER_ROWS }),
     lakeDue: due,
     answered: w.pf.heldRows(sym, '5', { ...sess, answered: true, upTo: 1 }) >= 1,
-    whole: w.pf.holdsWholeAnswer(sym, '5', sess),
+    whole: w.pf.holdsWholeSeries(sym, '5', sess),
   }
 }
 
@@ -77,7 +86,8 @@ describe('the short-copy rule needs proof of the whole series', () => {
     await vi.advanceTimersByTimeAsync(600)
     const s0 = before.store.peek(key)
     expect(s0.bars.length, 'NON-VACUITY: the earlier page held 300 rows').toBe(300)
-    const saved = { bars: s0.bars.map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v })), savedAt: NOW - 120_000, meta: encodeMeta(s0) }
+    // a copy with no proof of the whole series: saved by code before the mark, or a seed's (the device's ~300 newest rows)
+    const saved = savedOf({ ...s0, wholeFrom: null })
     // this page: the full read would carry 1,152 rows; the delta carries the newest bucket; the server's older window (the
     // fallback depth once the lake failed) is still on its way when the member clicks
     const w = page({ saved, serve: (url) => (/[?&]since=/.test(url) ? answer('LONGN', [bar(LAST)])
@@ -111,7 +121,7 @@ describe('the short-copy rule needs proof of the whole series', () => {
     off()
   })
 
-  it('CONTROL: an ordinary short name whose FULL answer landed (14 rows) is the whole answer of the server: painted at once', async () => {
+  it('CONTROL: an ordinary short name whose FULL answer carried fewer rows than asked (14) is its whole series: painted at once', async () => {
     const rows = rthRows(14)
     const w = page({ serve: () => answer('THINN', rows) })
     const off = w.store.subscribe(w.pf.keyFor('THINN', '5', { showExtended: false }), () => {}, { priority: 'visible' })
@@ -123,6 +133,7 @@ describe('the short-copy rule needs proof of the whole series', () => {
     expect(r.displayable && r.answered && !r.lakeDue, JSON.stringify(r)).toBe(true)
     expect(r.rows).toBe(14)
     expect(r.whole).toBe(true)
+    expect(w.store.peek(w.pf.keyFor('THINN', '5', { showExtended: false })).wholeFrom).toBe(rows[0].t)
     // ...and its prepare asks nothing more
     const calls = w.request.mock.calls.length
     expect(await w.pf.prepareForDisplay('THINN', '5', { showExtended: false, need: COVER_ROWS })).toBe('current')
@@ -135,8 +146,7 @@ describe('the short-copy rule needs proof of the whole series', () => {
     const key = before.pf.keyFor('LAKEN', '5', { showExtended: false })
     before.pf.prefetchBars(['LAKEN'], '5', { urgent: true })
     await vi.advanceTimersByTimeAsync(600)
-    const s0 = before.store.peek(key)
-    const saved = { bars: s0.bars.map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v })), savedAt: NOW - 120_000, meta: encodeMeta(s0) }
+    const saved = savedOf({ ...before.store.peek(key), wholeFrom: null })
     const w = page({ saved, serve: (url) => (/[?&]since=/.test(url) ? answer('LAKEN', [bar(LAST)]) : answer('LAKEN', rthRows(1152))),
       lake: async () => ({ bars: [], exhausted: true, complete: true }) })
     w.pf.prefetchBars(['LAKEN'], '5', { urgent: true })
@@ -145,5 +155,79 @@ describe('the short-copy rule needs proof of the whole series', () => {
     await vi.advanceTimersByTimeAsync(50)
     expect(w.pf.historyComplete('LAKEN', '5', { showExtended: false }), 'NON-VACUITY: the lake settled complete').toBe(true)
     expect(rule(w, 'LAKEN').whole).toBe(true)
+  })
+
+  it('1: a thin name proved whole on an earlier page paints after a RELOAD at once, with no request', async () => {
+    const rows = rthRows(14)
+    const before = page({ serve: () => answer('THINN', rows) })
+    const key = before.pf.keyFor('THINN', '5', { showExtended: false })
+    before.pf.prefetchBars(['THINN'], '5', { urgent: true })
+    await vi.advanceTimersByTimeAsync(600)
+    const s0 = before.store.peek(key)
+    expect(s0.wholeFrom, 'NON-VACUITY: the earlier page proved the whole series').toBe(rows[0].t)
+    // this page: every read is slow (5 s), so a prepare that asks one waits for it
+    const w = page({ saved: savedOf(s0), serve: (url) => new Promise((resolve) => setTimeout(() => resolve(answer('THINN', /[?&]since=/.test(url) ? [] : rows)), 5000)) })
+    let out = null
+    w.pf.prepareForDisplay('THINN', '5', { showExtended: false, need: COVER_ROWS }).then((o) => { out = o })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(out, 'the prepare waited for a read').toBe('current')
+    expect(plain(w.request.mock.calls).filter((u) => !/[?&]since=/.test(u)), 'a full read asked of a proved copy').toEqual([])
+    const r = rule(w, 'THINN')
+    expect(r.rows, 'NON-VACUITY: the saved rows came back').toBe(14)
+    expect(r.answered, 'NON-VACUITY: no answer of this life').toBe(false)
+    expect(r.whole).toBe(true)
+  })
+
+  it('1: a lake join that proves the whole series ends the wait at once (the full read still out)', async () => {
+    const before = page({ serve: () => answer('JOINN', rthRows(300, LAST - 300)) })
+    const key = before.pf.keyFor('JOINN', '5', { showExtended: false })
+    before.pf.prefetchBars(['JOINN'], '5', { urgent: true })
+    await vi.advanceTimersByTimeAsync(600)
+    const saved = savedOf({ ...before.store.peek(key), wholeFrom: null })
+    const w = page({ saved,
+      serve: (url) => (/[?&]since=/.test(url) ? answer('JOINN', [bar(LAST)])
+        : new Promise((resolve) => setTimeout(() => resolve(answer('JOINN', rthRows(1152))), 5000))),
+      lake: () => new Promise((resolve) => setTimeout(() => resolve({ bars: [], exhausted: true, complete: true }), 200)) })
+    let out = null
+    w.pf.prepareForDisplay('JOINN', '5', { showExtended: false, need: COVER_ROWS }).then((o) => { out = o })
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(plain(w.request.mock.calls).some((u) => !/[?&]since=/.test(u)), `NON-VACUITY: the full read was asked ${plain(w.request.mock.calls)}`).toBe(true)
+    expect(w.pf.historyComplete('JOINN', '5', { showExtended: false }), 'NON-VACUITY: the join proved it').toBe(true)
+    expect(out, 'the prepare waited for the full read after the join proved the series').not.toBe(null)
+    expect(rule(w, 'JOINN').whole).toBe(true)
+  })
+
+  it('2: a full answer that FILLED its ask proves nothing (the server may hold more); one row fewer does', async () => {
+    const serveFor = (sym, short) => (url) => answer(sym, rthRows(askedOf(url) - (short ? 1 : 0)))
+    for (const [sym, short] of [['FILLD', false], ['FEWER', true]]) {
+      const w = page({ serve: serveFor(sym, short) })
+      const key = w.pf.keyFor(sym, '5', { showExtended: false })
+      const off = w.store.subscribe(key, () => {}, { priority: 'visible' })
+      await vi.advanceTimersByTimeAsync(600)
+      const asked = askedOf(plain(w.request.mock.calls)[0])
+      expect(asked, 'NON-VACUITY: a counted full read').toBeGreaterThan(0)
+      expect(w.store.peek(key).bars.length).toBe(asked - (short ? 1 : 0))
+      expect(w.pf.holdsWholeSeries(sym, '5', { showExtended: false }), sym).toBe(short)
+      off()
+    }
+  })
+
+  it('3: a copy saved SHORTER than the series it was proved on (evicted, rebuilt from it) proves nothing', async () => {
+    const rows = rthRows(14)
+    const before = page({ serve: () => answer('CUTN', rows) })
+    const key = before.pf.keyFor('CUTN', '5', { showExtended: false })
+    before.pf.prefetchBars(['CUTN'], '5', { urgent: true })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(before.store.peek(key).wholeFrom, 'NON-VACUITY: proved whole').toBe(rows[0].t)
+    const w = page({ saved: savedOf(before.store.peek(key), 10), serve: (url) => new Promise((resolve) => setTimeout(() => resolve(answer('CUTN', /[?&]since=/.test(url) ? [] : rows)), 5000)) })
+    const prep = w.pf.prepareForDisplay('CUTN', '5', { showExtended: false, need: COVER_ROWS })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(w.store.peek(key).wholeFrom, 'NON-VACUITY: the mark came back with the copy').toBe(rows[0].t)
+    expect(w.store.peek(key).bars.length, 'NON-VACUITY: the shorter copy').toBe(10)
+    expect(w.pf.holdsWholeSeries('CUTN', '5', { showExtended: false })).toBe(false)
+    expect(plain(w.request.mock.calls).some((u) => !/[?&]since=/.test(u)), 'the full read asked').toBe(true)
+    await vi.advanceTimersByTimeAsync(6000)
+    await prep
+    expect(w.pf.holdsWholeSeries('CUTN', '5', { showExtended: false }), 'proved again by the full answer').toBe(true)
   })
 })

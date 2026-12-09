@@ -53,7 +53,7 @@ import {
 } from '../../lib/liveBarMerge'
 import { seriesIsSigned } from './seriesDomain'
 import {
-  ACTION, DEV_SRC, isDateTf, parseKey, dateLabelToUnix,
+  ACTION, DEV_SRC, isDateTf, isIntradayTf, parseKey, dateLabelToUnix,
 } from './types'
 import { deriveStatus } from './status'
 import { clampToExtendedSession } from './extendedSession'
@@ -80,6 +80,11 @@ export function initialState(key, ctx = {}) {
     bars: EMPTY_BARS, developing: null,
     completeThrough: null, verifiedThrough: null, seriesRev: null, historyRev: null, historyEpoch: null, stagedRise: null,
     cacheKey: null, adjBasis: null, grid: null, tailStatus: null, restFrom: null, serverFrom: null, sealedSpans: EMPTY_SPANS, deltaFrom: null,
+    // ⭐ (2026-12-09) THE OLDEST ROW OF THE NAME'S WHOLE SERIES (unix s), or null: the server's newest full intraday answer
+    // carried FEWER rows than it was asked for (it holds no more), and this is its oldest row. The series is whole while the
+    // held rows reach back to it (prefetch holdsWholeSeries: an entry rebuilt or saved shorter proves nothing). Deltas keep
+    // it; persist saves it with the copy (decodeEntry restores it)
+    wholeFrom: null,
     status: 'empty', baseRev: 0, devRev: 0, depth: 0,
     source: null, restSeen: false, needsFull: true, error: null, invalidatedFor: null,
     gen: 0, pendingHistoryRev: null, depthFloor: 0, localHoleFrom: null, liveGapFrom: null,
@@ -543,7 +548,7 @@ function isForeign(state, obj) {
 // ── snapshot finalize (identity-stable, frozen, status) ──────────────────────
 
 const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'historyRev', 'historyEpoch', 'cacheKey', 'adjBasis', 'grid', 'restFrom', 'sealedSpans']
-const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional']
+const META_FIELDS = ['tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -1211,6 +1216,13 @@ function applyRest(state, action, ctx, kind) {
     tailStatus: (p.tail_status != null && (inSeries == null || state.seriesRev == null || inSeries >= state.seriesRev))
       ? p.tail_status : state.tailStatus,
     source: 'rest', restSeen: true, needsFull: false, error: null,
+    // ⭐ (2026-12-09) THE WHOLE SERIES: set ONLY by a FULL intraday answer that carried FEWER rows than it was asked for
+    // (network passes `asked`, the request's `bars=`); its oldest row. One that FILLED its ask says nothing of what the
+    // server holds beyond it, and clears it, as does a full answer asked without a count. A delta keeps it.
+    wholeFrom: kind === 'full'
+      ? (isIntradayTf(state.tf) && p.filling !== true && rows.length && Number.isFinite(action.asked)
+        && Array.isArray(p.bars) && p.bars.length < action.asked ? rows[0].t : null)
+      : state.wholeFrom,
     pendingHistoryRev: kind === 'full' ? null : state.pendingHistoryRev,
     // (B1) a delta inside a staged rise's backoff: its rows land, the rev stays the old one, one poll of the wait is spent
     ...(backoff ? { historyRev: state.historyRev, historyEpoch: state.historyEpoch,
@@ -1540,6 +1552,9 @@ function _applyLocal(state, action, ctx, source) {
     restFrom: C != null ? (state.restFrom ?? (bars[0]?.t ?? null)) : state.restFrom,
     // (review of #3448) a restored copy's own marker (persist meta `serverFrom`; a lake / device copy names none: unchanged)
     serverFrom: finite(numOrNull(p.server_from)) ? Math.min(state.serverFrom ?? Infinity, numOrNull(p.server_from)) : state.serverFrom,
+    // ⭐ (2026-12-09) a restored copy's whole-series mark (persist meta `wholeFrom`), where no server answer of this page
+    // judged the series yet; a lake, device or older copy names none: unchanged
+    wholeFrom: !state.restSeen && finite(numOrNull(p.whole_from)) ? numOrNull(p.whole_from) : state.wholeFrom,
     verifiedThrough: _maxOrKeep(state.verifiedThrough, numOrNull(p.verified_through ?? p.verifiedThrough)),
     seriesRev: rev != null ? Math.max(rev, state.seriesRev ?? -Infinity) : state.seriesRev,
     historyRev: hist ?? state.historyRev,

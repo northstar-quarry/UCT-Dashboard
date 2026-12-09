@@ -244,6 +244,8 @@ function _metaOf(s, sealedT, sealedH) {
     historyEpoch: s.historyEpoch ?? null,
     // (review of #3448) optional: the oldest row a SERVER answer carried (older copies: absent -> keep everything)
     serverFrom: s.serverFrom ?? null,
+    // ⭐ (2026-12-09) optional: the oldest row of the name's whole series (reducer `wholeFrom`; older copies: absent -> unknown)
+    wholeFrom: s.wholeFrom ?? null,
     completeThrough: s.completeThrough, verifiedThrough: s.verifiedThrough,
     spans: (s.sealedSpans || []).map(([a, c]) => [a, c]), gen: s.gen,
     sealed: { t: sealedT, h: sealedH, hk: ROW_HASH_KIND },
@@ -278,6 +280,9 @@ export function decodeEntry(key, entry) {
     adj_basis: m.adjBasis ?? null, history_epoch: m.historyEpoch ?? null, server_from: m.serverFrom ?? null }
   if (m.grid != null) out.grid = m.grid
   if (m.verifiedThrough != null) out.verified_through = m.verifiedThrough
+  // (2026-12-09) the whole-series mark comes back with the copy: a thin name reloaded paints whole at once, while the rows
+  // restored still reach back to it (prefetch holdsWholeSeries)
+  if (m.wholeFrom != null) out.whole_from = m.wholeFrom
   if (m.cacheKey == null || m.historyRev == null || !Array.isArray(m.spans) || !m.spans.length) return out
 
   const st = { key, tf: p.tf, grid: m.grid ?? null }

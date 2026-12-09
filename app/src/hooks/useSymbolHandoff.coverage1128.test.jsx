@@ -19,7 +19,7 @@ const heldRows = vi.fn((sym, tf, opts = {}) => (opts.answered && !st.answered ? 
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.displayable,
   lakePending: () => st.lake,
-  holdsWholeAnswer: () => st.whole,
+  holdsWholeSeries: () => st.whole,
   deepPending: () => st.deep,
   holdsBars: () => st.held,
   devicePaints: () => st.device,

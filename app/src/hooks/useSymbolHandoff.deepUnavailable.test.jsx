@@ -16,7 +16,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => true,
   lakePending: () => st.lake,
   lakeUnavailable: () => st.lakeGone,
-  holdsWholeAnswer: () => st.whole,
+  holdsWholeSeries: () => st.whole,
   deepPending: () => st.deep,
   deepUnavailable: () => st.gone,
   holdsBars: () => true,
@@ -82,15 +82,16 @@ describe('a symbol switch onto D/W/M whose deep history is unavailable', () => {
 // bound, so paintsWholeNow treats the depth as due only while pending AND not failed: the switch commits at once, and the
 // chart's first paint carries the note (useBarSnapshotBars `_historyUnavailable`, tfViewShortIntraday F7)
 describe('an intraday symbol switch whose lake load failed', () => {
-  // (2026-12-09) ...ON THE SERVER'S WHOLE ANSWER (prefetch.holdsWholeAnswer: its full read of this page): with the lake failed,
-  // that is all that is coming. A saved copy topped up by a delta is not it (L3): the prepare asks its full read first.
-  it('L1 300 rows held and answered (the full answer), the lake pending but its load REJECTED: committed at once', async () => {
+  // (2026-12-09) ...ON THE NAME'S WHOLE SERIES (prefetch.holdsWholeSeries: a full answer that carried fewer rows than it asked
+  // for): with the lake failed, that is all there is. A saved copy topped up by a delta is not it (L3): the prepare asks its
+  // full read first.
+  it('L1 300 rows held, the whole series, the lake pending but its load REJECTED: committed at once', async () => {
     Object.assign(st, { rows: 300, lake: true, lakeGone: true })
     const { result } = flip('5')
     await wait(50)
     expect(result.current, 'held for a lake load that failed').toBe('BBB')
   })
-  it('L3 the same rows NOT the whole answer of the server (a saved copy + a delta), the lake failed: the prepare decides', async () => {
+  it('L3 the same rows NOT proved the whole series (a saved copy + a delta), the lake failed: the prepare decides', async () => {
     Object.assign(st, { rows: 300, lake: true, lakeGone: true, whole: false })
     const { result } = flip('5')
     await wait(50)

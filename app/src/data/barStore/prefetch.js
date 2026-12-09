@@ -1342,11 +1342,14 @@ export function createPrefetch(o = {}) {
       const lake = date ? Promise.resolve(false) : due ? due.promise : _lakeLoad(key, hyd, signal, frame)
       /** the lake load a report waits for (bounded, `_joined`): none for a depth-only view whose rows cover it */
       const join = due ? () => (short() ? due.start() : null) : () => lake
-      // ⛔ (2026-12-09) A COPY SHORT OF THE VIEW THAT IS NOT THE SERVER'S WHOLE ANSWER (_wholeAnswer: a saved copy, a delta over
-      // one) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and never covers the view, and
-      // the switch commits a short copy only on the server's whole answer (useSymbolHandoff paintsWholeNow). The report waits
-      // for it while the rows stay short. A copy that covers the view, the whole answer held, or no need named: no request.
-      const shortAsk = (from) => (short() && !_wholeAnswer(key)
+      // ⛔ (2026-12-09) A COPY SHORT OF THE VIEW NOT PROVED THE WHOLE SERIES (_wholeSeries: a saved copy, a delta over one, a
+      // full answer that filled its ask) is asked for IN FULL, beside the lake's join: a `since=` delta adds the newest rows and
+      // never covers the view, and the switch commits a short copy only on that proof (useSymbolHandoff
+      // paintsWholeNow). The report waits for it while the rows stay short AND unproved, rechecked after the
+      // join (a join that proved the series whole, or covered the view, reports at once). A copy that covers the view, the
+      // whole series held (a thin name, reloaded too: reducer `wholeFrom`), or no need named: no request.
+      const stillShort = () => short() && !_wholeSeries(key)
+      const shortAsk = (from) => (stillShort()
         ? ensure(key, { until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })
         : null)
       const s0 = await Promise.race([hyd, new Promise((resolve) => setTimer(() => resolve(undefined), HYDRATE_WAIT_MS))])
@@ -1376,13 +1379,13 @@ export function createPrefetch(o = {}) {
         await _untilClosed(key, _askOwn(key, { signal, s0, showExtended }), { signal, showExtended })
         const ask = shortAsk(S().peek(key))
         await _joined(join())
-        if (ask && short()) await ask
+        if (ask && stillShort()) await ask
         return _paintedOutcome(key)
       }
       if (heldPaints) {
         const ask = shortAsk(s0)
         await _joined(join())
-        if (ask && short()) return _outcome(await ask, { aborted: !!signal?.aborted })
+        if (ask && stillShort()) return _outcome(await ask, { aborted: !!signal?.aborted })
         return 'current'
       }
       if (localPaints) {
@@ -1395,7 +1398,7 @@ export function createPrefetch(o = {}) {
         // answer when the join leaves the copy short. A copy that covers the view, or a caller naming no need: no request.
         const ask = shortAsk(s0)
         await _joined(join())
-        if (ask && short()) return _outcome(await ask, { aborted: !!signal?.aborted })
+        if (ask && stillShort()) return _outcome(await ask, { aborted: !!signal?.aborted })
         return 'current'   // legacy: no request
       }
       // Otherwise only a SERVER answer prepares it. ⛔ NOT a `&warm=1` request and NOT in the
@@ -1858,22 +1861,26 @@ export function createPrefetch(o = {}) {
     return !!key && !!S().historyComplete?.(key)
   }
   /**
-   * ⛔ (2026-12-09) DOES THE STORE HOLD THE SERVER'S WHOLE ANSWER FOR THE VIEW'S KEY? The switch paints a copy short of its view
-   * at once only on this (useSymbolHandoff paintsWholeNow): "nothing more is coming" read only that the lake was not DUE, and
-   * a lake whose load FAILED is not due. A saved 300-row copy topped up by a `since=` delta, its lake failed, then painted
-   * short as if it were the whole series, although the server's full read would have covered the view. Proof is one of:
-   *   * the server's FULL answer of this page, every row of it still held (network.fullAnswerHeld): what the server has
-   *     for the view (a thin or young name's whole series; with the lake failed, all that is coming);
+   * ⛔ (2026-12-09) DOES THE STORE HOLD THE NAME'S WHOLE SERIES FOR THE VIEW'S KEY, PROVED? The switch paints a copy short of
+   * its view at once only on this (useSymbolHandoff paintsWholeNow), and the prepare asks such a copy in full otherwise
+   * (`stillShort`). "Nothing more is coming" was read off a lake that was not DUE, and a lake whose load FAILED is not due: a
+   * saved 300-row copy topped up by a `since=` delta then painted short as if it were the whole series. Proof is one of:
+   *   * the server's full intraday answer carried FEWER rows than it was asked for, and the held rows still reach back to
+   *     its oldest (reducer `wholeFrom`: saved with the copy, so a thin name reloaded is proved before any request; a
+   *     delta keeps it; an entry rebuilt or saved shorter proves nothing). One that FILLED its ask proves nothing;
    *   * the lake's join that took every older piece, settled at the depth held (store historyComplete).
-   * A delta, a saved, device or lake-seed copy alone proves nothing: the prepare then asks the full read (`_shortAsk`).
-   * Keyed as heldRows keys it (`viewWindow`: a dated view).
+   * A delta, a saved, device or lake copy alone proves nothing. Keyed as heldRows keys it (`viewWindow`: a dated view).
    */
-  function holdsWholeAnswer(sym, tf, { showExtended, viewWindow = null } = {}) {
-    return _wholeAnswer(keyFor(sym, tf, { showExtended, window: viewWindow }))
+  function holdsWholeSeries(sym, tf, { showExtended, viewWindow = null } = {}) {
+    return _wholeSeries(keyFor(sym, tf, { showExtended, window: viewWindow }))
   }
-  function _wholeAnswer(key) {
+  function _wholeSeries(key) {
     if (!key) return false
-    try { return !!S().network?.fullAnswerHeld?.(key) || !!S().historyComplete?.(key) } catch { return false }
+    try {
+      const s = S().peek(key)
+      const from = s?.wholeFrom
+      return (Number.isFinite(from) && s.bars.length > 0 && s.bars[0].t <= from) || !!S().historyComplete?.(key)
+    } catch { return false }
   }
 
   function deepPending(sym, tf, { showExtended, viewWindow = null } = {}) {
@@ -3101,7 +3108,7 @@ export function createPrefetch(o = {}) {
   }
 
   return {
-    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeAnswer, devicePaints, deviceVerdict, deviceWarm, watch,
+    keyFor, peek, ensure, prefetch, peekDisplayable, edgeSettled, peekBars, holdsBars, heldRows, prepareForDisplay, prepareErrorWhy, prepareDailyForDisplay, lakePending, lakeForView, lakeUnavailable, lakeJoined, deepPending, deepUnavailable, deepJoinedFor, coverIfCut, historyComplete, holdsWholeSeries, devicePaints, deviceVerdict, deviceWarm, watch,
     deviceHold, askForDisplay, noDataNow,
     prefetchBars, prefetchBar, prefetchBarsToIDB, prefetchAllTimeframes, prefetchListAllTimeframes,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
@@ -3137,7 +3144,7 @@ export function deepUnavailable(sym, tf, opts = {}) { return _f().deepUnavailabl
 export function coverIfCut(sym, tf, opts = {}) { return _f().coverIfCut(sym, tf, opts) }
 export function deepJoinedFor(sym, tf, opts = {}) { return _f().deepJoinedFor(sym, tf, opts) }
 export function historyComplete(sym, tf, opts = {}) { return _f().historyComplete(sym, tf, opts) }
-export function holdsWholeAnswer(sym, tf, opts = {}) { return _f().holdsWholeAnswer(sym, tf, opts) }
+export function holdsWholeSeries(sym, tf, opts = {}) { return _f().holdsWholeSeries(sym, tf, opts) }
 export function devicePaints(sym, tf, opts = {}) { return _f().devicePaints(sym, tf, opts) }
 export function deviceVerdict(sym, tf, opts = {}) { return _f().deviceVerdict(sym, tf, opts) }
 export function deviceWarm(sym, tf, opts = {}) { return _f().deviceWarm(sym, tf, opts) }
