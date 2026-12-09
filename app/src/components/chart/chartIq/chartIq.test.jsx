@@ -260,7 +260,7 @@ describe('ChartIqPanel', () => {
     const groups = screen.getAllByRole('radiogroup')
     for (const a of AREAS) expect(screen.getByRole('radiogroup', { name: a.label })).toBeTruthy()   // named by the area's row
     expect(groups.map((g) => g.getAttribute('data-level'))).toEqual(['3', '3', '3', '3', '3', '3', '3', '3'])
-    expect(document.querySelectorAll('[data-glyph]').length).toBe(7)
+    expect(document.querySelectorAll('[data-glyph]').length).toBe(8)
     fireEvent.click(screen.getByRole('radio', { name: 'Candlesticks, off' }))
     expect(seen).toEqual([['candle', 0]])
     expect(loadAreas().candle).toBe(0)                       // the level persists
