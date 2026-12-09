@@ -1023,8 +1023,34 @@ def absent_delisted_enabled() -> bool:
     return os.environ.get("FFSEED_ABSENT_DELISTED", "1").strip() != "0"
 
 
+def served_delisted_enabled() -> bool:
+    return os.environ.get("FFSEED_UNPACK_DELISTED", "1").strip() != "0"
+
+
+def _served_delisted(served: Optional[Callable[[List[str]], Optional[Iterable[str]]]],
+                     universe: List[str]) -> set:
+    """(2026-12-09) The symbols of this build's universe that the SERVER answers "delisted" at every intraday
+    timeframe (`routers/bars.delisted_intraday_among`: the registry resolves it and every door hands it to the delisted
+    branch, the trading-again check included). No intraday pack of the build holds one of them: a device must never
+    draw bars where the server answers "delisted" (a quiet or thin proof, or a registry record for a reused symbol,
+    would otherwise put its stored rows in a pack). The device then says what the server says: the symbol is named
+    under `absent.reasons.delisted` (`_absent_reasons`, `dead`). Empty on any error, or with
+    `FFSEED_UNPACK_DELISTED=0` (the packs are then built as before)."""
+    if not served_delisted_enabled():
+        return set()
+    try:
+        if served is None:
+            from api.routers import bars as _bars_router
+            served = _bars_router.delisted_intraday_among
+        got = served(sorted({str(s).upper() for s in universe if s}))
+        return {str(s).upper() for s in (got or ()) if s}
+    except Exception:  # noqa: BLE001
+        log.exception("[ffseed] the served-delisted read failed (the intraday packs are built without it)")
+        return set()
+
+
 def _absent_reasons(delisted: Optional[Callable[[set], Optional[List[str]]]], symbols: List[str],
-                    ext_syms: List[str], packed: set) -> Optional[dict]:
+                    ext_syms: List[str], packed: set, dead: frozenset = frozenset()) -> Optional[dict]:
     """(2026-12-08) The `absent` list's symbols that the server answers with ANOTHER no-data reason than "the provider
     has none", by that reason: `{delisted_registry.NO_DATA_REASON: [...]}` (the dead entities every intraday ask
     answers `reason: "delisted"` for, routers/bars.delisted_intraday_symbols), so a device says what the server says.
@@ -1032,12 +1058,15 @@ def _absent_reasons(delisted: Optional[Callable[[set], Optional[List[str]]]], sy
     ⛔ FAIL CLOSED: only when the build knows the ACTIVE universe (its ext universe is the barspack universe, the active
     reference feed; without it, by default, nothing is listed), never a symbol of that universe or one a pack of this
     build holds (a dead record for a symbol trading again stays the server's to answer), never with the switch off,
-    and nothing on any error (the build is published without the field)."""
+    and nothing on any error (the build is published without the field).
+    ⭐ (2026-12-09) EXCEPT `dead`: the universe symbols the server itself answers "delisted" (`_served_delisted`, the
+    server's own rule, its trading-again check included), which no intraday pack of the build holds: the device says
+    what the server says, so they are named too."""
     if not absent_delisted_enabled() or (delisted is None and not ext_syms):
         return None
     try:
         from api.services.delisted_registry import NO_DATA_REASON
-        active = {str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed
+        active = ({str(s).upper() for s in list(symbols) + list(ext_syms) if s} | packed) - set(dead)
         if delisted is None:
             from api.routers import bars as _bars_router
             delisted = _bars_router.delisted_intraday_symbols
@@ -1060,7 +1089,8 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           ext_symbols: Optional[List[str]] = None,
           on_ext: Optional[Callable[[str, bytes, dict], None]] = None,
           absent: Optional[Callable[[date, List[str]], Optional[List[str]]]] = None,
-          delisted: Optional[Callable[[set], Optional[List[str]]]] = None) -> dict:
+          delisted: Optional[Callable[[set], Optional[List[str]]]] = None,
+          served_delisted: Optional[Callable[[List[str]], Optional[Iterable[str]]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
 
@@ -1091,6 +1121,14 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         one_min = ffseed_onemin.known_complete(asof)
     refused: Dict[str, dict] = {}
     packed: set = set()                 # every symbol a 5m / 15m / 30m / 60m pack of this build holds (see `absent`)
+    # SERVED DELISTED (2026-12-09, `_served_delisted`): never in an intraday pack (1m / 5m / 15m / 30m / 60m)
+    dead = _served_delisted(served_delisted, list(symbols) + list(ext_syms))
+    if dead:
+        log.info("[ffseed] %d universe symbol(s) the server answers delisted: in no intraday pack (%s)", len(dead),
+                 ", ".join(sorted(dead)[:20]))
+
+    def live(syms: List[str], tf: str) -> List[str]:
+        return [s for s in syms if str(s).upper() not in dead] if dead and tf in GATED_TFS + ("1",) else syms
     # ⛔ (review of #3716) THE W / M SPLIT LIST IS READ ONCE, HERE, BEFORE ANY PACK IS BUILT OR UPLOADED, and shared by W
     # and M: a read that fails or times out (None) costs the W / M packs their cold symbols, never the build.
     tfs = tuple(tfs)
@@ -1141,7 +1179,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
                 refuse_wm(tf, f"error: {type(e).__name__}: {e}"[:300], wst)
             continue
         in_claim = packed if tf in GATED_TFS else None     # the `absent` claim covers these timeframes and no other
-        data, stats = build_tf(tf, symbols, asof, bid, comp=comp, read=read, complete=complete,
+        data, stats = build_tf(tf, live(symbols, tf), asof, bid, comp=comp, read=read, complete=complete,
                                 complete_1m=one_min if tf == "1" else None, packed=in_claim)
         floor = floor_for(tf) if min_symbols is None else min_symbols
         done = completeness_of(tf, stats)
@@ -1174,7 +1212,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         # the ext pack: only beside a main pack that was fit to publish, the same gates per symbol (a gated
         # timeframe packs only proven-complete symbols), no symbol floor (an empty ext pack is simply not written)
         if ext_syms:
-            xdata, xstats = build_tf(tf, ext_syms, asof, bid, comp=comp, read=read, complete=complete,
+            xdata, xstats = build_tf(tf, live(ext_syms, tf), asof, bid, comp=comp, read=read, complete=complete,
                                       complete_1m=one_min if tf == "1" else None, packed=in_claim)
             if xstats["symbols"] > 0:
                 xe = manifest.setdefault("ext", {})[tf] = ext_entry(tf, bid, xdata, xstats)
@@ -1201,7 +1239,7 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
         log.exception("[ffseed] the absent list could not be read (published without it)")
         manifest.pop("absent", None)
     if "absent" in manifest:
-        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed)
+        by_reason = _absent_reasons(delisted, symbols, ext_syms, packed, frozenset(dead))
         if by_reason:
             manifest["absent"]["reasons"] = by_reason
     if ext_syms:

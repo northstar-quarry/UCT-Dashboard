@@ -21,7 +21,7 @@ import orjson
 import pytest
 
 from api.routers import bars
-from api.services import delisted_registry, ffseed
+from api.services import delisted_registry, ffseed, ffseed_format as fmt
 from tests.test_ffseed import _ALL, _fake_read, _sixty_session_grid_day, _trading_days
 
 ASOF = date(2026, 11, 18)
@@ -81,6 +81,50 @@ def test_no_field_on_any_doubt_and_the_absent_list_is_published_without_it(monke
     assert "reasons" not in _build(ext_symbols=["EXTA"], delisted=lambda a: ["DEADCO"])["absent"]
     monkeypatch.setenv("FFSEED_ABSENT_DELISTED", "1")
     assert _build(ext_symbols=["EXTA"], delisted=lambda a: ["DEADCO"])["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+
+def test_a_symbol_the_server_answers_delisted_is_in_no_intraday_pack_and_is_named_delisted(monkeypatch):
+    """(2026-12-09) The device never draws bars where the server answers "delisted": a universe symbol the server's own
+    rule answers so (`routers/bars.delisted_intraday_among`) is in no intraday pack, whatever proof its stored rows
+    have (here the 60m is proven complete), and is named under `absent.reasons.delisted` (the device says what the
+    server says). Its daily pack is untouched. On any doubt (the read throws) the packs are built as before."""
+    days = [d for d in _trading_days(date(2026, 1, 2), 240) if d <= ASOF]
+    table = {(s, "D"): [{"t": d.isoformat(), "o": 10.0, "h": 11.0, "l": 9.5, "c": 10.5, "v": 7} for d in days]
+             for s in ("AAA", "BBB")}
+    for s in ("AAA", "BBB"):
+        table[(s, "60")] = [b for d in days[-160:] for b in _sixty_session_grid_day(d)]
+    asked = []
+
+    def run(served, **kw):
+        out = ffseed.build(tfs=["60", "D"], symbols=["AAA", "BBB", "GONE"], asof=ASOF, read=_fake_read(table),
+                           now=NOW, min_symbols=1, complete=_ALL, absent=lambda asof, syms: ["GONE"],
+                           ext_symbols=["EXTA"], served_delisted=served,
+                           delisted=lambda active: [s for s in ("AAA", "DEADCO") if s not in active], **kw)
+        return out["manifest"], {tf: sorted(fmt.read_trailer(b)["symbols"]) for tf, b in out["packs"].items()}
+    m, packs = run(lambda syms: asked.append(list(syms)) or ["aaa"])
+    assert asked == [["AAA", "BBB", "EXTA", "GONE"]], "asked once, with the build's whole universe"
+    assert packs["60"] == ["BBB"] and packs["D"] == ["AAA", "BBB"]
+    assert m["absent"]["reasons"] == {"delisted": ["AAA", "DEADCO"]}
+    # CONTROL: the server answers it live -> packed, never named (the reviewed universe exclusion stands)
+    m, packs = run(lambda syms: [])
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+    def boom(syms):
+        raise RuntimeError("registry down")
+    m, packs = run(boom)
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+    monkeypatch.setenv("FFSEED_UNPACK_DELISTED", "0")
+    m, packs = run(lambda syms: ["AAA"])
+    assert packs["60"] == ["AAA", "BBB"] and m["absent"]["reasons"] == {"delisted": ["DEADCO"]}
+
+
+def test_delisted_intraday_among_is_the_listed_rule_over_the_given_symbols(monkeypatch):
+    rec = {"ticker": "X", "provider_symbol": "X", "delisted_date": "2020-01-02", "last_date": "2020-01-02"}
+    monkeypatch.setattr(delisted_registry, "resolvable", lambda: ["CPRX", "UCTA5", "LIVE", "OTHER"])
+    monkeypatch.setattr(delisted_registry, "resolve", lambda s: None if s == "LIVE" else dict(rec, ticker=s))
+    # OTHER: delisted but not asked; UCTA5: a breadth series (another door); LIVE: no record; ZZZ: not in the registry
+    assert bars.delisted_intraday_among(["cprx", "UCTA5", "LIVE", "ZZZ"]) == ["CPRX"]
+    assert bars.delisted_intraday_among(["CPRX", "UCTA5", "LIVE", "OTHER"]) ==         [s for s in bars.delisted_intraday_symbols() if s in ("CPRX", "UCTA5", "LIVE", "OTHER")]
 
 
 # ---- the one source (routers/bars.delisted_intraday_symbols) --------------------------------------------------------

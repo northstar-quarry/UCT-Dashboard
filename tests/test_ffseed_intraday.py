@@ -31,6 +31,7 @@ What is pinned:
 """
 import json
 import logging
+import os
 import threading
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -1614,6 +1615,56 @@ def test_the_other_timeframes_clean_nothing_is_a_record_and_a_plain_empty_or_a_t
     assert stats["empty_why"]["5"] == {"other-timeframe-unanswered": 1, "daily-not-thin": 2, "no-rows": 1}
     assert stats["empty_samples"]["5"]["other-timeframe-unanswered"] == ["S15"]
     assert stats["empty_why"]["15"] == {"no-rows": 5}
+
+
+def test_empty_tails_name_the_stored_tail_the_answer_does_not_hold_and_decide_nothing(monkeypatch):
+    """(2026-12-09, EMPTY TAILS, diagnostics) For `no-rows` and `no-bar-of-the-stored-tails-day` the pass records, for a
+    few names, the stored tail bar the provider's answer does not hold (ET time, inside the extended session or not, the
+    source recorded for it) and the window asked, so the next nightly log says what wrote it. Nothing is decided."""
+    st, calls = FakeStore(), []
+    for sym in ("OFFSESS", "SEAM", "THIN"):
+        _held_through(st, sym, WED if sym == "SEAM" else THU)
+    for tf in ("5", "15"):                           # OFFSESS: an overnight print stored at 03:55 ET of the as-of day
+        st.put("OFFSESS", tf, [bar(et(FRI, 3, 55))])
+    fetch = provider(calls, quiet={"OFFSESS", "SEAM", "THIN"})
+
+    def answer(sym, tf, frm, to):
+        rows = fetch(sym, tf, frm, to)
+        return [b for b in rows if b["t"] >= et(THU, 0, 0)] if sym == "SEAM" else rows   # SEAM: not Wednesday
+    src = {"OFFSESS": "yfinance"}
+    kw = dict(daily_ymd=lambda sym: 20261119, tail_source=lambda s, tf, t: src.get(s))
+    stats = intraday.complete_session(FRI, ["OFFSESS", "SEAM", "THIN"], **st.kw(answer, **kw))
+    tails = stats["empty_tails"]
+    assert tails["5"]["no-rows"] == [{
+        "sym": "OFFSESS", "tail": "2026-11-20 03:55", "tail_in_session": False, "tail_source": "yfinance",
+        "asked": ["2026-11-20", "2026-11-20"], "deep": False, "rows": 0, "clean": False, "answer_last": None}]
+    assert tails["5"]["no-bar-of-the-stored-tails-day"] == [{
+        "sym": "SEAM", "tail": "2026-11-18 19:55", "tail_in_session": True, "tail_source": None,
+        "asked": ["2026-11-18", "2026-11-20"], "deep": False, "rows": 16 * 12, "clean": False,
+        "answer_last": "2026-11-19 19:55"}]
+    # OFFSESS's 15m was asked from Thursday (its stored 30m / 60m tails), so it has rows: another clause, no tail
+    assert sorted(tails["15"]) == ["no-bar-of-the-stored-tails-day"]
+    proven = intraday.known_complete(FRI, rev=st.rev)
+    assert all(proven("THIN", tf) for tf in ffseed.GATED_TFS)          # THIN: quiet, proven, no tail recorded
+    assert not any(proven(s, tf) for s in ("OFFSESS", "SEAM") for tf in ffseed.GATED_TFS)
+    # decides nothing: a source read that throws leaves the proofs (and the counts) as they were; the names are capped
+    st2 = FakeStore()
+    for sym in ("OFFSESS", "SEAM", "THIN"):
+        _held_through(st2, sym, WED if sym == "SEAM" else THU)
+    for tf in ("5", "15"):
+        st2.put("OFFSESS", tf, [bar(et(FRI, 3, 55))])
+
+    def boom(s, tf, t):
+        raise RuntimeError("provenance store down")
+    monkeypatch.setattr(intraday, "EMPTY_TAILS", 1)
+    s2 = intraday.complete_session(FRI, ["OFFSESS", "SEAM", "THIN"],
+                                   **st2.kw(answer, daily_ymd=lambda sym: 20261119, tail_source=boom))
+    assert s2["empty_why"] == stats["empty_why"] and s2["tfs"] == stats["tfs"]
+    assert s2["empty_tails"]["5"]["no-rows"] == [{"sym": "OFFSESS", "error": "RuntimeError"}]
+    assert intraday.known_complete(FRI, rev=st2.rev)("THIN", "5")
+    # the real source read is read-only and answers None without a provenance store
+    monkeypatch.setattr("api.services.bar_provenance._DB_PATH", os.path.join(os.environ["DATA_DIR"], "none.db"))
+    assert intraday._tail_source("X", "5", 1) is None
 
 
 def test_the_builder_packs_a_proven_thin_day_symbol_that_stops_before_the_asof_session():

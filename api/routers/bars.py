@@ -676,6 +676,17 @@ def delisted_intraday_symbols(exclude=()) -> list:
     return [s for s in _dr.resolvable() if s not in ex and _answers_delisted_intraday(s)]
 
 
+def delisted_intraday_among(symbols) -> list:
+    """(2026-12-09) Of `symbols`, the ones every intraday ask of answers the delisted no-data (the same rule as
+    `delisted_intraday_symbols`: the registry resolves it AND `_answers_delisted_intraday`), sorted. The nightly seed
+    packs none of them at an intraday timeframe (ffseed.build): a device must never draw bars where the server answers
+    "delisted". Only the symbols the registry resolves are judged, so a universe of ~13k costs a set lookup each."""
+    from api.services import delisted_registry as _dr
+    dead = set(_dr.resolvable())
+    want = {str(s).strip().upper() for s in symbols if s} & dead
+    return sorted(s for s in want if _answers_delisted_intraday(s))
+
+
 def _is_breadth_derived_indicator(ticker: str) -> bool:
     """A published market indicator whose history is COMPUTED FROM canonical breadth
     (`SRC_BREADTH_DERIVED`: US:MCO/MCS/AD/ZBT today), so its content follows the breadth

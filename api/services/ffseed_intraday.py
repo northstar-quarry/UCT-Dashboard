@@ -131,6 +131,10 @@ SETTLE_S = 60
 _SAVE_EVERY = 200
 #: Names kept per (timeframe, reason) of the pass's `empty_samples` (diagnostics: complete_session, WHY EMPTY).
 EMPTY_SAMPLES = 8
+#: (2026-12-09) Symbols kept per (timeframe, reason) of the pass's `empty_tails`, for the reasons that say the answer does
+#: not hold the stored tail (`TAIL_REASONS`): each with the facts that name what wrote that tail (complete_session).
+EMPTY_TAILS = 16
+TAIL_REASONS = ("no-rows", "no-bar-of-the-stored-tails-day")
 
 
 def _int_env(name: str, default: int) -> int:
@@ -329,6 +333,27 @@ def _fetch(sym: str, tf: str, frm: date, to: date) -> list:
     facts: dict = {}
     rows = bars_fetch._fetch_intraday_range(sym, tf, frm.isoformat(), to.isoformat(), raise_errors=True, facts=facts)
     return CleanEmpty() if (not rows and facts.get("clean_empty") is True) else rows
+
+
+def _tail_source(sym: str, tf: str, ts: int) -> Optional[str]:
+    """The source `bar_provenance` recorded for the stored bar (sym, tf, ts) (`bars_disk_cache.put` records each clean
+    bar it caches), or None: no record, no provenance store, or any error. READ-ONLY (`mode=ro`: never creates the
+    file, never writes); diagnostics only (`empty_tails`)."""
+    import sqlite3
+    try:
+        from api.services import bar_provenance
+        path = bar_provenance._DB_PATH
+        if not os.path.exists(path):
+            return None
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            row = c.execute("SELECT source FROM bar_provenance WHERE ticker=? AND tf=? AND bar_time=?",
+                            (sym.upper(), str(tf), int(ts))).fetchone()
+        finally:
+            c.close()
+        return str(row[0]) if row else None
+    except Exception:  # noqa: BLE001 - diagnostics never fail a symbol
+        return None
 
 
 def _derive(sym: str, tf: str, from_ts: int) -> list:
@@ -722,6 +747,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                      day_shares: Callable[[str, date], Optional[float]] = None,
                      day_volume: Callable[[str, str, date], float] = None,
                      count: Callable[[str, str], int] = None,
+                     tail_source: Callable[[str, str, int], Optional[str]] = None,
                      depth: Optional[Dict[str, int]] = None,
                      n_workers: Optional[int] = None, deadline: Optional[float] = None,
                      clock: Callable[[], float] = time.monotonic,
@@ -737,6 +763,7 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     is_thin = thin_day(asof, day_shares=day_shares)
     day_volume = day_volume or _stored_day_volume
     count = count or _stored_count
+    tail_source = tail_source or _tail_source
     asof_ymd = int(asof.strftime("%Y%m%d"))
     # the device universe first, the ext symbols after it: a pass cut short by its deadline leaves only ext symbols
     # (ffseed.main_first). A caller's own list keeps the sorted order it always had.
@@ -838,6 +865,12 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
     # (`empty_samples`), so the pass log says what holds them out.
     stats["empty_why"] = {tf: {} for tf in base_tfs}
     stats["empty_samples"] = {tf: {} for tf in base_tfs}
+    # EMPTY TAILS (2026-12-09, diagnostics only). `no-rows` (456 symbols at 5m on the 2026-12-08 pass) and
+    # `no-bar-of-the-stored-tails-day` (37) say the provider's answer does not hold the STORED tail's day: a row the
+    # vendor does not hold was stored (an off-session print, a fallback vendor's bar, a stream-only bar...). Which one
+    # is not knowable from the pass's counts, so for a few names of each it records the stored tail bar (ET time,
+    # inside the extended session or not, the source `bar_provenance` recorded for it) and the window asked.
+    stats["empty_tails"] = {tf: {} for tf in base_tfs}
 
     def note_empty(tf: str, why: str, sym: str) -> None:
         with lock:
@@ -846,6 +879,30 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
             names = stats["empty_samples"][tf].setdefault(why, [])
             if len(names) < EMPTY_SAMPLES:
                 names.append(sym)
+
+    def note_tail(tf: str, why: str, sym: str, rows: list, frm: date, tail, deep: bool) -> None:
+        """EMPTY TAILS (above): the facts of one left-out series whose answer does not hold its stored tail. Reads only
+        the stored tail the pass already holds and one provenance row; never raises."""
+        with lock:
+            held = stats["empty_tails"][tf].setdefault(why, [])
+            if len(held) >= EMPTY_TAILS:
+                return
+            held.append({"sym": sym})                 # claimed under the lock, filled outside it
+            entry = held[-1]
+        try:
+            from api.services import extended_session
+            t = int(tail[-1]["t"]) if tail else None
+            last = max(int(b["t"]) for b in rows) if rows else None
+            entry.update({
+                "tail": datetime.fromtimestamp(t, ffseed.ET).strftime("%Y-%m-%d %H:%M") if t is not None else None,
+                "tail_in_session": (bool(extended_session.inside(t)) if t is not None
+                                    and extended_session.applies(sym) else None),
+                "tail_source": tail_source(sym, tf, t) if t is not None else None,
+                "asked": [frm.isoformat(), asof.isoformat()], "deep": bool(deep), "rows": len(rows or ()),
+                "clean": isinstance(rows, CleanEmpty),
+                "answer_last": datetime.fromtimestamp(last, ffseed.ET).strftime("%Y-%m-%d %H:%M") if last else None})
+        except Exception as e:  # noqa: BLE001 - diagnostics never fail a symbol
+            entry["error"] = type(e).__name__
 
     def mark(tf: str, sym: str, frm: date, checked: float) -> None:
         r = rev(sym, tf)
@@ -1044,7 +1101,10 @@ def complete_session(asof: date, symbols: Optional[Iterable[str]] = None, *,
                                       or (deep and seam >= asof)))
                     if not quiet:
                         bump(tf, "empty")
-                        note_empty(tf, why_empty(rows, tail), sym)
+                        why = why_empty(rows, tail)
+                        note_empty(tf, why, sym)
+                        if why in TAIL_REASONS:
+                            note_tail(tf, why, sym, rows, frm, tail, deep)
                         continue
                 else:
                     gap = later_trade(tf, last, records)
