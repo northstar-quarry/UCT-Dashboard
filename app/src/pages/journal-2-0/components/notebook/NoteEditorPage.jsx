@@ -154,7 +154,7 @@ import { smartChipsEnabled } from '../../lib/smartChipsFlag'
 import { widgetsWaveOn } from '../../lib/notebookWidgetsFlags'
 import TickerCardSlot from './widgets/TickerCardSlot'
 import NotebookTipSlot from './NotebookTipSlot'
-import { useReloadHold } from '../../../../lib/useReloadHold'
+import { useReloadHold, useFieldsSaved } from '../../../../lib/useReloadHold'
 // Item 10: NOTHING of the screenshot chip is eager (I5). The poll and its network code (lib/screenshotRead, which
 // also computes the alt and carries it on the offer) and the accept decision (lib/screenshotTag) are dynamic
 // imports below, and the chip itself is lazy.
@@ -1328,6 +1328,8 @@ export default function NoteEditorPage({
   // stale the moment the header wraps — review finding).
   const chromeRef = useRef(null)
   const pageRef = useRef(null)
+  // Saved: what was typed on this page stops holding the quiet reload (lib/reloadHolds.js, the generic hold).
+  useFieldsSaved(pageRef, saveStatus === 'saved')
   // Wave 13 lane 13Q-3 (click-budget fix): a second skip link, landing BEFORE the header so a
   // keyboard member reaches the Ask toggle, Export (inside More note actions) and Insert
   // widget -- all of which sit in the sticky chrome, ABOVE the title -- without first tabbing

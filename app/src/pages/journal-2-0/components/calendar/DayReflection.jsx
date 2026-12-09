@@ -15,7 +15,7 @@ import VoiceInputButton from '../VoiceInputButton'
 import CompassAssistButton from '../../../../components/voice/CompassAssistButton'
 import UIcon from '../../../../components/ui/UIcon'
 import Textarea from '../../../../components/ui/Textarea'
-import { useReloadHold } from '../../../../lib/useReloadHold'
+import { useReloadHold, useFieldsSaved } from '../../../../lib/useReloadHold'
 
 const AUTOSAVE_DEBOUNCE_MS = 1500
 
@@ -87,6 +87,9 @@ function Section({
   const [status, setStatus] = useState('idle') // idle | typing | saving | saved | error
   // its debounce is cancelled on unmount: the quiet reload (lib/quietReload.js) waits until the words are saved
   useReloadHold(status === 'typing' || status === 'saving', 'a day reflection')
+  // ...and once the words are saved (or back to what was saved), its textarea stops holding (the generic hold)
+  const sectionRef = useRef(null)
+  useFieldsSaved(sectionRef, status === 'saved' || status === 'idle')
   const lastSavedRef = useRef(initialValue)
   const debounceRef = useRef(null)
 
@@ -98,7 +101,10 @@ function Section({
   }, [initialValue])
 
   const triggerSave = async (nextText) => {
-    if (nextText === lastSavedRef.current) return
+    if (nextText === lastSavedRef.current) {
+      setStatus((s) => (s === 'typing' ? 'idle' : s))         // typed back to what was saved: nothing left to save
+      return
+    }
     setStatus('saving')
     const merged = { ...currentAll, [sectionKey]: nextText }
     const ok = await onSave({
@@ -143,7 +149,7 @@ function Section({
   const preview = text.trim().split('\n')[0].slice(0, 80)
 
   return (
-    <section className={`${styles.section} ${open ? styles.open : ''}`}>
+    <section ref={sectionRef} className={`${styles.section} ${open ? styles.open : ''}`}>
       <button
         type="button"
         className={styles.header}

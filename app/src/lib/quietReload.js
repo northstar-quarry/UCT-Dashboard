@@ -8,11 +8,14 @@
 // on two polls), this module looks every CHECK_MS, and the moment the app is hidden, and reloads the page when EVERY
 // rule below holds (`decide`, pure, one sentence per rule; each is proved by its own mutant in quietReload.test.js):
 //
-//   1. a newer build is confirmed for this page, and this page has not already reloaded toward it (LOOP_GUARD_MS: a
+//   1. a NEWER build is confirmed for this page (lib/buildWatch.js arms this only for a build stamped later than the
+//      page's own, seen on two polls of the same source: two pods on different builds cannot bounce a page), and this page has not already reloaded toward it (LOOP_GUARD_MS: a
 //      stale CDN that keeps serving the old entry must not reload a page in a loop);
-//   2. NO MEMBER WORK WOULD BE LOST: nothing holds (lib/reloadHolds: editors, recordings, drafts register there), no
-//      dialog or modal is open, no text is being typed into a focused field, no pop-out window is open (a reload closes
-//      it) and this page is not a Terminal pop-out child (lib/reloadGuard.shouldDeferReload);
+//   2. NO MEMBER WORK WOULD BE LOST: nothing holds (lib/reloadHolds: ANY text field, textarea or contenteditable typed
+//      into and not yet saved, whoever rendered it; plus the editors, recordings, the Desk video, voice and agent runs
+//      that register by hand), no dialog or modal is open, no text is being typed into a focused field, no <video> or
+//      <audio> is playing, no pop-out window is open (a reload closes it) and this page is not a Terminal pop-out child
+//      (lib/reloadGuard.shouldDeferReload);
 //   3. NEVER DURING INPUT OR A SWITCH: no input (pointer, key, wheel, touch) in the last INPUT_SETTLE_MS, even hidden
 //      (so the debounced saves an input starts, the charts layout's included, have gone out and come back);
 //   4. QUIET: the app is HIDDEN (the tab, or every window of the desktop app: lib/deskVisibility.isAppVisible), at any
@@ -31,7 +34,12 @@
 // starts empty); its persisted copies (IndexedDB `uct_bars_v1`) and the device store (OPFS) do. So the reload also writes
 // down the copies the page held (`captureHeld`, newest first, MAX_WARM) and, once the new page's bar store is up, reads
 // them back into memory from those stores with no network (`rewarm` -> warmMemFromIDB): the first switches after the
-// reload find the same copies the page held before it. (The active pane is not persisted by the charts page: unchanged.)
+// reload find the same copies the page held before it. That re-read runs at IDLE priority, a few symbols per idle
+// callback (`rewarm`), so it never competes with the member's first switch. The charts' zoom and position come back
+// through their own view lock (components/StockChart.jsx `viewLockKey`, written at every pan or zoom settle on /charts,
+// so always written before the 30 s input settle ends). Scroll positions are BEST EFFORT (a list that renders
+// differently after the reload may land elsewhere). Not restored: which pane was active, and the zoom of a grid cell
+// (both are not persisted by the charts page).
 //
 // Loaded lazily (lib/buildWatch.js imports it only once a newer build is confirmed, or to restore after a quiet
 // reload), so first open pays nothing for it.
@@ -73,6 +81,8 @@ export const MAX_WARM = 300
 
 const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'input']
 const DIALOG_SELECTOR = '[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]'
+/** Symbols re-read per idle callback after a quiet reload (`rewarm`). */
+export const WARM_CHUNK = 8
 const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|datetime-local|month|week|)$/
 
 /**
@@ -104,7 +114,8 @@ export function decide(s) {
   return { go: true }
 }
 
-/** What open on the PAGE itself would be lost (beside the registered holds): an open dialog, text being typed. */
+/** What open on the PAGE itself would be lost (beside the registered holds): an open dialog, text being typed, media
+ *  playing. */
 export function pageHolds(doc = typeof document !== 'undefined' ? document : null, shown = _shown) {
   const out = []
   if (!doc) return out
@@ -119,6 +130,9 @@ export function pageHolds(doc = typeof document !== 'undefined' ? document : nul
         ? String(a.value || '').length > 0
         : (a.isContentEditable === true || a.getAttribute?.('contenteditable') === 'true')
       if (typed) out.push('text being typed')
+    }
+    for (const m of doc.querySelectorAll('video,audio')) {
+      if (m.paused === false && m.ended !== true) { out.push('media playing'); break }
     }
   } catch {
     out.push('a page check that failed')
@@ -213,24 +227,44 @@ export function captureHeld(g = globalThis) {
 }
 
 /** Bring the copies the page held before the reload back into memory, from the device's own stores (IndexedDB, then
- *  the device store: warmMemFromIDB, no network), once the bar store has registered its warmers. Returns a stop. */
-export function rewarm(pairs, { g = globalThis, tries = 120, every = 500, setTimer = (f, ms) => setTimeout(f, ms) } = {}) {
+ *  the device store: warmMemFromIDB, no network), once the bar store has registered its warmers. AT IDLE PRIORITY: one
+ *  chunk of WARM_CHUNK symbols per idle callback, the next only after the last one's reads are done, so the reads never
+ *  compete with the member's first switch. Returns a stop. */
+export function rewarm(pairs, {
+  g = globalThis, tries = 120, every = 500, setTimer = (f, ms) => setTimeout(f, ms), idle = _idle,
+} = {}) {
   if (!pairs?.length) return () => {}
   let stopped = false
   let left = tries
+  const chunks = []
+  const byTf = new Map()
+  for (const [sym, tf] of pairs) { if (!byTf.has(tf)) byTf.set(tf, []); byTf.get(tf).push(sym) }
+  for (const [tf, syms] of byTf) for (let i = 0; i < syms.length; i += WARM_CHUNK) chunks.push([syms.slice(i, i + WARM_CHUNK), tf])
+  const next = (w) => {
+    if (stopped || !chunks.length) return
+    idle(async () => {
+      if (stopped) return
+      const [syms, tf] = chunks.shift()
+      try { await w.warmMemFromIDB(syms, [tf]) } catch { /* the next list warms it */ }
+      next(w)
+    })
+  }
   const step = () => {
     if (stopped) return
     const w = g[WARMERS_GLOBAL]
-    if (w && typeof w.warmMemFromIDB === 'function') {
-      const byTf = new Map()
-      for (const [sym, tf] of pairs) { if (!byTf.has(tf)) byTf.set(tf, []); byTf.get(tf).push(sym) }
-      for (const [tf, syms] of byTf) { try { w.warmMemFromIDB(syms, [tf]) } catch { /* the next list warms it */ } }
-      return
-    }
+    if (w && typeof w.warmMemFromIDB === 'function') { next(w); return }
     if (--left > 0) setTimer(step, every)
   }
   step()
   return () => { stopped = true }
+}
+
+/** Run `fn` when the page is idle (requestIdleCallback; a short timer where there is none). */
+function _idle(fn) {
+  try {
+    if (typeof requestIdleCallback === 'function') { requestIdleCallback(() => { void fn() }, { timeout: 10_000 }); return }
+  } catch { /* fall through */ }
+  setTimeout(() => { void fn() }, 200)
 }
 
 /** On a page load: the restore a quiet reload left, applied once and deleted. Returns what it applied (tests). */

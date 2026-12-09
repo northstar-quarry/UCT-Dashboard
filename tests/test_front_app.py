@@ -288,7 +288,7 @@ def test_build_json_is_the_frontends_identity(front, http, monkeypatch):
     monkeypatch.setenv("RAILWAY_GIT_COMMIT_SHA", "cafe1234")
     r = http.get(front + "/build.json")
     assert r.status_code == 200
-    assert r.json() == {"build_id": ENTRY, "commit": "cafe1234"}
+    assert r.json() == {"build_id": ENTRY, "commit": "cafe1234", "built_at": ""}
     assert r.headers["cache-control"] == "no-store"
 
 

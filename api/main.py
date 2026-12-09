@@ -12377,6 +12377,8 @@ app.add_middleware(_AdminGuard)
 from api import rate_limit_policy as _rate_limit_policy
 app.add_middleware(_rate_limit_policy.RateLimitPolicyMiddleware)
 app.include_router(_rate_limit_policy.router)   # GET /api/admin/rate-limit-policy (require_admin)
+from api import quiet_reload_switch as _quiet_reload_switch  # noqa: E402
+app.include_router(_quiet_reload_switch.router)   # GET/PUT /api/admin/quiet-reload (admin or PUSH_SECRET): the instant kill switch
 from starlette.middleware.cors import CORSMiddleware as _CORS
 app.add_middleware(_CORS, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 from starlette.middleware.gzip import GZipMiddleware as _GZipBase
@@ -12532,6 +12534,25 @@ def early_hint_link_header() -> str:
     return result
 
 
+_BUILT_AT_CACHE: str | None = None
+
+
+def _bundle_built_at() -> str:
+    """The frontend build's own time (api/services/build_manifest.built_at), read once like `_bundle_build_id`; ""."""
+    global _BUILT_AT_CACHE
+    if _BUILT_AT_CACHE is not None:
+        return _BUILT_AT_CACHE
+    result = ""
+    try:
+        from api.services import build_manifest as _build_manifest
+
+        result = _build_manifest.built_at(DIST)
+    except Exception:
+        result = ""
+    _BUILT_AT_CACHE = result
+    return result
+
+
 def _deployed_commit() -> str:
     """The commit this process was deployed from (Railway sets it), or ""."""
     return os.environ.get("RAILWAY_GIT_COMMIT_SHA") or ""
@@ -12549,7 +12570,7 @@ def build_json():
     registered here, ahead of the SPA catch-all, which would otherwise hand back index.html.
     """
     return JSONResponse(
-        {"build_id": _bundle_build_id(), "commit": _deployed_commit()},
+        {"build_id": _bundle_build_id(), "commit": _deployed_commit(), "built_at": _bundle_built_at()},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -12572,11 +12593,15 @@ def _volume_wire_date():
 
 
 def _quiet_reload_enabled() -> bool:
-    """QUIET_RELOAD_ENABLED, read PER REQUEST (KILL polarity: unset or any other value is on; only 0/false/no/off is off).
-    An open page applies a confirmed newer frontend build by itself at a quiet moment (app/src/lib/quietReload.js) only
-    while /api/health says `quiet_reload: true`, read fresh right before it reloads: set it to 0 on web and every open
-    page stops at its next look, with no deploy (the update toast stays). docs/feature_flags.json QUIET_RELOAD_ENABLED."""
-    return os.environ.get("QUIET_RELOAD_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+    """May an open page apply a confirmed newer frontend build by itself at a quiet moment (app/src/lib/quietReload.js)?
+    Read on EVERY answer from two layers, both must say yes (api/quiet_reload_switch.py): QUIET_RELOAD_ENABLED (env, kill
+    polarity) and the RUNTIME switch on the volume (`PUT /api/admin/quiet-reload`, instant, no deploy). Fails closed."""
+    try:
+        from api import quiet_reload_switch as _qrs
+
+        return _qrs.enabled()
+    except Exception:
+        return False
 
 
 @app.get("/api/health")
@@ -12606,6 +12631,8 @@ def health():
         # The frontend this process was built with. The update watcher reads /build.json
         # first and falls back to this.
         "build_id": _bundle_build_id(),
+        # ...and when it was built: an open page applies a build by itself only when it is LATER than its own.
+        "built_at": _bundle_built_at(),
         # The commit this process runs, so a frontend release can wait for its backend.
         "commit": _deployed_commit(),
         # May an open page apply a newer build by itself at a quiet moment (app/src/lib/quietReload.js)? The kill switch.

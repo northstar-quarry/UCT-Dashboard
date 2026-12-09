@@ -4,25 +4,36 @@
 //                                 Q6 visible and in use   Q7 visible during the session   Q8 the cap   Q9 hidden at any hour
 //                                 Q10 the server's switch, fail closed
 //   PAGE        P1 an open dialog holds, a hidden one does not   P2 typed text holds, an empty focused field does not
+//               P3 a <video> or <audio> playing holds; paused or ended does not
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
+//               H4 THE GENERIC HOLD: an UNLISTED component's typed field holds, focused or not, until saved, submitted,
+//                  emptied or gone; `data-reload-safe` opts out   H4b useFieldsSaved   H5 the Desk video, live voice
 //   ARMED       A1 hidden + quiet: the server is asked, the restore written, the page reloaded
 //               A2 the server says no (or fails): no reload; asked again only after KILL_CHECK_MS
 //               A3 the world is read again after the wait: input during the ask stops it
 //               A4 never twice toward one build; the same build armed twice is one watch; null disarms
 //   RESTORE     R1 scroll back on the same URL, warm set always, once   R2 stale or another URL: no scroll
-//               R3 captureHeld: newest first, regular keys only   R4 rewarm waits for the store's warmers
+//               R3 captureHeld: newest first, regular keys only   R4 rewarm waits for the store's warmers, at IDLE
+//               R4b one chunk per idle callback, the next only after the last one's reads
 //   WIRED       W1 the build watcher arms on a confirmed build, and restores on the next load
-//               W2 every source of unsaved work registers a hold (the list is the census of 2026-12-09)
+//               W1c a build that is different but NOT newer: the toast, never the quiet reload   N1 isNewerBuild
+//               W2 every source of unsaved work registers a hold (the list is the census of 2026-12-09, and #4443's review)
+//               W3 the charts' zoom comes back through their view lock   W4 the watcher installs the generic hold
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   decide, pageHolds, armQuietReload, restoreAfterQuietReload, captureHeld, rewarm, captureScroll, armForBuild,
   QUIET_IDLE_MS, INPUT_SETTLE_MS, FORCE_AFTER_MS, LOOP_GUARD_MS, KILL_CHECK_MS, RESTORE_KEY, LAST_KEY,
-  RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, armedBuild,
+  RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK,
 } from './quietReload'
-import { holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests } from './reloadHolds'
+import {
+  holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
+} from './reloadHolds'
 import { STORE_WARMERS_KEY } from '../utils/barsWarm'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 afterEach(() => { __resetReloadHoldsForTests(); document.body.innerHTML = ''; vi.useRealTimers(); vi.unstubAllGlobals() })
 
@@ -87,6 +98,26 @@ describe('P the page itself', () => {
   })
 })
 
+describe('P3 media', () => {
+  it('P3 a <video> or <audio> playing holds; paused or ended does not', () => {
+    const shown = () => true
+    document.body.innerHTML = '<video id="v"></video><audio id="a"></audio>'
+    const v = document.getElementById('v'); const a = document.getElementById('a')
+    const set = (el, paused, ended = false) => {
+      Object.defineProperty(el, 'paused', { value: paused, configurable: true })
+      Object.defineProperty(el, 'ended', { value: ended, configurable: true })
+    }
+    set(v, true); set(a, true)
+    expect(pageHolds(document, shown)).toEqual([])
+    set(a, false)
+    expect(pageHolds(document, shown)).toEqual(['media playing'])
+    set(a, false, true)
+    expect(pageHolds(document, shown)).toEqual([])
+    set(v, false)
+    expect(pageHolds(document, shown)).toEqual(['media playing'])
+  })
+})
+
 describe('H the holds', () => {
   it('H1 holdReload holds until released, and a release is idempotent', () => {
     const a = holdReload('a voice note')
@@ -132,6 +163,87 @@ describe('H the holds', () => {
     answer({ ok: true, status: 200, json: async () => ({ version: 2 }) })
     await p
     await vi.waitFor(() => { expect(prefs.preferenceWritesOpen()).toBe(null) })
+  })
+})
+
+describe('H4 the generic hold: any field typed into', () => {
+  const TYPED = (n) => [`text typed and not yet saved (${n} field${n === 1 ? '' : 's'})`]
+
+  it('H4 an UNLISTED component: its typed textarea holds while connected and non-empty, focused or not', async () => {
+    const React = await import('react')
+    const { render, fireEvent } = await import('@testing-library/react')
+    watchFieldInput(document)
+    // a component no hand list names (a filing watch's note, a trader profile, a recap...)
+    function SomeoneElsesPanel() {
+      const [v, setV] = React.useState('')
+      return React.createElement('form', null,
+        React.createElement('textarea', { 'aria-label': 'note', value: v, onChange: (e) => setV(e.target.value) }))
+    }
+    const { getByLabelText, unmount } = render(React.createElement(SomeoneElsesPanel))
+    const ta = getByLabelText('note')
+    expect(reloadHolds()).toEqual([])
+    fireEvent.input(ta, { target: { value: 'my thesis on NVDA' } })
+    ta.blur()
+    expect(reloadHolds()).toEqual(TYPED(1))                              // not focused: still holds
+    fireEvent.input(ta, { target: { value: '' } })
+    expect(reloadHolds()).toEqual([])                                    // emptied: nothing to lose
+    fireEvent.input(ta, { target: { value: 'again' } })
+    expect(reloadHolds()).toEqual(TYPED(1))
+    unmount()
+    expect(reloadHolds()).toEqual([])                                    // gone from the page: nothing to keep
+  })
+
+  it('H4 saved, submitted, opted out, rich text and non-text inputs', () => {
+    watchFieldInput(document)
+    document.body.innerHTML = `
+      <div id="ed"><input id="title" type="text"><div id="host" contenteditable="true"><p id="para">x</p></div></div>
+      <form id="f"><input id="msg" type="text"></form>
+      <div data-reload-safe><input id="sym" type="search"></div>
+      <input id="cb" type="checkbox">`
+    const $ = (id) => document.getElementById(id)
+    const type = (el, v) => { if ('value' in el && el.tagName === 'INPUT') el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })) }
+    type($('title'), 'Q4 plan')
+    type($('para'), '')                                                   // rich text: the input lands on a child
+    expect(fieldOf($('para'))).toBe($('host'))
+    expect(reloadHolds()).toEqual(TYPED(2))
+    markFieldsSaved($('ed'))
+    expect(reloadHolds()).toEqual([])
+    type($('msg'), 'hello')
+    expect(reloadHolds()).toEqual(TYPED(1))
+    $('f').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    expect(reloadHolds()).toEqual([])
+    type($('sym'), 'NVDA')
+    type($('cb'), 'on')
+    expect(reloadHolds()).toEqual([])
+  })
+
+  it('H4b useFieldsSaved: an autosaving editor says its fields are saved', async () => {
+    vi.resetModules()                                                     // one module graph for the hook and the holds
+    const { renderHook } = await import('@testing-library/react')
+    const { useFieldsSaved } = await import('./useReloadHold')
+    const { watchFieldInput, reloadHolds } = await import('./reloadHolds')
+    watchFieldInput(document)
+    document.body.innerHTML = '<section id="s"><textarea id="t"></textarea></section>'
+    const t = document.getElementById('t')
+    t.value = 'today I sized up too early'
+    t.dispatchEvent(new Event('input', { bubbles: true }))
+    const ref = { current: document.getElementById('s') }
+    const { rerender } = renderHook(({ saved }) => useFieldsSaved(ref, saved), { initialProps: { saved: false } })
+    expect(reloadHolds()).toEqual(TYPED(1))
+    rerender({ saved: true })
+    expect(reloadHolds()).toEqual([])
+  })
+
+  it('H5 an open Desk video holds; closed does not (the store registers its own check as it loads)', async () => {
+    vi.resetModules()
+    const { reloadHolds: holds } = await import('./reloadHolds')
+    const vs = await import('../components/video/videoStore')
+    vs.__reset()
+    expect(holds()).toEqual([])
+    vs.play([{ youtube_id: 'abc', title: 'Desk' }], 0)
+    expect(holds()).toEqual(['a Desk video open'])
+    vs.close()
+    expect(holds()).toEqual([])
   })
 })
 
@@ -286,20 +398,42 @@ describe('R after the reload', () => {
     expect(captureHeld({})).toEqual([])
   })
 
-  it('R4 rewarm waits for the bar store to register its warmers, then reads each tf\'s symbols from the device (no network)', () => {
+  it('R4 rewarm waits for the bar store to register its warmers, then reads each tf\'s symbols from the device AT IDLE', async () => {
     const g = {}
     const timers = []
-    rewarm([['NVDA', '5'], ['AAPL', '5'], ['SPY', 'D']], { g, setTimer: (f) => timers.push(f) })
+    const idles = []
+    rewarm([['NVDA', '5'], ['AAPL', '5'], ['SPY', 'D']], { g, setTimer: (f) => timers.push(f), idle: (f) => idles.push(f) })
     expect(timers).toHaveLength(1)
-    const warmMemFromIDB = vi.fn()
+    const warmMemFromIDB = vi.fn(async () => {})
     g[WARMERS_GLOBAL] = { warmMemFromIDB }
     timers.shift()()
+    expect(warmMemFromIDB).not.toHaveBeenCalled()                         // nothing read until the page is idle
+    while (idles.length) await idles.shift()()
     expect(warmMemFromIDB.mock.calls).toEqual([[['NVDA', 'AAPL'], ['5']], [['SPY'], ['D']]])
+  })
+
+  it('R4b one chunk of WARM_CHUNK per idle callback, the next scheduled only once the last one\'s reads are done', async () => {
+    const pairs = Array.from({ length: WARM_CHUNK * 2 + 1 }, (_, i) => [`S${i}`, 'D'])
+    const idles = []
+    let finish
+    const warmMemFromIDB = vi.fn(() => new Promise((r) => { finish = r }))
+    rewarm(pairs, { g: { [WARMERS_GLOBAL]: { warmMemFromIDB } }, idle: (f) => idles.push(f) })
+    expect(idles).toHaveLength(1)
+    const run = idles.shift()()
+    expect(warmMemFromIDB).toHaveBeenCalledTimes(1)
+    expect(warmMemFromIDB.mock.calls[0][0]).toHaveLength(WARM_CHUNK)
+    expect(idles).toHaveLength(0)                                         // not before the reads are done
+    finish(); await run
+    expect(idles).toHaveLength(1)
+    const run2 = idles.shift()(); finish(); await run2
+    const run3 = idles.shift()(); finish(); await run3
+    expect(warmMemFromIDB.mock.calls.map((c) => c[0].length)).toEqual([WARM_CHUNK, WARM_CHUNK, 1])
+    expect(idles).toHaveLength(0)
   })
 
   it('R5 the global names are the ones the bar store publishes', () => {
     expect(WARMERS_GLOBAL).toBe(STORE_WARMERS_KEY)
-    const src = fs.readFileSync(path.resolve(__dirname, '../data/barStore/index.js'), 'utf8')
+    const src = fs.readFileSync(path.resolve(HERE, '../data/barStore/index.js'), 'utf8')
     expect(src).toContain(`globalThis.${HELD_KEYS_GLOBAL} = () => _default?.registry.keys()`)
   })
 
@@ -327,7 +461,10 @@ describe('W wired', () => {
     document.head.appendChild(script)
     let id = 'assets/index-new.js'
     const polls = []
-    const release = acquireBuildWatch({ fetchHealth: async () => { polls.push(id); return { build_id: id } }, intervalMs: 25 })
+    const release = acquireBuildWatch({
+      fetchHealth: async () => { polls.push(id); return { build_id: id, source: 'build', built_at: '2026-12-09T22:00:00.000Z' } },
+      intervalMs: 25, clientBuiltAt: '2026-12-08T22:00:00.000Z',
+    })
     try {
       await vi.waitFor(() => { expect(polls.length).toBeGreaterThanOrEqual(1) })
       if (polls.length === 1) expect(armedBuild()).toBe(null)                // one poll is not a confirmation
@@ -338,6 +475,65 @@ describe('W wired', () => {
     } finally {
       release(); __resetBuildWatchForTests(); script.remove(); armForBuild(null)
     }
+  })
+
+  it('W1c a build that is different but NOT newer (another pod, a stale build): the toast, never the quiet reload', async () => {
+    const { acquireBuildWatch, __resetBuildWatchForTests } = await import('./buildWatch')
+    const { armForBuild, armedBuild } = await import('./quietReload')
+    const guard = await import('./reloadGuard')
+    __resetBuildWatchForTests()
+    armForBuild(null)
+    const script = document.createElement('script')
+    script.type = 'module'; script.setAttribute('src', '/assets/index-old.js')
+    document.head.appendChild(script)
+    const announce = vi.spyOn(guard, 'announceNewBuild')
+    let polls = 0
+    const release = acquireBuildWatch({
+      fetchHealth: async () => { polls++; return { build_id: 'assets/index-other.js', source: 'build', built_at: '2026-12-08T21:00:00.000Z' } },
+      intervalMs: 25, clientBuiltAt: '2026-12-08T22:00:00.000Z',
+    })
+    try {
+      await vi.waitFor(() => { expect(polls).toBeGreaterThanOrEqual(4) })
+      await new Promise((r) => setTimeout(r, 30))
+      expect(armedBuild()).toBe(null)
+    } finally {
+      release(); __resetBuildWatchForTests(); script.remove(); armForBuild(null); announce.mockRestore()
+    }
+  })
+
+  it('N1 isNewerBuild: only a well-formed stamp LATER than the page\'s own', async () => {
+    const { isNewerBuild } = await import('./buildWatch')
+    const me = '2026-12-09T10:00:00.000Z'
+    expect(isNewerBuild('2026-12-09T10:00:00.001Z', me)).toBe(true)
+    expect(isNewerBuild(me, me)).toBe(false)
+    expect(isNewerBuild('2026-12-09T09:59:59.999Z', me)).toBe(false)
+    for (const bad of ['', null, undefined, 'later', '2026-12-09 11:00:00']) {
+      expect(isNewerBuild(bad, me)).toBe(false)
+      expect(isNewerBuild('2026-12-10T00:00:00.000Z', bad)).toBe(false)   // a page with no stamp (dev) never reloads
+    }
+  })
+
+  it('W4 the watcher installs the generic hold from the first input', async () => {
+    vi.resetModules()
+    const { acquireBuildWatch, __resetBuildWatchForTests } = await import('./buildWatch')
+    const rh = await import('./reloadHolds')
+    __resetBuildWatchForTests()
+    const release = acquireBuildWatch({ fetchHealth: async () => null, intervalMs: 60_000 })
+    try {
+      document.body.innerHTML = '<textarea id="t"></textarea>'
+      const t = document.getElementById('t'); t.value = 'draft'
+      t.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(rh.reloadHolds()).toEqual(['text typed and not yet saved (1 field)'])
+    } finally { release(); __resetBuildWatchForTests(); rh.__resetReloadHoldsForTests() }
+  })
+
+  it('W3 the charts\' zoom and position come back through their own view lock (written at every pan or zoom settle)', () => {
+    const pane = fs.readFileSync(path.resolve(HERE, '../components/chart/pane/ChartPane.jsx'), 'utf8')
+    expect(pane).toContain('viewLockKey={chartId ? `uct.charts.viewLock.${chartId}` : \'uct.charts.viewLock\'}')
+    const sc = fs.readFileSync(path.resolve(HERE, '../components/StockChart.jsx'), 'utf8')
+    expect(sc).toContain('if (viewLockKey && !userViewLockedRef.current && userLockedViewRef.current === null) {')
+    expect(sc).toContain('const _saved = readViewLock()')
+    expect((sc.match(/persistViewLock\(\)/g) || []).length).toBeGreaterThanOrEqual(5)
   })
 
   it('W1b the load after a quiet reload applies its note (once) as the watcher starts', async () => {
@@ -362,11 +558,19 @@ describe('W wired', () => {
       '../components/chart/ChartDrawingOverlay.jsx': "useReloadHold(pendingPoints.length > 0 || textInput != null, 'a drawing in progress')",
       '../agent/useAgent.js': "useReloadHold(busy, 'an agent run')",
       '../pages/charts/ChartsWorkspace.jsx': 'useEffect(() => addReloadCheck(() => ((groupsSaveTimerRef.current || deferredCommitRef.current',
+      // #4443's review: playing, listening, live and recording
+      '../context/VoiceContext.jsx': "useReloadHold(state.status !== 'idle' && state.status !== 'error', 'voice playing or listening')",
+      '../pages/journal-2-0/lib/useVoiceRecorder.js': "useReloadHold(state === 'recording' || state === 'paused', 'a recording in progress')",
+      '../components/video/videoStore.js': "addReloadCheck(() => (state.mode !== 'closed' ? 'a Desk video open' : null))",
+      '../hooks/useRealtimeSession.js': "addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))",
+      // ...and the autosaving editors say when their typed fields are saved (the generic hold)
+      '../pages/journal-2-0/components/notebook/NoteEditorPage.jsx#saved': "useFieldsSaved(pageRef, saveStatus === 'saved')",
+      '../pages/journal-2-0/components/calendar/DayReflection.jsx#saved': "useFieldsSaved(sectionRef, status === 'saved' || status === 'idle')",
     }
     for (const [rel, call] of Object.entries(sites)) {
-      expect(fs.readFileSync(path.resolve(__dirname, rel), 'utf8').replace(/\r\n/g, '\n'), rel).toContain(call)
+      expect(fs.readFileSync(path.resolve(HERE, rel.split('#')[0]), 'utf8').replace(/\r\n/g, '\n'), rel).toContain(call)
     }
-    expect(fs.readFileSync(path.resolve(__dirname, './quietReload.js'), 'utf8'))
+    expect(fs.readFileSync(path.resolve(HERE, './quietReload.js'), 'utf8'))
       .toContain('holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean)]')
   })
 })

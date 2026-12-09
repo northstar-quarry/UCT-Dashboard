@@ -7,6 +7,13 @@
 //     value for "nothing open"). For state that already lives in a module store.
 // A check that throws HOLDS (fail closed: a broken check must never let a reload through).
 //
+// ⛔ THE HAND LIST IS NOT THE GUARD (review of #4443, B1). A component nobody registered must not lose a member's typing
+// either, so there is a GENERIC hold under the hand ones: `watchFieldInput` (installed by lib/buildWatch.js when the app
+// shell mounts) records every text field, textarea and contenteditable that receives an `input` event; each one holds
+// the reload while it is still connected and non-empty, focused or not, until it is marked saved (`markFieldsSaved`,
+// or the `useFieldsSaved` hook: an editor that autosaves says so), its form is submitted, it is emptied, or it leaves
+// the page. A field the member cannot lose (a symbol search box) opts out with `data-reload-safe` on it or an ancestor.
+//
 // Tiny and dependency-free on purpose: editors import it statically; the quiet reload itself is a lazy chunk.
 
 const _holds = new Map()          // token -> reason
@@ -27,9 +34,75 @@ export function addReloadCheck(fn) {
   return () => { _checks.delete(fn) }
 }
 
+// ── the generic hold: every field typed into since it was last saved ───────────────────────────────────────────────
+const _typed = new Set()          // elements that received input since their last save
+const _watched = new Map()        // doc -> uninstall
+const TEXT_TYPES = /^(text|search|email|url|tel|number|password|)$/
+const EDITABLE = '[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'
+
+/** The field an input event belongs to (the outermost contenteditable host for rich text), or null. */
+export function fieldOf(t) {
+  if (!t || t.nodeType !== 1) return null
+  const tag = String(t.tagName || '').toUpperCase()
+  let f = null
+  if (tag === 'TEXTAREA') f = t
+  else if (tag === 'INPUT') f = TEXT_TYPES.test(String(t.type || '').toLowerCase()) ? t : null
+  else {
+    let h = t.closest?.(EDITABLE) || null
+    while (h && h.parentElement?.closest?.(EDITABLE)) h = h.parentElement.closest(EDITABLE)
+    f = h
+  }
+  if (!f || f.closest?.('[data-reload-safe]')) return null
+  return f
+}
+
+function _text(el) {
+  const tag = String(el.tagName || '').toUpperCase()
+  return String((tag === 'TEXTAREA' || tag === 'INPUT') ? (el.value ?? '') : (el.textContent ?? '')).trim()
+}
+
+/** Record every field that receives input in `doc` from now on (idempotent per document). Returns the uninstall. */
+export function watchFieldInput(doc = typeof document !== 'undefined' ? document : null) {
+  if (!doc) return () => {}
+  if (_watched.has(doc)) return _watched.get(doc)
+  const onInput = (e) => { const f = fieldOf(e.target); if (f) _typed.add(f) }
+  const onSubmit = (e) => { markFieldsSaved(e.target) }
+  doc.addEventListener('input', onInput, true)
+  doc.addEventListener('submit', onSubmit, true)
+  const off = () => {
+    doc.removeEventListener('input', onInput, true)
+    doc.removeEventListener('submit', onSubmit, true)
+    _watched.delete(doc)
+  }
+  _watched.set(doc, off)
+  return off
+}
+
+/** The fields inside `root` (or `root` itself) are saved: they stop holding until they are typed into again. */
+export function markFieldsSaved(root) {
+  if (!root) return
+  for (const f of [..._typed]) {
+    try { if (f === root || root.contains?.(f)) _typed.delete(f) } catch { /* gone */ }
+  }
+}
+
+/** What the generic hold says now: a reason while any typed field is connected and non-empty. Never throws. */
+export function typedFieldHolds() {
+  let n = 0
+  for (const f of [..._typed]) {
+    try {
+      if (!f.isConnected || !_text(f)) { _typed.delete(f); continue }
+      n++
+    } catch {
+      n++                                                      // a field that cannot be read holds (fail closed)
+    }
+  }
+  return n ? [`text typed and not yet saved (${n} field${n === 1 ? '' : 's'})`] : []
+}
+
 /** Every reason a reload must wait right now (empty: nothing would be lost by the registered sources). Never throws. */
 export function reloadHolds() {
-  const out = [..._holds.values()]
+  const out = [..._holds.values(), ...typedFieldHolds()]
   for (const fn of _checks) {
     try {
       const r = fn()
@@ -42,4 +115,4 @@ export function reloadHolds() {
 }
 
 /** Tests only. */
-export function __resetReloadHoldsForTests() { _holds.clear(); _checks.clear() }
+export function __resetReloadHoldsForTests() { _holds.clear(); _checks.clear(); _typed.clear(); for (const off of [..._watched.values()]) off() }
