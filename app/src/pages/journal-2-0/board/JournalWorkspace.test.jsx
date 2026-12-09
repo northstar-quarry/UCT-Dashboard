@@ -273,6 +273,40 @@ describe('the Journal workspace', () => {
     expect(await screen.findByText('Your own widgets could not be read. Try again in a moment.')).toBeTruthy()
   })
 
+  it('the settings window changes the page it sits on, and Restore puts every choice back', async () => {
+    draw()
+    const page = screen.getByTestId('journal-workspace')
+    expect([page.dataset.spacing, page.dataset.style, page.dataset.palette]).toEqual(['roomy', 'cards', 'classic'])
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const win = screen.getByTestId('journal-settings')
+    expect(within(win).getByRole('button', { name: 'Restore UCT defaults' }).disabled).toBe(true)
+    fireEvent.click(within(win).getByRole('button', { name: /^Spacing/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Compact' }))
+    fireEvent.click(within(win).getByRole('button', { name: /^Up and down colours/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Blue and orange' }))
+    fireEvent.click(within(win).getByRole('checkbox', { name: /Click a number to open its trades/ }))
+    expect([page.dataset.spacing, page.dataset.palette]).toEqual(['compact', 'blue'])
+    expect(within(win).getByRole('checkbox', { name: /Click a number/ }).getAttribute('aria-checked')).toBe('false')
+    await act(async () => { await new Promise(r => setTimeout(r, 600)) })
+    const saved = JSON.parse(prefs.setPref.mock.calls.at(-1)[1]).settings
+    expect(saved).toEqual({ spacing: 'compact', palette: 'blue', noDrill: true })
+    fireEvent.click(within(win).getByRole('button', { name: 'Restore UCT defaults' }))
+    expect([page.dataset.spacing, page.dataset.style, page.dataset.palette]).toEqual(['roomy', 'cards', 'classic'])
+  })
+
+  it('opens on the first board when the member asked for that, whichever board was open last', async () => {
+    const boardsOf = (settings) => JSON.stringify({ v: 1, boardId: 'b-2', settings, boards: [
+      { id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] },
+      { id: 'b-2', name: 'Two', widgets: [{ id: 'w-2', type: 'win-rate', x: 0, y: 0, w: 3, h: 3 }] }] })
+    prefs.value = { [BOARDS_PREF]: boardsOf({}) }
+    const { unmount } = draw()
+    expect(screen.getByRole('tab', { name: 'Two' }).getAttribute('aria-selected')).toBe('true')
+    unmount()
+    prefs.value = { [BOARDS_PREF]: boardsOf({ openOn: 'first' }) }
+    draw()
+    expect(screen.getByRole('tab', { name: 'One' }).getAttribute('aria-selected')).toBe('true')
+  })
+
   it('says a widget from a newer version needs a reload, and keeps it', async () => {
     prefs.value = { [BOARDS_PREF]: { v: 1, boardId: 'b-1', boards: [{ id: 'b-1', name: 'Mine', widgets: [{ id: 'w-1', type: 'from-the-future', x: 0, y: 0, w: 3, h: 3 }] }], settings: {} } }
     draw()

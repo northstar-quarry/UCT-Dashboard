@@ -11,6 +11,7 @@ import { DEFS_URL, getJson } from '../lib/builtWidgets'
 import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS } from './boardModel'
 import { GROUPS, RANGES, WIDGET_LIST, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { BUILD_HREF, SAVED_GROUP, SAVED_TYPE } from './parts'
+import { GAPS, LOOK_KEYS, OPEN_ON, PALETTES, SPACING, STYLES, isCustom, lookOf, stored } from './workspaceSettings'
 import { loadWidgetList } from '../lib/builtWidgets'
 import { PRESETS } from './presets'
 import { CLEARED, LISTS, SIDES, cleanSymbol, filterCount, toggled, viewOf } from './filters'
@@ -68,6 +69,41 @@ function ListFilter({ list, chosen, onToggle, onClose, opener }) {
       {isLoading && <p className={s.wNote} role="status">Loading</p>}
       {!isLoading && !values.length && <p className={s.wNote}>{`You have not used a ${list.label.toLowerCase()} on a trade yet.`}</p>}
       {values.length > 0 && <div className={s.card}>{values.map(v => <Tick key={v} name={v} checked={chosen.includes(v)} onChange={() => onToggle(v)} />)}</div>}
+    </Panel>
+  )
+}
+
+const optionsOf = list => list.map(([value, label]) => ({ value, label }))
+function Choice({ name, hint, value, options, onChange }) {
+  return (
+    <div className={s.row} data-choice={name}>
+      <span className={s.rowText}><span className={s.rowName}>{name}</span>{hint && <span className={s.rowHint}>{hint}</span>}</span>
+      <ChoiceMenu ariaLabel={name} value={value} options={optionsOf(options)} onChange={onChange} />
+    </div>
+  )
+}
+// The Journal settings window. Each row writes one key of the boards' settings bag (workspaceSettings.js);
+// the page reads them back through lookOf, so a row and what it changes cannot disagree.
+function JournalSettings({ settings, api, onClose, opener }) {
+  const look = lookOf(settings)
+  const set = (key, value) => api.setSetting(...stored(key, value))
+  return (
+    <Panel title="Journal settings" onClose={onClose} opener={opener} testId="journal-settings"
+      foot={<><button type="button" className={s.quiet} disabled={!isCustom(settings)} onClick={() => LOOK_KEYS.forEach(k => api.setSetting(k, undefined))}>Restore UCT defaults</button><button type="button" className={s.quiet} onClick={onClose}>Done</button></>}>
+      <p className={s.group}>Look</p>
+      <div className={s.card}>
+        <Choice name="Spacing" hint="How much room there is between widgets." value={look.spacing} options={SPACING} onChange={v => set('spacing', v)} />
+        <Choice name="Widget style" value={look.style} options={STYLES} onChange={v => set('style', v)} />
+        <Choice name="Up and down colours" hint="Used on charts. A loss is also hatched or points down, never colour alone." value={look.palette} options={PALETTES} onChange={v => set('palette', v)} />
+      </div>
+      <p className={s.group}>Boards</p>
+      <div className={s.card}>
+        <Choice name="Open the Journal on" value={look.openOn} options={OPEN_ON} onChange={v => set('openOn', v)} />
+      </div>
+      <p className={s.group}>Widgets</p>
+      <div className={s.card}>
+        <Tick name="Click a number to open its trades" hint="On every widget. A widget can still turn it off for itself." checked={look.drill} onChange={on => set('drill', on)} />
+      </div>
     </Panel>
   )
 }
@@ -256,10 +292,11 @@ export default function JournalWorkspace() {
   const filters = filterCount(boards.settings)
   const openWidget = open?.kind === 'widget' ? board.widgets.find(w => w.id === open.id) : null
   const openList = open?.kind === 'list' ? LISTS.find(l => l.key === open.id) : null
+  const look = lookOf(boards.settings)
   const commitSymbol = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
 
   return (
-    <div className={s.page} data-testid="journal-workspace">
+    <div className={s.page} data-testid="journal-workspace" data-spacing={look.spacing} data-style={look.style} data-palette={look.palette}>
       <div className={s.top}>
         <div className={s.tabs} role="tablist" aria-label="Boards">
           {boards.boards.map(b => (
@@ -282,6 +319,7 @@ export default function JournalWorkspace() {
           {boards.canUndo && <button type="button" className={s.btn} onClick={() => api.undo()}>Undo</button>}
           {!phone && <button type="button" className={s.btn} aria-pressed={boards.edit} onClick={() => api.setEdit(!boards.edit)}>{boards.edit ? 'Done' : 'Customize'}</button>}
           <button type="button" className={s.btn} aria-expanded={open?.kind === 'picker'} onClick={e => show('picker', e)}>Add widget</button>
+          <button type="button" className={s.btn} aria-expanded={open?.kind === 'settings'} onClick={e => show('settings', e)}>Settings</button>
         </div>
       </div>
 
@@ -304,9 +342,10 @@ export default function JournalWorkspace() {
       </div>
 
       <JournalBoard board={board} cards={data.cards} view={view} edit={edit} api={api} phone={phone}
-        failure={data.error && !data.refreshing ? data.error.message : null}
+        failure={data.error && !data.refreshing ? data.error.message : null} gap={GAPS[look.spacing]} drill={look.drill}
         onSettings={(id, el) => setOpen(o => (o?.kind === 'widget' && o.id === id ? null : { kind: 'widget', id, opener: el }))} />
 
+      {open?.kind === 'settings' && <JournalSettings settings={boards.settings} api={api} onClose={close} opener={open.opener} />}
       {open?.kind === 'picker' && <WidgetPicker board={board} api={api} onClose={close} opener={open.opener} />}
       {open?.kind === 'boards' && <BoardsPanel key={board.id} boards={boards} api={api} onClose={close} opener={open.opener} />}
       {openWidget && widgetDef(openWidget.type) && <WidgetSettings key={openWidget.id} widget={openWidget} api={api} onClose={close} opener={open.opener} />}
