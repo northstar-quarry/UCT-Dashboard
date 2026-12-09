@@ -12,6 +12,8 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
   R1/R2 (r16) a trend line is never lost to a duplicate id; a kept line re-proves its touches and is not drawn 40%+
       from the close
   H7  a level 4-5 pool line price closed through is drawn as broken
+  H9  (+ r16 R3) the window's biggest gap event always shows at the default level (gap key, catalyst kept, or a
+      dated Gap up / Gap down marker)
   H4  a stop within max(0.25%, 0.2 ATR) of its trigger is noise: the next structural low under it, else no valid
       stop and no size
   H5  a pinned tape (a month of sub-0.6% days in a narrow range): the read says pinned, no setups, no plan
@@ -490,3 +492,41 @@ def test_h7_a_pool_line_two_closes_through_is_broken_and_one_is_not():
     assert TR._pool_break(S, x, "resistance", k, 2.0) is None            # one close through holds
     S.c[95] = 103.0
     assert TR._pool_break(S, x, "resistance", k, 2.0) == 90
+
+
+# ------------------------------------------------------------------------------------------------------------ H9
+
+def event_bars(filled=True, big=True):
+    bars = wave(n=260, start=50.0, drift=0.001, amp=0.02, rng=0.02)
+    k = len(bars) - 20
+    pc = bars[k - 1]["c"]
+    jump = 1.25 if big else 1.01
+    for j, b in enumerate(bars[k:]):
+        c = pc * jump if (j < 3 or not filled) else pc * 0.98
+        b.update(o=c if j else pc * jump, h=max(c, pc * jump) * 1.01, l=min(c, pc * jump) * 0.99, c=c)
+    bars[k]["v"] = V * 12
+    return bars, bars[k]["t"]
+
+
+def test_h9_a_filled_big_gap_with_no_word_gets_a_dated_event_marker_at_the_default_level():
+    bars, d = event_bars(filled=True)
+    p = compose.analyze("SYN", bars=bars)
+    assert p["validated"] is True
+    ev = [m for m in p["areas"]["pattern"] if m.get("d0") == d and m["type"] == "marker"]
+    assert ev and ev[0]["label"] == "Gap up" and ev[0]["sens"] <= C.SENS_DEFAULT
+    assert "Filled" in ev[0]["hover"]["text"] and C.check(ev[0]["hover"]["text"]) == []
+
+
+def test_h9_an_unfilled_big_gap_is_a_key_gap_at_the_default_level():
+    bars, d = event_bars(filled=False)
+    p = compose.analyze("SYN", bars=bars)
+    g = [m for m in p["areas"]["gap"] if m["d0"] == d]
+    assert g and g[0]["sens"] <= C.SENS_DEFAULT and g[0]["detail"]["key"] is True
+
+
+def test_h9_a_small_gap_is_not_an_event():
+    bars, d = event_bars(big=False)
+    S = C.build(bars)
+    assert compose.window_event(S) is None
+    p = compose.analyze("SYN", bars=bars)
+    assert not [m for m in p["areas"]["pattern"] if (m.get("detail") or {}).get("kind") == "event"]

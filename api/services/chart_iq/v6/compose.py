@@ -910,8 +910,9 @@ def _event_marker(m: dict) -> bool:
     return m["area"] in ("candle", "cycle") or (m["area"] == "pattern" and m.get("type") == "marker")
 
 
-def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
-    """Split the stale event markers out of `areas` (in place) -> {area: [mark with sens 4|5]} (fix 5 above)."""
+def declutter(areas: dict, dates: list, plan: Optional[dict] = None, keep: Optional[set] = None) -> dict:
+    """Split the stale event markers out of `areas` (in place) -> {area: [mark with sens 4|5]} (fix 5 above). `keep`:
+    ids that stay whatever their age (r15 H9: the window's biggest event)."""
     if not DECLUTTER:
         return {a: [] for a in C.AREAS}
     idx = {d: i for i, d in enumerate(dates)}
@@ -919,7 +920,7 @@ def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
     shape = _shape({"pattern": [m for m in areas.get("pattern") or [] if (m.get("detail") or {}).get("current", True)
                                 and m.get("type") in SHAPES]})
     start = (shape.get("detail") or {}).get("start") if shape is not None else None
-    keep = {((plan or {}).get("trigger") or {}).get("mark_id")}
+    keep = set(keep or ()) | {((plan or {}).get("trigger") or {}).get("mark_id")}
     cats = [m for a in ("candle", "pattern") for m in areas.get(a) or [] if _event_marker(m) and m.get("label") in CATALYSTS
             and m.get("d0") in idx and k - idx[m["d0"]] <= DECLUTTER_CATALYST_SESSIONS]
     if cats:
@@ -936,6 +937,65 @@ def declutter(areas: dict, dates: list, plan: Optional[dict] = None) -> dict:
             out[a].append(dict(m, sens=4 if k - idx[d0] <= DECLUTTER_SENS4_SESSIONS else 5))
         areas[a] = kept
     return out
+
+
+# r15 H9 (+ r16 R3): the window's biggest event always shows at the default level. The r13 declutter aged catalyst
+# markers out and the gap band is a key only near the close, so a +23% gap on 20x volume could leave no mark at any
+# level. The event: the largest open gap (by %) of the last EVENT_LOOK sessions that cleared EVENT_ATR of the prior
+# bar's ATR on EVENT_VM x the 50-day volume. Its unfilled gap band becomes a key; else its catalyst marker is exempt from
+# the age-out; else (a filled gap with no catalyst word) a dated "Gap up" / "Gap down" event marker is added.
+EVENT_LOOK = 60
+EVENT_ATR = 2.0
+EVENT_VM = 3.0
+EVENT_PRIORITY = 85             # under the current shape (95) and its pivot (92), over a setup (82) and past bases
+
+
+def window_event(S) -> Optional[dict]:
+    """{k, d, gap_pct, vm, up} for the biggest event of the last EVENT_LOOK sessions, else None. Pure."""
+    best = None
+    for k in range(max(1, S.n - EVENT_LOOK), S.n):
+        pc = S.c[k - 1]
+        vm = C.vol_mult(S, k)
+        if pc <= 0 or vm is None or vm < EVENT_VM or abs(S.o[k] - pc) < EVENT_ATR * C.atr_prior(S, k):
+            continue
+        g = S.o[k] / pc - 1
+        if best is None or abs(g) > abs(best["gap_pct"]) / 100:
+            best = {"k": k, "d": S.t(k), "gap_pct": round(100 * g, 1), "vm": round(vm, 1), "up": g > 0}
+    return best
+
+
+def biggest_event(areas: dict, S, ctx) -> set:
+    """H9 over the default-level marks (in place); returns the ids declutter must keep."""
+    ev = window_event(S)
+    if ev is None:
+        return set()
+    d = ev["d"]
+    for g in areas.get("gap") or []:
+        if g.get("d0") == d:
+            det = dict(g.get("detail") or {})
+            if not det.get("key"):
+                det["key"], det["key_why"] = True, "event"
+                g["detail"] = det
+            return {g["id"]}
+    mk = [m for m in areas.get("pattern") or [] if m.get("type") == "marker" and m.get("d0") == d]
+    if mk:
+        best = max(mk, key=lambda m: m["priority"])
+        best["priority"] = max(best["priority"], EVENT_PRIORITY)
+        return {best["id"]}
+    k = ev["k"]
+    fill = next((j for j in range(k + 1, S.n) if (S.c[j] <= S.c[k - 1] if ev["up"] else S.c[j] >= S.c[k - 1])), None)
+    word = "Gap up" if ev["up"] else "Gap down"
+    text = "Opened %+.1f%% on %.1fx the 50-day volume, the largest gap of the last %d sessions." % (
+        ev["gap_pct"], ev["vm"], EVENT_LOOK)
+    if fill is not None:
+        text += " Filled by the %s close." % C.md(S.t(fill), ref=ctx.asof)
+    m = K.mark("pattern", "marker", "bull" if ev["up"] else "bear", word, anchors=("event", d),
+               priority=EVENT_PRIORITY, hover_title="%s %s · %+.1f%%" % (word, C.md(d, ref=ctx.asof), ev["gap_pct"]),
+               hover_text=text[:K.HOVER_TEXT_MAX], d0=d, at="high" if ev["up"] else "low",
+               detail={"kind": "event", "gap_pct": ev["gap_pct"], "vm": ev["vm"],
+                       "filled": S.t(fill) if fill is not None else None})
+    areas["pattern"] = list(areas.get("pattern") or []) + [m]
+    return {m["id"]}
 
 
 def apply_sens(areas: dict, extras: dict, close: Optional[float], demoted: Optional[dict] = None) -> dict:
@@ -1482,7 +1542,7 @@ def analyze(ticker: str, asof: Optional[str] = None, bars: Optional[list] = None
     if pl is not None:
         payload["plan"] = pl
     extras = merge_extras(capped, areas, extras_raw, S, ctx, dates, dbg)
-    demoted = declutter(areas, [b["t"] for b in raw], pl)
+    demoted = declutter(areas, [b["t"] for b in raw], pl, keep=biggest_event(areas, S, ctx))
     payload["areas"] = apply_sens(areas, extras, ctx.close, demoted)
     payload["built_s"] = round(time.time() - t0, 3)
     probs = K.validate(payload)
