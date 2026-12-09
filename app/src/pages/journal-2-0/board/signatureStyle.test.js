@@ -58,7 +58,7 @@ const PIECE_SHEETS = [
   'tabs/TradeJournalTab.module.css', 'tabs/OpenPositionsTab.module.css', 'components/calendar/CalendarHeader.module.css',
   'components/calendar/DayRulesChecklist.module.css', 'components/calendar/DayCell.module.css',
   'surfaces/today/TodayWeekStrip.module.css', 'components/StatsGrid.module.css', '../../components/TileCard.module.css',
-  'components/metrics/MetricsDashboard.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
+  'components/TradesTable.module.css', 'components/metrics/MetricsDashboard.module.css', 'components/CoachStrip.module.css', 'components/accounts/GoalProgress.module.css',
 ]
 const rulesOf = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map(m => ({ selector: m[1].trim(), body: m[2] }))
