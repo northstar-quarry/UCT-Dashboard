@@ -1965,6 +1965,36 @@ def _live_state(S, p: Pattern) -> None:
     p.state = "retest" if c < p.pivot else "buy zone" if c <= p.pivot * (1 + BUY_ZONE) else "extended"
 
 
+RECLAIM = 0.02                   # r15 H6: a bearish pattern whose breakdown level is reclaimed by 2%+ on a close failed
+
+
+def today_state(S, p: Pattern) -> None:
+    """r15 H2 / H6: the state of a pattern that broke out (or down), re-checked against TODAY's close, whatever namer
+    set it (the classic / edge namers set "buy zone" on the breakout bar and never looked again: a falling wedge read
+    "in the buy zone" 9% under its pivot, an H&S top "broke down" 6% over its neckline).
+      bull  a close under max(low, pivot - 8%) since the breakout -> failed (dated); else under the pivot -> retest;
+            pivot .. +5% -> buy zone; over -> extended. A base that already worked (+20%) keeps "worked".
+      bear  a close RECLAIM over the breakdown level since the breakdown -> failed (dated); over it -> retest; else
+            broke down."""
+    if p.bk is None or p.state in ("worked",):
+        return
+    n = S.n
+    c = S.c[n - 1]
+    if p.role == "bull":
+        fail = max(p.low, p.pivot * (1 - FAIL_CUT))
+        fk = next((j for j in range(p.bk, n) if S.c[j] < fail), None)
+        if fk is not None:
+            p.state, p.fail_k = "failed", fk
+            return
+        p.state = "retest" if c < p.pivot else "buy zone" if c <= p.pivot * (1 + BUY_ZONE) else "extended"
+        return
+    fk = next((j for j in range(p.bk, n) if S.c[j] > p.pivot * (1 + RECLAIM)), None)
+    if fk is not None:
+        p.state, p.fail_k = "failed", fk
+        return
+    p.state = "retest" if c > p.pivot else "broke down"
+
+
 def read(S, ctx) -> dict:
     k = S.n - 1
     sw = swings(S)
@@ -2031,6 +2061,8 @@ def read(S, ctx) -> dict:
         # the latest event wins: a base forming on top of a breakout, or a breakout out of the right side of a range
         cur = max(cands, key=lambda p: (p.k0 if p.bk is None else p.bk, RANK[p.name]))
     classic = _classic(cx, ctx, ctx.atr)
+    for p in classic:
+        today_state(S, p)
     if cur is None and classic:
         bulls = [p for p in classic if p.role == "bull" and not downtrend]
         bears = [p for p in classic if p.role == "bear"]
@@ -2039,7 +2071,7 @@ def read(S, ctx) -> dict:
             cur = max(pick, key=lambda p: RANK[p.name])
     elif cur is not None:
         # a head and shoulders top breaking down under a base that broke out is the more urgent read
-        tops = [p for p in classic if p.name == "H&S top" and p.bk is not None]
+        tops = [p for p in classic if p.name == "H&S top" and p.bk is not None and p.state == "broke down"]
         if tops and cur.state in ("retest",):
             cur = tops[0]
     # a flag at the right edge after a pole is THE pattern a trader draws now (it sits on top of any base it is part of)
@@ -2097,6 +2129,9 @@ def read(S, ctx) -> dict:
         if rb is not None:
             _geom(cx, rb)
             cur = rb
+    for f in (cur, second):
+        if f is not None:
+            today_state(S, f)               # r15 H2/H6: every namer's state agrees with today's close
     # the base history in view: every base (and PEG flag) that started in the visible window and broke out; named
     # shapes first, newest first (a Consolidation is drawn after the named ones)
     hist = [p for p in pats + extra if p is not cur and p.bk is not None and p.bk >= ctx.w0 + 5
@@ -2236,7 +2271,10 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
         else:
             extra.insert(0, "Broke out %s." % _md(S, p.bk, ctx))
     elif p.bk is not None:
-        extra.insert(0, "Broke down %s." % _md(S, p.bk, ctx))
+        if p.state == "failed" and p.fail_k is not None:
+            extra.insert(0, "Broke down %s, reclaimed %s." % (_md(S, p.bk, ctx), _md(S, p.fail_k, ctx)))
+        else:
+            extra.insert(0, "Broke down %s." % _md(S, p.bk, ctx))
     elif current:
         extra.insert(0, "A close over %s confirms it." % C.px(p.pivot) if p.role == "bull" else
                      "A close under %s confirms it." % C.px(p.pivot))
@@ -2248,6 +2286,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
               "end": d(p.k1), "pivot": C.rp(p.pivot), "pivot_d": d(p.pivot_k), "low": C.rp(p.low), "low_d": d(p.low_k),
               "depth_pct": round(100 * p.depth, 1), "weeks": round((p.k1 - start + 1) / 5, 1),
               "breakout_d": d(p.bk) if p.bk is not None else None, "buy_zone": buy_zone(p) if current else None,
+              "fail_d": d(p.fail_k) if p.fail_k is not None else None,
               "base_count": p.stage if _counted(p) else None, "contractions": p.contractions or None,
               "clean": p.clean, "path": _path_json(S, _clip(p, ctx.w0) if not p.lines else p.path),
               "draw": ("bracket" if getattr(p, "rect", False) else "u" if p.shape == "bowl" else

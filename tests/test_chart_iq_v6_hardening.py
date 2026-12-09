@@ -3,6 +3,9 @@ SYNTHETIC bars and hand-built marks only (no bars.db, no real market data, no le
 
   H1  a bad-data break in the window (an unadjusted split, a run of missing sessions, a +300% day): the read starts
       after it, says so, and the plan is withheld; the pipeline runs the served-bars sanitizer first
+  H2  a pattern's state re-checks today's close whatever namer set it: under the pivot is never "buy zone", over +5%
+      is "extended"
+  H6  a failed setup has no live trigger; a bearish pattern "broke down" only while the close is under its level
 """
 import datetime as dt
 import math
@@ -13,6 +16,7 @@ from api.services.chart_iq import pipeline as PIPE
 from api.services.chart_iq.v6 import common as C
 from api.services.chart_iq.v6 import compose
 from api.services.chart_iq.v6 import contract as K
+from api.services.chart_iq.v6 import pattern as PA
 from api.services.chart_iq.v6 import plan as PL
 
 V = 1_000_000
@@ -131,3 +135,51 @@ def test_h1_the_plan_is_withheld_whenever_the_payload_carries_a_notice():
     assert pl["status"] == "no trigger" and pl["trigger"] is None and K.validate_plan(pl) == []
     del p["notice"]
     assert "data check" not in (PL.build(p)["note"] or "")
+
+
+# ------------------------------------------------------------------------------------------------------------ H2 / H6
+
+def closes(cs, d0=dt.date(2025, 1, 2)):
+    out, day, prev = [], d0, cs[0]
+    for c in cs:
+        while day.weekday() >= 5:
+            day += dt.timedelta(days=1)
+        out.append({"t": day.isoformat(), "o": prev, "h": max(prev, c) * 1.005, "l": min(prev, c) * 0.995, "c": c, "v": V})
+        prev = c
+        day += dt.timedelta(days=1)
+    return out
+
+
+def pat(S, bk, pivot=100.0, low=90.0, role="bull", name="Falling wedge"):
+    p = PA.Pattern(name=name, k0=0, k1=bk - 1, top=pivot, pivot=pivot, pivot_k=5, low=low, low_k=10, role=role,
+                   long=False)
+    p.bk, p.state = bk, ("buy zone" if role == "bull" else "broke down")
+    return p
+
+
+@pytest.mark.parametrize("last,state", [(97.0, "retest"), (100.0, "buy zone"), (104.9, "buy zone"), (106.0, "extended")])
+def test_h2_a_breakout_state_follows_todays_close(last, state):
+    S = C.build(closes([95.0] * 40 + [101.0, 102.0, 101.5, last]))
+    p = pat(S, 40)
+    PA.today_state(S, p)
+    assert p.state == state and p.fail_k is None
+
+
+def test_h2_h6_a_close_under_the_fail_line_after_the_breakout_fails_it_and_dates_it():
+    S = C.build(closes([95.0] * 40 + [101.0, 91.0, 99.0, 101.0]))     # 91 < 100 - 8%: failed, even back over
+    p = pat(S, 40)
+    PA.today_state(S, p)
+    assert p.state == "failed" and p.fail_k == 41
+    worked = pat(S, 40)
+    worked.state = "worked"
+    PA.today_state(S, worked)
+    assert worked.state == "worked"                                   # a base that already worked keeps its word
+
+
+@pytest.mark.parametrize("last,state", [(95.0, "broke down"), (101.0, "retest"), (103.0, "failed")])
+def test_h6_a_bearish_pattern_broke_down_only_while_the_close_is_under_its_level(last, state):
+    S = C.build(closes([105.0] * 40 + [98.0, 97.0, 96.0, last]))
+    p = pat(S, 40, role="bear", name="H&S top", low=80.0)
+    PA.today_state(S, p)
+    assert p.state == state
+    assert (p.fail_k is not None) == (state == "failed")
