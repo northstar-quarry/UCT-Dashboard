@@ -10,7 +10,7 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import ChartSettingsModal from '../ChartSettingsModal'
 import { mergeChartSettings } from '../chartDefaults'
 import * as registry from '../engine/nativeRegistry'
-import { setIndicatorEnabled, setInstancePaintLook, setInstancePlotLook } from '../engine/instanceControls'
+import { addInstance, setIndicatorEnabled, setInstancePaintLook, setInstancePlotLook } from '../engine/instanceControls'
 import { presentedPlot, paintLookOf } from '../engine/presentation'
 import { memberPaintColours } from '../engine/binder'
 import { memberGradientSpan } from '../engine/fillPrimitive'
@@ -153,10 +153,11 @@ describe('bgcolor / barcolor: shown and opacity', () => {
   })
 
   it('opacity multiplies each colour\'s alpha, keeps na; nothing stored is the same array', () => {
-    const cols = ['#00ff00', null, '#00ff0080']
+    const cols = ['#00ff00', null, '#00ff0080', 'rgba(0, 0, 0, 0)']
     expect(memberPaintColours(cols, null)).toBe(cols)
     expect(memberPaintColours(cols, { hidden: false, opacity: null })).toBe(cols)
-    expect(memberPaintColours(cols, { hidden: false, opacity: 0.5 })).toEqual(['#00FF0080', null, '#00FF0040'])
+    // a fully transparent colour is Pine's na: it stays na, never a black at half alpha
+    expect(memberPaintColours(cols, { hidden: false, opacity: 0.5 })).toEqual(['#00FF0080', null, '#00FF0040', 'rgba(0, 0, 0, 0)'])
   })
 
   it('refuses a kind the script does not paint, and an opacity off the list', () => {
@@ -164,5 +165,11 @@ describe('bgcolor / barcolor: shown and opacity', () => {
     const id = instOf(cs).instanceId
     expect(setInstancePaintLook(cs, id, 'bgcolor', 'opacity', 0.4, registry)).toBe(cs)
     expect(setInstancePaintLook(cs, id, 'nope', 'hidden', true, registry)).toBe(cs)
+    // an indicator that paints no background has no background to hide
+    const macd = addInstance(mergeChartSettings(null), 'macd', registry)
+    const mid = macd.indicatorInstances.find((i) => i.defId === 'macd').instanceId
+    expect(setInstancePaintLook(macd, mid, 'bgcolor', 'hidden', true, registry)).toBe(macd)
+    // the control: the script that paints one does take it
+    expect(setInstancePaintLook(cs, id, 'bgcolor', 'hidden', true, registry)).not.toBe(cs)
   })
 })
