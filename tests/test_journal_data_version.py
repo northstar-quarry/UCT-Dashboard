@@ -170,3 +170,19 @@ def test_the_route_returns_the_signed_in_members_own_counter(tmp_path, monkeypat
     body = TestClient(app).get("/api/j2/data-version").json()
     assert body["version"] == 2
     assert body["updatedAt"].endswith("Z")
+
+
+def test_an_insert_or_replace_writer_still_counts_up(conn):
+    """`excursions_store` writes with INSERT OR REPLACE. SQLite applies the OUTER statement's
+    conflict policy inside a trigger, so the counter's own upsert must not be turned into a
+    REPLACE that resets it to 1 (the browser would then see no change)."""
+    sql = ("INSERT OR REPLACE INTO j2_trade_excursions (user_id, trade_ref, computed_at) "
+           "VALUES ('u1', 't1', 'x')")
+    seen = []
+    for _ in range(3):
+        conn.execute(sql)
+        seen.append(_v(conn, "u1"))
+    assert seen == [1, 2, 3]
+    conn.execute("INSERT OR IGNORE INTO j2_trade_excursions (user_id, trade_ref, computed_at) "
+                 "VALUES ('u1', 't1', 'y')")          # ignored: no row written, no bump
+    assert _v(conn, "u1") == 3
