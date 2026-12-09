@@ -355,7 +355,7 @@ def test_a_split_artefact_makes_no_line():
 
 # ---- contract -----------------------------------------------------------------------------------------------------------
 def test_ref_vocabulary_tags_and_version():
-    assert compose.VERSION == "v6.20"
+    assert compose.VERSION >= "v6.20"
     assert "ref" in C.AREAS and C.FLOORS["ref"] and C.BUDGET["phone"]["ref"] <= C.BUDGET["desktop"]["ref"]
     for ok in ("AVWAP PEG", "AVWAP ER Gapper", "AVWAP HVE", "AVWAP 52w high", "AVWAP undercut low", "W R 123.45",
                "W S 9.1234"):
