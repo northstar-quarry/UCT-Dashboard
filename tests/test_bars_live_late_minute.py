@@ -20,6 +20,8 @@ End to end: the forwarder's real payloads, applied by the real tier into a real 
      written (the re-heal path), not the one minute
   L7 (F3) a rebuilt OLDER bucket re-derives the stored 15m bucket containing it (the read path derives only from the
      15m's newest bucket onward)
+  L8 (F3, at a 15m boundary) a late minute of the 5m bucket just before the newest one, whose 15m is no longer the
+     newest stored 15m: that 15m is re-derived
   C1 CONTROL: an on-time bucket is stored whole, as before
 """
 from __future__ import annotations
@@ -213,3 +215,27 @@ def test_L7_a_rebuilt_older_bucket_re_derives_the_15m_bucket_containing_it():
     five = [_stored(T0 + 300 * k) for k in range(3)]
     assert five[0][1] == 11.6, "NON-VACUITY: the 5m was rebuilt"
     assert got == (five[0][0], max(r[1] for r in five), min(r[2] for r in five), five[2][3], sum(r[4] for r in five))
+
+
+def _fifteen(ts):
+    five = [_stored(ts + 300 * k) for k in range(3)]
+    five = [r for r in five if r is not None]
+    return {"t": ts, "o": five[0][0], "h": max(r[1] for r in five), "l": min(r[2] for r in five), "c": five[-1][3],
+            "v": sum(r[4] for r in five)}
+
+
+def test_L8_a_seconds_late_minute_at_a_15m_boundary_re_derives_the_15m_it_left():
+    _am(T0, 10.0, 10.5, 9.8, 10.2, 100)
+    _am(T0 + 300, 10.2, 10.6, 10.1, 10.4, 100)
+    _am(T0 + 600, 10.4, 10.7, 10.3, 10.5, 100)
+    _flush()
+    _am(T0 + 900, 10.5, 10.8, 10.4, 10.6, 100)            # the next 15m bucket opens
+    _flush()
+    sq.put_bars("AAA", "15", [_fifteen(T0), _fifteen(T0 + 900)])   # what the read path derived and stored
+    assert T0 + 600 in ing._minutes["AAA"], "NON-VACUITY: T0+600 is still held (not the retired path)"
+    _am(T0 + 840, 10.5, 11.9, 10.4, 10.6, 40)             # 10:14, seconds late: a new high for the 10:00 15m
+    _flush()
+    assert _stored(T0 + 600)[1] == 11.9, "NON-VACUITY: the 5m was rebuilt"
+    got = {r[0]: tuple(r[1:]) for r in sq.get_bars("AAA", "15", 10)}.get(T0)
+    want = _fifteen(T0)
+    assert got == (want["o"], want["h"], want["l"], want["c"], want["v"])

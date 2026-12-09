@@ -616,10 +616,12 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                 continue  # a bucket the stream does not fully own
             row = (sym, ts, float(o), float(h), float(l), float(c), int(v or 0))
             clean.append(row)
-        # (review of #4433, F3) a row of a bucket OLDER than the ticker's newest written one by more than a bucket: a late
-        # minute rebuilt it (bars_live_ingest RETIRED_BUCKETS). Its derived 15m/30m/60m are re-derived after the write.
+        # (review of #4433, F3) a row of a bucket OLDER than the ticker's newest written one: a late minute rebuilt it
+        # (bars_live_ingest RETIRED_BUCKETS, or the bucket just before the newest, seconds late). Its derived 15m/30m/60m
+        # are re-derived after the write where a stored derived bucket NEWER than the one containing it exists
+        # (`_derived_stale_for`: the read path re-derives only from each tier's newest stored bucket onward).
         own5 = _own_last["5"]
-        rewritten = [(r_[0], r_[1]) for r_ in clean if r_[1] < own5.get(r_[0], r_[1]) - BUCKET_S]
+        rewritten = [(r_[0], r_[1]) for r_ in clean if r_[1] < own5.get(r_[0], r_[1])]
         b0 = min_ts - BUCKET_S
         moved_b0 = set()
         for m in payload.get("minutes") or ():
@@ -644,7 +646,8 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     if rebuild:
         n += _write_b0(rebuild, epoch)
     for sym_, ts_ in rewritten:
-        _rederive_rewritten(sym_, ts_)
+        if _derived_stale_for(sym_, ts_):
+            _rederive_rewritten(sym_, ts_)
     _queue_late_repairs(payload.get("repair"), min_ts)
     with _lock:
         _state["rows_written"] += n
@@ -1071,6 +1074,21 @@ def _rederive_rewritten(sym: str, ts: int) -> int:
         with _lock:
             _late_fix["rederived"] += d
     return d
+
+
+def _derived_stale_for(sym: str, ts: int) -> bool:
+    """(F3) Would the read path leave a derived bucket containing 5m `ts` as it is? True when, for any of 15m/30m/60m,
+    the NEWEST STORED bucket of that tier is newer than the one containing `ts` (the read derives only from the newest
+    stored bucket onward). Never raises (unreadable: True, the re-derive itself decides)."""
+    from api.services import bars_fetch, bars_sqlite
+    try:
+        for tf in ("15", "30", "60"):
+            last = bars_sqlite.get_last_ts(sym, tf)
+            if last is not None and bars_fetch._derived_bucket_start(tf, int(ts)) < int(last):
+                return True
+        return False
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _queue_late_repairs(asks, min_ts: int) -> None:
